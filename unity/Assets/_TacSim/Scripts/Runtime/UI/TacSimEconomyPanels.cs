@@ -2878,12 +2878,20 @@ namespace TacSim.UI
         private Button _ecnCntMarketBtn;
         private Button _ecnCntCreditBtn;
         private Button _ecnCntCoopBtn;
+        private Button _ecnNtcCreditBtn;
+        private Button _ecnNtcCoopBtn;
+        private Button _ecnNtcMarketBtn;
+        private Button _simIcxTvBtn;
+        private Button _simIcxShipBtn;
+        private Button _simIcxPlansBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
         public EconomySweepTickRulesPlan LatestEconomySweepTickRules { get; private set; }
         public EconomyClockDeadlinesRulesPlan LatestEconomyClockDeadlinesRules { get; private set; }
         public EconomyConsentContractsRulesPlan LatestEconomyConsentContractsRules { get; private set; }
+        public EconomyOfflineNoticesRulesPlan LatestEconomyOfflineNoticesRules { get; private set; }
+        public SimIcExclusionRulesPlan LatestSimIcExclusionRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5552,6 +5560,12 @@ namespace TacSim.UI
                 "ecn_cnt_market" => _ecnCntMarketBtn,
                 "ecn_cnt_credit" => _ecnCntCreditBtn,
                 "ecn_cnt_coop" => _ecnCntCoopBtn,
+                "ecn_ntc_credit" => _ecnNtcCreditBtn,
+                "ecn_ntc_coop" => _ecnNtcCoopBtn,
+                "ecn_ntc_market" => _ecnNtcMarketBtn,
+                "sim_icx_tv" => _simIcxTvBtn,
+                "sim_icx_ship" => _simIcxShipBtn,
+                "sim_icx_plans" => _simIcxPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8855,6 +8869,14 @@ namespace TacSim.UI
             _ecnCntMarketBtn = null;
             _ecnCntCreditBtn = null;
             _ecnCntCoopBtn = null;
+            LatestEconomyOfflineNoticesRules = null;
+            LatestSimIcExclusionRules = null;
+            _ecnNtcCreditBtn = null;
+            _ecnNtcCoopBtn = null;
+            _ecnNtcMarketBtn = null;
+            _simIcxTvBtn = null;
+            _simIcxShipBtn = null;
+            _simIcxPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15685,6 +15707,14 @@ namespace TacSim.UI
             _ecnCntMarketBtn = null;
             _ecnCntCreditBtn = null;
             _ecnCntCoopBtn = null;
+            LatestEconomyOfflineNoticesRules = null;
+            LatestSimIcExclusionRules = null;
+            _ecnNtcCreditBtn = null;
+            _ecnNtcCoopBtn = null;
+            _ecnNtcMarketBtn = null;
+            _simIcxTvBtn = null;
+            _simIcxShipBtn = null;
+            _simIcxPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25559,6 +25589,36 @@ namespace TacSim.UI
                 SetRect(_ecnCntCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ecnCntCoopBtn = CreateButton(cntcYa.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntCoopCmdYa));
                 SetRect(_ecnCntCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyOfflineNoticesRules = TacSimEconomyParsers.BuildEconomyOfflineNoticesRulesAdvisor(tradeForIndustry);
+                var ntcYb = LatestEconomyOfflineNoticesRules;
+                var ntccYb = CreateCardRow(_industryOrderCardsRoot, "EconomyOfflineNoticesRulesCard", new Color(0.20f, 0.24f, 0.26f, 0.96f), 40f);
+                var ntclYb = CreateText(ntccYb.transform, $"[NOTICES: {ntcYb.StatusLabel}] {ntcYb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ntclYb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ntcCreditCmdYb = ntcYb.CheckCreditCommand;
+                string ntcCoopCmdYb = ntcYb.CheckCoopCommand;
+                string ntcMarketCmdYb = ntcYb.CheckMarketCommand;
+                _ecnNtcCreditBtn = CreateButton(ntccYb.transform, "CREDIT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ntcCreditCmdYb));
+                SetRect(_ecnNtcCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecnNtcCoopBtn = CreateButton(ntccYb.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ntcCoopCmdYb));
+                SetRect(_ecnNtcCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecnNtcMarketBtn = CreateButton(ntccYb.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ntcMarketCmdYb));
+                SetRect(_ecnNtcMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimIcExclusionRules = TacSimEconomyParsers.BuildSimIcExclusionRulesAdvisor(tradeForIndustry);
+                var icxYb = LatestSimIcExclusionRules;
+                var icxcYb = CreateCardRow(_industryOrderCardsRoot, "SimIcExclusionRulesCard", new Color(0.24f, 0.20f, 0.26f, 0.96f), 40f);
+                var icxlYb = CreateText(icxcYb.transform, $"[CUSTODY: {icxYb.StatusLabel}] {icxYb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(icxlYb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string icxTvCmdYb = icxYb.CheckTvCommand;
+                string icxShipCmdYb = icxYb.CheckShipCommand;
+                string icxPlansCmdYb = icxYb.CheckPlansCommand;
+                _simIcxTvBtn = CreateButton(icxcYb.transform, "TACTICAL", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(icxTvCmdYb));
+                SetRect(_simIcxTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simIcxShipBtn = CreateButton(icxcYb.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(icxShipCmdYb));
+                SetRect(_simIcxShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simIcxPlansBtn = CreateButton(icxcYb.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(icxPlansCmdYb));
+                SetRect(_simIcxPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

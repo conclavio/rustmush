@@ -56576,3 +56576,137 @@ export function buildEconomyConsentContractsRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface EconomyOfflineNoticesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyOfflineNoticesRulesPlan {
+  maxPendingNotices: number;
+  maxNoticeBytes: number;
+  maxNoticeHolders: number;
+  maxNoticeDeliveriesPerSweep: number;
+  offlineRecipientsQueueDurablyWithDedupeAndOldestDrop: boolean;
+  aboutPrincipalRechecksOrgStandingAtDelivery: boolean;
+  systemPrincipalsReceiveNoPlayerNotices: boolean;
+  rules: EconomyOfflineNoticesRuleRow[];
+  status: "economy_offline_notices_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildEconomyOfflineNoticesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyOfflineNoticesRulesPlan {
+  const rules: EconomyOfflineNoticesRuleRow[] = [
+    {
+      id: "bounded_durable_offline_notice_queue_with_dedupe_and_240_byte_cap",
+      label: "Bounded 32-Entry Durable Offline Queue With 240B Cap & Deduplication",
+      valueText: "Max 32 pending · Max 240B/notice · Max 32 holders · Max 32 deliveries/sweep",
+      detail: "Connected recipients receive economy notices immediately while offline players queue durably up to 32 entries (oldest dropped past 32, identical pending lines deduplicated, oversized lines past 240 bytes rejected on load, max 32 holders and 32 deliveries per sweep).",
+    },
+    {
+      id: "about_principal_rechecks_org_standing_at_delivery_time",
+      label: "Organization Standing Re-Checked Live at Delivery Time",
+      valueText: "Removed org officers never read later org contract transitions · Live standing check",
+      detail: "Every notice carrying an organization subject re-checks current acting-for authority at delivery time so former officers who lost standing while offline cannot read subsequent organization contract transitions.",
+    },
+    {
+      id: "system_principals_never_enqueue_player_notices",
+      label: "System Principals Excluded From Player Notice Queues",
+      valueText: "System principals receive zero player notices · Player queues stay clean",
+      detail: "System and house principals never receive or store player notice queues, keeping delivery budgets reserved strictly for player recipients and active organization representatives.",
+    },
+  ];
+  return {
+    maxPendingNotices: 32,
+    maxNoticeBytes: 240,
+    maxNoticeHolders: 32,
+    maxNoticeDeliveriesPerSweep: 32,
+    offlineRecipientsQueueDurablyWithDedupeAndOldestDrop: true,
+    aboutPrincipalRechecksOrgStandingAtDelivery: true,
+    systemPrincipalsReceiveNoPlayerNotices: true,
+    rules,
+    status: "economy_offline_notices_rules_ready",
+    statusLabel: "32 Pending · 240B Cap · 32 Holders/Sweep · Live Org Standing Re-Check",
+    advisoryNote:
+      "Economy notices deliver immediately to online recipients and queue durably for offline players (max 32 pending, 240 bytes per line, 32 holders, 32 deliveries per sweep with deduplication and oldest-drop), re-checking organization standing live at delivery and excluding system principals.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface SimIcExclusionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimIcExclusionRulesPlan {
+  maxIcExclusions: number;
+  maxIcExclusionHistory: number;
+  maxIcExclusionBytes: number;
+  maxIcBases: number;
+  maxBaseBytes: number;
+  admissionAnchorKindsCount: number;
+  exactlyOneAdmissionAnchorPresentOmittingAbsentWireFields: boolean;
+  publicIdentityOrCloseRefNeverGrantsCloseAuthority: boolean;
+  rules: SimIcExclusionRuleRow[];
+  status: "sim_ic_exclusion_anchor_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildSimIcExclusionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimIcExclusionRulesPlan {
+  const rules: SimIcExclusionRuleRow[] = [
+    {
+      id: "bounded_in_character_custody_exclusion_table_and_base_limits",
+      label: "Bounded In-Character Custody Exclusions & Base Limits",
+      valueText: "1,024 exclusions · 8,192 history · 8,192B record cap · 32 bases (4,096B/base)",
+      detail: "In-character custody exclusion tracks at most 1,024 active exclusions, 8,192 historical records (8,192-byte cap), and 32 registered bases (4,096 bytes each), paired atomically with Roll, Tactics, and Tacsim owners in one commit.",
+    },
+    {
+      id: "mutually_exclusive_three_way_admission_anchor_union",
+      label: "Exactly 1 of 3 Admission Anchors (Base, Hangar, or Berth)",
+      valueText: "3 exclusive anchors (Base, Hangar, Berth) · Absent wire fields omitted for digest stability",
+      detail: "Every admission carries exactly one of three mutually exclusive anchors (Base, Hangar, or Berth), omitting absent wire fields so historical digests remain byte-identical.",
+    },
+    {
+      id: "sealed_identity_digests_and_no_close_authority_from_public_refs",
+      label: "32-Byte Seal/Custody Digests & Fixed-Provider Close Authority",
+      valueText: "Non-zero unit/sortie + 32B seal/custody digests · Public close ref never grants close authority",
+      detail: "Only the fixed Tacsim provider may request this participant, every identity requires non-zero unit, sortie, and 32-byte seal and custody digests, and public knowledge of an identity or close reference never confers close authority.",
+    },
+  ];
+  return {
+    maxIcExclusions: 1024,
+    maxIcExclusionHistory: 8192,
+    maxIcExclusionBytes: 8192,
+    maxIcBases: 32,
+    maxBaseBytes: 4096,
+    admissionAnchorKindsCount: 3,
+    exactlyOneAdmissionAnchorPresentOmittingAbsentWireFields: true,
+    publicIdentityOrCloseRefNeverGrantsCloseAuthority: true,
+    rules,
+    status: "sim_ic_exclusion_anchor_rules_ready",
+    statusLabel: "1,024 Exclusions · 8,192 History · 32 Bases · 1-of-3 Anchor Union · Sealed Close Auth",
+    advisoryNote:
+      "In-character custody exclusion caps active records at 1,024 (8,192 history, 8,192-byte record cap, 32 bases at 4,096 bytes each), enforces an exact 1-of-3 admission anchor union (Base, Hangar, or Berth) with absent wire fields omitted, and requires sealed 32-byte digests with fixed-provider close authority.",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
