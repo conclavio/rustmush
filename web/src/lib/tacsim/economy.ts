@@ -58444,3 +58444,169 @@ export function buildMarketPublicDepthProjectionRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface MarketStorefrontTapeBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketStorefrontTapeBoundsRulesPlan {
+  maxCatalogEntriesPerPack: number;
+  maxCatalogEntries: number;
+  maxListingsPerVendor: number;
+  maxListings: number;
+  maxListingsPerSeller: number;
+  maxQuotes: number;
+  maxTradeRows: number;
+  maxOpenQuotesPerBuyer: number;
+  maxVendors: number;
+  maxSources: number;
+  maxQuantity: number;
+  representationVariantsCount: number;
+  tradeTapeNeverStarvesNewQuotes: boolean;
+  corruptMarketDocsSkipWithoutFailingBoot: boolean;
+  rules: MarketStorefrontTapeBoundsRuleRow[];
+  status: "market_storefront_tape_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildMarketStorefrontTapeBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketStorefrontTapeBoundsRulesPlan {
+  const rules: MarketStorefrontTapeBoundsRuleRow[] = [
+    {
+      id: "storefront_catalog_listing_and_vendor_ceilings_enforced_via_try_from",
+      label: "Storefront Catalog, Listing & Vendor Ceilings Enforced on Load",
+      valueText: "4,096 catalog (512/pack) · 1,024 listings (64/vendor, 32/seller) · 64 vendors · 32 sources · 100,000 max qty",
+      detail: "All 5 market document families (catalog, listing, quote, vendor, source) re-run constructor caps on every load across 5 representation kinds (Instrument, Lot, Asset, Entitlement, Installed); personal sellers and titled asset listings never consume vendor rows.",
+    },
+    {
+      id: "trade_tape_1024_ceiling_strictly_below_2048_quote_cap_prevents_starvation",
+      label: "1,024 Trade-Tape Cap Strictly Below 2,048 Quote Cap Prevents Starvation",
+      valueText: "Max 2,048 quotes · Max 1,024 trade rows (< 2,048 asserted) · Max 8 open quotes per buyer",
+      detail: "The 1,024 trade-tape ceiling is compile-time asserted strictly below the 2,048 quote ceiling so a completely full settled tape can never block new buyer quotes, while each buyer is bounded to 8 open quotes at once.",
+    },
+    {
+      id: "corrupt_market_documents_skip_loudly_without_blocking_world_boot",
+      label: "Corrupt Market Documents Skip Loudly Without Blocking World Boot",
+      valueText: "Balances & holds live strictly in mush-economy · Corrupt storefront docs never halt boot",
+      detail: "Because all account balances, licenses, and money holds live authoritatively in the economy ledger rather than the storefront catalog, any malformed market document is skipped loudly at startup without preventing boot.",
+    },
+  ];
+  return {
+    maxCatalogEntriesPerPack: 512,
+    maxCatalogEntries: 4096,
+    maxListingsPerVendor: 64,
+    maxListings: 1024,
+    maxListingsPerSeller: 32,
+    maxQuotes: 2048,
+    maxTradeRows: 1024,
+    maxOpenQuotesPerBuyer: 8,
+    maxVendors: 64,
+    maxSources: 32,
+    maxQuantity: 100000,
+    representationVariantsCount: 5,
+    tradeTapeNeverStarvesNewQuotes: true,
+    corruptMarketDocsSkipWithoutFailingBoot: true,
+    rules,
+    status: "market_storefront_tape_bounds_rules_ready",
+    statusLabel: "4,096 Catalog · 1,024 Listings (64/Vendor) · 2,048 Quotes / 1,024 Tape · 8 Open/Buyer",
+    advisoryNote:
+      "Market storefronts enforce 4,096 catalog entries (512 per pack), 1,024 listings (64 per vendor, 32 per seller), 64 vendors, 32 sources, 100,000 max quantity across 5 representation kinds, and a 1,024 trade-tape cap strictly below the 2,048 quote cap (8 open quotes per buyer).",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface IndustryOreDepositSurveyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryOreDepositSurveyRulesPlan {
+  maxOreDepositsPerPlace: number;
+  maxSurveyBands: number;
+  maxClaimsPerSubject: number;
+  maxCurvePoints: number;
+  maxAccessibility: number;
+  maxOreReserve: number;
+  maxCycleYield: number;
+  maxExtractionCycles: number;
+  maxClaimPriority: number;
+  maxClaimTermSecs: number;
+  maxStaffClaimTermSecs: number;
+  maxReasonBytes: number;
+  maxListPages: number;
+  maxListRows: number;
+  maxAppliedMarkers: number;
+  unextractedReservesLiveInInventoryPoolsOnly: boolean;
+  repeatedSurveysNeverNarrowRecordedBands: boolean;
+  rules: IndustryOreDepositSurveyRuleRow[];
+  status: "industry_ore_deposit_survey_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkWorksCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildIndustryOreDepositSurveyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryOreDepositSurveyRulesPlan {
+  const rules: IndustryOreDepositSurveyRuleRow[] = [
+    {
+      id: "ore_deposit_reserves_live_in_inventory_pools_with_bounded_extraction_curves",
+      label: "Ore Reserves Live Strictly in Inventory Pools With Bounded Curves",
+      valueText: "Max 8 deposits/place · 1,000,000,000 max reserve · 1M yield/cycle · 1M cycles · 16 curve points · 100 accessibility",
+      detail: "Unextracted ore reserves live exclusively in inventory pools at each deposit endpoint with no duplicate reserve counter, bounded to 8 deposits per place, 16 depletion curve points, 100 accessibility, and 1,000,000 yield over 1,000,000 cycles.",
+    },
+    {
+      id: "survey_bands_copy_recorded_band_ids_verbatim_without_narrowing_on_repeats",
+      label: "Survey Disclosures Copy Recorded Band IDs Verbatim (Max 8 Bands)",
+      valueText: "Max 8 survey bands · 1..=32B lowercase band IDs · Repeated surveys never narrow grade/reserve bands",
+      detail: "Survey reports copy recorded grade_class and reserve_class band identifiers verbatim across up to 8 survey bands so running repeated surveys over the same deposit never narrows the disclosed grade or reserve interval.",
+    },
+    {
+      id: "claim_tenure_priority_and_pagination_ceilings_with_unified_fact_namespace",
+      label: "Claim Tenure, Priority & Pagination Caps Across 2 Industry Fact Events",
+      valueText: "8 claims/subject · Priority 1,000 · 10y claim (1,000y staff) · 128 pages / 64 rows · 4,096 applied markers",
+      detail: "Mining claims cap at 8 per subject, priority 1,000, 315,360,000s standard term (31,536,000,000s staff cap), 240-byte reasons, 128 list pages of 64 rows, and 4,096 applied idempotency markers across extraction and work-order fact events.",
+    },
+  ];
+  return {
+    maxOreDepositsPerPlace: 8,
+    maxSurveyBands: 8,
+    maxClaimsPerSubject: 8,
+    maxCurvePoints: 16,
+    maxAccessibility: 100,
+    maxOreReserve: 1000000000,
+    maxCycleYield: 1000000,
+    maxExtractionCycles: 1000000,
+    maxClaimPriority: 1000,
+    maxClaimTermSecs: 315360000,
+    maxStaffClaimTermSecs: 31536000000,
+    maxReasonBytes: 240,
+    maxListPages: 128,
+    maxListRows: 64,
+    maxAppliedMarkers: 4096,
+    unextractedReservesLiveInInventoryPoolsOnly: true,
+    repeatedSurveysNeverNarrowRecordedBands: true,
+    rules,
+    status: "industry_ore_deposit_survey_rules_ready",
+    statusLabel: "8 Deposits/Place · 8 Survey Bands · 8 Claims (10y Term) · 16 Curve Pts · 4,096 Markers",
+    advisoryNote:
+      "Ore deposits store unextracted reserves strictly in inventory pools (up to 8 deposits per place, 16 curve points, 1,000,000,000 max reserve), disclose up to 8 non-narrowing survey bands verbatim, and cap claims at 8 per subject with a 315,360,000s (10-year) standard term.",
+    checkSurveyCommand: "+survey",
+    checkWorksCommand: "+works",
+    checkChartCommand: "+chart",
+  };
+}

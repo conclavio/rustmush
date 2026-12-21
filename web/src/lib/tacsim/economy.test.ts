@@ -583,6 +583,8 @@ import {
   buildIndustryFacilityCapacityBookRulesAdvisor,
   buildMarketQuoteDrawCutoffsRulesAdvisor,
   buildMarketPublicDepthProjectionRulesAdvisor,
+  buildMarketStorefrontTapeBoundsRulesAdvisor,
+  buildIndustryOreDepositSurveyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13109,5 +13111,54 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prj.checkMarketCommand).toBe("+market");
     expect(prj.checkVendorsCommand).toBe("+market/vendors");
     expect(prj.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave YP: exposes Market Storefront/Catalog/Trade-Tape Ceilings and Ore Deposit Reserves/Survey Bands/Claim Tenure rules", () => {
+    // 1. Market Storefront, Catalog & Trade-Tape Ceilings
+    const rec = buildMarketStorefrontTapeBoundsRulesAdvisor({});
+    expect(rec.status).toBe("market_storefront_tape_bounds_rules_ready");
+    expect(rec.maxCatalogEntriesPerPack).toBe(512);
+    expect(rec.maxCatalogEntries).toBe(4096);
+    expect(rec.maxListingsPerVendor).toBe(64);
+    expect(rec.maxListings).toBe(1024);
+    expect(rec.maxListingsPerSeller).toBe(32);
+    expect(rec.maxQuotes).toBe(2048);
+    expect(rec.maxTradeRows).toBe(1024);
+    expect(rec.maxOpenQuotesPerBuyer).toBe(8);
+    expect(rec.maxVendors).toBe(64);
+    expect(rec.maxSources).toBe(32);
+    expect(rec.maxQuantity).toBe(100000);
+    expect(rec.representationVariantsCount).toBe(5);
+    expect(rec.tradeTapeNeverStarvesNewQuotes).toBe(true);
+    expect(rec.corruptMarketDocsSkipWithoutFailingBoot).toBe(true);
+    expect(rec.rules).toHaveLength(3);
+    expect(rec.checkMarketCommand).toBe("+market");
+    expect(rec.checkVendorsCommand).toBe("+market/vendors");
+    expect(rec.checkCreditCommand).toBe("+credit");
+
+    // 2. Ore Deposit Reserves, Survey Bands & Claim Tenure Caps
+    const dep = buildIndustryOreDepositSurveyRulesAdvisor({});
+    expect(dep.status).toBe("industry_ore_deposit_survey_rules_ready");
+    expect(dep.maxOreDepositsPerPlace).toBe(8);
+    expect(dep.maxSurveyBands).toBe(8);
+    expect(dep.maxClaimsPerSubject).toBe(8);
+    expect(dep.maxCurvePoints).toBe(16);
+    expect(dep.maxAccessibility).toBe(100);
+    expect(dep.maxOreReserve).toBe(1000000000);
+    expect(dep.maxCycleYield).toBe(1000000);
+    expect(dep.maxExtractionCycles).toBe(1000000);
+    expect(dep.maxClaimPriority).toBe(1000);
+    expect(dep.maxClaimTermSecs).toBe(315360000);
+    expect(dep.maxStaffClaimTermSecs).toBe(31536000000);
+    expect(dep.maxReasonBytes).toBe(240);
+    expect(dep.maxListPages).toBe(128);
+    expect(dep.maxListRows).toBe(64);
+    expect(dep.maxAppliedMarkers).toBe(4096);
+    expect(dep.unextractedReservesLiveInInventoryPoolsOnly).toBe(true);
+    expect(dep.repeatedSurveysNeverNarrowRecordedBands).toBe(true);
+    expect(dep.rules).toHaveLength(3);
+    expect(dep.checkSurveyCommand).toBe("+survey");
+    expect(dep.checkWorksCommand).toBe("+works");
+    expect(dep.checkChartCommand).toBe("+chart");
   });
 });

@@ -34661,6 +34661,71 @@ namespace TacSim.UI
             plan.Rules.Add(new MarketPublicDepthProjectionRuleRow { Id = "filter_then_take_256_cap_prevents_hidden_listings_displacing_public_depth", Label = "Filter-Then-Take 256 Cap Prevents Hidden Wall Displacement", ValueText = "Max 256 matched levels/tape rows folded AFTER public filtering · Zero seller/account IDs published", Detail = "The 256-row fold cap applies strictly after filtering to public listings and settled contracts so a wall of hidden listings can never push public offers out of the published price band or depth table." });
             return plan;
         }
+
+        public static MarketStorefrontTapeBoundsRulesPlan BuildMarketStorefrontTapeBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketStorefrontTapeBoundsRulesPlan
+            {
+                MaxCatalogEntriesPerPack = 512,
+                MaxCatalogEntries = 4096,
+                MaxListingsPerVendor = 64,
+                MaxListings = 1024,
+                MaxListingsPerSeller = 32,
+                MaxQuotes = 2048,
+                MaxTradeRows = 1024,
+                MaxOpenQuotesPerBuyer = 8,
+                MaxVendors = 64,
+                MaxSources = 32,
+                MaxQuantity = 100000,
+                RepresentationVariantsCount = 5,
+                TradeTapeNeverStarvesNewQuotes = true,
+                CorruptMarketDocsSkipWithoutFailingBoot = true,
+                Status = "market_storefront_tape_bounds_rules_ready",
+                StatusLabel = "4,096 Catalog · 1,024 Listings (64/Vendor) · 2,048 Quotes / 1,024 Tape · 8 Open/Buyer",
+                AdvisoryNote = "Market storefronts enforce 4,096 catalog entries (512 per pack), 1,024 listings (64 per vendor, 32 per seller), 64 vendors, 32 sources, 100,000 max quantity across 5 representation kinds, and a 1,024 trade-tape cap strictly below the 2,048 quote cap (8 open quotes per buyer).",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new MarketStorefrontTapeBoundsRuleRow { Id = "storefront_catalog_listing_and_vendor_ceilings_enforced_via_try_from", Label = "Storefront Catalog, Listing & Vendor Ceilings Enforced on Load", ValueText = "4,096 catalog (512/pack) · 1,024 listings (64/vendor, 32/seller) · 64 vendors · 32 sources · 100,000 max qty", Detail = "All 5 market document families (catalog, listing, quote, vendor, source) re-run constructor caps on every load across 5 representation kinds (Instrument, Lot, Asset, Entitlement, Installed); personal sellers and titled asset listings never consume vendor rows." });
+            plan.Rules.Add(new MarketStorefrontTapeBoundsRuleRow { Id = "trade_tape_1024_ceiling_strictly_below_2048_quote_cap_prevents_starvation", Label = "1,024 Trade-Tape Cap Strictly Below 2,048 Quote Cap Prevents Starvation", ValueText = "Max 2,048 quotes · Max 1,024 trade rows (< 2,048 asserted) · Max 8 open quotes per buyer", Detail = "The 1,024 trade-tape ceiling is compile-time asserted strictly below the 2,048 quote ceiling so a completely full settled tape can never block new buyer quotes, while each buyer is bounded to 8 open quotes at once." });
+            plan.Rules.Add(new MarketStorefrontTapeBoundsRuleRow { Id = "corrupt_market_documents_skip_loudly_without_blocking_world_boot", Label = "Corrupt Market Documents Skip Loudly Without Blocking World Boot", ValueText = "Balances & holds live strictly in mush-economy · Corrupt storefront docs never halt boot", Detail = "Because all account balances, licenses, and money holds live authoritatively in the economy ledger rather than the storefront catalog, any malformed market document is skipped loudly at startup without preventing boot." });
+            return plan;
+        }
+
+        public static IndustryOreDepositSurveyRulesPlan BuildIndustryOreDepositSurveyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryOreDepositSurveyRulesPlan
+            {
+                MaxOreDepositsPerPlace = 8,
+                MaxSurveyBands = 8,
+                MaxClaimsPerSubject = 8,
+                MaxCurvePoints = 16,
+                MaxAccessibility = 100,
+                MaxOreReserve = 1000000000,
+                MaxCycleYield = 1000000,
+                MaxExtractionCycles = 1000000,
+                MaxClaimPriority = 1000,
+                MaxClaimTermSecs = 315360000,
+                MaxStaffClaimTermSecs = 31536000000L,
+                MaxReasonBytes = 240,
+                MaxListPages = 128,
+                MaxListRows = 64,
+                MaxAppliedMarkers = 4096,
+                UnextractedReservesLiveInInventoryPoolsOnly = true,
+                RepeatedSurveysNeverNarrowRecordedBands = true,
+                Status = "industry_ore_deposit_survey_rules_ready",
+                StatusLabel = "8 Deposits/Place · 8 Survey Bands · 8 Claims (10y Term) · 16 Curve Pts · 4,096 Markers",
+                AdvisoryNote = "Ore deposits store unextracted reserves strictly in inventory pools (up to 8 deposits per place, 16 curve points, 1,000,000,000 max reserve), disclose up to 8 non-narrowing survey bands verbatim, and cap claims at 8 per subject with a 315,360,000s (10-year) standard term.",
+                CheckSurveyCommand = "+survey",
+                CheckWorksCommand = "+works",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new IndustryOreDepositSurveyRuleRow { Id = "ore_deposit_reserves_live_in_inventory_pools_with_bounded_extraction_curves", Label = "Ore Reserves Live Strictly in Inventory Pools With Bounded Curves", ValueText = "Max 8 deposits/place · 1,000,000,000 max reserve · 1M yield/cycle · 1M cycles · 16 curve points · 100 accessibility", Detail = "Unextracted ore reserves live exclusively in inventory pools at each deposit endpoint with no duplicate reserve counter, bounded to 8 deposits per place, 16 depletion curve points, 100 accessibility, and 1,000,000 yield over 1,000,000 cycles." });
+            plan.Rules.Add(new IndustryOreDepositSurveyRuleRow { Id = "survey_bands_copy_recorded_band_ids_verbatim_without_narrowing_on_repeats", Label = "Survey Disclosures Copy Recorded Band IDs Verbatim (Max 8 Bands)", ValueText = "Max 8 survey bands · 1..=32B lowercase band IDs · Repeated surveys never narrow grade/reserve bands", Detail = "Survey reports copy recorded grade_class and reserve_class band identifiers verbatim across up to 8 survey bands so running repeated surveys over the same deposit never narrows the disclosed grade or reserve interval." });
+            plan.Rules.Add(new IndustryOreDepositSurveyRuleRow { Id = "claim_tenure_priority_and_pagination_ceilings_with_unified_fact_namespace", Label = "Claim Tenure, Priority & Pagination Caps Across 2 Industry Fact Events", ValueText = "8 claims/subject · Priority 1,000 · 10y claim (1,000y staff) · 128 pages / 64 rows · 4,096 applied markers", Detail = "Mining claims cap at 8 per subject, priority 1,000, 315,360,000s standard term (31,536,000,000s staff cap), 240-byte reasons, 128 list pages of 64 rows, and 4,096 applied idempotency markers across extraction and work-order fact events." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49859,6 +49924,75 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckMarketCommand = "+market";
         public string CheckVendorsCommand = "+market/vendors";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class MarketStorefrontTapeBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketStorefrontTapeBoundsRulesPlan
+    {
+        public int MaxCatalogEntriesPerPack = 512;
+        public int MaxCatalogEntries = 4096;
+        public int MaxListingsPerVendor = 64;
+        public int MaxListings = 1024;
+        public int MaxListingsPerSeller = 32;
+        public int MaxQuotes = 2048;
+        public int MaxTradeRows = 1024;
+        public int MaxOpenQuotesPerBuyer = 8;
+        public int MaxVendors = 64;
+        public int MaxSources = 32;
+        public int MaxQuantity = 100000;
+        public int RepresentationVariantsCount = 5;
+        public bool TradeTapeNeverStarvesNewQuotes = true;
+        public bool CorruptMarketDocsSkipWithoutFailingBoot = true;
+        public List<MarketStorefrontTapeBoundsRuleRow> Rules { get; } = new List<MarketStorefrontTapeBoundsRuleRow>();
+        public string Status = "market_storefront_tape_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class IndustryOreDepositSurveyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryOreDepositSurveyRulesPlan
+    {
+        public int MaxOreDepositsPerPlace = 8;
+        public int MaxSurveyBands = 8;
+        public int MaxClaimsPerSubject = 8;
+        public int MaxCurvePoints = 16;
+        public int MaxAccessibility = 100;
+        public int MaxOreReserve = 1000000000;
+        public int MaxCycleYield = 1000000;
+        public int MaxExtractionCycles = 1000000;
+        public int MaxClaimPriority = 1000;
+        public int MaxClaimTermSecs = 315360000;
+        public long MaxStaffClaimTermSecs = 31536000000L;
+        public int MaxReasonBytes = 240;
+        public int MaxListPages = 128;
+        public int MaxListRows = 64;
+        public int MaxAppliedMarkers = 4096;
+        public bool UnextractedReservesLiveInInventoryPoolsOnly = true;
+        public bool RepeatedSurveysNeverNarrowRecordedBands = true;
+        public List<IndustryOreDepositSurveyRuleRow> Rules { get; } = new List<IndustryOreDepositSurveyRuleRow>();
+        public string Status = "industry_ore_deposit_survey_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckWorksCommand = "+works";
         public string CheckChartCommand = "+chart";
     }
 }
