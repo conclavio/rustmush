@@ -62122,3 +62122,141 @@ export function buildOrgUnitAuthorityValidatorRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface PropagationServicePolicyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationServicePolicyRulesPlan {
+  serviceClassesCount: number;
+  serviceStatesCount: number;
+  maxRestrictions: number;
+  maxGrants: number;
+  maxReceipts: number;
+  maxEvidence: number;
+  maxAudit: number;
+  bytesPerUnit: number;
+  shortMessageBytes: number;
+  independentSanctionsComposeByGreatestSeverity: boolean;
+  rules: PropagationServicePolicyRuleRow[];
+  status: "propagation_service_policy_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildPropagationServicePolicyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationServicePolicyRulesPlan {
+  const rules: PropagationServicePolicyRuleRow[] = [
+    {
+      id: "four_service_classes_and_three_service_states_under_ic_principal_identity",
+      label: "4 Service Classes (Sovereign/Priority/Standard/Deferred) & 3 States Under In-World Identity",
+      valueText: "4 classes with single-step demotion · 3 states (Served, Throttled, Suspended) · No login/payer aliases",
+      detail: "Relay service ranks traffic across Sovereign, Priority, Standard, and Deferred (each demoting one tier cleanly) and evaluates Served, Throttled, or Suspended strictly by in-world object or org principal rather than login or payer alias.",
+    },
+    {
+      id: "independent_operator_sanctions_compose_by_greatest_severity",
+      label: "Independent Operator Restrictions Compose By Greatest Severity (Max 256 Each)",
+      valueText: "256 restrictions · 256 grants · 512 receipts · 64 evidence · 128 audit · Restoring 1 source keeps others",
+      detail: "Operator-wide restrictions track independent sanction sources and compose by greatest severity so clearing one source can never erase another source's active suspension, bounded at 256 restrictions, 256 grants, 512 receipts, 64 evidence, and 128 audit rows.",
+    },
+    {
+      id: "pinned_unit_and_short_message_sizes_with_bounded_burst_and_window_cadence",
+      label: "Pinned 128B Unit & 1,024B Short Message With Bounded Burst, Delay & Service Windows",
+      valueText: "128B/unit · 1,024B short message · Burst 8..=1,000,000 · Standard/deferred delays & periodic open windows",
+      detail: "Version-1 service configs pin 128-byte units and 1,024-byte short messages, validating burst allowances (8..=1,000,000 units), standard delays (<= 1d), deferred minimums (<= 7d), aging (1..=86,400s), and modular window phases.",
+    },
+  ];
+  return {
+    serviceClassesCount: 4,
+    serviceStatesCount: 3,
+    maxRestrictions: 256,
+    maxGrants: 256,
+    maxReceipts: 512,
+    maxEvidence: 64,
+    maxAudit: 128,
+    bytesPerUnit: 128,
+    shortMessageBytes: 1024,
+    independentSanctionsComposeByGreatestSeverity: true,
+    rules,
+    status: "propagation_service_policy_rules_ready",
+    statusLabel: "4 Classes · 3 States · Greatest-Severity Sanctions · 256/512 Caps · 128B/1,024B",
+    advisoryNote:
+      "Relay service policy separates 4 priority classes and 3 states under in-world principal identity, composing independent operator sanctions by greatest severity (256 restrictions/grants, 512 receipts, 64 evidence, 128 audit) with pinned 128B units and 1,024B short messages.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface PropagationFieldTransportRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationFieldTransportRulesPlan {
+  participantId: string;
+  schedulerId: string;
+  maxMessagesPerSend: number;
+  maxActorPendingFieldReplies: number;
+  replySuffixVariantsCount: number;
+  replyRequiresArrivedOriginalDeliveredOrAcknowledged: boolean;
+  acquiresNoContactOrUnitControlAuthority: boolean;
+  rules: PropagationFieldTransportRuleRow[];
+  status: "propagation_field_transport_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCrewCommand: string;
+  checkRelayFleetCommand: string;
+}
+
+export function buildPropagationFieldTransportRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationFieldTransportRulesPlan {
+  const rules: PropagationFieldTransportRuleRow[] = [
+    {
+      id: "detachment_transport_participant_hands_off_up_to_six_messages_to_propagation_delivery",
+      label: "detachment_transport Participant Caps 6 Messages/Send On propagation.delivery",
+      valueText: "Participant detachment_transport (v1) · Max 6 messages/send · Rejects duplicate dispatch keys",
+      detail: "Source-owned detachment field messages hand off authoritatively through detachment_transport into the existing propagation.delivery scheduler (at most 6 messages per send), refusing duplicate dispatch keys and gaining zero contact or unit-control authority.",
+    },
+    {
+      id: "field_replies_require_arrived_original_and_exact_wilco_or_negative_suffix",
+      label: "Field Replies Require Delivered/Acknowledged Original & Exact :reply:wilco Or :negative",
+      valueText: "Original must match recipient & Delivered/Acknowledged state · Exact :reply:wilco or :reply:negative key",
+      detail: "A detachment controller can only reply to a field message actually addressed to them that has arrived (Delivered or Acknowledged), naming the original dispatch reference with an exact :reply:wilco or :reply:negative suffix.",
+    },
+    {
+      id: "per_actor_pending_field_reply_cap_eight_preserves_sixteen_slot_control_reserve",
+      label: "Per-Actor Cap Of 8 In-Flight Field Replies Protects The 16-Slot Control Reserve",
+      valueText: "Max 8 Queued/Transmitted field replies per actor · Strictly below 16-slot global control reserve",
+      detail: "Capping each actor at 8 simultaneously in-flight field replies strictly below the 16-slot control reserve ensures no single detachment controller can starve unrelated order acknowledgments.",
+    },
+  ];
+  return {
+    participantId: "detachment_transport",
+    schedulerId: "propagation.delivery",
+    maxMessagesPerSend: 6,
+    maxActorPendingFieldReplies: 8,
+    replySuffixVariantsCount: 2,
+    replyRequiresArrivedOriginalDeliveredOrAcknowledged: true,
+    acquiresNoContactOrUnitControlAuthority: true,
+    rules,
+    status: "propagation_field_transport_rules_ready",
+    statusLabel: "detachment_transport · 6 Msgs/Send · 8 Pending Replies/Actor · :wilco/:negative",
+    advisoryNote:
+      "Detachment field transport routes up to 6 source-owned messages per send into propagation.delivery without conferring unit-control authority, requiring arrived originals with :reply:wilco or :reply:negative and capping each actor at 8 pending replies.",
+    checkPlansCommand: "+sortie/plans",
+    checkCrewCommand: "+sortie/crew",
+    checkRelayFleetCommand: "+relayfleet",
+  };
+}

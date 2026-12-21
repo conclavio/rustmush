@@ -3124,6 +3124,12 @@ namespace TacSim.UI
         private Button _orgOprCoopBtn;
         private Button _orgOprCrewBtn;
         private Button _orgOprBayBtn;
+        private Button _prpSvcPairBtn;
+        private Button _prpSvcFleetBtn;
+        private Button _prpSvcCoopBtn;
+        private Button _prpFtrPlansBtn;
+        private Button _prpFtrCrewBtn;
+        private Button _prpFtrFleetBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3212,6 +3218,8 @@ namespace TacSim.UI
         public OrgAuthorizationEngineRulesPlan LatestOrgAuthorizationEngineRules { get; private set; }
         public OrgScopeTreeRecordRulesPlan LatestOrgScopeTreeRecordRules { get; private set; }
         public OrgUnitAuthorityValidatorRulesPlan LatestOrgUnitAuthorityValidatorRules { get; private set; }
+        public PropagationServicePolicyRulesPlan LatestPropagationServicePolicyRules { get; private set; }
+        public PropagationFieldTransportRulesPlan LatestPropagationFieldTransportRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6126,6 +6134,12 @@ namespace TacSim.UI
                 "org_opr_coop" => _orgOprCoopBtn,
                 "org_opr_crew" => _orgOprCrewBtn,
                 "org_opr_bay" => _orgOprBayBtn,
+                "prp_svc_pair" => _prpSvcPairBtn,
+                "prp_svc_fleet" => _prpSvcFleetBtn,
+                "prp_svc_coop" => _prpSvcCoopBtn,
+                "prp_ftr_plans" => _prpFtrPlansBtn,
+                "prp_ftr_crew" => _prpFtrCrewBtn,
+                "prp_ftr_fleet" => _prpFtrFleetBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9757,6 +9771,14 @@ namespace TacSim.UI
             _orgOprCoopBtn = null;
             _orgOprCrewBtn = null;
             _orgOprBayBtn = null;
+            LatestPropagationServicePolicyRules = null;
+            LatestPropagationFieldTransportRules = null;
+            _prpSvcPairBtn = null;
+            _prpSvcFleetBtn = null;
+            _prpSvcCoopBtn = null;
+            _prpFtrPlansBtn = null;
+            _prpFtrCrewBtn = null;
+            _prpFtrFleetBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16915,6 +16937,14 @@ namespace TacSim.UI
             _orgOprCoopBtn = null;
             _orgOprCrewBtn = null;
             _orgOprBayBtn = null;
+            LatestPropagationServicePolicyRules = null;
+            LatestPropagationFieldTransportRules = null;
+            _prpSvcPairBtn = null;
+            _prpSvcFleetBtn = null;
+            _prpSvcCoopBtn = null;
+            _prpFtrPlansBtn = null;
+            _prpFtrCrewBtn = null;
+            _prpFtrFleetBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -28019,6 +28049,36 @@ namespace TacSim.UI
                 SetRect(_orgOprCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _orgOprBayBtn = CreateButton(oprcZp.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(oprBayCmdZp));
                 SetRect(_orgOprBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPropagationServicePolicyRules = TacSimEconomyParsers.BuildPropagationServicePolicyRulesAdvisor(tradeForIndustry);
+                var svcZq = LatestPropagationServicePolicyRules;
+                var svccZq = CreateCardRow(_industryOrderCardsRoot, "PropagationServicePolicyRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var svclZq = CreateText(svccZq.transform, $"[RLY SVC: {svcZq.StatusLabel}] {svcZq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(svclZq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string svcPairCmdZq = svcZq.CheckRelayPairCommand;
+                string svcFleetCmdZq = svcZq.CheckRelayFleetCommand;
+                string svcCoopCmdZq = svcZq.CheckCoopCommand;
+                _prpSvcPairBtn = CreateButton(svccZq.transform, "PAIR", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(svcPairCmdZq));
+                SetRect(_prpSvcPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prpSvcFleetBtn = CreateButton(svccZq.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(svcFleetCmdZq));
+                SetRect(_prpSvcFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prpSvcCoopBtn = CreateButton(svccZq.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(svcCoopCmdZq));
+                SetRect(_prpSvcCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPropagationFieldTransportRules = TacSimEconomyParsers.BuildPropagationFieldTransportRulesAdvisor(tradeForIndustry);
+                var ftrZq = LatestPropagationFieldTransportRules;
+                var ftrcZq = CreateCardRow(_industryOrderCardsRoot, "PropagationFieldTransportRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var ftrlZq = CreateText(ftrcZq.transform, $"[FLD XPT: {ftrZq.StatusLabel}] {ftrZq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ftrlZq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ftrPlansCmdZq = ftrZq.CheckPlansCommand;
+                string ftrCrewCmdZq = ftrZq.CheckCrewCommand;
+                string ftrFleetCmdZq = ftrZq.CheckRelayFleetCommand;
+                _prpFtrPlansBtn = CreateButton(ftrcZq.transform, "PLANS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(ftrPlansCmdZq));
+                SetRect(_prpFtrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prpFtrCrewBtn = CreateButton(ftrcZq.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ftrCrewCmdZq));
+                SetRect(_prpFtrCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prpFtrFleetBtn = CreateButton(ftrcZq.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ftrFleetCmdZq));
+                SetRect(_prpFtrFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
