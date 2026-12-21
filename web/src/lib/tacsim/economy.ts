@@ -59310,3 +59310,133 @@ export function buildEconomyManagedPaidResaleRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface TacticsUnitCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsUnitCustodyRulesPlan {
+  custodyErrorVariantsCount: number;
+  singleWriterArenaDuringMatch: boolean;
+  wholeUnitSnapshotRestoredOnVoid: boolean;
+  placementFrozenNotRevokedDuringMatch: boolean;
+  markersPersistAcrossServerBoot: boolean;
+  matchCheckoutRefusesIcCustodiedHull: boolean;
+  rules: TacticsUnitCustodyRuleRow[];
+  status: "tactics_unit_custody_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkSortiePlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildTacticsUnitCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsUnitCustodyRulesPlan {
+  const rules: TacticsUnitCustodyRuleRow[] = [
+    {
+      id: "single_write_deployed_marker_carries_whole_tactical_unit_snapshot_and_pose",
+      label: "Single-Write Deployed Marker Carries Whole Unit Snapshot & Frozen Pose",
+      valueText: "Single write on check-out · Whole TacticalUnit snapshot + pose · World placement stays frozen",
+      detail: "Checking a unit out to an arena writes one deployed marker holding the complete TacticalUnit cells and pose while keeping world placement frozen so cockpit channel grants stay intact and unit revision never drifts.",
+    },
+    {
+      id: "void_check_in_restores_checkout_snapshot_with_zero_arena_cells_committed",
+      label: "Void Check-In Restores Exact Check-Out Snapshot With Zero Arena Writes",
+      valueText: "6 CustodyError variants · Refuse never clamp on check-in · Void commits zero arena-derived cells",
+      detail: "Check-in applies returned arena results through one UnitMutationPlan (refusing rather than clamping invalid cells across 6 custody error arms), or on Void restores the exact check-out snapshot and clears the marker in one write.",
+    },
+    {
+      id: "boot_retains_deployed_markers_and_refuses_match_checkout_of_ic_custody_hulls",
+      label: "Boot Retains Live Match Markers & Refuses Match Loan of IC-Custody Hulls",
+      valueText: "Running match survives server restart · Unclaimed boot markers restore · IC hull match checkout refused",
+      detail: "Deployed custody markers survive restarts so running matches resume cleanly (restoring any unclaimed unit at on_all_loaded), while hulls held under dedicated IC custody refuse arena match check-out.",
+    },
+  ];
+  return {
+    custodyErrorVariantsCount: 6,
+    singleWriterArenaDuringMatch: true,
+    wholeUnitSnapshotRestoredOnVoid: true,
+    placementFrozenNotRevokedDuringMatch: true,
+    markersPersistAcrossServerBoot: true,
+    matchCheckoutRefusesIcCustodiedHull: true,
+    rules,
+    status: "tactics_unit_custody_rules_ready",
+    statusLabel: "Whole-Unit Snapshot · Frozen Placement · Void Rollback · Boot-Safe · 6 Error Arms",
+    advisoryNote:
+      "Tactical arena custody writes a single-write deployed marker holding the whole TacticalUnit snapshot and pose (keeping cockpit placement frozen), restores exact pre-match state on Void, survives restarts, and refuses match check-out of IC-custodied hulls.",
+    checkTvCommand: "+tv",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface TacticsSensorPolicyIngressRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsSensorPolicyIngressRulesPlan {
+  observationKindsCount: number;
+  maxObservationsPerPass: number;
+  maxIntentsPerArm: number;
+  maxSensorJobBytes: number;
+  maxSensorArmBytes: number;
+  tacticsIsSoleContactStateAuthority: boolean;
+  armingActionHoldsNoContactStateHandle: boolean;
+  rules: TacticsSensorPolicyIngressRuleRow[];
+  status: "tactics_sensor_policy_ingress_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkChartCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildTacticsSensorPolicyIngressRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsSensorPolicyIngressRulesPlan {
+  const rules: TacticsSensorPolicyIngressRuleRow[] = [
+    {
+      id: "tactics_is_sole_contact_state_authority_across_six_disjoint_schedule_families",
+      label: "Tactics Owns Sole ContactState Authority Across 6 Disjoint Schedule Families",
+      valueText: "6 observation kinds (observe, refresh, share, unshare, loss, reacquire) · 6 sensor_* sources",
+      detail: "Kernel owner-mismatch fences ensure mush-tactics alone owns ContactState and registers 6 disjoint sensor_* schedule sources and families, while propagation supplies read-only policy through SensorPolicy.",
+    },
+    {
+      id: "two_half_arm_and_fire_split_bars_arming_action_from_mutating_contacts",
+      label: "Two-Half Arm & Fire Split Structurally Bars Arming From Writing Contacts",
+      valueText: "sensor_arm holds zero ContactState handle · Only contact_* providers mutate live contacts",
+      detail: "Arming writes one-shot DurableSchedules and SensorJobs (up to 8,192B each) without holding any ContactState handle, while firing re-derives live policy parameters and delegates every contact write exclusively to ContactProvider.",
+    },
+    {
+      id: "strict_16_intent_per_arm_and_4096_byte_wire_caps_refuse_without_truncation",
+      label: "16-Intent Per-Arm & 4 KiB Wire Ceilings Refuse Excess Without Truncation",
+      valueText: "Max 16 intents/arm (<= 256/pass asserted) · Max 4,096B arm payload · Max 8,192B SensorJob",
+      detail: "Per-arm submissions admit up to 16 observation intents inside the 4,096B wire limit (compile-time bounded by the 256/pass cap), reporting remaining work cleanly instead of silently truncating or double-submitting.",
+    },
+  ];
+  return {
+    observationKindsCount: 6,
+    maxObservationsPerPass: 256,
+    maxIntentsPerArm: 16,
+    maxSensorJobBytes: 8192,
+    maxSensorArmBytes: 4096,
+    tacticsIsSoleContactStateAuthority: true,
+    armingActionHoldsNoContactStateHandle: true,
+    rules,
+    status: "tactics_sensor_policy_ingress_rules_ready",
+    statusLabel: "6 Sensor Families · 16 Intents/Arm (256/Pass) · 4 KiB Wire / 8 KiB Job · Zero-Write Arm",
+    advisoryNote:
+      "Trusted sensor ingress enforces mush-tactics as sole ContactState authority across 6 disjoint observation families (observe, refresh, share, unshare, loss, reacquire), capping each zero-write sensor_arm submission at 16 intents (256/pass), 4,096B wire, and 8,192B jobs.",
+    checkTvCommand: "+tv",
+    checkChartCommand: "+chart",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}

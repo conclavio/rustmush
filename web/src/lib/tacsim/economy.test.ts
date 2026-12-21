@@ -595,6 +595,8 @@ import {
   buildEconomyManagedCoverageRulesAdvisor,
   buildEconomyCharterTransferPendingRulesAdvisor,
   buildEconomyManagedPaidResaleRulesAdvisor,
+  buildTacticsUnitCustodyRulesAdvisor,
+  buildTacticsSensorPolicyIngressRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13350,5 +13352,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mpr.checkMindsCommand).toBe("+minds");
     expect(mpr.checkMarketCommand).toBe("+market");
     expect(mpr.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave YV: exposes Tactical Unit Arena Custody and Trusted Sensor-Policy Ingress rules", () => {
+    // 1. Tactical Unit Arena Custody & Void Snapshot Restore
+    const cst = buildTacticsUnitCustodyRulesAdvisor({});
+    expect(cst.status).toBe("tactics_unit_custody_rules_ready");
+    expect(cst.custodyErrorVariantsCount).toBe(6);
+    expect(cst.singleWriterArenaDuringMatch).toBe(true);
+    expect(cst.wholeUnitSnapshotRestoredOnVoid).toBe(true);
+    expect(cst.placementFrozenNotRevokedDuringMatch).toBe(true);
+    expect(cst.markersPersistAcrossServerBoot).toBe(true);
+    expect(cst.matchCheckoutRefusesIcCustodiedHull).toBe(true);
+    expect(cst.rules).toHaveLength(3);
+    expect(cst.checkTvCommand).toBe("+tv");
+    expect(cst.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(cst.checkShipCommand).toBe("+ship");
+
+    // 2. Trusted Sensor-Policy Ingress & Six-Family Schedule Rules
+    const sen = buildTacticsSensorPolicyIngressRulesAdvisor({});
+    expect(sen.status).toBe("tactics_sensor_policy_ingress_rules_ready");
+    expect(sen.observationKindsCount).toBe(6);
+    expect(sen.maxObservationsPerPass).toBe(256);
+    expect(sen.maxIntentsPerArm).toBe(16);
+    expect(sen.maxSensorJobBytes).toBe(8192);
+    expect(sen.maxSensorArmBytes).toBe(4096);
+    expect(sen.tacticsIsSoleContactStateAuthority).toBe(true);
+    expect(sen.armingActionHoldsNoContactStateHandle).toBe(true);
+    expect(sen.rules).toHaveLength(3);
+    expect(sen.checkTvCommand).toBe("+tv");
+    expect(sen.checkChartCommand).toBe("+chart");
+    expect(sen.checkSortiePlansCommand).toBe("+sortie/plans");
   });
 });

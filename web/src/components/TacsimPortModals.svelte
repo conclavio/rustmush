@@ -670,6 +670,8 @@
     buildEconomyManagedCoverageRulesAdvisor,
     buildEconomyCharterTransferPendingRulesAdvisor,
     buildEconomyManagedPaidResaleRulesAdvisor,
+    buildTacticsUnitCustodyRulesAdvisor,
+    buildTacticsSensorPolicyIngressRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4592,6 +4594,12 @@
   );
   const liveEconomyManagedPaidResaleRules = $derived(
     buildEconomyManagedPaidResaleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsUnitCustodyRules = $derived(
+    buildTacticsUnitCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsSensorPolicyIngressRules = $derived(
+    buildTacticsSensorPolicyIngressRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25879,6 +25887,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedPaidResaleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Tactical Unit Arena Custody &amp; Void Snapshot Restore (Whole Unit · Boot-Safe)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsUnitCustodyRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsUnitCustodyRules.checkSortiePlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsUnitCustodyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactical unit arena custody single write deployed marker whole unit snapshot frozen placement void rollback boot safe and ic hull exclusion">
+                  <div class="order-card-head">
+                    <strong>Arena Unit Custody</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsUnitCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsUnitCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Trusted Sensor-Policy Ingress &amp; 6 Schedule Families (16 Intents/Arm · 4 KiB)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsSensorPolicyIngressRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsSensorPolicyIngressRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsSensorPolicyIngressRules.checkSortiePlansCommand)}>
+                      Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="trusted sensor policy ingress 6 observation kinds 16 intents per arm 256 per pass 4k arm wire limit 8k sensor job and zero write arming action">
+                  <div class="order-card-head">
+                    <strong>Sensor Policy Ingress</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsSensorPolicyIngressRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsSensorPolicyIngressRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
