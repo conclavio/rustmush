@@ -46626,3 +46626,127 @@ export function buildUnifiedSkySeamRulesAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+export interface AtomicDepartureBurnRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AtomicDepartureBurnRulesPlan {
+  burnActionId: string;
+  propellantKgPerUnit: number;
+  matterFirstSingleBundle: boolean;
+  planServerAuthenticatedNeverClientInjected: boolean;
+  drivelessUnitsExcludedFromPassagePlanning: boolean;
+  rules: AtomicDepartureBurnRuleRow[];
+  status: "atomic_departure_burn_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildAtomicDepartureBurnRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AtomicDepartureBurnRulesPlan {
+  const rules: AtomicDepartureBurnRuleRow[] = [
+    {
+      id: "matter_first_single_bundle_and_whole_tonne_propellant_invariant",
+      label: "Matter-First Single Burn Bundle & Whole-Tonne Propellant Invariant (1,000 kg/t)",
+      valueText: "One authoritative action (tacsim_port_burn) · debits whole tonnes (1,000 kg) + crew-days -> ticket",
+      detail: "Reaction mass and provisions are spent for a passage strictly inside tacsim_port_burn's single atomic bundle—refusing overloaded hulls, short tanks, or short lockers before debiting whole-tonne propellant (1,000 kg/unit) and writing tacsim.ticket.",
+    },
+    {
+      id: "server_authenticated_pending_voyage_zero_client_time_injection",
+      label: "Server-Authenticated Pending Voyage — Submitter Passes Sequence Only",
+      valueText: "Offer pins server-filed pending voyage · submitter passes seq only · zero client leg-time injection",
+      detail: "The offer carries the hull's filed passage plan as a server-authenticated fixed parameter while the pilot submits only the sequence number, making it impossible to inject custom flight seconds or bypass burn math.",
+    },
+    {
+      id: "drive_table_by_unit_digest_and_stowage_only_rig_exclusion",
+      label: "Digest-Keyed Hull Drive Table & Silent Exclusion of Drive-Less Rigs",
+      valueText: "BurnTable keyed by unit_definition digest · stowage-only rigs carry no drive & never plan passages",
+      detail: "The provider's BurnTable maps each drive-equipped hull by minted unit_definition digest and good consumable role (never hardcoded IDs), silently excluding stowage-only terrain vehicles that carry no drive and never plan orbital passages.",
+    },
+  ];
+  return {
+    burnActionId: "tacsim_port_burn",
+    propellantKgPerUnit: 1000,
+    matterFirstSingleBundle: true,
+    planServerAuthenticatedNeverClientInjected: true,
+    drivelessUnitsExcludedFromPassagePlanning: true,
+    rules,
+    status: "atomic_departure_burn_rules_ready",
+    statusLabel: "tacsim_port_burn · Matter First Bundle · 1,000 kg/t Propellant · Server-Fixed Plan · Ticket Launch",
+    advisoryNote:
+      "Departure burns execute exclusively through tacsim_port_burn as a single matter-first bundle: prepare recomputes payload, burn tonnes (strictly 1,000 kg/unit whole tonnes), and crew-days from the server-authenticated pending voyage (clients pass only seq), refusing overloaded hulls or short tanks/lockers and inserting the frozen tacsim.ticket for the port tick's launch arm.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface CrewDailyWagesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CrewDailyWagesRulesPlan {
+  ratingCreditsPerIcDay: number;
+  officerCreditsPerIcDay: number;
+  wageGraceIcDays: number;
+  crewDutiesCount: number;
+  requiresGoodStandingNoDelinquencyOrUnpaidWages: boolean;
+  rules: CrewDailyWagesRuleRow[];
+  status: "crew_daily_wages_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortieCrewCommand: string;
+  checkCreditCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildCrewDailyWagesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CrewDailyWagesRulesPlan {
+  const rules: CrewDailyWagesRuleRow[] = [
+    {
+      id: "ten_credit_rating_twenty_credit_officer_and_twenty_eight_day_grace",
+      label: "Daily Scale Wages (10 cr Rating / 20 cr Officer) & 28 IC-Day Arrears Grace",
+      valueText: "Rating 10 cr/IC d (240/real d) · Officer 20 cr/IC d (480/real d) · 28 IC d grace -> port termination",
+      detail: "Unit-operating ratings owe 10 cr/IC day and detachment-commanding officers owe 20 cr/IC day to the hiring port's authority; missed days accrue as arrears during 28 IC days of grace without ending the contract, after which delinquency returns crew to the pool at port while keeping arrears collectible.",
+    },
+    {
+      id: "employer_standing_gate_and_discharge_whole_day_settlement",
+      label: "Waged-Port Employer Standing Gate & Whole-Day Discharge Settlement",
+      valueText: "Needs active credit account + zero delinquency + zero unpaid wage debts · discharge bills active day",
+      detail: "Hiring at any waged port blocks employers lacking an active credit account or carrying delinquent obligations or unpaid crew wage debts; voluntary discharge bills the IC day in progress whole alongside arrears and ends recurring wages immediately.",
+    },
+    {
+      id: "player_crew_for_hire_board_listing_across_four_duties",
+      label: "Station Crew-for-Hire Board Listing Across 4 Duties — Record Only, Never a Contract",
+      valueText: "Four duties (mining, combat, recovery, technician) · active while at station · player-drafted deals",
+      detail: "Players standing in a port station may list themselves on its job board across mining, combat, recovery, or technician duties (rating or officer scale wage) as an offered service record—never auto-binding a contract until both parties draft terms.",
+    },
+  ];
+  return {
+    ratingCreditsPerIcDay: 10,
+    officerCreditsPerIcDay: 20,
+    wageGraceIcDays: 28,
+    crewDutiesCount: 4,
+    requiresGoodStandingNoDelinquencyOrUnpaidWages: true,
+    rules,
+    status: "crew_daily_wages_rules_ready",
+    statusLabel: "10 cr Rating / 20 cr Officer Daily · 28 IC d Grace -> Port Terminate · Good Standing Gate · 4 Duties",
+    advisoryNote:
+      "Standing crew contracts accrue daily player-owed wages (10 cr/IC day rating, 20 cr/IC day officer) to the hiring port authority under tacsim.crew.wage.<npc> with 28 IC days grace before delinquency terminates the hire at port (leaving arrears collectible); hiring at waged ports requires an active credit account with zero delinquent obligations or unpaid wage debts, and players can post crew-for-hire across 4 duties.",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkCreditCommand: "+credit",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}

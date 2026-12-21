@@ -478,6 +478,8 @@
     buildShipVoyageSealEpochRulesAdvisor,
     buildSixDofDockingGatesRulesAdvisor,
     buildUnifiedSkySeamRulesAdvisor,
+    buildAtomicDepartureBurnRulesAdvisor,
+    buildCrewDailyWagesRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3824,6 +3826,12 @@
   );
   const liveUnifiedSkySeamRules = $derived(
     buildUnifiedSkySeamRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAtomicDepartureBurnRules = $derived(
+    buildAtomicDepartureBurnRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCrewDailyWagesRules = $derived(
+    buildCrewDailyWagesRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20503,6 +20511,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveUnifiedSkySeamRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Atomic Departure Burn (tacsim_port_burn) &amp; Whole-Tonne Propellant</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAtomicDepartureBurnRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAtomicDepartureBurnRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAtomicDepartureBurnRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="atomic departure burn tacsim port burn matter first bundle 1000 kg propellant server authenticated pending voyage and ticket launch rules">
+                  <div class="order-card-head">
+                    <strong>Atomic Departure Burn</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAtomicDepartureBurnRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAtomicDepartureBurnRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Daily Crew Wages (10/20 cr), 28-Day Grace &amp; Crew-for-Hire Board</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCrewDailyWagesRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewDailyWagesRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewDailyWagesRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="daily crew wages 10 credit rating 20 credit officer 28 ic day arrears grace employer standing gate and crew for hire board rules">
+                  <div class="order-card-head">
+                    <strong>Crew Daily Wages &amp; Board</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCrewDailyWagesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCrewDailyWagesRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

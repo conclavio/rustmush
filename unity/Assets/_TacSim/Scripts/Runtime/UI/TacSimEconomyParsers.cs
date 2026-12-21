@@ -30411,6 +30411,50 @@ namespace TacSim.UI
             plan.Rules.Add(new UnifiedSkySeamRuleRow { Id = "digest_pinned_outer_body_catalog_and_three_outer_kinds", Label = "Signed Outer-Body Pack (tacsim.sky.outer_bodies) & 3 Outer Body Kinds", ValueText = "Planet / Moon / AsteroidCluster · revision digests (tacsim.sky.v1 & table.v1) · ore/spectral tags", Detail = "Outer giants, major moons, and persistent orbital asteroid clusters load from the signed tacsim.sky.outer_bodies rules pack carrying volumetric radius, surface milli-g, security zone, spectral classes, ore families, and canonical table digests." });
             return plan;
         }
+
+        public static AtomicDepartureBurnRulesPlan BuildAtomicDepartureBurnRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AtomicDepartureBurnRulesPlan
+            {
+                BurnActionId = "tacsim_port_burn",
+                PropellantKgPerUnit = 1000,
+                MatterFirstSingleBundle = true,
+                PlanServerAuthenticatedNeverClientInjected = true,
+                DrivelessUnitsExcludedFromPassagePlanning = true,
+                Status = "atomic_departure_burn_rules_ready",
+                StatusLabel = "tacsim_port_burn · Matter First Bundle · 1,000 kg/t Propellant · Server-Fixed Plan · Ticket Launch",
+                AdvisoryNote = "Departure burns execute exclusively through tacsim_port_burn as a single matter-first bundle: prepare recomputes payload, burn tonnes (strictly 1,000 kg/unit whole tonnes), and crew-days from the server-authenticated pending voyage (clients pass only seq), refusing overloaded hulls or short tanks/lockers and inserting the frozen tacsim.ticket for the port tick's launch arm.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new AtomicDepartureBurnRuleRow { Id = "matter_first_single_bundle_and_whole_tonne_propellant_invariant", Label = "Matter-First Single Burn Bundle & Whole-Tonne Propellant Invariant (1,000 kg/t)", ValueText = "One authoritative action (tacsim_port_burn) · debits whole tonnes (1,000 kg) + crew-days -> ticket", Detail = "Reaction mass and provisions are spent for a passage strictly inside tacsim_port_burn's single atomic bundle—refusing overloaded hulls, short tanks, or short lockers before debiting whole-tonne propellant (1,000 kg/unit) and writing tacsim.ticket." });
+            plan.Rules.Add(new AtomicDepartureBurnRuleRow { Id = "server_authenticated_pending_voyage_zero_client_time_injection", Label = "Server-Authenticated Pending Voyage — Submitter Passes Sequence Only", ValueText = "Offer pins server-filed pending voyage · submitter passes seq only · zero client leg-time injection", Detail = "The offer carries the hull's filed passage plan as a server-authenticated fixed parameter while the pilot submits only the sequence number, making it impossible to inject custom flight seconds or bypass burn math." });
+            plan.Rules.Add(new AtomicDepartureBurnRuleRow { Id = "drive_table_by_unit_digest_and_stowage_only_rig_exclusion", Label = "Digest-Keyed Hull Drive Table & Silent Exclusion of Drive-Less Rigs", ValueText = "BurnTable keyed by unit_definition digest · stowage-only rigs carry no drive & never plan passages", Detail = "The provider's BurnTable maps each drive-equipped hull by minted unit_definition digest and good consumable role (never hardcoded IDs), silently excluding stowage-only terrain vehicles that carry no drive and never plan orbital passages." });
+            return plan;
+        }
+
+        public static CrewDailyWagesRulesPlan BuildCrewDailyWagesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CrewDailyWagesRulesPlan
+            {
+                RatingCreditsPerIcDay = 10,
+                OfficerCreditsPerIcDay = 20,
+                WageGraceIcDays = 28,
+                CrewDutiesCount = 4,
+                RequiresGoodStandingNoDelinquencyOrUnpaidWages = true,
+                Status = "crew_daily_wages_rules_ready",
+                StatusLabel = "10 cr Rating / 20 cr Officer Daily · 28 IC d Grace -> Port Terminate · Good Standing Gate · 4 Duties",
+                AdvisoryNote = "Standing crew contracts accrue daily player-owed wages (10 cr/IC day rating, 20 cr/IC day officer) to the hiring port authority under tacsim.crew.wage.<npc> with 28 IC days grace before delinquency terminates the hire at port (leaving arrears collectible); hiring at waged ports requires an active credit account with zero delinquent obligations or unpaid wage debts, and players can post crew-for-hire across 4 duties.",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckCreditCommand = "+credit",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new CrewDailyWagesRuleRow { Id = "ten_credit_rating_twenty_credit_officer_and_twenty_eight_day_grace", Label = "Daily Scale Wages (10 cr Rating / 20 cr Officer) & 28 IC-Day Arrears Grace", ValueText = "Rating 10 cr/IC d (240/real d) · Officer 20 cr/IC d (480/real d) · 28 IC d grace -> port termination", Detail = "Unit-operating ratings owe 10 cr/IC day and detachment-commanding officers owe 20 cr/IC day to the hiring port's authority; missed days accrue as arrears during 28 IC days of grace without ending the contract, after which delinquency returns crew to the pool at port while keeping arrears collectible." });
+            plan.Rules.Add(new CrewDailyWagesRuleRow { Id = "employer_standing_gate_and_discharge_whole_day_settlement", Label = "Waged-Port Employer Standing Gate & Whole-Day Discharge Settlement", ValueText = "Needs active credit account + zero delinquency + zero unpaid wage debts · discharge bills active day", Detail = "Hiring at any waged port blocks employers lacking an active credit account or carrying delinquent obligations or unpaid crew wage debts; voluntary discharge bills the IC day in progress whole alongside arrears and ends recurring wages immediately." });
+            plan.Rules.Add(new CrewDailyWagesRuleRow { Id = "player_crew_for_hire_board_listing_across_four_duties", Label = "Station Crew-for-Hire Board Listing Across 4 Duties — Record Only, Never a Contract", ValueText = "Four duties (mining, combat, recovery, technician) · active while at station · player-drafted deals", Detail = "Players standing in a port station may list themselves on its job board across mining, combat, recovery, or technician duties (rating or officer scale wage) as an offered service record—never auto-binding a contract until both parties draft terms." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41000,5 +41044,53 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart";
         public string CheckShipCommand = "+ship";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class AtomicDepartureBurnRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AtomicDepartureBurnRulesPlan
+    {
+        public string BurnActionId = "tacsim_port_burn";
+        public int PropellantKgPerUnit = 1000;
+        public bool MatterFirstSingleBundle = true;
+        public bool PlanServerAuthenticatedNeverClientInjected = true;
+        public bool DrivelessUnitsExcludedFromPassagePlanning = true;
+        public List<AtomicDepartureBurnRuleRow> Rules { get; } = new List<AtomicDepartureBurnRuleRow>();
+        public string Status = "atomic_departure_burn_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class CrewDailyWagesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CrewDailyWagesRulesPlan
+    {
+        public int RatingCreditsPerIcDay = 10;
+        public int OfficerCreditsPerIcDay = 20;
+        public int WageGraceIcDays = 28;
+        public int CrewDutiesCount = 4;
+        public bool RequiresGoodStandingNoDelinquencyOrUnpaidWages = true;
+        public List<CrewDailyWagesRuleRow> Rules { get; } = new List<CrewDailyWagesRuleRow>();
+        public string Status = "crew_daily_wages_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckCreditCommand = "+credit";
+        public string CheckSortiePlansCommand = "+sortie/plans";
     }
 }

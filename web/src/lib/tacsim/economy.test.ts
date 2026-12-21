@@ -403,6 +403,8 @@ import {
   buildShipVoyageSealEpochRulesAdvisor,
   buildSixDofDockingGatesRulesAdvisor,
   buildUnifiedSkySeamRulesAdvisor,
+  buildAtomicDepartureBurnRulesAdvisor,
+  buildCrewDailyWagesRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10119,5 +10121,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sky.checkChartCommand).toBe("+chart");
     expect(sky.checkShipCommand).toBe("+ship");
     expect(sky.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave VD: computes atomic departure burn rules and daily crew wage/board rules", () => {
+    // 1. Atomic Departure Burn & Whole-Tonne Propellant Invariant
+    const brn = buildAtomicDepartureBurnRulesAdvisor({});
+    expect(brn.status).toBe("atomic_departure_burn_rules_ready");
+    expect(brn.burnActionId).toBe("tacsim_port_burn");
+    expect(brn.propellantKgPerUnit).toBe(1000);
+    expect(brn.matterFirstSingleBundle).toBe(true);
+    expect(brn.planServerAuthenticatedNeverClientInjected).toBe(true);
+    expect(brn.drivelessUnitsExcludedFromPassagePlanning).toBe(true);
+    expect(brn.rules).toHaveLength(3);
+    expect(brn.checkShipCommand).toBe("+ship");
+    expect(brn.checkChartCommand).toBe("+chart");
+    expect(brn.checkMarketCommand).toBe("+market");
+
+    // 2. Daily Crew Wages, 28-Day Grace, Standing Gate & Crew-for-Hire Board
+    const wge = buildCrewDailyWagesRulesAdvisor({});
+    expect(wge.status).toBe("crew_daily_wages_rules_ready");
+    expect(wge.ratingCreditsPerIcDay).toBe(10);
+    expect(wge.officerCreditsPerIcDay).toBe(20);
+    expect(wge.wageGraceIcDays).toBe(28);
+    expect(wge.crewDutiesCount).toBe(4);
+    expect(wge.requiresGoodStandingNoDelinquencyOrUnpaidWages).toBe(true);
+    expect(wge.rules).toHaveLength(3);
+    expect(wge.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(wge.checkCreditCommand).toBe("+credit");
+    expect(wge.checkSortiePlansCommand).toBe("+sortie/plans");
   });
 });
