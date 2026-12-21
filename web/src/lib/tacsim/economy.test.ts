@@ -543,6 +543,8 @@ import {
   buildTacticsSensorIngressRulesAdvisor,
   buildTacticsUnitStatusRulesAdvisor,
   buildTacticsDetachmentPlanningRulesAdvisor,
+  buildSimCarrierJourneyRulesAdvisor,
+  buildSimRelayTopologyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12403,5 +12405,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pln.checkPlansCommand).toBe("+sortie/plans");
     expect(pln.checkCrewCommand).toBe("+sortie/crew");
     expect(pln.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave XV: exposes carrier journeys (512 world, 256 subtree, 1s tick 64/16, Promoted pause) and relay topology (32 nodes, 64 pairs, permanent NodeLoss) rules", () => {
+    // 1. Carrier Journeys & Coarse Tick Budgets
+    const jrn = buildSimCarrierJourneyRulesAdvisor({});
+    expect(jrn.status).toBe("sim_carrier_journey_tick_rules_ready");
+    expect(jrn.tickCadenceSecs).toBe(1);
+    expect(jrn.maxCarrierSubtreeRecords).toBe(256);
+    expect(jrn.maxJourneysVisitedPerFire).toBe(64);
+    expect(jrn.maxJourneysWorkedPerFire).toBe(16);
+    expect(jrn.maxJourneyAnomalyBytes).toBe(240);
+    expect(jrn.maxCarrierJourneysPerWorld).toBe(512);
+    expect(jrn.journeyStatesCount).toBe(6);
+    expect(jrn.promotedPausesLegTimerAndShiftsScheduleOnResume).toBe(true);
+    expect(jrn.legCursorIsIdempotencyKeyForCrashHealing).toBe(true);
+    expect(jrn.rules).toHaveLength(3);
+    expect(jrn.checkShipCommand).toBe("+ship");
+    expect(jrn.checkChartCommand).toBe("+chart");
+    expect(jrn.checkPassageCommand).toBe("+passage");
+
+    // 2. Relay Registry Topology & Permanent NodeLoss
+    const rly = buildSimRelayTopologyRulesAdvisor({});
+    expect(rly.status).toBe("sim_relay_topology_loss_rules_ready");
+    expect(rly.maxRelayNodes).toBe(32);
+    expect(rly.maxRelayPairs).toBe(64);
+    expect(rly.maxRelayCoverage).toBe(64);
+    expect(rly.maxRelayRegistryBytes).toBe(131072);
+    expect(rly.halvesPerRelayPair).toBe(2);
+    expect(rly.linkStatesCount).toBe(3);
+    expect(rly.nodeLossPermanentNeverRemovedByRepair).toBe(true);
+    expect(rly.responsibleNodeLossIrrevocablyVoidsCover).toBe(true);
+    expect(rly.rules).toHaveLength(3);
+    expect(rly.checkPairCommand).toBe("+relaypair");
+    expect(rly.checkStockCommand).toBe("+relaypair/stock");
+    expect(rly.checkFleetCommand).toBe("+relayfleet");
   });
 });

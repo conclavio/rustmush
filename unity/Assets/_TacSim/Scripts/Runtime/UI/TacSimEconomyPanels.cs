@@ -2832,6 +2832,15 @@ namespace TacSim.UI
         private Button _tacPlnTvBtn;
         public TacticsUnitStatusRulesPlan LatestTacticsUnitStatusRules { get; private set; }
         public TacticsDetachmentPlanningRulesPlan LatestTacticsDetachmentPlanningRules { get; private set; }
+        // Wave XV (PR 261): Carrier Journeys & Coarse Tick Budgets + Relay Registry Topology & Permanent NodeLoss
+        private Button _simJrnShipBtn;
+        private Button _simJrnChartBtn;
+        private Button _simJrnPassageBtn;
+        private Button _simRlyPairBtn;
+        private Button _simRlyStockBtn;
+        private Button _simRlyFleetBtn;
+        public SimCarrierJourneyRulesPlan LatestSimCarrierJourneyRules { get; private set; }
+        public SimRelayTopologyRulesPlan LatestSimRelayTopologyRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5464,6 +5473,12 @@ namespace TacSim.UI
                 "tac_pln_plans" => _tacPlnPlansBtn,
                 "tac_pln_crew" => _tacPlnCrewBtn,
                 "tac_pln_tv" => _tacPlnTvBtn,
+                "sim_jrn_ship" => _simJrnShipBtn,
+                "sim_jrn_chart" => _simJrnChartBtn,
+                "sim_jrn_passage" => _simJrnPassageBtn,
+                "sim_rly_pair" => _simRlyPairBtn,
+                "sim_rly_stock" => _simRlyStockBtn,
+                "sim_rly_fleet" => _simRlyFleetBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8719,6 +8734,14 @@ namespace TacSim.UI
             _tacPlnPlansBtn = null;
             _tacPlnCrewBtn = null;
             _tacPlnTvBtn = null;
+            LatestSimCarrierJourneyRules = null;
+            LatestSimRelayTopologyRules = null;
+            _simJrnShipBtn = null;
+            _simJrnChartBtn = null;
+            _simJrnPassageBtn = null;
+            _simRlyPairBtn = null;
+            _simRlyStockBtn = null;
+            _simRlyFleetBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15501,6 +15524,14 @@ namespace TacSim.UI
             _tacPlnPlansBtn = null;
             _tacPlnCrewBtn = null;
             _tacPlnTvBtn = null;
+            LatestSimCarrierJourneyRules = null;
+            LatestSimRelayTopologyRules = null;
+            _simJrnShipBtn = null;
+            _simJrnChartBtn = null;
+            _simJrnPassageBtn = null;
+            _simRlyPairBtn = null;
+            _simRlyStockBtn = null;
+            _simRlyFleetBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25195,6 +25226,36 @@ namespace TacSim.UI
                 SetRect(_tacPlnCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _tacPlnTvBtn = CreateButton(plncXu.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plnTvCmdXu));
                 SetRect(_tacPlnTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimCarrierJourneyRules = TacSimEconomyParsers.BuildSimCarrierJourneyRulesAdvisor(tradeForIndustry);
+                var jrnXv = LatestSimCarrierJourneyRules;
+                var jrncXv = CreateCardRow(_industryOrderCardsRoot, "SimCarrierJourneyRulesCard", new Color(0.21f, 0.25f, 0.27f, 0.96f), 40f);
+                var jrnlXv = CreateText(jrncXv.transform, $"[CARRIER JOURNEY: {jrnXv.StatusLabel}] {jrnXv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(jrnlXv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string jrnShipCmdXv = jrnXv.CheckShipCommand;
+                string jrnChartCmdXv = jrnXv.CheckChartCommand;
+                string jrnPassageCmdXv = jrnXv.CheckPassageCommand;
+                _simJrnShipBtn = CreateButton(jrncXv.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(jrnShipCmdXv));
+                SetRect(_simJrnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simJrnChartBtn = CreateButton(jrncXv.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jrnChartCmdXv));
+                SetRect(_simJrnChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simJrnPassageBtn = CreateButton(jrncXv.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jrnPassageCmdXv));
+                SetRect(_simJrnPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimRelayTopologyRules = TacSimEconomyParsers.BuildSimRelayTopologyRulesAdvisor(tradeForIndustry);
+                var rlyXv = LatestSimRelayTopologyRules;
+                var rlycXv = CreateCardRow(_industryOrderCardsRoot, "SimRelayTopologyRulesCard", new Color(0.25f, 0.22f, 0.24f, 0.96f), 40f);
+                var rlylXv = CreateText(rlycXv.transform, $"[RELAY TOPOLOGY: {rlyXv.StatusLabel}] {rlyXv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rlylXv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rlyPairCmdXv = rlyXv.CheckPairCommand;
+                string rlyStockCmdXv = rlyXv.CheckStockCommand;
+                string rlyFleetCmdXv = rlyXv.CheckFleetCommand;
+                _simRlyPairBtn = CreateButton(rlycXv.transform, "PAIRS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rlyPairCmdXv));
+                SetRect(_simRlyPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simRlyStockBtn = CreateButton(rlycXv.transform, "STOCK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlyStockCmdXv));
+                SetRect(_simRlyStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simRlyFleetBtn = CreateButton(rlycXv.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlyFleetCmdXv));
+                SetRect(_simRlyFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

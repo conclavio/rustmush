@@ -33675,6 +33675,57 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsDetachmentPlanningRuleRow { Id = "declarations_never_reserve_units_or_grant_live_seating_authority", Label = "Declarative Plans Never Reserve Units or Grant Live Seating Authority", ValueText = "PlannedController (Unassigned/Player/Npc/Automated) · Host independently proves live seats & prerequisites", Detail = "Saving a preset or declaring Ready never reserves a hull, acquires a station, grants permission, or reseals a mind; the owning host must independently prove current seating and live prerequisites at launch." });
             return plan;
         }
+
+        public static SimCarrierJourneyRulesPlan BuildSimCarrierJourneyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimCarrierJourneyRulesPlan
+            {
+                TickCadenceSecs = 1,
+                MaxCarrierSubtreeRecords = 256,
+                MaxJourneysVisitedPerFire = 64,
+                MaxJourneysWorkedPerFire = 16,
+                MaxJourneyAnomalyBytes = 240,
+                MaxCarrierJourneysPerWorld = 512,
+                JourneyStatesCount = 6,
+                PromotedPausesLegTimerAndShiftsScheduleOnResume = true,
+                LegCursorIsIdempotencyKeyForCrashHealing = true,
+                Status = "sim_carrier_journey_tick_rules_ready",
+                StatusLabel = "512 World Journeys · 256 Subtree Cap · 1 s Tick (64/16) · Promoted Pauses Timer",
+                AdvisoryNote = "Carrier journeys move the carrier root and its anchored subtree (max 256 records, 512 world journeys) on a 1 s coarse tick visiting 64 / advancing 16 per fire with atomic Outbox commits, idempotent leg cursors, and Promoted leg-timer pausing.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new SimCarrierJourneyRuleRow { Id = "single_carrier_root_moves_anchored_subtree_capped_at_256_records", Label = "Single Carrier Root Moves Anchored Subtree (256-Record Cap)", ValueText = "MAX_CARRIER_SUBTREE = 256 · Max 512 journeys/world · 513th departure refused rather than truncated", Detail = "Carrier journeys move only the carrier root's placement while hosted interiors, occupants, mounts, cargo, and stations ride along; subtrees past 256 records and departures past 512 active world journeys are refused cleanly." });
+            plan.Rules.Add(new SimCarrierJourneyRuleRow { Id = "coarse_1s_tick_budget_atomic_outbox_and_leg_cursor_crash_healing", Label = "1 s Coarse Tick Budget (64 Visited / 16 Worked) & Idempotent Leg Cursor", ValueText = "sim.journey tick (1 s) · 64 visited / 16 worked per fire · Leg cursor heals boot crashes atomically", Detail = "Each 1-second sim.journey pull visits up to 64 and advances up to 16 due journeys over a rotation cursor, committing journey state and world mutations in one atomic Outbox where the leg cursor makes reboot replay idempotent." });
+            plan.Rules.Add(new SimCarrierJourneyRuleRow { Id = "six_journey_states_promoted_pauses_leg_timer_240b_anomaly_notes", Label = "6 Journey States; Promoted Pauses Leg Timer & Shifts Resume Schedule", ValueText = "Cruising, Promoted, Diverted, Arrived, Captured, Failed · Promoted holds countdown · 240B anomaly cap", Detail = "Promoting a cruising carrier into a tactical or docking domain pauses its leg countdown and shifts remaining leg due times on resume; failures store up to 240 bytes of diagnosis for human intervention." });
+            return plan;
+        }
+
+        public static SimRelayTopologyRulesPlan BuildSimRelayTopologyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimRelayTopologyRulesPlan
+            {
+                MaxRelayNodes = 32,
+                MaxRelayPairs = 64,
+                MaxRelayCoverage = 64,
+                MaxRelayRegistryBytes = 131072,
+                HalvesPerRelayPair = 2,
+                LinkStatesCount = 3,
+                NodeLossPermanentNeverRemovedByRepair = true,
+                ResponsibleNodeLossIrrevocablyVoidsCover = true,
+                Status = "sim_relay_topology_loss_rules_ready",
+                StatusLabel = "32 Nodes · 64 Pairs · 128 KiB Cap · Derived LinkState · Irrevocable Loss Void",
+                AdvisoryNote = "The bounded relay:registry (32 nodes, 64 pairs, 64 coverage, 128 KiB) derives Live/Degraded/Dead strictly from both pair halves and records permanent attributed NodeLoss entries—never removed by repair—that irrevocably void the responsible party's insurance cover.",
+                CheckPairCommand = "+relaypair",
+                CheckStockCommand = "+relaypair/stock",
+                CheckFleetCommand = "+relayfleet"
+            };
+            plan.Rules.Add(new SimRelayTopologyRuleRow { Id = "hard_relay_registry_bounds_32_nodes_64_pairs_64_coverage_128kib", Label = "Hard Relay Catalog Caps (32 Nodes, 64 Pairs, 64 Coverage, 128 KiB)", ValueText = "relay:registry v1 · Max 32 nodes · 64 pairs (Exchange/Private) · 64 coverage · 128 KiB serialized cap", Detail = "The atomic relay:registry catalog enforces hard caps at load, pack install, and every mutation: at most 32 relay nodes, 64 relay pairs, 64 coverage entries, and 131,072 serialized bytes." });
+            plan.Rules.Add(new SimRelayTopologyRuleRow { Id = "derived_link_state_from_both_halves_with_independent_structural_damage", Label = "Derived LinkState (Live/Degraded/Dead) From Both Relay Halves", ValueText = "Dead if either half destroyed · Live only if both enabled, powered, staffed & undamaged · Else Degraded", Detail = "RelayPair carries no competing link-state field: LinkState derives strictly from its two halves, where structural damage stays independent of the operator's power switch and any destroyed half makes the pair Dead." });
+            plan.Rules.Add(new SimRelayTopologyRuleRow { Id = "permanent_attributed_node_loss_irrevocably_voids_insurance_cover", Label = "Permanent NodeLoss Records Irrevocably Void Responsible Insurance Cover", ValueText = "At most 1 NodeLoss/node (never removed by repair) · Responsible principal fails cover_voided permanently", Detail = "Physical destruction records one permanent attributed NodeLoss per node (sharing a persistence batch with the tactical post-image, never cleared by repair) that irrevocably cancels insurance cover for the responsible principal." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47808,5 +47859,60 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class SimCarrierJourneyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimCarrierJourneyRulesPlan
+    {
+        public int TickCadenceSecs = 1;
+        public int MaxCarrierSubtreeRecords = 256;
+        public int MaxJourneysVisitedPerFire = 64;
+        public int MaxJourneysWorkedPerFire = 16;
+        public int MaxJourneyAnomalyBytes = 240;
+        public int MaxCarrierJourneysPerWorld = 512;
+        public int JourneyStatesCount = 6;
+        public bool PromotedPausesLegTimerAndShiftsScheduleOnResume = true;
+        public bool LegCursorIsIdempotencyKeyForCrashHealing = true;
+        public List<SimCarrierJourneyRuleRow> Rules { get; } = new List<SimCarrierJourneyRuleRow>();
+        public string Status = "sim_carrier_journey_tick_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class SimRelayTopologyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimRelayTopologyRulesPlan
+    {
+        public int MaxRelayNodes = 32;
+        public int MaxRelayPairs = 64;
+        public int MaxRelayCoverage = 64;
+        public int MaxRelayRegistryBytes = 131072;
+        public int HalvesPerRelayPair = 2;
+        public int LinkStatesCount = 3;
+        public bool NodeLossPermanentNeverRemovedByRepair = true;
+        public bool ResponsibleNodeLossIrrevocablyVoidsCover = true;
+        public List<SimRelayTopologyRuleRow> Rules { get; } = new List<SimRelayTopologyRuleRow>();
+        public string Status = "sim_relay_topology_loss_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPairCommand = "+relaypair";
+        public string CheckStockCommand = "+relaypair/stock";
+        public string CheckFleetCommand = "+relayfleet";
     }
 }
