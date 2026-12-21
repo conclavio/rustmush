@@ -61586,3 +61586,139 @@ export function buildCampaignOperationTermsHashRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface HousingSupportAssessmentRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingSupportAssessmentRulesPlan {
+  unknownGracePeriods: number;
+  planMaxAgePeriods: number;
+  assessmentStatesCount: number;
+  tierScalarMax: number;
+  bestOfResidentRulePreventsCoTenantDrag: boolean;
+  strainedOneBandShortKeepsTenancyActive: boolean;
+  staleOrFormerTenantPlanTreatedAsAbsentNeverFreePass: boolean;
+  rules: HousingSupportAssessmentRuleRow[];
+  status: "housing_support_assessment_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildHousingSupportAssessmentRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingSupportAssessmentRulesPlan {
+  const rules: HousingSupportAssessmentRuleRow[] = [
+    {
+      id: "best_of_resident_support_rule_across_zero_to_five_scalars",
+      label: "Best-Of Across Residents (0..=5 Tier Scalars) Prevents Co-Tenant Drag",
+      valueText: "Max resident SupportPlan wins (never worst-of or sum) · 4 states (Supported, Strained, Unsupported, Unknown)",
+      detail: "Housing evaluates only ruleset SupportPlans (no direct wallet or sheet reads) using best-of across residents so one paying tenant protects a shared lease while two insolvent residents do not sum into solvency.",
+    },
+    {
+      id: "strained_one_band_short_covers_tier_and_unknown_gets_one_period_grace",
+      label: "Strained (1 Band Short) Keeps Lease Solvent & Unknown Gets 1-Period Grace",
+      valueText: "level >= tier Supported · level + 1 == tier Strained (covers) · Unknown grace 1 period before miss",
+      detail: "Being one band below tier classifies as Strained (covering the lease while applying ruleset strain), and missing assertions classify as Unknown with 1 period of grace so a late evaluator never triggers instant eviction.",
+    },
+    {
+      id: "two_period_plan_freshness_and_live_roster_verification",
+      label: "2-Period Plan Freshness Cap & Live Tenant Roster Check Prevent Stale Free Passes",
+      valueText: "Max plan age 2 periods · Former tenants & mismatched resident keys excluded by assess_at",
+      detail: "Periodic assess_at counts only plans asserted within 2 periods by residents still on the active tenant roster, converting stale or departed plans to Unknown so crashed evaluators neither miss instantly nor grant eternal leases.",
+    },
+  ];
+  return {
+    unknownGracePeriods: 1,
+    planMaxAgePeriods: 2,
+    assessmentStatesCount: 4,
+    tierScalarMax: 5,
+    bestOfResidentRulePreventsCoTenantDrag: true,
+    strainedOneBandShortKeepsTenancyActive: true,
+    staleOrFormerTenantPlanTreatedAsAbsentNeverFreePass: true,
+    rules,
+    status: "housing_support_assessment_rules_ready",
+    statusLabel: "Best-Of Residents (0..=5) · Strained Covers · 1-Period Unknown Grace · 2-Period Max Age",
+    advisoryNote:
+      "Housing support assessment applies best-of across live residents over 0..=5 scalars (4 states: Supported, Strained, Unsupported, Unknown), letting Strained cover the lease while enforcing 1-period Unknown grace and a 2-period plan freshness cap.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkPassageCommand: "+passage",
+  };
+}
+
+export interface HousingTenancyLadderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingTenancyLadderRulesPlan {
+  gracePeriods: number;
+  delinquentPeriods: number;
+  windowRenotifyPeriods: number;
+  maxWindowNotices: number;
+  windowEscalateQuietPeriods: number;
+  windowEscalatedRenotifyPeriods: number;
+  relapseWindowPeriods: number;
+  noAutomaticPathToEndedWithoutExplicitResolution: boolean;
+  sharedLeaseRequiresLandlordAndEveryNamedTenantAccept: boolean;
+  rules: HousingTenancyLadderRuleRow[];
+  status: "housing_tenancy_ladder_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildHousingTenancyLadderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingTenancyLadderRulesPlan {
+  const rules: HousingTenancyLadderRuleRow[] = [
+    {
+      id: "home_never_disappears_on_its_own_requiring_explicit_resolution",
+      label: "Homes Never Auto-Evict: Ended Requires Explicit Tenant, Staff Or Contract Resolution",
+      valueText: "3-period ladder (1 Grace + 2 Delinquent -> EvictionPending) · Window elapse never auto-ends home",
+      detail: "Automatic cadence progression walks Active -> Grace (1 period) -> Delinquent (2 periods) -> EvictionPending, and can never transition into Ended—preserving an offline player's home indefinitely until explicit resolution.",
+    },
+    {
+      id: "notice_bounded_story_window_escalation_and_relapse_carryover",
+      label: "3 Window Re-Notices, 2 Quiet Periods -> Escalation, Weekly Re-Notify & 2-Period Relapse Guard",
+      valueText: "1-period re-notify × 3 max · 2 quiet periods -> level-2 escalation · 7-period escalated cadence · 2-period relapse",
+      detail: "An eviction story window sends at most 3 re-notices (1 period apart), waits 2 quiet periods before opening level-2 escalation (then at most every 7 periods), and carries over prior notice counts if a tenancy relapses within 2 periods.",
+    },
+    {
+      id: "unanimous_shared_lease_acceptance_and_monotone_checked_periods",
+      label: "Shared Lease Requires Landlord + Every Named Tenant & Checked Monotone Cadence Math",
+      valueText: "Half-accepted shared leases fail NotAccepted · Backward clock yields 0 elapsed periods (no wrap)",
+      detail: "Pending leases activate only when the landlord and every named co-tenant accept together (avoiding half-homed tenants), and cadence elapsed math returns 0 on backward clocks with checked subtraction preventing overflow.",
+    },
+  ];
+  return {
+    gracePeriods: 1,
+    delinquentPeriods: 2,
+    windowRenotifyPeriods: 1,
+    maxWindowNotices: 3,
+    windowEscalateQuietPeriods: 2,
+    windowEscalatedRenotifyPeriods: 7,
+    relapseWindowPeriods: 2,
+    noAutomaticPathToEndedWithoutExplicitResolution: true,
+    sharedLeaseRequiresLandlordAndEveryNamedTenantAccept: true,
+    rules,
+    status: "housing_tenancy_ladder_rules_ready",
+    statusLabel: "No Auto-Evict · 1 Grace + 2 Delinquent · 3 Notices -> +2 Escalate · 7d Repeat",
+    advisoryNote:
+      "Housing tenancies never disappear automatically: after 1 Grace and 2 Delinquent periods, EvictionPending bounds notices at 3 (1/period), escalates after 2 quiet periods (then every 7 periods), carries relapse counts within 2 periods, and requires unanimous shared-lease acceptance.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkPassageCommand: "+passage",
+  };
+}

@@ -629,6 +629,8 @@ import {
   buildCampaignRecoveryPoolRulesAdvisor,
   buildCampaignProxySeatMusterRulesAdvisor,
   buildCampaignOperationTermsHashRulesAdvisor,
+  buildHousingSupportAssessmentRulesAdvisor,
+  buildHousingTenancyLadderRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13944,5 +13946,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(trm.checkPlansCommand).toBe("+sortie/plans");
     expect(trm.checkCoopCommand).toBe("+coop");
     expect(trm.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave ZM: exposes Housing Support Assessment and Tenancy Ladder anti-auto-eviction rules", () => {
+    // 1. Best-Of Resident Housing Support Assessment
+    const ass = buildHousingSupportAssessmentRulesAdvisor({});
+    expect(ass.status).toBe("housing_support_assessment_rules_ready");
+    expect(ass.unknownGracePeriods).toBe(1);
+    expect(ass.planMaxAgePeriods).toBe(2);
+    expect(ass.assessmentStatesCount).toBe(4);
+    expect(ass.tierScalarMax).toBe(5);
+    expect(ass.bestOfResidentRulePreventsCoTenantDrag).toBe(true);
+    expect(ass.strainedOneBandShortKeepsTenancyActive).toBe(true);
+    expect(ass.staleOrFormerTenantPlanTreatedAsAbsentNeverFreePass).toBe(true);
+    expect(ass.rules).toHaveLength(3);
+    expect(ass.checkCreditCommand).toBe("+credit");
+    expect(ass.checkCoopCommand).toBe("+coop");
+    expect(ass.checkPassageCommand).toBe("+passage");
+
+    // 2. Housing Tenancy Ladder & Anti-Auto-Eviction Rules
+    const ten = buildHousingTenancyLadderRulesAdvisor({});
+    expect(ten.status).toBe("housing_tenancy_ladder_rules_ready");
+    expect(ten.gracePeriods).toBe(1);
+    expect(ten.delinquentPeriods).toBe(2);
+    expect(ten.windowRenotifyPeriods).toBe(1);
+    expect(ten.maxWindowNotices).toBe(3);
+    expect(ten.windowEscalateQuietPeriods).toBe(2);
+    expect(ten.windowEscalatedRenotifyPeriods).toBe(7);
+    expect(ten.relapseWindowPeriods).toBe(2);
+    expect(ten.noAutomaticPathToEndedWithoutExplicitResolution).toBe(true);
+    expect(ten.sharedLeaseRequiresLandlordAndEveryNamedTenantAccept).toBe(true);
+    expect(ten.rules).toHaveLength(3);
+    expect(ten.checkCreditCommand).toBe("+credit");
+    expect(ten.checkCoopCommand).toBe("+coop");
+    expect(ten.checkPassageCommand).toBe("+passage");
   });
 });
