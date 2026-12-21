@@ -497,6 +497,8 @@ import {
   buildMindSourceNormalizationRulesAdvisor,
   buildMindEarnedContactsRingRulesAdvisor,
   buildMindSealLicenseStateRulesAdvisor,
+  buildMindDoctrineTeachingLibraryRulesAdvisor,
+  buildMindMetadataSandboxRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11675,5 +11677,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lic.checkMindsCommand).toBe("+minds");
     expect(lic.checkMarketCommand).toBe("+market");
     expect(lic.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave WY: exposes doctrine teaching library (6 preset pages, 32 B selector, 4 KiB cap) and disposable metadata sandbox (2,000 ops, 64 KiB, cleared statements) rules", () => {
+    // 1. Standard Doctrine Teaching Library
+    const doc = buildMindDoctrineTeachingLibraryRulesAdvisor({});
+    expect(doc.status).toBe("mind_doctrine_teaching_library_rules_ready");
+    expect(doc.publicPresetPagesCount).toBe(6);
+    expect(doc.maxSelectorBytes).toBe(32);
+    expect(doc.maxPageBytes).toBe(4096);
+    expect(doc.zeroWorldActorOrAuthorityInput).toBe(true);
+    expect(doc.pureTeachingReadNeverMutatesChoice).toBe(true);
+    expect(doc.rules).toHaveLength(3);
+    expect(doc.checkMindsCommand).toBe("+minds");
+    expect(doc.checkPlansCommand).toBe("+sortie/plans");
+    expect(doc.checkTvCommand).toBe("+tv");
+
+    // 2. Disposable Mind Metadata Sandbox
+    const mtd = buildMindMetadataSandboxRulesAdvisor({});
+    expect(mtd.status).toBe("mind_metadata_sandbox_rules_ready");
+    expect(mtd.maxMetadataOps).toBe(2000);
+    expect(mtd.maxMetadataBytes).toBe(65536);
+    expect(mtd.maxMetadataNodes).toBe(4096);
+    expect(mtd.maxMetadataErrBytes).toBe(256);
+    expect(mtd.maxSourceBytes).toBe(32768);
+    expect(mtd.stripsStatementsAndOtherFunctions).toBe(true);
+    expect(mtd.externalEnvelopeStaysAuthoritative).toBe(true);
+    expect(mtd.rules).toHaveLength(3);
+    expect(mtd.checkMindsCommand).toBe("+minds");
+    expect(mtd.checkCoreCommand).toBe("+core");
+    expect(mtd.checkPlansCommand).toBe("+sortie/plans");
   });
 });

@@ -52802,3 +52802,133 @@ export function buildMindSealLicenseStateRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave WY (PR 238): Stickney Standard Doctrine Teaching Library + Disposable Mind Metadata Sandbox ──
+
+export interface MindDoctrineTeachingLibraryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindDoctrineTeachingLibraryRulesPlan {
+  publicPresetPagesCount: number;
+  maxSelectorBytes: number;
+  maxPageBytes: number;
+  zeroWorldActorOrAuthorityInput: boolean;
+  pureTeachingReadNeverMutatesChoice: boolean;
+  rules: MindDoctrineTeachingLibraryRuleRow[];
+  status: "mind_doctrine_teaching_library_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildMindDoctrineTeachingLibraryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindDoctrineTeachingLibraryRulesPlan {
+  const rules: MindDoctrineTeachingLibraryRuleRow[] = [
+    {
+      id: "six_free_public_preset_pages_with_32_byte_selector_and_4_kib_bound",
+      label: "6 Free Public Preset Pages — 32-Byte ASCII Selector & 4 KiB Output Bound",
+      valueText: "6 presets (Line, Sentry, Sniper, Skirmisher, Hunter, Rearguard) · 32-byte alpha/space selector · 4,096-byte page cap",
+      detail: "Stickney's Standard Doctrine teaching library exposes 6 free public pages over the stock preset constructors, strictly bounding selector tokens to 32 ASCII alphabetic/space bytes and rendered pages to 4,096 bytes.",
+    },
+    {
+      id: "live_server_config_armed_example_rewriting_m2_to_inert",
+      label: "Renders Live Server Config as Armed Example — Rewrites Inert Stored Fields Clearly",
+      valueText: "Zero World, actor, library, source-store, or authority input · Marks unflown stored fields [inert]",
+      detail: "Every page reads only the active server's ReflexConfig to show an armed example card—rewriting internal M2 markers to [inert] so pilots see which stored parameters Standard Doctrine does not fly and which fire terms go inert on unarmed hulls.",
+    },
+    {
+      id: "pure_teaching_read_never_mutates_choice_draft_or_running_sortie",
+      label: "Pure Teaching Read Never Modifies Lobby Selection, Draft, or Running Sortie",
+      valueText: "Read-only public lesson · Never edits player choice, workshop draft, or sealed cockpit card",
+      detail: "Reading a teaching page never touches a pilot's lobby selection, workshop draft, or live sealed sortie; inspecting an actual deployed seal happens separately inside the cockpit.",
+    },
+  ];
+  return {
+    publicPresetPagesCount: 6,
+    maxSelectorBytes: 32,
+    maxPageBytes: 4096,
+    zeroWorldActorOrAuthorityInput: true,
+    pureTeachingReadNeverMutatesChoice: true,
+    rules,
+    status: "mind_doctrine_teaching_library_rules_ready",
+    statusLabel: "6 Free Preset Pages · 32-Byte Selector · 4 KiB Cap · Armed Example [inert] · Zero Mutation",
+    advisoryNote:
+      "Stickney's Standard Doctrine teaching library serves 6 free public preset pages (Line, Sentry, Sniper, Skirmisher, Hunter, Rearguard) bounded to 32-byte selectors and 4,096-byte outputs from active server ReflexConfig alone, marking unflown stored fields [inert] without ever modifying selections, drafts, or sorties.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface MindMetadataSandboxRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindMetadataSandboxRulesPlan {
+  maxMetadataOps: number;
+  maxMetadataBytes: number;
+  maxMetadataNodes: number;
+  maxMetadataErrBytes: number;
+  maxSourceBytes: number;
+  stripsStatementsAndOtherFunctions: boolean;
+  externalEnvelopeStaysAuthoritative: boolean;
+  rules: MindMetadataSandboxRuleRow[];
+  status: "mind_metadata_sandbox_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildMindMetadataSandboxRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindMetadataSandboxRulesPlan {
+  const rules: MindMetadataSandboxRuleRow[] = [
+    {
+      id: "strict_disposable_sandbox_bounds_for_optional_metadata_checks",
+      label: "Disposable Metadata Engine Bounded to 2,000 Ops, 64 KiB, 4,096 Nodes & 32 KiB Source",
+      valueText: "2,000 ops · 65,536 bytes · 4,096 nodes · 256-byte error cap · 32,768-byte source ceiling (zero bytes forbidden)",
+      detail: "Optional author metadata checks run inside a single-use pure-data Rhai engine capped at 2,000 operations, 64 KiB, 4,096 nodes, and 256-byte sanitized error text over sources up to 32 KiB with zero bytes rejected.",
+    },
+    {
+      id: "clears_top_level_statements_and_strips_helpers_before_evaluating_card",
+      label: "Clears Top-Level Statements & Strips Every Helper Before Evaluating Zero-Arg card()",
+      valueText: "Literal-only single const header · Zero top-level execution · Only fn card() retained for evaluation",
+      detail: "Before invoking optional zero-argument fn card(), the validator clears all top-level statements and strips every other script function—guaranteeing infinite loops, station calls, and helper calls can never execute while enforcing a single literal const header.",
+    },
+    {
+      id: "external_envelope_stays_authoritative_with_single_pass_retained_abi_check",
+      label: "External Envelope Remains Authoritative — Single-Pass Retained ABI Validation",
+      valueText: "Metadata never grants license or authority · Covers all retained Registry ABIs & optional think(view, card) check",
+      detail: "A revision's external saved envelope always remains authoritative; metadata is a checked declaration rather than a license or authority grant, and retained archival reads validate historical Registry ABIs and optional fn think(view, card) in one pass.",
+    },
+  ];
+  return {
+    maxMetadataOps: 2000,
+    maxMetadataBytes: 65536,
+    maxMetadataNodes: 4096,
+    maxMetadataErrBytes: 256,
+    maxSourceBytes: 32768,
+    stripsStatementsAndOtherFunctions: true,
+    externalEnvelopeStaysAuthoritative: true,
+    rules,
+    status: "mind_metadata_sandbox_rules_ready",
+    statusLabel: "2,000 Ops · 64 KiB · 4,096 Nodes · Statements Cleared · External Envelope Authoritative",
+    advisoryNote:
+      "Optional mind metadata validates literal const headers and zero-argument fn card() inside a disposable 2,000-op / 64 KiB / 4,096-node sandbox after clearing top-level statements and stripping helper functions, keeping the external saved envelope authoritative across current and retained Registry ABIs.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
