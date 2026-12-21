@@ -502,6 +502,8 @@
     buildTitledPortPlantsRulesAdvisor,
     buildConcordHalcyonMobileProgramRulesAdvisor,
     buildUnderwritingProductDeclarationsRulesAdvisor,
+    buildTypedMindWorkshopTransportRulesAdvisor,
+    buildCopratesVenueAdmissionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3920,6 +3922,12 @@
   );
   const liveUnderwritingProductDeclarationsRules = $derived(
     buildUnderwritingProductDeclarationsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTypedMindWorkshopTransportRules = $derived(
+    buildTypedMindWorkshopTransportRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCopratesVenueAdmissionRules = $derived(
+    buildCopratesVenueAdmissionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21175,6 +21183,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingProductDeclarationsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Typed Mind Workshop Transport, 120 s Remote TTL &amp; Offline Release</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTypedMindWorkshopTransportRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTypedMindWorkshopTransportRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTypedMindWorkshopTransportRules.checkCoreCommand)}>
+                      Core Fitting
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="typed mind workshop transport 120 second remote job ttl connection lease binding session free typed market and offline bare connection release rules">
+                  <div class="order-card-head">
+                    <strong>Workshop Transport</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTypedMindWorkshopTransportRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTypedMindWorkshopTransportRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Coprates House Buyer Eligibility &amp; Mind Catalog Counter Venue Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCopratesVenueAdmissionRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCopratesVenueAdmissionRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCopratesVenueAdmissionRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="coprates house buyer eligibility live republic membership physical presence at configured mind catalog counter and port venue gate forwarding rules">
+                  <div class="order-card-head">
+                    <strong>Coprates &amp; Venue Gate</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCopratesVenueAdmissionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCopratesVenueAdmissionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

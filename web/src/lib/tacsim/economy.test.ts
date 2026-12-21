@@ -427,6 +427,8 @@ import {
   buildTitledPortPlantsRulesAdvisor,
   buildConcordHalcyonMobileProgramRulesAdvisor,
   buildUnderwritingProductDeclarationsRulesAdvisor,
+  buildTypedMindWorkshopTransportRulesAdvisor,
+  buildCopratesVenueAdmissionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10517,5 +10519,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prd.checkShipCommand).toBe("+ship");
     expect(prd.checkCreditCommand).toBe("+credit");
     expect(prd.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave VP: exposes typed mind workshop transport (120 s TTL, lease binding, offline release) and Coprates eligibility / mind counter venue gate rules", () => {
+    // 1. Typed Mind Workshop Transport
+    const wrk = buildTypedMindWorkshopTransportRulesAdvisor({});
+    expect(wrk.status).toBe("typed_mind_workshop_transport_rules_ready");
+    expect(wrk.remoteJobTtlSecs).toBe(120);
+    expect(wrk.connectionLeaseBoundInAdditionToPrincipal).toBe(true);
+    expect(wrk.typedMarketActionsBypassAuthorSession).toBe(true);
+    expect(wrk.offlineBareConnectionReleasesIdleSessionImmediately).toBe(true);
+    expect(wrk.allResponsesStrictlyBounded).toBe(true);
+    expect(wrk.rules).toHaveLength(3);
+    expect(wrk.checkMindsCommand).toBe("+minds");
+    expect(wrk.checkMarketCommand).toBe("+market");
+    expect(wrk.checkCoreCommand).toBe("+core");
+
+    // 2. Coprates Eligibility & Configured Mind Counter Venue Gate
+    const adm = buildCopratesVenueAdmissionRulesAdvisor({});
+    expect(adm.status).toBe("coprates_venue_admission_rules_ready");
+    expect(adm.eligibilityFormatVersion).toBe(1);
+    expect(adm.historicalPaidUseAllowed).toBe(false);
+    expect(adm.requiresLiveRepublicFactionMembership).toBe(true);
+    expect(adm.requiresPhysicalPresenceAtMindCatalogCounter).toBe(true);
+    expect(adm.forwardsIndivisibleAndWornPartRefusalToPortGate).toBe(true);
+    expect(adm.rules).toHaveLength(3);
+    expect(adm.checkMindsCommand).toBe("+minds");
+    expect(adm.checkMarketCommand).toBe("+market");
+    expect(adm.checkCoopCommand).toBe("+coop");
   });
 });

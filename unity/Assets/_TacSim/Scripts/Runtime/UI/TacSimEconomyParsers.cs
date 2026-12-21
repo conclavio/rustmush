@@ -30977,6 +30977,50 @@ namespace TacSim.UI
             plan.Rules.Add(new UnderwritingProductDeclarationsRuleRow { Id = "approved_conduct_roles_and_ungoverned_core_void_exclusion", Label = "Pinned Safe-Conduct Approvals (Escort/Transit) & Ungoverned-Core Void Exclusion", ValueText = "2 roles (Escort, Transit) · 64 B profile cap · UngovernedCore inspection voids policy with 0 payout", Detail = "ApprovedConductV1 pins exact charter, line, filed revision, certification digest, role-trial digest, and role (Escort or Transit, profile up to 64 bytes) with no duplicate conflicting approvals, while an UngovernedCore exclusion voids the policy with zero payout if a Registry inspection records an ungoverned core during the term." });
             return plan;
         }
+
+        public static TypedMindWorkshopTransportRulesPlan BuildTypedMindWorkshopTransportRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TypedMindWorkshopTransportRulesPlan
+            {
+                RemoteJobTtlSecs = 120,
+                ConnectionLeaseBoundInAdditionToPrincipal = true,
+                TypedMarketActionsBypassAuthorSession = true,
+                OfflineBareConnectionReleasesIdleSessionImmediately = true,
+                AllResponsesStrictlyBounded = true,
+                Status = "typed_mind_workshop_transport_rules_ready",
+                StatusLabel = "120 s Remote TTL · Conn/Lease Bound · Session-Free Typed Market · Offline Idle Release · Bounded",
+                AdvisoryNote = "The typed mind workshop transport binds every call to connection and lease on top of principal and draft receipts (120 s remote job TTL, bounded outputs), dispatches typed market actions without spending an author session, and releases idle offline bare-connection sessions immediately.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new TypedMindWorkshopTransportRuleRow { Id = "typed_workshop_connection_lease_binding_and_zero_client_authority", Label = "Typed Workshop Connection/Lease Binding & Zero Client-Supplied Authority", ValueText = "ConnId + lease bound to actor · exact draft receipt · rejects client actor/validator/raw command", Detail = "The typed mind workshop transport validates request shape and binds the live connection and lease to the actor on top of principal and draft-receipt checks, never accepting client-supplied actor IDs, executable validators, or raw command strings." });
+            plan.Rules.Add(new TypedMindWorkshopTransportRuleRow { Id = "remote_job_120s_ttl_and_typed_market_session_bypass", Label = "120 s Remote Job TTL, Fresh Filed-Source Binding & Session-Free Typed Market", ValueText = "120 s remote TTL · typed Market actions skip author session · FiledSource re-checks lease after read", Detail = "Remote workshop jobs expire after 120 s; typed mind-market requests dispatch ahead of the workshop principal gate so market actions never spend an author session, while filed-source reads re-check the live connection lease after resolution so no prior permission persists." });
+            plan.Rules.Add(new TypedMindWorkshopTransportRuleRow { Id = "offline_bare_connection_session_release_and_bounded_output", Label = "Offline Bare-Connection Idle Release & Bounded InvokeResult Envelope", ValueText = "Offline SSH exec releases idle session immediately · pending remote job holds until answered · bounded", Detail = "For offline authors executing over bare SSH connections, idle workshop sessions release immediately on request completion (or as soon as any pending remote job answers/drops), and every returned MindResponse is strictly size-bounded." });
+            return plan;
+        }
+
+        public static CopratesVenueAdmissionRulesPlan BuildCopratesVenueAdmissionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CopratesVenueAdmissionRulesPlan
+            {
+                EligibilityFormatVersion = 1,
+                HistoricalPaidUseAllowed = false,
+                RequiresLiveRepublicFactionMembership = true,
+                RequiresPhysicalPresenceAtMindCatalogCounter = true,
+                ForwardsIndivisibleAndWornPartRefusalToPortGate = true,
+                Status = "coprates_venue_admission_rules_ready",
+                StatusLabel = "Coprates Live Republic Member Gate · Physical Mind Counter Presence · Native Port-Gate Forwarding",
+                AdvisoryNote = "Coprates House fresh purchases and renewals require live Republic faction membership (no historical-paid bypass), while the configured mind catalog counter enforces physical Presence::Here layered over full native PortVenueGate forwarding (indivisible checks, worn-part refusal, and locker/escrow receipts).",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new CopratesVenueAdmissionRuleRow { Id = "coprates_house_fresh_purchase_and_renewal_membership_gate", Label = "Coprates House Fresh Purchase & Renewal Republic Membership Gate", ValueText = "buyer_eligibility v1 · fresh_house_purchase_and_renewal · live Republic member · no historical override", Detail = "Buying or renewing a Coprates House mind line requires live Republic faction membership evaluated against an active, non-going player actor through the pinned DefinitionRegistry descriptor; historical paid use never bypasses fresh purchase or renewal admission." });
+            plan.Rules.Add(new CopratesVenueAdmissionRuleRow { Id = "configured_mind_catalog_counter_physical_presence_gate", Label = "Physical Presence Required at Configured Mind Catalog Counter", ValueText = "Presence::Here in configured counter room · layered over complete PortVenueGate", Detail = "Transactions at the configured mind catalog venue layer physical room presence (Presence::Here inside the counter room) on top of the ordinary port venue gate, refusing remote actors with a prompt to visit the counter." });
+            plan.Rules.Add(new CopratesVenueAdmissionRuleRow { Id = "port_gate_forwarding_for_indivisible_worn_parts_and_lockers", Label = "Full Port-Gate Forwarding for Indivisible Parts, Worn-Part Refusal & Lockers", ValueText = "Forwards indivisible · house_takes refuses worn parts · preserves intact parts, bulk & locker receives", Detail = "The launch venue gate forwards indivisible checks, house_takes (refusing worn parts while admitting intact parts and worn bulk), locker/scrap/escrow receives_at, governed endpoints, port sellers, and signatories directly to the native port gate." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42180,5 +42224,53 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckCreditCommand = "+credit";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class TypedMindWorkshopTransportRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TypedMindWorkshopTransportRulesPlan
+    {
+        public int RemoteJobTtlSecs = 120;
+        public bool ConnectionLeaseBoundInAdditionToPrincipal = true;
+        public bool TypedMarketActionsBypassAuthorSession = true;
+        public bool OfflineBareConnectionReleasesIdleSessionImmediately = true;
+        public bool AllResponsesStrictlyBounded = true;
+        public List<TypedMindWorkshopTransportRuleRow> Rules { get; } = new List<TypedMindWorkshopTransportRuleRow>();
+        public string Status = "typed_mind_workshop_transport_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class CopratesVenueAdmissionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CopratesVenueAdmissionRulesPlan
+    {
+        public int EligibilityFormatVersion = 1;
+        public bool HistoricalPaidUseAllowed = false;
+        public bool RequiresLiveRepublicFactionMembership = true;
+        public bool RequiresPhysicalPresenceAtMindCatalogCounter = true;
+        public bool ForwardsIndivisibleAndWornPartRefusalToPortGate = true;
+        public List<CopratesVenueAdmissionRuleRow> Rules { get; } = new List<CopratesVenueAdmissionRuleRow>();
+        public string Status = "coprates_venue_admission_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
     }
 }
