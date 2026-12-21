@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeRegionBiomeReadiness,
+  auditCatalogRegionAtlas,
   CANONICAL_2350_BANNED_TERMS,
   healRegionBiomePack,
+  isRegionBiomePackDoc,
 } from "./region-biome-audit";
 import { buildNewStationDraft, previewWizardDraftQuality } from "./studio-wizards";
 import {
@@ -137,5 +139,68 @@ describe("region-biome-audit", () => {
     expect(healed.healedFilesCount).toBe(1);
     expect(healed.reportAfter.overallGrade).toBe("A");
     expect(healed.reportAfter.overallScore).toBe(100);
+  });
+
+  it("audits all 15 shipped atlas/region.*.json packs as a unified Celestial Body & Biome Atlas", () => {
+    const atlasDir = path.resolve(process.cwd(), "../crates/tacsim/content/atlas");
+    const files = readdirSync(atlasDir)
+      .filter((f) => f.startsWith("region.") && f.endsWith(".json"))
+      .sort();
+    const packs = files.map((file) => ({
+      packId: `atlas/${file}`,
+      doc: JSON.parse(readFileSync(path.join(atlasDir, file), "utf8")) as JsonValue,
+    }));
+
+    const atlas = auditCatalogRegionAtlas(packs);
+    expect(atlas.totalPacks).toBe(15);
+    expect(atlas.readyPackCount).toBe(15);
+    expect(atlas.blockedPackCount).toBe(0);
+    expect(atlas.totalRegions).toBe(15);
+    expect(atlas.totalLocalities).toBe(13);
+    expect(atlas.packsWithoutLocalityCount).toBe(2);
+    expect(atlas.themeCompliantPackCount).toBe(15);
+    expect(atlas.distinctBodies).toEqual([
+      "ceres",
+      "deimos",
+      "kirkwood",
+      "luna",
+      "mars",
+      "mercury",
+      "phobos",
+      "titan",
+      "vesta",
+    ]);
+    expect(atlas.distinctSurfaces).toEqual(["regolith"]);
+    expect(atlas.bodySummaries[0]?.body).toBe("ceres");
+    expect(atlas.bodySummaries[0]?.packCount).toBe(7);
+    expect(atlas.errorCount).toBe(0);
+    expect(atlas.warningCount).toBe(3);
+    expect(atlas.findings.map((f) => f.code)).toEqual([
+      "PACK_WITHOUT_LOCALITY",
+      "PACK_WITHOUT_LOCALITY",
+      "NARROW_SURFACE_BIOME_VARIETY",
+    ]);
+    expect(atlas.atlasScore).toBe(82);
+    expect(atlas.grade).toBe("B");
+    expect(atlas.markdownReport).toContain("## Region Biome Atlas & Celestial Body Coverage Matrix");
+    expect(atlas.markdownReport).toContain("`ceres`");
+    expect(atlas.markdownReport).toContain("atlas/region.kirkwood_depot.json");
+  });
+
+  it("reports EMPTY_REGION_ATLAS Grade F (0%) when empty and filters out corridor lane packs", () => {
+    const corridorWithRegion: JsonValue = {
+      manifest: { id: "tacsim.lane.test", kind: "rules_definition", version: 1, requires: [] },
+      entries: {
+        sol: { kind: "region", def: { name: "Sol System", kind: "system" } },
+        port_a: { kind: "port", def: { name: "Port A", location: "a" } },
+      },
+    };
+    expect(isRegionBiomePackDoc(corridorWithRegion)).toBe(false);
+    const empty = auditCatalogRegionAtlas([{ packId: "corridor/test.json", doc: corridorWithRegion }]);
+    expect(empty.totalPacks).toBe(0);
+    expect(empty.atlasScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.errorCount).toBe(1);
+    expect(empty.findings[0]?.code).toBe("EMPTY_REGION_ATLAS");
   });
 });

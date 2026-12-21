@@ -605,3 +605,465 @@ export function healRegionBiomePack(doc: JsonValue): RegionBiomeHealResult {
       : "Region biome pack already satisfies all schema and 2350 theme checks.",
   };
 }
+
+// =========================================================================
+// Multi-Pack Region Biome Atlas & Celestial Body Coverage Matrix
+// (PR 264 / Engine #146)
+// =========================================================================
+
+export type RegionAtlasFindingCode =
+  | "EMPTY_REGION_ATLAS"
+  | "REGION_PACK_NOT_READY"
+  | "DUPLICATE_REGION_ID"
+  | "DUPLICATE_LOCALITY_ID"
+  | "THEME_GUARDRAIL_GAP"
+  | "UNSET_CELESTIAL_BODY"
+  | "PACK_WITHOUT_LOCALITY"
+  | "NARROW_SURFACE_BIOME_VARIETY"
+  | "NARROW_BODY_COVERAGE";
+
+export interface RegionAtlasPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface RegionAtlasFinding {
+  severity: "error" | "warning";
+  code: RegionAtlasFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface RegionAtlasPackEntry {
+  packId: string;
+  primaryRegionId: string;
+  primaryName: string;
+  body: string;
+  regionKind: string;
+  surface: string;
+  groundResolutionCm: number;
+  regionCount: number;
+  localityCount: number;
+  totalAreaKm2: number;
+  has2350ThemeGuardrails: boolean;
+  readinessScore: number;
+  grade: RegionBiomeGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+}
+
+export interface RegionAtlasBodySummary {
+  body: string;
+  packCount: number;
+  regionCount: number;
+  localityCount: number;
+  totalAreaKm2: number;
+  surfaces: string[];
+  readyPackCount: number;
+}
+
+export interface CatalogRegionAtlasReport {
+  totalPacks: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  totalRegions: number;
+  totalLocalities: number;
+  packsWithoutLocalityCount: number;
+  totalAreaKm2: number;
+  themeCompliantPackCount: number;
+  averageReadinessScore: number;
+  distinctBodies: string[];
+  distinctSurfaces: string[];
+  distinctRegionKinds: string[];
+  bodySummaries: RegionAtlasBodySummary[];
+  packs: RegionAtlasPackEntry[];
+  errorCount: number;
+  warningCount: number;
+  atlasScore: number;
+  grade: RegionBiomeGrade;
+  findings: RegionAtlasFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+/**
+ * Returns true if `doc` is a standalone region biome pack (contains at least
+ * one `region` entry and no corridor `port`/`route` entries).
+ */
+export function isRegionBiomePackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!isObj(doc)) return false;
+  const entries = doc.entries;
+  if (!isObj(entries)) return false;
+  let hasRegion = false;
+  for (const val of Object.values(entries)) {
+    if (!isObj(val)) continue;
+    const kind = typeof val.kind === "string" ? val.kind : "";
+    if (kind === "port" || kind === "route") return false;
+    if (kind === "region" && isObj(val.def)) hasRegion = true;
+  }
+  return hasRegion;
+}
+
+/**
+ * Audits a multi-pack catalog of `atlas/region.*.json` biome packs across
+ * celestial bodies, total authored area, surface biome diversity, locality
+ * coverage, 2350 prose guardrails, and cross-pack ID collisions.
+ */
+export function auditCatalogRegionAtlas(
+  inputs: readonly RegionAtlasPackInput[],
+): CatalogRegionAtlasReport {
+  const packs: RegionAtlasPackEntry[] = [];
+  const allBodies = new Set<string>();
+  const allSurfaces = new Set<string>();
+  const allRegionKinds = new Set<string>();
+
+  const regionIdOwners = new Map<string, string[]>();
+  const localityIdOwners = new Map<string, string[]>();
+  const bodyAgg = new Map<
+    string,
+    {
+      packCount: number;
+      regionCount: number;
+      localityCount: number;
+      totalAreaKm2: number;
+      surfaces: Set<string>;
+      readyPackCount: number;
+    }
+  >();
+
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (!input || !isRegionBiomePackDoc(input.doc)) continue;
+
+    const root = input.doc as Record<string, unknown>;
+    const entries = root.entries as Record<string, Record<string, unknown>>;
+    const manifest = isObj(root.manifest) ? root.manifest : null;
+    const manifestId = manifest && typeof manifest.id === "string" ? manifest.id.trim() : "";
+
+    const regionKeys = Object.keys(entries)
+      .filter((k) => isObj(entries[k]) && entries[k]!.kind === "region" && isObj(entries[k]!.def))
+      .sort(cmpOrdinal);
+    const localityKeys = Object.keys(entries)
+      .filter((k) => isObj(entries[k]) && entries[k]!.kind === "locality" && isObj(entries[k]!.def))
+      .sort(cmpOrdinal);
+
+    if (regionKeys.length === 0) continue;
+
+    const primaryRegionId = regionKeys[0]!;
+    const primaryDef = entries[primaryRegionId]!.def as Record<string, unknown>;
+    const trimmedInputPackId = (input.packId ?? "").trim();
+    const packId = trimmedInputPackId || manifestId || primaryRegionId || `region_${i + 1}`;
+    const rawPrimaryName = typeof primaryDef.name === "string" ? primaryDef.name.trim() : "";
+    const primaryName = rawPrimaryName || primaryRegionId;
+    const rawBody = typeof primaryDef.body === "string" ? primaryDef.body.trim().toLowerCase() : "";
+    const body = rawBody || "unset";
+    const rawRegionKind = typeof primaryDef.kind === "string" ? primaryDef.kind.trim() : "";
+    const regionKind = rawRegionKind || "unknown";
+    const primaryBg = isObj(primaryDef.background) ? primaryDef.background : null;
+    const rawSurface =
+      primaryBg && typeof primaryBg.surface === "string"
+        ? primaryBg.surface.trim().toLowerCase()
+        : "";
+    const surface = rawSurface || "unset";
+    const groundResolutionCm =
+      typeof primaryDef.ground_resolution_cm === "number" &&
+      Number.isFinite(primaryDef.ground_resolution_cm)
+        ? roundAwayFromZero(primaryDef.ground_resolution_cm)
+        : 0;
+
+    const packSurfaces = new Set<string>();
+    for (const rk of regionKeys) {
+      const owners = regionIdOwners.get(rk) ?? [];
+      owners.push(packId);
+      regionIdOwners.set(rk, owners);
+
+      const rDef = entries[rk]!.def as Record<string, unknown>;
+      const rBody = typeof rDef.body === "string" ? rDef.body.trim().toLowerCase() : "";
+      if (rBody) allBodies.add(rBody);
+      const rKind = typeof rDef.kind === "string" ? rDef.kind.trim() : "";
+      if (rKind) allRegionKinds.add(rKind);
+      const rBg = isObj(rDef.background) ? rDef.background : null;
+      const rSurf =
+        rBg && typeof rBg.surface === "string" ? rBg.surface.trim().toLowerCase() : "";
+      if (rSurf) {
+        allSurfaces.add(rSurf);
+        packSurfaces.add(rSurf);
+      }
+    }
+
+    for (const lk of localityKeys) {
+      const owners = localityIdOwners.get(lk) ?? [];
+      owners.push(packId);
+      localityIdOwners.set(lk, owners);
+    }
+
+    const readiness = analyzeRegionBiomeReadiness(input.doc);
+
+    const agg = bodyAgg.get(body) ?? {
+      packCount: 0,
+      regionCount: 0,
+      localityCount: 0,
+      totalAreaKm2: 0,
+      surfaces: new Set<string>(),
+      readyPackCount: 0,
+    };
+    agg.packCount += 1;
+    agg.regionCount += readiness.regionCount;
+    agg.localityCount += readiness.localityCount;
+    agg.totalAreaKm2 += readiness.totalAreaKm2;
+    for (const s of packSurfaces) agg.surfaces.add(s);
+    if (readiness.readyForRelease) agg.readyPackCount += 1;
+    bodyAgg.set(body, agg);
+
+    packs.push({
+      packId,
+      primaryRegionId,
+      primaryName,
+      body,
+      regionKind,
+      surface,
+      groundResolutionCm,
+      regionCount: readiness.regionCount,
+      localityCount: readiness.localityCount,
+      totalAreaKm2: readiness.totalAreaKm2,
+      has2350ThemeGuardrails: readiness.has2350ThemeGuardrails,
+      readinessScore: readiness.readinessScore,
+      grade: readiness.grade,
+      readyForRelease: readiness.readyForRelease,
+      errorCount: readiness.errorCount,
+      warningCount: readiness.warningCount,
+    });
+  }
+
+  // Sort weakest-first deterministically
+  packs.sort(
+    (a, b) =>
+      a.readinessScore - b.readinessScore ||
+      a.localityCount - b.localityCount ||
+      cmpOrdinal(a.primaryRegionId, b.primaryRegionId) ||
+      cmpOrdinal(a.packId, b.packId),
+  );
+
+  const distinctBodies = Array.from(allBodies).sort(cmpOrdinal);
+  const distinctSurfaces = Array.from(allSurfaces).sort(cmpOrdinal);
+  const distinctRegionKinds = Array.from(allRegionKinds).sort(cmpOrdinal);
+
+  const bodySummaries: RegionAtlasBodySummary[] = Array.from(bodyAgg.entries())
+    .map(([bName, agg]) => ({
+      body: bName,
+      packCount: agg.packCount,
+      regionCount: agg.regionCount,
+      localityCount: agg.localityCount,
+      totalAreaKm2: round3(agg.totalAreaKm2),
+      surfaces: Array.from(agg.surfaces).sort(cmpOrdinal),
+      readyPackCount: agg.readyPackCount,
+    }))
+    .sort((a, b) => b.packCount - a.packCount || cmpOrdinal(a.body, b.body));
+
+  const findings: RegionAtlasFinding[] = [];
+  if (packs.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_REGION_ATLAS",
+      targetId: "atlas",
+      message: "No valid region biome packs were supplied to audit.",
+    });
+  } else {
+    for (const p of packs) {
+      if (!p.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "REGION_PACK_NOT_READY",
+          targetId: p.packId,
+          message: `Region pack '${p.packId}' (${p.primaryName}) is not release-ready (Grade ${p.grade} ${p.readinessScore}%, ${p.errorCount}e/${p.warningCount}w).`,
+        });
+      }
+    }
+
+    const sortedRegIds = Array.from(regionIdOwners.keys()).sort(cmpOrdinal);
+    for (const rid of sortedRegIds) {
+      const owners = regionIdOwners.get(rid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinal);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_REGION_ID",
+          targetId: rid,
+          message: `Duplicate region entry '${rid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    const sortedLocIds = Array.from(localityIdOwners.keys()).sort(cmpOrdinal);
+    for (const lid of sortedLocIds) {
+      const owners = localityIdOwners.get(lid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinal);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_LOCALITY_ID",
+          targetId: lid,
+          message: `Duplicate locality entry '${lid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    for (const p of packs) {
+      if (!p.has2350ThemeGuardrails) {
+        findings.push({
+          severity: "warning",
+          code: "THEME_GUARDRAIL_GAP",
+          targetId: p.packId,
+          message: `Region pack '${p.packId}' is missing canonical TacSim 2350 theme guardrails.`,
+        });
+      }
+    }
+
+    for (const p of packs) {
+      if (p.body === "unset") {
+        findings.push({
+          severity: "warning",
+          code: "UNSET_CELESTIAL_BODY",
+          targetId: p.packId,
+          message: `Region pack '${p.packId}' does not declare a celestial body.`,
+        });
+      }
+    }
+
+    for (const p of packs) {
+      if (p.localityCount === 0) {
+        findings.push({
+          severity: "warning",
+          code: "PACK_WITHOUT_LOCALITY",
+          targetId: p.packId,
+          message: `Region pack '${p.packId}' defines zero localities; add a port, depot, relay, or outpost footprint.`,
+        });
+      }
+    }
+
+    if (packs.length >= 2 && distinctSurfaces.length < 2) {
+      const surfTxt = distinctSurfaces.length > 0 ? distinctSurfaces.join(", ") : "none";
+      findings.push({
+        severity: "warning",
+        code: "NARROW_SURFACE_BIOME_VARIETY",
+        targetId: "atlas",
+        message: `Atlas packs share only ${distinctSurfaces.length} surface biome (${surfTxt}); diversify with rock, ice, or sand terrains.`,
+      });
+    }
+
+    if (packs.length >= 2 && distinctBodies.length < 2) {
+      const bodyTxt = distinctBodies.length > 0 ? distinctBodies.join(", ") : "none";
+      findings.push({
+        severity: "warning",
+        code: "NARROW_BODY_COVERAGE",
+        targetId: "atlas",
+        message: `Atlas covers only ${distinctBodies.length} celestial body (${bodyTxt}); expand across Belt, Mars, or outer bodies.`,
+      });
+    }
+  }
+
+  let readyPackCount = 0;
+  let totalRegions = 0;
+  let totalLocalities = 0;
+  let packsWithoutLocalityCount = 0;
+  let areaSum = 0;
+  let themeCompliantPackCount = 0;
+  let sumReadiness = 0;
+  for (const p of packs) {
+    if (p.readyForRelease) readyPackCount += 1;
+    totalRegions += p.regionCount;
+    totalLocalities += p.localityCount;
+    if (p.localityCount === 0) packsWithoutLocalityCount += 1;
+    areaSum += p.totalAreaKm2;
+    if (p.has2350ThemeGuardrails) themeCompliantPackCount += 1;
+    sumReadiness += p.readinessScore;
+  }
+
+  const totalPacks = packs.length;
+  const blockedPackCount = totalPacks - readyPackCount;
+  const totalAreaKm2 = round3(areaSum);
+  const averageReadinessScore =
+    totalPacks === 0 ? 0 : roundAwayFromZero(sumReadiness / totalPacks);
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const atlasScore =
+    totalPacks === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
+  const grade = gradeForScore(atlasScore);
+
+  const summary = `Region Atlas Grade ${grade} (${atlasScore}%) · ${totalPacks} pack(s) · ${readyPackCount}/${totalPacks} ready · ${distinctBodies.length} body(ies) · ${distinctSurfaces.length} surface(s) · ${totalLocalities} locality(ies) · ${totalAreaKm2} km² · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Region Biome Atlas & Celestial Body Coverage Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${atlasScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Atlas Footprint:** ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready) · ${totalRegions} region(s) · ${totalLocalities} locality(ies) · ${totalAreaKm2} km² · avg readiness ${averageReadinessScore}%`,
+    `- **Celestial Bodies:** ${distinctBodies.length} (${distinctBodies.length > 0 ? distinctBodies.join(", ") : "none"})`,
+    `- **Surface Biomes:** ${distinctSurfaces.length} (${distinctSurfaces.length > 0 ? distinctSurfaces.join(", ") : "none"})`,
+    `- **2350 Guardrails:** ${themeCompliantPackCount}/${totalPacks} compliant`,
+  ];
+
+  if (bodySummaries.length > 0) {
+    mdLines.push(
+      "",
+      "### Celestial Body Coverage",
+      "",
+      "| Body | Packs | Regions | Localities | Area (km²) | Surfaces | Ready |",
+      "| :--- | :---: | :---: | :---: | :---: | :--- | :---: |",
+    );
+    for (const b of bodySummaries) {
+      const surfCol = b.surfaces.length > 0 ? b.surfaces.join(", ") : "unset";
+      mdLines.push(
+        `| \`${b.body}\` | ${b.packCount} | ${b.regionCount} | ${b.localityCount} | ${b.totalAreaKm2} | ${surfCol} | ${b.readyPackCount}/${b.packCount} |`,
+      );
+    }
+  }
+
+  if (packs.length > 0) {
+    mdLines.push(
+      "",
+      "### Region Packs (Weakest First)",
+      "",
+      "| Pack | Body | Kind | Surface | Localities | Area (km²) | 2350 | Readiness |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const p of packs) {
+      mdLines.push(
+        `| \`${p.packId}\` (${p.primaryName}) | ${p.body} | ${p.regionKind} | ${p.surface} | ${p.localityCount} | ${p.totalAreaKm2} | ${p.has2350ThemeGuardrails ? "OK" : "Gap"} | ${p.grade} (${p.readinessScore}%) |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalPacks,
+    readyPackCount,
+    blockedPackCount,
+    totalRegions,
+    totalLocalities,
+    packsWithoutLocalityCount,
+    totalAreaKm2,
+    themeCompliantPackCount,
+    averageReadinessScore,
+    distinctBodies,
+    distinctSurfaces,
+    distinctRegionKinds,
+    bodySummaries,
+    packs,
+    errorCount,
+    warningCount,
+    atlasScore,
+    grade,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

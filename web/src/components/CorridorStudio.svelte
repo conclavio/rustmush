@@ -66,6 +66,7 @@
     healRelayNetworkCoverage,
     syncRelayStationCoverage,
   } from "$lib/content/relay-coverage-audit";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
   import OuterBodiesStudio from "./OuterBodiesStudio.svelte";
   import StorefrontEconomicsPanel from "./StorefrontEconomicsPanel.svelte";
@@ -74,10 +75,12 @@
   let {
     documentJson,
     catalog = null,
+    stagedFiles = [],
     onChange,
   }: {
     documentJson: JsonValue | null;
     catalog?: CatalogData | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
@@ -2096,6 +2099,8 @@
           {:else if activeEntry.def.background && typeof activeEntry.def.background === "object"}
             <RegionBiomePanel
               def={activeEntry.def}
+              doc={documentJson}
+              {stagedFiles}
               onChangeDef={(nextDef) => commitDef(nextDef)}
             />
           {:else}

@@ -103,6 +103,10 @@ namespace TacSim.Tests
             Assert.AreEqual(100, view.LastRegionBiomeAudit.BiomeScore);
             Assert.AreEqual(40, view.LastRegionBiomeAudit.GridCols);
             Assert.AreEqual(40, view.LastRegionBiomeAudit.GridRows);
+            Assert.IsNotNull(view.LastRegionAtlas);
+            Assert.AreEqual(1, view.LastRegionAtlas.TotalPacks);
+            Assert.AreEqual(1, view.LastRegionAtlas.DistinctBodies.Count);
+            Assert.IsTrue(view.TelemetryText.Contains("Region Atlas Grade"));
 
             Object.DestroyImmediate(host);
 

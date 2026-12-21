@@ -2,6 +2,8 @@
 // for Unity Content Studio (parity with web/src/lib/content/region-biome-audit.ts — Engine #107).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -629,6 +631,523 @@ namespace TacSim.UI
                     ? $"Healed region biome pack ({totalActions} action(s): Grade {before.Grade} {before.ReadinessScore}% -> Grade {after.Grade} {after.ReadinessScore}%)."
                     : "Region biome pack already satisfies all schema and 2350 theme checks.",
             };
+        }
+
+        // =========================================================================
+        // Multi-Pack Region Biome Atlas & Celestial Body Coverage Matrix
+        // (PR 264 / Engine #146)
+        // =========================================================================
+
+        public sealed class StudioRegionAtlasPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioRegionAtlasFinding
+        {
+            public string Severity = "error";
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioRegionAtlasPackEntry
+        {
+            public string PackId = string.Empty;
+            public string PrimaryRegionId = string.Empty;
+            public string PrimaryName = string.Empty;
+            public string Body = "unset";
+            public string RegionKind = "unknown";
+            public string Surface = "unset";
+            public int GroundResolutionCm;
+            public int RegionCount;
+            public int LocalityCount;
+            public double TotalAreaKm2;
+            public bool Has2350ThemeGuardrails;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public sealed class StudioRegionAtlasBodySummary
+        {
+            public string Body = "unset";
+            public int PackCount;
+            public int RegionCount;
+            public int LocalityCount;
+            public double TotalAreaKm2;
+            public readonly List<string> Surfaces = new List<string>();
+            public int ReadyPackCount;
+        }
+
+        public sealed class StudioCatalogRegionAtlasReport
+        {
+            public int TotalPacks;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int TotalRegions;
+            public int TotalLocalities;
+            public int PacksWithoutLocalityCount;
+            public double TotalAreaKm2;
+            public int ThemeCompliantPackCount;
+            public int AverageReadinessScore;
+            public readonly List<string> DistinctBodies = new List<string>();
+            public readonly List<string> DistinctSurfaces = new List<string>();
+            public readonly List<string> DistinctRegionKinds = new List<string>();
+            public readonly List<StudioRegionAtlasBodySummary> BodySummaries = new List<StudioRegionAtlasBodySummary>();
+            public readonly List<StudioRegionAtlasPackEntry> Packs = new List<StudioRegionAtlasPackEntry>();
+            public int ErrorCount;
+            public int WarningCount;
+            public int AtlasScore;
+            public string Grade = "F";
+            public readonly List<StudioRegionAtlasFinding> Findings = new List<StudioRegionAtlasFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static int RoundIntAwayAtlas(double v)
+        {
+            return v >= 0.0 ? (int)Math.Floor(v + 0.5) : -(int)Math.Floor(-v + 0.5);
+        }
+
+        private static double Round3Atlas(double v)
+        {
+            return RoundIntAwayAtlas(v * 1000.0) / 1000.0;
+        }
+
+        private static string FormatAreaKm2(double v)
+        {
+            return v.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        public static bool IsRegionBiomePackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            bool hasRegion = false;
+            foreach (var kv in entries.AsObject())
+            {
+                var val = kv.Value;
+                if (val == null || !val.IsObject) continue;
+                string kind = val.Str("kind", string.Empty);
+                if (kind == "port" || kind == "route") return false;
+                if (kind == "region" && val["def"].IsObject) hasRegion = true;
+            }
+            return hasRegion;
+        }
+
+        private sealed class BodyAccumulator
+        {
+            public int PackCount;
+            public int RegionCount;
+            public int LocalityCount;
+            public double TotalAreaKm2;
+            public readonly HashSet<string> Surfaces = new HashSet<string>(StringComparer.Ordinal);
+            public int ReadyPackCount;
+        }
+
+        public static StudioCatalogRegionAtlasReport AuditCatalogRegionAtlas(
+            IReadOnlyList<StudioRegionAtlasPackInput> inputs)
+        {
+            var rep = new StudioCatalogRegionAtlasReport();
+            var allBodies = new HashSet<string>(StringComparer.Ordinal);
+            var allSurfaces = new HashSet<string>(StringComparer.Ordinal);
+            var allRegionKinds = new HashSet<string>(StringComparer.Ordinal);
+
+            var regionIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var localityIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var bodyAgg = new Dictionary<string, BodyAccumulator>(StringComparer.Ordinal);
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || !IsRegionBiomePackDoc(input.Doc)) continue;
+
+                    var entriesObj = input.Doc["entries"].AsObject();
+                    var manifest = input.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+
+                    var regionKeys = new List<string>();
+                    var localityKeys = new List<string>();
+                    foreach (var kv in entriesObj)
+                    {
+                        if (kv.Value == null || !kv.Value.IsObject || !kv.Value["def"].IsObject) continue;
+                        string knd = kv.Value.Str("kind", string.Empty);
+                        if (knd == "region") regionKeys.Add(kv.Key);
+                        else if (knd == "locality") localityKeys.Add(kv.Key);
+                    }
+                    regionKeys.Sort(StringComparer.Ordinal);
+                    localityKeys.Sort(StringComparer.Ordinal);
+                    if (regionKeys.Count == 0) continue;
+
+                    string primaryRegionId = regionKeys[0];
+                    var primaryDef = entriesObj[primaryRegionId]["def"];
+                    string trimmedInputPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedInputPackId)
+                        ? trimmedInputPackId
+                        : (!string.IsNullOrEmpty(manifestId)
+                            ? manifestId
+                            : (!string.IsNullOrEmpty(primaryRegionId) ? primaryRegionId : $"region_{i + 1}"));
+                    string rawPrimaryName = primaryDef.Str("name", string.Empty).Trim();
+                    string primaryName = string.IsNullOrEmpty(rawPrimaryName) ? primaryRegionId : rawPrimaryName;
+                    string rawBody = primaryDef.Str("body", string.Empty).Trim().ToLowerInvariant();
+                    string body = string.IsNullOrEmpty(rawBody) ? "unset" : rawBody;
+                    string rawRegionKind = primaryDef.Str("kind", string.Empty).Trim();
+                    string regionKind = string.IsNullOrEmpty(rawRegionKind) ? "unknown" : rawRegionKind;
+                    var primaryBg = primaryDef["background"];
+                    string rawSurface = primaryBg != null && primaryBg.IsObject
+                        ? primaryBg.Str("surface", string.Empty).Trim().ToLowerInvariant()
+                        : string.Empty;
+                    string surface = string.IsNullOrEmpty(rawSurface) ? "unset" : rawSurface;
+                    var resNode = primaryDef["ground_resolution_cm"];
+                    int groundResolutionCm = resNode != null && resNode.IsNumber && !double.IsNaN(resNode.AsDouble(double.NaN)) && !double.IsInfinity(resNode.AsDouble(double.NaN))
+                        ? RoundIntAwayAtlas(resNode.AsDouble(0.0))
+                        : 0;
+
+                    var packSurfaces = new HashSet<string>(StringComparer.Ordinal);
+                    for (int r = 0; r < regionKeys.Count; r++)
+                    {
+                        string rk = regionKeys[r];
+                        if (!regionIdOwners.TryGetValue(rk, out var rOwners))
+                        {
+                            rOwners = new List<string>();
+                            regionIdOwners[rk] = rOwners;
+                        }
+                        rOwners.Add(packId);
+
+                        var rDef = entriesObj[rk]["def"];
+                        string rBody = rDef.Str("body", string.Empty).Trim().ToLowerInvariant();
+                        if (!string.IsNullOrEmpty(rBody)) allBodies.Add(rBody);
+                        string rKind = rDef.Str("kind", string.Empty).Trim();
+                        if (!string.IsNullOrEmpty(rKind)) allRegionKinds.Add(rKind);
+                        var rBg = rDef["background"];
+                        string rSurf = rBg != null && rBg.IsObject ? rBg.Str("surface", string.Empty).Trim().ToLowerInvariant() : string.Empty;
+                        if (!string.IsNullOrEmpty(rSurf))
+                        {
+                            allSurfaces.Add(rSurf);
+                            packSurfaces.Add(rSurf);
+                        }
+                    }
+
+                    for (int l = 0; l < localityKeys.Count; l++)
+                    {
+                        string lk = localityKeys[l];
+                        if (!localityIdOwners.TryGetValue(lk, out var lOwners))
+                        {
+                            lOwners = new List<string>();
+                            localityIdOwners[lk] = lOwners;
+                        }
+                        lOwners.Add(packId);
+                    }
+
+                    var readiness = AnalyzeReadiness(input.Doc);
+
+                    if (!bodyAgg.TryGetValue(body, out var agg))
+                    {
+                        agg = new BodyAccumulator();
+                        bodyAgg[body] = agg;
+                    }
+                    agg.PackCount += 1;
+                    agg.RegionCount += readiness.RegionCount;
+                    agg.LocalityCount += readiness.LocalityCount;
+                    agg.TotalAreaKm2 += readiness.TotalAreaKm2;
+                    foreach (var s in packSurfaces) agg.Surfaces.Add(s);
+                    if (readiness.ReadyForRelease) agg.ReadyPackCount += 1;
+
+                    rep.Packs.Add(new StudioRegionAtlasPackEntry
+                    {
+                        PackId = packId,
+                        PrimaryRegionId = primaryRegionId,
+                        PrimaryName = primaryName,
+                        Body = body,
+                        RegionKind = regionKind,
+                        Surface = surface,
+                        GroundResolutionCm = groundResolutionCm,
+                        RegionCount = readiness.RegionCount,
+                        LocalityCount = readiness.LocalityCount,
+                        TotalAreaKm2 = readiness.TotalAreaKm2,
+                        Has2350ThemeGuardrails = readiness.Has2350ThemeGuardrails,
+                        ReadinessScore = readiness.ReadinessScore,
+                        Grade = readiness.Grade,
+                        ReadyForRelease = readiness.ReadyForRelease,
+                        ErrorCount = readiness.ErrorCount,
+                        WarningCount = readiness.WarningCount,
+                    });
+                }
+            }
+
+            // Sort weakest-first deterministically
+            rep.Packs.Sort((a, b) =>
+            {
+                int c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                c = a.LocalityCount.CompareTo(b.LocalityCount);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.PrimaryRegionId, b.PrimaryRegionId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            rep.DistinctBodies.AddRange(allBodies);
+            rep.DistinctBodies.Sort(StringComparer.Ordinal);
+            rep.DistinctSurfaces.AddRange(allSurfaces);
+            rep.DistinctSurfaces.Sort(StringComparer.Ordinal);
+            rep.DistinctRegionKinds.AddRange(allRegionKinds);
+            rep.DistinctRegionKinds.Sort(StringComparer.Ordinal);
+
+            foreach (var kv in bodyAgg)
+            {
+                var bs = new StudioRegionAtlasBodySummary
+                {
+                    Body = kv.Key,
+                    PackCount = kv.Value.PackCount,
+                    RegionCount = kv.Value.RegionCount,
+                    LocalityCount = kv.Value.LocalityCount,
+                    TotalAreaKm2 = Round3Atlas(kv.Value.TotalAreaKm2),
+                    ReadyPackCount = kv.Value.ReadyPackCount,
+                };
+                bs.Surfaces.AddRange(kv.Value.Surfaces);
+                bs.Surfaces.Sort(StringComparer.Ordinal);
+                rep.BodySummaries.Add(bs);
+            }
+            rep.BodySummaries.Sort((a, b) =>
+            {
+                int c = b.PackCount.CompareTo(a.PackCount);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.Body, b.Body);
+            });
+
+            if (rep.Packs.Count == 0)
+            {
+                rep.Findings.Add(new StudioRegionAtlasFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_REGION_ATLAS",
+                    TargetId = "atlas",
+                    Message = "No valid region biome packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var p = rep.Packs[i];
+                    if (!p.ReadyForRelease)
+                    {
+                        rep.Findings.Add(new StudioRegionAtlasFinding
+                        {
+                            Severity = "error",
+                            Code = "REGION_PACK_NOT_READY",
+                            TargetId = p.PackId,
+                            Message = $"Region pack '{p.PackId}' ({p.PrimaryName}) is not release-ready (Grade {p.Grade} {p.ReadinessScore}%, {p.ErrorCount}e/{p.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedRegIds = new List<string>(regionIdOwners.Keys);
+                sortedRegIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedRegIds.Count; i++)
+                {
+                    string rid = sortedRegIds[i];
+                    var owners = regionIdOwners[rid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioRegionAtlasFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_REGION_ID",
+                            TargetId = rid,
+                            Message = $"Duplicate region entry '{rid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedLocIds = new List<string>(localityIdOwners.Keys);
+                sortedLocIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedLocIds.Count; i++)
+                {
+                    string lid = sortedLocIds[i];
+                    var owners = localityIdOwners[lid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioRegionAtlasFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_LOCALITY_ID",
+                            TargetId = lid,
+                            Message = $"Duplicate locality entry '{lid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var p = rep.Packs[i];
+                    if (!p.Has2350ThemeGuardrails)
+                    {
+                        rep.Findings.Add(new StudioRegionAtlasFinding
+                        {
+                            Severity = "warning",
+                            Code = "THEME_GUARDRAIL_GAP",
+                            TargetId = p.PackId,
+                            Message = $"Region pack '{p.PackId}' is missing canonical TacSim 2350 theme guardrails.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var p = rep.Packs[i];
+                    if (p.Body == "unset")
+                    {
+                        rep.Findings.Add(new StudioRegionAtlasFinding
+                        {
+                            Severity = "warning",
+                            Code = "UNSET_CELESTIAL_BODY",
+                            TargetId = p.PackId,
+                            Message = $"Region pack '{p.PackId}' does not declare a celestial body.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var p = rep.Packs[i];
+                    if (p.LocalityCount == 0)
+                    {
+                        rep.Findings.Add(new StudioRegionAtlasFinding
+                        {
+                            Severity = "warning",
+                            Code = "PACK_WITHOUT_LOCALITY",
+                            TargetId = p.PackId,
+                            Message = $"Region pack '{p.PackId}' defines zero localities; add a port, depot, relay, or outpost footprint.",
+                        });
+                    }
+                }
+
+                if (rep.Packs.Count >= 2 && rep.DistinctSurfaces.Count < 2)
+                {
+                    string surfTxt = rep.DistinctSurfaces.Count > 0 ? string.Join(", ", rep.DistinctSurfaces) : "none";
+                    rep.Findings.Add(new StudioRegionAtlasFinding
+                    {
+                        Severity = "warning",
+                        Code = "NARROW_SURFACE_BIOME_VARIETY",
+                        TargetId = "atlas",
+                        Message = $"Atlas packs share only {rep.DistinctSurfaces.Count} surface biome ({surfTxt}); diversify with rock, ice, or sand terrains.",
+                    });
+                }
+
+                if (rep.Packs.Count >= 2 && rep.DistinctBodies.Count < 2)
+                {
+                    string bodyTxt = rep.DistinctBodies.Count > 0 ? string.Join(", ", rep.DistinctBodies) : "none";
+                    rep.Findings.Add(new StudioRegionAtlasFinding
+                    {
+                        Severity = "warning",
+                        Code = "NARROW_BODY_COVERAGE",
+                        TargetId = "atlas",
+                        Message = $"Atlas covers only {rep.DistinctBodies.Count} celestial body ({bodyTxt}); expand across Belt, Mars, or outer bodies.",
+                    });
+                }
+            }
+
+            int readyCount = 0;
+            int totalRegions = 0;
+            int totalLocalities = 0;
+            int packsWithoutLocality = 0;
+            double areaSum = 0.0;
+            int themeCompliant = 0;
+            int sumReadiness = 0;
+            for (int i = 0; i < rep.Packs.Count; i++)
+            {
+                var p = rep.Packs[i];
+                if (p.ReadyForRelease) readyCount += 1;
+                totalRegions += p.RegionCount;
+                totalLocalities += p.LocalityCount;
+                if (p.LocalityCount == 0) packsWithoutLocality += 1;
+                areaSum += p.TotalAreaKm2;
+                if (p.Has2350ThemeGuardrails) themeCompliant += 1;
+                sumReadiness += p.ReadinessScore;
+            }
+
+            rep.TotalPacks = rep.Packs.Count;
+            rep.ReadyPackCount = readyCount;
+            rep.BlockedPackCount = rep.TotalPacks - readyCount;
+            rep.TotalRegions = totalRegions;
+            rep.TotalLocalities = totalLocalities;
+            rep.PacksWithoutLocalityCount = packsWithoutLocality;
+            rep.TotalAreaKm2 = Round3Atlas(areaSum);
+            rep.ThemeCompliantPackCount = themeCompliant;
+            rep.AverageReadinessScore = rep.TotalPacks == 0 ? 0 : RoundIntAwayAtlas(sumReadiness / (double)rep.TotalPacks);
+
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") rep.ErrorCount += 1;
+                else rep.WarningCount += 1;
+            }
+
+            rep.AtlasScore = rep.TotalPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
+            rep.Grade = GradeForScore(rep.AtlasScore);
+
+            string totalAreaStr = FormatAreaKm2(rep.TotalAreaKm2);
+            rep.Summary = $"Region Atlas Grade {rep.Grade} ({rep.AtlasScore}%) · {rep.TotalPacks} pack(s) · {rep.ReadyPackCount}/{rep.TotalPacks} ready · {rep.DistinctBodies.Count} body(ies) · {rep.DistinctSurfaces.Count} surface(s) · {rep.TotalLocalities} locality(ies) · {totalAreaStr} km² · {rep.ErrorCount}e/{rep.WarningCount}w";
+
+            var sb = new StringBuilder();
+            sb.Append("## Region Biome Atlas & Celestial Body Coverage Matrix\n\n");
+            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.AtlasScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Atlas Footprint:** {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} release-ready) · {rep.TotalRegions} region(s) · {rep.TotalLocalities} locality(ies) · {totalAreaStr} km² · avg readiness {rep.AverageReadinessScore}%\n");
+            sb.Append($"- **Celestial Bodies:** {rep.DistinctBodies.Count} ({(rep.DistinctBodies.Count > 0 ? string.Join(", ", rep.DistinctBodies) : "none")})\n");
+            sb.Append($"- **Surface Biomes:** {rep.DistinctSurfaces.Count} ({(rep.DistinctSurfaces.Count > 0 ? string.Join(", ", rep.DistinctSurfaces) : "none")})\n");
+            sb.Append($"- **2350 Guardrails:** {rep.ThemeCompliantPackCount}/{rep.TotalPacks} compliant");
+
+            if (rep.BodySummaries.Count > 0)
+            {
+                sb.Append("\n\n### Celestial Body Coverage\n\n");
+                sb.Append("| Body | Packs | Regions | Localities | Area (km²) | Surfaces | Ready |\n");
+                sb.Append("| :--- | :---: | :---: | :---: | :---: | :--- | :---: |");
+                for (int i = 0; i < rep.BodySummaries.Count; i++)
+                {
+                    var b = rep.BodySummaries[i];
+                    string surfCol = b.Surfaces.Count > 0 ? string.Join(", ", b.Surfaces) : "unset";
+                    sb.Append($"\n| `{b.Body}` | {b.PackCount} | {b.RegionCount} | {b.LocalityCount} | {FormatAreaKm2(b.TotalAreaKm2)} | {surfCol} | {b.ReadyPackCount}/{b.PackCount} |");
+                }
+            }
+
+            if (rep.Packs.Count > 0)
+            {
+                sb.Append("\n\n### Region Packs (Weakest First)\n\n");
+                sb.Append("| Pack | Body | Kind | Surface | Localities | Area (km²) | 2350 | Readiness |\n");
+                sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var p = rep.Packs[i];
+                    sb.Append($"\n| `{p.PackId}` ({p.PrimaryName}) | {p.Body} | {p.RegionKind} | {p.Surface} | {p.LocalityCount} | {FormatAreaKm2(p.TotalAreaKm2)} | {(p.Has2350ThemeGuardrails ? "OK" : "Gap")} | {p.Grade} ({p.ReadinessScore}%) |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                sb.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    sb.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = sb.ToString();
+            return rep;
         }
     }
 }
