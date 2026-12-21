@@ -61052,3 +61052,133 @@ export function buildTacticsMovementCustodyReaderRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface MarketMindHouseProtocolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketMindHouseProtocolRulesPlan {
+  protocolVersionsCount: number;
+  closedTransitionsCount: number;
+  contentDomainsCount: number;
+  manifestOwner: string;
+  manifestKind: string;
+  manifestId: string;
+  manifestVersion: number;
+  dataRefsConferZeroParticipantGrant: boolean;
+  rules: MarketMindHouseProtocolRuleRow[];
+  status: "market_mind_house_protocol_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildMarketMindHouseProtocolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketMindHouseProtocolRulesPlan {
+  const rules: MarketMindHouseProtocolRuleRow[] = [
+    {
+      id: "closed_three_transition_house_purchase_protocol_across_v1_and_v2",
+      label: "Closed 3-Transition House Purchase Protocol (Fund / Grant / Refund · v1 & v2)",
+      valueText: "2 versions (HouseV1, HouseV2) · 3 actions (purchase_house_mind, settle_house_mind, refund_house_mind)",
+      detail: "House mind purchases reconstruct exact closed action descriptors across HouseV1 and HouseV2 for Fund (purchase_house_mind), Grant (settle_house_mind), and Refund (refund_house_mind) with no alternate entry point.",
+    },
+    {
+      id: "six_versioned_house_content_domains_for_product_listing_and_quote",
+      label: "6 Versioned House Content Domains (product, listing, quote × v1/v2)",
+      valueText: "market.house_product.v1/v2 · market.house_listing.v1/v2 · market.house_quote.v1/v2",
+      detail: "Every product, listing, and quote payload hashes under one of 6 exact versioned domains so v1 and v2 house offerings never collide or alias across upgrades.",
+    },
+    {
+      id: "pinned_combat_manifest_locator_and_zero_grant_from_data_refs",
+      label: "Pinned tacsim/registry_manifest/combat v1 Locator & Zero Participant Grant From Data Refs",
+      valueText: "Exact locator tacsim:registry_manifest:combat v1 · Data refs never confer participant authority",
+      detail: "Descriptor construction validates the exact tacsim registry_manifest combat v1 locator plus economy and retention participant references, enforcing that data references alone never grant participant execution rights.",
+    },
+  ];
+  return {
+    protocolVersionsCount: 2,
+    closedTransitionsCount: 3,
+    contentDomainsCount: 6,
+    manifestOwner: "tacsim",
+    manifestKind: "registry_manifest",
+    manifestId: "combat",
+    manifestVersion: 1,
+    dataRefsConferZeroParticipantGrant: true,
+    rules,
+    status: "market_mind_house_protocol_rules_ready",
+    statusLabel: "HouseV1/V2 · 3 Transitions (Fund/Grant/Refund) · 6 Domains · Combat v1",
+    advisoryNote:
+      "House mind commerce reconstructs closed Fund/Grant/Refund actions (purchase/settle/refund_house_mind) across HouseV1 and HouseV2 with 6 versioned content domains and a pinned tacsim registry_manifest combat v1 locator where data refs confer zero participant grant.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface MarketOriginalMindTradeProtocolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketOriginalMindTradeProtocolRulesPlan {
+  protocolVersionsCount: number;
+  sourceFormVariantsCount: number;
+  contentDomainsPerVersionCount: number;
+  consentIdentityNeverConfersSourceAccessCapability: boolean;
+  v2SourceFormMapsExactlyToSignedPaidForm: boolean;
+  rules: MarketOriginalMindTradeProtocolRuleRow[];
+  status: "market_original_mind_trade_protocol_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildMarketOriginalMindTradeProtocolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketOriginalMindTradeProtocolRulesPlan {
+  const rules: MarketOriginalMindTradeProtocolRuleRow[] = [
+    {
+      id: "dual_original_purchase_protocols_sealed_v1_and_source_forms_v2",
+      label: "2 Original Mind Purchase Protocols: SealedV1 (Format 1) & SourceFormsV2 (Format 2)",
+      valueText: "original_mind_purchase_v1 (SealedV1) · original_mind_purchase_v2 (SourceFormsV2)",
+      detail: "Original mind trading distinguishes legacy SealedV1 (format 1) from SourceFormsV2 (format 2), carrying explicit versioned transition payloads so v1 and v2 purchase intents remain strictly separate.",
+    },
+    {
+      id: "three_signed_source_form_choices_sealed_open_and_open_resale",
+      label: "3 Signed v2 SourceForm Choices: sealed, open & open_resale",
+      valueText: "SourceForm -> PaidForm (Sealed, Open, OpenResale) · Exact snake_case JSON binding",
+      detail: "Version 2 listings require an explicit signed SourceForm choice (sealed, open, or open_resale) mapping 1-to-1 onto PaidForm without implicit defaults or ambiguity.",
+    },
+    {
+      id: "versioned_original_domains_and_zero_source_read_or_mutation_authority",
+      label: "3 Versioned Domains Per Protocol & Zero Source-Read Or Owner-Mutation Authority",
+      valueText: "market.original_{product,listing,quote}.v1/v2 · Consent data never authorizes source reads",
+      detail: "Product, listing, and quote digests separate cleanly across v1 and v2 domains, and closed consent protocol identity never confers source-read capability or owner mutation authority on its own.",
+    },
+  ];
+  return {
+    protocolVersionsCount: 2,
+    sourceFormVariantsCount: 3,
+    contentDomainsPerVersionCount: 3,
+    consentIdentityNeverConfersSourceAccessCapability: true,
+    v2SourceFormMapsExactlyToSignedPaidForm: true,
+    rules,
+    status: "market_original_mind_trade_protocol_rules_ready",
+    statusLabel: "SealedV1 / SourceFormsV2 · 3 SourceForms (sealed/open/open_resale) · 3 Domains/v",
+    advisoryNote:
+      "Original mind trading separates SealedV1 (format 1) and SourceFormsV2 (format 2) across 3 versioned domains per protocol (product, listing, quote) and 3 signed v2 SourceForm choices (sealed, open, open_resale), ensuring consent data never authorizes source reads.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}

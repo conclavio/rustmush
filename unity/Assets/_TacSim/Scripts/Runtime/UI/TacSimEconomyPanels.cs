@@ -3076,6 +3076,12 @@ namespace TacSim.UI
         private Button _tacMvcShipBtn;
         private Button _tacMvcChartBtn;
         private Button _tacMvcBayBtn;
+        private Button _mktMhpMindsBtn;
+        private Button _mktMhpMarketBtn;
+        private Button _mktMhpCreditBtn;
+        private Button _mktMtpMindsBtn;
+        private Button _mktMtpMarketBtn;
+        private Button _mktMtpCoopBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3148,6 +3154,8 @@ namespace TacSim.UI
         public EconomyBootReplayRulesPlan LatestEconomyBootReplayRules { get; private set; }
         public EconomyLiveContractSeamRulesPlan LatestEconomyLiveContractSeamRules { get; private set; }
         public TacticsMovementCustodyReaderRulesPlan LatestTacticsMovementCustodyReaderRules { get; private set; }
+        public MarketMindHouseProtocolRulesPlan LatestMarketMindHouseProtocolRules { get; private set; }
+        public MarketOriginalMindTradeProtocolRulesPlan LatestMarketOriginalMindTradeProtocolRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6014,6 +6022,12 @@ namespace TacSim.UI
                 "tac_mvc_ship" => _tacMvcShipBtn,
                 "tac_mvc_chart" => _tacMvcChartBtn,
                 "tac_mvc_bay" => _tacMvcBayBtn,
+                "mkt_mhp_minds" => _mktMhpMindsBtn,
+                "mkt_mhp_market" => _mktMhpMarketBtn,
+                "mkt_mhp_credit" => _mktMhpCreditBtn,
+                "mkt_mtp_minds" => _mktMtpMindsBtn,
+                "mkt_mtp_market" => _mktMtpMarketBtn,
+                "mkt_mtp_coop" => _mktMtpCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9581,6 +9595,14 @@ namespace TacSim.UI
             _tacMvcShipBtn = null;
             _tacMvcChartBtn = null;
             _tacMvcBayBtn = null;
+            LatestMarketMindHouseProtocolRules = null;
+            LatestMarketOriginalMindTradeProtocolRules = null;
+            _mktMhpMindsBtn = null;
+            _mktMhpMarketBtn = null;
+            _mktMhpCreditBtn = null;
+            _mktMtpMindsBtn = null;
+            _mktMtpMarketBtn = null;
+            _mktMtpCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16675,6 +16697,14 @@ namespace TacSim.UI
             _tacMvcShipBtn = null;
             _tacMvcChartBtn = null;
             _tacMvcBayBtn = null;
+            LatestMarketMindHouseProtocolRules = null;
+            LatestMarketOriginalMindTradeProtocolRules = null;
+            _mktMhpMindsBtn = null;
+            _mktMhpMarketBtn = null;
+            _mktMhpCreditBtn = null;
+            _mktMtpMindsBtn = null;
+            _mktMtpMarketBtn = null;
+            _mktMtpCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -27539,6 +27569,36 @@ namespace TacSim.UI
                 SetRect(_tacMvcChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _tacMvcBayBtn = CreateButton(mvccZh.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mvcBayCmdZh));
                 SetRect(_tacMvcBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMarketMindHouseProtocolRules = TacSimEconomyParsers.BuildMarketMindHouseProtocolRulesAdvisor(tradeForIndustry);
+                var mhpZi = LatestMarketMindHouseProtocolRules;
+                var mhpcZi = CreateCardRow(_industryOrderCardsRoot, "MarketMindHouseProtocolRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var mhplZi = CreateText(mhpcZi.transform, $"[HOUSE MND: {mhpZi.StatusLabel}] {mhpZi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mhplZi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mhpMindsCmdZi = mhpZi.CheckMindsCommand;
+                string mhpMarketCmdZi = mhpZi.CheckMarketCommand;
+                string mhpCreditCmdZi = mhpZi.CheckCreditCommand;
+                _mktMhpMindsBtn = CreateButton(mhpcZi.transform, "MINDS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(mhpMindsCmdZi));
+                SetRect(_mktMhpMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mktMhpMarketBtn = CreateButton(mhpcZi.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mhpMarketCmdZi));
+                SetRect(_mktMhpMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mktMhpCreditBtn = CreateButton(mhpcZi.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mhpCreditCmdZi));
+                SetRect(_mktMhpCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMarketOriginalMindTradeProtocolRules = TacSimEconomyParsers.BuildMarketOriginalMindTradeProtocolRulesAdvisor(tradeForIndustry);
+                var mtpZi = LatestMarketOriginalMindTradeProtocolRules;
+                var mtpcZi = CreateCardRow(_industryOrderCardsRoot, "MarketOriginalMindTradeProtocolRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var mtplZi = CreateText(mtpcZi.transform, $"[ORIG MND: {mtpZi.StatusLabel}] {mtpZi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mtplZi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mtpMindsCmdZi = mtpZi.CheckMindsCommand;
+                string mtpMarketCmdZi = mtpZi.CheckMarketCommand;
+                string mtpCoopCmdZi = mtpZi.CheckCoopCommand;
+                _mktMtpMindsBtn = CreateButton(mtpcZi.transform, "MINDS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(mtpMindsCmdZi));
+                SetRect(_mktMtpMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mktMtpMarketBtn = CreateButton(mtpcZi.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mtpMarketCmdZi));
+                SetRect(_mktMtpMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mktMtpCoopBtn = CreateButton(mtpcZi.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mtpCoopCmdZi));
+                SetRect(_mktMtpCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
