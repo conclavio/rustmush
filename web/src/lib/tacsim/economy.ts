@@ -61316,3 +61316,139 @@ export function buildCampaignFormationHierarchyRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface CampaignTerminalSettlementRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignTerminalSettlementRulesPlan {
+  settlementConsumersCount: number;
+  canonResolutionKindsCount: number;
+  maxSideContractScan: number;
+  requiredConsumerSetFrozenOnceAtResolving: boolean;
+  abandonedAndFailedNeverAttestContractsOrFlipFronts: boolean;
+  covertVisibilityMapsToSecretCanonScope: boolean;
+  rules: CampaignTerminalSettlementRuleRow[];
+  status: "campaign_terminal_settlement_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildCampaignTerminalSettlementRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignTerminalSettlementRulesPlan {
+  const rules: CampaignTerminalSettlementRuleRow[] = [
+    {
+      id: "five_idempotent_consumers_frozen_once_at_resolving_from_single_root_fact",
+      label: "5 Idempotent Consumers Frozen At Resolving & Discharged By 1 Root Fact",
+      valueText: "5 consumers (Outcome, Bond, ContractOutcomes, FrontControl, ForceRetirement) · Required set never re-derived",
+      detail: "Entering Resolving freezes the required consumer set from frozen terms once (so a Resolved operation never re-opens) and writes one durable RootFact.canon marker that idempotently discharges downstream consumers.",
+    },
+    {
+      id: "three_distinct_canon_kinds_prevent_abandoned_or_failed_ops_attesting_contracts",
+      label: "3 Distinct Canon Kinds Isolate Abandoned & Failed Ops From Contract/Front Triggers",
+      valueText: "campaign.operation.resolved vs abandoned vs failed · Max 256 live side contracts scanned",
+      detail: "Only campaign.operation.resolved is registered for contract attestation and front-control flips; abandoned and failed operations chronicle under separate kinds so concessions or corrupted ops never falsely settle linked contracts.",
+    },
+    {
+      id: "visibility_to_canon_scope_mapping_hides_covert_resolutions_as_secret",
+      label: "Visibility-To-CanonScope Mapping Keeps Covert Resolutions Secret",
+      valueText: "Public -> Public · Audience/Parties -> Restricted · Staff/Covert -> Secret · Deduped level-2 pause",
+      detail: "Operation visibility maps directly onto CanonScope so covert staff resolutions stay Secret from non-staff viewers, while settlement faults pause only the affected operation with a single deduped level-2 page.",
+    },
+  ];
+  return {
+    settlementConsumersCount: 5,
+    canonResolutionKindsCount: 3,
+    maxSideContractScan: 256,
+    requiredConsumerSetFrozenOnceAtResolving: true,
+    abandonedAndFailedNeverAttestContractsOrFlipFronts: true,
+    covertVisibilityMapsToSecretCanonScope: true,
+    rules,
+    status: "campaign_terminal_settlement_rules_ready",
+    statusLabel: "5 Frozen Consumers · 3 Canon Kinds · 256 Contract Scan · Secret Covert Scope",
+    advisoryNote:
+      "Campaign terminal settlement freezes 5 idempotent consumers at Resolving under one durable RootFact.canon marker, separates resolved/abandoned/failed canon kinds (max 256 contract scan), and maps covert visibility to Secret canon scope.",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface CampaignRecoveryPoolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignRecoveryPoolRulesPlan {
+  maxRecoveryQueue: number;
+  maxApplicationsPerPrincipal: number;
+  maxRecoveryLossVisit: number;
+  maxCompensatedWrecks: number;
+  maxRecoveryPerFire: number;
+  maxRetainedRecoveryRecords: number;
+  recoveryAcceptTtlSecs: number;
+  recoveryCooldownSecs: number;
+  fundedNeverMintsQueuesAndPagesOnPoolExhaustion: boolean;
+  lowestObjIdOperationalHullDeterministicSelection: boolean;
+  rules: CampaignRecoveryPoolRuleRow[];
+  status: "campaign_recovery_pool_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCreditCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildCampaignRecoveryPoolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignRecoveryPoolRulesPlan {
+  const rules: CampaignRecoveryPoolRuleRow[] = [
+    {
+      id: "funded_never_minted_loaner_hulls_and_stipend_pool_floor",
+      label: "Funded, Never-Minted Loaner Pool (Deterministic Hull Selection & Money Floor)",
+      valueText: "Lowest-ID operational hull · Zero-sum stipend stops at pool_floor · Holds queue & pages level 1 when dry",
+      detail: "Players who lose everything receive a leased loaner hull (chosen deterministically by lowest object id) plus a zero-sum upkeep stipend from pool_account without ever minting; dry hull or money pools hold the queue and page level 1.",
+    },
+    {
+      id: "bounded_queue_256_one_live_app_per_principal_and_8_per_tick_budget",
+      label: "256 Queue Cap, 1 Live App/Principal, 8 Grants/Tick & 64-Record Retention Ring",
+      valueText: "Max 256 queued · 1 live app/principal · 8 grants/fire · 64 closed/ended retained · 64 loss visits · 1,024 wrecks",
+      detail: "Recovery runs on an independent 8-grant per-fire tick budget so it never starves campaign settlement, refusing over-cap queues without truncation, capping 1 live application per principal, and tracking up to 1,024 compensated wrecks so one wreck never waives cooldown twice.",
+    },
+    {
+      id: "twenty_eight_ic_day_accept_window_and_fourteen_day_post_lease_cooldown",
+      label: "28 IC-Day Acceptance Window (2,419,200s) & 14-Day Cooldown (1,209,600s)",
+      valueText: "28 IC-day offer accept TTL (reclaims unaccepted hull) · 14-day default cooldown · Standard economy lease",
+      detail: "Offered loaner leases hold a hull for 28 IC days (2,419,200 seconds) so offline players can accept before the tick reclaims it, followed by a 14-day (1,209,600-second) default cooldown using the standard economy lease model.",
+    },
+  ];
+  return {
+    maxRecoveryQueue: 256,
+    maxApplicationsPerPrincipal: 1,
+    maxRecoveryLossVisit: 64,
+    maxCompensatedWrecks: 1024,
+    maxRecoveryPerFire: 8,
+    maxRetainedRecoveryRecords: 64,
+    recoveryAcceptTtlSecs: 2419200,
+    recoveryCooldownSecs: 1209600,
+    fundedNeverMintsQueuesAndPagesOnPoolExhaustion: true,
+    lowestObjIdOperationalHullDeterministicSelection: true,
+    rules,
+    status: "campaign_recovery_pool_rules_ready",
+    statusLabel: "Zero-Mint Loaner Pool · 256 Queue · 28d Accept / 14d Cooldown · 1,024 Wrecks",
+    advisoryNote:
+      "Campaign loaner recovery draws deterministic lowest-ID operational hulls and zero-sum stipends above pool_floor (max 256 queued, 1 live app/principal, 8 grants/tick, 1,024 compensated wrecks), holding offers 28 IC days with a 14-day post-lease cooldown.",
+    checkShipCommand: "+ship",
+    checkCreditCommand: "+credit",
+    checkSalvageCommand: "+salvage",
+  };
+}
