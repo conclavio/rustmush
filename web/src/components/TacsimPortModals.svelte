@@ -552,6 +552,8 @@
     buildMindMeteredStockHelpersRulesAdvisor,
     buildMindSealedRunnerInstallRulesAdvisor,
     buildArenaStateHashFoldRulesAdvisor,
+    buildArenaMindSeamLifecycleRulesAdvisor,
+    buildArenaStockCardSliderRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4120,6 +4122,12 @@
   );
   const liveArenaStateHashFoldRules = $derived(
     buildArenaStateHashFoldRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaMindSeamLifecycleRules = $derived(
+    buildArenaMindSeamLifecycleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaStockCardSliderRules = $derived(
+    buildArenaStockCardSliderRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22575,6 +22583,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaStateHashFoldRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Mind Seam Lifecycle (1,000 ms Cadence, 3 Strikes &amp; Snapshot Seam)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaMindSeamLifecycleRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaMindSeamLifecycleRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaMindSeamLifecycleRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena mind seam lifecycle 1000 ms cadence 16 notices 16 intents 3 strikes drop to doctrine and snapshot refuses awaiting hulls rules">
+                  <div class="order-card-head">
+                    <strong>Arena Mind Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaMindSeamLifecycleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaMindSeamLifecycleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Standard Doctrine Stock Card Sliders &amp; Six Combat Presets</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaStockCardSliderRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaStockCardSliderRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaStockCardSliderRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="standard doctrine stock card sliders 6 named presets 5 read back sections 350 permille line min odds 11 carried sliders and refused never clamped rules">
+                  <div class="order-card-head">
+                    <strong>Stock Card Sliders</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaStockCardSliderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaStockCardSliderRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

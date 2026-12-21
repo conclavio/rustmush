@@ -477,6 +477,8 @@ import {
   buildMindMeteredStockHelpersRulesAdvisor,
   buildMindSealedRunnerInstallRulesAdvisor,
   buildArenaStateHashFoldRulesAdvisor,
+  buildArenaMindSeamLifecycleRulesAdvisor,
+  buildArenaStockCardSliderRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11372,5 +11374,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hsh.checkPlansCommand).toBe("+sortie/plans");
     expect(hsh.checkTvCommand).toBe("+tv");
     expect(hsh.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave WO: exposes arena mind seam lifecycle (1,000 ms, 16 notices/intents, 3 strikes) and stock card sliders (6 presets, 350‰, 11 carried) rules", () => {
+    // 1. Arena Mind Seam Lifecycle
+    const mnd = buildArenaMindSeamLifecycleRulesAdvisor({});
+    expect(mnd.status).toBe("arena_mind_seam_lifecycle_rules_ready");
+    expect(mnd.stockThinkIntervalMs).toBe(1000);
+    expect(mnd.mindNoticeBufferCapacity).toBe(16);
+    expect(mnd.maxIntentsPerThink).toBe(16);
+    expect(mnd.strikesToDropToDoctrine).toBe(3);
+    expect(mnd.collectedAtTickSettledNextSubstep).toBe(true);
+    expect(mnd.pendingAnswerPersistedInSnapshot).toBe(true);
+    expect(mnd.rules).toHaveLength(3);
+    expect(mnd.checkMindsCommand).toBe("+minds");
+    expect(mnd.checkPlansCommand).toBe("+sortie/plans");
+    expect(mnd.checkCoreCommand).toBe("+core");
+
+    // 2. Standard Doctrine Stock Card Sliders
+    const crd = buildArenaStockCardSliderRulesAdvisor({});
+    expect(crd.status).toBe("arena_stock_card_slider_rules_ready");
+    expect(crd.namedPresetsCount).toBe(6);
+    expect(crd.readBackSectionsCount).toBe(5);
+    expect(crd.lineDefaultMinOddsPermille).toBe(350);
+    expect(crd.carriedM2SlidersCount).toBe(11);
+    expect(crd.refusedNeverClamped).toBe(true);
+    expect(crd.linePresetAnchorsReflexConfig).toBe(true);
+    expect(crd.rules).toHaveLength(3);
+    expect(crd.checkMindsCommand).toBe("+minds");
+    expect(crd.checkPlansCommand).toBe("+sortie/plans");
+    expect(crd.checkTvCommand).toBe("+tv");
   });
 });

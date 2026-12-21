@@ -51536,3 +51536,133 @@ export function buildArenaStateHashFoldRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave WO (PR 228): Arena Mind Seam Lifecycle + Standard Doctrine Stock Card Sliders ──
+
+export interface ArenaMindSeamLifecycleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaMindSeamLifecycleRulesPlan {
+  stockThinkIntervalMs: number;
+  mindNoticeBufferCapacity: number;
+  maxIntentsPerThink: number;
+  strikesToDropToDoctrine: number;
+  collectedAtTickSettledNextSubstep: boolean;
+  pendingAnswerPersistedInSnapshot: boolean;
+  rules: ArenaMindSeamLifecycleRuleRow[];
+  status: "arena_mind_seam_lifecycle_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildArenaMindSeamLifecycleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaMindSeamLifecycleRulesPlan {
+  const rules: ArenaMindSeamLifecycleRuleRow[] = [
+    {
+      id: "thousand_ms_cadence_and_collect_settle_land_pipeline",
+      label: "1,000 ms Stock Cadence — Collect at Millisecond, Settle Next Substep, Land One Later",
+      valueText: "STOCK_THINK_MS = 1,000 ms · Runs after same-ms due items · Pooled & inline share one settle moment",
+      detail: "Each mind think is collected at its due millisecond after other items at that timestamp, settled at the head of the next substep identically across pooled and inline paths, and landed one substep later through the pilot intent door at the think's recorded epochs.",
+    },
+    {
+      id: "sixteen_notices_sixteen_intents_and_three_strike_drop",
+      label: "16-Notice Buffer, 16-Intent Hard Fault & 3 Consecutive Strikes Drop to Doctrine",
+      valueText: "MIND_NOTICES = 16 · MIND_INTENTS_MAX = 16 (never truncates) · MIND_STRIKES_TO_DROP = 3 consecutive faults",
+      detail: "Refusals at landing append to the hull's 16-entry newest-first notice buffer (never silent); exceeding 16 intents faults without landing a partial prefix and keeps prior memory, and 3 consecutive faults drop the hull to doctrine for the rest of the sortie.",
+    },
+    {
+      id: "snapshot_carries_pending_answer_and_refuses_awaiting_hulls",
+      label: "Snapshots Persist In-Flight Pending Answers & Refuse Any Awaiting Hull",
+      valueText: "MindState.pending serialized & hashed · Snapshot encode refuses awaiting hulls · Opaque canonical memory",
+      detail: "Between settle and landing, the think's recorded epochs, intents, and opaque canonical memory ride MindState.pending in snapshots so resumed landings never recompute, while snapshot encoding refuses any arena with unsettled awaiting thinks.",
+    },
+  ];
+  return {
+    stockThinkIntervalMs: 1000,
+    mindNoticeBufferCapacity: 16,
+    maxIntentsPerThink: 16,
+    strikesToDropToDoctrine: 3,
+    collectedAtTickSettledNextSubstep: true,
+    pendingAnswerPersistedInSnapshot: true,
+    rules,
+    status: "arena_mind_seam_lifecycle_rules_ready",
+    statusLabel: "1,000 ms Cadence · 16 Notices · 16 Intents · 3 Strikes Drop · Snapshot Refuses Awaiting",
+    advisoryNote:
+      "The arena mind seam schedules Class I stock thinks every 1,000 ms, settling collected answers at the next substep head and landing through the pilot intent door with a 16-notice buffer, 16-intent non-truncating fault cap, 3-strike drop to doctrine, and persisted pending answers (refusing snapshots while any think is awaiting).",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface ArenaStockCardSliderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaStockCardSliderRulesPlan {
+  namedPresetsCount: number;
+  readBackSectionsCount: number;
+  lineDefaultMinOddsPermille: number;
+  carriedM2SlidersCount: number;
+  refusedNeverClamped: boolean;
+  linePresetAnchorsReflexConfig: boolean;
+  rules: ArenaStockCardSliderRuleRow[];
+  status: "arena_stock_card_slider_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildArenaStockCardSliderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaStockCardSliderRulesPlan {
+  const rules: ArenaStockCardSliderRuleRow[] = [
+    {
+      id: "six_named_doctrine_presets_anchored_on_line",
+      label: "6 Named Combat Presets (Line, Sentry, Sniper, Skirmisher, Hunter, Rearguard)",
+      valueText: "6 case-folded presets over line() · line(cfg).as_reflex(cfg) == cfg anchor · Nearest-preset diff naming",
+      detail: "Standard Doctrine ships six named cards anchored on Line (whose reflex overlay reproduces the server's ReflexConfig identically); edited cards report their nearest preset and first differing slider rather than hiding modifications.",
+    },
+    {
+      id: "slider_setters_refused_never_clamped_and_350_permille_line_odds",
+      label: "Strict Slider Bounds Refused Never Clamped — 10–95% min_odds (350‰ Line Default)",
+      valueText: "Range, halves, choice & unknown-slider errors · min_odds 10–95% (Line 350‰) · Compact floor enforced separately",
+      detail: "Setting any slider outside its range, off its step, or outside allowed choices returns an explicit error naming the valid range or choices—never silently clamping—while the Compact min_odds floor is checked separately at preview and landing.",
+    },
+    {
+      id: "five_read_back_sections_and_eleven_carried_scripted_sliders",
+      label: "5 Read-Back Sections (Inert Unarmed Fire) & 11 Carried Scripted Sliders",
+      valueText: "5 read-back sections · Unarmed fire discipline shown inert (never refused) · 11 carried sliders validated & hashed",
+      detail: "Live card read-back formats five sections—showing fire discipline as inert with its reason on unarmed hulls instead of refusing—while 11 scripted-behavior sliders are validated, hashed, and marked clearly so cards remain portable across native and scripted runners.",
+    },
+  ];
+  return {
+    namedPresetsCount: 6,
+    readBackSectionsCount: 5,
+    lineDefaultMinOddsPermille: 350,
+    carriedM2SlidersCount: 11,
+    refusedNeverClamped: true,
+    linePresetAnchorsReflexConfig: true,
+    rules,
+    status: "arena_stock_card_slider_rules_ready",
+    statusLabel: "6 Named Presets · 5 Read-Back Sections · 350‰ Line Min-Odds · 11 Carried Sliders · Refused Never Clamped",
+    advisoryNote:
+      "Standard Doctrine stock cards define six named presets anchored on Line (350‰ default min_odds within a 10–95% range), refuse out-of-range or off-step slider edits without clamping, format five read-back sections (showing unarmed fire discipline as inert), and validate and hash all 11 carried scripted-behavior sliders.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}

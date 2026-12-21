@@ -32182,6 +32182,52 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaStateHashFoldRuleRow { Id = "serde_field_walk_without_json_and_fnv1a_pinned_for_rng", Label = "Field-by-Field Serde Walk (Zero JSON) While FNV-1a Stays Pinned for RNG", ValueText = "fold_value walks pending notices & intents directly · fnv1a64_update preserved for RNG & designators", Detail = "Pending notices and intents fold via a direct serde declaration-order field walk with zero JSON text allocation, while byte-wise FNV-1a remains dedicated to keyed-hash RNG draws and designator books so no random draw ever shifts." });
             return plan;
         }
+
+        public static ArenaMindSeamLifecycleRulesPlan BuildArenaMindSeamLifecycleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaMindSeamLifecycleRulesPlan
+            {
+                StockThinkIntervalMs = 1000,
+                MindNoticeBufferCapacity = 16,
+                MaxIntentsPerThink = 16,
+                StrikesToDropToDoctrine = 3,
+                CollectedAtTickSettledNextSubstep = true,
+                PendingAnswerPersistedInSnapshot = true,
+                Status = "arena_mind_seam_lifecycle_rules_ready",
+                StatusLabel = "1,000 ms Cadence · 16 Notices · 16 Intents · 3 Strikes Drop · Snapshot Refuses Awaiting",
+                AdvisoryNote = "The arena mind seam schedules Class I stock thinks every 1,000 ms, settling collected answers at the next substep head and landing through the pilot intent door with a 16-notice buffer, 16-intent non-truncating fault cap, 3-strike drop to doctrine, and persisted pending answers (refusing snapshots while any think is awaiting).",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new ArenaMindSeamLifecycleRuleRow { Id = "thousand_ms_cadence_and_collect_settle_land_pipeline", Label = "1,000 ms Stock Cadence — Collect at Millisecond, Settle Next Substep, Land One Later", ValueText = "STOCK_THINK_MS = 1,000 ms · Runs after same-ms due items · Pooled & inline share one settle moment", Detail = "Each mind think is collected at its due millisecond after other items at that timestamp, settled at the head of the next substep identically across pooled and inline paths, and landed one substep later through the pilot intent door at the think's recorded epochs." });
+            plan.Rules.Add(new ArenaMindSeamLifecycleRuleRow { Id = "sixteen_notices_sixteen_intents_and_three_strike_drop", Label = "16-Notice Buffer, 16-Intent Hard Fault & 3 Consecutive Strikes Drop to Doctrine", ValueText = "MIND_NOTICES = 16 · MIND_INTENTS_MAX = 16 (never truncates) · MIND_STRIKES_TO_DROP = 3 consecutive faults", Detail = "Refusals at landing append to the hull's 16-entry newest-first notice buffer (never silent); exceeding 16 intents faults without landing a partial prefix and keeps prior memory, and 3 consecutive faults drop the hull to doctrine for the rest of the sortie." });
+            plan.Rules.Add(new ArenaMindSeamLifecycleRuleRow { Id = "snapshot_carries_pending_answer_and_refuses_awaiting_hulls", Label = "Snapshots Persist In-Flight Pending Answers & Refuse Any Awaiting Hull", ValueText = "MindState.pending serialized & hashed · Snapshot encode refuses awaiting hulls · Opaque canonical memory", Detail = "Between settle and landing, the think's recorded epochs, intents, and opaque canonical memory ride MindState.pending in snapshots so resumed landings never recompute, while snapshot encoding refuses any arena with unsettled awaiting thinks." });
+            return plan;
+        }
+
+        public static ArenaStockCardSliderRulesPlan BuildArenaStockCardSliderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaStockCardSliderRulesPlan
+            {
+                NamedPresetsCount = 6,
+                ReadBackSectionsCount = 5,
+                LineDefaultMinOddsPermille = 350,
+                CarriedM2SlidersCount = 11,
+                RefusedNeverClamped = true,
+                LinePresetAnchorsReflexConfig = true,
+                Status = "arena_stock_card_slider_rules_ready",
+                StatusLabel = "6 Named Presets · 5 Read-Back Sections · 350‰ Line Min-Odds · 11 Carried Sliders · Refused Never Clamped",
+                AdvisoryNote = "Standard Doctrine stock cards define six named presets anchored on Line (350‰ default min_odds within a 10–95% range), refuse out-of-range or off-step slider edits without clamping, format five read-back sections (showing unarmed fire discipline as inert), and validate and hash all 11 carried scripted-behavior sliders.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ArenaStockCardSliderRuleRow { Id = "six_named_doctrine_presets_anchored_on_line", Label = "6 Named Combat Presets (Line, Sentry, Sniper, Skirmisher, Hunter, Rearguard)", ValueText = "6 case-folded presets over line() · line(cfg).as_reflex(cfg) == cfg anchor · Nearest-preset diff naming", Detail = "Standard Doctrine ships six named cards anchored on Line (whose reflex overlay reproduces the server's ReflexConfig identically); edited cards report their nearest preset and first differing slider rather than hiding modifications." });
+            plan.Rules.Add(new ArenaStockCardSliderRuleRow { Id = "slider_setters_refused_never_clamped_and_350_permille_line_odds", Label = "Strict Slider Bounds Refused Never Clamped — 10–95% min_odds (350‰ Line Default)", ValueText = "Range, halves, choice & unknown-slider errors · min_odds 10–95% (Line 350‰) · Compact floor enforced separately", Detail = "Setting any slider outside its range, off its step, or outside allowed choices returns an explicit error naming the valid range or choices—never silently clamping—while the Compact min_odds floor is checked separately at preview and landing." });
+            plan.Rules.Add(new ArenaStockCardSliderRuleRow { Id = "five_read_back_sections_and_eleven_carried_scripted_sliders", Label = "5 Read-Back Sections (Inert Unarmed Fire) & 11 Carried Scripted Sliders", ValueText = "5 read-back sections · Unarmed fire discipline shown inert (never refused) · 11 carried sliders validated & hashed", Detail = "Live card read-back formats five sections—showing fire discipline as inert with its reason on unarmed hulls instead of refusing—while 11 scripted-behavior sliders are validated, hashed, and marked clearly so cards remain portable across native and scripted runners." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44690,5 +44736,55 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class ArenaMindSeamLifecycleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaMindSeamLifecycleRulesPlan
+    {
+        public int StockThinkIntervalMs = 1000;
+        public int MindNoticeBufferCapacity = 16;
+        public int MaxIntentsPerThink = 16;
+        public int StrikesToDropToDoctrine = 3;
+        public bool CollectedAtTickSettledNextSubstep = true;
+        public bool PendingAnswerPersistedInSnapshot = true;
+        public List<ArenaMindSeamLifecycleRuleRow> Rules { get; } = new List<ArenaMindSeamLifecycleRuleRow>();
+        public string Status = "arena_mind_seam_lifecycle_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class ArenaStockCardSliderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaStockCardSliderRulesPlan
+    {
+        public int NamedPresetsCount = 6;
+        public int ReadBackSectionsCount = 5;
+        public int LineDefaultMinOddsPermille = 350;
+        public int CarriedM2SlidersCount = 11;
+        public bool RefusedNeverClamped = true;
+        public bool LinePresetAnchorsReflexConfig = true;
+        public List<ArenaStockCardSliderRuleRow> Rules { get; } = new List<ArenaStockCardSliderRuleRow>();
+        public string Status = "arena_stock_card_slider_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
     }
 }
