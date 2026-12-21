@@ -60922,3 +60922,133 @@ export function buildEconomyBootReplayRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface EconomyLiveContractSeamRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyLiveContractSeamRulesPlan {
+  terminalKeyPrefixesCount: number;
+  standingNamedRolesCount: number;
+  debitAuthorityProvedIndependentlyOfAcceptRight: boolean;
+  escrowBelongsToContractSystemBeneficiaryContractAuthOnly: boolean;
+  planLandsBeforeStateChangeWithPendingTerminalRecovery: boolean;
+  unviewableAndNonexistentRenderIdenticalNoSuchContract: boolean;
+  rules: EconomyLiveContractSeamRuleRow[];
+  status: "economy_live_contract_seam_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildEconomyLiveContractSeamRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyLiveContractSeamRulesPlan {
+  const rules: EconomyLiveContractSeamRuleRow[] = [
+    {
+      id: "independent_debit_proof_and_contract_auth_only_escrow",
+      label: "Independent Debit Proof & ContractAuth-Only Escrow Holds (System Beneficiary)",
+      valueText: "contract.accept never implies economy.account.post · WorldAuth refuses every op on HoldPurpose::Escrow",
+      detail: "Accepting a contract posts consideration through WorldAuth independently of acceptance rights so an org member without debit authority escrows nothing; escrow holds belong to the contract under a System beneficiary that only live ContractAuth can capture or release.",
+    },
+    {
+      id: "plan_lands_first_under_deterministic_terminal_keys_with_pending_recovery",
+      label: "Plan-First Terminal Transitions (3 Keys: settle/refund/forfeit) & PendingTerminal",
+      valueText: "3 deterministic terminal keys · PendingTerminal lets sweep & boot finish half-done transitions",
+      detail: "Terminal transitions post first under deterministic settle_key, refund_key, or forfeit_key before writing contract state, recording PendingTerminal so sweep and boot heal crashes without panicking; refunds lift custody locks in the same bundle.",
+    },
+    {
+      id: "existence_hiding_view_standing_and_sealer_gate_conflict_check",
+      label: "Existence-Hiding View Standing & 4-Role SealerGate Independence Check",
+      valueText: "Identical No such contract text · Named attestors always view · stands_in_contract checks 4 named roles",
+      detail: "Unviewable and nonexistent contracts render identically as No such contract while named attestors always see what they attest; stands_in_contract inspects creator, parties, and 4 named roles (author, payer, representative, facilitator) so no sealer stands inside its own contract.",
+    },
+  ];
+  return {
+    terminalKeyPrefixesCount: 3,
+    standingNamedRolesCount: 4,
+    debitAuthorityProvedIndependentlyOfAcceptRight: true,
+    escrowBelongsToContractSystemBeneficiaryContractAuthOnly: true,
+    planLandsBeforeStateChangeWithPendingTerminalRecovery: true,
+    unviewableAndNonexistentRenderIdenticalNoSuchContract: true,
+    rules,
+    status: "economy_live_contract_seam_rules_ready",
+    statusLabel: "Independent Debit · ContractAuth Escrow · 3 Terminal Keys · 4-Role SealerGate",
+    advisoryNote:
+      "Live contract transitions prove debit authority independently of contract acceptance, lock escrow under ContractAuth-only System holds, execute plan-first via 3 deterministic keys with PendingTerminal recovery, and enforce existence hiding plus 4-role SealerGate checks.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface TacticsMovementCustodyReaderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsMovementCustodyReaderRulesPlan {
+  allowedCallerOwnerId: string;
+  digestDomain: string;
+  maxSingleTextFieldBytes: number;
+  totalTextBudgetBytes: number;
+  factFlagsCount: number;
+  opaqueUnitCellsAndHistoryNeverLeaveService: boolean;
+  activeUnitRecordMismatchMarksHeldRecordFailClosed: boolean;
+  rules: TacticsMovementCustodyReaderRuleRow[];
+  status: "tactics_movement_custody_reader_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildTacticsMovementCustodyReaderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsMovementCustodyReaderRulesPlan {
+  const rules: TacticsMovementCustodyReaderRuleRow[] = [
+    {
+      id: "owner_read_service_exclusively_granted_to_sim_hiding_opaque_unit_cells",
+      label: "Tactics OwnerReadService Scoped Exclusively To sim; Opaque Cells Never Leak",
+      valueText: "Caller whitelist: sim only · 4 boolean flags (active_unit, held_record, ooc_deployed, ic_custodied)",
+      detail: "MovementCustodyReader exposes only 4 bounded boolean custody flags per object exclusively to the sim owner, keeping opaque unit cells, checkout snapshots, and historical custody records private inside Tactics.",
+    },
+    {
+      id: "strict_per_field_1024b_and_total_64kib_text_budget_with_canonical_preimage",
+      label: "1,024B Field Limit, 64 KiB Text Budget & Canonical Preimage Digest",
+      valueText: "Max 1,024B per text field · 65,536B total budget · Domain tactics.movement.custody_preimage.v1",
+      detail: "Every inspected record key and arena marker charges against a 1,024-byte per-field cap and 65,536-byte total text budget before hashing the full preimage under tactics.movement.custody_preimage.v1.",
+    },
+    {
+      id: "fail_closed_held_record_flag_on_any_active_unit_or_record_disagreement",
+      label: "Fail-Closed held_record Latch On Any Active-Unit Or Duplicate-Record Disagreement",
+      valueText: "Non-active record, duplicate claims, missing claim, or stray claim sets held_record = true",
+      detail: "If an active unit lacks a matching active record, an inactive object still carries a claim, or multiple records reference one object, MovementCustodyReader latches held_record true so Sim blocks movement fail-closed.",
+    },
+  ];
+  return {
+    allowedCallerOwnerId: "sim",
+    digestDomain: "tactics.movement.custody_preimage.v1",
+    maxSingleTextFieldBytes: 1024,
+    totalTextBudgetBytes: 65536,
+    factFlagsCount: 4,
+    opaqueUnitCellsAndHistoryNeverLeaveService: true,
+    activeUnitRecordMismatchMarksHeldRecordFailClosed: true,
+    rules,
+    status: "tactics_movement_custody_reader_rules_ready",
+    statusLabel: "sim-Only Read · 4 Custody Flags · 1,024B/64 KiB Budget · Fail-Closed held_record",
+    advisoryNote:
+      "Tactics MovementCustodyReader serves 4 bounded custody flags exclusively to sim under a 1,024B field cap, 64 KiB text budget, and tactics.movement.custody_preimage.v1 digest, keeping opaque unit cells private and latching held_record fail-closed on any mismatch.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkBayCommand: "+bay ship",
+  };
+}
