@@ -746,6 +746,8 @@
     buildPropagationLinkScheduleRulesAdvisor,
     buildCampaignBoundaryFactRulesAdvisor,
     buildHousingAccessHooksRulesAdvisor,
+    buildPropagationSensorPolicyRulesAdvisor,
+    buildFactionControlWriteRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4896,6 +4898,12 @@
   );
   const liveHousingAccessHooksRules = $derived(
     buildHousingAccessHooksRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationSensorPolicyRules = $derived(
+    buildPropagationSensorPolicyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFactionControlWriteRules = $derived(
+    buildFactionControlWriteRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -28007,6 +28015,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingAccessHooksRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.75rem;">
+                  <h4>Propagation Sensor Policy Seam (Scratch-Clone · Kernel Isolation)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationSensorPolicyRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationSensorPolicyRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationSensorPolicyRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation sensor policy read seam no contact state handle kernel cross owner guard scratch clone determinism and per pass observation cap">
+                  <div class="order-card-head">
+                    <strong>Sensor Policy Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationSensorPolicyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationSensorPolicyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.75rem;">
+                  <h4>Faction Region Control &amp; Contest Writes (Exclusive DeFacto · 4,096 Cap)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFactionControlWriteRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFactionControlWriteRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFactionControlWriteRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="faction region control writes exclusive de facto holder three plural hold kinds world clock tenure preservation 4096 faction cap and non toggling contests">
+                  <div class="order-card-head">
+                    <strong>Faction Control Writes</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFactionControlWriteRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFactionControlWriteRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

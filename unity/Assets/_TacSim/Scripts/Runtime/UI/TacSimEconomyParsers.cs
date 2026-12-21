@@ -36794,6 +36794,51 @@ namespace TacSim.UI
             plan.Rules.Add(new HousingAccessHooksRuleRow { Id = "fail_closed_conflicts_destroy_gate_and_backstop", Label = "Fail-Closed Conflicts, Destroy Gate & Programmatic Backstop", ValueText = "Conflicts/quarantine/cycle/unreadable clock fail closed · property.manage inspect · room loss withdraws only", Detail = "Room or tenancy conflicts, quarantined properties, containment cycle or depth overflow, and unreadable cadence clocks fail closed for non-staff, org inspection requires property.manage, and programmatic room loss withdraws the property while keeping tenancies intact and paging staff." });
             return plan;
         }
+
+        public static PropagationSensorPolicyRulesPlan BuildPropagationSensorPolicyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationSensorPolicyRulesPlan
+            {
+                HoldsContactStateHandle = false,
+                KernelBlocksCrossOwnerWrites = true,
+                InjectedWithoutTacticsPropagationEdge = true,
+                UsesScratchStoreCloneForPureRead = true,
+                RespectsMaxObservationsPerPassCap = true,
+                Status = "propagation_sensor_policy_rules_ready",
+                StatusLabel = "SensorPolicy Seam · Scratch-Clone Read · Zero Tactics Edge · Kernel Guard",
+                AdvisoryNote = "Propagation sensor policy holds no contact handle, runs deterministic detection passes on a scratch clone capped at MAX_OBSERVATIONS_PER_PASS, and stays decoupled from tactics under kernel cross-owner write guards.",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckRelayPairCommand = "+relaypair",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new PropagationSensorPolicyRuleRow { Id = "read_only_sensor_policy_and_kernel_key_isolation", Label = "Read-Only Sensor Policy & Kernel Cross-Owner Isolation", ValueText = "No ContactState handle · checked_key refuses cross-owner writes", Detail = "Propagation sensor policy states only which observation intents are due, holds no tactics contact state handle or validator, and relies on kernel checked-key ownership so propagation cannot forge tactics contacts." });
+            plan.Rules.Add(new PropagationSensorPolicyRuleRow { Id = "trait_injection_without_cross_crate_edge", Label = "Trait Injection Without Tactics-To-Propagation Dependency", ValueText = "Core SensorPolicy trait · TacticsModule.with_sensor_policy wiring", Detail = "Server wiring installs the policy through the shared core SensorPolicy trait into TacticsModule, keeping tactics decoupled from propagation while serving live sensor schedule adapters." });
+            plan.Rules.Add(new PropagationSensorPolicyRuleRow { Id = "scratch_clone_determinism_and_pass_cap", Label = "Scratch-Clone Determinism & Per-Pass Observation Cap", ValueText = "Cloned scratch PropagationStore · ContactLedgerState · MAX_OBSERVATIONS_PER_PASS", Detail = "Each due query runs detection_pass over a scratch clone of PropagationStore with SpatialState and leak-safe ContactLedgerState capped by MAX_OBSERVATIONS_PER_PASS, yielding identical ordered intents on unchanged worlds without mutating durable sighting logs." });
+            return plan;
+        }
+
+        public static FactionControlWriteRulesPlan BuildFactionControlWriteRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FactionControlWriteRulesPlan
+            {
+                DeFactoIsExclusivePerRegion = true,
+                PluralHoldKindsCount = 3,
+                MaxFactionsCap = 4096,
+                DefaultHoldStrength = 1,
+                PreservesSinceIcOnRepeatedHoldWrite = true,
+                ContestControlNonTogglingAndRefusesSelfContest = true,
+                Status = "faction_control_write_rules_ready",
+                StatusLabel = "Exclusive DeFacto · 3 Plural Kinds · 4,096 Cap · Preserved since_ic",
+                AdvisoryNote = "Region control writes enforce exclusive de facto holders alongside plural de jure, covert, and economic holds, stamp and preserve world-clock since_ic tenure, cap factions at 4,096, and apply non-toggling contests that refuse self-contests.",
+                CheckChartCommand = "+chart",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new FactionControlWriteRuleRow { Id = "exclusive_de_facto_and_plural_hold_kinds", Label = "Exclusive DeFacto Control & Plural Secondary Holds", ValueText = "At most 1 DeFacto holder · DeJure, Covert, Economic plural per (faction, kind)", Detail = "Writing a de facto hold displaces any prior de facto ruler in that region, while de jure, covert, and economic holds remain plural per faction and kind without touching unrelated holds." });
+            plan.Rules.Add(new FactionControlWriteRuleRow { Id = "world_clock_since_ic_preservation_and_default_strength", Label = "World Clock Hold Dates & Preserved Tenure On Updates", ValueText = "World game_now_unix clock · Default strength 1 · Existing since_ic preserved", Detail = "New holds stamp since_ic from the world game clock rather than system wall time and default to strength 1, while updating strength or visibility for an existing holder preserves its original since_ic tenure." });
+            plan.Rules.Add(new FactionControlWriteRuleRow { Id = "idempotent_seeding_4096_faction_cap_and_non_toggling_contest", Label = "Idempotent Seeding, 4,096 Faction Cap & Non-Toggling Contests", ValueText = "Max 4,096 factions · Non-toggling contest_control · Refuses self-contest", Detail = "Region and faction seeding helpers find-or-create without overwriting later flips up to 4,096 factions, while contest writes refuse unknown or self-challengers, never toggle contests off, and leave canon commits to callers." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -54302,5 +54347,54 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckCreditCommand = "+credit";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class PropagationSensorPolicyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationSensorPolicyRulesPlan
+    {
+        public bool HoldsContactStateHandle;
+        public bool KernelBlocksCrossOwnerWrites = true;
+        public bool InjectedWithoutTacticsPropagationEdge = true;
+        public bool UsesScratchStoreCloneForPureRead = true;
+        public bool RespectsMaxObservationsPerPassCap = true;
+        public List<PropagationSensorPolicyRuleRow> Rules { get; } = new List<PropagationSensorPolicyRuleRow>();
+        public string Status = "propagation_sensor_policy_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class FactionControlWriteRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FactionControlWriteRulesPlan
+    {
+        public bool DeFactoIsExclusivePerRegion = true;
+        public int PluralHoldKindsCount = 3;
+        public int MaxFactionsCap = 4096;
+        public int DefaultHoldStrength = 1;
+        public bool PreservesSinceIcOnRepeatedHoldWrite = true;
+        public bool ContestControlNonTogglingAndRefusesSelfContest = true;
+        public List<FactionControlWriteRuleRow> Rules { get; } = new List<FactionControlWriteRuleRow>();
+        public string Status = "faction_control_write_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
     }
 }
