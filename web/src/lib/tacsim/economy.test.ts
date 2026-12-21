@@ -471,6 +471,8 @@ import {
   buildMindFiledSourceReaderRulesAdvisor,
   buildSimulatorCenterIdentityLaddersRulesAdvisor,
   buildArenaAtomicMidFieldJoinRulesAdvisor,
+  buildMindStationVerbsRulesAdvisor,
+  buildMindTraceFeedRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11278,5 +11280,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(jon.checkPlansCommand).toBe("+sortie/plans");
     expect(jon.checkCrewCommand).toBe("+sortie/crew");
     expect(jon.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave WL: exposes scripted mind station verbs (3 channels, 16 intents, 64 B weapon IDs) and source-free arena.mind trace feed (4,096 followers, 60 KiB, 64 thinks) rules", () => {
+    // 1. Mind Station Verbs
+    const stn = buildMindStationVerbsRulesAdvisor({});
+    expect(stn.status).toBe("mind_station_verbs_rules_ready");
+    expect(stn.stationChannelsCount).toBe(3);
+    expect(stn.maxIntentsPerThink).toBe(16);
+    expect(stn.maxWeaponIdBytes).toBe(64);
+    expect(stn.armPermilleMax).toBe(1000);
+    expect(stn.noOrderReleasePlaceBoardOrExitVerbs).toBe(true);
+    expect(stn.ungrantedFireWritesTraceAndNeverFaults).toBe(true);
+    expect(stn.rules).toHaveLength(3);
+    expect(stn.checkMindsCommand).toBe("+minds");
+    expect(stn.checkPlansCommand).toBe("+sortie/plans");
+    expect(stn.checkShipCommand).toBe("+ship");
+
+    // 2. Source-Free arena.mind Trace Feed
+    const trc = buildMindTraceFeedRulesAdvisor({});
+    expect(trc.status).toBe("mind_trace_feed_rules_ready");
+    expect(trc.maxFollowers).toBe(4096);
+    expect(trc.maxPayloadBytes).toBe(61440);
+    expect(trc.maxThinksPerRead).toBe(64);
+    expect(trc.sha256WatermarkSkipsUnchangedJson).toBe(true);
+    expect(trc.newestFirstPackingCountsOmittedThinks).toBe(true);
+    expect(trc.connectionBoundBypassResumeRing).toBe(true);
+    expect(trc.rules).toHaveLength(3);
+    expect(trc.checkMindsCommand).toBe("+minds");
+    expect(trc.checkPlansCommand).toBe("+sortie/plans");
+    expect(trc.checkShipCommand).toBe("+ship");
   });
 });

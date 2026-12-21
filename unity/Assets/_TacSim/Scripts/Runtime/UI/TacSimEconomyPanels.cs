@@ -2508,6 +2508,15 @@ namespace TacSim.UI
         private Button _arnJonTvBtn;
         public SimulatorCenterIdentityLaddersRulesPlan LatestSimulatorCenterIdentityLaddersRules { get; private set; }
         public ArenaAtomicMidFieldJoinRulesPlan LatestArenaAtomicMidFieldJoinRules { get; private set; }
+        // Wave WL (PR 225): Scripted Mind Station Verbs + Source-Free arena.mind Trace Feed
+        private Button _mndStnMindsBtn;
+        private Button _mndStnPlansBtn;
+        private Button _mndStnShipBtn;
+        private Button _mndTrcMindsBtn;
+        private Button _mndTrcPlansBtn;
+        private Button _mndTrcShipBtn;
+        public MindStationVerbsRulesPlan LatestMindStationVerbsRules { get; private set; }
+        public MindTraceFeedRulesPlan LatestMindTraceFeedRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4924,6 +4933,12 @@ namespace TacSim.UI
                 "arn_jon_plans" => _arnJonPlansBtn,
                 "arn_jon_crew" => _arnJonCrewBtn,
                 "arn_jon_tv" => _arnJonTvBtn,
+                "mnd_stn_minds" => _mndStnMindsBtn,
+                "mnd_stn_plans" => _mndStnPlansBtn,
+                "mnd_stn_ship" => _mndStnShipBtn,
+                "mnd_trc_minds" => _mndTrcMindsBtn,
+                "mnd_trc_plans" => _mndTrcPlansBtn,
+                "mnd_trc_ship" => _mndTrcShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7891,6 +7906,14 @@ namespace TacSim.UI
             _arnJonPlansBtn = null;
             _arnJonCrewBtn = null;
             _arnJonTvBtn = null;
+            LatestMindStationVerbsRules = null;
+            LatestMindTraceFeedRules = null;
+            _mndStnMindsBtn = null;
+            _mndStnPlansBtn = null;
+            _mndStnShipBtn = null;
+            _mndTrcMindsBtn = null;
+            _mndTrcPlansBtn = null;
+            _mndTrcShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14385,6 +14408,14 @@ namespace TacSim.UI
             _arnJonPlansBtn = null;
             _arnJonCrewBtn = null;
             _arnJonTvBtn = null;
+            LatestMindStationVerbsRules = null;
+            LatestMindTraceFeedRules = null;
+            _mndStnMindsBtn = null;
+            _mndStnPlansBtn = null;
+            _mndStnShipBtn = null;
+            _mndTrcMindsBtn = null;
+            _mndTrcPlansBtn = null;
+            _mndTrcShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22975,6 +23006,37 @@ namespace TacSim.UI
                 SetRect(_arnJonCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arnJonTvBtn = CreateButton(joncWk.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jonTvCmdWk));
                 SetRect(_arnJonTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WL (PR 225): Scripted Mind Station Verbs + Source-Free arena.mind Trace Feed
+                LatestMindStationVerbsRules = TacSimEconomyParsers.BuildMindStationVerbsRulesAdvisor(tradeForIndustry);
+                var stnWl = LatestMindStationVerbsRules;
+                var stncWl = CreateCardRow(_industryOrderCardsRoot, "MindStationVerbsCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var stnlWl = CreateText(stncWl.transform, $"[MIND STATIONS: {stnWl.StatusLabel}] {stnWl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(stnlWl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string stnMindsCmdWl = stnWl.CheckMindsCommand;
+                string stnPlansCmdWl = stnWl.CheckPlansCommand;
+                string stnShipCmdWl = stnWl.CheckShipCommand;
+                _mndStnMindsBtn = CreateButton(stncWl.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(stnMindsCmdWl));
+                SetRect(_mndStnMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndStnPlansBtn = CreateButton(stncWl.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stnPlansCmdWl));
+                SetRect(_mndStnPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndStnShipBtn = CreateButton(stncWl.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stnShipCmdWl));
+                SetRect(_mndStnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindTraceFeedRules = TacSimEconomyParsers.BuildMindTraceFeedRulesAdvisor(tradeForIndustry);
+                var trcWl = LatestMindTraceFeedRules;
+                var trccWl = CreateCardRow(_industryOrderCardsRoot, "MindTraceFeedCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var trclWl = CreateText(trccWl.transform, $"[TRACE FEED: {trcWl.StatusLabel}] {trcWl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(trclWl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string trcMindsCmdWl = trcWl.CheckMindsCommand;
+                string trcPlansCmdWl = trcWl.CheckPlansCommand;
+                string trcShipCmdWl = trcWl.CheckShipCommand;
+                _mndTrcMindsBtn = CreateButton(trccWl.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(trcMindsCmdWl));
+                SetRect(_mndTrcMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndTrcPlansBtn = CreateButton(trccWl.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trcPlansCmdWl));
+                SetRect(_mndTrcPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndTrcShipBtn = CreateButton(trccWl.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trcShipCmdWl));
+                SetRect(_mndTrcShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
