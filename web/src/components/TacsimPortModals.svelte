@@ -612,6 +612,8 @@
     buildTacticsTowRecoveryRulesAdvisor,
     buildTacticsSalvageTitleRulesAdvisor,
     buildInventoryPoolSeizureRulesAdvisor,
+    buildTacticsFieldConditionRulesAdvisor,
+    buildTacticsWorkshopContrabandRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4360,6 +4362,12 @@
   );
   const liveInventoryPoolSeizureRules = $derived(
     buildInventoryPoolSeizureRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsFieldConditionRules = $derived(
+    buildTacticsFieldConditionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsWorkshopContrabandRules = $derived(
+    buildTacticsWorkshopContrabandRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24255,6 +24263,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryPoolSeizureRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field-Unit Condition, Component Survival &amp; Hull Epochs (1,024 Units)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsFieldConditionRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsFieldConditionRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsFieldConditionRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field unit condition 6 operational states localized component survival open recoverable hull epochs and 1024 unit anti rollback ledger rules">
+                  <div class="order-card-head">
+                    <strong>Field Unit Condition</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsFieldConditionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsFieldConditionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Stripping, Provenance &amp; Contraband Hot Parts (2,048 Cap)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsWorkshopContrabandRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsWorkshopContrabandRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsWorkshopContrabandRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop component stripping 2048 parts and orders pending salvage title bay block silent black box hot strip and contraband hot part refusal rules">
+                  <div class="order-card-head">
+                    <strong>Workshop &amp; Hot Parts</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsWorkshopContrabandRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsWorkshopContrabandRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

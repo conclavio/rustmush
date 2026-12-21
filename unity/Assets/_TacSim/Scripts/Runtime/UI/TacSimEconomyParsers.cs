@@ -33533,6 +33533,54 @@ namespace TacSim.UI
             plan.Rules.Add(new InventoryPoolSeizureRuleRow { Id = "destination_seizure_transfers_lineage_intact_without_mint_or_destroy", Label = "Destination Seizure Transfers Lineage Intact; No-Destination Removes Stock", ValueText = "With into != endpoint: credits destination + carries lineage (0 net mint/destroy) · Rejects into == endpoint", Detail = "Supplying a distinct destination endpoint credits seized units there and carries commodity lineage intact as a zero-mint transfer, while omitting a destination removes seized units from circulation." });
             return plan;
         }
+
+        public static TacticsFieldConditionRulesPlan BuildTacticsFieldConditionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsFieldConditionRulesPlan
+            {
+                MaxFieldCustodyUnits = 1024,
+                ComponentConditionsCount = 5,
+                SectionConditionsCount = 5,
+                OperationalStatesCount = 6,
+                SurvivingSectionsKeepComponentsAcrossMissionKill = true,
+                RecoverableDefeatsKeepHullEpochOpenUntilBaseRecovery = true,
+                RefusesOocRollbackAndRevisionRegressionOnIcUnits = true,
+                Status = "tactics_field_unit_condition_rules_ready",
+                StatusLabel = "6 Operational States · Localized Survival · Open Recoverable Epochs · No OOC Rollback",
+                AdvisoryNote = "Field condition derives 6 operational states across 5 component and 5 section conditions, preserving surviving-section parts through mission kills, keeping recoverable hull epochs open until carrier/hangar recovery, and fencing up to 1,024 units against OOC rollback.",
+                CheckTvCommand = "+tv",
+                CheckSalvageCommand = "+salvage",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new TacticsFieldConditionRuleRow { Id = "localized_component_survival_and_distinct_missing_vs_destroyed_states", Label = "Localized Component Survival & 5-State Condition Vocabulary", ValueText = "5 component states (Intact/Damaged/Jammed/Destroyed/Missing) · Mission-kills preserve surviving sections", Detail = "Defeating a unit via cockpit kill, mobility kill, or power loss never blanket-destroys components in surviving sections; Missing (stripped) parts stay distinct from Destroyed parts still ruined in the slot." });
+            plan.Rules.Add(new TacticsFieldConditionRuleRow { Id = "six_operational_states_and_open_hull_epoch_for_recoverable_defeats", Label = "6 Operational States Keep Recoverable Hull Epochs Open Until Base", ValueText = "Operational, Immobile, Unarmed, Disabled, Wreck stay open to RecoveredToBase · Only Irrecoverable closes Destroyed", Detail = "Immobile, Unarmed, Disabled, and Wreck units remain physical field hulls whose epoch stays open across abandonment and towing until carrier/hangar recovery closes as RecoveredToBase; only Irrecoverable closes Destroyed." });
+            plan.Rules.Add(new TacticsFieldConditionRuleRow { Id = "field_custody_ledger_1024_units_monotonic_authority_blocks_ooc_rollback", Label = "1,024-Unit FieldCustodyLedger & Anti-Rollback Authority Generation", ValueText = "Max 1,024 tracked hulls · Monotonic authority_generation refuses OOC rollback & revision regression", Detail = "FieldCustodyLedger tracks up to 1,024 units with monotonic authority_generation fences, emitting only cell/section/component condition ops and refusing OOC snapshot rollbacks or revision regression on IC hulls." });
+            return plan;
+        }
+
+        public static TacticsWorkshopContrabandRulesPlan BuildTacticsWorkshopContrabandRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsWorkshopContrabandRulesPlan
+            {
+                MaxStrippedComponents = 2048,
+                MaxWorkshopOrders = 2048,
+                ContrabandReasonsCount = 2,
+                StripAuthorizationModesCount = 3,
+                BayStripRefusedWhileSalvageTitlePending = true,
+                ContrabandHotPartsRefusedByLawfulWorkshopsUntilCleared = true,
+                UnlawfulFieldHotStripLogsBlackBoxSilently = true,
+                Status = "tactics_workshop_strip_contraband_rules_ready",
+                StatusLabel = "2,048 Parts & Orders · Pending-Title Bay Block · ContrabandHotPart Provenance",
+                AdvisoryNote = "WorkshopBooks track up to 2,048 stripped components and 2,048 orders with parent-hull provenance, blocking bay strips while salvage title is pending and flagging unlawfully stripped or vacated-claim parts as ContrabandHotPart (refused by lawful workshops until cleared by the rightful owner).",
+                CheckBayCommand = "+bay ship",
+                CheckWorksCommand = "+works",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new TacticsWorkshopContrabandRuleRow { Id = "workshop_book_caps_2048_stripped_parts_and_2048_orders_with_provenance", Label = "2,048 Stripped Parts & 2,048 Workshop Orders With Hull Provenance", ValueText = "Tracks parent_hull, parent_schema, host_section, condition, scalar cells & consumed_into_hull", Detail = "WorkshopBook retains up to 2,048 detached component records and 2,048 workshop orders, preserving each stripped part's condition (Intact/Damaged/Jammed), local cells, asset link, and full parent-hull provenance." });
+            plan.Rules.Add(new TacticsWorkshopContrabandRuleRow { Id = "bay_strip_requires_resolved_title_or_owner_consent_never_pending_salvage", Label = "Bay/Hangar Stripping Blocked While Salvage Title Remains Pending", ValueText = "BayOrWorkshop requires resolved title or explicit owner consent · Field requires lawful entitlement", Detail = "Destructive stripping in a hangar or carrier bay is refused while salvage title is still pending unless the existing legal owner grants explicit permission, whereas field stripping checks recovery entitlement at the hull's site." });
+            plan.Rules.Add(new TacticsWorkshopContrabandRuleRow { Id = "contraband_hot_part_flagging_and_silent_black_box_audit_on_unlawful_strip", Label = "Contraband Hot Parts Refused by Lawful Workshops; Silent Black-Box Log", ValueText = "Unlawful owned-ground strip or vacated salvage claim flags ContrabandHotPart until rightful_owner clears", Detail = "Unlawful field hot-stripping on owned ground succeeds physically with no public theft broadcast, records a black-box entry, and flags the part ContrabandHotPart (as does a vacated salvage claim), barring lawful workshops until cleared by the rightful owner." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47512,5 +47560,57 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class TacticsFieldConditionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsFieldConditionRulesPlan
+    {
+        public int MaxFieldCustodyUnits = 1024;
+        public int ComponentConditionsCount = 5;
+        public int SectionConditionsCount = 5;
+        public int OperationalStatesCount = 6;
+        public bool SurvivingSectionsKeepComponentsAcrossMissionKill = true;
+        public bool RecoverableDefeatsKeepHullEpochOpenUntilBaseRecovery = true;
+        public bool RefusesOocRollbackAndRevisionRegressionOnIcUnits = true;
+        public List<TacticsFieldConditionRuleRow> Rules { get; } = new List<TacticsFieldConditionRuleRow>();
+        public string Status = "tactics_field_unit_condition_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class TacticsWorkshopContrabandRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsWorkshopContrabandRulesPlan
+    {
+        public int MaxStrippedComponents = 2048;
+        public int MaxWorkshopOrders = 2048;
+        public int ContrabandReasonsCount = 2;
+        public int StripAuthorizationModesCount = 3;
+        public bool BayStripRefusedWhileSalvageTitlePending = true;
+        public bool ContrabandHotPartsRefusedByLawfulWorkshopsUntilCleared = true;
+        public bool UnlawfulFieldHotStripLogsBlackBoxSilently = true;
+        public List<TacticsWorkshopContrabandRuleRow> Rules { get; } = new List<TacticsWorkshopContrabandRuleRow>();
+        public string Status = "tactics_workshop_strip_contraband_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckWorksCommand = "+works";
+        public string CheckSalvageCommand = "+salvage";
     }
 }

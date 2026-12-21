@@ -55360,3 +55360,135 @@ export function buildInventoryPoolSeizureRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface TacticsFieldConditionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsFieldConditionRulesPlan {
+  maxFieldCustodyUnits: number;
+  componentConditionsCount: number;
+  sectionConditionsCount: number;
+  operationalStatesCount: number;
+  survivingSectionsKeepComponentsAcrossMissionKill: boolean;
+  recoverableDefeatsKeepHullEpochOpenUntilBaseRecovery: boolean;
+  refusesOocRollbackAndRevisionRegressionOnIcUnits: boolean;
+  rules: TacticsFieldConditionRuleRow[];
+  status: "tactics_field_unit_condition_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkSalvageCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildTacticsFieldConditionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsFieldConditionRulesPlan {
+  const rules: TacticsFieldConditionRuleRow[] = [
+    {
+      id: "localized_component_survival_and_distinct_missing_vs_destroyed_states",
+      label: "Localized Component Survival & 5-State Condition Vocabulary",
+      valueText: "5 component states (Intact/Damaged/Jammed/Destroyed/Missing) · Mission-kills preserve surviving sections",
+      detail: "Defeating a unit via cockpit kill, mobility kill, or power loss never blanket-destroys components in surviving sections; Missing (stripped) parts stay distinct from Destroyed parts still ruined in the slot.",
+    },
+    {
+      id: "six_operational_states_and_open_hull_epoch_for_recoverable_defeats",
+      label: "6 Operational States Keep Recoverable Hull Epochs Open Until Base",
+      valueText: "Operational, Immobile, Unarmed, Disabled, Wreck stay open to RecoveredToBase · Only Irrecoverable closes Destroyed",
+      detail: "Immobile, Unarmed, Disabled, and Wreck units remain physical field hulls whose epoch stays open across abandonment and towing until carrier/hangar recovery closes as RecoveredToBase; only Irrecoverable closes Destroyed.",
+    },
+    {
+      id: "field_custody_ledger_1024_units_monotonic_authority_blocks_ooc_rollback",
+      label: "1,024-Unit FieldCustodyLedger & Anti-Rollback Authority Generation",
+      valueText: "Max 1,024 tracked hulls · Monotonic authority_generation refuses OOC rollback & revision regression",
+      detail: "FieldCustodyLedger tracks up to 1,024 units with monotonic authority_generation fences, emitting only cell/section/component condition ops and refusing OOC snapshot rollbacks or revision regression on IC hulls.",
+    },
+  ];
+  return {
+    maxFieldCustodyUnits: 1024,
+    componentConditionsCount: 5,
+    sectionConditionsCount: 5,
+    operationalStatesCount: 6,
+    survivingSectionsKeepComponentsAcrossMissionKill: true,
+    recoverableDefeatsKeepHullEpochOpenUntilBaseRecovery: true,
+    refusesOocRollbackAndRevisionRegressionOnIcUnits: true,
+    rules,
+    status: "tactics_field_unit_condition_rules_ready",
+    statusLabel: "6 Operational States · Localized Survival · Open Recoverable Epochs · No OOC Rollback",
+    advisoryNote:
+      "Field condition derives 6 operational states across 5 component and 5 section conditions, preserving surviving-section parts through mission kills, keeping recoverable hull epochs open until carrier/hangar recovery, and fencing up to 1,024 units against OOC rollback.",
+    checkTvCommand: "+tv",
+    checkSalvageCommand: "+salvage",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface TacticsWorkshopContrabandRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsWorkshopContrabandRulesPlan {
+  maxStrippedComponents: number;
+  maxWorkshopOrders: number;
+  contrabandReasonsCount: number;
+  stripAuthorizationModesCount: number;
+  bayStripRefusedWhileSalvageTitlePending: boolean;
+  contrabandHotPartsRefusedByLawfulWorkshopsUntilCleared: boolean;
+  unlawfulFieldHotStripLogsBlackBoxSilently: boolean;
+  rules: TacticsWorkshopContrabandRuleRow[];
+  status: "tactics_workshop_strip_contraband_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkWorksCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildTacticsWorkshopContrabandRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsWorkshopContrabandRulesPlan {
+  const rules: TacticsWorkshopContrabandRuleRow[] = [
+    {
+      id: "workshop_book_caps_2048_stripped_parts_and_2048_orders_with_provenance",
+      label: "2,048 Stripped Parts & 2,048 Workshop Orders With Hull Provenance",
+      valueText: "Tracks parent_hull, parent_schema, host_section, condition, scalar cells & consumed_into_hull",
+      detail: "WorkshopBook retains up to 2,048 detached component records and 2,048 workshop orders, preserving each stripped part's condition (Intact/Damaged/Jammed), local cells, asset link, and full parent-hull provenance.",
+    },
+    {
+      id: "bay_strip_requires_resolved_title_or_owner_consent_never_pending_salvage",
+      label: "Bay/Hangar Stripping Blocked While Salvage Title Remains Pending",
+      valueText: "BayOrWorkshop requires resolved title or explicit owner consent · Field requires lawful entitlement",
+      detail: "Destructive stripping in a hangar or carrier bay is refused while salvage title is still pending unless the existing legal owner grants explicit permission, whereas field stripping checks recovery entitlement at the hull's site.",
+    },
+    {
+      id: "contraband_hot_part_flagging_and_silent_black_box_audit_on_unlawful_strip",
+      label: "Contraband Hot Parts Refused by Lawful Workshops; Silent Black-Box Log",
+      valueText: "Unlawful owned-ground strip or vacated salvage claim flags ContrabandHotPart until rightful_owner clears",
+      detail: "Unlawful field hot-stripping on owned ground succeeds physically with no public theft broadcast, records a black-box entry, and flags the part ContrabandHotPart (as does a vacated salvage claim), barring lawful workshops until cleared by the rightful owner.",
+    },
+  ];
+  return {
+    maxStrippedComponents: 2048,
+    maxWorkshopOrders: 2048,
+    contrabandReasonsCount: 2,
+    stripAuthorizationModesCount: 3,
+    bayStripRefusedWhileSalvageTitlePending: true,
+    contrabandHotPartsRefusedByLawfulWorkshopsUntilCleared: true,
+    unlawfulFieldHotStripLogsBlackBoxSilently: true,
+    rules,
+    status: "tactics_workshop_strip_contraband_rules_ready",
+    statusLabel: "2,048 Parts & Orders · Pending-Title Bay Block · ContrabandHotPart Provenance",
+    advisoryNote:
+      "WorkshopBooks track up to 2,048 stripped components and 2,048 orders with parent-hull provenance, blocking bay strips while salvage title is pending and flagging unlawfully stripped or vacated-claim parts as ContrabandHotPart (refused by lawful workshops until cleared by the rightful owner).",
+    checkBayCommand: "+bay ship",
+    checkWorksCommand: "+works",
+    checkSalvageCommand: "+salvage",
+  };
+}
