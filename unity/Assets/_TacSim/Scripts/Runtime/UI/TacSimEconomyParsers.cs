@@ -31911,6 +31911,52 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaAbsentPlayerMindRuleRow { Id = "zero_attacker_visibility_and_clean_pilot_handback", Label = "Zero Attacker Leakage & Clean Pilot Handback Stops Hull Immediately", ValueText = "No contact or notice exposes absent flag, posture, or leash · Returning pilot stops hull cleanly", Detail = "Nothing an attacker sees ever reveals whether a hull is absent-flown, its posture, or its leash cell; when the player resumes live control, pending mind thinks drop, the hull stops safely, and the chosen posture remains recorded." });
             return plan;
         }
+
+        public static DeliberationSquadDealingRulesPlan BuildDeliberationSquadDealingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DeliberationSquadDealingRulesPlan
+            {
+                DefaultSquadSize = 4,
+                MaxSquadSize = 16,
+                MaxSquadsPerSide = 32,
+                DealtEvenlyNotChunked = true,
+                LowestUnitIdCommanderNoHandoverOnWreck = true,
+                SeatedPlayerUnitsExcludedFromSquads = true,
+                Status = "deliberation_squad_dealing_rules_ready",
+                StatusLabel = "Balanced Dealing (Default 4 / Max 16) · <= 32 Squads/Side · Lowest-ID Cmdr (No Handover)",
+                AdvisoryNote = "Machine hulls are dealt evenly into balanced squads (default 4, max 16 per squad, up to 32 squads per side) excluding seated player hulls, with the lowest unit ID carrying the LanceLeader and dropping the decapitated squad to local doctrine if wrecked.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCrewCommand = "+sortie/crew",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new DeliberationSquadDealingRuleRow { Id = "even_dealing_not_chunking_up_to_16_per_squad_32_per_side", Label = "Balanced Squad Dealing (Default 4 · Max 16/Squad · Max 32 Squads/Side)", ValueText = "ceil(n / size) balanced squads (5 -> 3+2, not 4+1) · SQUAD_SIZE_MAX = 16 · MAX_SQUADS_PER_SIDE = 32", Detail = "Machine units on each side are dealt evenly in unit-ID order into squads differing in size by at most 1 (larger first, clamped 1..=16 per squad and capped at 32 squads per side = 128 default tanks/side), with excess units flying standalone doctrine." });
+            plan.Rules.Add(new DeliberationSquadDealingRuleRow { Id = "lowest_id_commander_no_handover_on_wreck", Label = "Lowest Unit ID Commands Lance; Wrecked Commander Drops Squad to Doctrine", ValueText = "commander = units[0] · Carries LanceLeader character · Wrecked commander never hands over", Detail = "The lowest unit ID in each roster is the squad's commander hull where the LanceLeader character rides and whose contact set scopes target hints; if the commander hull is wrecked, the squad never hands over and immediately fights on local doctrine." });
+            plan.Rules.Add(new DeliberationSquadDealingRuleRow { Id = "seated_players_excluded_and_rosters_frozen_at_checkout", Label = "Seated Player Hulls Excluded & Squad Rosters Frozen at Check-Out", ValueText = "Only machine/mind units grouped · Seated pilots skipped · Fixed roster prevents order-target drift", Detail = "Seated player-controlled hulls are excluded from machine squad rosters completely, and each squad's unit list freezes deterministically at check-out so orders never change meaning when a hull leaves mid-match." });
+            return plan;
+        }
+
+        public static DeliberationCostGuardRulesPlan BuildDeliberationCostGuardRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DeliberationCostGuardRulesPlan
+            {
+                RouteKey = "tacsim_deliberate",
+                TableColumnsCount = 12,
+                BudgetLedgerScopesCount = 4,
+                NormalizesPerUnitMinute = true,
+                PreCallGuardUsesWorstSeenCost = true,
+                LedgerTokensNeverEvictOnAuditWrap = true,
+                Status = "deliberation_cost_guard_rules_ready",
+                StatusLabel = "tacsim_deliberate · 12-Col Unit-Minute Table · 4-Scope Ledger · Worst-Call Pre-Dispatch Guard",
+                AdvisoryNote = "Deliberation calls meter under tacsim_deliberate across a 12-column unit-minute table backed by the 4-scope BudgetLedger (exact even when audit rings wrap), enforcing a hard pre-call CostGuard against the worst-seen call cost so runs stop cleanly before breaching budget.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new DeliberationCostGuardRuleRow { Id = "tacsim_deliberate_route_12_column_unit_minute_table", Label = "Deliberation Route (tacsim_deliberate) & 12-Column Unit-Minute Cost Table", ValueText = "route = tacsim_deliberate · 12 columns · Normalized per unit_minute (units x minutes)", Detail = "Every squad deliberation call meters under route tacsim_deliberate and renders into a 12-column CostRow table normalizing calls, tokens, and cost per unit-minute across each squad actor scope and the match feature total." });
+            plan.Rules.Add(new DeliberationCostGuardRuleRow { Id = "four_scope_budget_ledger_plus_surviving_audit_totals", Label = "Four-Scope BudgetLedger (Never Evicts) Paired With AuditSink Totals", ValueText = "4 scopes (global, feature, actor, NPC) · Exact tokens & cost even if audit ring wraps", Detail = "Cost tables read directly off mush-llm's existing four-scope BudgetLedger and AuditSink rather than a duplicate counter set: even if a long run wraps the audit ring, per-squad and match token/cost ledger figures remain exact." });
+            plan.Rules.Add(new DeliberationCostGuardRuleRow { Id = "pre_call_cost_guard_halts_on_worst_seen_call", Label = "Hard Pre-Call CostGuard Stops Before Breaching Cap Using Worst-Seen Call", ValueText = "Stops before call that would cross cap · Uses worst-seen call cost (never average)", Detail = "A hard USD cap is enforced before dispatch by comparing remaining budget against the worst single call seen so far rather than the average, preventing an unusually long final call from overshooting the budget ceiling." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44124,5 +44170,55 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class DeliberationSquadDealingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DeliberationSquadDealingRulesPlan
+    {
+        public int DefaultSquadSize = 4;
+        public int MaxSquadSize = 16;
+        public int MaxSquadsPerSide = 32;
+        public bool DealtEvenlyNotChunked = true;
+        public bool LowestUnitIdCommanderNoHandoverOnWreck = true;
+        public bool SeatedPlayerUnitsExcludedFromSquads = true;
+        public List<DeliberationSquadDealingRuleRow> Rules { get; } = new List<DeliberationSquadDealingRuleRow>();
+        public string Status = "deliberation_squad_dealing_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class DeliberationCostGuardRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DeliberationCostGuardRulesPlan
+    {
+        public string RouteKey = "tacsim_deliberate";
+        public int TableColumnsCount = 12;
+        public int BudgetLedgerScopesCount = 4;
+        public bool NormalizesPerUnitMinute = true;
+        public bool PreCallGuardUsesWorstSeenCost = true;
+        public bool LedgerTokensNeverEvictOnAuditWrap = true;
+        public List<DeliberationCostGuardRuleRow> Rules { get; } = new List<DeliberationCostGuardRuleRow>();
+        public string Status = "deliberation_cost_guard_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCreditCommand = "+credit";
     }
 }

@@ -2481,6 +2481,15 @@ namespace TacSim.UI
         private Button _arnAbsTvBtn;
         public ArenaKeyedHashRngRulesPlan LatestArenaKeyedHashRngRules { get; private set; }
         public ArenaAbsentPlayerMindRulesPlan LatestArenaAbsentPlayerMindRules { get; private set; }
+        // Wave WI (PR 222): Balanced Squad Dealing + Deliberation Unit-Minute CostGuard
+        private Button _dlbSqdPlansBtn;
+        private Button _dlbSqdCrewBtn;
+        private Button _dlbSqdMindsBtn;
+        private Button _dlbCstPlansBtn;
+        private Button _dlbCstMindsBtn;
+        private Button _dlbCstCreditBtn;
+        public DeliberationSquadDealingRulesPlan LatestDeliberationSquadDealingRules { get; private set; }
+        public DeliberationCostGuardRulesPlan LatestDeliberationCostGuardRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4879,6 +4888,12 @@ namespace TacSim.UI
                 "arn_abs_plans" => _arnAbsPlansBtn,
                 "arn_abs_minds" => _arnAbsMindsBtn,
                 "arn_abs_tv" => _arnAbsTvBtn,
+                "dlb_sqd_plans" => _dlbSqdPlansBtn,
+                "dlb_sqd_crew" => _dlbSqdCrewBtn,
+                "dlb_sqd_minds" => _dlbSqdMindsBtn,
+                "dlb_cst_plans" => _dlbCstPlansBtn,
+                "dlb_cst_minds" => _dlbCstMindsBtn,
+                "dlb_cst_credit" => _dlbCstCreditBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7822,6 +7837,14 @@ namespace TacSim.UI
             _arnAbsPlansBtn = null;
             _arnAbsMindsBtn = null;
             _arnAbsTvBtn = null;
+            LatestDeliberationSquadDealingRules = null;
+            LatestDeliberationCostGuardRules = null;
+            _dlbSqdPlansBtn = null;
+            _dlbSqdCrewBtn = null;
+            _dlbSqdMindsBtn = null;
+            _dlbCstPlansBtn = null;
+            _dlbCstMindsBtn = null;
+            _dlbCstCreditBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14292,6 +14315,14 @@ namespace TacSim.UI
             _arnAbsPlansBtn = null;
             _arnAbsMindsBtn = null;
             _arnAbsTvBtn = null;
+            LatestDeliberationSquadDealingRules = null;
+            LatestDeliberationCostGuardRules = null;
+            _dlbSqdPlansBtn = null;
+            _dlbSqdCrewBtn = null;
+            _dlbSqdMindsBtn = null;
+            _dlbCstPlansBtn = null;
+            _dlbCstMindsBtn = null;
+            _dlbCstCreditBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22789,6 +22820,37 @@ namespace TacSim.UI
                 SetRect(_arnAbsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arnAbsTvBtn = CreateButton(abscWh.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(absTvCmdWh));
                 SetRect(_arnAbsTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WI (PR 222): Balanced Squad Dealing + Deliberation Unit-Minute CostGuard
+                LatestDeliberationSquadDealingRules = TacSimEconomyParsers.BuildDeliberationSquadDealingRulesAdvisor(tradeForIndustry);
+                var sqdWi = LatestDeliberationSquadDealingRules;
+                var sqdcWi = CreateCardRow(_industryOrderCardsRoot, "DeliberationSquadDealingCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var sqdlWi = CreateText(sqdcWi.transform, $"[SQUAD DEALING: {sqdWi.StatusLabel}] {sqdWi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sqdlWi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sqdPlansCmdWi = sqdWi.CheckPlansCommand;
+                string sqdCrewCmdWi = sqdWi.CheckCrewCommand;
+                string sqdMindsCmdWi = sqdWi.CheckMindsCommand;
+                _dlbSqdPlansBtn = CreateButton(sqdcWi.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sqdPlansCmdWi));
+                SetRect(_dlbSqdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _dlbSqdCrewBtn = CreateButton(sqdcWi.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sqdCrewCmdWi));
+                SetRect(_dlbSqdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _dlbSqdMindsBtn = CreateButton(sqdcWi.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sqdMindsCmdWi));
+                SetRect(_dlbSqdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestDeliberationCostGuardRules = TacSimEconomyParsers.BuildDeliberationCostGuardRulesAdvisor(tradeForIndustry);
+                var cstWi = LatestDeliberationCostGuardRules;
+                var cstcWi = CreateCardRow(_industryOrderCardsRoot, "DeliberationCostGuardCard", new Color(0.24f, 0.22f, 0.28f, 0.96f), 40f);
+                var cstlWi = CreateText(cstcWi.transform, $"[COST GUARD: {cstWi.StatusLabel}] {cstWi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cstlWi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cstPlansCmdWi = cstWi.CheckPlansCommand;
+                string cstMindsCmdWi = cstWi.CheckMindsCommand;
+                string cstCreditCmdWi = cstWi.CheckCreditCommand;
+                _dlbCstPlansBtn = CreateButton(cstcWi.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cstPlansCmdWi));
+                SetRect(_dlbCstPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _dlbCstMindsBtn = CreateButton(cstcWi.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cstMindsCmdWi));
+                SetRect(_dlbCstMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _dlbCstCreditBtn = CreateButton(cstcWi.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cstCreditCmdWi));
+                SetRect(_dlbCstCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

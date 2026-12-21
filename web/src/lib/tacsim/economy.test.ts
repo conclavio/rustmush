@@ -465,6 +465,8 @@ import {
   buildArenaShotAcceptanceRulesAdvisor,
   buildArenaKeyedHashRngRulesAdvisor,
   buildArenaAbsentPlayerMindRulesAdvisor,
+  buildDeliberationSquadDealingRulesAdvisor,
+  buildDeliberationCostGuardRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11185,5 +11187,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(abs.checkPlansCommand).toBe("+sortie/plans");
     expect(abs.checkMindsCommand).toBe("+minds");
     expect(abs.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave WI: exposes balanced squad dealing (max 16/squad, 32/side, no cmdr handover) and deliberation cost guard (12 cols, worst-call pre-dispatch) rules", () => {
+    // 1. Balanced Squad Dealing & Decapitation Fallback
+    const sqd = buildDeliberationSquadDealingRulesAdvisor({});
+    expect(sqd.status).toBe("deliberation_squad_dealing_rules_ready");
+    expect(sqd.defaultSquadSize).toBe(4);
+    expect(sqd.maxSquadSize).toBe(16);
+    expect(sqd.maxSquadsPerSide).toBe(32);
+    expect(sqd.dealtEvenlyNotChunked).toBe(true);
+    expect(sqd.lowestUnitIdCommanderNoHandoverOnWreck).toBe(true);
+    expect(sqd.seatedPlayerUnitsExcludedFromSquads).toBe(true);
+    expect(sqd.rules).toHaveLength(3);
+    expect(sqd.checkPlansCommand).toBe("+sortie/plans");
+    expect(sqd.checkCrewCommand).toBe("+sortie/crew");
+    expect(sqd.checkMindsCommand).toBe("+minds");
+
+    // 2. Deliberation Unit-Minute Cost Table & CostGuard
+    const cst = buildDeliberationCostGuardRulesAdvisor({});
+    expect(cst.status).toBe("deliberation_cost_guard_rules_ready");
+    expect(cst.routeKey).toBe("tacsim_deliberate");
+    expect(cst.tableColumnsCount).toBe(12);
+    expect(cst.budgetLedgerScopesCount).toBe(4);
+    expect(cst.normalizesPerUnitMinute).toBe(true);
+    expect(cst.preCallGuardUsesWorstSeenCost).toBe(true);
+    expect(cst.ledgerTokensNeverEvictOnAuditWrap).toBe(true);
+    expect(cst.rules).toHaveLength(3);
+    expect(cst.checkPlansCommand).toBe("+sortie/plans");
+    expect(cst.checkMindsCommand).toBe("+minds");
+    expect(cst.checkCreditCommand).toBe("+credit");
   });
 });
