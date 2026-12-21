@@ -57622,3 +57622,135 @@ export function buildTacticsDetachmentRosterRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface TacticsDetachmentOrderBookRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsDetachmentOrderBookRulesPlan {
+  orderTargetModesCount: number;
+  directiveKindsCount: number;
+  responseKindsCount: number;
+  executionObservationsCount: number;
+  maxPendingAndDeliveredPerSlot: number;
+  issuingIsNotAcknowledgmentAndCompletionNeverInventsAttempt: boolean;
+  standingOrdersCarryNoArenaTtlAndDiscardKeepsDelivered: boolean;
+  rules: TacticsDetachmentOrderBookRuleRow[];
+  status: "tactics_detachment_order_book_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCrewCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildTacticsDetachmentOrderBookRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsDetachmentOrderBookRulesPlan {
+  const rules: TacticsDetachmentOrderBookRuleRow[] = [
+    {
+      id: "three_target_modes_two_directives_and_one_pending_plus_one_delivered_per_slot",
+      label: "3 Target Modes (Slot, All, Able) & 1 Pending + 1 Delivered Slot Cap",
+      valueText: "Slot / All (all-or-nothing) / Able (tolerant concentrate) · Objective or Cancel · 1 pending + 1 delivered/slot",
+      detail: "Orders are messages rather than physical control inputs, targeting a single Slot, All (refused whole if any member cannot take it), or Able (reaches every admitted unit), carrying Objective or Cancel directives with at most 1 pending and 1 delivered envelope per roster slot.",
+    },
+    {
+      id: "issuing_never_implies_acknowledgment_and_completion_never_invents_attempt",
+      label: "Issuing != Acknowledgment & Completion Never Fabricates Attempt",
+      valueText: "Responses: Wilco or Negative · Observations: Attempted or Completed · Strictly observed facts",
+      detail: "Issuing an order is never an acknowledgment (only the real recipient responds Wilco or Negative after delivery), and recording Completed never invents an earlier Attempted timestamp or acknowledgment.",
+    },
+    {
+      id: "standing_orders_without_arena_ttl_and_safe_pending_withdrawal",
+      label: "Standing Orders Without Arena Expiry & Non-Destructive Pending Discard",
+      valueText: "None expiry = standing order · Discarding stale pending preserves last delivered objective",
+      detail: "Orders with no expiration timestamp act as standing orders free of arena timeouts, while discarding an obsolete pending envelope withdraws only the pending message without overwriting the unit's last delivered objective.",
+    },
+  ];
+  return {
+    orderTargetModesCount: 3,
+    directiveKindsCount: 2,
+    responseKindsCount: 2,
+    executionObservationsCount: 2,
+    maxPendingAndDeliveredPerSlot: 2,
+    issuingIsNotAcknowledgmentAndCompletionNeverInventsAttempt: true,
+    standingOrdersCarryNoArenaTtlAndDiscardKeepsDelivered: true,
+    rules,
+    status: "tactics_detachment_order_book_rules_ready",
+    statusLabel: "Slot/All/Able Targets · 1 Pending + 1 Delivered/Slot · Wilco/Negative · Standing Orders",
+    advisoryNote:
+      "Detachment order books treat orders as messages across 3 target modes (Slot, All, Able) and 2 directives (Objective, Cancel) capped at 1 pending plus 1 delivered per slot, distinguishing delivery from Wilco/Negative acknowledgment and preserving delivered objectives when stale pending messages are discarded.",
+    checkPlansCommand: "+sortie/plans",
+    checkCrewCommand: "+sortie/crew",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface TacticsIcCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsIcCustodyRulesPlan {
+  maxOpenCustodyRows: number;
+  maxHistoryRows: number;
+  maxUnitBytes: number;
+  maxHistoryRecordBytes: number;
+  custodyFormatVersion: number;
+  compactedClosedRowsChainCryptographicCheckpointDigest: boolean;
+  decodedHistoryNeverGrantsHostCloseCapability: boolean;
+  rules: TacticsIcCustodyRuleRow[];
+  status: "tactics_ic_custody_checkpoint_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildTacticsIcCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsIcCustodyRulesPlan {
+  const rules: TacticsIcCustodyRuleRow[] = [
+    {
+      id: "dedicated_tactics_ic_custody_bounds_1024_open_8192_history_and_1mib_unit",
+      label: "Dedicated Tactics Custody Bounds: 1,024 Open, 8,192 History & 1 MiB Unit",
+      valueText: "Max 1,024 open · Max 8,192 history · Max 1 MiB unit · Max 8,192B history record · Format v1",
+      detail: "Dedicated in-character hull custody owned by Tactics stays strictly separate from arena match markers, bounding live rows at 1,024, retained history at 8,192 (8,192-byte record cap), and encoded unit snapshots at 1 MiB.",
+    },
+    {
+      id: "cryptographic_checkpoint_compaction_prevents_global_sortie_exhaustion",
+      label: "Chained Cryptographic Checkpoint Compacts Closed Sorties Without Exhaustion",
+      valueText: "Closed rows compact past 8,192 into chained checkpoint digest · Open rows never compacted",
+      detail: "Once history reaches 8,192 rows, terminal closed custody records compact into a durable chained checkpoint digest tracking compacted count and sortie watermark so closed sorties never exhaust global capacity while preserving boot-audit continuity.",
+    },
+    {
+      id: "fixed_four_owner_provider_seal_digests_and_non_transferable_close_authority",
+      label: "Fixed Four-Owner Provider, 32B Non-Zero Digests & No Close Capability From History",
+      valueText: "Requires tacsim open/close v1 actions + non-zero 32B digests · Decoded history grants zero close authority",
+      detail: "Only the fixed four-owner provider may ask this adapter to publish open or close transitions with non-zero unit, sortie, dispatcher, and 32-byte digests; reading decoded custody history never grants a host capability to close a hull.",
+    },
+  ];
+  return {
+    maxOpenCustodyRows: 1024,
+    maxHistoryRows: 8192,
+    maxUnitBytes: 1048576,
+    maxHistoryRecordBytes: 8192,
+    custodyFormatVersion: 1,
+    compactedClosedRowsChainCryptographicCheckpointDigest: true,
+    decodedHistoryNeverGrantsHostCloseCapability: true,
+    rules,
+    status: "tactics_ic_custody_checkpoint_rules_ready",
+    statusLabel: "1,024 Open · 8,192 History · 1 MiB Unit · Chained Checkpoint Compaction · Sealed Close",
+    advisoryNote:
+      "Dedicated Tactics hull custody (format v1) enforces 1,024 open rows, 8,192 history rows (8,192B cap), and 1 MiB unit snapshots, compacting closed rows into a chained cryptographic checkpoint so sortie capacity never exhausts while denying close authority from decoded history.",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}

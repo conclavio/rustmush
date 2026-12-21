@@ -571,6 +571,8 @@ import {
   buildSimCrewHelmLeaseQueryRulesAdvisor,
   buildTacticsGroundDriverRulesAdvisor,
   buildTacticsDetachmentRosterRulesAdvisor,
+  buildTacticsDetachmentOrderBookRulesAdvisor,
+  buildTacticsIcCustodyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12890,5 +12892,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rst.checkCrewCommand).toBe("+sortie/crew");
     expect(rst.checkPlansCommand).toBe("+sortie/plans");
     expect(rst.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave YJ: exposes detachment order book (Slot/All/Able, Wilco/Negative, standing orders) and dedicated Tactics hull custody (1,024 open, 8,192 history, chained checkpoint) rules", () => {
+    // 1. Detachment Order Book & Standing Directives
+    const ord = buildTacticsDetachmentOrderBookRulesAdvisor({});
+    expect(ord.status).toBe("tactics_detachment_order_book_rules_ready");
+    expect(ord.orderTargetModesCount).toBe(3);
+    expect(ord.directiveKindsCount).toBe(2);
+    expect(ord.responseKindsCount).toBe(2);
+    expect(ord.executionObservationsCount).toBe(2);
+    expect(ord.maxPendingAndDeliveredPerSlot).toBe(2);
+    expect(ord.issuingIsNotAcknowledgmentAndCompletionNeverInventsAttempt).toBe(true);
+    expect(ord.standingOrdersCarryNoArenaTtlAndDiscardKeepsDelivered).toBe(true);
+    expect(ord.rules).toHaveLength(3);
+    expect(ord.checkPlansCommand).toBe("+sortie/plans");
+    expect(ord.checkCrewCommand).toBe("+sortie/crew");
+    expect(ord.checkTvCommand).toBe("+tv");
+
+    // 2. Tactics Dedicated Hull Custody & Checkpointed Compaction
+    const icc = buildTacticsIcCustodyRulesAdvisor({});
+    expect(icc.status).toBe("tactics_ic_custody_checkpoint_rules_ready");
+    expect(icc.maxOpenCustodyRows).toBe(1024);
+    expect(icc.maxHistoryRows).toBe(8192);
+    expect(icc.maxUnitBytes).toBe(1048576);
+    expect(icc.maxHistoryRecordBytes).toBe(8192);
+    expect(icc.custodyFormatVersion).toBe(1);
+    expect(icc.compactedClosedRowsChainCryptographicCheckpointDigest).toBe(true);
+    expect(icc.decodedHistoryNeverGrantsHostCloseCapability).toBe(true);
+    expect(icc.rules).toHaveLength(3);
+    expect(icc.checkTvCommand).toBe("+tv");
+    expect(icc.checkPlansCommand).toBe("+sortie/plans");
+    expect(icc.checkShipCommand).toBe("+ship");
   });
 });

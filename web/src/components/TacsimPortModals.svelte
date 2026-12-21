@@ -646,6 +646,8 @@
     buildSimCrewHelmLeaseQueryRulesAdvisor,
     buildTacticsGroundDriverRulesAdvisor,
     buildTacticsDetachmentRosterRulesAdvisor,
+    buildTacticsDetachmentOrderBookRulesAdvisor,
+    buildTacticsIcCustodyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4496,6 +4498,12 @@
   );
   const liveTacticsDetachmentRosterRules = $derived(
     buildTacticsDetachmentRosterRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsDetachmentOrderBookRules = $derived(
+    buildTacticsDetachmentOrderBookRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsIcCustodyRules = $derived(
+    buildTacticsIcCustodyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25207,6 +25215,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsDetachmentRosterRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Detachment Order Book &amp; Standing Directives (Slot · All · Able)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsDetachmentOrderBookRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsDetachmentOrderBookRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsDetachmentOrderBookRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics detachment order book slot all able targets objective cancel directives wilco negative acknowledgment standing orders and non destructive pending discard rules">
+                  <div class="order-card-head">
+                    <strong>Order Book</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsDetachmentOrderBookRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsDetachmentOrderBookRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Tactics Dedicated Hull Custody &amp; Checkpointed Compaction (1,024 · 8,192)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsIcCustodyRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsIcCustodyRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsIcCustodyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics dedicated in character hull custody 1024 open 8192 history 1 mib unit chained cryptographic checkpoint compaction and non transferable close authority rules">
+                  <div class="order-card-head">
+                    <strong>Tactics Custody</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsIcCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsIcCustodyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

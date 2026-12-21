@@ -34358,6 +34358,54 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsDetachmentRosterRuleRow { Id = "missing_grant_refuses_commands_without_skipping_priority_and_projection_redacts_health", Label = "Missing Grants Refuse Without Skipping Priority & Projections Omit Health", ValueText = "Missing command grant refuses rather than skipping leader · Projection omits health & casualty reasons", Detail = "A missing mission-role grant refuses commands rather than skipping a higher-priority player, and authorized roster projections deliberately omit health, hidden casualty reasons, and internal permission state." });
             return plan;
         }
+
+        public static TacticsDetachmentOrderBookRulesPlan BuildTacticsDetachmentOrderBookRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsDetachmentOrderBookRulesPlan
+            {
+                OrderTargetModesCount = 3,
+                DirectiveKindsCount = 2,
+                ResponseKindsCount = 2,
+                ExecutionObservationsCount = 2,
+                MaxPendingAndDeliveredPerSlot = 2,
+                IssuingIsNotAcknowledgmentAndCompletionNeverInventsAttempt = true,
+                StandingOrdersCarryNoArenaTtlAndDiscardKeepsDelivered = true,
+                Status = "tactics_detachment_order_book_rules_ready",
+                StatusLabel = "Slot/All/Able Targets · 1 Pending + 1 Delivered/Slot · Wilco/Negative · Standing Orders",
+                AdvisoryNote = "Detachment order books treat orders as messages across 3 target modes (Slot, All, Able) and 2 directives (Objective, Cancel) capped at 1 pending plus 1 delivered per slot, distinguishing delivery from Wilco/Negative acknowledgment and preserving delivered objectives when stale pending messages are discarded.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCrewCommand = "+sortie/crew",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new TacticsDetachmentOrderBookRuleRow { Id = "three_target_modes_two_directives_and_one_pending_plus_one_delivered_per_slot", Label = "3 Target Modes (Slot, All, Able) & 1 Pending + 1 Delivered Slot Cap", ValueText = "Slot / All (all-or-nothing) / Able (tolerant concentrate) · Objective or Cancel · 1 pending + 1 delivered/slot", Detail = "Orders are messages rather than physical control inputs, targeting a single Slot, All (refused whole if any member cannot take it), or Able (reaches every admitted unit), carrying Objective or Cancel directives with at most 1 pending and 1 delivered envelope per roster slot." });
+            plan.Rules.Add(new TacticsDetachmentOrderBookRuleRow { Id = "issuing_never_implies_acknowledgment_and_completion_never_invents_attempt", Label = "Issuing != Acknowledgment & Completion Never Fabricates Attempt", ValueText = "Responses: Wilco or Negative · Observations: Attempted or Completed · Strictly observed facts", Detail = "Issuing an order is never an acknowledgment (only the real recipient responds Wilco or Negative after delivery), and recording Completed never invents an earlier Attempted timestamp or acknowledgment." });
+            plan.Rules.Add(new TacticsDetachmentOrderBookRuleRow { Id = "standing_orders_without_arena_ttl_and_safe_pending_withdrawal", Label = "Standing Orders Without Arena Expiry & Non-Destructive Pending Discard", ValueText = "None expiry = standing order · Discarding stale pending preserves last delivered objective", Detail = "Orders with no expiration timestamp act as standing orders free of arena timeouts, while discarding an obsolete pending envelope withdraws only the pending message without overwriting the unit's last delivered objective." });
+            return plan;
+        }
+
+        public static TacticsIcCustodyRulesPlan BuildTacticsIcCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsIcCustodyRulesPlan
+            {
+                MaxOpenCustodyRows = 1024,
+                MaxHistoryRows = 8192,
+                MaxUnitBytes = 1048576,
+                MaxHistoryRecordBytes = 8192,
+                CustodyFormatVersion = 1,
+                CompactedClosedRowsChainCryptographicCheckpointDigest = true,
+                DecodedHistoryNeverGrantsHostCloseCapability = true,
+                Status = "tactics_ic_custody_checkpoint_rules_ready",
+                StatusLabel = "1,024 Open · 8,192 History · 1 MiB Unit · Chained Checkpoint Compaction · Sealed Close",
+                AdvisoryNote = "Dedicated Tactics hull custody (format v1) enforces 1,024 open rows, 8,192 history rows (8,192B cap), and 1 MiB unit snapshots, compacting closed rows into a chained cryptographic checkpoint so sortie capacity never exhausts while denying close authority from decoded history.",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new TacticsIcCustodyRuleRow { Id = "dedicated_tactics_ic_custody_bounds_1024_open_8192_history_and_1mib_unit", Label = "Dedicated Tactics Custody Bounds: 1,024 Open, 8,192 History & 1 MiB Unit", ValueText = "Max 1,024 open · Max 8,192 history · Max 1 MiB unit · Max 8,192B history record · Format v1", Detail = "Dedicated in-character hull custody owned by Tactics stays strictly separate from arena match markers, bounding live rows at 1,024, retained history at 8,192 (8,192-byte record cap), and encoded unit snapshots at 1 MiB." });
+            plan.Rules.Add(new TacticsIcCustodyRuleRow { Id = "cryptographic_checkpoint_compaction_prevents_global_sortie_exhaustion", Label = "Chained Cryptographic Checkpoint Compacts Closed Sorties Without Exhaustion", ValueText = "Closed rows compact past 8,192 into chained checkpoint digest · Open rows never compacted", Detail = "Once history reaches 8,192 rows, terminal closed custody records compact into a durable chained checkpoint digest tracking compacted count and sortie watermark so closed sorties never exhaust global capacity while preserving boot-audit continuity." });
+            plan.Rules.Add(new TacticsIcCustodyRuleRow { Id = "fixed_four_owner_provider_seal_digests_and_non_transferable_close_authority", Label = "Fixed Four-Owner Provider, 32B Non-Zero Digests & No Close Capability From History", ValueText = "Requires tacsim open/close v1 actions + non-zero 32B digests · Decoded history grants zero close authority", Detail = "Only the fixed four-owner provider may ask this adapter to publish open or close transitions with non-zero unit, sortie, dispatcher, and 32-byte digests; reading decoded custody history never grants a host capability to close a hull." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49230,5 +49278,57 @@ namespace TacSim.UI
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class TacticsDetachmentOrderBookRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsDetachmentOrderBookRulesPlan
+    {
+        public int OrderTargetModesCount = 3;
+        public int DirectiveKindsCount = 2;
+        public int ResponseKindsCount = 2;
+        public int ExecutionObservationsCount = 2;
+        public int MaxPendingAndDeliveredPerSlot = 2;
+        public bool IssuingIsNotAcknowledgmentAndCompletionNeverInventsAttempt = true;
+        public bool StandingOrdersCarryNoArenaTtlAndDiscardKeepsDelivered = true;
+        public List<TacticsDetachmentOrderBookRuleRow> Rules { get; } = new List<TacticsDetachmentOrderBookRuleRow>();
+        public string Status = "tactics_detachment_order_book_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class TacticsIcCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsIcCustodyRulesPlan
+    {
+        public int MaxOpenCustodyRows = 1024;
+        public int MaxHistoryRows = 8192;
+        public int MaxUnitBytes = 1048576;
+        public int MaxHistoryRecordBytes = 8192;
+        public int CustodyFormatVersion = 1;
+        public bool CompactedClosedRowsChainCryptographicCheckpointDigest = true;
+        public bool DecodedHistoryNeverGrantsHostCloseCapability = true;
+        public List<TacticsIcCustodyRuleRow> Rules { get; } = new List<TacticsIcCustodyRuleRow>();
+        public string Status = "tactics_ic_custody_checkpoint_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
     }
 }
