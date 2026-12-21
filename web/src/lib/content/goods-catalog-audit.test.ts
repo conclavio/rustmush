@@ -6,6 +6,7 @@ import {
   analyzeGoodsCatalogReadiness,
   analyzeGoodsValueChain,
   auditGoodsCatalog,
+  benchmarkGoodsEconomyDensity,
   healGoodsCatalogFull,
   normalizeGoodsPriceTiers,
   repairInvalidGoodMeasures,
@@ -131,5 +132,22 @@ describe("goods-catalog-audit", () => {
     expect(healed.afterReadiness.grade).toBe("A");
     expect(healed.afterReadiness.readyForRelease).toBe(true);
     expect(healGoodsCatalogFull(healed.doc).changed).toBe(false);
+  });
+
+  it("benchmarks shipped market/goods.json economy price tiers, value density, and stowage balance (PR 256)", () => {
+    const empty = benchmarkGoodsEconomyDensity(null);
+    expect(empty.totalBenchmarkedGoods).toBe(0);
+    expect(empty.diversityScore).toBe(0);
+    expect(empty.diversityGrade).toBe("F");
+
+    const goodsPath = path.resolve(process.cwd(), "../crates/tacsim/content/market/goods.json");
+    const shipped = JSON.parse(fs.readFileSync(goodsPath, "utf-8")) as JsonValue;
+    const bench = benchmarkGoodsEconomyDensity(shipped);
+    expect(bench.totalBenchmarkedGoods).toBeGreaterThanOrEqual(8);
+    expect(bench.tiersCoveredCount).toBeGreaterThanOrEqual(3);
+    expect(bench.massLimitedCount).toBeGreaterThan(0);
+    expect(bench.volumeLimitedCount).toBeGreaterThan(0);
+    expect(bench.stowageRows.length).toBeGreaterThanOrEqual(3);
+    expect(bench.markdown).toContain("### Goods Economy Value-Density & Stowage Benchmark");
   });
 });

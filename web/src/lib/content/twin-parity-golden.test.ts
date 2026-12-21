@@ -105,6 +105,7 @@ import {
   analyzeGoodsCatalogReadiness,
   analyzeGoodsValueChain,
   auditGoodsCatalog,
+  benchmarkGoodsEconomyDensity,
   healGoodsCatalogFull,
   normalizeGoodsPriceTiers,
   planMixedHoldCargo,
@@ -10958,6 +10959,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           targetFacet: "front",
         }),
       ).toEqual(cpmSec.expectedDrayFront);
+    }
+
+    // Goods Economy Price-Tier, Value-Density & Stowage Balance Benchmark (engine #138)
+    {
+      const gedSec = FIXTURE.goodsEconomyDensityBenchmark;
+      expect(benchmarkGoodsEconomyDensity(gedSec.diverseDoc)).toEqual(gedSec.expectedDiverse);
+      expect(benchmarkGoodsEconomyDensity(gedSec.narrowDoc)).toEqual(gedSec.expectedNarrow);
     }
   });
 });

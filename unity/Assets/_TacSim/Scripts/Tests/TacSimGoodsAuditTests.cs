@@ -88,6 +88,10 @@ namespace TacSim.Tests
             Assert.IsTrue(view.LastGoodsCatalogReadiness.ReadyForRelease);
             Assert.IsFalse(view.TriggerHealGoodsCatalogFull().Changed);
 
+            Assert.IsNotNull(view.LastGoodsEconomyDensity);
+            Assert.Greater(view.LastGoodsEconomyDensity.TotalBenchmarkedGoods, 0);
+            Assert.Greater(view.LastGoodsEconomyDensity.DiversityScore, 0);
+
             Object.DestroyImmediate(host);
         }
     }

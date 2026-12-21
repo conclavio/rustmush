@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -1115,6 +1116,260 @@ namespace TacSim.UI
                 BeforeReadiness = before,
                 AfterReadiness = after,
             };
+        }
+
+        public sealed class StudioGoodsDensityEntryMetric
+        {
+            public string Id = string.Empty;
+            public string Label = string.Empty;
+            public string Family = string.Empty;
+            public string Stowage = "stow.bulk";
+            public string GoodClass = "trade";
+            public double DensityKgPerL;
+            public int CrPerTonne;
+            public int CrPerM3;
+            public string PriceTier = "staple";
+            public string LimitingAxis = "mass";
+        }
+
+        public sealed class StudioGoodsStowageBenchmarkRow
+        {
+            public string Stowage = string.Empty;
+            public int Count;
+            public int MedianCrPerTonne;
+            public int MedianCrPerM3;
+            public double MeanDensityKgPerL;
+            public string HighestValueGoodId = string.Empty;
+            public string LowestValueGoodId = string.Empty;
+        }
+
+        public sealed class StudioGoodsEconomyDensityBenchmark
+        {
+            public int TotalBenchmarkedGoods;
+            public int StapleCount;
+            public int IndustrialCount;
+            public int SpecialtyCount;
+            public int LuxuryHighCount;
+            public int TiersCoveredCount;
+            public int MassLimitedCount;
+            public int VolumeLimitedCount;
+            public int BalancedAxisCount;
+            public string TopCrPerTonneGoodId = string.Empty;
+            public int TopCrPerTonne;
+            public string TopCrPerM3GoodId = string.Empty;
+            public int TopCrPerM3;
+            public int MinCrPerTonne;
+            public int MedianCrPerTonne;
+            public double PriceSpreadRatio;
+            public int DiversityScore;
+            public string DiversityGrade = "F";
+            public readonly List<StudioGoodsStowageBenchmarkRow> StowageRows = new List<StudioGoodsStowageBenchmarkRow>();
+            public readonly List<StudioGoodsDensityEntryMetric> Entries = new List<StudioGoodsDensityEntryMetric>();
+            public string Summary = string.Empty;
+            public string Markdown = string.Empty;
+        }
+
+        private static double Round2Away(double val)
+        {
+            double s = val * 100.0;
+            return (s >= 0.0 ? Math.Floor(s + 0.5) : -Math.Floor(-s + 0.5)) / 100.0;
+        }
+
+        private static int MedianIntGoods(List<int> sortedAsc)
+        {
+            int n = sortedAsc.Count;
+            if (n == 0) return 0;
+            int mid = n / 2;
+            if (n % 2 == 1) return sortedAsc[mid];
+            return (int)Math.Round((sortedAsc[mid - 1] + sortedAsc[mid]) / 2.0, MidpointRounding.AwayFromZero);
+        }
+
+        public static StudioGoodsEconomyDensityBenchmark BenchmarkEconomyDensity(JsonNode doc)
+        {
+            var rep = new StudioGoodsEconomyDensityBenchmark();
+            var rawGoods = doc != null && doc.IsObject && doc["goods"].IsArray ? doc["goods"].AsArray() : null;
+
+            if (rawGoods != null)
+            {
+                for (int i = 0; i < rawGoods.Count; i++)
+                {
+                    var g = rawGoods[i];
+                    if (!g.IsObject) continue;
+                    string id = g.Str("id", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(id)) continue;
+                    string rawLabel = g.Str("label", string.Empty).Trim();
+                    string label = !string.IsNullOrEmpty(rawLabel) ? rawLabel : id;
+                    string family = g.Str("family", string.Empty).Trim();
+                    string rawStow = g.Str("stowage", string.Empty).Trim();
+                    string stowage = !string.IsNullOrEmpty(rawStow) ? rawStow : "stow.bulk";
+                    string rawClass = g.Str("class", string.Empty).Trim();
+                    string goodClass = !string.IsNullOrEmpty(rawClass) ? rawClass : "trade";
+                    double massKg = g["measures"].IsObject ? g["measures"].StrictDouble("si.mass_kg", 0.0) : 0.0;
+                    double volL = g["measures"].IsObject ? g["measures"].StrictDouble("si.volume_l", 0.0) : 0.0;
+                    double refMajor = g.StrictDouble("reference_major", 0.0);
+                    if (massKg <= 0.0 || volL <= 0.0 || refMajor <= 0.0) continue;
+
+                    double densityKgPerL = Round2Away(massKg / volL);
+                    int crPerTonne = (int)Math.Round((refMajor * 1000.0) / massKg, MidpointRounding.AwayFromZero);
+                    int crPerM3 = (int)Math.Round((refMajor * 1000.0) / volL, MidpointRounding.AwayFromZero);
+                    string priceTier = crPerTonne < 100
+                        ? "staple"
+                        : crPerTonne < 500
+                            ? "industrial"
+                            : crPerTonne < 2000
+                                ? "specialty"
+                                : "luxury_high";
+
+                    double massProd = massKg * 120000.0;
+                    double volProd = volL * 100000.0;
+                    string limitingAxis = Math.Abs(massProd - volProd) < 1e-6
+                        ? "balanced"
+                        : massProd > volProd
+                            ? "mass"
+                            : "volume";
+
+                    rep.Entries.Add(new StudioGoodsDensityEntryMetric
+                    {
+                        Id = id,
+                        Label = label,
+                        Family = family,
+                        Stowage = stowage,
+                        GoodClass = goodClass,
+                        DensityKgPerL = densityKgPerL,
+                        CrPerTonne = crPerTonne,
+                        CrPerM3 = crPerM3,
+                        PriceTier = priceTier,
+                        LimitingAxis = limitingAxis,
+                    });
+                }
+            }
+
+            rep.Entries.Sort((a, b) =>
+            {
+                int cmp = b.CrPerTonne.CompareTo(a.CrPerTonne);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.Id, b.Id);
+            });
+
+            var byStowage = new Dictionary<string, List<StudioGoodsDensityEntryMetric>>(StringComparer.Ordinal);
+            var allCrAsc = new List<int>(rep.Entries.Count);
+
+            for (int i = 0; i < rep.Entries.Count; i++)
+            {
+                var e = rep.Entries[i];
+                allCrAsc.Add(e.CrPerTonne);
+                if (e.PriceTier == "staple") rep.StapleCount++;
+                else if (e.PriceTier == "industrial") rep.IndustrialCount++;
+                else if (e.PriceTier == "specialty") rep.SpecialtyCount++;
+                else rep.LuxuryHighCount++;
+
+                if (e.LimitingAxis == "mass") rep.MassLimitedCount++;
+                else if (e.LimitingAxis == "volume") rep.VolumeLimitedCount++;
+                else rep.BalancedAxisCount++;
+
+                if (string.IsNullOrEmpty(rep.TopCrPerTonneGoodId) ||
+                    e.CrPerTonne > rep.TopCrPerTonne ||
+                    (e.CrPerTonne == rep.TopCrPerTonne && string.CompareOrdinal(e.Id, rep.TopCrPerTonneGoodId) < 0))
+                {
+                    rep.TopCrPerTonne = e.CrPerTonne;
+                    rep.TopCrPerTonneGoodId = e.Id;
+                }
+                if (string.IsNullOrEmpty(rep.TopCrPerM3GoodId) ||
+                    e.CrPerM3 > rep.TopCrPerM3 ||
+                    (e.CrPerM3 == rep.TopCrPerM3 && string.CompareOrdinal(e.Id, rep.TopCrPerM3GoodId) < 0))
+                {
+                    rep.TopCrPerM3 = e.CrPerM3;
+                    rep.TopCrPerM3GoodId = e.Id;
+                }
+
+                if (!byStowage.TryGetValue(e.Stowage, out var bucket))
+                {
+                    bucket = new List<StudioGoodsDensityEntryMetric>();
+                    byStowage[e.Stowage] = bucket;
+                }
+                bucket.Add(e);
+            }
+
+            allCrAsc.Sort();
+            if (allCrAsc.Count > 0) rep.MinCrPerTonne = allCrAsc[0];
+            rep.MedianCrPerTonne = MedianIntGoods(allCrAsc);
+            rep.PriceSpreadRatio = rep.MinCrPerTonne > 0
+                ? Round2Away((double)rep.TopCrPerTonne / rep.MinCrPerTonne)
+                : 0.0;
+
+            var stowKeys = new List<string>(byStowage.Keys);
+            stowKeys.Sort(StringComparer.Ordinal);
+            for (int si = 0; si < stowKeys.Count; si++)
+            {
+                string stow = stowKeys[si];
+                var bucket = byStowage[stow];
+                var crT = new List<int>(bucket.Count);
+                var crM = new List<int>(bucket.Count);
+                double densSum = 0.0;
+                StudioGoodsDensityEntryMetric hi = null;
+                StudioGoodsDensityEntryMetric lo = null;
+                for (int bi = 0; bi < bucket.Count; bi++)
+                {
+                    var b = bucket[bi];
+                    crT.Add(b.CrPerTonne);
+                    crM.Add(b.CrPerM3);
+                    densSum += b.DensityKgPerL;
+                    if (hi == null || b.CrPerTonne > hi.CrPerTonne ||
+                        (b.CrPerTonne == hi.CrPerTonne && string.CompareOrdinal(b.Id, hi.Id) < 0))
+                        hi = b;
+                    if (lo == null || b.CrPerTonne < lo.CrPerTonne ||
+                        (b.CrPerTonne == lo.CrPerTonne && string.CompareOrdinal(b.Id, lo.Id) < 0))
+                        lo = b;
+                }
+                crT.Sort();
+                crM.Sort();
+                rep.StowageRows.Add(new StudioGoodsStowageBenchmarkRow
+                {
+                    Stowage = stow,
+                    Count = bucket.Count,
+                    MedianCrPerTonne = MedianIntGoods(crT),
+                    MedianCrPerM3 = MedianIntGoods(crM),
+                    MeanDensityKgPerL = Round2Away(densSum / bucket.Count),
+                    HighestValueGoodId = hi != null ? hi.Id : string.Empty,
+                    LowestValueGoodId = lo != null ? lo.Id : string.Empty,
+                });
+            }
+
+            rep.TiersCoveredCount =
+                (rep.StapleCount > 0 ? 1 : 0) +
+                (rep.IndustrialCount > 0 ? 1 : 0) +
+                (rep.SpecialtyCount > 0 ? 1 : 0) +
+                (rep.LuxuryHighCount > 0 ? 1 : 0);
+
+            rep.TotalBenchmarkedGoods = rep.Entries.Count;
+            if (rep.TotalBenchmarkedGoods > 0)
+            {
+                int tierPts = rep.TiersCoveredCount * 15;
+                int axisPts = (rep.MassLimitedCount > 0 ? 10 : 0) + (rep.VolumeLimitedCount > 0 ? 10 : 0);
+                int stowPts = Math.Min(20, rep.StowageRows.Count * 5);
+                rep.DiversityScore = Math.Max(0, Math.Min(100, tierPts + axisPts + stowPts));
+            }
+            rep.DiversityGrade = ComputeGoodsReadinessGrade(rep.DiversityScore);
+
+            rep.Summary = rep.TotalBenchmarkedGoods == 0
+                ? "No valid priced commodities to benchmark."
+                : $"Economy Density {rep.DiversityGrade} ({rep.DiversityScore}%): {rep.TotalBenchmarkedGoods} goods · Tiers {rep.TiersCoveredCount}/4 ({rep.StapleCount} staple / {rep.IndustrialCount} ind / {rep.SpecialtyCount} spec / {rep.LuxuryHighCount} high) · Axis {rep.MassLimitedCount}M/{rep.VolumeLimitedCount}V · Spread {rep.PriceSpreadRatio.ToString("0.00", CultureInfo.InvariantCulture)}x";
+
+            var sb = new StringBuilder();
+            sb.Append("### Goods Economy Value-Density & Stowage Benchmark\n\n");
+            sb.Append(rep.Summary);
+            if (rep.StowageRows.Count > 0)
+            {
+                sb.Append("\n\n| Stowage | Goods | Med cr/t | Med cr/m3 | Avg kg/L | Top Good |\n");
+                sb.Append("| --- | ---: | ---: | ---: | ---: | --- |");
+                for (int i = 0; i < rep.StowageRows.Count; i++)
+                {
+                    var r = rep.StowageRows[i];
+                    sb.Append($"\n| {r.Stowage} | {r.Count} | {r.MedianCrPerTonne} | {r.MedianCrPerM3} | {r.MeanDensityKgPerL.ToString("0.00", CultureInfo.InvariantCulture)} | {r.HighestValueGoodId} |");
+                }
+            }
+            rep.Markdown = sb.ToString();
+            return rep;
         }
     }
 }
