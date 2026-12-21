@@ -10414,6 +10414,73 @@ namespace TacSim.Tests
                 AssertCsaBenchmark(csaSec["expectedMixed"], TacSimStationDetailAuditModel.AuditCatalogAtmosphere(csaMixedCat));
                 AssertCsaBenchmark(csaSec["expectedEmpty"], TacSimStationDetailAuditModel.AuditCatalogAtmosphere(ContentStudioCatalog.Empty()));
             }
+
+            // Release Dossier Revision Diff & Cross-Branch Change-Impact Comparator (engine #134)
+            {
+                var rddSec = fx["releaseDossierDiffComparator"];
+                void AssertRddStringList(JsonNode expArr, List<string> actList)
+                {
+                    var arr = expArr.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actList[i]);
+                }
+                void AssertRddDiff(JsonNode expRdd, StudioReleaseDossierDiffReport actRdd)
+                {
+                    Assert.AreEqual(expRdd.Str("baselineTitle", ""), actRdd.BaselineTitle);
+                    Assert.AreEqual(expRdd.Str("candidateTitle", ""), actRdd.CandidateTitle);
+                    Assert.AreEqual(expRdd.Str("verdictBefore", ""), actRdd.VerdictBefore);
+                    Assert.AreEqual(expRdd.Str("verdictAfter", ""), actRdd.VerdictAfter);
+                    Assert.AreEqual(expRdd.Str("verdictTransition", ""), actRdd.VerdictTransition);
+                    Assert.AreEqual(expRdd.Int("scoreBefore", -1), actRdd.ScoreBefore);
+                    Assert.AreEqual(expRdd.Int("scoreAfter", -1), actRdd.ScoreAfter);
+                    Assert.AreEqual(expRdd.Int("scoreDelta", -999), actRdd.ScoreDelta);
+                    Assert.AreEqual(expRdd.Str("gradeBefore", ""), actRdd.GradeBefore);
+                    Assert.AreEqual(expRdd.Str("gradeAfter", ""), actRdd.GradeAfter);
+                    Assert.AreEqual(expRdd.Int("bytesBefore", -1), actRdd.BytesBefore);
+                    Assert.AreEqual(expRdd.Int("bytesAfter", -1), actRdd.BytesAfter);
+                    Assert.AreEqual(expRdd.Int("bytesDelta", -999), actRdd.BytesDelta);
+                    Assert.AreEqual(expRdd.Int("qualityErrorsDelta", -999), actRdd.QualityErrorsDelta);
+                    Assert.AreEqual(expRdd.Int("qualityWarningsDelta", -999), actRdd.QualityWarningsDelta);
+                    Assert.AreEqual(expRdd.Int("brokenLinksDelta", -999), actRdd.BrokenLinksDelta);
+                    Assert.AreEqual(expRdd.Int("addedFilesCount", -1), actRdd.AddedFilesCount);
+                    Assert.AreEqual(expRdd.Int("modifiedFilesCount", -1), actRdd.ModifiedFilesCount);
+                    Assert.AreEqual(expRdd.Int("removedFilesCount", -1), actRdd.RemovedFilesCount);
+                    Assert.AreEqual(expRdd.Int("unchangedFilesCount", -1), actRdd.UnchangedFilesCount);
+                    AssertRddStringList(expRdd["resolvedBlockers"], actRdd.ResolvedBlockers);
+                    AssertRddStringList(expRdd["introducedBlockers"], actRdd.IntroducedBlockers);
+                    AssertRddStringList(expRdd["persistingBlockers"], actRdd.PersistingBlockers);
+                    Assert.AreEqual(expRdd.Bool("hasChanges", false), actRdd.HasChanges);
+                    Assert.AreEqual(expRdd.Str("revisionVerdict", ""), actRdd.RevisionVerdict);
+                    Assert.AreEqual(expRdd.Str("summary", ""), actRdd.Summary);
+                    Assert.AreEqual(expRdd.Str("markdownChangelog", ""), actRdd.MarkdownChangelog);
+
+                    var expFc = expRdd["fileChanges"].AsArray();
+                    Assert.AreEqual(expFc.Count, actRdd.FileChanges.Count);
+                    for (int fi = 0; fi < expFc.Count; fi++)
+                    {
+                        var ef = expFc[fi];
+                        var af = actRdd.FileChanges[fi];
+                        Assert.AreEqual(ef.Str("path", ""), af.Path);
+                        Assert.AreEqual(ef.Str("status", ""), af.Status);
+                        Assert.AreEqual(ef.Int("bytesBefore", -1), af.BytesBefore);
+                        Assert.AreEqual(ef.Int("bytesAfter", -1), af.BytesAfter);
+                        Assert.AreEqual(ef.Int("bytesDelta", -999), af.BytesDelta);
+                        Assert.AreEqual(ef.Str("fnv1a32Before", ""), af.Fnv1a32Before);
+                        Assert.AreEqual(ef.Str("fnv1a32After", ""), af.Fnv1a32After);
+                        Assert.AreEqual(ef.Bool("isHistoricalSnapshot", false), af.IsHistoricalSnapshot);
+                    }
+                }
+
+                var rddBaseSnap = TacSimReleaseDossierModel.ParseReleaseDossierManifest(rddSec["baselineManifest"].ToJson());
+                var rddCandSnap = TacSimReleaseDossierModel.ParseReleaseDossierManifest(rddSec["candidateManifest"].ToJson());
+                var rddRegrSnap = TacSimReleaseDossierModel.ParseReleaseDossierManifest(rddSec["regressedManifest"].ToJson());
+                Assert.IsNotNull(rddBaseSnap);
+                Assert.IsNotNull(rddCandSnap);
+                Assert.IsNotNull(rddRegrSnap);
+                AssertRddDiff(rddSec["expectedPromoted"], TacSimReleaseDossierModel.CompareReleaseDossiers(rddBaseSnap, rddCandSnap));
+                AssertRddDiff(rddSec["expectedRegressed"], TacSimReleaseDossierModel.CompareReleaseDossiers(rddCandSnap, rddRegrSnap));
+            }
         }
     }
 }

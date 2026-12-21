@@ -799,4 +799,64 @@ describe("WorkspacePrDrawer component", () => {
     expect(gate.textContent).toContain("PR Payload A (94%)");
     expect(gate.textContent).toContain("UNSIGNED_PLACEHOLDER_DIGEST");
   });
+
+  it("pins Release Dossier baseline and shows live revision diff after staged edits (PR 252)", async () => {
+    const brokenFile = {
+      id: "region.pin_test",
+      repoPath: "atlas/region.pin_test.json",
+      baselineDoc: null,
+      currentDoc: { manifest: { id: "region.pin_test", kind: "atlas_region", version: 1, requires: [] }, entries: {} },
+      checked: true,
+      digest: "b".repeat(64),
+      refusals: [],
+      cascade: false,
+      latchedVersion: null,
+      preserveHistorical: false,
+    };
+    const fixedFile = {
+      ...brokenFile,
+      currentDoc: {
+        manifest: { id: "region.pin_test", kind: "atlas_region", version: 1, requires: [] },
+        entries: {
+          "region.pin_test": {
+            kind: "region",
+            def: {
+              name: "Pin Test Basin",
+              kind: "surface",
+              body: "pin_test",
+              extent: [[0, 0], [400, 400]],
+              datum_m: 0,
+              background: { surface: "regolith", mix: [], relief_cm: 0, relief_period_cm: 1000, seed: 2350 },
+              ground_resolution_cm: 1000,
+              theme: {
+                name: "TacSim 2350",
+                banned: ["warp", "hyperspace", "FTL", "teleport", "alien", "android", "gravity plating", "you see"],
+                desc_length: "medium",
+                pov_rules: "Present tense, no second person.",
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const props = {
+      stagedFiles: [brokenFile],
+      onCheckAll: vi.fn().mockResolvedValue(undefined),
+      onSelectFile: vi.fn(),
+      onRevertFile: vi.fn(),
+      onToggleHistorical: vi.fn(),
+    };
+    const { getByTestId, rerender } = render(WorkspacePrDrawer, { props });
+
+    await fireEvent.click(getByTestId("workspace-dossier-btn"));
+    await fireEvent.click(getByTestId("dossier-pin-baseline-btn"));
+    expect(getByTestId("dossier-revision-diff-panel").textContent).toContain("neutral");
+
+    await rerender({ ...props, stagedFiles: [fixedFile] });
+    const diffPanel = getByTestId("dossier-revision-diff-panel");
+    expect(diffPanel.textContent).toContain("improved");
+    expect(diffPanel.textContent).toContain("~1");
+    expect(getByTestId("dossier-copy-diff-btn")).toBeTruthy();
+  });
 });

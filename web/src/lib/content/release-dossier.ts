@@ -376,3 +376,407 @@ export function buildWorkspaceReleaseDossier(
     summary,
   };
 }
+
+export interface ReleaseDossierSnapshot {
+  schema: string;
+  title: string;
+  branchSlug: string;
+  verdict: ReleaseDossierVerdict;
+  score: number;
+  grade: WorkspaceQualityGrade;
+  stagedFilesCount: number;
+  payloadFilesCount: number;
+  historicalSnapshotsCount: number;
+  totalBytes: number;
+  blockerReasons: string[];
+  qualityErrors: number;
+  qualityWarnings: number;
+  brokenLinksCount: number;
+  files: ReleaseDossierFileEntry[];
+}
+
+export type ReleaseDossierFileChangeStatus = "added" | "modified" | "removed";
+export type ReleaseDossierVerdictTransition = "promoted" | "unchanged" | "regressed";
+export type ReleaseDossierRevisionVerdict = "improved" | "neutral" | "regressed";
+
+export interface ReleaseDossierFileDelta {
+  path: string;
+  status: ReleaseDossierFileChangeStatus;
+  bytesBefore: number;
+  bytesAfter: number;
+  bytesDelta: number;
+  fnv1a32Before: string;
+  fnv1a32After: string;
+  isHistoricalSnapshot: boolean;
+}
+
+export interface ReleaseDossierDiffReport {
+  baselineTitle: string;
+  candidateTitle: string;
+  verdictBefore: ReleaseDossierVerdict;
+  verdictAfter: ReleaseDossierVerdict;
+  verdictTransition: ReleaseDossierVerdictTransition;
+  scoreBefore: number;
+  scoreAfter: number;
+  scoreDelta: number;
+  gradeBefore: WorkspaceQualityGrade;
+  gradeAfter: WorkspaceQualityGrade;
+  bytesBefore: number;
+  bytesAfter: number;
+  bytesDelta: number;
+  qualityErrorsDelta: number;
+  qualityWarningsDelta: number;
+  brokenLinksDelta: number;
+  addedFilesCount: number;
+  modifiedFilesCount: number;
+  removedFilesCount: number;
+  unchangedFilesCount: number;
+  fileChanges: ReleaseDossierFileDelta[];
+  resolvedBlockers: string[];
+  introducedBlockers: string[];
+  persistingBlockers: string[];
+  hasChanges: boolean;
+  revisionVerdict: ReleaseDossierRevisionVerdict;
+  summary: string;
+  markdownChangelog: string;
+}
+
+function normalizeVerdict(raw: unknown): ReleaseDossierVerdict {
+  if (raw === "ready" || raw === "needs_review" || raw === "blocked") return raw;
+  return "blocked";
+}
+
+function normalizeGrade(raw: unknown, fallbackScore: number): WorkspaceQualityGrade {
+  if (raw === "A" || raw === "B" || raw === "C" || raw === "D" || raw === "F") return raw;
+  return gradeForDossierScore(fallbackScore);
+}
+
+function verdictRank(verdict: ReleaseDossierVerdict): number {
+  if (verdict === "ready") return 2;
+  if (verdict === "needs_review") return 1;
+  return 0;
+}
+
+function fmtSignedInt(val: number): string {
+  return val > 0 ? `+${val}` : `${val}`;
+}
+
+function revisionVerdictLabel(rv: ReleaseDossierRevisionVerdict): string {
+  switch (rv) {
+    case "improved":
+      return "Improved";
+    case "regressed":
+      return "Regressed";
+    case "neutral":
+      return "Neutral";
+  }
+}
+
+/** Extract a lightweight, serializable snapshot from a live WorkspaceReleaseDossier. */
+export function toReleaseDossierSnapshot(
+  dossier: WorkspaceReleaseDossier,
+): ReleaseDossierSnapshot {
+  return {
+    schema: dossier.schema,
+    title: dossier.suggestedTitle,
+    branchSlug: dossier.suggestedBranchSlug,
+    verdict: dossier.overallVerdict,
+    score: dossier.releaseScore,
+    grade: dossier.releaseGrade,
+    stagedFilesCount: dossier.stagedFilesCount,
+    payloadFilesCount: dossier.payloadFilesCount,
+    historicalSnapshotsCount: dossier.historicalSnapshotsCount,
+    totalBytes: dossier.totalBytes,
+    blockerReasons: [...dossier.blockerReasons],
+    qualityErrors: dossier.rollup.totalErrors,
+    qualityWarnings: dossier.rollup.totalWarnings,
+    brokenLinksCount: dossier.crossPack.brokenLinksCount,
+    files: dossier.files.map((f) => ({ ...f })),
+  };
+}
+
+/** Parse a previously exported Release Dossier Audit Manifest JSON into a snapshot for diffing. */
+export function parseReleaseDossierManifest(
+  manifestJson: string,
+): ReleaseDossierSnapshot | null {
+  if (!manifestJson || !manifestJson.trim()) return null;
+  try {
+    const raw = JSON.parse(manifestJson) as Record<string, unknown>;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const schema = typeof raw.schema === "string" ? raw.schema.trim() : "";
+    if (!schema) return null;
+
+    const score = typeof raw.score === "number" && Number.isFinite(raw.score) ? Math.round(raw.score) : 0;
+    const qualityObj =
+      raw.quality && typeof raw.quality === "object" && !Array.isArray(raw.quality)
+        ? (raw.quality as Record<string, unknown>)
+        : {};
+    const crossObj =
+      raw.crossPack && typeof raw.crossPack === "object" && !Array.isArray(raw.crossPack)
+        ? (raw.crossPack as Record<string, unknown>)
+        : {};
+    const blockerReasons = Array.isArray(raw.blockerReasons)
+      ? raw.blockerReasons.filter((b): b is string => typeof b === "string").sort(cmpOrdinalDossier)
+      : [];
+    const files: ReleaseDossierFileEntry[] = Array.isArray(raw.files)
+      ? raw.files
+          .filter((f): f is Record<string, unknown> => Boolean(f && typeof f === "object" && !Array.isArray(f)))
+          .map((f) => ({
+            path: typeof f.path === "string" ? f.path : "",
+            bytes: typeof f.bytes === "number" && Number.isFinite(f.bytes) ? Math.round(f.bytes) : 0,
+            fnv1a32: typeof f.fnv1a32 === "string" ? f.fnv1a32 : "",
+            isHistoricalSnapshot: Boolean(f.isHistoricalSnapshot),
+          }))
+          .filter((f) => f.path.length > 0)
+          .sort((a, b) => cmpOrdinalDossier(a.path, b.path))
+      : [];
+
+    return {
+      schema,
+      title: typeof raw.title === "string" ? raw.title : "",
+      branchSlug: typeof raw.branchSlug === "string" ? raw.branchSlug : "",
+      verdict: normalizeVerdict(raw.verdict),
+      score,
+      grade: normalizeGrade(raw.grade, score),
+      stagedFilesCount:
+        typeof raw.stagedFilesCount === "number" && Number.isFinite(raw.stagedFilesCount)
+          ? Math.round(raw.stagedFilesCount)
+          : 0,
+      payloadFilesCount:
+        typeof raw.payloadFilesCount === "number" && Number.isFinite(raw.payloadFilesCount)
+          ? Math.round(raw.payloadFilesCount)
+          : files.length,
+      historicalSnapshotsCount:
+        typeof raw.historicalSnapshotsCount === "number" && Number.isFinite(raw.historicalSnapshotsCount)
+          ? Math.round(raw.historicalSnapshotsCount)
+          : files.filter((f) => f.isHistoricalSnapshot).length,
+      totalBytes:
+        typeof raw.totalBytes === "number" && Number.isFinite(raw.totalBytes)
+          ? Math.round(raw.totalBytes)
+          : files.reduce((acc, f) => acc + f.bytes, 0),
+      blockerReasons,
+      qualityErrors:
+        typeof qualityObj.totalErrors === "number" && Number.isFinite(qualityObj.totalErrors)
+          ? Math.round(qualityObj.totalErrors)
+          : 0,
+      qualityWarnings:
+        typeof qualityObj.totalWarnings === "number" && Number.isFinite(qualityObj.totalWarnings)
+          ? Math.round(qualityObj.totalWarnings)
+          : 0,
+      brokenLinksCount:
+        typeof crossObj.brokenLinksCount === "number" && Number.isFinite(crossObj.brokenLinksCount)
+          ? Math.round(crossObj.brokenLinksCount)
+          : 0,
+      files,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function asDossierSnapshot(
+  input: WorkspaceReleaseDossier | ReleaseDossierSnapshot,
+): ReleaseDossierSnapshot {
+  if ("auditManifestJson" in input) return toReleaseDossierSnapshot(input);
+  return input;
+}
+
+/**
+ * Compare a baseline Release Dossier snapshot against a revised candidate dossier
+ * to report gate transitions, score/byte deltas, resolved/introduced blockers,
+ * checksum-verified file payload changes, and a reviewer changelog Markdown block.
+ */
+export function compareReleaseDossiers(
+  baselineInput: WorkspaceReleaseDossier | ReleaseDossierSnapshot,
+  candidateInput: WorkspaceReleaseDossier | ReleaseDossierSnapshot,
+): ReleaseDossierDiffReport {
+  const baseline = asDossierSnapshot(baselineInput);
+  const candidate = asDossierSnapshot(candidateInput);
+
+  const rankBefore = verdictRank(baseline.verdict);
+  const rankAfter = verdictRank(candidate.verdict);
+  const verdictTransition: ReleaseDossierVerdictTransition =
+    rankAfter > rankBefore ? "promoted" : rankAfter < rankBefore ? "regressed" : "unchanged";
+
+  const scoreDelta = candidate.score - baseline.score;
+  const bytesDelta = candidate.totalBytes - baseline.totalBytes;
+  const qualityErrorsDelta = candidate.qualityErrors - baseline.qualityErrors;
+  const qualityWarningsDelta = candidate.qualityWarnings - baseline.qualityWarnings;
+  const brokenLinksDelta = candidate.brokenLinksCount - baseline.brokenLinksCount;
+
+  const baseBlockers = new Set(baseline.blockerReasons);
+  const candBlockers = new Set(candidate.blockerReasons);
+  const resolvedBlockers: string[] = [];
+  const introducedBlockers: string[] = [];
+  const persistingBlockers: string[] = [];
+
+  for (const b of baseBlockers) {
+    if (candBlockers.has(b)) persistingBlockers.push(b);
+    else resolvedBlockers.push(b);
+  }
+  for (const b of candBlockers) {
+    if (!baseBlockers.has(b)) introducedBlockers.push(b);
+  }
+  resolvedBlockers.sort(cmpOrdinalDossier);
+  introducedBlockers.sort(cmpOrdinalDossier);
+  persistingBlockers.sort(cmpOrdinalDossier);
+
+  const baseFiles = new Map<string, ReleaseDossierFileEntry>();
+  for (const f of baseline.files) baseFiles.set(f.path, f);
+  const candFiles = new Map<string, ReleaseDossierFileEntry>();
+  for (const f of candidate.files) candFiles.set(f.path, f);
+
+  const allPaths = Array.from(new Set([...baseFiles.keys(), ...candFiles.keys()])).sort(
+    cmpOrdinalDossier,
+  );
+  const fileChanges: ReleaseDossierFileDelta[] = [];
+  let addedFilesCount = 0;
+  let modifiedFilesCount = 0;
+  let removedFilesCount = 0;
+  let unchangedFilesCount = 0;
+
+  for (const p of allPaths) {
+    const bf = baseFiles.get(p);
+    const cf = candFiles.get(p);
+    if (!bf && cf) {
+      addedFilesCount++;
+      fileChanges.push({
+        path: p,
+        status: "added",
+        bytesBefore: 0,
+        bytesAfter: cf.bytes,
+        bytesDelta: cf.bytes,
+        fnv1a32Before: "",
+        fnv1a32After: cf.fnv1a32,
+        isHistoricalSnapshot: cf.isHistoricalSnapshot,
+      });
+    } else if (bf && !cf) {
+      removedFilesCount++;
+      fileChanges.push({
+        path: p,
+        status: "removed",
+        bytesBefore: bf.bytes,
+        bytesAfter: 0,
+        bytesDelta: -bf.bytes,
+        fnv1a32Before: bf.fnv1a32,
+        fnv1a32After: "",
+        isHistoricalSnapshot: bf.isHistoricalSnapshot,
+      });
+    } else if (bf && cf) {
+      if (bf.fnv1a32 !== cf.fnv1a32 || bf.bytes !== cf.bytes) {
+        modifiedFilesCount++;
+        fileChanges.push({
+          path: p,
+          status: "modified",
+          bytesBefore: bf.bytes,
+          bytesAfter: cf.bytes,
+          bytesDelta: cf.bytes - bf.bytes,
+          fnv1a32Before: bf.fnv1a32,
+          fnv1a32After: cf.fnv1a32,
+          isHistoricalSnapshot: cf.isHistoricalSnapshot,
+        });
+      } else {
+        unchangedFilesCount++;
+      }
+    }
+  }
+
+  const hasChanges =
+    fileChanges.length > 0 ||
+    verdictTransition !== "unchanged" ||
+    scoreDelta !== 0 ||
+    resolvedBlockers.length > 0 ||
+    introducedBlockers.length > 0 ||
+    qualityErrorsDelta !== 0 ||
+    qualityWarningsDelta !== 0 ||
+    brokenLinksDelta !== 0;
+
+  let revisionVerdict: ReleaseDossierRevisionVerdict = "neutral";
+  if (
+    verdictTransition === "regressed" ||
+    introducedBlockers.length > 0 ||
+    scoreDelta < 0 ||
+    brokenLinksDelta > 0 ||
+    qualityErrorsDelta > 0
+  ) {
+    revisionVerdict = "regressed";
+  } else if (
+    verdictTransition === "promoted" ||
+    resolvedBlockers.length > 0 ||
+    scoreDelta > 0 ||
+    brokenLinksDelta < 0 ||
+    qualityErrorsDelta < 0 ||
+    qualityWarningsDelta < 0
+  ) {
+    revisionVerdict = "improved";
+  }
+
+  const revLabel = revisionVerdictLabel(revisionVerdict);
+  const summary = `Dossier Diff (${revLabel}): Grade ${baseline.grade} (${baseline.score}%) -> ${candidate.grade} (${candidate.score}%, ${fmtSignedInt(scoreDelta)}) · +${addedFilesCount} / ~${modifiedFilesCount} / -${removedFilesCount} file(s) · Blockers -${resolvedBlockers.length} / +${introducedBlockers.length}`;
+
+  const mdLines: string[] = [
+    `### Release Dossier Revision Diff (${revLabel})`,
+    "",
+    `- **Verdict:** ${verdictLabelDossier(baseline.verdict)} -> ${verdictLabelDossier(candidate.verdict)} (${verdictTransition})`,
+    `- **Score:** Grade ${baseline.grade} (${baseline.score}%) -> Grade ${candidate.grade} (${candidate.score}%, ${fmtSignedInt(scoreDelta)})`,
+    `- **Payload:** ${baseline.totalBytes} B -> ${candidate.totalBytes} B (${fmtSignedInt(bytesDelta)} B) · +${addedFilesCount} added / ~${modifiedFilesCount} modified / -${removedFilesCount} removed / ${unchangedFilesCount} unchanged`,
+    `- **Quality & Links Delta:** errors ${fmtSignedInt(qualityErrorsDelta)} · warnings ${fmtSignedInt(qualityWarningsDelta)} · broken links ${fmtSignedInt(brokenLinksDelta)}`,
+  ];
+  if (resolvedBlockers.length > 0) {
+    mdLines.push("", "#### Resolved Blockers");
+    for (const b of resolvedBlockers) mdLines.push(`- [resolved] ${b}`);
+  }
+  if (introducedBlockers.length > 0) {
+    mdLines.push("", "#### Introduced Blockers");
+    for (const b of introducedBlockers) mdLines.push(`- [new] ${b}`);
+  }
+  if (fileChanges.length > 0) {
+    mdLines.push(
+      "",
+      "#### File Payload Changes",
+      "",
+      "| Status | Source Path | Bytes Delta | Checksum |",
+      "| :---: | :--- | ---: | :---: |",
+    );
+    for (const fc of fileChanges) {
+      const ck =
+        fc.status === "added"
+          ? `\`${fc.fnv1a32After}\``
+          : fc.status === "removed"
+            ? `\`${fc.fnv1a32Before}\` (removed)`
+            : `\`${fc.fnv1a32Before}\` -> \`${fc.fnv1a32After}\``;
+      mdLines.push(`| ${fc.status} | \`${fc.path}\` | ${fmtSignedInt(fc.bytesDelta)} B | ${ck} |`);
+    }
+  }
+
+  return {
+    baselineTitle: baseline.title,
+    candidateTitle: candidate.title,
+    verdictBefore: baseline.verdict,
+    verdictAfter: candidate.verdict,
+    verdictTransition,
+    scoreBefore: baseline.score,
+    scoreAfter: candidate.score,
+    scoreDelta,
+    gradeBefore: baseline.grade,
+    gradeAfter: candidate.grade,
+    bytesBefore: baseline.totalBytes,
+    bytesAfter: candidate.totalBytes,
+    bytesDelta,
+    qualityErrorsDelta,
+    qualityWarningsDelta,
+    brokenLinksDelta,
+    addedFilesCount,
+    modifiedFilesCount,
+    removedFilesCount,
+    unchangedFilesCount,
+    fileChanges,
+    resolvedBlockers,
+    introducedBlockers,
+    persistingBlockers,
+    hasChanges,
+    revisionVerdict,
+    summary,
+    markdownChangelog: mdLines.join("\n"),
+  };
+}

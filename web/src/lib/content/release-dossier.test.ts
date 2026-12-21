@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildWorkspaceReleaseDossier,
+  compareReleaseDossiers,
   computeFnv1a32Hex,
+  parseReleaseDossierManifest,
   RELEASE_DOSSIER_SCHEMA,
 } from "./release-dossier";
 import type { StagedWorkspaceFile } from "./workspace-pr";
@@ -104,5 +106,81 @@ describe("release-dossier", () => {
     expect(broken.overallVerdict).toBe("blocked");
     expect(broken.releaseScore).toBeLessThanOrEqual(74);
     expect(broken.blockerReasons.some((r) => r.includes("31-Domain Quality Gate"))).toBe(true);
+  });
+
+  it("parses exported auditManifestJson and diffs baseline vs healed candidate dossiers", () => {
+    expect(parseReleaseDossierManifest("")).toBeNull();
+    expect(parseReleaseDossierManifest("{not-json")).toBeNull();
+
+    const brokenDossier = buildWorkspaceReleaseDossier(
+      [
+        {
+          id: "region.broken",
+          repoPath: "atlas/region.broken.json",
+          baselineDoc: null,
+          currentDoc: { manifest: { id: "region.broken", kind: "atlas_region", version: 1, requires: [] }, entries: {} },
+          checked: true,
+          digest: "b".repeat(64),
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+      ],
+      null,
+    );
+    const cleanDossier = buildWorkspaceReleaseDossier(
+      [
+        {
+          id: "region.broken",
+          repoPath: "atlas/region.broken.json",
+          baselineDoc: null,
+          currentDoc: {
+            manifest: { id: "region.broken", kind: "atlas_region", version: 1, requires: [] },
+            entries: {
+              "region.broken": {
+                kind: "region",
+                def: {
+                  name: "Broken Basin",
+                  kind: "surface",
+                  body: "broken",
+                  extent: [[0, 0], [400, 400]],
+                  datum_m: 0,
+                  background: { surface: "regolith", mix: [], relief_cm: 0, relief_period_cm: 1000, seed: 2350 },
+                  ground_resolution_cm: 1000,
+                  theme: {
+                    name: "TacSim 2350",
+                    banned: ["warp", "hyperspace", "FTL", "teleport", "alien", "android", "gravity plating", "you see"],
+                    desc_length: "medium",
+                    pov_rules: "Present tense, no second person.",
+                  },
+                },
+              },
+            },
+          },
+          checked: true,
+          digest: "c".repeat(64),
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+      ],
+      null,
+    );
+
+    const parsedBase = parseReleaseDossierManifest(brokenDossier.auditManifestJson);
+    expect(parsedBase).not.toBeNull();
+    const diff = compareReleaseDossiers(parsedBase!, cleanDossier);
+    expect(diff.verdictTransition).toBe("promoted");
+    expect(diff.revisionVerdict).toBe("improved");
+    expect(diff.scoreDelta).toBeGreaterThan(0);
+    expect(diff.resolvedBlockers.length).toBeGreaterThan(0);
+    expect(diff.modifiedFilesCount).toBe(1);
+    expect(diff.markdownChangelog).toContain("### Release Dossier Revision Diff (Improved)");
+
+    const selfDiff = compareReleaseDossiers(cleanDossier, cleanDossier);
+    expect(selfDiff.hasChanges).toBe(false);
+    expect(selfDiff.revisionVerdict).toBe("neutral");
   });
 });

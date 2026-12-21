@@ -14884,5 +14884,173 @@
       "markdown": "### Catalog Station Atmosphere Benchmark\n\nNo stations in catalog to benchmark.",
       "stations": []
     }
+  },
+  "releaseDossierDiffComparator": {
+    "baselineManifest": {
+      "schema": "tacsim.content_release_dossier.v1",
+      "title": "feat(atlas): draft",
+      "branchSlug": "atlas-draft",
+      "verdict": "blocked",
+      "score": 62,
+      "grade": "C",
+      "stagedFilesCount": 2,
+      "payloadFilesCount": 2,
+      "historicalSnapshotsCount": 0,
+      "totalBytes": 1500,
+      "blockerReasons": [
+        "31-Domain Quality Gate: 2 error(s) across 1 file(s).",
+        "Cross-Pack Consistency: 1 broken reference(s) detected."
+      ],
+      "quality": { "totalErrors": 2, "totalWarnings": 3 },
+      "crossPack": { "brokenLinksCount": 1 },
+      "files": [
+        { "path": "crates/tacsim/content/atlas/region.old.json", "bytes": 500, "fnv1a32": "11111111", "isHistoricalSnapshot": false },
+        { "path": "crates/tacsim/content/atlas/region.vesta.json", "bytes": 1000, "fnv1a32": "aaaa1111", "isHistoricalSnapshot": false }
+      ]
+    },
+    "candidateManifest": {
+      "schema": "tacsim.content_release_dossier.v1",
+      "title": "feat(atlas): ready",
+      "branchSlug": "atlas-ready",
+      "verdict": "ready",
+      "score": 100,
+      "grade": "A",
+      "stagedFilesCount": 2,
+      "payloadFilesCount": 2,
+      "historicalSnapshotsCount": 1,
+      "totalBytes": 2100,
+      "blockerReasons": [],
+      "quality": { "totalErrors": 0, "totalWarnings": 0 },
+      "crossPack": { "brokenLinksCount": 0 },
+      "files": [
+        { "path": "crates/tacsim/content/atlas/region.vesta-v1.json", "bytes": 900, "fnv1a32": "22222222", "isHistoricalSnapshot": true },
+        { "path": "crates/tacsim/content/atlas/region.vesta.json", "bytes": 1200, "fnv1a32": "bbbb2222", "isHistoricalSnapshot": false }
+      ]
+    },
+    "regressedManifest": {
+      "schema": "tacsim.content_release_dossier.v1",
+      "title": "feat(atlas): regression",
+      "branchSlug": "atlas-regression",
+      "verdict": "blocked",
+      "score": 70,
+      "grade": "C",
+      "stagedFilesCount": 1,
+      "payloadFilesCount": 1,
+      "historicalSnapshotsCount": 0,
+      "totalBytes": 1200,
+      "blockerReasons": ["PR Gate [Check]: 1 unchecked pack"],
+      "quality": { "totalErrors": 1, "totalWarnings": 0 },
+      "crossPack": { "brokenLinksCount": 0 },
+      "files": [
+        { "path": "crates/tacsim/content/atlas/region.vesta.json", "bytes": 1200, "fnv1a32": "bbbb2222", "isHistoricalSnapshot": false }
+      ]
+    },
+    "expectedPromoted": {
+      "baselineTitle": "feat(atlas): draft",
+      "candidateTitle": "feat(atlas): ready",
+      "verdictBefore": "blocked",
+      "verdictAfter": "ready",
+      "verdictTransition": "promoted",
+      "scoreBefore": 62,
+      "scoreAfter": 100,
+      "scoreDelta": 38,
+      "gradeBefore": "C",
+      "gradeAfter": "A",
+      "bytesBefore": 1500,
+      "bytesAfter": 2100,
+      "bytesDelta": 600,
+      "qualityErrorsDelta": -2,
+      "qualityWarningsDelta": -3,
+      "brokenLinksDelta": -1,
+      "addedFilesCount": 1,
+      "modifiedFilesCount": 1,
+      "removedFilesCount": 1,
+      "unchangedFilesCount": 0,
+      "fileChanges": [
+        {
+          "path": "crates/tacsim/content/atlas/region.old.json",
+          "status": "removed",
+          "bytesBefore": 500,
+          "bytesAfter": 0,
+          "bytesDelta": -500,
+          "fnv1a32Before": "11111111",
+          "fnv1a32After": "",
+          "isHistoricalSnapshot": false
+        },
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta-v1.json",
+          "status": "added",
+          "bytesBefore": 0,
+          "bytesAfter": 900,
+          "bytesDelta": 900,
+          "fnv1a32Before": "",
+          "fnv1a32After": "22222222",
+          "isHistoricalSnapshot": true
+        },
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta.json",
+          "status": "modified",
+          "bytesBefore": 1000,
+          "bytesAfter": 1200,
+          "bytesDelta": 200,
+          "fnv1a32Before": "aaaa1111",
+          "fnv1a32After": "bbbb2222",
+          "isHistoricalSnapshot": false
+        }
+      ],
+      "resolvedBlockers": [
+        "31-Domain Quality Gate: 2 error(s) across 1 file(s).",
+        "Cross-Pack Consistency: 1 broken reference(s) detected."
+      ],
+      "introducedBlockers": [],
+      "persistingBlockers": [],
+      "hasChanges": true,
+      "revisionVerdict": "improved",
+      "summary": "Dossier Diff (Improved): Grade C (62%) -> A (100%, +38) · +1 / ~1 / -1 file(s) · Blockers -2 / +0",
+      "markdownChangelog": "### Release Dossier Revision Diff (Improved)\n\n- **Verdict:** Blocked -> Ready (promoted)\n- **Score:** Grade C (62%) -> Grade A (100%, +38)\n- **Payload:** 1500 B -> 2100 B (+600 B) · +1 added / ~1 modified / -1 removed / 0 unchanged\n- **Quality & Links Delta:** errors -2 · warnings -3 · broken links -1\n\n#### Resolved Blockers\n- [resolved] 31-Domain Quality Gate: 2 error(s) across 1 file(s).\n- [resolved] Cross-Pack Consistency: 1 broken reference(s) detected.\n\n#### File Payload Changes\n\n| Status | Source Path | Bytes Delta | Checksum |\n| :---: | :--- | ---: | :---: |\n| removed | `crates/tacsim/content/atlas/region.old.json` | -500 B | `11111111` (removed) |\n| added | `crates/tacsim/content/atlas/region.vesta-v1.json` | +900 B | `22222222` |\n| modified | `crates/tacsim/content/atlas/region.vesta.json` | +200 B | `aaaa1111` -> `bbbb2222` |"
+    },
+    "expectedRegressed": {
+      "baselineTitle": "feat(atlas): ready",
+      "candidateTitle": "feat(atlas): regression",
+      "verdictBefore": "ready",
+      "verdictAfter": "blocked",
+      "verdictTransition": "regressed",
+      "scoreBefore": 100,
+      "scoreAfter": 70,
+      "scoreDelta": -30,
+      "gradeBefore": "A",
+      "gradeAfter": "C",
+      "bytesBefore": 2100,
+      "bytesAfter": 1200,
+      "bytesDelta": -900,
+      "qualityErrorsDelta": 1,
+      "qualityWarningsDelta": 0,
+      "brokenLinksDelta": 0,
+      "addedFilesCount": 0,
+      "modifiedFilesCount": 0,
+      "removedFilesCount": 1,
+      "unchangedFilesCount": 1,
+      "fileChanges": [
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta-v1.json",
+          "status": "removed",
+          "bytesBefore": 900,
+          "bytesAfter": 0,
+          "bytesDelta": -900,
+          "fnv1a32Before": "22222222",
+          "fnv1a32After": "",
+          "isHistoricalSnapshot": true
+        }
+      ],
+      "resolvedBlockers": [],
+      "introducedBlockers": [
+        "PR Gate [Check]: 1 unchecked pack"
+      ],
+      "persistingBlockers": [],
+      "hasChanges": true,
+      "revisionVerdict": "regressed",
+      "summary": "Dossier Diff (Regressed): Grade A (100%) -> C (70%, -30) · +0 / ~0 / -1 file(s) · Blockers -0 / +1",
+      "markdownChangelog": "### Release Dossier Revision Diff (Regressed)\n\n- **Verdict:** Ready -> Blocked (regressed)\n- **Score:** Grade A (100%) -> Grade C (70%, -30)\n- **Payload:** 2100 B -> 1200 B (-900 B) · +0 added / ~0 modified / -1 removed / 1 unchanged\n- **Quality & Links Delta:** errors +1 · warnings 0 · broken links 0\n\n#### Introduced Blockers\n- [new] PR Gate [Check]: 1 unchecked pack\n\n#### File Payload Changes\n\n| Status | Source Path | Bytes Delta | Checksum |\n| :---: | :--- | ---: | :---: |\n| removed | `crates/tacsim/content/atlas/region.vesta-v1.json` | -900 B | `22222222` (removed) |"
+    }
   }
 }

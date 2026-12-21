@@ -1374,6 +1374,8 @@ namespace TacSim.UI
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceReleasePipelineResult LastWorkspaceReleasePipeline { get; private set; }
         public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport LastCrossPackAudit { get; private set; }
         public StudioWorkspaceReleaseDossier LastReleaseDossier { get; private set; }
+        public StudioReleaseDossierSnapshot PinnedBaselineDossier { get; private set; }
+        public StudioReleaseDossierDiffReport LastReleaseDossierDiff { get; private set; }
 
         public StudioWorkspaceReleaseDossier BuildWorkspaceReleaseDossier(
             string titleOverride = "",
@@ -1388,6 +1390,41 @@ namespace TacSim.UI
                 titleOverride,
                 branchSlugOverride);
             return LastReleaseDossier;
+        }
+
+        public StudioReleaseDossierSnapshot PinCurrentDossierAsBaseline(
+            string titleOverride = "",
+            string branchSlugOverride = "")
+        {
+            var dossier = BuildWorkspaceReleaseDossier(titleOverride, branchSlugOverride);
+            PinnedBaselineDossier = TacSimReleaseDossierModel.ToSnapshot(dossier);
+            return PinnedBaselineDossier;
+        }
+
+        public StudioReleaseDossierDiffReport CompareWithPinnedDossier(
+            string titleOverride = "",
+            string branchSlugOverride = "")
+        {
+            if (PinnedBaselineDossier == null) return null;
+            var candidate = BuildWorkspaceReleaseDossier(titleOverride, branchSlugOverride);
+            LastReleaseDossierDiff = TacSimReleaseDossierModel.CompareReleaseDossiers(
+                PinnedBaselineDossier,
+                TacSimReleaseDossierModel.ToSnapshot(candidate));
+            return LastReleaseDossierDiff;
+        }
+
+        public StudioReleaseDossierDiffReport CompareReleaseDossierManifestJson(
+            string baselineAuditManifestJson,
+            string titleOverride = "",
+            string branchSlugOverride = "")
+        {
+            var baseline = TacSimReleaseDossierModel.ParseReleaseDossierManifest(baselineAuditManifestJson);
+            if (baseline == null) return null;
+            var candidate = BuildWorkspaceReleaseDossier(titleOverride, branchSlugOverride);
+            LastReleaseDossierDiff = TacSimReleaseDossierModel.CompareReleaseDossiers(
+                baseline,
+                TacSimReleaseDossierModel.ToSnapshot(candidate));
+            return LastReleaseDossierDiff;
         }
 
         public string ExportReleaseDossierMarkdown() => BuildWorkspaceReleaseDossier().ReleaseNotesMarkdown;
