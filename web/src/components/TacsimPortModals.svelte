@@ -664,6 +664,8 @@
     buildMarketDelegatedLotSettlementRulesAdvisor,
     buildIndustryCoreDieOriginRulesAdvisor,
     buildIndustryWorkOrderMoneyHoldRulesAdvisor,
+    buildEconomyLedgerAccountRecordRulesAdvisor,
+    buildMarketServiceBoardRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4568,6 +4570,12 @@
   );
   const liveIndustryWorkOrderMoneyHoldRules = $derived(
     buildIndustryWorkOrderMoneyHoldRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyLedgerAccountRecordRules = $derived(
+    buildEconomyLedgerAccountRecordRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketServiceBoardRules = $derived(
+    buildMarketServiceBoardRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25711,6 +25719,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryWorkOrderMoneyHoldRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Economy Ledger Accounts, 90-Day Rolling Budgets &amp; Visibility (4 Kinds · 32 Audience)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyLedgerAccountRecordRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyLedgerAccountRecordRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyLedgerAccountRecordRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy ledger accounts 4 instrument kinds 4 states 8 byte symbol 90 day rolling budget window 64 byte external ref and 32 principal audience bounds">
+                  <div class="order-card-head">
+                    <strong>Ledger &amp; Rolling Budgets</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyLedgerAccountRecordRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyLedgerAccountRecordRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Market Exchange Service Board &amp; Typed Job Projection (32 Jobs · 6 Kinds · 4 Terms)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketServiceBoardRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketServiceBoardRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketServiceBoardRules.checkQuestCommand)}>
+                      Quests
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="market exchange service board 32 jobs shown 6 service kinds 4 term modes read only host projection bond escrow and crash safe withdrawn hold auth">
+                  <div class="order-card-head">
+                    <strong>Exchange Service Board</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketServiceBoardRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketServiceBoardRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

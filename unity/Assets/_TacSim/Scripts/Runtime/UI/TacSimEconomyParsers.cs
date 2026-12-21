@@ -34830,6 +34830,56 @@ namespace TacSim.UI
             plan.Rules.Add(new IndustryWorkOrderMoneyHoldRuleRow { Id = "bounded_workorder_sweep_settles_8_and_visits_64_per_fire_with_256_note_cap", Label = "Bounded Work-Order Sweep Caps Settlements, Visits & Pending Notes", ValueText = "Max 8 settled/fire · Max 64 visited/fire · Max 256 pending settle notes · Re-checks facility policy revision", Detail = "Each sweep tick settles at most 8 terminal orders and visits at most 64 work orders with a 256-entry pending note buffer, while facility policy re-pricing forces draft re-validation before locking the new work-unit fee." });
             return plan;
         }
+
+        public static EconomyLedgerAccountRecordRulesPlan BuildEconomyLedgerAccountRecordRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyLedgerAccountRecordRulesPlan
+            {
+                MaxSymbolBytes = 8,
+                MaxExternalRefFieldBytes = 64,
+                MaxExternalRefIdBytes = 128,
+                MaxAudience = 32,
+                MaxApprovalWindowSecs = 7776000,
+                InstrumentKindsCount = 4,
+                AccountStatusesCount = 4,
+                VisibilityModesCount = 4,
+                NoImplicitExchangeBetweenInstruments = true,
+                RefundsNeverReopenRollingApprovalWindow = true,
+                Status = "economy_ledger_account_record_rules_ready",
+                StatusLabel = "4 Kinds / 4 States · 8B Symbol · 90d Rolling Budget · 32 Audience · Dual Drift Anchors",
+                AdvisoryNote = "Economy accounts isolate one instrument across 4 kinds and 4 states (8B symbol, zero implicit exchange), enforce optional rolling approval budgets up to 90 days (7,776,000s) that refunds never reopen, and bound external refs (64B/128B) and audiences (32 principals).",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyLedgerAccountRecordRuleRow { Id = "checked_minor_unit_amounts_and_single_instrument_accounts_with_no_implicit_exchange", Label = "Single-Instrument Accounts & Checked Minor Units With Zero Implicit Exchange", ValueText = "4 instrument kinds · 4 account statuses · Max 8B symbol · Available = posted - held", Detail = "Every account holds one instrument across 4 kinds (Currency, Commodity, Requisition, Entitlement) and 4 lifecycle states (Active, Frozen, Closing, Closed) with up to 8-byte display symbols, checked minor-unit math, and zero implicit exchange." });
+            plan.Rules.Add(new EconomyLedgerAccountRecordRuleRow { Id = "rolling_90_day_approval_budget_window_closes_sub_threshold_drip_attacks", Label = "90-Day Rolling Spend Window Closes Sub-Threshold Treasury Drip", ValueText = "Max 90-day (7,776,000s) trailing spend window · Debits + placed holds count · Refunds never reopen", Detail = "Per-account approval rules pair single-post thresholds with a rolling budget up to 7,776,000s (90 days) that counts debits plus placed holds and never reopens on refunds, closing repeated sub-threshold treasury drains." });
+            plan.Rules.Add(new EconomyLedgerAccountRecordRuleRow { Id = "bounded_external_refs_and_32_principal_audience_visibility_freeze_drift_at_boot", Label = "Bounded External Refs, 32-Principal Audience Visibility & Boot Drift Anchors", ValueText = "Max 64B ref field / 128B ref ID · Max 32 audience principals across 4 visibility modes · Dual seq anchors", Detail = "Journal attribution caps external ref fields at 64 bytes (128B identifier) and audience lists at 32 canonicalized principals across 4 visibility modes, while separate journal and hold sequence anchors freeze accounts on boot drift." });
+            return plan;
+        }
+
+        public static MarketServiceBoardRulesPlan BuildMarketServiceBoardRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketServiceBoardRulesPlan
+            {
+                MaxServicesShown = 32,
+                ServiceKindsCount = 6,
+                ServiceTermsCount = 4,
+                IcDaySecs = 86400,
+                ReadOnlyHostProjectionStoresNothingInMarket = true,
+                WithdrawnHoldAuthSurvivesCrashUntilGone = true,
+                Status = "market_service_board_rules_ready",
+                StatusLabel = "32 Jobs/Board · 6 Service Kinds · 4 Term Modes · Bond Escrow · Crash-Safe Withdraw",
+                AdvisoryNote = "Exchange job boards project up to 32 live typed services across 6 kinds (retrieval, passage, survey, crew, haul, escort) and 4 term modes directly from each host with zero storage drift, generalized bond escrow, and crash-safe withdrawn-hold cleanup.",
+                CheckMarketCommand = "+market",
+                CheckPassageCommand = "+passage",
+                CheckQuestCommand = "+quest"
+            };
+            plan.Rules.Add(new MarketServiceBoardRuleRow { Id = "read_only_service_board_projects_up_to_32_typed_jobs_across_6_service_kinds", Label = "Read-Only Exchange Board Projects Up to 32 Typed Jobs Across 6 Kinds", ValueText = "Max 32 jobs shown/board · 6 kinds (retrieval, passage, survey, crew, haul, escort) · Zero drift", Detail = "A venue job board queries each host live on demand across 6 typed service kinds (retrieval, passage, survey, crew, haul, escort) showing up to 32 open listings without duplicating host truth into market storage." });
+            plan.Rules.Add(new MarketServiceBoardRuleRow { Id = "typed_pay_bond_and_4_term_modes_route_stranger_joins_through_escrowed_bonds", Label = "Typed Pay, Escrow Bonds & 4 Service Term Modes Require Zero Prose Parsing", ValueText = "4 term modes (from acceptance, due by, on arrival, daily) · 86,400s day unit · Escrowed provider bond", Detail = "Each service row carries typed pay, negotiable flag, bond, and one of 4 term modes (from acceptance, deadline in 86,400s day steps, paid on arrival, or daily wage) and routes stranger joins through generalized bond escrow." });
+            plan.Rules.Add(new MarketServiceBoardRuleRow { Id = "durable_withdrawn_hold_authorizations_prevent_crash_stranded_lot_holds", Label = "Durable Withdrawn-Hold Authorizations Prevent Stranded Lot Holds", ValueText = "Persisted before lot release lands · Pruned only once sweep confirms HoldStanding::Gone", Detail = "Deleting a hold-backed listing persists a durable withdrawn-hold authorization before the lot release commits so reboots or delayed refusals can never strand an exact-lot hold, pruning only once the sweep observes it gone." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50210,5 +50260,59 @@ namespace TacSim.UI
         public string CheckWorksCommand = "+works";
         public string CheckCreditCommand = "+credit";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class EconomyLedgerAccountRecordRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyLedgerAccountRecordRulesPlan
+    {
+        public int MaxSymbolBytes = 8;
+        public int MaxExternalRefFieldBytes = 64;
+        public int MaxExternalRefIdBytes = 128;
+        public int MaxAudience = 32;
+        public int MaxApprovalWindowSecs = 7776000;
+        public int InstrumentKindsCount = 4;
+        public int AccountStatusesCount = 4;
+        public int VisibilityModesCount = 4;
+        public bool NoImplicitExchangeBetweenInstruments = true;
+        public bool RefundsNeverReopenRollingApprovalWindow = true;
+        public List<EconomyLedgerAccountRecordRuleRow> Rules { get; } = new List<EconomyLedgerAccountRecordRuleRow>();
+        public string Status = "economy_ledger_account_record_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class MarketServiceBoardRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketServiceBoardRulesPlan
+    {
+        public int MaxServicesShown = 32;
+        public int ServiceKindsCount = 6;
+        public int ServiceTermsCount = 4;
+        public int IcDaySecs = 86400;
+        public bool ReadOnlyHostProjectionStoresNothingInMarket = true;
+        public bool WithdrawnHoldAuthSurvivesCrashUntilGone = true;
+        public List<MarketServiceBoardRuleRow> Rules { get; } = new List<MarketServiceBoardRuleRow>();
+        public string Status = "market_service_board_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckPassageCommand = "+passage";
+        public string CheckQuestCommand = "+quest";
     }
 }
