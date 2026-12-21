@@ -2193,6 +2193,15 @@ namespace TacSim.UI
         private Button _shpEpcMindsBtn;
         public PrivateSaleLawReportRulesPlan LatestPrivateSaleLawReportRules { get; private set; }
         public ShipVoyageSealEpochRulesPlan LatestShipVoyageSealEpochRules { get; private set; }
+        // Wave VC (PR 190 MILESTONE): 60 Hz 6-DOF Docking Gates + Unified Sky Seam
+        private Button _dck6dfShipBtn;
+        private Button _dck6dfSalvageBtn;
+        private Button _dck6dfBayBtn;
+        private Button _skySemChartBtn;
+        private Button _skySemShipBtn;
+        private Button _skySemSurveyBtn;
+        public SixDofDockingGatesRulesPlan LatestSixDofDockingGatesRules { get; private set; }
+        public UnifiedSkySeamRulesPlan LatestUnifiedSkySeamRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4399,6 +4408,12 @@ namespace TacSim.UI
                 "shp_epc_ship" => _shpEpcShipBtn,
                 "shp_epc_chart" => _shpEpcChartBtn,
                 "shp_epc_minds" => _shpEpcMindsBtn,
+                "dck_6df_ship" => _dck6dfShipBtn,
+                "dck_6df_salvage" => _dck6dfSalvageBtn,
+                "dck_6df_bay" => _dck6dfBayBtn,
+                "sky_sem_chart" => _skySemChartBtn,
+                "sky_sem_ship" => _skySemShipBtn,
+                "sky_sem_survey" => _skySemSurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7086,6 +7101,14 @@ namespace TacSim.UI
             _shpEpcShipBtn = null;
             _shpEpcChartBtn = null;
             _shpEpcMindsBtn = null;
+            LatestSixDofDockingGatesRules = null;
+            LatestUnifiedSkySeamRules = null;
+            _dck6dfShipBtn = null;
+            _dck6dfSalvageBtn = null;
+            _dck6dfBayBtn = null;
+            _skySemChartBtn = null;
+            _skySemShipBtn = null;
+            _skySemSurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13300,6 +13323,14 @@ namespace TacSim.UI
             _shpEpcShipBtn = null;
             _shpEpcChartBtn = null;
             _shpEpcMindsBtn = null;
+            LatestSixDofDockingGatesRules = null;
+            LatestUnifiedSkySeamRules = null;
+            _dck6dfShipBtn = null;
+            _dck6dfSalvageBtn = null;
+            _dck6dfBayBtn = null;
+            _skySemChartBtn = null;
+            _skySemShipBtn = null;
+            _skySemSurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20805,6 +20836,37 @@ namespace TacSim.UI
                 SetRect(_shpEpcChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _shpEpcMindsBtn = CreateButton(epccVb.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(epcMindsCmdVb));
                 SetRect(_shpEpcMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VC (PR 190 MILESTONE): 60 Hz 6-DOF Docking Gates + Unified Sky Seam
+                LatestSixDofDockingGatesRules = TacSimEconomyParsers.BuildSixDofDockingGatesRulesAdvisor(tradeForIndustry);
+                var dckVc = LatestSixDofDockingGatesRules;
+                var dckcVc = CreateCardRow(_industryOrderCardsRoot, "SixDofDockingGatesCard", new Color(0.22f, 0.18f, 0.28f, 0.96f), 40f);
+                var dcklVc = CreateText(dckcVc.transform, $"[6-DOF DOCKING: {dckVc.StatusLabel}] {dckVc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dcklVc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dckShipCmdVc = dckVc.CheckShipCommand;
+                string dckSalvageCmdVc = dckVc.CheckSalvageCommand;
+                string dckBayCmdVc = dckVc.CheckBayCommand;
+                _dck6dfShipBtn = CreateButton(dckcVc.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dckShipCmdVc));
+                SetRect(_dck6dfShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _dck6dfSalvageBtn = CreateButton(dckcVc.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dckSalvageCmdVc));
+                SetRect(_dck6dfSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _dck6dfBayBtn = CreateButton(dckcVc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dckBayCmdVc));
+                SetRect(_dck6dfBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestUnifiedSkySeamRules = TacSimEconomyParsers.BuildUnifiedSkySeamRulesAdvisor(tradeForIndustry);
+                var skyVc = LatestUnifiedSkySeamRules;
+                var skycVc = CreateCardRow(_industryOrderCardsRoot, "UnifiedSkySeamCard", new Color(0.16f, 0.22f, 0.26f, 0.96f), 40f);
+                var skylVc = CreateText(skycVc.transform, $"[SKY SEAM: {skyVc.StatusLabel}] {skyVc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(skylVc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string skyChartCmdVc = skyVc.CheckChartCommand;
+                string skyShipCmdVc = skyVc.CheckShipCommand;
+                string skySurveyCmdVc = skyVc.CheckSurveyCommand;
+                _skySemChartBtn = CreateButton(skycVc.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(skyChartCmdVc));
+                SetRect(_skySemChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _skySemShipBtn = CreateButton(skycVc.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(skyShipCmdVc));
+                SetRect(_skySemShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _skySemSurveyBtn = CreateButton(skycVc.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(skySurveyCmdVc));
+                SetRect(_skySemSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

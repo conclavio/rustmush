@@ -46498,3 +46498,131 @@ export function buildShipVoyageSealEpochRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+export interface SixDofDockingGatesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SixDofDockingGatesRulesPlan {
+  dockingFps: number;
+  maxDockingTapeFrames: number;
+  maxInitRangeMeters: number;
+  maxInitRelSpeedMmps: number;
+  alignmentGatesCount: number;
+  collarScrapeFrontArmorDamage: number;
+  pulsesPerKgPropellantBatch: number;
+  rules: SixDofDockingGatesRuleRow[];
+  status: "six_dof_docking_gates_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkSalvageCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildSixDofDockingGatesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SixDofDockingGatesRulesPlan {
+  const rules: SixDofDockingGatesRuleRow[] = [
+    {
+      id: "sixty_hz_rle_input_tape_initiation_envelope_and_sixty_second_timeout",
+      label: "60 Hz Bounded RLE Input Tape (3,600 Frames / 60 s) & 500 m / 15 m/s Entry",
+      valueText: "Entry <= 500 m & <= 15,000 mm/s · 60 Hz · <= 3,600 RLE frames (16-bit mask) · 60 s wall timeout",
+      detail: "A docking session starts only within 500 m and 15.0 m/s relative velocity, packs 6 thruster axes plus dampener/abort flags into a 16-bit RLE frame mask up to 3,600 frames (60 s), and auto-aborts on timeout after debiting used RCS propellant.",
+    },
+    {
+      id: "five_simultaneous_collar_alignment_gates",
+      label: "5 Simultaneous Collar Alignment Gates — Lateral, Attitude, Roll, Closure & Range",
+      valueText: "Lateral <=250 mm & 300 mm/s · Att <=2 deg · Roll <=3 deg (<=500 mdeg/s) · Closure 100–800 mm/s · z<=500 mm",
+      detail: "Clamp engagement requires all 5 collar gates green simultaneously: lateral offset <= 250 mm (vel <= 300 mm/s), pitch/yaw <= 2,000 mdeg, roll <= 3,000 mdeg (all rates <= 500 mdeg/s), closure 100–800 mm/s, and forward range 0–500 mm.",
+    },
+    {
+      id: "collar_scrape_front_damage_and_live_propellant_rcs_debit",
+      label: "Hard Collar-Scrape Front Armor Damage (15 pts) & Live RCS Propellant Debit",
+      valueText: "Hard bounce (> 800 mm/s or unaligned z = 0) deals 15 Front dmg · 1 kg propellant per 12 axis pulses",
+      detail: "Server replay of the submitted tape inflicts 15 Front-facet armor damage on hard collar-scrape bounces (> 800 mm/s or unaligned contact at z = 0) and debits 1 kg of live stow.propellant per 12 active RCS thruster axis-frame pulses.",
+    },
+  ];
+  return {
+    dockingFps: 60,
+    maxDockingTapeFrames: 3600,
+    maxInitRangeMeters: 500,
+    maxInitRelSpeedMmps: 15000,
+    alignmentGatesCount: 5,
+    collarScrapeFrontArmorDamage: 15,
+    pulsesPerKgPropellantBatch: 12,
+    rules,
+    status: "six_dof_docking_gates_rules_ready",
+    statusLabel: "60 Hz RLE Tape (<=3,600 Frames / 60 s) · 500 m / 15 m/s Entry · 5 Collar Gates · 15 Front Bounce Dmg",
+    advisoryNote:
+      "Manual 6-DOF docking initiates within 500 m and <= 15.0 m/s relative speed on a deterministic 60 Hz kinematics loop verified by bounded RLE input tape (<= 3,600 frames / 60 s wall timeout): all 5 collar gates must align simultaneously, hard bounces (> 800 mm/s or unaligned at z = 0) inflict 15 Front-facet armor damage, and RCS debits 1 kg propellant per 12 axis-frame pulses.",
+    checkShipCommand: "+ship",
+    checkSalvageCommand: "+salvage",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface UnifiedSkySeamRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnifiedSkySeamRulesPlan {
+  skyModelsCount: number;
+  lightSpeedMetersPerSec: number;
+  velocityHalfWindowSeconds: number;
+  outerBodyKindsCount: number;
+  realMotionRatePermille: number;
+  rules: UnifiedSkySeamRuleRow[];
+  status: "unified_sky_seam_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildUnifiedSkySeamRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnifiedSkySeamRulesPlan {
+  const rules: UnifiedSkySeamRuleRow[] = [
+    {
+      id: "single_sky_distance_seam_circular_versus_three_d_kepler",
+      label: "Single Sky::distance_km Seam — Circular Fallback vs Automatic 3D Kepler Upgrade",
+      valueText: "Two models (Circular, Kepler) · zero second rounding path · rate 0 holds epoch, 1,000 = real motion",
+      detail: "Materialized route chords, corridor legs, and passage plans read Sky::distance_km exclusively without knowing the underlying sky model; packs without element tables stay byte-exact Circular while any element table activates 3D Kepler with latitude.",
+    },
+    {
+      id: "exact_light_lag_speed_and_central_difference_velocity_window",
+      label: "Exact Light-Lag Speed (299,792,458 m/s) & 120 s Central-Difference Orbital Velocity",
+      valueText: "Light lag at 299,792,458 m/s · central-difference orbital velocity half-window = 60 s (120 s span)",
+      detail: "Signal light-lag computes against the exact speed of light (299,792,458 m/s), orbital velocity vectors evaluate via 60-second half-window (120 s) central differences, and atlas drawings stay decoupled projections rather than distance sources.",
+    },
+    {
+      id: "digest_pinned_outer_body_catalog_and_three_outer_kinds",
+      label: "Signed Outer-Body Pack (tacsim.sky.outer_bodies) & 3 Outer Body Kinds",
+      valueText: "Planet / Moon / AsteroidCluster · revision digests (tacsim.sky.v1 & table.v1) · ore/spectral tags",
+      detail: "Outer giants, major moons, and persistent orbital asteroid clusters load from the signed tacsim.sky.outer_bodies rules pack carrying volumetric radius, surface milli-g, security zone, spectral classes, ore families, and canonical table digests.",
+    },
+  ];
+  return {
+    skyModelsCount: 2,
+    lightSpeedMetersPerSec: 299792458,
+    velocityHalfWindowSeconds: 60,
+    outerBodyKindsCount: 3,
+    realMotionRatePermille: 1000,
+    rules,
+    status: "unified_sky_seam_rules_ready",
+    statusLabel: "Single Sky Seam (Circular / 3D Kepler) · 299,792,458 m/s Light Lag · 120 s Vel Window · 3 Outer Kinds",
+    advisoryNote:
+      "Every production route chord, corridor readout, and passage planner queries the single Sky::distance_km seam across two models (coplanar Circular vs 3D Kepler whenever any body carries an element table), computing light lag at 299,792,458 m/s, orbital velocity over a 120 s central window, and digest-pinned outer bodies (Planet, Moon, AsteroidCluster).",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkSurveyCommand: "+survey",
+  };
+}

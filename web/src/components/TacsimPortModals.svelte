@@ -476,6 +476,8 @@
     buildScalableSiteAddressGridRulesAdvisor,
     buildPrivateSaleLawReportRulesAdvisor,
     buildShipVoyageSealEpochRulesAdvisor,
+    buildSixDofDockingGatesRulesAdvisor,
+    buildUnifiedSkySeamRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3816,6 +3818,12 @@
   );
   const liveShipVoyageSealEpochRules = $derived(
     buildShipVoyageSealEpochRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSixDofDockingGatesRules = $derived(
+    buildSixDofDockingGatesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnifiedSkySeamRules = $derived(
+    buildUnifiedSkySeamRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20447,6 +20455,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveShipVoyageSealEpochRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>60 Hz 6-DOF Docking Mini-Game, 5 Collar Gates &amp; RLE Tape Verification</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSixDofDockingGatesRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSixDofDockingGatesRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSixDofDockingGatesRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="60 hz 6 dof docking mini game 3600 frame rle tape five collar gates 15 front armor scrape damage and rcs propellant debit rules">
+                  <div class="order-card-head">
+                    <strong>6-DOF Docking Gates</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSixDofDockingGatesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSixDofDockingGatesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Unified Sky Seam (Circular / 3D Kepler), Light Lag &amp; Outer-Body Catalog</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnifiedSkySeamRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnifiedSkySeamRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnifiedSkySeamRules.checkSurveyCommand)}>
+                      Survey Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="unified sky seam circular versus 3d kepler 299792458 m s light lag 120 s central velocity window and outer body catalog rules">
+                  <div class="order-card-head">
+                    <strong>Unified Sky Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnifiedSkySeamRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnifiedSkySeamRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

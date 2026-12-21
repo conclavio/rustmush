@@ -30365,6 +30365,52 @@ namespace TacSim.UI
             plan.Rules.Add(new ShipVoyageSealEpochRuleRow { Id = "departed_at_timestamp_black_box_bundle_and_ship_mind_claim_cursor", Label = "Departed-At Timestamp Anchor, Black-Box Pair & Sealed Ship-Mind Claim Cursor", ValueText = "Epoch ID & instant = departed.at (never fire time) · pairs mind_sealed/sortie_closed + mind ClaimCursor", Detail = "Every epoch ID and timestamp derives strictly from the journey's departed instant rather than tick fire time, bundling tacsim.ship_epoch updates with black-box mind_sealed/sortie_closed lines (flagging unrecorded if full/dark) and the hull's optional sealed ship-mind ClaimCursor." });
             return plan;
         }
+
+        public static SixDofDockingGatesRulesPlan BuildSixDofDockingGatesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SixDofDockingGatesRulesPlan
+            {
+                DockingFps = 60,
+                MaxDockingTapeFrames = 3600,
+                MaxInitRangeMeters = 500,
+                MaxInitRelSpeedMmps = 15000,
+                AlignmentGatesCount = 5,
+                CollarScrapeFrontArmorDamage = 15,
+                PulsesPerKgPropellantBatch = 12,
+                Status = "six_dof_docking_gates_rules_ready",
+                StatusLabel = "60 Hz RLE Tape (<=3,600 Frames / 60 s) · 500 m / 15 m/s Entry · 5 Collar Gates · 15 Front Bounce Dmg",
+                AdvisoryNote = "Manual 6-DOF docking initiates within 500 m and <= 15.0 m/s relative speed on a deterministic 60 Hz kinematics loop verified by bounded RLE input tape (<= 3,600 frames / 60 s wall timeout): all 5 collar gates must align simultaneously, hard bounces (> 800 mm/s or unaligned at z = 0) inflict 15 Front-facet armor damage, and RCS debits 1 kg propellant per 12 axis-frame pulses.",
+                CheckShipCommand = "+ship",
+                CheckSalvageCommand = "+salvage",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new SixDofDockingGatesRuleRow { Id = "sixty_hz_rle_input_tape_initiation_envelope_and_sixty_second_timeout", Label = "60 Hz Bounded RLE Input Tape (3,600 Frames / 60 s) & 500 m / 15 m/s Entry", ValueText = "Entry <= 500 m & <= 15,000 mm/s · 60 Hz · <= 3,600 RLE frames (16-bit mask) · 60 s wall timeout", Detail = "A docking session starts only within 500 m and 15.0 m/s relative velocity, packs 6 thruster axes plus dampener/abort flags into a 16-bit RLE frame mask up to 3,600 frames (60 s), and auto-aborts on timeout after debiting used RCS propellant." });
+            plan.Rules.Add(new SixDofDockingGatesRuleRow { Id = "five_simultaneous_collar_alignment_gates", Label = "5 Simultaneous Collar Alignment Gates — Lateral, Attitude, Roll, Closure & Range", ValueText = "Lateral <=250 mm & 300 mm/s · Att <=2 deg · Roll <=3 deg (<=500 mdeg/s) · Closure 100–800 mm/s · z<=500 mm", Detail = "Clamp engagement requires all 5 collar gates green simultaneously: lateral offset <= 250 mm (vel <= 300 mm/s), pitch/yaw <= 2,000 mdeg, roll <= 3,000 mdeg (all rates <= 500 mdeg/s), closure 100–800 mm/s, and forward range 0–500 mm." });
+            plan.Rules.Add(new SixDofDockingGatesRuleRow { Id = "collar_scrape_front_damage_and_live_propellant_rcs_debit", Label = "Hard Collar-Scrape Front Armor Damage (15 pts) & Live RCS Propellant Debit", ValueText = "Hard bounce (> 800 mm/s or unaligned z = 0) deals 15 Front dmg · 1 kg propellant per 12 axis pulses", Detail = "Server replay of the submitted tape inflicts 15 Front-facet armor damage on hard collar-scrape bounces (> 800 mm/s or unaligned contact at z = 0) and debits 1 kg of live stow.propellant per 12 active RCS thruster axis-frame pulses." });
+            return plan;
+        }
+
+        public static UnifiedSkySeamRulesPlan BuildUnifiedSkySeamRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnifiedSkySeamRulesPlan
+            {
+                SkyModelsCount = 2,
+                LightSpeedMetersPerSec = 299792458,
+                VelocityHalfWindowSeconds = 60,
+                OuterBodyKindsCount = 3,
+                RealMotionRatePermille = 1000,
+                Status = "unified_sky_seam_rules_ready",
+                StatusLabel = "Single Sky Seam (Circular / 3D Kepler) · 299,792,458 m/s Light Lag · 120 s Vel Window · 3 Outer Kinds",
+                AdvisoryNote = "Every production route chord, corridor readout, and passage planner queries the single Sky::distance_km seam across two models (coplanar Circular vs 3D Kepler whenever any body carries an element table), computing light lag at 299,792,458 m/s, orbital velocity over a 120 s central window, and digest-pinned outer bodies (Planet, Moon, AsteroidCluster).",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new UnifiedSkySeamRuleRow { Id = "single_sky_distance_seam_circular_versus_three_d_kepler", Label = "Single Sky::distance_km Seam — Circular Fallback vs Automatic 3D Kepler Upgrade", ValueText = "Two models (Circular, Kepler) · zero second rounding path · rate 0 holds epoch, 1,000 = real motion", Detail = "Materialized route chords, corridor legs, and passage plans read Sky::distance_km exclusively without knowing the underlying sky model; packs without element tables stay byte-exact Circular while any element table activates 3D Kepler with latitude." });
+            plan.Rules.Add(new UnifiedSkySeamRuleRow { Id = "exact_light_lag_speed_and_central_difference_velocity_window", Label = "Exact Light-Lag Speed (299,792,458 m/s) & 120 s Central-Difference Orbital Velocity", ValueText = "Light lag at 299,792,458 m/s · central-difference orbital velocity half-window = 60 s (120 s span)", Detail = "Signal light-lag computes against the exact speed of light (299,792,458 m/s), orbital velocity vectors evaluate via 60-second half-window (120 s) central differences, and atlas drawings stay decoupled projections rather than distance sources." });
+            plan.Rules.Add(new UnifiedSkySeamRuleRow { Id = "digest_pinned_outer_body_catalog_and_three_outer_kinds", Label = "Signed Outer-Body Pack (tacsim.sky.outer_bodies) & 3 Outer Body Kinds", ValueText = "Planet / Moon / AsteroidCluster · revision digests (tacsim.sky.v1 & table.v1) · ore/spectral tags", Detail = "Outer giants, major moons, and persistent orbital asteroid clusters load from the signed tacsim.sky.outer_bodies rules pack carrying volumetric radius, surface milli-g, security zone, spectral classes, ore families, and canonical table digests." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40904,5 +40950,55 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class SixDofDockingGatesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SixDofDockingGatesRulesPlan
+    {
+        public int DockingFps = 60;
+        public int MaxDockingTapeFrames = 3600;
+        public int MaxInitRangeMeters = 500;
+        public int MaxInitRelSpeedMmps = 15000;
+        public int AlignmentGatesCount = 5;
+        public int CollarScrapeFrontArmorDamage = 15;
+        public int PulsesPerKgPropellantBatch = 12;
+        public List<SixDofDockingGatesRuleRow> Rules { get; } = new List<SixDofDockingGatesRuleRow>();
+        public string Status = "six_dof_docking_gates_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class UnifiedSkySeamRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnifiedSkySeamRulesPlan
+    {
+        public int SkyModelsCount = 2;
+        public int LightSpeedMetersPerSec = 299792458;
+        public int VelocityHalfWindowSeconds = 60;
+        public int OuterBodyKindsCount = 3;
+        public int RealMotionRatePermille = 1000;
+        public List<UnifiedSkySeamRuleRow> Rules { get; } = new List<UnifiedSkySeamRuleRow>();
+        public string Status = "unified_sky_seam_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckSurveyCommand = "+survey";
     }
 }
