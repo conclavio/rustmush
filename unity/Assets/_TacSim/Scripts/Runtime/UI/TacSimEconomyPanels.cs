@@ -2706,6 +2706,15 @@ namespace TacSim.UI
         private Button _bayScpMarketBtn;
         public CoreBuybackSaleRulesPlan LatestCoreBuybackSaleRules { get; private set; }
         public BayScrapCeilingRulesPlan LatestBayScrapCeilingRules { get; private set; }
+        // Wave XH (PR 247): Port Facility Asset Sale + Customs Seized Goods 75% Discount Re-Offer
+        private Button _prtFacWorksBtn;
+        private Button _prtFacYardBtn;
+        private Button _prtFacMarketBtn;
+        private Button _prtSzdMarketBtn;
+        private Button _prtSzdVendorsBtn;
+        private Button _prtSzdChartBtn;
+        public PortFacilitySaleRulesPlan LatestPortFacilitySaleRules { get; private set; }
+        public PortSeizedGoodsRulesPlan LatestPortSeizedGoodsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5254,6 +5263,12 @@ namespace TacSim.UI
                 "bay_scp_bay" => _bayScpBayBtn,
                 "bay_scp_quote" => _bayScpQuoteBtn,
                 "bay_scp_market" => _bayScpMarketBtn,
+                "prt_fac_works" => _prtFacWorksBtn,
+                "prt_fac_yard" => _prtFacYardBtn,
+                "prt_fac_market" => _prtFacMarketBtn,
+                "prt_szd_market" => _prtSzdMarketBtn,
+                "prt_szd_vendors" => _prtSzdVendorsBtn,
+                "prt_szd_chart" => _prtSzdChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8397,6 +8412,14 @@ namespace TacSim.UI
             _bayScpBayBtn = null;
             _bayScpQuoteBtn = null;
             _bayScpMarketBtn = null;
+            LatestPortFacilitySaleRules = null;
+            LatestPortSeizedGoodsRules = null;
+            _prtFacWorksBtn = null;
+            _prtFacYardBtn = null;
+            _prtFacMarketBtn = null;
+            _prtSzdMarketBtn = null;
+            _prtSzdVendorsBtn = null;
+            _prtSzdChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15067,6 +15090,14 @@ namespace TacSim.UI
             _bayScpBayBtn = null;
             _bayScpQuoteBtn = null;
             _bayScpMarketBtn = null;
+            LatestPortFacilitySaleRules = null;
+            LatestPortSeizedGoodsRules = null;
+            _prtFacWorksBtn = null;
+            _prtFacYardBtn = null;
+            _prtFacMarketBtn = null;
+            _prtSzdMarketBtn = null;
+            _prtSzdVendorsBtn = null;
+            _prtSzdChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24339,6 +24370,37 @@ namespace TacSim.UI
                 SetRect(_bayScpQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _bayScpMarketBtn = CreateButton(scpcXg.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scpMarketCmdXg));
                 SetRect(_bayScpMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XH (PR 247): Port Facility Asset Sale + Customs Seized Goods 75% Discount Re-Offer
+                LatestPortFacilitySaleRules = TacSimEconomyParsers.BuildPortFacilitySaleRulesAdvisor(tradeForIndustry);
+                var facXh = LatestPortFacilitySaleRules;
+                var faccXh = CreateCardRow(_industryOrderCardsRoot, "PortFacilitySaleRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var faclXh = CreateText(faccXh.transform, $"[FACILITY SALE: {facXh.StatusLabel}] {facXh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(faclXh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string facWorksCmdXh = facXh.CheckWorksCommand;
+                string facYardCmdXh = facXh.CheckYardCommand;
+                string facMarketCmdXh = facXh.CheckMarketCommand;
+                _prtFacWorksBtn = CreateButton(faccXh.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(facWorksCmdXh));
+                SetRect(_prtFacWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtFacYardBtn = CreateButton(faccXh.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(facYardCmdXh));
+                SetRect(_prtFacYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtFacMarketBtn = CreateButton(faccXh.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(facMarketCmdXh));
+                SetRect(_prtFacMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortSeizedGoodsRules = TacSimEconomyParsers.BuildPortSeizedGoodsRulesAdvisor(tradeForIndustry);
+                var szdXh = LatestPortSeizedGoodsRules;
+                var szdcXh = CreateCardRow(_industryOrderCardsRoot, "PortSeizedGoodsRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var szdlXh = CreateText(szdcXh.transform, $"[SEIZED GOODS: {szdXh.StatusLabel}] {szdXh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(szdlXh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string szdMarketCmdXh = szdXh.CheckMarketCommand;
+                string szdVendorsCmdXh = szdXh.CheckVendorsCommand;
+                string szdChartCmdXh = szdXh.CheckChartCommand;
+                _prtSzdMarketBtn = CreateButton(szdcXh.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(szdMarketCmdXh));
+                SetRect(_prtSzdMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtSzdVendorsBtn = CreateButton(szdcXh.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(szdVendorsCmdXh));
+                SetRect(_prtSzdVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtSzdChartBtn = CreateButton(szdcXh.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(szdChartCmdXh));
+                SetRect(_prtSzdChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

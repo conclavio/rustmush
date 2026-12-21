@@ -590,6 +590,8 @@
     buildSimLobbySurfaceRulesAdvisor,
     buildCoreBuybackSaleRulesAdvisor,
     buildBayScrapCeilingRulesAdvisor,
+    buildPortFacilitySaleRulesAdvisor,
+    buildPortSeizedGoodsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4272,6 +4274,12 @@
   );
   const liveBayScrapCeilingRules = $derived(
     buildBayScrapCeilingRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortFacilitySaleRules = $derived(
+    buildPortFacilitySaleRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortSeizedGoodsRules = $derived(
+    buildPortSeizedGoodsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23639,6 +23647,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBayScrapCeilingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Facility Asset Sale (Refinery, Works &amp; Public Shipyard Rules)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortFacilitySaleRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortFacilitySaleRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortFacilitySaleRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port facility asset sale 3 sellable kinds refinery works yard idle empty debt free sold yard stays public and state digest guard rules">
+                  <div class="order-card-head">
+                    <strong>Port Facility Sale</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortFacilitySaleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortFacilitySaleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Customs Seized Goods Re-Offer (75% Reference Discount &amp; Mass Transfer)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortSeizedGoodsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortSeizedGoodsRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortSeizedGoodsRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="customs seized goods reoffer 750 permille reference discount mass conserving transfer polity payee tracking and runtime vendor registration rules">
+                  <div class="order-card-head">
+                    <strong>Seized Goods Re-Offer</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortSeizedGoodsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortSeizedGoodsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

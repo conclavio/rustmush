@@ -53938,3 +53938,125 @@ export function buildBayScrapCeilingRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave XH (PR 247): Port Facility Asset Sale + Customs Seized Goods 75% Discount Re-Offer ──
+
+export interface PortFacilitySaleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortFacilitySaleRulesPlan {
+  sellableFacilityKindsCount: number;
+  requiresIdleEmptyStoresZeroDebtAndOwnPort: boolean;
+  soldYardStaysPublicAndRehomesStoresAndPayee: boolean;
+  stateDigestInvalidatesQuotesOnRetermOrDebt: boolean;
+  rules: PortFacilitySaleRuleRow[];
+  status: "port_facility_asset_sale_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkYardCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildPortFacilitySaleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortFacilitySaleRulesPlan {
+  const rules: PortFacilitySaleRuleRow[] = [
+    {
+      id: "three_sellable_facility_kinds_excluding_foundry_workshop_medical_and_storefronts",
+      label: "3 Sellable Port Facilities (Refinery, Works, Yard) — Excludes Civic & Storefront Rooms",
+      valueText: "Catalog pack tacsim.facilities (facility.refinery / works / yard) · Bars foundry, workshop, medical & storefronts",
+      detail: "Only a port's authored refinery, works, or yard may be listed as a non-stackable market asset at seller-chosen price—never the relay foundry, a program workshop, a medical room, or a facility whose stores vault backs an active vendor storefront.",
+    },
+    {
+      id: "requires_idle_empty_stores_zero_running_debt_and_own_port_listing",
+      label: "Requires Idle Queue, Empty Stores, Zero Unpaid Running Debt & Local Port Listing",
+      valueText: "Zero open orders/commissions · Empty readable stores · Debt paid first · Listed only at its own port",
+      detail: "Before admission, every open work order or yard commission must close, stores must be readable and empty, running-cost debt must be paid so buyers never inherit arrears, and the listing must occur at the facility's own port.",
+    },
+    {
+      id: "rehomes_owner_stores_payee_keeps_yards_public_and_guards_quotes_with_state_digest",
+      label: "Re-Homes Stores & Payee, Keeps Sold Yards Public & Pins Quotes via State Digest",
+      valueText: "Buyer sets customers & margin (authored cost model stays) · Yards stay public · Debt/re-term lapses open quotes",
+      detail: "On settlement, the facility becomes owner-held with stores vault and payee re-homed to the buyer (sold yards stay open to all public customers); state_digest invalidates open quotes or refunds contracts if terms, debt, or mothball status shift mid-sale.",
+    },
+  ];
+  return {
+    sellableFacilityKindsCount: 3,
+    requiresIdleEmptyStoresZeroDebtAndOwnPort: true,
+    soldYardStaysPublicAndRehomesStoresAndPayee: true,
+    stateDigestInvalidatesQuotesOnRetermOrDebt: true,
+    rules,
+    status: "port_facility_asset_sale_rules_ready",
+    statusLabel: "3 Kinds (Refinery/Works/Yard) · Idle + Empty + Debt-Free · Yards Stay Public · Digest Guard",
+    advisoryNote:
+      "Port refineries, works, and shipyards sell as non-stackable tacsim.facilities assets at their own port only when idle, debt-free, and emptied—re-homing stores and payee while keeping sold yards public and guarding quotes against mid-sale term or debt changes.",
+    checkWorksCommand: "+works",
+    checkYardCommand: "+yard",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface PortSeizedGoodsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortSeizedGoodsRulesPlan {
+  seizedOfferPricePermille: number;
+  seizureIsMassConservingTransferNeverSink: boolean;
+  followsPolityControlFlipToEnforcingPayee: boolean;
+  autoRegistersAuthorityVaultAndVendorOnFirstUse: boolean;
+  rules: PortSeizedGoodsRuleRow[];
+  status: "port_seized_goods_reoffer_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildPortSeizedGoodsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortSeizedGoodsRulesPlan {
+  const rules: PortSeizedGoodsRuleRow[] = [
+    {
+      id: "mass_conserving_seizure_transfer_preserves_zero_sink_matter_census",
+      label: "Mass-Conserving Seizure Transfer — Never a Sink, Exact Lots Relocated Atomically",
+      valueText: "InventoryFamilies::seize relocates exact lots in ruling transaction · Matter census seized delta stays 0",
+      detail: "Customs seizures transfer exact cargo lots from the offending ship hold directly into the enforcing authority's vault inside the ruling transaction—preserving world mass conservation so nothing vanishes into a sink.",
+    },
+    {
+      id: "reoffered_at_750_permille_reference_price_creating_real_trader_discount_finds",
+      label: "Re-Offered as Drawn Market Asks at 75% (750‰) of Catalog Reference Price",
+      valueText: "750 permille reference ask · Auto-registers authority vault & port vendor on first seizure",
+      detail: "Enforcing authorities offer confiscated goods on their port market at 750 permille (three-quarters) of reference price—delivering into an existing storefront if they already vend or opening a vault and registering a vendor at runtime on first use.",
+    },
+    {
+      id: "enforcing_authority_tracks_active_polity_payee_and_port_control_flips",
+      label: "Enforcing Authority Follows Active Polity Terms Payee & Port Governance",
+      valueText: "Picket terms row payee (Freeport Registry -> Republic customs on control flip) · Port authority for buyer reports",
+      detail: "Who receives and re-offers confiscated goods follows the live crossing terms payee (routing from Freeport Registry to Republic customs if approach control flips) or the local port governing authority on buyer-reported contraband.",
+    },
+  ];
+  return {
+    seizedOfferPricePermille: 750,
+    seizureIsMassConservingTransferNeverSink: true,
+    followsPolityControlFlipToEnforcingPayee: true,
+    autoRegistersAuthorityVaultAndVendorOnFirstUse: true,
+    rules,
+    status: "port_seized_goods_reoffer_rules_ready",
+    statusLabel: "75% (750‰) Reference Re-Offer · Mass-Conserving Transfer · Follows Polity Payee · Auto-Vendor",
+    advisoryNote:
+      "Customs seizures relocate exact cargo lots into the enforcing authority's vault without destroying mass (tracking live polity terms payees across control flips), auto-registering a port vendor on first use and re-offering seized goods at 750 permille of catalog reference.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkChartCommand: "+chart",
+  };
+}
