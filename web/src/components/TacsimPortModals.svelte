@@ -488,6 +488,8 @@
     buildNpcDailyConsumptionRulesAdvisor,
     buildNativeStationRuleGrammarRulesAdvisor,
     buildJammedDamagedPartEffectsRulesAdvisor,
+    buildServerSyncedAvatarProfilesRulesAdvisor,
+    buildPolityOffenseLedgerRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3864,6 +3866,12 @@
   );
   const liveJammedDamagedPartEffectsRules = $derived(
     buildJammedDamagedPartEffectsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveServerSyncedAvatarProfilesRules = $derived(
+    buildServerSyncedAvatarProfilesRulesAdvisor(app.tacsim.trade),
+  );
+  const livePolityOffenseLedgerRules = $derived(
+    buildPolityOffenseLedgerRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20783,6 +20791,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveJammedDamagedPartEffectsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Server-Synced 3D Avatar Profiles (tacsim.avatar, 6 PC Archetypes)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveServerSyncedAvatarProfilesRules.checkQuestCommand)}>
+                      Quest Log
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveServerSyncedAvatarProfilesRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveServerSyncedAvatarProfilesRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="server synced 3d avatar profiles six playable pc archetypes 160 byte canonical spec 48 room keyframe and dedicated panel feed rules">
+                  <div class="order-card-head">
+                    <strong>Server-Synced 3D Avatars</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveServerSyncedAvatarProfilesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveServerSyncedAvatarProfilesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Actor-by-Polity Offense Ledger (64 Rows, 7 Kinds, 3 Proof &amp; Evidence Modes)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePolityOffenseLedgerRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePolityOffenseLedgerRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePolityOffenseLedgerRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="actor by polity offense ledger 64 rows three offender scopes seven closed offense kinds three proofs and copied domain evidence rules">
+                  <div class="order-card-head">
+                    <strong>Polity Offense Ledger</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePolityOffenseLedgerRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePolityOffenseLedgerRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

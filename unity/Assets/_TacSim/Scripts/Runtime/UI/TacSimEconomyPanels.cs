@@ -2247,6 +2247,15 @@ namespace TacSim.UI
         private Button _prtEfxTvBtn;
         public NativeStationRuleGrammarRulesPlan LatestNativeStationRuleGrammarRules { get; private set; }
         public JammedDamagedPartEffectsRulesPlan LatestJammedDamagedPartEffectsRules { get; private set; }
+        // Wave VI (PR 196): Server-Synced 3D Avatar Profiles + Actor-by-Polity Offense Ledger
+        private Button _avtPrfQuestBtn;
+        private Button _avtPrfShipBtn;
+        private Button _avtPrfCoopBtn;
+        private Button _ofnLedSalvageBtn;
+        private Button _ofnLedCreditBtn;
+        private Button _ofnLedShipBtn;
+        public ServerSyncedAvatarProfilesRulesPlan LatestServerSyncedAvatarProfilesRules { get; private set; }
+        public PolityOffenseLedgerRulesPlan LatestPolityOffenseLedgerRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4489,6 +4498,12 @@ namespace TacSim.UI
                 "prt_efx_bay" => _prtEfxBayBtn,
                 "prt_efx_plans" => _prtEfxPlansBtn,
                 "prt_efx_tv" => _prtEfxTvBtn,
+                "avt_prf_quest" => _avtPrfQuestBtn,
+                "avt_prf_ship" => _avtPrfShipBtn,
+                "avt_prf_coop" => _avtPrfCoopBtn,
+                "ofn_led_salvage" => _ofnLedSalvageBtn,
+                "ofn_led_credit" => _ofnLedCreditBtn,
+                "ofn_led_ship" => _ofnLedShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7224,6 +7239,14 @@ namespace TacSim.UI
             _prtEfxBayBtn = null;
             _prtEfxPlansBtn = null;
             _prtEfxTvBtn = null;
+            LatestServerSyncedAvatarProfilesRules = null;
+            LatestPolityOffenseLedgerRules = null;
+            _avtPrfQuestBtn = null;
+            _avtPrfShipBtn = null;
+            _avtPrfCoopBtn = null;
+            _ofnLedSalvageBtn = null;
+            _ofnLedCreditBtn = null;
+            _ofnLedShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13486,6 +13509,14 @@ namespace TacSim.UI
             _prtEfxBayBtn = null;
             _prtEfxPlansBtn = null;
             _prtEfxTvBtn = null;
+            LatestServerSyncedAvatarProfilesRules = null;
+            LatestPolityOffenseLedgerRules = null;
+            _avtPrfQuestBtn = null;
+            _avtPrfShipBtn = null;
+            _avtPrfCoopBtn = null;
+            _ofnLedSalvageBtn = null;
+            _ofnLedCreditBtn = null;
+            _ofnLedShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21177,6 +21208,37 @@ namespace TacSim.UI
                 SetRect(_prtEfxPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtEfxTvBtn = CreateButton(efxcVh.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(efxTvCmdVh));
                 SetRect(_prtEfxTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VI (PR 196): Server-Synced 3D Avatar Profiles + Actor-by-Polity Offense Ledger
+                LatestServerSyncedAvatarProfilesRules = TacSimEconomyParsers.BuildServerSyncedAvatarProfilesRulesAdvisor(tradeForIndustry);
+                var avtVi = LatestServerSyncedAvatarProfilesRules;
+                var avtcVi = CreateCardRow(_industryOrderCardsRoot, "ServerSyncedAvatarProfilesCard", new Color(0.18f, 0.24f, 0.26f, 0.96f), 40f);
+                var avtlVi = CreateText(avtcVi.transform, $"[AVATAR SYNC: {avtVi.StatusLabel}] {avtVi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(avtlVi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string avtQuestCmdVi = avtVi.CheckQuestCommand;
+                string avtShipCmdVi = avtVi.CheckShipCommand;
+                string avtCoopCmdVi = avtVi.CheckCoopCommand;
+                _avtPrfQuestBtn = CreateButton(avtcVi.transform, "QUEST", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(avtQuestCmdVi));
+                SetRect(_avtPrfQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _avtPrfShipBtn = CreateButton(avtcVi.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(avtShipCmdVi));
+                SetRect(_avtPrfShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _avtPrfCoopBtn = CreateButton(avtcVi.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(avtCoopCmdVi));
+                SetRect(_avtPrfCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPolityOffenseLedgerRules = TacSimEconomyParsers.BuildPolityOffenseLedgerRulesAdvisor(tradeForIndustry);
+                var ofnVi = LatestPolityOffenseLedgerRules;
+                var ofncVi = CreateCardRow(_industryOrderCardsRoot, "PolityOffenseLedgerCard", new Color(0.24f, 0.16f, 0.18f, 0.96f), 40f);
+                var ofnlVi = CreateText(ofncVi.transform, $"[OFFENSE LEDGER: {ofnVi.StatusLabel}] {ofnVi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ofnlVi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ofnSalvageCmdVi = ofnVi.CheckSalvageCommand;
+                string ofnCreditCmdVi = ofnVi.CheckCreditCommand;
+                string ofnShipCmdVi = ofnVi.CheckShipCommand;
+                _ofnLedSalvageBtn = CreateButton(ofncVi.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ofnSalvageCmdVi));
+                SetRect(_ofnLedSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ofnLedCreditBtn = CreateButton(ofncVi.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ofnCreditCmdVi));
+                SetRect(_ofnLedCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ofnLedShipBtn = CreateButton(ofncVi.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ofnShipCmdVi));
+                SetRect(_ofnLedShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

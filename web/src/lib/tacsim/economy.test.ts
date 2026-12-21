@@ -413,6 +413,8 @@ import {
   buildNpcDailyConsumptionRulesAdvisor,
   buildNativeStationRuleGrammarRulesAdvisor,
   buildJammedDamagedPartEffectsRulesAdvisor,
+  buildServerSyncedAvatarProfilesRulesAdvisor,
+  buildPolityOffenseLedgerRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10276,5 +10278,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(efx.checkBayCommand).toBe("+bay ship");
     expect(efx.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(efx.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave VI: computes server-synced 3D avatar profile rules and actor-by-polity offense ledger rules", () => {
+    // 1. Server-Synced 3D Avatar Profiles
+    const avt = buildServerSyncedAvatarProfilesRulesAdvisor({});
+    expect(avt.status).toBe("server_synced_avatar_profiles_rules_ready");
+    expect(avt.avatarFeedId).toBe("tacsim.avatar");
+    expect(avt.playableArchetypesCount).toBe(6);
+    expect(avt.maxAvatarSpecBytes).toBe(160);
+    expect(avt.maxRoomAvatarsPerKeyframe).toBe(48);
+    expect(avt.schemaVersion).toBe(1);
+    expect(avt.keepsRoomAmbientInsideTwoKibBudget).toBe(true);
+    expect(avt.rules).toHaveLength(3);
+    expect(avt.checkQuestCommand).toBe("+quest");
+    expect(avt.checkShipCommand).toBe("+ship");
+    expect(avt.checkCoopCommand).toBe("+coop");
+
+    // 2. Actor-by-Polity Offense Ledger
+    const ofn = buildPolityOffenseLedgerRulesAdvisor({});
+    expect(ofn.status).toBe("polity_offense_ledger_rules_ready");
+    expect(ofn.maxOffenseRowsPerRecord).toBe(64);
+    expect(ofn.offenderKindsCount).toBe(3);
+    expect(ofn.closedOffenseKindsCount).toBe(7);
+    expect(ofn.proofKindsCount).toBe(3);
+    expect(ofn.evidenceVariantsCount).toBe(3);
+    expect(ofn.accountOffenderHoldsNoMoneyPrincipal).toBe(true);
+    expect(ofn.rules).toHaveLength(3);
+    expect(ofn.checkSalvageCommand).toBe("+salvage");
+    expect(ofn.checkCreditCommand).toBe("+credit");
+    expect(ofn.checkShipCommand).toBe("+ship");
   });
 });
