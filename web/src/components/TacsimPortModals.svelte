@@ -662,6 +662,8 @@
     buildIndustryOreDepositSurveyRulesAdvisor,
     buildIndustryBayRefitProviderRulesAdvisor,
     buildMarketDelegatedLotSettlementRulesAdvisor,
+    buildIndustryCoreDieOriginRulesAdvisor,
+    buildIndustryWorkOrderMoneyHoldRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4560,6 +4562,12 @@
   );
   const liveMarketDelegatedLotSettlementRules = $derived(
     buildMarketDelegatedLotSettlementRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryCoreDieOriginRules = $derived(
+    buildIndustryCoreDieOriginRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryWorkOrderMoneyHoldRules = $derived(
+    buildIndustryWorkOrderMoneyHoldRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25655,6 +25663,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketDelegatedLotSettlementRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Certified Core Die Origin &amp; Uncertified Heirloom/Gray Die Rules (8,192 Certs · 4 Chain Lines)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryCoreDieOriginRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryCoreDieOriginRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryCoreDieOriginRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="certified core die origin 8192 certificates 3 classes 1024 monthly quota 4 chain lines 8 opening lines and uncertified heirloom and gray die rules">
+                  <div class="order-card-head">
+                    <strong>Core Die Origin Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryCoreDieOriginRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryCoreDieOriginRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Work-Order Budget Holds, Attempt Terms &amp; Bounded Sweep (8 Settle / 64 Visit)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryWorkOrderMoneyHoldRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryWorkOrderMoneyHoldRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryWorkOrderMoneyHoldRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="work order engine owned budget hold paired attempt scoped hold and settle keys 1024 scan 64 probes 8 settle 64 visit and 256 pending notes">
+                  <div class="order-card-head">
+                    <strong>Work-Order Hold Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryWorkOrderMoneyHoldRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryWorkOrderMoneyHoldRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

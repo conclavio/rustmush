@@ -587,6 +587,8 @@ import {
   buildIndustryOreDepositSurveyRulesAdvisor,
   buildIndustryBayRefitProviderRulesAdvisor,
   buildMarketDelegatedLotSettlementRulesAdvisor,
+  buildIndustryCoreDieOriginRulesAdvisor,
+  buildIndustryWorkOrderMoneyHoldRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13197,5 +13199,42 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lot.checkMarketCommand).toBe("+market");
     expect(lot.checkVendorsCommand).toBe("+market/vendors");
     expect(lot.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave YR: exposes Certified Core Die Origin/Uncertified Die and Work-Order Budget Hold/Sweep rules", () => {
+    // 1. Certified Core Die Origin & Uncertified Heirloom/Gray Die Rules
+    const cpr = buildIndustryCoreDieOriginRulesAdvisor({});
+    expect(cpr.status).toBe("industry_core_die_origin_rules_ready");
+    expect(cpr.maxCertificates).toBe(8192);
+    expect(cpr.recordBytesLimit).toBe(8192);
+    expect(cpr.maxChainLines).toBe(4);
+    expect(cpr.maxChainUnits).toBe(1000);
+    expect(cpr.maxOpeningLines).toBe(8);
+    expect(cpr.maxOpeningUnits).toBe(100000);
+    expect(cpr.maxMonthlyQuota).toBe(1024);
+    expect(cpr.originAgentsCount).toBe(2);
+    expect(cpr.dieClassesCount).toBe(3);
+    expect(cpr.commodityQualityAloneIsNotCertification).toBe(true);
+    expect(cpr.heirloomAndGrayDiesBypassQuotaAndVendorSale).toBe(true);
+    expect(cpr.rules).toHaveLength(3);
+    expect(cpr.checkCoreCommand).toBe("+core");
+    expect(cpr.checkWorksCommand).toBe("+works");
+    expect(cpr.checkMindsCommand).toBe("+minds");
+
+    // 2. Work-Order Budget Holds, Attempt Terms & Bounded Sweep Settlement
+    const mon = buildIndustryWorkOrderMoneyHoldRulesAdvisor({});
+    expect(mon.status).toBe("industry_workorder_money_hold_rules_ready");
+    expect(mon.workOrderPurpose).toBe("industry.workorder");
+    expect(mon.maxWoSettlePerFire).toBe(8);
+    expect(mon.maxWoVisitedPerFire).toBe(64);
+    expect(mon.maxSettlePending).toBe(256);
+    expect(mon.maxAttemptScan).toBe(1024);
+    expect(mon.maxAttemptProbes).toBe(64);
+    expect(mon.engineOwnedReservationBlocksPlayerRelease).toBe(true);
+    expect(mon.attemptScopedKeysPreventBrickingAfterRelease).toBe(true);
+    expect(mon.rules).toHaveLength(3);
+    expect(mon.checkWorksCommand).toBe("+works");
+    expect(mon.checkCreditCommand).toBe("+credit");
+    expect(mon.checkBayCommand).toBe("+bay ship");
   });
 });

@@ -58748,3 +58748,145 @@ export function buildMarketDelegatedLotSettlementRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface IndustryCoreDieOriginRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryCoreDieOriginRulesPlan {
+  maxCertificates: number;
+  recordBytesLimit: number;
+  maxChainLines: number;
+  maxChainUnits: number;
+  maxOpeningLines: number;
+  maxOpeningUnits: number;
+  maxMonthlyQuota: number;
+  originAgentsCount: number;
+  dieClassesCount: number;
+  commodityQualityAloneIsNotCertification: boolean;
+  heirloomAndGrayDiesBypassQuotaAndVendorSale: boolean;
+  rules: IndustryCoreDieOriginRuleRow[];
+  status: "industry_core_die_origin_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkWorksCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildIndustryCoreDieOriginRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryCoreDieOriginRulesPlan {
+  const rules: IndustryCoreDieOriginRuleRow[] = [
+    {
+      id: "certified_origin_die_policy_bounds_quotas_chain_goods_and_record_size",
+      label: "Certified Origin Die Quotas, Chain Goods & Certificate Ceilings",
+      valueText: "8,192 max certificates (8,192B record) · 3 classes · 1..=1,024/mo quota · 2 distinct agents",
+      detail: "Commodity quality alone is never certification: certified origin dies require 2 distinct origin agents, monthly quotas capped at 1,024 per class across 3 die classes, and canonical receipts bounded to 8,192 bytes up to 8,192 certificates.",
+    },
+    {
+      id: "chain_goods_and_opening_depot_stock_exclude_die_electronics_self_input",
+      label: "Die Chain Goods & Opening Depot Stock Exclude Self-Commodity Loops",
+      valueText: "Max 4 chain lines (1,000 units/line) · Max 8 opening lines (100,000 units/line) · Excludes tacsim.electronics",
+      detail: "Each die class debits up to 4 strictly sorted chain-good lines (up to 1,000 units each) from the importer depot seeded with up to 8 opening lines (100,000 units max), forbidding tacsim.electronics itself from appearing as a chain input.",
+    },
+    {
+      id: "heirloom_and_gray_dies_bypass_importer_quotas_and_cannot_sell_at_vendors",
+      label: "Heirloom & Gray Dies Bypass Quotas, Never Sell at Vendors, Fit Ungoverned Site",
+      valueText: "Heirloom (always Class III, die.h) & gray dies · Zero quota draw · No vendor sale · Ungoverned site only",
+      detail: "Staff-issued heirloom (always Class III under die.h) and gray dies are uncertified, never draw down an importer monthly quota, cannot be stocked by vendors, and integrate only at the ungoverned core site.",
+    },
+  ];
+  return {
+    maxCertificates: 8192,
+    recordBytesLimit: 8192,
+    maxChainLines: 4,
+    maxChainUnits: 1000,
+    maxOpeningLines: 8,
+    maxOpeningUnits: 100000,
+    maxMonthlyQuota: 1024,
+    originAgentsCount: 2,
+    dieClassesCount: 3,
+    commodityQualityAloneIsNotCertification: true,
+    heirloomAndGrayDiesBypassQuotaAndVendorSale: true,
+    rules,
+    status: "industry_core_die_origin_rules_ready",
+    statusLabel: "8,192 Certs · 3 Classes (1,024/mo) · 4 Chain / 8 Opening Lines · Heirloom & Gray Rules",
+    advisoryNote:
+      "Certified core dies cap at 8,192 certificates (8,192B canonical records), 2 origin agents, 1,024 monthly quota per class, 4 chain lines (1,000 units), and 8 opening depot lines (100,000 units); heirloom and gray dies bypass quotas, cannot sell at vendors, and integrate only at ungoverned sites.",
+    checkCoreCommand: "+core",
+    checkWorksCommand: "+works",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface IndustryWorkOrderMoneyHoldRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryWorkOrderMoneyHoldRulesPlan {
+  workOrderPurpose: string;
+  maxWoSettlePerFire: number;
+  maxWoVisitedPerFire: number;
+  maxSettlePending: number;
+  maxAttemptScan: number;
+  maxAttemptProbes: number;
+  engineOwnedReservationBlocksPlayerRelease: boolean;
+  attemptScopedKeysPreventBrickingAfterRelease: boolean;
+  rules: IndustryWorkOrderMoneyHoldRuleRow[];
+  status: "industry_workorder_money_hold_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkCreditCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildIndustryWorkOrderMoneyHoldRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryWorkOrderMoneyHoldRulesPlan {
+  const rules: IndustryWorkOrderMoneyHoldRuleRow[] = [
+    {
+      id: "engine_owned_workorder_hold_placed_before_submit_prevents_free_production",
+      label: "Engine-Owned Work-Order Hold Blocks Unfunded Runs & Manual Release",
+      valueText: "Purpose industry.workorder (engine-owned) · Placed before submit · Live hold amount captured",
+      detail: "Every work-order budget hold is placed under the engine-owned industry.workorder purpose before authoritative submission so unfunded orders refuse immediately, owners cannot release holds mid-run, and capture settles the exact live hold amount.",
+    },
+    {
+      id: "attempt_scoped_hold_and_settle_keys_survive_retries_and_7_day_hold_gc",
+      label: "Attempt-Scoped Hold & Settle Keys Survive Retries & Hold Cleanup",
+      valueText: "Paired hold/settle attempt keys · Up to 1,024 RAM scan / 64 KV probes · Vanished hold pauses order",
+      detail: "Placement and settlement keys advance together by attempt index (scanning up to 1,024 resolved keys and 64 storage probes) so a compensating release never bricks future retries, while an active order missing its hold pauses as Interrupted.",
+    },
+    {
+      id: "bounded_workorder_sweep_settles_8_and_visits_64_per_fire_with_256_note_cap",
+      label: "Bounded Work-Order Sweep Caps Settlements, Visits & Pending Notes",
+      valueText: "Max 8 settled/fire · Max 64 visited/fire · Max 256 pending settle notes · Re-checks facility policy revision",
+      detail: "Each sweep tick settles at most 8 terminal orders and visits at most 64 work orders with a 256-entry pending note buffer, while facility policy re-pricing forces draft re-validation before locking the new work-unit fee.",
+    },
+  ];
+  return {
+    workOrderPurpose: "industry.workorder",
+    maxWoSettlePerFire: 8,
+    maxWoVisitedPerFire: 64,
+    maxSettlePending: 256,
+    maxAttemptScan: 1024,
+    maxAttemptProbes: 64,
+    engineOwnedReservationBlocksPlayerRelease: true,
+    attemptScopedKeysPreventBrickingAfterRelease: true,
+    rules,
+    status: "industry_workorder_money_hold_rules_ready",
+    statusLabel: "Engine-Owned Hold · Paired Attempt Keys (1,024 Scan) · 8 Settle / 64 Visit · 256 Notes",
+    advisoryNote:
+      "Work-order fees lock under an engine-owned industry.workorder hold before submission using paired attempt-scoped hold/settle keys (1,024 scan, 64 probes), while bounded sweeps settle up to 8 orders and visit 64 per fire with a 256-note buffer.",
+    checkWorksCommand: "+works",
+    checkCreditCommand: "+credit",
+    checkBayCommand: "+bay ship",
+  };
+}

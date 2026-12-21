@@ -34777,6 +34777,59 @@ namespace TacSim.UI
             plan.Rules.Add(new MarketDelegatedLotSettlementRuleRow { Id = "three_paid_legs_require_server_authenticated_contracts_and_replay_guards", Label = "3 Paid Legs Bind to Active Paid Contracts With Durable Replay Receipts", ValueText = "3 paid ops (consume, draw, deliver) · market_lot_draws receipt & inventory.transferred marker guards", Detail = "Consume, draw, and standing-bid deliver are projected exclusively over the actor's own paid contracts matching frozen quote terms field for field, writing durable draw receipts or transfer markers as epoch-free replay guards." });
             return plan;
         }
+
+        public static IndustryCoreDieOriginRulesPlan BuildIndustryCoreDieOriginRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryCoreDieOriginRulesPlan
+            {
+                MaxCertificates = 8192,
+                RecordBytesLimit = 8192,
+                MaxChainLines = 4,
+                MaxChainUnits = 1000,
+                MaxOpeningLines = 8,
+                MaxOpeningUnits = 100000,
+                MaxMonthlyQuota = 1024,
+                OriginAgentsCount = 2,
+                DieClassesCount = 3,
+                CommodityQualityAloneIsNotCertification = true,
+                HeirloomAndGrayDiesBypassQuotaAndVendorSale = true,
+                Status = "industry_core_die_origin_rules_ready",
+                StatusLabel = "8,192 Certs · 3 Classes (1,024/mo) · 4 Chain / 8 Opening Lines · Heirloom & Gray Rules",
+                AdvisoryNote = "Certified core dies cap at 8,192 certificates (8,192B canonical records), 2 origin agents, 1,024 monthly quota per class, 4 chain lines (1,000 units), and 8 opening depot lines (100,000 units); heirloom and gray dies bypass quotas, cannot sell at vendors, and integrate only at ungoverned sites.",
+                CheckCoreCommand = "+core",
+                CheckWorksCommand = "+works",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new IndustryCoreDieOriginRuleRow { Id = "certified_origin_die_policy_bounds_quotas_chain_goods_and_record_size", Label = "Certified Origin Die Quotas, Chain Goods & Certificate Ceilings", ValueText = "8,192 max certificates (8,192B record) · 3 classes · 1..=1,024/mo quota · 2 distinct agents", Detail = "Commodity quality alone is never certification: certified origin dies require 2 distinct origin agents, monthly quotas capped at 1,024 per class across 3 die classes, and canonical receipts bounded to 8,192 bytes up to 8,192 certificates." });
+            plan.Rules.Add(new IndustryCoreDieOriginRuleRow { Id = "chain_goods_and_opening_depot_stock_exclude_die_electronics_self_input", Label = "Die Chain Goods & Opening Depot Stock Exclude Self-Commodity Loops", ValueText = "Max 4 chain lines (1,000 units/line) · Max 8 opening lines (100,000 units/line) · Excludes tacsim.electronics", Detail = "Each die class debits up to 4 strictly sorted chain-good lines (up to 1,000 units each) from the importer depot seeded with up to 8 opening lines (100,000 units max), forbidding tacsim.electronics itself from appearing as a chain input." });
+            plan.Rules.Add(new IndustryCoreDieOriginRuleRow { Id = "heirloom_and_gray_dies_bypass_importer_quotas_and_cannot_sell_at_vendors", Label = "Heirloom & Gray Dies Bypass Quotas, Never Sell at Vendors, Fit Ungoverned Site", ValueText = "Heirloom (always Class III, die.h) & gray dies · Zero quota draw · No vendor sale · Ungoverned site only", Detail = "Staff-issued heirloom (always Class III under die.h) and gray dies are uncertified, never draw down an importer monthly quota, cannot be stocked by vendors, and integrate only at the ungoverned core site." });
+            return plan;
+        }
+
+        public static IndustryWorkOrderMoneyHoldRulesPlan BuildIndustryWorkOrderMoneyHoldRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryWorkOrderMoneyHoldRulesPlan
+            {
+                WorkOrderPurpose = "industry.workorder",
+                MaxWoSettlePerFire = 8,
+                MaxWoVisitedPerFire = 64,
+                MaxSettlePending = 256,
+                MaxAttemptScan = 1024,
+                MaxAttemptProbes = 64,
+                EngineOwnedReservationBlocksPlayerRelease = true,
+                AttemptScopedKeysPreventBrickingAfterRelease = true,
+                Status = "industry_workorder_money_hold_rules_ready",
+                StatusLabel = "Engine-Owned Hold · Paired Attempt Keys (1,024 Scan) · 8 Settle / 64 Visit · 256 Notes",
+                AdvisoryNote = "Work-order fees lock under an engine-owned industry.workorder hold before submission using paired attempt-scoped hold/settle keys (1,024 scan, 64 probes), while bounded sweeps settle up to 8 orders and visit 64 per fire with a 256-note buffer.",
+                CheckWorksCommand = "+works",
+                CheckCreditCommand = "+credit",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new IndustryWorkOrderMoneyHoldRuleRow { Id = "engine_owned_workorder_hold_placed_before_submit_prevents_free_production", Label = "Engine-Owned Work-Order Hold Blocks Unfunded Runs & Manual Release", ValueText = "Purpose industry.workorder (engine-owned) · Placed before submit · Live hold amount captured", Detail = "Every work-order budget hold is placed under the engine-owned industry.workorder purpose before authoritative submission so unfunded orders refuse immediately, owners cannot release holds mid-run, and capture settles the exact live hold amount." });
+            plan.Rules.Add(new IndustryWorkOrderMoneyHoldRuleRow { Id = "attempt_scoped_hold_and_settle_keys_survive_retries_and_7_day_hold_gc", Label = "Attempt-Scoped Hold & Settle Keys Survive Retries & Hold Cleanup", ValueText = "Paired hold/settle attempt keys · Up to 1,024 RAM scan / 64 KV probes · Vanished hold pauses order", Detail = "Placement and settlement keys advance together by attempt index (scanning up to 1,024 resolved keys and 64 storage probes) so a compensating release never bricks future retries, while an active order missing its hold pauses as Interrupted." });
+            plan.Rules.Add(new IndustryWorkOrderMoneyHoldRuleRow { Id = "bounded_workorder_sweep_settles_8_and_visits_64_per_fire_with_256_note_cap", Label = "Bounded Work-Order Sweep Caps Settlements, Visits & Pending Notes", ValueText = "Max 8 settled/fire · Max 64 visited/fire · Max 256 pending settle notes · Re-checks facility policy revision", Detail = "Each sweep tick settles at most 8 terminal orders and visits at most 64 work orders with a 256-entry pending note buffer, while facility policy re-pricing forces draft re-validation before locking the new work-unit fee." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50100,5 +50153,62 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckVendorsCommand = "+market/vendors";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class IndustryCoreDieOriginRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryCoreDieOriginRulesPlan
+    {
+        public int MaxCertificates = 8192;
+        public int RecordBytesLimit = 8192;
+        public int MaxChainLines = 4;
+        public int MaxChainUnits = 1000;
+        public int MaxOpeningLines = 8;
+        public int MaxOpeningUnits = 100000;
+        public int MaxMonthlyQuota = 1024;
+        public int OriginAgentsCount = 2;
+        public int DieClassesCount = 3;
+        public bool CommodityQualityAloneIsNotCertification = true;
+        public bool HeirloomAndGrayDiesBypassQuotaAndVendorSale = true;
+        public List<IndustryCoreDieOriginRuleRow> Rules { get; } = new List<IndustryCoreDieOriginRuleRow>();
+        public string Status = "industry_core_die_origin_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckWorksCommand = "+works";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class IndustryWorkOrderMoneyHoldRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryWorkOrderMoneyHoldRulesPlan
+    {
+        public string WorkOrderPurpose = "industry.workorder";
+        public int MaxWoSettlePerFire = 8;
+        public int MaxWoVisitedPerFire = 64;
+        public int MaxSettlePending = 256;
+        public int MaxAttemptScan = 1024;
+        public int MaxAttemptProbes = 64;
+        public bool EngineOwnedReservationBlocksPlayerRelease = true;
+        public bool AttemptScopedKeysPreventBrickingAfterRelease = true;
+        public List<IndustryWorkOrderMoneyHoldRuleRow> Rules { get; } = new List<IndustryWorkOrderMoneyHoldRuleRow>();
+        public string Status = "industry_workorder_money_hold_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckCreditCommand = "+credit";
+        public string CheckBayCommand = "+bay ship";
     }
 }
