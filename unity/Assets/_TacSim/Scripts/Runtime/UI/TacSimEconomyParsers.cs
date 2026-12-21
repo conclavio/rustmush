@@ -33348,6 +33348,52 @@ namespace TacSim.UI
             plan.Rules.Add(new IndustryDepositCustodyRuleRow { Id = "stateless_some_answers_prevent_boot_order_fail_closed_drift", Label = "Stateless Some Answers Prevent Economy Boot-Order Fail-Closed Drift", ValueText = "backing_valid, contents (empty) & holds (false) return Some without reading industry state on boot", Detail = "Because economy boot inspects endpoints before industry loads, IndustryCustodyProvider validates well-formed industry backings statelessly and returns Some(empty)/Some(false) rather than None so valid ore deposits never quarantine on boot." });
             return plan;
         }
+
+        public static MarketOneStepBuyRulesPlan BuildMarketOneStepBuyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketOneStepBuyRulesPlan
+            {
+                MaxBoardPagesScanned = 4,
+                MaxGoodNamesInRefusal = 12,
+                NameMatchRankExact = 2,
+                NameMatchRankWordOrTag = 1,
+                ReusesAuthoritativeQuoteAndAcceptPath = true,
+                ExcludesSelfListingsAndForeignPrivateOffers = true,
+                SupportsAtomicListingIdPurchaseWithMaxPriceCap = true,
+                Status = "market_one_step_buy_routing_rules_ready",
+                StatusLabel = "4-Page Cheapest-Ask Scan · Rank-2 Exact Match · Optional max=<minor> Cap",
+                AdvisoryNote = "One-step market buying scans up to 4 viewer-visible board pages (capping refusal hints at 12 names), ranks exact matches over word/tag prefixes, excludes own listings and foreign private offers, and settles atomically through quote + accept_at with optional minor-unit price caps.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new MarketOneStepBuyRuleRow { Id = "cheapest_ask_name_routing_across_4_visible_board_pages", Label = "Cheapest-Ask Name Routing Across Up to 4 Viewer-Visible Board Pages", ValueText = "Up to 4 board pages scanned · Exact name/code rank 2, word/tag prefix rank 1 · Max 12 refusal names", Detail = "Name lookup reads at most 4 viewer-visible board pages (preserving existence hiding), scoring exact catalog name or code matches at rank 2 over word-prefix or tag matches at rank 1, and capping refusal name hints at 12 goods." });
+            plan.Rules.Add(new MarketOneStepBuyRuleRow { Id = "atomic_quote_and_purchase_with_optional_max_minor_price_cap", Label = "Atomic One-Step Quote/Purchase With Optional max=<minor> Cap", ValueText = "Routes through authoritative trade::quote & trade::accept_at · Supports listing ID + max price cap", Detail = "One-step good purchases and deterministic listing-ID UI purchases execute through the exact same quote and accept_at handlers as two-step trades, enforcing venue gates, visibility, and optional minor-unit price ceilings." });
+            plan.Rules.Add(new MarketOneStepBuyRuleRow { Id = "buyable_filter_excludes_bids_own_listings_and_foreign_private_offers", Label = "Buyable Filter Excludes Wanted Bids, Own Listings & Private Offers", ValueText = "Requires positive ask stock · Excludes actor's own personal listings & private offers to others", Detail = "Auto-selection considers only positive-stock asks that are neither the buyer's own personal listing nor a private offer addressed to another principal." });
+            return plan;
+        }
+
+        public static TacticsComponentReplacementRulesPlan BuildTacticsComponentReplacementRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsComponentReplacementRulesPlan
+            {
+                MaxReplacementRoots = 24,
+                ComponentsReplacedPerOperation = 1,
+                RequiresThingKindNotGoingAndMatchingBindingVersion = true,
+                PolicyAuthorizesTargetAndIncomingOnly = true,
+                RequiresTrustedCompositionForCustodyFeeTitleAndOrder = true,
+                Status = "tactics_component_replacement_participant_rules_ready",
+                StatusLabel = "24-Root Policy Cap · 1-Component Core Swap · ObjectFence · Opaque ReplacementPatch",
+                AdvisoryNote = "Core-exchange replacement swaps 1 registered component across up to 24 frozen hull roots, enforcing a live Thing ObjectFence (non-GOING, binding schema, owner/location, revision) behind an opaque ReplacementPatch paired with custody, fee, title, and order owners.",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new TacticsComponentReplacementRuleRow { Id = "frozen_24_root_policy_cap_for_single_component_core_exchange", Label = "24-Root Frozen Replacement Policy for Single-Component Core Exchange", ValueText = "Up to 24 exact roots per frozen policy · Replaces 1 registered component across governed & coreless bases", Detail = "The component_replacement participant caps each frozen policy at 24 exact hull roots (covering governed chassis families, ungoverned twins, and coreless rig/ship bases) to swap one registered component." });
+            plan.Rules.Add(new TacticsComponentReplacementRuleRow { Id = "object_fence_checks_thing_kind_non_going_owner_location_and_schema", Label = "Physical ObjectFence Guards Kind, GOING Flag, Location & Schema", ValueText = "Requires ObjKind::Thing, not GOING, unit binding schema version, optimistic revision & owner/location match", Detail = "Every prepared replacement captures an ObjectFence verifying the hull is a live Thing object (never GOING) at matching owner, location, flags, binding schema version, and optimistic unit revision." });
+            plan.Rules.Add(new TacticsComponentReplacementRuleRow { Id = "opaque_replacement_patch_and_trusted_multi_owner_composition", Label = "Opaque ReplacementPatch & Trusted Multi-Owner Custody/Fee Pairing", ValueText = "Policy returns ReplacementChoice (target + incoming) only · Tactics emits ReplacementJournal for custody", Detail = "Tactics independently validates the entire structural replacement behind an opaque ReplacementPatch and outputs a read-only ReplacementJournal, while trusted composition pairs custody, fees, title, and work-order owners." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47125,6 +47171,56 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckSurveyCommand = "+survey";
         public string CheckChartCommand = "+chart/ground";
+        public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class MarketOneStepBuyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketOneStepBuyRulesPlan
+    {
+        public int MaxBoardPagesScanned = 4;
+        public int MaxGoodNamesInRefusal = 12;
+        public int NameMatchRankExact = 2;
+        public int NameMatchRankWordOrTag = 1;
+        public bool ReusesAuthoritativeQuoteAndAcceptPath = true;
+        public bool ExcludesSelfListingsAndForeignPrivateOffers = true;
+        public bool SupportsAtomicListingIdPurchaseWithMaxPriceCap = true;
+        public List<MarketOneStepBuyRuleRow> Rules { get; } = new List<MarketOneStepBuyRuleRow>();
+        public string Status = "market_one_step_buy_routing_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class TacticsComponentReplacementRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsComponentReplacementRulesPlan
+    {
+        public int MaxReplacementRoots = 24;
+        public int ComponentsReplacedPerOperation = 1;
+        public bool RequiresThingKindNotGoingAndMatchingBindingVersion = true;
+        public bool PolicyAuthorizesTargetAndIncomingOnly = true;
+        public bool RequiresTrustedCompositionForCustodyFeeTitleAndOrder = true;
+        public List<TacticsComponentReplacementRuleRow> Rules { get; } = new List<TacticsComponentReplacementRuleRow>();
+        public string Status = "tactics_component_replacement_participant_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
         public string CheckWorksCommand = "+works";
     }
 }

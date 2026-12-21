@@ -2769,6 +2769,15 @@ namespace TacSim.UI
         private Button _indCusWorksBtn;
         public MarketPersonalSellerRulesPlan LatestMarketPersonalSellerRules { get; private set; }
         public IndustryDepositCustodyRulesPlan LatestIndustryDepositCustodyRules { get; private set; }
+        // Wave XO (PR 254): One-Step Market Purchase Routing + Core-Exchange Component Replacement
+        private Button _mktBuyMarketBtn;
+        private Button _mktBuyVendorsBtn;
+        private Button _mktBuyShipBtn;
+        private Button _tacRepCoreBtn;
+        private Button _tacRepBayBtn;
+        private Button _tacRepWorksBtn;
+        public MarketOneStepBuyRulesPlan LatestMarketOneStepBuyRules { get; private set; }
+        public TacticsComponentReplacementRulesPlan LatestTacticsComponentReplacementRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5359,6 +5368,12 @@ namespace TacSim.UI
                 "ind_cus_survey" => _indCusSurveyBtn,
                 "ind_cus_chart" => _indCusChartBtn,
                 "ind_cus_works" => _indCusWorksBtn,
+                "mkt_buy_market" => _mktBuyMarketBtn,
+                "mkt_buy_vendors" => _mktBuyVendorsBtn,
+                "mkt_buy_ship" => _mktBuyShipBtn,
+                "tac_rep_core" => _tacRepCoreBtn,
+                "tac_rep_bay" => _tacRepBayBtn,
+                "tac_rep_works" => _tacRepWorksBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8558,6 +8573,14 @@ namespace TacSim.UI
             _indCusSurveyBtn = null;
             _indCusChartBtn = null;
             _indCusWorksBtn = null;
+            LatestMarketOneStepBuyRules = null;
+            LatestTacticsComponentReplacementRules = null;
+            _mktBuyMarketBtn = null;
+            _mktBuyVendorsBtn = null;
+            _mktBuyShipBtn = null;
+            _tacRepCoreBtn = null;
+            _tacRepBayBtn = null;
+            _tacRepWorksBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15284,6 +15307,14 @@ namespace TacSim.UI
             _indCusSurveyBtn = null;
             _indCusChartBtn = null;
             _indCusWorksBtn = null;
+            LatestMarketOneStepBuyRules = null;
+            LatestTacticsComponentReplacementRules = null;
+            _mktBuyMarketBtn = null;
+            _mktBuyVendorsBtn = null;
+            _mktBuyShipBtn = null;
+            _tacRepCoreBtn = null;
+            _tacRepBayBtn = null;
+            _tacRepWorksBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24768,6 +24799,36 @@ namespace TacSim.UI
                 SetRect(_indCusChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _indCusWorksBtn = CreateButton(cuscXn.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cusWorksCmdXn));
                 SetRect(_indCusWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMarketOneStepBuyRules = TacSimEconomyParsers.BuildMarketOneStepBuyRulesAdvisor(tradeForIndustry);
+                var buyXo = LatestMarketOneStepBuyRules;
+                var buycXo = CreateCardRow(_industryOrderCardsRoot, "MarketOneStepBuyRulesCard", new Color(0.24f, 0.25f, 0.21f, 0.96f), 40f);
+                var buylXo = CreateText(buycXo.transform, $"[ONE-STEP BUY: {buyXo.StatusLabel}] {buyXo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(buylXo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string buyMarketCmdXo = buyXo.CheckMarketCommand;
+                string buyVendorsCmdXo = buyXo.CheckVendorsCommand;
+                string buyShipCmdXo = buyXo.CheckShipCommand;
+                _mktBuyMarketBtn = CreateButton(buycXo.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(buyMarketCmdXo));
+                SetRect(_mktBuyMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mktBuyVendorsBtn = CreateButton(buycXo.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(buyVendorsCmdXo));
+                SetRect(_mktBuyVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mktBuyShipBtn = CreateButton(buycXo.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(buyShipCmdXo));
+                SetRect(_mktBuyShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsComponentReplacementRules = TacSimEconomyParsers.BuildTacticsComponentReplacementRulesAdvisor(tradeForIndustry);
+                var repXo = LatestTacticsComponentReplacementRules;
+                var repcXo = CreateCardRow(_industryOrderCardsRoot, "TacticsComponentReplacementRulesCard", new Color(0.24f, 0.21f, 0.27f, 0.96f), 40f);
+                var replXo = CreateText(repcXo.transform, $"[CORE SWAP: {repXo.StatusLabel}] {repXo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(replXo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string repCoreCmdXo = repXo.CheckCoreCommand;
+                string repBayCmdXo = repXo.CheckBayCommand;
+                string repWorksCmdXo = repXo.CheckWorksCommand;
+                _tacRepCoreBtn = CreateButton(repcXo.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(repCoreCmdXo));
+                SetRect(_tacRepCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacRepBayBtn = CreateButton(repcXo.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(repBayCmdXo));
+                SetRect(_tacRepBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacRepWorksBtn = CreateButton(repcXo.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(repWorksCmdXo));
+                SetRect(_tacRepWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
