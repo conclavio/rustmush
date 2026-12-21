@@ -551,6 +551,8 @@ import {
   buildSimPersonnelCaptureRulesAdvisor,
   buildEconomyMoneyCensusRulesAdvisor,
   buildEconomyEscalationLadderRulesAdvisor,
+  buildEconomyRecurringObligationsRulesAdvisor,
+  buildEconomySweepTickRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12542,5 +12544,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(esc.checkCreditCommand).toBe("+credit");
     expect(esc.checkMarketCommand).toBe("+market");
     expect(esc.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave XZ: exposes recurring obligations (grace 1..254, 28-day player floor, 32 history, 64B suspension) and 30s coarse sweep tick (64 cadence/GC, 32 renotify, 3 refusal, 16 defer) rules", () => {
+    // 1. Recurring Obligations, Grace Caps & Player-Owed Arrears
+    const obl = buildEconomyRecurringObligationsRulesAdvisor({});
+    expect(obl.status).toBe("economy_recurring_obligations_rules_ready");
+    expect(obl.maxObligationHistory).toBe(32);
+    expect(obl.defaultGracePeriods).toBe(1);
+    expect(obl.maxGracePeriods).toBe(254);
+    expect(obl.playerOwedMinGrace).toBe(28);
+    expect(obl.maxSuspensionKeyBytes).toBe(64);
+    expect(obl.backlogsBeyondCatchUpForgivenNeverCharged).toBe(true);
+    expect(obl.playerOwedUnpaidAccruesOneTermArrears).toBe(true);
+    expect(obl.deterministicPeriodKeyPreventsRestartDoubleCharge).toBe(true);
+    expect(obl.rules).toHaveLength(3);
+    expect(obl.checkCreditCommand).toBe("+credit");
+    expect(obl.checkMarketCommand).toBe("+market");
+    expect(obl.checkCoopCommand).toBe("+coop");
+
+    // 2. Single 30s Coarse Economy Sweep Tick & Infallible Budgets
+    const swp = buildEconomySweepTickRulesAdvisor({});
+    expect(swp.status).toBe("economy_sweep_tick_budgets_rules_ready");
+    expect(swp.sweepPeriodSecs).toBe(30);
+    expect(swp.maxCadencesPerSweep).toBe(64);
+    expect(swp.maxGcPerSweep).toBe(64);
+    expect(swp.maxRenotifyPerSweep).toBe(32);
+    expect(swp.maxHoldExpiryRefusals).toBe(3);
+    expect(swp.maxConsecutiveDefers).toBe(16);
+    expect(swp.level3FreezeTurnsSweepIntoNoOpWithoutAdvancingStamps).toBe(true);
+    expect(swp.singleCoarseTickReplacesPerRecordTimersWithInfallibleMatch).toBe(true);
+    expect(swp.rules).toHaveLength(3);
+    expect(swp.checkCreditCommand).toBe("+credit");
+    expect(swp.checkMarketCommand).toBe("+market");
+    expect(swp.checkCoopCommand).toBe("+coop");
   });
 });

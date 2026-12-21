@@ -56286,3 +56286,139 @@ export function buildEconomyEscalationLadderRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface EconomyRecurringObligationsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyRecurringObligationsRulesPlan {
+  maxObligationHistory: number;
+  defaultGracePeriods: number;
+  maxGracePeriods: number;
+  playerOwedMinGrace: number;
+  maxSuspensionKeyBytes: number;
+  backlogsBeyondCatchUpForgivenNeverCharged: boolean;
+  playerOwedUnpaidAccruesOneTermArrears: boolean;
+  deterministicPeriodKeyPreventsRestartDoubleCharge: boolean;
+  rules: EconomyRecurringObligationsRuleRow[];
+  status: "economy_recurring_obligations_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyRecurringObligationsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyRecurringObligationsRulesPlan {
+  const rules: EconomyRecurringObligationsRuleRow[] = [
+    {
+      id: "grace_clamped_at_254_player_owed_28_day_floor_and_32_entry_history",
+      label: "Grace Capped at 254 Periods, 28-Day Player-Owed Floor & 32 History Entries",
+      valueText: "Default 1 grace · Max 254 periods (never 255 infinite) · Player-owed min 28 · History cap 32",
+      detail: "Recurring obligations default to 1 grace period, clamp grace to 254 on both construction and read so saturating addition never creates infinite grace, enforce a 28-period minimum grace for player-owed debts, and bound recorded history to 32 entries.",
+    },
+    {
+      id: "backlog_forgiveness_deterministic_period_keys_and_multi_holder_suspension",
+      label: "Downtime Backlog Forgiveness, Deterministic Keys & Multi-Holder Suspension",
+      valueText: "Excess backlog forgiven · Deterministic period key · Multi-holder 64B suspension keys",
+      detail: "Time-jump or downtime backlogs beyond the catch-up cap are forgiven rather than charged, deterministic period keys block restart double-billing, and multi-holder suspension keys (max 64 bytes) keep obligations paused until every holder resumes.",
+    },
+    {
+      id: "grace_to_delinquent_transition_and_one_term_player_owed_arrears",
+      label: "Grace-to-Delinquent Pool Exit & Player-Owed One-Term Arrears Accrual",
+      valueText: "Active -> Grace -> Delinquent (exits due pool) · Player-owed unpaid accrues one-term arrears",
+      detail: "Missed collections step through Grace into Delinquent and leave the active due pool, while unpaid player-owed periods accrue into a single-term arrears debt rather than silently forgiving owed balances.",
+    },
+  ];
+  return {
+    maxObligationHistory: 32,
+    defaultGracePeriods: 1,
+    maxGracePeriods: 254,
+    playerOwedMinGrace: 28,
+    maxSuspensionKeyBytes: 64,
+    backlogsBeyondCatchUpForgivenNeverCharged: true,
+    playerOwedUnpaidAccruesOneTermArrears: true,
+    deterministicPeriodKeyPreventsRestartDoubleCharge: true,
+    rules,
+    status: "economy_recurring_obligations_rules_ready",
+    statusLabel: "Grace 1..254 · Player Min 28 · 32 History · 64B Suspension Keys · Arrears",
+    advisoryNote:
+      "Recurring obligations cap grace at 254 periods (with a 28-period floor on player-owed debts), forgive downtime backlogs past the catch-up cap, prevent restart double-charges with deterministic period keys, support multi-holder 64-byte suspension locks, and roll unpaid player-owed terms into arrears.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface EconomySweepTickRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomySweepTickRulesPlan {
+  sweepPeriodSecs: number;
+  maxCadencesPerSweep: number;
+  maxGcPerSweep: number;
+  maxRenotifyPerSweep: number;
+  maxHoldExpiryRefusals: number;
+  maxConsecutiveDefers: number;
+  level3FreezeTurnsSweepIntoNoOpWithoutAdvancingStamps: boolean;
+  singleCoarseTickReplacesPerRecordTimersWithInfallibleMatch: boolean;
+  rules: EconomySweepTickRuleRow[];
+  status: "economy_sweep_tick_budgets_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomySweepTickRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomySweepTickRulesPlan {
+  const rules: EconomySweepTickRuleRow[] = [
+    {
+      id: "single_30s_coarse_sweep_tick_replaces_per_record_timers_with_bounded_budgets",
+      label: "Single 30s Coarse Sweep Tick With Per-Pass Work Budgets",
+      valueText: "30s coarse tick · Max 64 cadences · Max 64 GC · Max 32 re-notifies per sweep",
+      detail: "One 30-second coarse economy sweep replaces per-record timers by computing due work strictly from next-due stamps, capping each pass at 64 cadences, 64 garbage-collection cleanups, and 32 escalation re-notifications.",
+    },
+    {
+      id: "stuck_hold_3_refusal_page_and_16_consecutive_defer_loop_detector",
+      label: "3-Refusal Hold Expiry Paging & 16-Defer Transient Loop Ceiling",
+      valueText: "3 consecutive hold-expiry refusals -> page · 16 consecutive defers (8 min) -> page",
+      detail: "Repeatedly refused hold expiries page after 3 consecutive sweeps, and transient defer loops page after 16 consecutive sweeps (8 minutes at 30-second cadence) so stuck reservations never silently spin forever.",
+    },
+    {
+      id: "infallible_exhaustive_match_silent_routine_settlement_and_level_3_freeze_noop",
+      label: "Infallible World-Task Sweep, Boot Canon Rescan & Level-3 Freeze No-Op",
+      valueText: "Zero panics · Exhaustive error match · One-time boot canon rescan · Level-3 freeze no-op",
+      detail: "The sweep runs infallibly inside the world task with exhaustive error handling, stays silent during routine settlement, performs a one-time boot canon rescan, and turns every step into a clean no-op without advancing sweep stamps under a level-3 freeze.",
+    },
+  ];
+  return {
+    sweepPeriodSecs: 30,
+    maxCadencesPerSweep: 64,
+    maxGcPerSweep: 64,
+    maxRenotifyPerSweep: 32,
+    maxHoldExpiryRefusals: 3,
+    maxConsecutiveDefers: 16,
+    level3FreezeTurnsSweepIntoNoOpWithoutAdvancingStamps: true,
+    singleCoarseTickReplacesPerRecordTimersWithInfallibleMatch: true,
+    rules,
+    status: "economy_sweep_tick_budgets_rules_ready",
+    statusLabel: "30s Coarse Sweep · 64 Cadence/GC · 32 Renotify · 3 Hold Refusals · 16 Defers",
+    advisoryNote:
+      "A single infallible 30-second coarse economy sweep handles up to 64 cadences, 64 GC cleanups, and 32 re-notifies per pass, pages stuck holds after 3 refusals or 16 consecutive defers (8 minutes), runs a one-time boot canon rescan, and becomes a stamp-preserving no-op under a level-3 freeze.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}

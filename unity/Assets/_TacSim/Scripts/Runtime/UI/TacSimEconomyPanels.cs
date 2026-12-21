@@ -2866,8 +2866,16 @@ namespace TacSim.UI
         private Button _ecnEscCreditBtn;
         private Button _ecnEscMarketBtn;
         private Button _ecnEscCoopBtn;
+        private Button _ecnOblCreditBtn;
+        private Button _ecnOblMarketBtn;
+        private Button _ecnOblCoopBtn;
+        private Button _ecnSwpCreditBtn;
+        private Button _ecnSwpMarketBtn;
+        private Button _ecnSwpCoopBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
+        public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
+        public EconomySweepTickRulesPlan LatestEconomySweepTickRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5524,6 +5532,12 @@ namespace TacSim.UI
                 "ecn_esc_credit" => _ecnEscCreditBtn,
                 "ecn_esc_market" => _ecnEscMarketBtn,
                 "ecn_esc_coop" => _ecnEscCoopBtn,
+                "ecn_obl_credit" => _ecnOblCreditBtn,
+                "ecn_obl_market" => _ecnOblMarketBtn,
+                "ecn_obl_coop" => _ecnOblCoopBtn,
+                "ecn_swp_credit" => _ecnSwpCreditBtn,
+                "ecn_swp_market" => _ecnSwpMarketBtn,
+                "ecn_swp_coop" => _ecnSwpCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8811,6 +8825,14 @@ namespace TacSim.UI
             _ecnEscCreditBtn = null;
             _ecnEscMarketBtn = null;
             _ecnEscCoopBtn = null;
+            LatestEconomyRecurringObligationsRules = null;
+            LatestEconomySweepTickRules = null;
+            _ecnOblCreditBtn = null;
+            _ecnOblMarketBtn = null;
+            _ecnOblCoopBtn = null;
+            _ecnSwpCreditBtn = null;
+            _ecnSwpMarketBtn = null;
+            _ecnSwpCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15625,6 +15647,14 @@ namespace TacSim.UI
             _ecnEscCreditBtn = null;
             _ecnEscMarketBtn = null;
             _ecnEscCoopBtn = null;
+            LatestEconomyRecurringObligationsRules = null;
+            LatestEconomySweepTickRules = null;
+            _ecnOblCreditBtn = null;
+            _ecnOblMarketBtn = null;
+            _ecnOblCoopBtn = null;
+            _ecnSwpCreditBtn = null;
+            _ecnSwpMarketBtn = null;
+            _ecnSwpCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25439,6 +25469,36 @@ namespace TacSim.UI
                 SetRect(_ecnEscMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ecnEscCoopBtn = CreateButton(esccXy.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(escCoopCmdXy));
                 SetRect(_ecnEscCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyRecurringObligationsRules = TacSimEconomyParsers.BuildEconomyRecurringObligationsRulesAdvisor(tradeForIndustry);
+                var oblXz = LatestEconomyRecurringObligationsRules;
+                var oblcXz = CreateCardRow(_industryOrderCardsRoot, "EconomyRecurringObligationsRulesCard", new Color(0.22f, 0.24f, 0.28f, 0.96f), 40f);
+                var obllXz = CreateText(oblcXz.transform, $"[OBLIGATIONS: {oblXz.StatusLabel}] {oblXz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(obllXz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string oblCreditCmdXz = oblXz.CheckCreditCommand;
+                string oblMarketCmdXz = oblXz.CheckMarketCommand;
+                string oblCoopCmdXz = oblXz.CheckCoopCommand;
+                _ecnOblCreditBtn = CreateButton(oblcXz.transform, "CREDIT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(oblCreditCmdXz));
+                SetRect(_ecnOblCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecnOblMarketBtn = CreateButton(oblcXz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(oblMarketCmdXz));
+                SetRect(_ecnOblMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecnOblCoopBtn = CreateButton(oblcXz.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(oblCoopCmdXz));
+                SetRect(_ecnOblCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomySweepTickRules = TacSimEconomyParsers.BuildEconomySweepTickRulesAdvisor(tradeForIndustry);
+                var swpXz = LatestEconomySweepTickRules;
+                var swpcXz = CreateCardRow(_industryOrderCardsRoot, "EconomySweepTickRulesCard", new Color(0.20f, 0.26f, 0.24f, 0.96f), 40f);
+                var swplXz = CreateText(swpcXz.transform, $"[SWEEP: {swpXz.StatusLabel}] {swpXz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(swplXz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string swpCreditCmdXz = swpXz.CheckCreditCommand;
+                string swpMarketCmdXz = swpXz.CheckMarketCommand;
+                string swpCoopCmdXz = swpXz.CheckCoopCommand;
+                _ecnSwpCreditBtn = CreateButton(swpcXz.transform, "CREDIT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(swpCreditCmdXz));
+                SetRect(_ecnSwpCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecnSwpMarketBtn = CreateButton(swpcXz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(swpMarketCmdXz));
+                SetRect(_ecnSwpMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecnSwpCoopBtn = CreateButton(swpcXz.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(swpCoopCmdXz));
+                SetRect(_ecnSwpCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
