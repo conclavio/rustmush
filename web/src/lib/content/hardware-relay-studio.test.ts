@@ -6,11 +6,17 @@ import {
   analyzeGovernedHardwarePackReadiness,
   analyzeHardwareRecipe,
   analyzeRelayNetwork,
+  auditCatalogRelayHardwareEcosystem,
+  classifyRelayHardwarePackRole,
+  hardenRelayRedundancy,
   healGovernedHardwarePack,
+  isRelayHardwareEcosystemPackDoc,
   mutateDieChainLine,
   repairGovernedHardware,
   updateHardwareClassTuple,
+  type RelayHardwareEcosystemPackInput,
 } from "./hardware-relay-studio";
+import type { JsonValue } from "../proto";
 import type { GoodCatalogEntry } from "./store";
 
 const SAMPLE_GOODS: GoodCatalogEntry[] = [
@@ -362,5 +368,83 @@ describe("hardware-relay-studio", () => {
     expect(healedEmpty.afterReadiness.grade).toBe("A");
     expect(healedEmpty.afterReadiness.readyForRelease).toBe(true);
     expect(healGovernedHardwarePack(healedEmpty.doc, SAMPLE_GOODS).changed).toBe(false);
+  });
+
+  it("cross-audits all shipped relay, service, manufacture, hardware, and 8 station packs (and hits 100% after redundancy hardening)", () => {
+    const contentRoot = path.resolve(process.cwd(), "..", "crates", "tacsim", "content");
+    const loadDoc = (rel: string): JsonValue =>
+      JSON.parse(readFileSync(path.join(contentRoot, rel), "utf8")) as JsonValue;
+
+    const goodsRaw = loadDoc("market/goods.json") as unknown as { goods: GoodCatalogEntry[] };
+    const relPaths = [
+      "relays/luna_ceres.json",
+      "relays/luna_ceres-v1.json",
+      "relays/service-v1.json",
+      "relays/manufacture-v1.json",
+      "hardware/governed_hardware.json",
+      "atlas/neighborhood.aitken_highport.json",
+      "atlas/neighborhood.ceres_freeport.json",
+      "atlas/neighborhood.malapert_exchange.json",
+      "atlas/neighborhood.phobos_exchange.json",
+      "atlas/neighborhood.kirkwood_depot.json",
+      "atlas/neighborhood.mercury_relay.json",
+      "atlas/neighborhood.stickney_yards.json",
+      "atlas/neighborhood.voltaire_anchorage.json",
+    ];
+    const inputs: RelayHardwareEcosystemPackInput[] = relPaths.map((rel) => ({
+      packId: rel,
+      doc: loadDoc(rel),
+    }));
+
+    expect(classifyRelayHardwarePackRole(inputs[0]?.doc)).toBe("relay_network");
+    expect(classifyRelayHardwarePackRole(inputs[2]?.doc)).toBe("relay_service");
+    expect(classifyRelayHardwarePackRole(inputs[3]?.doc)).toBe("relay_manufacture");
+    expect(classifyRelayHardwarePackRole(inputs[4]?.doc)).toBe("governed_hardware");
+    expect(isRelayHardwareEcosystemPackDoc(inputs[5]?.doc)).toBe(false);
+    expect(isRelayHardwareEcosystemPackDoc(null)).toBe(false);
+
+    const report = auditCatalogRelayHardwareEcosystem(inputs, goodsRaw.goods);
+    expect(report.totalEcosystemPacks).toBe(5);
+    expect(report.activePackCount).toBe(4);
+    expect(report.historicalSnapshotCount).toBe(1);
+    expect(report.readyPackCount).toBe(5);
+    expect(report.activeRelayNodeCount).toBe(5);
+    expect(report.activeRelayPairCount).toBe(4);
+    expect(report.activeTotalBandwidth).toBe(32);
+    expect(report.distinctStationsCovered).toBe(8);
+    expect(report.verifiedStationRoomRefs).toBe(62);
+    expect(report.brokenStationRoomRefs).toBe(0);
+    expect(report.billingGovernmentCount).toBe(4);
+    expect(report.relayManufactureProducts).toEqual(["relay_blank", "relay_pair"]);
+    expect(report.totalMonthlyHardwareDies).toBe(84);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(1);
+    expect(report.findings.map((f) => f.code)).toEqual(["RELAY_NETWORK_SPOF"]);
+    expect(report.ecosystemScore).toBe(95);
+    expect(report.grade).toBe("A");
+    expect(report.markdownReport).toContain("## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix");
+
+    // Hardening the live relay topology ring eliminates the hub SPOF and reaches 100% Grade A (0e/0w)
+    const hardenedLuna = JSON.parse(JSON.stringify(inputs[0]?.doc)) as Record<string, Record<string, Record<string, unknown>>>;
+    const netEntry = hardenedLuna.entries?.network;
+    if (netEntry?.def && typeof netEntry.def === "object") {
+      netEntry.def = hardenRelayRedundancy(netEntry.def as Record<string, unknown>).def;
+    }
+    const hardenedInputs: RelayHardwareEcosystemPackInput[] = [
+      { packId: "relays/luna_ceres.json", doc: hardenedLuna as unknown as JsonValue },
+      ...inputs.slice(1),
+    ];
+    const hardenedReport = auditCatalogRelayHardwareEcosystem(hardenedInputs, goodsRaw.goods);
+    expect(hardenedReport.errorCount).toBe(0);
+    expect(hardenedReport.warningCount).toBe(0);
+    expect(hardenedReport.ecosystemScore).toBe(100);
+    expect(hardenedReport.grade).toBe("A");
+
+    // Empty ecosystem guard
+    const emptyReport = auditCatalogRelayHardwareEcosystem([], goodsRaw.goods);
+    expect(emptyReport.totalEcosystemPacks).toBe(0);
+    expect(emptyReport.ecosystemScore).toBe(0);
+    expect(emptyReport.grade).toBe("F");
+    expect(emptyReport.findings.map((f) => f.code)).toEqual(["EMPTY_INFRASTRUCTURE_ECOSYSTEM"]);
   });
 });

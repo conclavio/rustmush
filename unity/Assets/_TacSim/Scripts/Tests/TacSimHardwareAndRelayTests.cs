@@ -277,5 +277,76 @@ namespace TacSim.Tests
             Assert.AreEqual(100, healedDup.AfterReadiness.ReadinessScore);
             Assert.IsFalse(TacSimHardwareRelayModel.HealPack(healedDup.Doc, goods).Changed);
         }
+
+        [Test]
+        public void AuditCatalogRelayHardwareEcosystem_PopulatesComponentAndCorridorViewsAndGuardsEmpty()
+        {
+            var goods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "instrument_boards", ReferenceMajor = 500 },
+                new StudioGoodEntry { Id = "strategic_ore", ReferenceMajor = 200 },
+            };
+            var emptyDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.governed_hardware"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {}
+            }");
+            var healedHw = TacSimHardwareRelayModel.HealPack(emptyDoc, goods).Doc;
+
+            var relayDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.relay.demo"", ""version"": 2, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""network"": {
+                        ""kind"": ""relay_network"",
+                        ""def"": {
+                            ""operator_name"": ""Demo Exchange"",
+                            ""nodes"": {
+                                ""malapert"": { ""label"": ""Malapert"", ""place"": { ""pack"": ""neighborhood.malapert_exchange"", ""entry"": ""room.relay"" }, ""coverage"": [] },
+                                ""ceres"": { ""label"": ""Ceres"", ""place"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c15_maintenance"" }, ""coverage"": [] }
+                            },
+                            ""pairs"": {
+                                ""mc"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""mc.m"", ""node"": ""malapert"" }, { ""id"": ""mc.c"", ""node"": ""ceres"" }] }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            Assert.AreEqual("governed_hardware", TacSimHardwareRelayModel.ClassifyRelayHardwarePackRole(healedHw));
+            Assert.AreEqual("relay_network", TacSimHardwareRelayModel.ClassifyRelayHardwarePackRole(relayDoc));
+            Assert.IsFalse(TacSimHardwareRelayModel.IsRelayHardwareEcosystemPackDoc(emptyDoc));
+
+            var host = new GameObject("HostEcoViews");
+            try
+            {
+                var cat = ContentStudioCatalog.Empty();
+                cat.Goods.AddRange(goods);
+
+                var compView = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
+                compView.Refresh(healedHw, "tacsim.hardware.catalogue", cat);
+                Assert.IsNotNull(compView.LastCatalogRelayHardwareEcosystem);
+                Assert.AreEqual(1, compView.LastCatalogRelayHardwareEcosystem.GovernedHardwareCount);
+                Assert.AreEqual(100, compView.LastCatalogRelayHardwareEcosystem.EcosystemScore);
+                Assert.AreEqual("A", compView.LastCatalogRelayHardwareEcosystem.Grade);
+
+                var corView = new TacSimCorridorView(host.transform, null, (_, __) => { }, _ => { }, () => { });
+                corView.Refresh(relayDoc, "network", cat);
+                Assert.IsNotNull(corView.LastCatalogRelayHardwareEcosystem);
+                Assert.AreEqual(1, corView.LastCatalogRelayHardwareEcosystem.RelayNetworkCount);
+                Assert.AreEqual(2, corView.LastCatalogRelayHardwareEcosystem.ActiveRelayNodeCount);
+                Assert.AreEqual(8, corView.LastCatalogRelayHardwareEcosystem.ActiveTotalBandwidth);
+
+                var emptyEco = TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(
+                    new List<TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput>(), goods);
+                Assert.AreEqual(0, emptyEco.TotalEcosystemPacks);
+                Assert.AreEqual(0, emptyEco.EcosystemScore);
+                Assert.AreEqual("F", emptyEco.Grade);
+                Assert.AreEqual(1, emptyEco.Findings.Count);
+                Assert.AreEqual("EMPTY_INFRASTRUCTURE_ECOSYSTEM", emptyEco.Findings[0].Code);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

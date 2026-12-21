@@ -56,8 +56,11 @@
     symmetrizeAsymmetricRoutes,
   } from "$lib/content/corridor-network-audit";
   import {
+    type RelayHardwareEcosystemPackInput,
     analyzeRelayNetwork,
+    auditCatalogRelayHardwareEcosystem,
     hardenRelayRedundancy,
+    isRelayHardwareEcosystemPackDoc,
     simulateRelayFailover,
   } from "$lib/content/hardware-relay-studio";
   import {
@@ -198,6 +201,44 @@
 
   let newDetailKeyword = $state("");
   let newDetailProse = $state("");
+  let relayEcoCopyNote = $state("");
+
+  const catalogRelayHardwareEcosystem = $derived.by(() => {
+    const packs: RelayHardwareEcosystemPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && isRelayHardwareEcosystemPackDoc(documentJson)) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_relay", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId && isRelayHardwareEcosystemPackDoc(sf.currentDoc)) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogRelayHardwareEcosystem(packs, catalog?.goods ?? []) : null;
+  });
+
+  async function copyRelayEcosystemMarkdown(): Promise<void> {
+    if (!catalogRelayHardwareEcosystem) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogRelayHardwareEcosystem.markdownReport);
+        relayEcoCopyNote = "Copied Ecosystem Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    relayEcoCopyNote = "Generated Ecosystem Matrix (.md)";
+  }
 
   const catalogGoods = $derived<string[]>(
     catalog?.goods && catalog.goods.length > 0
@@ -1730,6 +1771,29 @@
           </label>
         {:else}
           <!-- Relays (`network` nodes & pairs, `private_pair` manufacture recipe, or `sol` region) -->
+          {#if catalogRelayHardwareEcosystem && catalogRelayHardwareEcosystem.totalEcosystemPacks > 0 && (relayNodes.length > 0 || relayPairs.length > 0 || relayRecipe)}
+            <div class="builder-section relay-topo-box" data-testid="catalog-relay-hardware-ecosystem-bar">
+              <div class="section-head">
+                <strong>
+                  Relay &amp; Hardware Ecosystem: Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)
+                </strong>
+                <span class="hint">
+                  {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s) · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+                </span>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  data-testid="copy-relay-hardware-ecosystem-md-btn"
+                  onclick={copyRelayEcosystemMarkdown}
+                >
+                  Copy Ecosystem Matrix (.md)
+                </button>
+                {#if relayEcoCopyNote}
+                  <span class="hint" data-testid="relay-hardware-ecosystem-copy-note">{relayEcoCopyNote}</span>
+                {/if}
+              </div>
+            </div>
+          {/if}
           {#if relayNodes.length > 0 || relayPairs.length > 0}
             {@const relayReport = analyzeRelayNetwork(activeEntry.def, 520, 220)}
             {@const relayFailover = simulateRelayFailover(

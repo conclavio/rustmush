@@ -105,6 +105,7 @@ namespace TacSim.UI
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public TacSimHardwareRelayModel.StudioGovernedFabMonthReport LastGovernedFabMonth { get; private set; }
         public TacSimHardwareRelayModel.StudioGovernedHardwarePackReadinessReport LastGovernedHardwareReadiness { get; private set; }
+        public TacSimHardwareRelayModel.StudioCatalogRelayHardwareEcosystemReport LastCatalogRelayHardwareEcosystem { get; private set; }
         public int HardwareFabUtilPct { get; private set; } = 100;
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
         public StudioRaidersReport LastRaidersReport { get; private set; }
@@ -763,9 +764,15 @@ namespace TacSim.UI
                 LastHardwareReport = hw;
                 LastGovernedFabMonth = fab;
                 LastGovernedHardwareReadiness = hwReady;
+                string hwPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_hardware") : "active_hardware";
+                LastCatalogRelayHardwareEcosystem = TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(new[]
+                {
+                    new TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput { PackId = string.IsNullOrEmpty(hwPackId) ? "active_hardware" : hwPackId, Doc = _doc },
+                }, _catalog.Goods);
                 _telemetryText.text =
                     $"Tank: {hw.TankUnitId} ({hw.TankPriceCr:0} cr)  |  Fit: {hw.FittingFeeCr:0} cr  |  Ungovern: {hw.UngovernFeeCr:0} cr  |  Markup: {hw.IntegrationPermille} permille\n" +
-                    $"Monthly Fab ({fab.UtilizationPct}%): {fab.TotalDiesProduced} dies ({fab.FullLancesOutfitted} lances)  |  Gross {fab.GrossRevenueCr:0} cr  |  Net {fab.NetFabProfitCr:0} cr ({fab.BlendedMarginPct:0.#}%)  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)";
+                    $"Monthly Fab ({fab.UtilizationPct}%): {fab.TotalDiesProduced} dies ({fab.FullLancesOutfitted} lances)  |  Gross {fab.GrossRevenueCr:0} cr  |  Net {fab.NetFabProfitCr:0} cr ({fab.BlendedMarginPct:0.#}%)  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)\n" +
+                    LastCatalogRelayHardwareEcosystem.Summary;
                 _chartTitleText.text = "GOVERNED CORE CLASS ECONOMICS (CLASSES I-III)";
                 double maxPrice = 1.0;
                 for (int i = 0; i < hw.Tiers.Count; i++)
@@ -784,7 +791,12 @@ namespace TacSim.UI
                 var hwReady = TacSimHardwareRelayModel.AnalyzePackReadiness(_doc, _catalog.Goods);
                 LastHardwareRecipeReport = hr;
                 LastGovernedHardwareReadiness = hwReady;
-                _telemetryText.text = $"Process: {hr.Process}  |  Work Units: {hr.WorkUnits[0]} / {hr.WorkUnits[1]} / {hr.WorkUnits[2]}  |  Scaling: 1x / {hr.ScaleClass2:0.##}x / {hr.ScaleClass3:0.##}x  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)";
+                string hrPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_hardware") : "active_hardware";
+                LastCatalogRelayHardwareEcosystem = TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(new[]
+                {
+                    new TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput { PackId = string.IsNullOrEmpty(hrPackId) ? "active_hardware" : hrPackId, Doc = _doc },
+                }, _catalog.Goods);
+                _telemetryText.text = $"Process: {hr.Process}  |  Work Units: {hr.WorkUnits[0]} / {hr.WorkUnits[1]} / {hr.WorkUnits[2]}  |  Scaling: 1x / {hr.ScaleClass2:0.##}x / {hr.ScaleClass3:0.##}x  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)\n{LastCatalogRelayHardwareEcosystem.Summary}";
                 _chartTitleText.text = "HARDWARE RECIPE WORK-UNIT SCHEDULE";
                 double maxW = Math.Max(1.0, Math.Max(hr.WorkUnits[0], Math.Max(hr.WorkUnits[1], hr.WorkUnits[2])));
                 for (int i = 0; i < 3; i++)

@@ -171,12 +171,15 @@
   import {
     GOVERNED_HARDWARE_PRESETS,
     HARDWARE_RECIPE_PRESETS,
+    type RelayHardwareEcosystemPackInput,
     analyzeGovernedHardware,
     analyzeGovernedHardwarePackReadiness,
     analyzeHardwareRecipe,
     applyGovernedHardwarePreset,
     applyHardwareRecipePreset,
+    auditCatalogRelayHardwareEcosystem,
     healGovernedHardwarePack,
+    isRelayHardwareEcosystemPackDoc,
     mutateDieChainLine,
     repairGovernedHardware,
     simulateGovernedFabMonth,
@@ -453,6 +456,44 @@
       }
     }
     economyNetworkCopyNote = "Generated Economy Network (.md)";
+  }
+
+  let relayHardwareEcoCopyNote = $state<string>("");
+  const catalogRelayHardwareEcosystem = $derived.by(() => {
+    const packs: RelayHardwareEcosystemPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && isRelayHardwareEcosystemPackDoc(documentJson)) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_infra", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId && isRelayHardwareEcosystemPackDoc(sf.currentDoc)) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogRelayHardwareEcosystem(packs, goodsCatalog) : null;
+  });
+
+  async function copyRelayHardwareEcoMarkdown(): Promise<void> {
+    if (!catalogRelayHardwareEcosystem) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogRelayHardwareEcosystem.markdownReport);
+        relayHardwareEcoCopyNote = "Copied Ecosystem Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    relayHardwareEcoCopyNote = "Generated Ecosystem Matrix (.md)";
   }
 
   const goodsRows = $derived.by(() => {
@@ -3095,6 +3136,28 @@
                 {/if}
               </div>
             {/if}
+            {#if catalogRelayHardwareEcosystem && catalogRelayHardwareEcosystem.totalEcosystemPacks > 0}
+              <div class="readiness-strip" data-testid="catalog-relay-hardware-ecosystem-bar">
+                <span>
+                  Relay &amp; Hardware Ecosystem:
+                  <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
+                  · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
+                  · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
+                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+                </span>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  data-testid="copy-relay-hardware-ecosystem-md-btn"
+                  onclick={copyRelayHardwareEcoMarkdown}
+                >
+                  Copy Ecosystem Matrix (.md)
+                </button>
+                {#if relayHardwareEcoCopyNote}
+                  <span data-testid="relay-hardware-ecosystem-copy-note">{relayHardwareEcoCopyNote}</span>
+                {/if}
+              </div>
+            {/if}
             <div class="mind-chip-row" data-testid="governed-hardware-presets" aria-label="Governed hardware catalogue presets">
               <span class="card-sub">Core Schedule Presets:</span>
               {#each GOVERNED_HARDWARE_PRESETS as preset (preset.id)}
@@ -3390,6 +3453,28 @@
                   >
                     Heal Hardware Pack ({hwReadiness.autoFixableCount})
                   </button>
+                {/if}
+              </div>
+            {/if}
+            {#if catalogRelayHardwareEcosystem && catalogRelayHardwareEcosystem.totalEcosystemPacks > 0}
+              <div class="readiness-strip" data-testid="catalog-relay-hardware-ecosystem-bar">
+                <span>
+                  Relay &amp; Hardware Ecosystem:
+                  <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
+                  · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
+                  · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
+                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+                </span>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  data-testid="copy-relay-hardware-ecosystem-md-btn"
+                  onclick={copyRelayHardwareEcoMarkdown}
+                >
+                  Copy Ecosystem Matrix (.md)
+                </button>
+                {#if relayHardwareEcoCopyNote}
+                  <span data-testid="relay-hardware-ecosystem-copy-note">{relayHardwareEcoCopyNote}</span>
                 {/if}
               </div>
             {/if}
@@ -4970,6 +5055,28 @@
   {:else if (shape === "raiders_table" || shape === "proving_scenarios" || shape === "picket_cast") && documentJson}
     <EncounterStudio {documentJson} {shape} {catalog} {stagedFiles} {onChange} />
   {:else if (shape === "relay_service" || shape === "proving_conduct") && documentJson}
+    {#if shape === "relay_service" && catalogRelayHardwareEcosystem && catalogRelayHardwareEcosystem.totalEcosystemPacks > 0}
+      <div class="readiness-strip" data-testid="catalog-relay-hardware-ecosystem-bar">
+        <span>
+          Relay &amp; Hardware Ecosystem:
+          <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
+          · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
+          · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
+          · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+        </span>
+        <button
+          type="button"
+          class="mini-btn"
+          data-testid="copy-relay-hardware-ecosystem-md-btn"
+          onclick={copyRelayHardwareEcoMarkdown}
+        >
+          Copy Ecosystem Matrix (.md)
+        </button>
+        {#if relayHardwareEcoCopyNote}
+          <span data-testid="relay-hardware-ecosystem-copy-note">{relayHardwareEcoCopyNote}</span>
+        {/if}
+      </div>
+    {/if}
     <RelayServiceAndConductStudio {documentJson} {shape} {catalog} {onChange} />
   {/if}
 </div>

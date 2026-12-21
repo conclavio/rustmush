@@ -1873,3 +1873,788 @@ export function healGovernedHardwarePack(
     afterReadiness,
   };
 }
+
+// =========================================================================
+// Multi-Pack Relay Infrastructure, Service Tariff & Governed Hardware
+// Ecosystem Matrix (PR 275 / Engine #157)
+// =========================================================================
+
+export type RelayHardwarePackRole =
+  | "relay_network"
+  | "relay_service"
+  | "relay_manufacture"
+  | "governed_hardware";
+
+export type RelayHardwareEcosystemFindingCode =
+  | "EMPTY_INFRASTRUCTURE_ECOSYSTEM"
+  | "HARDWARE_PACK_NOT_READY"
+  | "RELAY_NETWORK_TOPOLOGY_ERROR"
+  | "RELAY_SERVICE_POLICY_INVALID"
+  | "INVALID_RELAY_PLACE_REF"
+  | "UNKNOWN_RELAY_ROOM_REF"
+  | "DUPLICATE_RELAY_MANIFEST_VERSION"
+  | "RELAY_NETWORK_SPOF"
+  | "MISSING_RELAY_SERVICE_CONFIG"
+  | "MISSING_RELAY_MANUFACTURE_SUPPLY"
+  | "MISSING_RELAY_NETWORK_PACK"
+  | "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD"
+  | "RELAY_TARIFF_FLAT_PREMIUM";
+
+export interface RelayHardwareEcosystemPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface RelayHardwareEcosystemFinding {
+  severity: "error" | "warning";
+  code: RelayHardwareEcosystemFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface RelayHardwarePackSummaryRow {
+  packId: string;
+  role: RelayHardwarePackRole;
+  manifestId: string;
+  manifestVersion: number;
+  isHistoricalSnapshot: boolean;
+  nodeCount: number;
+  pairCount: number;
+  bandwidthUnitsPerSec: number;
+  coveredRoomCount: number;
+  failoverResiliencePct: number;
+  billingGovernmentCount: number;
+  recipeCount: number;
+  monthlyDies: number;
+  readinessScore: number;
+  grade: GovernedHardwareReadinessGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+}
+
+export interface CatalogRelayHardwareEcosystemReport {
+  totalEcosystemPacks: number;
+  activePackCount: number;
+  historicalSnapshotCount: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  relayNetworkCount: number;
+  relayServiceCount: number;
+  relayManufactureCount: number;
+  governedHardwareCount: number;
+  activeRelayNodeCount: number;
+  activeRelayPairCount: number;
+  activeTotalBandwidth: number;
+  activeCoveredRoomCount: number;
+  distinctStationsCovered: number;
+  verifiedStationRoomRefs: number;
+  brokenStationRoomRefs: number;
+  billingGovernmentCount: number;
+  relayManufactureProducts: string[];
+  totalMonthlyHardwareDies: number;
+  errorCount: number;
+  warningCount: number;
+  ecosystemScore: number;
+  grade: GovernedHardwareReadinessGrade;
+  packs: RelayHardwarePackSummaryRow[];
+  findings: RelayHardwareEcosystemFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+/** Classifies a pack document into its relay/hardware infrastructure role, or null if unrelated. */
+export function classifyRelayHardwarePackRole(
+  doc: JsonValue | null | undefined,
+): RelayHardwarePackRole | null {
+  if (!isRecord(doc)) return null;
+  if (isRecord(doc.entries)) {
+    let hasRelayNetwork = false;
+    let hasHardware = false;
+    let hasRelayMfg = false;
+    for (const val of Object.values(doc.entries)) {
+      if (!isRecord(val) || !isRecord(val.def)) continue;
+      const k = String(val.kind ?? "");
+      if (k === "relay_network") {
+        hasRelayNetwork = true;
+      } else if (k === "hardware_catalogue" || k === "hardware_recipe") {
+        hasHardware = true;
+      } else if (k === "recipe") {
+        const outputs = Array.isArray(val.def.outputs) ? val.def.outputs : [];
+        const reqs = Array.isArray(val.def.requires) ? val.def.requires : [];
+        const outputsRelay = outputs.some(
+          (o) => isRecord(o) && typeof o.commodity === "string" && o.commodity.startsWith("relay_"),
+        );
+        const requiresRelay = reqs.some(
+          (r) => typeof r === "string" && r.startsWith("relay."),
+        );
+        if (outputsRelay || requiresRelay) {
+          hasRelayMfg = true;
+        }
+      }
+    }
+    if (hasRelayNetwork) return "relay_network";
+    if (hasHardware) return "governed_hardware";
+    if (hasRelayMfg) return "relay_manufacture";
+  }
+  if (isRecord(doc.policy) && isRecord(doc.retail) && isRecord(doc.billing)) {
+    return "relay_service";
+  }
+  return null;
+}
+
+/** Returns true if `doc` belongs to the relay infrastructure or governed hardware ecosystem. */
+export function isRelayHardwareEcosystemPackDoc(doc: JsonValue | null | undefined): boolean {
+  return classifyRelayHardwarePackRole(doc) !== null;
+}
+
+function extractStationRoomsForRelay(doc: JsonValue | null | undefined): {
+  stationPackId: string;
+  rooms: Set<string>;
+} | null {
+  if (!isRecord(doc) || !isRecord(doc.entries)) return null;
+  const rooms = new Set<string>();
+  for (const [eid, val] of Object.entries(doc.entries)) {
+    if (isRecord(val) && val.kind === "room" && isRecord(val.def)) {
+      rooms.add(eid);
+    }
+  }
+  if (rooms.size === 0) return null;
+  const manifest = isRecord(doc.manifest) ? doc.manifest : {};
+  const stationPackId = typeof manifest.id === "string" ? manifest.id.trim() : "";
+  if (!stationPackId) return null;
+  return { stationPackId, rooms };
+}
+
+/**
+ * Cross-audits multi-pack relay networks (`relays/*.json`), relay service SLA &
+ * government billing tariffs (`relays/service-v1.json`), relay manufacturing recipes
+ * (`relays/manufacture-v1.json`), governed hardware catalogs (`hardware/governed_hardware.json`),
+ * and optional station neighborhood packs (`atlas/neighborhood.*.json`) for room-ref verification.
+ */
+export function auditCatalogRelayHardwareEcosystem(
+  inputs: readonly RelayHardwareEcosystemPackInput[],
+  goods: GoodCatalogEntry[] = [],
+): CatalogRelayHardwareEcosystemReport {
+  const stationRoomsByPack = new Map<string, Set<string>>();
+  const knownGoods = new Set<string>(goods.map((g) => g.id).filter(Boolean));
+
+  interface StagedEcoPack {
+    packId: string;
+    role: RelayHardwarePackRole;
+    manifestId: string;
+    manifestVersion: number;
+    doc: JsonValue;
+  }
+  const ecoPacks: StagedEcoPack[] = [];
+  const maxRelayVersionByManifest = new Map<string, number>();
+  const relayManifestVersionOwners = new Map<string, string[]>();
+
+  for (let i = 0; i < inputs.length; i++) {
+    const inp = inputs[i];
+    if (!inp || !inp.doc) continue;
+
+    const st = extractStationRoomsForRelay(inp.doc);
+    if (st) {
+      const existing = stationRoomsByPack.get(st.stationPackId) ?? new Set<string>();
+      for (const r of st.rooms) existing.add(r);
+      stationRoomsByPack.set(st.stationPackId, existing);
+    }
+
+    const role = classifyRelayHardwarePackRole(inp.doc);
+    if (!role) continue;
+
+    const root = inp.doc as Record<string, unknown>;
+    const manifest = isRecord(root.manifest) ? root.manifest : {};
+    const manifestId = typeof manifest.id === "string" ? manifest.id.trim() : "";
+    let manifestVersion = 0;
+    if (typeof manifest.version === "number" && Number.isFinite(manifest.version) && manifest.version > 0) {
+      manifestVersion = Math.floor(manifest.version);
+    } else if (role === "relay_service" && isRecord(root.policy)) {
+      const pv = Number(root.policy.version ?? 0);
+      if (Number.isFinite(pv) && pv > 0) manifestVersion = Math.floor(pv);
+    }
+    const trimmedPackId = (inp.packId ?? "").trim();
+    const packId = trimmedPackId || manifestId || `infra_${i + 1}`;
+
+    ecoPacks.push({ packId, role, manifestId, manifestVersion, doc: inp.doc });
+
+    if (role === "relay_network" && manifestId) {
+      if (manifestVersion > 0) {
+        const curMax = maxRelayVersionByManifest.get(manifestId) ?? 0;
+        if (manifestVersion > curMax) maxRelayVersionByManifest.set(manifestId, manifestVersion);
+      }
+      const verKey = `${manifestId}@v${manifestVersion}`;
+      const owners = relayManifestVersionOwners.get(verKey) ?? [];
+      owners.push(packId);
+      relayManifestVersionOwners.set(verKey, owners);
+    }
+  }
+
+  const findings: RelayHardwareEcosystemFinding[] = [];
+  const packRows: RelayHardwarePackSummaryRow[] = [];
+
+  let relayNetworkCount = 0;
+  let relayServiceCount = 0;
+  let relayManufactureCount = 0;
+  let governedHardwareCount = 0;
+  let historicalSnapshotCount = 0;
+
+  let activeRelayNodeCount = 0;
+  let activeRelayPairCount = 0;
+  let activeTotalBandwidth = 0;
+  let activeCoveredRoomCount = 0;
+  const distinctStationsSet = new Set<string>();
+  let verifiedStationRoomRefs = 0;
+  let brokenStationRoomRefs = 0;
+  let billingGovernmentCount = 0;
+  const relayManufactureProductsSet = new Set<string>();
+  let totalMonthlyHardwareDies = 0;
+
+  for (const [verKey, owners] of [...relayManifestVersionOwners.entries()].sort(([a], [b]) =>
+    compareOrdinal(a, b),
+  )) {
+    if (owners.length > 1) {
+      const sortedOwners = [...owners].sort(compareOrdinal);
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_RELAY_MANIFEST_VERSION",
+        targetId: verKey,
+        message: `Duplicate relay network manifest '${verKey}' declared across packs: ${sortedOwners.join(", ")}.`,
+      });
+    }
+  }
+
+  for (const ep of ecoPacks) {
+    const root = ep.doc as Record<string, unknown>;
+    let isHistoricalSnapshot = false;
+    if (ep.role === "relay_network" && ep.manifestId && ep.manifestVersion > 0) {
+      const maxVer = maxRelayVersionByManifest.get(ep.manifestId) ?? ep.manifestVersion;
+      if (ep.manifestVersion < maxVer) {
+        isHistoricalSnapshot = true;
+        historicalSnapshotCount += 1;
+      }
+    }
+
+    if (ep.role === "relay_network") {
+      relayNetworkCount += 1;
+      const entriesObj = isRecord(root.entries) ? (root.entries as Record<string, unknown>) : {};
+      const relayEntryId = Object.keys(entriesObj)
+        .sort(compareOrdinal)
+        .find((eid) => {
+          const v = entriesObj[eid];
+          return isRecord(v) && v.kind === "relay_network" && isRecord(v.def);
+        });
+      const relayDef =
+        relayEntryId && isRecord(entriesObj[relayEntryId])
+          ? ((entriesObj[relayEntryId] as Record<string, unknown>).def as Record<string, unknown>)
+          : {};
+
+      const net = analyzeRelayNetwork(relayDef, 520, 220);
+      const failover = simulateRelayFailover(relayDef, null);
+      const bwInt = roundAwayFromZero(net.totalBandwidth);
+
+      let packErrs = 0;
+      let packWarns = 0;
+
+      for (const w of net.warnings) {
+        if (w.includes("single point of failure")) continue;
+        packErrs += 1;
+        findings.push({
+          severity: "error",
+          code: "RELAY_NETWORK_TOPOLOGY_ERROR",
+          targetId: ep.packId,
+          message: `Relay pack '${ep.packId}': ${w}`,
+        });
+      }
+
+      const rawNodes = isRecord(relayDef.nodes) ? relayDef.nodes : {};
+      const nodeIds = Object.keys(rawNodes).sort(compareOrdinal);
+      for (const nid of nodeIds) {
+        const ndObj = isRecord(rawNodes[nid]) ? (rawNodes[nid] as Record<string, unknown>) : {};
+        const place = isRecord(ndObj.place) ? ndObj.place : {};
+        const placePack = typeof place.pack === "string" ? place.pack.trim() : "";
+        const placeEntry = typeof place.entry === "string" ? place.entry.trim() : "";
+        if (!placePack || !placeEntry) {
+          packErrs += 1;
+          findings.push({
+            severity: "error",
+            code: "INVALID_RELAY_PLACE_REF",
+            targetId: `${ep.packId}:${nid}`,
+            message: `Relay node '${nid}' (${ep.packId}) is missing a station pack or room entry in 'place'.`,
+          });
+        } else {
+          if (!isHistoricalSnapshot) distinctStationsSet.add(placePack);
+          const knownRooms = stationRoomsByPack.get(placePack);
+          if (knownRooms) {
+            if (knownRooms.has(placeEntry)) {
+              if (!isHistoricalSnapshot) verifiedStationRoomRefs += 1;
+            } else {
+              if (!isHistoricalSnapshot) brokenStationRoomRefs += 1;
+              packErrs += 1;
+              findings.push({
+                severity: "error",
+                code: "UNKNOWN_RELAY_ROOM_REF",
+                targetId: `${placePack}:${placeEntry}`,
+                message: `Relay node '${nid}' (${ep.packId}) place references missing room '${placeEntry}' in station '${placePack}'.`,
+              });
+            }
+          }
+        }
+
+        const covList = Array.isArray(ndObj.coverage) ? ndObj.coverage : [];
+        for (const item of covList) {
+          if (!isRecord(item)) continue;
+          const covPack = typeof item.pack === "string" ? item.pack.trim() : "";
+          const covEntry = typeof item.entry === "string" ? item.entry.trim() : "";
+          if (!isHistoricalSnapshot && covPack) distinctStationsSet.add(covPack);
+          if (covPack && covEntry) {
+            const knownRooms = stationRoomsByPack.get(covPack);
+            if (knownRooms) {
+              if (knownRooms.has(covEntry)) {
+                if (!isHistoricalSnapshot) verifiedStationRoomRefs += 1;
+              } else {
+                if (!isHistoricalSnapshot) brokenStationRoomRefs += 1;
+                packErrs += 1;
+                findings.push({
+                  severity: "error",
+                  code: "UNKNOWN_RELAY_ROOM_REF",
+                  targetId: `${covPack}:${covEntry}`,
+                  message: `Relay node '${nid}' (${ep.packId}) coverage references missing room '${covEntry}' in station '${covPack}'.`,
+                });
+              }
+            }
+          }
+        }
+      }
+
+      const hasSpof =
+        net.singlePointOfFailureNode !== null ||
+        (failover.nodeCount >= 3 && failover.grade === "FRAGILE");
+      if (!isHistoricalSnapshot && hasSpof) {
+        packWarns += 1;
+        const spofTarget = net.singlePointOfFailureNode ?? ep.packId;
+        findings.push({
+          severity: "warning",
+          code: "RELAY_NETWORK_SPOF",
+          targetId: spofTarget,
+          message: `Relay pack '${ep.packId}' has single-point-of-failure hub '${net.singlePointOfFailureNode ?? "mesh"}' (failover resilience ${failover.resilienceScore}%).`,
+        });
+      }
+
+      if (!isHistoricalSnapshot) {
+        activeRelayNodeCount += net.nodes.length;
+        activeRelayPairCount += net.links.length;
+        activeTotalBandwidth += bwInt;
+        activeCoveredRoomCount += net.totalCoveredRooms;
+      }
+
+      const readinessScore = Math.max(0, Math.min(100, 100 - packErrs * 20 - packWarns * 10));
+      const readyForRelease = packErrs === 0 && readinessScore >= 85;
+      packRows.push({
+        packId: ep.packId,
+        role: ep.role,
+        manifestId: ep.manifestId,
+        manifestVersion: ep.manifestVersion,
+        isHistoricalSnapshot,
+        nodeCount: net.nodes.length,
+        pairCount: net.links.length,
+        bandwidthUnitsPerSec: bwInt,
+        coveredRoomCount: net.totalCoveredRooms,
+        failoverResiliencePct: failover.resilienceScore,
+        billingGovernmentCount: 0,
+        recipeCount: 0,
+        monthlyDies: 0,
+        readinessScore,
+        grade: governedHardwareGrade(readinessScore),
+        readyForRelease,
+        errorCount: packErrs,
+        warningCount: packWarns,
+      });
+    } else if (ep.role === "relay_service") {
+      relayServiceCount += 1;
+      const policy = isRecord(root.policy) ? root.policy : {};
+      const retail = isRecord(root.retail) ? root.retail : {};
+      const billing = isRecord(root.billing) ? root.billing : {};
+      const tariff = isRecord(billing.tariff) ? billing.tariff : null;
+
+      let packErrs = 0;
+      let packWarns = 0;
+      const addSvcErr = (detail: string): void => {
+        packErrs += 1;
+        findings.push({
+          severity: "error",
+          code: "RELAY_SERVICE_POLICY_INVALID",
+          targetId: ep.packId,
+          message: `Relay service '${ep.packId}': ${detail}`,
+        });
+      };
+
+      const bytesPerUnit = Number(policy.bytes_per_unit ?? 0);
+      const shortMsg = Number(policy.short_message_bytes ?? 0);
+      const burstUnits = Number(policy.burst_units ?? 0);
+      const stdDelay = Number(policy.standard_delay_s ?? -1);
+      const defMin = Number(policy.deferred_min_s ?? 0);
+      const winPeriod = Number(policy.window_period_s ?? 0);
+      const winDur = Number(policy.window_duration_s ?? 0);
+      const aging = Number(policy.aging_s ?? 0);
+
+      if (!Number.isFinite(bytesPerUnit) || bytesPerUnit <= 0) addSvcErr("policy.bytes_per_unit must be positive.");
+      if (!Number.isFinite(shortMsg) || shortMsg <= 0 || shortMsg < bytesPerUnit) {
+        addSvcErr("policy.short_message_bytes must be >= policy.bytes_per_unit.");
+      }
+      if (!Number.isFinite(burstUnits) || burstUnits <= 0) addSvcErr("policy.burst_units must be positive.");
+      if (!Number.isFinite(stdDelay) || stdDelay < 0) addSvcErr("policy.standard_delay_s cannot be negative.");
+      if (!Number.isFinite(defMin) || defMin <= stdDelay) {
+        addSvcErr("policy.deferred_min_s must exceed policy.standard_delay_s.");
+      }
+      if (!Number.isFinite(winPeriod) || winPeriod <= 0) addSvcErr("policy.window_period_s must be positive.");
+      if (!Number.isFinite(winDur) || winDur <= 0 || (winPeriod > 0 && winDur > winPeriod)) {
+        addSvcErr("policy.window_duration_s must lie in 1..window_period_s.");
+      }
+      if (!Number.isFinite(aging) || aging <= 0) addSvcErr("policy.aging_s must be positive.");
+
+      const rStd = Number(retail.standard_minor ?? 0);
+      const rPri = Number(retail.priority_minor ?? 0);
+      const rQuote = Number(retail.quote_secs ?? 0);
+      const rRes = Number(retail.reservation_secs ?? 0);
+
+      if (!Number.isFinite(rStd) || rStd <= 0) addSvcErr("retail.standard_minor must be positive.");
+      if (!Number.isFinite(rPri) || rPri <= rStd) addSvcErr("retail.priority_minor must exceed retail.standard_minor.");
+      if (!Number.isFinite(rQuote) || rQuote <= 0) addSvcErr("retail.quote_secs must be positive.");
+      if (!Number.isFinite(rRes) || rRes <= 0 || rRes < rQuote) {
+        addSvcErr("retail.reservation_secs must be >= retail.quote_secs.");
+      }
+
+      let tPri = 0;
+      let tSov = 0;
+      if (!tariff) {
+        addSvcErr("billing.tariff object is missing.");
+      } else {
+        const tPeriod = Number(tariff.period_secs ?? 0);
+        const tStd = Number(tariff.standard_minor ?? 0);
+        tPri = Number(tariff.priority_minor ?? 0);
+        tSov = Number(tariff.sovereign_minor ?? 0);
+        const tQuote = Number(tariff.quote_secs ?? 0);
+        if (!Number.isFinite(tPeriod) || tPeriod <= 0) addSvcErr("billing.tariff.period_secs must be positive.");
+        if (!Number.isFinite(tStd) || tStd <= 0) addSvcErr("billing.tariff.standard_minor must be positive.");
+        if (!Number.isFinite(tPri) || tPri <= tStd) {
+          addSvcErr("billing.tariff.priority_minor must exceed billing.tariff.standard_minor.");
+        }
+        if (!Number.isFinite(tSov) || tSov <= tPri) {
+          addSvcErr("billing.tariff.sovereign_minor must exceed billing.tariff.priority_minor.");
+        }
+        if (!Number.isFinite(tQuote) || tQuote <= 0) addSvcErr("billing.tariff.quote_secs must be positive.");
+      }
+
+      const rawGovs = Array.isArray(billing.governments) ? billing.governments : [];
+      let validGovCount = 0;
+      for (const g of rawGovs) {
+        if (!isRecord(g)) continue;
+        const port = typeof g.port === "string" ? g.port.trim() : "";
+        const inst = typeof g.institution === "string" ? g.institution.trim() : "";
+        const gov = typeof g.government === "string" ? g.government.trim() : "";
+        if (port && inst && gov) validGovCount += 1;
+      }
+      if (validGovCount === 0) {
+        addSvcErr("billing.governments must register at least one government port.");
+      }
+      billingGovernmentCount += validGovCount;
+
+      if (rStd > 0 && rPri > rStd && rPri < rStd * 2) {
+        packWarns += 1;
+        findings.push({
+          severity: "warning",
+          code: "RELAY_TARIFF_FLAT_PREMIUM",
+          targetId: ep.packId,
+          message: `Relay service '${ep.packId}' retail priority (${rPri}) is less than 2x standard (${rStd}).`,
+        });
+      }
+      if (tPri > 0 && tSov > tPri && tSov < tPri * 2) {
+        packWarns += 1;
+        findings.push({
+          severity: "warning",
+          code: "RELAY_TARIFF_FLAT_PREMIUM",
+          targetId: ep.packId,
+          message: `Relay service '${ep.packId}' sovereign tariff (${tSov}) is less than 2x priority (${tPri}).`,
+        });
+      }
+
+      const readinessScore = Math.max(0, Math.min(100, 100 - packErrs * 20 - packWarns * 10));
+      const readyForRelease = packErrs === 0 && readinessScore >= 85;
+      packRows.push({
+        packId: ep.packId,
+        role: ep.role,
+        manifestId: ep.manifestId,
+        manifestVersion: ep.manifestVersion,
+        isHistoricalSnapshot: false,
+        nodeCount: 0,
+        pairCount: 0,
+        bandwidthUnitsPerSec: 0,
+        coveredRoomCount: 0,
+        failoverResiliencePct: 0,
+        billingGovernmentCount: validGovCount,
+        recipeCount: 0,
+        monthlyDies: 0,
+        readinessScore,
+        grade: governedHardwareGrade(readinessScore),
+        readyForRelease,
+        errorCount: packErrs,
+        warningCount: packWarns,
+      });
+    } else if (ep.role === "relay_manufacture") {
+      relayManufactureCount += 1;
+      const entriesObj = isRecord(root.entries) ? (root.entries as Record<string, unknown>) : {};
+      const rIds = Object.keys(entriesObj).sort(compareOrdinal);
+      let recipeCount = 0;
+      let packErrs = 0;
+      let packWarns = 0;
+
+      for (const rid of rIds) {
+        const raw = entriesObj[rid];
+        if (!isRecord(raw) || raw.kind !== "recipe" || !isRecord(raw.def)) continue;
+        recipeCount += 1;
+        const def = raw.def;
+        const wu = Number(def.work_units ?? 0);
+        const ins = Array.isArray(def.inputs) ? def.inputs : [];
+        const outs = Array.isArray(def.outputs) ? def.outputs : [];
+        if (!Number.isFinite(wu) || wu <= 0 || ins.length === 0 || outs.length === 0) {
+          packErrs += 1;
+          findings.push({
+            severity: "error",
+            code: "HARDWARE_PACK_NOT_READY",
+            targetId: `${ep.packId}:${rid}`,
+            message: `Relay manufacture recipe '${rid}' (${ep.packId}) has invalid work_units or empty inputs/outputs.`,
+          });
+        }
+        for (const o of outs) {
+          if (isRecord(o) && typeof o.commodity === "string" && o.commodity.trim()) {
+            relayManufactureProductsSet.add(o.commodity.trim());
+          }
+        }
+        if (knownGoods.size > 0) {
+          for (const inpLine of ins) {
+            if (!isRecord(inpLine) || typeof inpLine.commodity !== "string") continue;
+            const c = inpLine.commodity.trim();
+            if (c && !knownGoods.has(c)) {
+              packWarns += 1;
+              findings.push({
+                severity: "warning",
+                code: "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+                targetId: `${ep.packId}:${c}`,
+                message: `Relay manufacture recipe '${rid}' (${ep.packId}) references unknown feedstock commodity '${c}'.`,
+              });
+            }
+          }
+        }
+      }
+
+      const readinessScore = Math.max(0, Math.min(100, 100 - packErrs * 20 - packWarns * 10));
+      const readyForRelease = packErrs === 0 && readinessScore >= 85;
+      packRows.push({
+        packId: ep.packId,
+        role: ep.role,
+        manifestId: ep.manifestId,
+        manifestVersion: ep.manifestVersion,
+        isHistoricalSnapshot: false,
+        nodeCount: 0,
+        pairCount: 0,
+        bandwidthUnitsPerSec: 0,
+        coveredRoomCount: 0,
+        failoverResiliencePct: 0,
+        billingGovernmentCount: 0,
+        recipeCount,
+        monthlyDies: 0,
+        readinessScore,
+        grade: governedHardwareGrade(readinessScore),
+        readyForRelease,
+        errorCount: packErrs,
+        warningCount: packWarns,
+      });
+    } else if (ep.role === "governed_hardware") {
+      governedHardwareCount += 1;
+      const ready = analyzeGovernedHardwarePackReadiness(ep.doc, goods);
+      totalMonthlyHardwareDies += ready.totalMonthlyDies;
+
+      if (!ready.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "HARDWARE_PACK_NOT_READY",
+          targetId: ep.packId,
+          message: `Governed hardware pack '${ep.packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
+        });
+      }
+      if (goods.length > 0 && ready.unknownDieChainGoodCount > 0) {
+        findings.push({
+          severity: "warning",
+          code: "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+          targetId: ep.packId,
+          message: `Governed hardware pack '${ep.packId}' references ${ready.unknownDieChainGoodCount} unknown die-chain feedstock good(s).`,
+        });
+      }
+
+      packRows.push({
+        packId: ep.packId,
+        role: ep.role,
+        manifestId: ep.manifestId,
+        manifestVersion: ep.manifestVersion,
+        isHistoricalSnapshot: false,
+        nodeCount: 0,
+        pairCount: 0,
+        bandwidthUnitsPerSec: 0,
+        coveredRoomCount: 0,
+        failoverResiliencePct: 0,
+        billingGovernmentCount: 0,
+        recipeCount: ready.recipeCount,
+        monthlyDies: ready.totalMonthlyDies,
+        readinessScore: ready.readinessScore,
+        grade: ready.grade,
+        readyForRelease: ready.readyForRelease,
+        errorCount: ready.totalErrors,
+        warningCount: ready.totalWarnings,
+      });
+    }
+  }
+
+  const totalEcosystemPacks = packRows.length;
+  const activePackCount = totalEcosystemPacks - historicalSnapshotCount;
+  const readyPackCount = packRows.filter((p) => p.readyForRelease).length;
+  const blockedPackCount = totalEcosystemPacks - readyPackCount;
+  const relayManufactureProducts = [...relayManufactureProductsSet].sort(compareOrdinal);
+
+  if (totalEcosystemPacks === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_INFRASTRUCTURE_ECOSYSTEM",
+      targetId: "ecosystem",
+      message: "No valid relay network, relay service, relay manufacture, or governed hardware packs were supplied to audit.",
+    });
+  } else {
+    if (relayNetworkCount > 0 && relayServiceCount === 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_RELAY_SERVICE_CONFIG",
+        targetId: "relay_service",
+        message: "Relay ecosystem defines network topologies without a relay service policy & tariff pack.",
+      });
+    }
+    if (relayNetworkCount > 0 && !relayManufactureProductsSet.has("relay_pair")) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_RELAY_MANUFACTURE_SUPPLY",
+        targetId: "relay_manufacture",
+        message: "Relay ecosystem has no manufacturing recipe producing 'relay_pair' replacement hardware.",
+      });
+    }
+    if (relayNetworkCount === 0 && (relayServiceCount > 0 || relayManufactureCount > 0)) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_RELAY_NETWORK_PACK",
+        targetId: "relay_network",
+        message: "Relay service or manufacture packs are staged without an active relay_network topology pack.",
+      });
+    }
+  }
+
+  packRows.sort(
+    (a, b) =>
+      (a.isHistoricalSnapshot ? 1 : 0) - (b.isHistoricalSnapshot ? 1 : 0) ||
+      (a.readyForRelease ? 1 : 0) - (b.readyForRelease ? 1 : 0) ||
+      a.readinessScore - b.readinessScore ||
+      b.errorCount - a.errorCount ||
+      compareOrdinal(a.packId, b.packId),
+  );
+
+  findings.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      compareOrdinal(a.code, b.code) ||
+      compareOrdinal(a.targetId, b.targetId) ||
+      compareOrdinal(a.message, b.message),
+  );
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.length - errorCount;
+  const ecosystemScore =
+    totalEcosystemPacks === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
+  const grade = governedHardwareGrade(ecosystemScore);
+  const distinctStationsCovered = distinctStationsSet.size;
+
+  const summary = `Relay & Hardware Matrix Grade ${grade} (${ecosystemScore}%) · ${readyPackCount}/${totalEcosystemPacks} packs (${historicalSnapshotCount} hist) · ${activeRelayNodeCount} nodes / ${activeRelayPairCount} pairs (${activeTotalBandwidth} u/s) · ${billingGovernmentCount} govs · ${totalMonthlyHardwareDies} dies/mo · ${errorCount}e/${warningCount}w`;
+
+  const productsStr = relayManufactureProducts.length > 0 ? relayManufactureProducts.join(", ") : "none";
+  const mdLines: string[] = [
+    "## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${ecosystemScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalEcosystemPacks} pack(s) (${activePackCount} active, ${historicalSnapshotCount} historical, ${readyPackCount}/${totalEcosystemPacks} release-ready) · ${relayNetworkCount} network / ${relayServiceCount} service / ${relayManufactureCount} mfg / ${governedHardwareCount} hardware`,
+    `- **Active Relay Mesh:** ${activeRelayNodeCount} node(s), ${activeRelayPairCount} pair(s), ${activeTotalBandwidth} u/s, ${activeCoveredRoomCount} covered rooms across ${distinctStationsCovered} station(s) (${verifiedStationRoomRefs} verified / ${brokenStationRoomRefs} broken refs)`,
+    `- **Governance & Supply:** ${billingGovernmentCount} billing government(s) · ${totalMonthlyHardwareDies} monthly core dies · Relay products: ${productsStr}`,
+  ];
+
+  if (packRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Ecosystem Packs (Weakest First)",
+      "",
+      "| Pack | Role | Version | Readiness | Key Metric | Status |",
+      "| :--- | :--- | :---: | :---: | :--- | :---: |",
+    );
+    for (const pr of packRows) {
+      const verStr = pr.manifestVersion > 0 ? `v${pr.manifestVersion}` : "-";
+      let metric = "";
+      if (pr.role === "relay_network") {
+        metric = `${pr.nodeCount}n/${pr.pairCount}p · ${pr.bandwidthUnitsPerSec} u/s · ${pr.failoverResiliencePct}% res`;
+      } else if (pr.role === "relay_service") {
+        metric = `${pr.billingGovernmentCount} govs`;
+      } else if (pr.role === "relay_manufacture") {
+        metric = `${pr.recipeCount} recipes`;
+      } else {
+        metric = `${pr.monthlyDies} dies/mo · ${pr.recipeCount} recipes`;
+      }
+      const status = pr.isHistoricalSnapshot ? "historical" : pr.readyForRelease ? "ready" : "blocked";
+      mdLines.push(
+        `| \`${pr.packId}\` | ${pr.role} | ${verStr} | ${pr.grade} (${pr.readinessScore}%) | ${metric} | ${status} |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalEcosystemPacks,
+    activePackCount,
+    historicalSnapshotCount,
+    readyPackCount,
+    blockedPackCount,
+    relayNetworkCount,
+    relayServiceCount,
+    relayManufactureCount,
+    governedHardwareCount,
+    activeRelayNodeCount,
+    activeRelayPairCount,
+    activeTotalBandwidth,
+    activeCoveredRoomCount,
+    distinctStationsCovered,
+    verifiedStationRoomRefs,
+    brokenStationRoomRefs,
+    billingGovernmentCount,
+    relayManufactureProducts,
+    totalMonthlyHardwareDies,
+    errorCount,
+    warningCount,
+    ecosystemScore,
+    grade,
+    packs: packRows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

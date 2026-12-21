@@ -130,6 +130,7 @@ import {
   analyzeRelayNetwork,
   applyGovernedHardwarePreset,
   applyHardwareRecipePreset,
+  auditCatalogRelayHardwareEcosystem,
   hardenRelayRedundancy,
   healGovernedHardwarePack,
   simulateGovernedFabMonth,
@@ -11376,6 +11377,20 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(auditCatalogBallisticsPowerSuite(bpsSec.degradedSupportSuite)).toEqual(
         bpsSec.expectedDegraded,
       );
+    }
+
+    // Multi-Pack Relay Infrastructure, Service Tariff & Governed Hardware Ecosystem Matrix (engine #157)
+    {
+      const rheSec = FIXTURE.catalogRelayHardwareEcosystemMatrix;
+      expect(
+        auditCatalogRelayHardwareEcosystem(rheSec.shippedInfrastructure, rheSec.goodsCatalog),
+      ).toEqual(rheSec.expectedShipped);
+      expect(
+        auditCatalogRelayHardwareEcosystem(rheSec.degradedInfrastructure, rheSec.goodsCatalog),
+      ).toEqual(rheSec.expectedDegraded);
+      expect(
+        auditCatalogRelayHardwareEcosystem(rheSec.partialServiceOnly, rheSec.goodsCatalog),
+      ).toEqual(rheSec.expectedPartialServiceOnly);
     }
   });
 });
