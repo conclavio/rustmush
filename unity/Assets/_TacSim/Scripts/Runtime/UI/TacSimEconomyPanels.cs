@@ -2805,6 +2805,15 @@ namespace TacSim.UI
         private Button _invSzrChartBtn;
         public TacticsSalvageTitleRulesPlan LatestTacticsSalvageTitleRules { get; private set; }
         public InventoryPoolSeizureRulesPlan LatestInventoryPoolSeizureRules { get; private set; }
+        // Wave XS (PR 258): Field-Unit Condition & Hull Epochs + Workshop Stripping & Contraband Hot Parts
+        private Button _tacCndTvBtn;
+        private Button _tacCndSalvageBtn;
+        private Button _tacCndBayBtn;
+        private Button _tacWksBayBtn;
+        private Button _tacWksWorksBtn;
+        private Button _tacWksSalvageBtn;
+        public TacticsFieldConditionRulesPlan LatestTacticsFieldConditionRules { get; private set; }
+        public TacticsWorkshopContrabandRulesPlan LatestTacticsWorkshopContrabandRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5419,6 +5428,12 @@ namespace TacSim.UI
                 "inv_szr_market" => _invSzrMarketBtn,
                 "inv_szr_ship" => _invSzrShipBtn,
                 "inv_szr_chart" => _invSzrChartBtn,
+                "tac_cnd_tv" => _tacCndTvBtn,
+                "tac_cnd_salvage" => _tacCndSalvageBtn,
+                "tac_cnd_bay" => _tacCndBayBtn,
+                "tac_wks_bay" => _tacWksBayBtn,
+                "tac_wks_works" => _tacWksWorksBtn,
+                "tac_wks_salvage" => _tacWksSalvageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8650,6 +8665,14 @@ namespace TacSim.UI
             _invSzrMarketBtn = null;
             _invSzrShipBtn = null;
             _invSzrChartBtn = null;
+            LatestTacticsFieldConditionRules = null;
+            LatestTacticsWorkshopContrabandRules = null;
+            _tacCndTvBtn = null;
+            _tacCndSalvageBtn = null;
+            _tacCndBayBtn = null;
+            _tacWksBayBtn = null;
+            _tacWksWorksBtn = null;
+            _tacWksSalvageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15408,6 +15431,14 @@ namespace TacSim.UI
             _invSzrMarketBtn = null;
             _invSzrShipBtn = null;
             _invSzrChartBtn = null;
+            LatestTacticsFieldConditionRules = null;
+            LatestTacticsWorkshopContrabandRules = null;
+            _tacCndTvBtn = null;
+            _tacCndSalvageBtn = null;
+            _tacCndBayBtn = null;
+            _tacWksBayBtn = null;
+            _tacWksWorksBtn = null;
+            _tacWksSalvageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25012,6 +25043,36 @@ namespace TacSim.UI
                 SetRect(_invSzrShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _invSzrChartBtn = CreateButton(szrcXr.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(szrChartCmdXr));
                 SetRect(_invSzrChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsFieldConditionRules = TacSimEconomyParsers.BuildTacticsFieldConditionRulesAdvisor(tradeForIndustry);
+                var cndXs = LatestTacticsFieldConditionRules;
+                var cndcXs = CreateCardRow(_industryOrderCardsRoot, "TacticsFieldConditionRulesCard", new Color(0.22f, 0.25f, 0.25f, 0.96f), 40f);
+                var cndlXs = CreateText(cndcXs.transform, $"[FIELD CONDITION: {cndXs.StatusLabel}] {cndXs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cndlXs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cndTvCmdXs = cndXs.CheckTvCommand;
+                string cndSalvageCmdXs = cndXs.CheckSalvageCommand;
+                string cndBayCmdXs = cndXs.CheckBayCommand;
+                _tacCndTvBtn = CreateButton(cndcXs.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cndTvCmdXs));
+                SetRect(_tacCndTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacCndSalvageBtn = CreateButton(cndcXs.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cndSalvageCmdXs));
+                SetRect(_tacCndSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacCndBayBtn = CreateButton(cndcXs.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cndBayCmdXs));
+                SetRect(_tacCndBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsWorkshopContrabandRules = TacSimEconomyParsers.BuildTacticsWorkshopContrabandRulesAdvisor(tradeForIndustry);
+                var wksXs = LatestTacticsWorkshopContrabandRules;
+                var wkscXs = CreateCardRow(_industryOrderCardsRoot, "TacticsWorkshopContrabandRulesCard", new Color(0.26f, 0.21f, 0.22f, 0.96f), 40f);
+                var wkslXs = CreateText(wkscXs.transform, $"[HOT PARTS: {wksXs.StatusLabel}] {wksXs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wkslXs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wksBayCmdXs = wksXs.CheckBayCommand;
+                string wksWorksCmdXs = wksXs.CheckWorksCommand;
+                string wksSalvageCmdXs = wksXs.CheckSalvageCommand;
+                _tacWksBayBtn = CreateButton(wkscXs.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wksBayCmdXs));
+                SetRect(_tacWksBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacWksWorksBtn = CreateButton(wkscXs.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wksWorksCmdXs));
+                SetRect(_tacWksWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacWksSalvageBtn = CreateButton(wkscXs.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wksSalvageCmdXs));
+                SetRect(_tacWksSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

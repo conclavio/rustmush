@@ -537,6 +537,8 @@ import {
   buildTacticsTowRecoveryRulesAdvisor,
   buildTacticsSalvageTitleRulesAdvisor,
   buildInventoryPoolSeizureRulesAdvisor,
+  buildTacticsFieldConditionRulesAdvisor,
+  buildTacticsWorkshopContrabandRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12303,5 +12305,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(szr.checkMarketCommand).toBe("+market");
     expect(szr.checkShipCommand).toBe("+ship");
     expect(szr.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave XS: exposes field-unit condition (6 states, 1,024 units, open epochs) and workshop contraband hot parts (2,048 caps, pending-title bay block) rules", () => {
+    // 1. Field-Unit Condition & Hull Epoch Ledger
+    const cnd = buildTacticsFieldConditionRulesAdvisor({});
+    expect(cnd.status).toBe("tactics_field_unit_condition_rules_ready");
+    expect(cnd.maxFieldCustodyUnits).toBe(1024);
+    expect(cnd.componentConditionsCount).toBe(5);
+    expect(cnd.sectionConditionsCount).toBe(5);
+    expect(cnd.operationalStatesCount).toBe(6);
+    expect(cnd.survivingSectionsKeepComponentsAcrossMissionKill).toBe(true);
+    expect(cnd.recoverableDefeatsKeepHullEpochOpenUntilBaseRecovery).toBe(true);
+    expect(cnd.refusesOocRollbackAndRevisionRegressionOnIcUnits).toBe(true);
+    expect(cnd.rules).toHaveLength(3);
+    expect(cnd.checkTvCommand).toBe("+tv");
+    expect(cnd.checkSalvageCommand).toBe("+salvage");
+    expect(cnd.checkBayCommand).toBe("+bay ship");
+
+    // 2. Workshop Stripping & Contraband Hot-Part Rules
+    const wks = buildTacticsWorkshopContrabandRulesAdvisor({});
+    expect(wks.status).toBe("tactics_workshop_strip_contraband_rules_ready");
+    expect(wks.maxStrippedComponents).toBe(2048);
+    expect(wks.maxWorkshopOrders).toBe(2048);
+    expect(wks.contrabandReasonsCount).toBe(2);
+    expect(wks.stripAuthorizationModesCount).toBe(3);
+    expect(wks.bayStripRefusedWhileSalvageTitlePending).toBe(true);
+    expect(wks.contrabandHotPartsRefusedByLawfulWorkshopsUntilCleared).toBe(true);
+    expect(wks.unlawfulFieldHotStripLogsBlackBoxSilently).toBe(true);
+    expect(wks.rules).toHaveLength(3);
+    expect(wks.checkBayCommand).toBe("+bay ship");
+    expect(wks.checkWorksCommand).toBe("+works");
+    expect(wks.checkSalvageCommand).toBe("+salvage");
   });
 });
