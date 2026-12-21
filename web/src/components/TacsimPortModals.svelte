@@ -690,6 +690,8 @@
     buildIndustryPreparedProviderRulesAdvisor,
     buildInventoryCoreInputCustodyRulesAdvisor,
     buildEconomyIdempotencyBloomRulesAdvisor,
+    buildEconomyConfigLimitsRulesAdvisor,
+    buildEconomyEventObserverRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4672,6 +4674,12 @@
   );
   const liveEconomyIdempotencyBloomRules = $derived(
     buildEconomyIdempotencyBloomRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyConfigLimitsRules = $derived(
+    buildEconomyConfigLimitsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyEventObserverRules = $derived(
+    buildEconomyEventObserverRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26439,6 +26447,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyIdempotencyBloomRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Economy Config Caps &amp; Declared Cadences (50,000 Major · 32 Clocks · 3/8 Catch-Up)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyConfigLimitsRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyConfigLimitsRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyConfigLimitsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy config limits 50000 major live mint cap 32 declared cadences 32b names world ic and real utc only and catch up default 3 max 8">
+                  <div class="order-card-head">
+                    <strong>Economy Config Limits</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyConfigLimitsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyConfigLimitsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Post-Commit Economy Event Observer Seam (Depth 4 · IDs/Kinds Only · DropGuard)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyEventObserverRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyEventObserverRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyEventObserverRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy post commit event observer seam identifier and kind only events frozen observer table depth cap four panic safe drop guard and level two dropped page escalation">
+                  <div class="order-card-head">
+                    <strong>Event Observer Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyEventObserverRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyEventObserverRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

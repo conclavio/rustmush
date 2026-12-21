@@ -60664,3 +60664,135 @@ export function buildEconomyIdempotencyBloomRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface EconomyConfigLimitsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyConfigLimitsRulesPlan {
+  defaultMintObligationCapMajor: number;
+  maxDeclaredCadences: number;
+  maxCadenceNameBytes: number;
+  defaultCatchUp: number;
+  maxCatchUpCap: number;
+  declaredClockSourcesCount: number;
+  mintCapReadLiveAtEverySettlement: boolean;
+  wholeTableValidatedRefusesStartOnInvalidOr33rd: boolean;
+  rules: EconomyConfigLimitsRuleRow[];
+  status: "economy_config_limits_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildEconomyConfigLimitsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyConfigLimitsRulesPlan {
+  const rules: EconomyConfigLimitsRuleRow[] = [
+    {
+      id: "live_mint_obligation_cap_bounds_faucet_blast_radius",
+      label: "50,000-Major Default Faucet Mint Obligation Cap Read Live Every Settlement",
+      valueText: "Default 50,000 major/period · Per-instrument overrides · Live check every sweep (not frozen at creation)",
+      detail: "Hard invariants (conservation, durable acknowledgment, org spending rights) are never configurable; only the per-period faucet mint obligation cap (default 50,000 major units) is tunable, read live at every settlement so reductions apply immediately.",
+    },
+    {
+      id: "declared_cadence_table_caps_32_stanzas_with_32b_names_and_catchup_bounds",
+      label: "Declared Cadence Config Caps 32 Clocks, 32B Names & 1..=8 Catch-Up (Default 3)",
+      valueText: "Max 32 declared cadences · 1..=32B canonical names · Catch-up default 3, max 8 · Positive period required",
+      detail: "The economy.cadences table validates whole before startup, refusing any bad name, non-positive period, catch-up above 8, or 33rd clock rather than registering an unreadable cadence.",
+    },
+    {
+      id: "declared_clocks_restrict_to_world_ic_and_real_utc_only",
+      label: "Declared Clocks Permit world_ic & real_utc Only; Manual Clocks Stay Runtime-Only",
+      valueText: "2 declared sources (world_ic default, real_utc) · Manual campaign clocks stay runtime-created",
+      detail: "Because a configuration file has no human hand to step a manual campaign clock, declared stanzas accept only world_ic or real_utc while manual cadences remain runtime-created.",
+    },
+  ];
+  return {
+    defaultMintObligationCapMajor: 50000,
+    maxDeclaredCadences: 32,
+    maxCadenceNameBytes: 32,
+    defaultCatchUp: 3,
+    maxCatchUpCap: 8,
+    declaredClockSourcesCount: 2,
+    mintCapReadLiveAtEverySettlement: true,
+    wholeTableValidatedRefusesStartOnInvalidOr33rd: true,
+    rules,
+    status: "economy_config_limits_rules_ready",
+    statusLabel: "50,000 Major Live Mint Cap · 32 Declared Cadences (32B) · Catch-Up 3/8",
+    advisoryNote:
+      "Ruleset economy config caps faucet-funded mint obligations at 50,000 major units per period read live every settlement, and validates up to 32 declared cadences (32B names, world_ic/real_utc only, catch-up default 3 max 8) whole at startup.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface EconomyEventObserverRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyEventObserverRulesPlan {
+  maxObserverDepth: number;
+  eventsCarryIdsAndKindsOnlyNoAmountsOrCause: boolean;
+  emittedPostCommitAfterDurableAckGate: boolean;
+  observerTableFrozenAtWiring: boolean;
+  dropGuardRestoresDepthCounterEvenOnPanic: boolean;
+  depthCapDropOpensDedupedLevel2Page: boolean;
+  rules: EconomyEventObserverRuleRow[];
+  status: "economy_event_observer_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyEventObserverRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyEventObserverRulesPlan {
+  const rules: EconomyEventObserverRuleRow[] = [
+    {
+      id: "economic_events_carry_ids_and_kinds_only_preventing_observer_leaks",
+      label: "EconomicEvent Carries Identifiers & Kinds Only — Zero Amounts, Parties or Cause Text",
+      valueText: "No amounts, payers, or staff reasons in events · Observers query detail under viewer disclosure rules",
+      detail: "Because outbound economic events fan out to every wired observer and log, EconomicEvent omits amounts, parties, and cause strings so observers needing details must query through the viewer-scoped disclosure filter.",
+    },
+    {
+      id: "post_commit_after_durable_ack_with_wiring_frozen_observer_table",
+      label: "Post-Commit After Durable Acknowledgment & Wiring-Frozen Observer Table",
+      valueText: "Emitted only after journal commit + durable gate · Frozen ObserverTable at startup wiring",
+      detail: "Events fire only after install_commit and the durable acknowledgment gate so no observer ever sees rollbackable state, and the observer table freezes at module wiring so visibility never varies over time.",
+    },
+    {
+      id: "depth_cap_four_drop_guard_unwind_safety_and_level2_deduped_page",
+      label: "Depth Cap 4, Panic-Safe DropGuard & Level-2 Deduped DroppedPage Escalation",
+      valueText: "Max re-entrancy depth 4 · Thread-local DepthGuard unwinds on panic · Deduped DroppedPage subject",
+      detail: "A thread-local DepthGuard restores the counter even across observer panics, while chains reaching depth 4 drop safely and open one deduped level-2 escalation (using DroppedPage rather than Economy so freeze pages are never masked).",
+    },
+  ];
+  return {
+    maxObserverDepth: 4,
+    eventsCarryIdsAndKindsOnlyNoAmountsOrCause: true,
+    emittedPostCommitAfterDurableAckGate: true,
+    observerTableFrozenAtWiring: true,
+    dropGuardRestoresDepthCounterEvenOnPanic: true,
+    depthCapDropOpensDedupedLevel2Page: true,
+    rules,
+    status: "economy_event_observer_rules_ready",
+    statusLabel: "IDs/Kinds Only · Post-Commit Ack · Depth Cap 4 · Panic-Safe DropGuard",
+    advisoryNote:
+      "Economy's wiring-frozen post-commit observer seam emits identifier-and-kind-only events after the durable acknowledgment gate, enforcing re-entrancy depth cap 4 via a panic-safe DepthGuard and opening a deduped level-2 DroppedPage alert on overflow.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}

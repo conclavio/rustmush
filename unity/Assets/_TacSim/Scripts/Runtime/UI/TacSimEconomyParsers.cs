@@ -35483,6 +35483,54 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyIdempotencyBloomRuleRow { Id = "deterministic_sha256_double_hashing_and_bounded_word_patches", Label = "Deterministic Cross-Machine Double Hashing & Bounded Word Patches", ValueText = "Deterministic SHA-256 halves (h1 + i*h2) mod m · At most 14 patched words · Full-replay rebuildable", Detail = "Kirsch-Mitzenmacher double hashing derives two 64-bit halves from namespaced SHA-256 digests identically across machines and boots, preparing bounded word patches (at most 14 u64 words) that ride in checkpoint parts and rebuild cleanly on full replay." });
             return plan;
         }
+
+        public static EconomyConfigLimitsRulesPlan BuildEconomyConfigLimitsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyConfigLimitsRulesPlan
+            {
+                DefaultMintObligationCapMajor = 50000,
+                MaxDeclaredCadences = 32,
+                MaxCadenceNameBytes = 32,
+                DefaultCatchUp = 3,
+                MaxCatchUpCap = 8,
+                DeclaredClockSourcesCount = 2,
+                MintCapReadLiveAtEverySettlement = true,
+                WholeTableValidatedRefusesStartOnInvalidOr33rd = true,
+                Status = "economy_config_limits_rules_ready",
+                StatusLabel = "50,000 Major Live Mint Cap · 32 Declared Cadences (32B) · Catch-Up 3/8",
+                AdvisoryNote = "Ruleset economy config caps faucet-funded mint obligations at 50,000 major units per period read live every settlement, and validates up to 32 declared cadences (32B names, world_ic/real_utc only, catch-up default 3 max 8) whole at startup.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new EconomyConfigLimitsRuleRow { Id = "live_mint_obligation_cap_bounds_faucet_blast_radius", Label = "50,000-Major Default Faucet Mint Obligation Cap Read Live Every Settlement", ValueText = "Default 50,000 major/period · Per-instrument overrides · Live check every sweep (not frozen at creation)", Detail = "Hard invariants (conservation, durable acknowledgment, org spending rights) are never configurable; only the per-period faucet mint obligation cap (default 50,000 major units) is tunable, read live at every settlement so reductions apply immediately." });
+            plan.Rules.Add(new EconomyConfigLimitsRuleRow { Id = "declared_cadence_table_caps_32_stanzas_with_32b_names_and_catchup_bounds", Label = "Declared Cadence Config Caps 32 Clocks, 32B Names & 1..=8 Catch-Up (Default 3)", ValueText = "Max 32 declared cadences · 1..=32B canonical names · Catch-up default 3, max 8 · Positive period required", Detail = "The economy.cadences table validates whole before startup, refusing any bad name, non-positive period, catch-up above 8, or 33rd clock rather than registering an unreadable cadence." });
+            plan.Rules.Add(new EconomyConfigLimitsRuleRow { Id = "declared_clocks_restrict_to_world_ic_and_real_utc_only", Label = "Declared Clocks Permit world_ic & real_utc Only; Manual Clocks Stay Runtime-Only", ValueText = "2 declared sources (world_ic default, real_utc) · Manual campaign clocks stay runtime-created", Detail = "Because a configuration file has no human hand to step a manual campaign clock, declared stanzas accept only world_ic or real_utc while manual cadences remain runtime-created." });
+            return plan;
+        }
+
+        public static EconomyEventObserverRulesPlan BuildEconomyEventObserverRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyEventObserverRulesPlan
+            {
+                MaxObserverDepth = 4,
+                EventsCarryIdsAndKindsOnlyNoAmountsOrCause = true,
+                EmittedPostCommitAfterDurableAckGate = true,
+                ObserverTableFrozenAtWiring = true,
+                DropGuardRestoresDepthCounterEvenOnPanic = true,
+                DepthCapDropOpensDedupedLevel2Page = true,
+                Status = "economy_event_observer_rules_ready",
+                StatusLabel = "IDs/Kinds Only · Post-Commit Ack · Depth Cap 4 · Panic-Safe DropGuard",
+                AdvisoryNote = "Economy's wiring-frozen post-commit observer seam emits identifier-and-kind-only events after the durable acknowledgment gate, enforcing re-entrancy depth cap 4 via a panic-safe DepthGuard and opening a deduped level-2 DroppedPage alert on overflow.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyEventObserverRuleRow { Id = "economic_events_carry_ids_and_kinds_only_preventing_observer_leaks", Label = "EconomicEvent Carries Identifiers & Kinds Only — Zero Amounts, Parties or Cause Text", ValueText = "No amounts, payers, or staff reasons in events · Observers query detail under viewer disclosure rules", Detail = "Because outbound economic events fan out to every wired observer and log, EconomicEvent omits amounts, parties, and cause strings so observers needing details must query through the viewer-scoped disclosure filter." });
+            plan.Rules.Add(new EconomyEventObserverRuleRow { Id = "post_commit_after_durable_ack_with_wiring_frozen_observer_table", Label = "Post-Commit After Durable Acknowledgment & Wiring-Frozen Observer Table", ValueText = "Emitted only after journal commit + durable gate · Frozen ObserverTable at startup wiring", Detail = "Events fire only after install_commit and the durable acknowledgment gate so no observer ever sees rollbackable state, and the observer table freezes at module wiring so visibility never varies over time." });
+            plan.Rules.Add(new EconomyEventObserverRuleRow { Id = "depth_cap_four_drop_guard_unwind_safety_and_level2_deduped_page", Label = "Depth Cap 4, Panic-Safe DropGuard & Level-2 Deduped DroppedPage Escalation", ValueText = "Max re-entrancy depth 4 · Thread-local DepthGuard unwinds on panic · Deduped DroppedPage subject", Detail = "A thread-local DepthGuard restores the counter even across observer panics, while chains reaching depth 4 drop safely and open one deduped level-2 escalation (using DroppedPage rather than Economy so freeze pages are never masked)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51563,6 +51611,58 @@ namespace TacSim.UI
         public bool DeterministicCrossMachineDoubleHashing = true;
         public List<EconomyIdempotencyBloomRuleRow> Rules { get; } = new List<EconomyIdempotencyBloomRuleRow>();
         public string Status = "economy_idempotency_bloom_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyConfigLimitsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyConfigLimitsRulesPlan
+    {
+        public int DefaultMintObligationCapMajor = 50000;
+        public int MaxDeclaredCadences = 32;
+        public int MaxCadenceNameBytes = 32;
+        public int DefaultCatchUp = 3;
+        public int MaxCatchUpCap = 8;
+        public int DeclaredClockSourcesCount = 2;
+        public bool MintCapReadLiveAtEverySettlement = true;
+        public bool WholeTableValidatedRefusesStartOnInvalidOr33rd = true;
+        public List<EconomyConfigLimitsRuleRow> Rules { get; } = new List<EconomyConfigLimitsRuleRow>();
+        public string Status = "economy_config_limits_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class EconomyEventObserverRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyEventObserverRulesPlan
+    {
+        public int MaxObserverDepth = 4;
+        public bool EventsCarryIdsAndKindsOnlyNoAmountsOrCause = true;
+        public bool EmittedPostCommitAfterDurableAckGate = true;
+        public bool ObserverTableFrozenAtWiring = true;
+        public bool DropGuardRestoresDepthCounterEvenOnPanic = true;
+        public bool DepthCapDropOpensDedupedLevel2Page = true;
+        public List<EconomyEventObserverRuleRow> Rules { get; } = new List<EconomyEventObserverRuleRow>();
+        public string Status = "economy_event_observer_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckCreditCommand = "+credit";
