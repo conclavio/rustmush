@@ -54974,3 +54974,131 @@ export function buildTacticsComponentReplacementRulesAdvisor(
     checkWorksCommand: "+works",
   };
 }
+
+export interface InventoryBayPartCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryBayPartCustodyRulesPlan {
+  boundIndustryActionsCount: number;
+  maxBayPartOperations: number;
+  custodyStatesCount: number;
+  custodyFormatVersion: number;
+  installReturnsRemovedPartToSameStoresAsNewLot: boolean;
+  heldPartCannotBeMovedSplitOrSoldByOrdinaryVerbs: boolean;
+  rules: InventoryBayPartCustodyRuleRow[];
+  status: "inventory_bay_part_custody_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkQuoteCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildInventoryBayPartCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryBayPartCustodyRulesPlan {
+  const rules: InventoryBayPartCustodyRuleRow[] = [
+    {
+      id: "three_bound_industry_bay_refit_actions_and_8192_operation_cap",
+      label: "3 Bound Industry Bay-Refit Actions & 8,192 Operation Cap",
+      valueText: "accept_bay_refit, install_bay_refit, cancel_bay_refit (v1) · Max 8,192 operations · Format v1",
+      detail: "Trusted composition binds bay part custody exclusively to Industry's three version-1 bay-refit actions—accept, install, and cancel—capped at 8,192 tracked operations with strict format-1 commit integrity.",
+    },
+    {
+      id: "accept_holds_one_unit_lot_in_bay_stores_locking_ordinary_verbs",
+      label: "Accept Locks 1-Unit Lot In-Place Inside Bay Stores",
+      valueText: "BayPartState::Held keeps lot in bay stores · Ordinary verbs cannot move, split, or sell it",
+      detail: "Accept marks the one-unit part lot held directly inside the bay's stores without relocating it, blocking ordinary inventory verbs from moving, splitting, or listing it until the order finishes.",
+    },
+    {
+      id: "install_consumes_held_lot_and_returns_removed_part_cancel_releases",
+      label: "Install Consumes Held Part & Returns Displaced Part; Cancel Releases",
+      valueText: "Held -> Consumed (removed part returns to same stores as new lot) or Released on cancel",
+      detail: "Installing consumes the held part lot and deposits any removed component back into the same bay stores as a fresh lot under a distinct terminal commit token, while cancel releases the hold back to normal stock.",
+    },
+  ];
+  return {
+    boundIndustryActionsCount: 3,
+    maxBayPartOperations: 8192,
+    custodyStatesCount: 3,
+    custodyFormatVersion: 1,
+    installReturnsRemovedPartToSameStoresAsNewLot: true,
+    heldPartCannotBeMovedSplitOrSoldByOrdinaryVerbs: true,
+    rules,
+    status: "inventory_bay_part_custody_rules_ready",
+    statusLabel: "3 Bound Bay Actions · 8,192 Op Cap · In-Place Hold · Displaced Part Returned",
+    advisoryNote:
+      "Bay refit part custody binds strictly to Industry's 3 v1 bay actions (accept/install/cancel, 8,192 op cap): accept locks the 1-unit part lot in place in bay stores, install consumes it and returns any removed part to the same stores as a new lot, and cancel releases the hold.",
+    checkBayCommand: "+bay ship",
+    checkQuoteCommand: "+bay/quote ship",
+    checkWorksCommand: "+works",
+  };
+}
+
+export interface InventoryHaulCarriageRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryHaulCarriageRulesPlan {
+  writesPerPoolPerLeg: number;
+  rejectsSameSourceAndDestinationEndpoint: boolean;
+  lapsedHoldExpiresAndDebitsInSingleWrite: boolean;
+  destinationHoldOutlivesJobWorkPlusTtl: boolean;
+  callerDerivedTransferMarkerPreventsReplay: boolean;
+  mintsNothingAndCarriesLineageIntact: boolean;
+  rules: InventoryHaulCarriageRuleRow[];
+  status: "inventory_haul_carriage_leg_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildInventoryHaulCarriageRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryHaulCarriageRulesPlan {
+  const rules: InventoryHaulCarriageRuleRow[] = [
+    {
+      id: "single_write_per_pool_consumes_source_hold_and_credits_destination",
+      label: "Single-Write Per-Pool Carriage Leg Consumes Source Hold Atomically",
+      valueText: "1 write per pool per ActionTxn · Rejects from == to & zero qty · Source loses exact destination credit",
+      detail: "InventoryFamilies::carry moves haul cargo in one atomic write per pool—consuming the job's source hold (or debiting free stock), crediting the destination, and preserving commodity lineage without minting anything.",
+    },
+    {
+      id: "lapsed_deadline_return_and_destination_hold_outliving_job_ttl",
+      label: "Lapsed Deadline Return & Destination Hold Outliving Job Window",
+      valueText: "Expired source hold expires & debits in one write · Kept destination hold outlives work + inventory TTL",
+      detail: "If a source hold passes its deadline, carriage expires and debits it in the same write so overdue cargo can still return; when a leg retains the hold at destination, its deadline extends past job work time plus inventory TTL.",
+    },
+    {
+      id: "caller_derived_transferred_marker_prevents_leg_replay",
+      label: "Caller-Derived inventory.transferred Marker Prevents Duplicate Legs",
+      valueText: "One applied marker retained in source ring · Existing marker refuses with AlreadyExists (zero writes on error)",
+      detail: "Every carriage leg records one caller-derived inventory.transferred marker in the source ring and refuses replays with AlreadyExists while guaranteeing zero writes on any validation or book error.",
+    },
+  ];
+  return {
+    writesPerPoolPerLeg: 1,
+    rejectsSameSourceAndDestinationEndpoint: true,
+    lapsedHoldExpiresAndDebitsInSingleWrite: true,
+    destinationHoldOutlivesJobWorkPlusTtl: true,
+    callerDerivedTransferMarkerPreventsReplay: true,
+    mintsNothingAndCarriesLineageIntact: true,
+    rules,
+    status: "inventory_haul_carriage_leg_rules_ready",
+    statusLabel: "1 Write/Pool/Leg · Lapsed Deadline Return · Lineage Preserved · Replay Guarded",
+    advisoryNote:
+      "Haul carriage moves job-reserved cargo in 1 atomic write per pool—consuming or expiring lapsed source holds, crediting destinations with extended job holds and intact lineage, and guarding each leg against replay via caller-derived inventory.transferred markers.",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+    checkChartCommand: "+chart",
+  };
+}

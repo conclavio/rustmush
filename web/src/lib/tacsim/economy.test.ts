@@ -531,6 +531,8 @@ import {
   buildIndustryDepositCustodyRulesAdvisor,
   buildMarketOneStepBuyRulesAdvisor,
   buildTacticsComponentReplacementRulesAdvisor,
+  buildInventoryBayPartCustodyRulesAdvisor,
+  buildInventoryHaulCarriageRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12206,5 +12208,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rep.checkCoreCommand).toBe("+core");
     expect(rep.checkBayCommand).toBe("+bay ship");
     expect(rep.checkWorksCommand).toBe("+works");
+  });
+
+  it("Wave XP: exposes bay part custody (3 bound actions, 8,192 ops, displaced return) and haul carriage legs (1 write/pool, deadline return, replay guard) rules", () => {
+    // 1. Bay Refit Part Custody Lifecycle
+    const bay = buildInventoryBayPartCustodyRulesAdvisor({});
+    expect(bay.status).toBe("inventory_bay_part_custody_rules_ready");
+    expect(bay.boundIndustryActionsCount).toBe(3);
+    expect(bay.maxBayPartOperations).toBe(8192);
+    expect(bay.custodyStatesCount).toBe(3);
+    expect(bay.custodyFormatVersion).toBe(1);
+    expect(bay.installReturnsRemovedPartToSameStoresAsNewLot).toBe(true);
+    expect(bay.heldPartCannotBeMovedSplitOrSoldByOrdinaryVerbs).toBe(true);
+    expect(bay.rules).toHaveLength(3);
+    expect(bay.checkBayCommand).toBe("+bay ship");
+    expect(bay.checkQuoteCommand).toBe("+bay/quote ship");
+    expect(bay.checkWorksCommand).toBe("+works");
+
+    // 2. Haul Carriage Leg Transfer Under Job Holds
+    const car = buildInventoryHaulCarriageRulesAdvisor({});
+    expect(car.status).toBe("inventory_haul_carriage_leg_rules_ready");
+    expect(car.writesPerPoolPerLeg).toBe(1);
+    expect(car.rejectsSameSourceAndDestinationEndpoint).toBe(true);
+    expect(car.lapsedHoldExpiresAndDebitsInSingleWrite).toBe(true);
+    expect(car.destinationHoldOutlivesJobWorkPlusTtl).toBe(true);
+    expect(car.callerDerivedTransferMarkerPreventsReplay).toBe(true);
+    expect(car.mintsNothingAndCarriesLineageIntact).toBe(true);
+    expect(car.rules).toHaveLength(3);
+    expect(car.checkShipCommand).toBe("+ship");
+    expect(car.checkMarketCommand).toBe("+market");
+    expect(car.checkChartCommand).toBe("+chart");
   });
 });
