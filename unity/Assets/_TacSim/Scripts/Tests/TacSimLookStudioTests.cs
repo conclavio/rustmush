@@ -354,5 +354,36 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void CatalogLookCoverage_AuditsConflictsViewMismatchesAndPlansLookScaffolds()
+        {
+            var cat = ContentStudioCatalog.Empty();
+            cat.Models.Add(new StudioModelCatalogEntry { Id = "mc.tank.line", SizeWidthCm = 520, SizeHeightCm = 320, AssetPack = "Armor" });
+            cat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", Label = "Line Tank", UnitClass = "armour", IsShip = false });
+            cat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", Label = "Biped Mk1", UnitClass = "walker", IsShip = false });
+            var lk = new StudioLookCatalogEntry
+            {
+                Id = "look.line_tank",
+                RepoPath = "looks/line_tank.json",
+                Label = "Line Tank",
+                Short = "TNK",
+                Model = "mc.tank.line",
+                HasDoll = true,
+                DollView = "top",
+                HasSprites = true,
+            };
+            lk.Units.Add("tacsim.unit.line_tank");
+            cat.Looks.Add(lk);
+
+            var rep = TacSimLookStudioModel.AuditCatalogLookCoverage(cat);
+            Assert.AreEqual(2, rep.GroundUnitCount);
+            Assert.AreEqual(1, rep.CoveredGroundUnitCount);
+            Assert.AreEqual(50, rep.CoveragePct);
+            Assert.AreEqual(1, rep.ScaffoldTargets.Count);
+            Assert.AreEqual("walker", rep.ScaffoldTargets[0].SpriteKind);
+            Assert.AreEqual("upright", rep.ScaffoldTargets[0].RecommendedDollView);
+            Assert.That(rep.MarkdownMatrix, Does.Contain("### Catalog Look & Sprite Coverage Matrix"));
+        }
     }
 }

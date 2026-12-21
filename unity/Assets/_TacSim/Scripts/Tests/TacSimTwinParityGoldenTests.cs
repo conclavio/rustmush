@@ -10150,6 +10150,63 @@ namespace TacSim.Tests
                         ParseBrsFiles(brsSec["isolatedFiles"]),
                         null));
             }
+
+            // Catalog-Wide Unit Look & Sprite-Sheet Coverage Matrix & Auto-Scaffold Planner (engine #130)
+            {
+                var clcSec = fx["catalogLookCoveragePlanner"];
+                void AssertClcReport(JsonNode expClc, StudioCatalogLookCoverageReport actClc)
+                {
+                    Assert.AreEqual(expClc.Int("groundUnitCount", -1), actClc.GroundUnitCount);
+                    Assert.AreEqual(expClc.Int("coveredGroundUnitCount", -1), actClc.CoveredGroundUnitCount);
+                    Assert.AreEqual(expClc.Int("uncoveredGroundUnitCount", -1), actClc.UncoveredGroundUnitCount);
+                    Assert.AreEqual(expClc.Int("coveragePct", -1), actClc.CoveragePct);
+                    Assert.AreEqual(expClc.Int("totalLookCount", -1), actClc.TotalLookCount);
+                    Assert.AreEqual(expClc.Int("spritesLookCount", -1), actClc.SpritesLookCount);
+                    Assert.AreEqual(expClc.Int("modelLookCount", -1), actClc.ModelLookCount);
+                    Assert.AreEqual(expClc.Int("dollReadyLookCount", -1), actClc.DollReadyLookCount);
+                    Assert.AreEqual(expClc.Int("conflictUnitCount", -1), actClc.ConflictUnitCount);
+                    Assert.AreEqual(expClc.Int("errorCount", -1), actClc.ErrorCount);
+                    Assert.AreEqual(expClc.Int("warnCount", -1), actClc.WarnCount);
+                    Assert.AreEqual(expClc.Int("readinessScore", -1), actClc.ReadinessScore);
+                    Assert.AreEqual(expClc.Str("grade", ""), actClc.Grade);
+                    Assert.AreEqual(expClc.Bool("readyForRelease", false), actClc.ReadyForRelease);
+                    Assert.AreEqual(expClc.Str("summary", ""), actClc.Summary);
+                    Assert.AreEqual(expClc.Str("markdownMatrix", ""), actClc.MarkdownMatrix);
+
+                    var expScaf = expClc["scaffoldTargets"].AsArray();
+                    Assert.AreEqual(expScaf.Count, actClc.ScaffoldTargets.Count);
+                    for (int si = 0; si < expScaf.Count; si++)
+                    {
+                        var es = expScaf[si];
+                        var ascf = actClc.ScaffoldTargets[si];
+                        Assert.AreEqual(es.Str("unitId", ""), ascf.UnitId);
+                        Assert.AreEqual(es.Str("slug", ""), ascf.Slug);
+                        Assert.AreEqual(es.Str("label", ""), ascf.Label);
+                        Assert.AreEqual(es.Str("shortCode", ""), ascf.ShortCode);
+                        Assert.AreEqual(es.Str("spriteKind", ""), ascf.SpriteKind);
+                        Assert.AreEqual(es.Str("recommendedDollView", ""), ascf.RecommendedDollView);
+                    }
+
+                    var expFinds = expClc["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actClc.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        var ef = expFinds[fi];
+                        var af = actClc.Findings[fi];
+                        Assert.AreEqual(ef.Str("severity", ""), af.Severity);
+                        Assert.AreEqual(ef.Str("code", ""), af.Code);
+                        Assert.AreEqual(ef.Str("targetId", ""), af.TargetId);
+                        Assert.AreEqual(ef.Str("message", ""), af.Message);
+                    }
+                }
+
+                AssertClcReport(
+                    clcSec["expectedHealthy"],
+                    TacSimLookStudioModel.AuditCatalogLookCoverage(ContentStudioCatalog.Parse(clcSec["healthyCatalog"])));
+                AssertClcReport(
+                    clcSec["expectedGapped"],
+                    TacSimLookStudioModel.AuditCatalogLookCoverage(ContentStudioCatalog.Parse(clcSec["gappedCatalog"])));
+            }
         }
     }
 }

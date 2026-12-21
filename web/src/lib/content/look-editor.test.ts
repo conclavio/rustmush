@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyUnitLookToDoc,
+  auditCatalogLookCoverage,
   auditLookUnitBinding,
   buildStarterDoll,
   computeUnitLookCoverage,
@@ -258,5 +259,64 @@ describe("look-editor", () => {
     const noop = syncLookToBoundUnits(synced, units);
     expect(noop.fixedCount).toBe(0);
     expect(noop.look).toBe(synced);
+  });
+
+  it("audits catalog-wide Look & Sprite-Sheet coverage, conflicts, view mismatches, and scaffold targets (PR 248)", () => {
+    const rep = auditCatalogLookCoverage({
+      ...emptyCatalog(),
+      models: [{ id: "mc.tank.line", size_cm: [520, 320], asset_pack: "Armor", bytes: 1000, has_sheet: true }],
+      units: [
+        {
+          pack_id: "tacsim.pack.line_tank",
+          repo_path: "units/line_tank.json",
+          unit_id: "tacsim.unit.line_tank",
+          label: "Line Tank",
+          class: "armour",
+          is_ship: false,
+          total_armor: 600,
+          total_internals: 200,
+          section_count: 2,
+          weapon_count: 2,
+          interior_room_count: 0,
+          dry_mass_t: 45,
+        },
+        {
+          pack_id: "tacsim.pack.biped_mk1",
+          repo_path: "units/biped_mk1.json",
+          unit_id: "tacsim.unit.biped_mk1",
+          label: "Biped Mk1",
+          class: "walker",
+          is_ship: false,
+          total_armor: 480,
+          total_internals: 220,
+          section_count: 4,
+          weapon_count: 2,
+          interior_room_count: 0,
+          dry_mass_t: 36,
+        },
+      ],
+      looks: [
+        {
+          id: "look.line_tank",
+          repo_path: "looks/line_tank.json",
+          label: "Line Tank",
+          short: "TNK",
+          model: "mc.tank.line",
+          size_cm: [520, 320],
+          units: ["tacsim.unit.line_tank"],
+          has_doll: true,
+          doll_view: "top",
+          doll_size: [14, 8],
+          has_sprites: true,
+        },
+      ],
+    });
+    expect(rep.groundUnitCount).toBe(2);
+    expect(rep.coveredGroundUnitCount).toBe(1);
+    expect(rep.coveragePct).toBe(50);
+    expect(rep.scaffoldTargets).toHaveLength(1);
+    expect(rep.scaffoldTargets[0]?.spriteKind).toBe("walker");
+    expect(rep.scaffoldTargets[0]?.recommendedDollView).toBe("upright");
+    expect(rep.markdownMatrix).toContain("### Catalog Look & Sprite Coverage Matrix");
   });
 });

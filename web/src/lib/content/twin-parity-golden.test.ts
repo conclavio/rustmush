@@ -145,6 +145,7 @@ import {
 } from "./industry-facility-audit";
 import {
   analyzeDollCoverage,
+  auditCatalogLookCoverage,
   buildArchetypeDoll,
   mirrorLeftToRightDoll,
   paintDollCell,
@@ -10768,6 +10769,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(analyzeWorkspaceBlastRadius(brsSec.isolatedFiles, [])).toEqual(
         brsSec.expectedIsolated,
       );
+    }
+
+    // Catalog-Wide Unit Look & Sprite-Sheet Coverage Matrix & Auto-Scaffold Planner (engine #130)
+    {
+      const clcSec = FIXTURE.catalogLookCoveragePlanner;
+      expect(auditCatalogLookCoverage(clcSec.healthyCatalog)).toEqual(clcSec.expectedHealthy);
+      expect(auditCatalogLookCoverage(clcSec.gappedCatalog)).toEqual(clcSec.expectedGapped);
     }
   });
 });

@@ -13767,5 +13767,378 @@
       "summary": "Blast Risk: isolated (0/100) · 1 staged · Max Depth 0 · Latched Impact 0 · Top: pack.solo_look",
       "markdownMatrix": "### Pack Blast-Radius Impact Matrix (ISOLATED · 0/100)\n- **Staged Packs**: 1 (0 systemic · 0 regional · 0 local · 1 isolated)\n- **Max Cascade Depth**: 0 · **Max Downstream Radius**: 0 · **Latched Packs Impacted**: 0\n\n| Pack | Tier | Risk | Direct / Transitive | Depth | Latched Deps | Drift In |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `pack.solo_look` | isolated | 0/100 | 0 / 0 | 0 | 0 | 0 |"
     }
+  },
+  "catalogLookCoveragePlanner": {
+    "healthyCatalog": {
+      "ports": [],
+      "stations": [],
+      "npcs": [],
+      "lore_pools": [],
+      "goods": [],
+      "units": [
+        {
+          "pack_id": "tacsim.pack.line_tank",
+          "repo_path": "units/line_tank.json",
+          "unit_id": "tacsim.unit.line_tank",
+          "label": "Line Tank",
+          "class": "armour",
+          "is_ship": false,
+          "total_armor": 600,
+          "total_internals": 200,
+          "section_count": 2,
+          "weapon_count": 2,
+          "interior_room_count": 0,
+          "dry_mass_t": 45
+        },
+        {
+          "pack_id": "tacsim.pack.biped_mk1",
+          "repo_path": "units/biped_mk1.json",
+          "unit_id": "tacsim.unit.biped_mk1",
+          "label": "Biped Mk1",
+          "class": "walker",
+          "is_ship": false,
+          "total_armor": 480,
+          "total_internals": 220,
+          "section_count": 4,
+          "weapon_count": 2,
+          "interior_room_count": 0,
+          "dry_mass_t": 36
+        },
+        {
+          "pack_id": "tacsim.pack.dray",
+          "repo_path": "units/dray.json",
+          "unit_id": "tacsim.unit.dray",
+          "label": "Dray",
+          "class": "hauler",
+          "is_ship": true,
+          "total_armor": 400,
+          "total_internals": 600,
+          "section_count": 4,
+          "weapon_count": 0,
+          "interior_room_count": 4,
+          "dry_mass_t": 400
+        }
+      ],
+      "looks": [
+        {
+          "id": "look.line_tank",
+          "repo_path": "looks/line_tank.json",
+          "label": "Line Tank",
+          "short": "TNK",
+          "model": "mc.tank.line",
+          "size_cm": [
+            520,
+            320
+          ],
+          "units": [
+            "tacsim.unit.line_tank"
+          ],
+          "has_doll": true,
+          "doll_view": "top",
+          "doll_size": [
+            14,
+            8
+          ],
+          "has_sprites": true
+        },
+        {
+          "id": "look.biped_mk1",
+          "repo_path": "looks/biped_mk1.json",
+          "label": "Biped Mk1",
+          "short": "BPD",
+          "model": "mc.lt.fox_biped",
+          "size_cm": [
+            960,
+            1100
+          ],
+          "units": [
+            "tacsim.unit.biped_mk1"
+          ],
+          "has_doll": true,
+          "doll_view": "upright",
+          "doll_size": [
+            12,
+            11
+          ],
+          "has_sprites": false
+        }
+      ],
+      "models": [
+        {
+          "id": "mc.tank.line",
+          "size_cm": [
+            520,
+            320
+          ],
+          "asset_pack": "Armor",
+          "bytes": 12000,
+          "has_sheet": true
+        },
+        {
+          "id": "mc.lt.fox_biped",
+          "size_cm": [
+            960,
+            1100
+          ],
+          "asset_pack": "Mechs",
+          "bytes": 18000,
+          "has_sheet": true
+        }
+      ],
+      "interfaces": [
+        "hire",
+        "passenger",
+        "quest",
+        "help"
+      ],
+      "command_refs": [
+        "+crew",
+        "+passage",
+        "+ship",
+        "+quest",
+        "+market",
+        "+coop"
+      ],
+      "space_clusters": [],
+      "outer_bodies": [],
+      "packs": []
+    },
+    "gappedCatalog": {
+      "ports": [],
+      "stations": [],
+      "npcs": [],
+      "lore_pools": [],
+      "goods": [],
+      "units": [
+        {
+          "pack_id": "tacsim.pack.line_tank",
+          "repo_path": "units/line_tank.json",
+          "unit_id": "tacsim.unit.line_tank",
+          "label": "Line Tank",
+          "class": "armour",
+          "is_ship": false,
+          "total_armor": 600,
+          "total_internals": 200,
+          "section_count": 2,
+          "weapon_count": 2,
+          "interior_room_count": 0,
+          "dry_mass_t": 45
+        },
+        {
+          "pack_id": "tacsim.pack.biped_mk1",
+          "repo_path": "units/biped_mk1.json",
+          "unit_id": "tacsim.unit.biped_mk1",
+          "label": "Biped Mk1",
+          "class": "walker",
+          "is_ship": false,
+          "total_armor": 480,
+          "total_internals": 220,
+          "section_count": 4,
+          "weapon_count": 2,
+          "interior_room_count": 0,
+          "dry_mass_t": 36
+        },
+        {
+          "pack_id": "tacsim.pack.recon_drone",
+          "repo_path": "units/recon_drone.json",
+          "unit_id": "tacsim.unit.recon_drone",
+          "label": "Recon Drone",
+          "class": "drone",
+          "is_ship": false,
+          "total_armor": 100,
+          "total_internals": 80,
+          "section_count": 1,
+          "weapon_count": 1,
+          "interior_room_count": 0,
+          "dry_mass_t": 3
+        }
+      ],
+      "looks": [
+        {
+          "id": "look.tank_a",
+          "repo_path": "looks/tank_a.json",
+          "label": "Tank A",
+          "short": "TNK",
+          "model": "mc.missing.tank",
+          "size_cm": [
+            520,
+            320
+          ],
+          "units": [
+            "tacsim.unit.line_tank",
+            "tacsim.unit.ghost_unit"
+          ],
+          "has_doll": true,
+          "doll_view": "upright",
+          "doll_size": [
+            12,
+            11
+          ],
+          "has_sprites": true
+        },
+        {
+          "id": "look.tank_b",
+          "repo_path": "looks/tank_b.json",
+          "label": "Tank B",
+          "short": "tnk",
+          "model": "",
+          "size_cm": [
+            520,
+            320
+          ],
+          "units": [
+            "tacsim.unit.line_tank"
+          ],
+          "has_doll": false,
+          "doll_view": "",
+          "doll_size": [
+            0,
+            0
+          ],
+          "has_sprites": false
+        }
+      ],
+      "models": [
+        {
+          "id": "mc.tank.line",
+          "size_cm": [
+            520,
+            320
+          ],
+          "asset_pack": "Armor",
+          "bytes": 12000,
+          "has_sheet": true
+        }
+      ],
+      "interfaces": [
+        "hire",
+        "passenger",
+        "quest",
+        "help"
+      ],
+      "command_refs": [
+        "+crew",
+        "+passage",
+        "+ship",
+        "+quest",
+        "+market",
+        "+coop"
+      ],
+      "space_clusters": [],
+      "outer_bodies": [],
+      "packs": []
+    },
+    "expectedHealthy": {
+      "groundUnitCount": 2,
+      "coveredGroundUnitCount": 2,
+      "uncoveredGroundUnitCount": 0,
+      "coveragePct": 100,
+      "totalLookCount": 2,
+      "spritesLookCount": 1,
+      "modelLookCount": 2,
+      "dollReadyLookCount": 2,
+      "conflictUnitCount": 0,
+      "errorCount": 0,
+      "warnCount": 0,
+      "readinessScore": 100,
+      "grade": "A",
+      "readyForRelease": true,
+      "scaffoldTargets": [],
+      "findings": [],
+      "summary": "Look Coverage Grade A (100%) · 2/2 ground (100%) · 2 look(s) (1 sprites, 2 models) · 0e/0w",
+      "markdownMatrix": "### Catalog Look & Sprite Coverage Matrix (Grade A · 100%)\n- **Ground Unit Coverage**: 2/2 (100%) · **Conflicts**: 0\n- **Looks**: 2 total (2 dolls · 1 sprites · 2 baked models)"
+    },
+    "expectedGapped": {
+      "groundUnitCount": 3,
+      "coveredGroundUnitCount": 1,
+      "uncoveredGroundUnitCount": 2,
+      "coveragePct": 33,
+      "totalLookCount": 2,
+      "spritesLookCount": 1,
+      "modelLookCount": 1,
+      "dollReadyLookCount": 1,
+      "conflictUnitCount": 1,
+      "errorCount": 4,
+      "warnCount": 5,
+      "readinessScore": 6,
+      "grade": "F",
+      "readyForRelease": false,
+      "scaffoldTargets": [
+        {
+          "unitId": "tacsim.unit.biped_mk1",
+          "slug": "biped_mk1",
+          "label": "Biped Mk1",
+          "shortCode": "BIP",
+          "spriteKind": "walker",
+          "recommendedDollView": "upright"
+        },
+        {
+          "unitId": "tacsim.unit.recon_drone",
+          "slug": "recon_drone",
+          "label": "Recon Drone",
+          "shortCode": "REC",
+          "spriteKind": "drone",
+          "recommendedDollView": "top"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "DUPLICATE_LOOK_BINDING",
+          "targetId": "tacsim.unit.line_tank",
+          "message": "Unit 'tacsim.unit.line_tank' is claimed by 2 looks (look.tank_a, look.tank_b)."
+        },
+        {
+          "severity": "error",
+          "code": "LOOK_MISSING_VISUAL_ASSET",
+          "targetId": "look.tank_b",
+          "message": "Look 'look.tank_b' has neither hand-drawn sprites nor a baked 3D model."
+        },
+        {
+          "severity": "error",
+          "code": "LOOK_UNKNOWN_MODEL",
+          "targetId": "look.tank_a",
+          "message": "Look 'look.tank_a' references unknown baked model 'mc.missing.tank'."
+        },
+        {
+          "severity": "error",
+          "code": "ORPHAN_LOOK_BINDING",
+          "targetId": "look.tank_a:tacsim.unit.ghost_unit",
+          "message": "Look 'look.tank_a' binds unknown unit 'tacsim.unit.ghost_unit'."
+        },
+        {
+          "severity": "warn",
+          "code": "LOOK_DUPLICATE_SHORT_CODE",
+          "targetId": "TNK",
+          "message": "Short map badge 'TNK' is shared by 2 looks (look.tank_a, look.tank_b)."
+        },
+        {
+          "severity": "warn",
+          "code": "LOOK_MISSING_DOLL",
+          "targetId": "look.tank_b",
+          "message": "Look 'look.tank_b' is missing a damage paper-doll grid."
+        },
+        {
+          "severity": "warn",
+          "code": "LOOK_VIEW_MISMATCH",
+          "targetId": "look.tank_a",
+          "message": "Look 'look.tank_a' binds non-walker ground unit(s) with 'upright' doll view (expected 'top')."
+        },
+        {
+          "severity": "warn",
+          "code": "UNCOVERED_GROUND_UNIT",
+          "targetId": "tacsim.unit.biped_mk1",
+          "message": "Ground unit 'tacsim.unit.biped_mk1' has no bound Look file."
+        },
+        {
+          "severity": "warn",
+          "code": "UNCOVERED_GROUND_UNIT",
+          "targetId": "tacsim.unit.recon_drone",
+          "message": "Ground unit 'tacsim.unit.recon_drone' has no bound Look file."
+        }
+      ],
+      "summary": "Look Coverage Grade F (6%) · 1/3 ground (33%) · 2 look(s) (1 sprites, 1 models) · 4e/5w",
+      "markdownMatrix": "### Catalog Look & Sprite Coverage Matrix (Grade F · 6%)\n- **Ground Unit Coverage**: 1/3 (33%) · **Conflicts**: 1\n- **Looks**: 2 total (1 dolls · 1 sprites · 1 baked models)\n\n| Uncovered Unit | Suggested Slug | Short | Archetype | Doll View |\n| :--- | :--- | :---: | :---: | :---: |\n| `tacsim.unit.biped_mk1` | `biped_mk1` | `BIP` | walker | upright |\n| `tacsim.unit.recon_drone` | `recon_drone` | `REC` | drone | top |"
+    }
   }
 }

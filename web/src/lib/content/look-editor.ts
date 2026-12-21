@@ -1219,3 +1219,314 @@ export function mirrorLeftToRightDoll(doll: DollModel): DollModel {
   });
   return { ...doll, rows: nextRows };
 }
+
+export type CatalogLookCoverageFindingCode =
+  | "UNCOVERED_GROUND_UNIT"
+  | "DUPLICATE_LOOK_BINDING"
+  | "ORPHAN_LOOK_BINDING"
+  | "LOOK_MISSING_VISUAL_ASSET"
+  | "LOOK_UNKNOWN_MODEL"
+  | "LOOK_MISSING_DOLL"
+  | "LOOK_VIEW_MISMATCH"
+  | "LOOK_DUPLICATE_SHORT_CODE";
+
+export interface CatalogLookCoverageFinding {
+  severity: "error" | "warn";
+  code: CatalogLookCoverageFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface LookScaffoldTarget {
+  unitId: string;
+  slug: string;
+  label: string;
+  shortCode: string;
+  spriteKind: "vehicle" | "walker" | "drone";
+  recommendedDollView: DollViewKind;
+}
+
+export interface CatalogLookCoverageReport {
+  groundUnitCount: number;
+  coveredGroundUnitCount: number;
+  uncoveredGroundUnitCount: number;
+  coveragePct: number;
+  totalLookCount: number;
+  spritesLookCount: number;
+  modelLookCount: number;
+  dollReadyLookCount: number;
+  conflictUnitCount: number;
+  errorCount: number;
+  warnCount: number;
+  readinessScore: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  readyForRelease: boolean;
+  scaffoldTargets: LookScaffoldTarget[];
+  findings: CatalogLookCoverageFinding[];
+  summary: string;
+  markdownMatrix: string;
+}
+
+function cmpOrdLook(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function roundAwayLook(v: number): number {
+  return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
+}
+
+function lookSlugFromUnitId(unitId: string): string {
+  const stripped = unitId.replace(/^tacsim\.unit\./, "");
+  const cleaned = stripped
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned || "unit_look";
+}
+
+function lookShortCodeFromSlug(slug: string): string {
+  const alnum = slug.replace(/[^a-z0-9]/g, "").slice(0, 3).toUpperCase();
+  return alnum || "UNT";
+}
+
+/**
+ * Audit catalog-wide Unit Look & Sprite-Sheet coverage across all ground units,
+ * looks, and baked 3D models: detects uncovered ground units, multi-look binding
+ * conflicts, orphan look bindings, missing visual assets/models/dolls, doll view
+ * mismatches, and duplicate short map badges, and builds deterministic Look
+ * Wizard scaffold targets + PR Markdown coverage matrix (PR 248 / Engine #130).
+ */
+export function auditCatalogLookCoverage(
+  catalog: CatalogData | null,
+): CatalogLookCoverageReport {
+  const units = [...(catalog?.units ?? [])].sort((a, b) => cmpOrdLook(a.unit_id, b.unit_id));
+  const looks = [...(catalog?.looks ?? [])].sort((a, b) => cmpOrdLook(a.id, b.id));
+  const models = catalog?.models ?? [];
+
+  const unitById = new Map(units.map((u) => [u.unit_id, u]));
+  const knownModels = new Set(models.map((m) => m.id));
+  const looksByUnit = new Map<string, string[]>();
+  const looksByShort = new Map<string, string[]>();
+  const findings: CatalogLookCoverageFinding[] = [];
+
+  let spritesLookCount = 0;
+  let modelLookCount = 0;
+  let dollReadyLookCount = 0;
+
+  for (const lk of looks) {
+    const modelId = (lk.model ?? "").trim();
+    if (lk.has_sprites) spritesLookCount += 1;
+    if (modelId.length > 0) modelLookCount += 1;
+    if (lk.has_doll) dollReadyLookCount += 1;
+
+    if (!lk.has_sprites && modelId.length === 0) {
+      findings.push({
+        severity: "error",
+        code: "LOOK_MISSING_VISUAL_ASSET",
+        targetId: lk.id,
+        message: `Look '${lk.id}' has neither hand-drawn sprites nor a baked 3D model.`,
+      });
+    }
+    if (modelId.length > 0 && knownModels.size > 0 && !knownModels.has(modelId)) {
+      findings.push({
+        severity: "error",
+        code: "LOOK_UNKNOWN_MODEL",
+        targetId: lk.id,
+        message: `Look '${lk.id}' references unknown baked model '${modelId}'.`,
+      });
+    }
+    if (!lk.has_doll) {
+      findings.push({
+        severity: "warn",
+        code: "LOOK_MISSING_DOLL",
+        targetId: lk.id,
+        message: `Look '${lk.id}' is missing a damage paper-doll grid.`,
+      });
+    }
+
+    const shortKey = (lk.short ?? "").trim().toUpperCase();
+    if (shortKey.length > 0) {
+      const list = looksByShort.get(shortKey) ?? [];
+      list.push(lk.id);
+      looksByShort.set(shortKey, list);
+    }
+
+    let boundWalkerCount = 0;
+    let boundNonWalkerGroundCount = 0;
+    const seenOnThisLook = new Set<string>();
+    for (const rawUid of lk.units ?? []) {
+      const uid = rawUid.trim();
+      if (!uid || uid === "*" || seenOnThisLook.has(uid)) continue;
+      seenOnThisLook.add(uid);
+
+      const boundList = looksByUnit.get(uid) ?? [];
+      boundList.push(lk.id);
+      looksByUnit.set(uid, boundList);
+
+      const u = unitById.get(uid);
+      if (!u) {
+        if (units.length > 0) {
+          findings.push({
+            severity: "error",
+            code: "ORPHAN_LOOK_BINDING",
+            targetId: `${lk.id}:${uid}`,
+            message: `Look '${lk.id}' binds unknown unit '${uid}'.`,
+          });
+        }
+      } else if (!u.is_ship) {
+        if (u.class.toLowerCase() === "walker") boundWalkerCount += 1;
+        else boundNonWalkerGroundCount += 1;
+      }
+    }
+
+    const dollView = (lk.doll_view ?? "").trim().toLowerCase();
+    if (lk.has_doll && dollView.length > 0) {
+      if (boundWalkerCount > 0 && dollView === "top") {
+        findings.push({
+          severity: "warn",
+          code: "LOOK_VIEW_MISMATCH",
+          targetId: lk.id,
+          message: `Look '${lk.id}' binds walker unit(s) with 'top' doll view (expected 'upright').`,
+        });
+      } else if (boundWalkerCount === 0 && boundNonWalkerGroundCount > 0 && dollView === "upright") {
+        findings.push({
+          severity: "warn",
+          code: "LOOK_VIEW_MISMATCH",
+          targetId: lk.id,
+          message: `Look '${lk.id}' binds non-walker ground unit(s) with 'upright' doll view (expected 'top').`,
+        });
+      }
+    }
+  }
+
+  // Multi-look binding conflicts
+  let conflictUnitCount = 0;
+  const conflictUnits = [...looksByUnit.entries()]
+    .filter(([, lks]) => lks.length > 1)
+    .sort((a, b) => cmpOrdLook(a[0], b[0]));
+  for (const [uid, lks] of conflictUnits) {
+    conflictUnitCount += 1;
+    findings.push({
+      severity: "error",
+      code: "DUPLICATE_LOOK_BINDING",
+      targetId: uid,
+      message: `Unit '${uid}' is claimed by ${lks.length} looks (${lks.join(", ")}).`,
+    });
+  }
+
+  // Duplicate short tactical map badges
+  const dupShorts = [...looksByShort.entries()]
+    .filter(([, lks]) => lks.length > 1)
+    .sort((a, b) => cmpOrdLook(a[0], b[0]));
+  for (const [shortCode, lks] of dupShorts) {
+    findings.push({
+      severity: "warn",
+      code: "LOOK_DUPLICATE_SHORT_CODE",
+      targetId: shortCode,
+      message: `Short map badge '${shortCode}' is shared by ${lks.length} looks (${lks.join(", ")}).`,
+    });
+  }
+
+  // Ground unit coverage & Look Wizard scaffold targets
+  let groundUnitCount = 0;
+  let coveredGroundUnitCount = 0;
+  const scaffoldTargets: LookScaffoldTarget[] = [];
+
+  for (const u of units) {
+    if (u.is_ship) continue;
+    groundUnitCount += 1;
+    const bound = looksByUnit.get(u.unit_id);
+    if (bound && bound.length > 0) {
+      coveredGroundUnitCount += 1;
+    } else {
+      const slug = lookSlugFromUnitId(u.unit_id);
+      const cls = u.class.toLowerCase();
+      const spriteKind: "vehicle" | "walker" | "drone" =
+        cls === "walker" ? "walker" : cls === "drone" ? "drone" : "vehicle";
+      scaffoldTargets.push({
+        unitId: u.unit_id,
+        slug,
+        label: u.label.trim() || slug,
+        shortCode: lookShortCodeFromSlug(slug),
+        spriteKind,
+        recommendedDollView: spriteKind === "walker" ? "upright" : "top",
+      });
+      findings.push({
+        severity: "warn",
+        code: "UNCOVERED_GROUND_UNIT",
+        targetId: u.unit_id,
+        message: `Ground unit '${u.unit_id}' has no bound Look file.`,
+      });
+    }
+  }
+
+  findings.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      cmpOrdLook(a.code, b.code) ||
+      cmpOrdLook(a.targetId, b.targetId),
+  );
+
+  const uncoveredGroundUnitCount = groundUnitCount - coveredGroundUnitCount;
+  const coveragePct =
+    groundUnitCount === 0
+      ? 100
+      : roundAwayLook((coveredGroundUnitCount * 100) / groundUnitCount);
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warnCount = findings.length - errorCount;
+  const readinessScore = Math.max(0, Math.min(100, 100 - errorCount * 16 - warnCount * 6));
+  const grade: "A" | "B" | "C" | "D" | "F" =
+    readinessScore >= 90
+      ? "A"
+      : readinessScore >= 75
+        ? "B"
+        : readinessScore >= 60
+          ? "C"
+          : readinessScore >= 40
+            ? "D"
+            : "F";
+  const readyForRelease =
+    errorCount === 0 && uncoveredGroundUnitCount === 0 && readinessScore >= 85;
+
+  const summary = `Look Coverage Grade ${grade} (${readinessScore}%) · ${coveredGroundUnitCount}/${groundUnitCount} ground (${coveragePct}%) · ${looks.length} look(s) (${spritesLookCount} sprites, ${modelLookCount} models) · ${errorCount}e/${warnCount}w`;
+
+  const mdLines: string[] = [
+    `### Catalog Look & Sprite Coverage Matrix (Grade ${grade} · ${readinessScore}%)`,
+    `- **Ground Unit Coverage**: ${coveredGroundUnitCount}/${groundUnitCount} (${coveragePct}%) · **Conflicts**: ${conflictUnitCount}`,
+    `- **Looks**: ${looks.length} total (${dollReadyLookCount} dolls · ${spritesLookCount} sprites · ${modelLookCount} baked models)`,
+  ];
+  if (scaffoldTargets.length > 0) {
+    mdLines.push(
+      "",
+      "| Uncovered Unit | Suggested Slug | Short | Archetype | Doll View |",
+      "| :--- | :--- | :---: | :---: | :---: |",
+    );
+    for (const s of scaffoldTargets) {
+      mdLines.push(
+        `| \`${s.unitId}\` | \`${s.slug}\` | \`${s.shortCode}\` | ${s.spriteKind} | ${s.recommendedDollView} |`,
+      );
+    }
+  }
+
+  return {
+    groundUnitCount,
+    coveredGroundUnitCount,
+    uncoveredGroundUnitCount,
+    coveragePct,
+    totalLookCount: looks.length,
+    spritesLookCount,
+    modelLookCount,
+    dollReadyLookCount,
+    conflictUnitCount,
+    errorCount,
+    warnCount,
+    readinessScore,
+    grade,
+    readyForRelease,
+    scaffoldTargets,
+    findings,
+    summary,
+    markdownMatrix: mdLines.join("\n"),
+  };
+}

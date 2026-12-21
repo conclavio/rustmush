@@ -7,6 +7,7 @@
   import {
     analyzeDollCoverage,
     applyUnitLookToDoc,
+    auditCatalogLookCoverage,
     auditLookUnitBinding,
     buildArchetypeDoll,
     buildStarterDoll,
@@ -74,6 +75,7 @@
   const glyphCounts = $derived(look?.doll ? countDollGlyphs(look.doll) : {});
   const dollCoverage = $derived(analyzeDollCoverage(look?.doll ?? null));
   const coverage = $derived(computeUnitLookCoverage(catalog));
+  const catalogLookCoverage = $derived(auditCatalogLookCoverage(catalog));
   const silhouetteAudit = $derived(
     documentJson ? auditLookSilhouette(documentJson, catalog.models) : null,
   );
@@ -848,6 +850,16 @@
             {#if catalog.units.some((u) => look.units.includes(u.unit_id) && (u.sections?.length ?? 0) > 0)}
               <button type="button" onclick={handleFitDollToBoundUnits}>Auto-Fit Doll</button>
             {/if}
+          </div>
+          <div class="coverage-heatmap" data-testid="catalog-look-coverage-bar">
+            <div class="cov-head">
+              <strong>{catalogLookCoverage.summary}</strong>
+              {#if catalogLookCoverage.scaffoldTargets.length > 0}
+                <span class="cov-sym asym">
+                  {catalogLookCoverage.scaffoldTargets.length} scaffold(s) needed
+                </span>
+              {/if}
+            </div>
           </div>
           <div class="unit-add-row">
             <input
