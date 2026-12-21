@@ -34028,6 +34028,56 @@ namespace TacSim.UI
             plan.Rules.Add(new SimIcExclusionRuleRow { Id = "sealed_identity_digests_and_no_close_authority_from_public_refs", Label = "32-Byte Seal/Custody Digests & Fixed-Provider Close Authority", ValueText = "Non-zero unit/sortie + 32B seal/custody digests · Public close ref never grants close authority", Detail = "Only the fixed Tacsim provider may request this participant, every identity requires non-zero unit, sortie, and 32-byte seal and custody digests, and public knowledge of an identity or close reference never confers close authority." });
             return plan;
         }
+
+        public static SimDomainPromotionRulesPlan BuildSimDomainPromotionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimDomainPromotionRulesPlan
+            {
+                MaxActiveDomains = 8,
+                QuietBoundaryIcSecs = 10,
+                PromotionTriggersCount = 4,
+                SummaryWrittenBeforeDemotionClearsActivation = true,
+                DemotionChangesCadenceNeverStateByteIdentical = true,
+                WorkflowRecordsStampedStrictlyOnWorldIcClock = true,
+                Status = "sim_domain_promotion_cadence_rules_ready",
+                StatusLabel = "Max 8 Active Domains · 4 Triggers · 10s Quiet Boundary · Summary-First Demotion",
+                AdvisoryNote = "At most 8 domains run at tactical cadence simultaneously across 4 deterministic triggers (excess requests queue, never drop); demotion requires a 10-second in-character quiet boundary and durable summary written first, keeping state byte-identical on a single WorldIc clock generation.",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new SimDomainPromotionRuleRow { Id = "hard_limit_8_simultaneous_tactical_domains_queues_excess_never_drops", Label = "Max 8 Active Tactical Domains — Excess Triggers Queue, Never Drop", ValueText = "Max 8 active domains · 4 deterministic triggers · Overflow queues and re-evaluates", Detail = "The simulation never runs tactically as a whole: at most 8 domains promote simultaneously on four deterministic triggers (PlayerPresent, CredibleContact, Interception, OperationActivated), queuing excess triggers for re-evaluation rather than dropping them." });
+            plan.Rules.Add(new SimDomainPromotionRuleRow { Id = "10_second_ic_quiet_boundary_and_summary_before_activation_clear", Label = "10s Quiet Boundary & Durable Summary Before Demotion", ValueText = "10s world-IC quiet boundary · Summary persisted before clearing activation", Detail = "A promoted domain demotes only after standing quiet for 10 in-character seconds and writing a durable summary first; if summary construction fails, the domain remains promoted and alerts operators rather than demoting without a record." });
+            plan.Rules.Add(new SimDomainPromotionRuleRow { Id = "cadence_only_transition_preserves_byte_identical_state_on_world_ic_clock", Label = "Cadence-Only Demotion Preserves Byte-Identical State on World-IC Clock", ValueText = "Promote -> demote -> promote byte-identical · Strictly WorldIc single-generation windows", Detail = "Promotion and demotion alter tick cadence without mutating placements or subtrees so state survives round-trips byte-identically, while every activation and summary record requires a single non-backward WorldIc clock generation." });
+            return plan;
+        }
+
+        public static SimPhysicalTransitionsRulesPlan BuildSimPhysicalTransitionsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimPhysicalTransitionsRulesPlan
+            {
+                MaxPendingIntents = 64,
+                PendingWindowSecs = 60,
+                MaxRequestBytes = 16384,
+                MaxReadDependencies = 512,
+                MaxRoomContents = 512,
+                MaxFactBytes = 2097152,
+                MaxResidentRecords = 4096,
+                MaxResidentBytes = 4194304,
+                RefusesOversizedWorldsWithoutTruncatingTopology = true,
+                AcceptsTransitionRequestsNeverCallerBuiltPlans = true,
+                Status = "sim_physical_transition_bounds_rules_ready",
+                StatusLabel = "64 Pending/60s · 16 KiB Req · 4,096 Records / 4 MiB Ceiling · No Truncation",
+                AdvisoryNote = "Closed structural transitions accept transition requests (never caller plans) within strict bounds (64 pending for 60s, 16 KiB request, 512 dependencies and room contents, 2 MiB facts, 4,096 resident records / 4 MiB state), pairing world-IC personnel crossings atomically and refusing oversized or lifecycle-owned transitions without truncating topology.",
+                CheckShipCommand = "+ship",
+                CheckTvCommand = "+tv",
+                CheckCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new SimPhysicalTransitionsRuleRow { Id = "closed_structural_requests_64_pending_60s_window_and_16kib_request_cap", Label = "Closed Structural Requests: 64 Pending, 60s Window & 16 KiB Cap", ValueText = "Max 64 pending intents · 60s validity · 16 KiB request · 512 read deps · 512 room contents", Detail = "Closed physical transitions accept raw transition requests (never caller-built plans or postimages), expire pending intents after 60 seconds (max 64 pending), and cap each request at 16,384 bytes, 512 read dependencies, and 512 room occupants." });
+            plan.Rules.Add(new SimPhysicalTransitionsRuleRow { Id = "resident_spatial_census_4096_records_4mib_and_2mib_fact_limit_without_truncation", Label = "4,096-Record / 4 MiB Resident Ceiling & 2 MiB Fact Cap (No Truncation)", ValueText = "Max 4,096 resident records · Max 4 MiB resident bytes · Max 2 MiB fact bytes", Detail = "Because canonical planning rebuilds spatial indexes, worlds exceeding 4,096 resident records or 4 MiB serialized state (or 2 MiB crossing facts) are refused cleanly before allocation without ever truncating topology." });
+            plan.Rules.Add(new SimPhysicalTransitionsRuleRow { Id = "same_commit_crossing_captures_and_refusal_of_carrier_quarantine_station_hosts", Label = "Same-Commit Personnel Crossings & Lifecycle/Control-Gen Refusals", ValueText = "World-IC crossing receipts paired atomically · Carrier/quarantine/retire/station hosts refused", Detail = "Version-2 preparation pairs structural receipts with bounded world-IC personnel crossing captures in one commit while refusing carrier moves, quarantine, retire, and station or focus hosts that require dedicated lifecycle or control-generation refresh owners." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48542,5 +48592,59 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckShipCommand = "+ship";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SimDomainPromotionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimDomainPromotionRulesPlan
+    {
+        public int MaxActiveDomains = 8;
+        public int QuietBoundaryIcSecs = 10;
+        public int PromotionTriggersCount = 4;
+        public bool SummaryWrittenBeforeDemotionClearsActivation = true;
+        public bool DemotionChangesCadenceNeverStateByteIdentical = true;
+        public bool WorkflowRecordsStampedStrictlyOnWorldIcClock = true;
+        public List<SimDomainPromotionRuleRow> Rules { get; } = new List<SimDomainPromotionRuleRow>();
+        public string Status = "sim_domain_promotion_cadence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class SimPhysicalTransitionsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimPhysicalTransitionsRulesPlan
+    {
+        public int MaxPendingIntents = 64;
+        public int PendingWindowSecs = 60;
+        public int MaxRequestBytes = 16384;
+        public int MaxReadDependencies = 512;
+        public int MaxRoomContents = 512;
+        public int MaxFactBytes = 2097152;
+        public int MaxResidentRecords = 4096;
+        public int MaxResidentBytes = 4194304;
+        public bool RefusesOversizedWorldsWithoutTruncatingTopology = true;
+        public bool AcceptsTransitionRequestsNeverCallerBuiltPlans = true;
+        public List<SimPhysicalTransitionsRuleRow> Rules { get; } = new List<SimPhysicalTransitionsRuleRow>();
+        public string Status = "sim_physical_transition_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckTvCommand = "+tv";
+        public string CheckCrewCommand = "+sortie/crew";
     }
 }
