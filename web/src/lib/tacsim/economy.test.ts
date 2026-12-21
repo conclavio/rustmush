@@ -527,6 +527,8 @@ import {
   buildTacticsContactLifecycleRulesAdvisor,
   buildMarketExchangeFeesRulesAdvisor,
   buildIndustryWorkOrderCadenceRulesAdvisor,
+  buildMarketPersonalSellerRulesAdvisor,
+  buildIndustryDepositCustodyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12142,5 +12144,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wko.checkWorksCommand).toBe("+works");
     expect(wko.checkYardCommand).toBe("+yard");
     expect(wko.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave XN: exposes personal seller escrow (32/seller, 14 real-day TTL, standing acceptance) and ore deposit custody (1 vault/deposit, quantity-only) rules", () => {
+    // 1. Personal Seller Listings, Bid Escrow & Standing Acceptance
+    const slr = buildMarketPersonalSellerRulesAdvisor({});
+    expect(slr.status).toBe("market_personal_seller_escrow_rules_ready");
+    expect(slr.maxListingsPerSeller).toBe(32);
+    expect(slr.maxStoreListings).toBe(1024);
+    expect(slr.maxListingQuantity).toBe(100000);
+    expect(slr.defaultListingTtlRealSecs).toBe(1209600);
+    expect(slr.defaultListingTtlIcDays).toBe(336);
+    expect(slr.bidEscrowsFullTotalAtPostingAndReceivesIntoVaultOnly).toBe(true);
+    expect(slr.standingAcceptanceTradesWhileAbsentAndRevokesOnWithdraw).toBe(true);
+    expect(slr.rules).toHaveLength(3);
+    expect(slr.checkMarketCommand).toBe("+market");
+    expect(slr.checkVendorsCommand).toBe("+market/vendors");
+    expect(slr.checkShipCommand).toBe("+ship");
+
+    // 2. Ore Deposit Registered Custody
+    const cus = buildIndustryDepositCustodyRulesAdvisor({});
+    expect(cus.status).toBe("industry_ore_deposit_custody_rules_ready");
+    expect(cus.vaultsPerOreDeposit).toBe(1);
+    expect(cus.claimsAnyWorldObject).toBe(false);
+    expect(cus.refusesPhysicalObjectMovesIntoAndOutOfSeam).toBe(true);
+    expect(cus.statelessBackingValidPreventsBootOrderDrift).toBe(true);
+    expect(cus.contentsAlwaysEmptySomeNeverNone).toBe(true);
+    expect(cus.rules).toHaveLength(3);
+    expect(cus.checkSurveyCommand).toBe("+survey");
+    expect(cus.checkChartCommand).toBe("+chart/ground");
+    expect(cus.checkWorksCommand).toBe("+works");
   });
 });
