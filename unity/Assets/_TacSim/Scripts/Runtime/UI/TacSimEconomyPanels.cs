@@ -2382,6 +2382,15 @@ namespace TacSim.UI
         private Button _defRslWorksBtn;
         public ClassCabTemplatesRulesPlan LatestClassCabTemplatesRules { get; private set; }
         public HitCurveResolutionTableRulesPlan LatestHitCurveResolutionTableRules { get; private set; }
+        // Wave VX (PR 211): Authored Core Definitions + Compiled-In Content Catalog
+        private Button _defCorCoreBtn;
+        private Button _defCorMindsBtn;
+        private Button _defCorBayBtn;
+        private Button _defCntMarketBtn;
+        private Button _defCntShipBtn;
+        private Button _defCntPlansBtn;
+        public AuthoredCoreDefinitionsRulesPlan LatestAuthoredCoreDefinitionsRules { get; private set; }
+        public CompiledContentCatalogRulesPlan LatestCompiledContentCatalogRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4714,6 +4723,12 @@ namespace TacSim.UI
                 "def_rsl_plans" => _defRslPlansBtn,
                 "def_rsl_minds" => _defRslMindsBtn,
                 "def_rsl_works" => _defRslWorksBtn,
+                "def_cor_core" => _defCorCoreBtn,
+                "def_cor_minds" => _defCorMindsBtn,
+                "def_cor_bay" => _defCorBayBtn,
+                "def_cnt_market" => _defCntMarketBtn,
+                "def_cnt_ship" => _defCntShipBtn,
+                "def_cnt_plans" => _defCntPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7569,6 +7584,14 @@ namespace TacSim.UI
             _defRslPlansBtn = null;
             _defRslMindsBtn = null;
             _defRslWorksBtn = null;
+            LatestAuthoredCoreDefinitionsRules = null;
+            LatestCompiledContentCatalogRules = null;
+            _defCorCoreBtn = null;
+            _defCorMindsBtn = null;
+            _defCorBayBtn = null;
+            _defCntMarketBtn = null;
+            _defCntShipBtn = null;
+            _defCntPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13951,6 +13974,14 @@ namespace TacSim.UI
             _defRslPlansBtn = null;
             _defRslMindsBtn = null;
             _defRslWorksBtn = null;
+            LatestAuthoredCoreDefinitionsRules = null;
+            LatestCompiledContentCatalogRules = null;
+            _defCorCoreBtn = null;
+            _defCorMindsBtn = null;
+            _defCorBayBtn = null;
+            _defCntMarketBtn = null;
+            _defCntShipBtn = null;
+            _defCntPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22107,6 +22138,37 @@ namespace TacSim.UI
                 SetRect(_defRslMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _defRslWorksBtn = CreateButton(rslcVw.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rslWorksCmdVw));
                 SetRect(_defRslWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VX (PR 211): Authored Core Definitions + Compiled-In Content Catalog
+                LatestAuthoredCoreDefinitionsRules = TacSimEconomyParsers.BuildAuthoredCoreDefinitionsRulesAdvisor(tradeForIndustry);
+                var corVx = LatestAuthoredCoreDefinitionsRules;
+                var corcVx = CreateCardRow(_industryOrderCardsRoot, "AuthoredCoreDefinitionsCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var corlVx = CreateText(corcVx.transform, $"[CORE DEFS: {corVx.StatusLabel}] {corVx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(corlVx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string corCoreCmdVx = corVx.CheckCoreCommand;
+                string corMindsCmdVx = corVx.CheckMindsCommand;
+                string corBayCmdVx = corVx.CheckBayShipCommand;
+                _defCorCoreBtn = CreateButton(corcVx.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(corCoreCmdVx));
+                SetRect(_defCorCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defCorMindsBtn = CreateButton(corcVx.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(corMindsCmdVx));
+                SetRect(_defCorMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defCorBayBtn = CreateButton(corcVx.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(corBayCmdVx));
+                SetRect(_defCorBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCompiledContentCatalogRules = TacSimEconomyParsers.BuildCompiledContentCatalogRulesAdvisor(tradeForIndustry);
+                var cntVx = LatestCompiledContentCatalogRules;
+                var cntcVx = CreateCardRow(_industryOrderCardsRoot, "CompiledContentCatalogCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var cntlVx = CreateText(cntcVx.transform, $"[CONTENT CATALOG: {cntVx.StatusLabel}] {cntVx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cntlVx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cntMarketCmdVx = cntVx.CheckMarketCommand;
+                string cntShipCmdVx = cntVx.CheckShipCommand;
+                string cntPlansCmdVx = cntVx.CheckSortiePlansCommand;
+                _defCntMarketBtn = CreateButton(cntcVx.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cntMarketCmdVx));
+                SetRect(_defCntMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defCntShipBtn = CreateButton(cntcVx.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntShipCmdVx));
+                SetRect(_defCntShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defCntPlansBtn = CreateButton(cntcVx.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntPlansCmdVx));
+                SetRect(_defCntPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

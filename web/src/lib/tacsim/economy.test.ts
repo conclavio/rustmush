@@ -443,6 +443,8 @@ import {
   buildHullMassBudgetPartitionRulesAdvisor,
   buildClassCabTemplatesRulesAdvisor,
   buildHitCurveResolutionTableRulesAdvisor,
+  buildAuthoredCoreDefinitionsRulesAdvisor,
+  buildCompiledContentCatalogRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10803,5 +10805,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rsl.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(rsl.checkMindsCommand).toBe("+minds");
     expect(rsl.checkWorksCommand).toBe("+works");
+  });
+
+  it("Wave VX: exposes authored core definitions (I/II/III only, 10-key payload) and compiled content catalog (11 extension tables, unified loader) rules", () => {
+    // 1. Authored Core Definitions
+    const cor = buildAuthoredCoreDefinitionsRulesAdvisor({});
+    expect(cor.status).toBe("authored_core_definitions_rules_ready");
+    expect(cor.authoredCoreClassesCount).toBe(3);
+    expect(cor.profilePayloadKeysCount).toBe(10);
+    expect(cor.coreCellMaxOrdinal).toBe(3);
+    expect(cor.classZeroRefusedAtLoadAsNoCore).toBe(true);
+    expect(cor.governedDefaultsTrueWhenOmitted).toBe(true);
+    expect(cor.liveThinkReadsCoreClassCellNotPayload).toBe(true);
+    expect(cor.rules).toHaveLength(3);
+    expect(cor.checkCoreCommand).toBe("+core");
+    expect(cor.checkMindsCommand).toBe("+minds");
+    expect(cor.checkBayShipCommand).toBe("+bay ship");
+
+    // 2. Compiled Content Catalog & Extension Tiers
+    const cnt = buildCompiledContentCatalogRulesAdvisor({});
+    expect(cnt.status).toBe("compiled_content_catalog_rules_ready");
+    expect(cnt.fieldedExtensionTablesCount).toBe(11);
+    expect(cnt.compiledToolDocsCount).toBe(3);
+    expect(cnt.unifiedLoaderWithIdVersionDedup).toBe(true);
+    expect(cnt.builtInsStayOutOfOperatorPackLedger).toBe(true);
+    expect(cnt.definitionPacksVerifiedOnlyNeverApplied).toBe(true);
+    expect(cnt.rules).toHaveLength(3);
+    expect(cnt.checkMarketCommand).toBe("+market");
+    expect(cnt.checkShipCommand).toBe("+ship");
+    expect(cnt.checkSortiePlansCommand).toBe("+sortie/plans");
   });
 });

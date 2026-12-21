@@ -518,6 +518,8 @@
     buildHullMassBudgetPartitionRulesAdvisor,
     buildClassCabTemplatesRulesAdvisor,
     buildHitCurveResolutionTableRulesAdvisor,
+    buildAuthoredCoreDefinitionsRulesAdvisor,
+    buildCompiledContentCatalogRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3984,6 +3986,12 @@
   );
   const liveHitCurveResolutionTableRules = $derived(
     buildHitCurveResolutionTableRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAuthoredCoreDefinitionsRules = $derived(
+    buildAuthoredCoreDefinitionsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCompiledContentCatalogRules = $derived(
+    buildCompiledContentCatalogRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21623,6 +21631,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHitCurveResolutionTableRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Authored Core Definitions (I/II/III Only) &amp; 10-Key Profile Payload</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAuthoredCoreDefinitionsRules.checkCoreCommand)}>
+                      Core Fitting
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredCoreDefinitionsRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredCoreDefinitionsRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="authored core definitions class 1 2 3 only class 0 refused governed default 10 key profile payload and live core class cell rules">
+                  <div class="order-card-head">
+                    <strong>Authored Core Defs</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAuthoredCoreDefinitionsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAuthoredCoreDefinitionsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Compiled Content Catalog, Unified Loader &amp; 11 Extension Tiers</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCompiledContentCatalogRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCompiledContentCatalogRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCompiledContentCatalogRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="compiled content catalog unified load pack pipeline id version dedup definition vs seed latch packs and 11 fielded extension tables rules">
+                  <div class="order-card-head">
+                    <strong>Compiled Content Catalog</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCompiledContentCatalogRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCompiledContentCatalogRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
