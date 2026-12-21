@@ -2751,6 +2751,15 @@ namespace TacSim.UI
         private Button _tacCntPlansBtn;
         public IndustryExtractionRightsRulesPlan LatestIndustryExtractionRightsRules { get; private set; }
         public TacticsContactLifecycleRulesPlan LatestTacticsContactLifecycleRules { get; private set; }
+        // Wave XM (PR 252): Exchange Fees (Listing/Cut/Levy) + Authoritative Work-Order Cadence
+        private Button _mktFeeMarketBtn;
+        private Button _mktFeeVendorsBtn;
+        private Button _mktFeeChartBtn;
+        private Button _indWkoWorksBtn;
+        private Button _indWkoYardBtn;
+        private Button _indWkoBayBtn;
+        public MarketExchangeFeesRulesPlan LatestMarketExchangeFeesRules { get; private set; }
+        public IndustryWorkOrderCadenceRulesPlan LatestIndustryWorkOrderCadenceRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5329,6 +5338,12 @@ namespace TacSim.UI
                 "tac_cnt_chart" => _tacCntChartBtn,
                 "tac_cnt_tv" => _tacCntTvBtn,
                 "tac_cnt_plans" => _tacCntPlansBtn,
+                "mkt_fee_market" => _mktFeeMarketBtn,
+                "mkt_fee_vendors" => _mktFeeVendorsBtn,
+                "mkt_fee_chart" => _mktFeeChartBtn,
+                "ind_wko_works" => _indWkoWorksBtn,
+                "ind_wko_yard" => _indWkoYardBtn,
+                "ind_wko_bay" => _indWkoBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8512,6 +8527,14 @@ namespace TacSim.UI
             _tacCntChartBtn = null;
             _tacCntTvBtn = null;
             _tacCntPlansBtn = null;
+            LatestMarketExchangeFeesRules = null;
+            LatestIndustryWorkOrderCadenceRules = null;
+            _mktFeeMarketBtn = null;
+            _mktFeeVendorsBtn = null;
+            _mktFeeChartBtn = null;
+            _indWkoWorksBtn = null;
+            _indWkoYardBtn = null;
+            _indWkoBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15222,6 +15245,14 @@ namespace TacSim.UI
             _tacCntChartBtn = null;
             _tacCntTvBtn = null;
             _tacCntPlansBtn = null;
+            LatestMarketExchangeFeesRules = null;
+            LatestIndustryWorkOrderCadenceRules = null;
+            _mktFeeMarketBtn = null;
+            _mktFeeVendorsBtn = null;
+            _mktFeeChartBtn = null;
+            _indWkoWorksBtn = null;
+            _indWkoYardBtn = null;
+            _indWkoBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24646,6 +24677,36 @@ namespace TacSim.UI
                 SetRect(_tacCntTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _tacCntPlansBtn = CreateButton(cntcXl.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntPlansCmdXl));
                 SetRect(_tacCntPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMarketExchangeFeesRules = TacSimEconomyParsers.BuildMarketExchangeFeesRulesAdvisor(tradeForIndustry);
+                var feeXm = LatestMarketExchangeFeesRules;
+                var feecXm = CreateCardRow(_industryOrderCardsRoot, "MarketExchangeFeesRulesCard", new Color(0.25f, 0.24f, 0.21f, 0.96f), 40f);
+                var feelXm = CreateText(feecXm.transform, $"[EXCHANGE FEES: {feeXm.StatusLabel}] {feeXm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(feelXm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string feeMarketCmdXm = feeXm.CheckMarketCommand;
+                string feeVendorsCmdXm = feeXm.CheckVendorsCommand;
+                string feeChartCmdXm = feeXm.CheckChartCommand;
+                _mktFeeMarketBtn = CreateButton(feecXm.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(feeMarketCmdXm));
+                SetRect(_mktFeeMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mktFeeVendorsBtn = CreateButton(feecXm.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(feeVendorsCmdXm));
+                SetRect(_mktFeeVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mktFeeChartBtn = CreateButton(feecXm.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(feeChartCmdXm));
+                SetRect(_mktFeeChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIndustryWorkOrderCadenceRules = TacSimEconomyParsers.BuildIndustryWorkOrderCadenceRulesAdvisor(tradeForIndustry);
+                var wkoXm = LatestIndustryWorkOrderCadenceRules;
+                var wkocXm = CreateCardRow(_industryOrderCardsRoot, "IndustryWorkOrderCadenceRulesCard", new Color(0.21f, 0.25f, 0.26f, 0.96f), 40f);
+                var wkolXm = CreateText(wkocXm.transform, $"[WORK ORDERS: {wkoXm.StatusLabel}] {wkoXm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wkolXm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wkoWorksCmdXm = wkoXm.CheckWorksCommand;
+                string wkoYardCmdXm = wkoXm.CheckYardCommand;
+                string wkoBayCmdXm = wkoXm.CheckBayCommand;
+                _indWkoWorksBtn = CreateButton(wkocXm.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wkoWorksCmdXm));
+                SetRect(_indWkoWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _indWkoYardBtn = CreateButton(wkocXm.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wkoYardCmdXm));
+                SetRect(_indWkoYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _indWkoBayBtn = CreateButton(wkocXm.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wkoBayCmdXm));
+                SetRect(_indWkoBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
