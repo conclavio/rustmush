@@ -33920,6 +33920,65 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomySweepTickRuleRow { Id = "infallible_exhaustive_match_silent_routine_settlement_and_level_3_freeze_noop", Label = "Infallible World-Task Sweep, Boot Canon Rescan & Level-3 Freeze No-Op", ValueText = "Zero panics · Exhaustive error match · One-time boot canon rescan · Level-3 freeze no-op", Detail = "The sweep runs infallibly inside the world task with exhaustive error handling, stays silent during routine settlement, performs a one-time boot canon rescan, and turns every step into a clean no-op without advancing sweep stamps under a level-3 freeze." });
             return plan;
         }
+
+        public static EconomyClockDeadlinesRulesPlan BuildEconomyClockDeadlinesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyClockDeadlinesRulesPlan
+            {
+                EconomicClockKindsCount = 4,
+                DefaultCatchUp = 3,
+                MaxCatchUpCap = 8,
+                SweepPeriodSecs = 30,
+                SweepGapDowntimeSecs = 60,
+                DeadlinesCarryExplicitNamedClockNeverBareInt = true,
+                BackwardClockYieldsZeroDuePeriodsNeverCharges = true,
+                Status = "economy_clock_deadlines_rules_ready",
+                StatusLabel = "4 Named Clocks · Catch-Up 1..8 (Default 3) · 60s Downtime Gap · Zero Rewind Charge",
+                AdvisoryNote = "Economic deadlines require one of 4 named clocks (RealUtc, WorldIc, Manual, Cadence), clamp catch-up to 1..8 (default 3) strictly from next-due stamps, yield zero due periods on clock rewind, and classify gaps past 60 seconds (2x 30-second sweep) as downtime.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new EconomyClockDeadlinesRuleRow { Id = "four_named_economic_clock_kinds_on_every_deadline", Label = "4 Named Economic Clocks Prevent Bare Timestamp Confusion", ValueText = "4 clock kinds (RealUtc, WorldIc, Manual, Cadence) · Explicit clock on every deadline", Detail = "Every economic deadline carries one of four named clock variants (RealUtc, WorldIc, Manual, or Cadence) instead of a bare integer timestamp so real-world, in-character, manual, and cadence schedules can never be crossed." });
+            plan.Rules.Add(new EconomyClockDeadlinesRuleRow { Id = "bounded_catch_up_clamped_1_to_8_default_3_derived_from_next_due", Label = "Bounded Catch-Up Clamped 1..8 (Default 3) Derived Strictly From Next Due", ValueText = "Default catch-up 3 · Clamped 1..8 at creation · Computed from next-due vs live clock", Detail = "Missed schedule catch-up defaults to 3 periods and is clamped to 1..=8 at creation, always computed from the persisted next-due timestamp against the live clock rather than counting ticks." });
+            plan.Rules.Add(new EconomyClockDeadlinesRuleRow { Id = "backward_clock_yields_zero_periods_and_60s_sweep_gap_marks_downtime", Label = "Backward Clock Rewind Yields Zero Due & 60s Sweep Gap Flags Downtime", ValueText = "Backward clock -> 0 due periods (no underflow) · 30s sweep period · 60s downtime gap", Detail = "A rewound clock always evaluates to zero due periods so time adjustments never underflow or overcharge, while a sweep gap past 60 seconds (twice the 30-second sweep period) classifies missed periods as server downtime." });
+            return plan;
+        }
+
+        public static EconomyConsentContractsRulesPlan BuildEconomyConsentContractsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyConsentContractsRulesPlan
+            {
+                MaxParties = 16,
+                MaxOrgPartiesPerContract = 2,
+                MaxUnconsentedOrgParties = 1,
+                MaxUnacceptedContractsPerExternalOrg = 2,
+                MaxConditions = 16,
+                MaxDeliverables = 16,
+                MaxShares = 32,
+                MaxOutcomes = 8,
+                MaxAmendments = 32,
+                MaxDeposits = 1,
+                MaxOpenContractsPerIssuer = 16,
+                MaxLiveContractsPerParty = 100,
+                MaxSettleAttempts = 8,
+                DraftTtlSecs = 604800,
+                DisputeTtlSecs = 259200,
+                StaleContractAgeSecs = 604800,
+                FrozenConsentHashInvalidatesAcceptancesOnEdit = true,
+                ConditionsReverifiedLiveAtSettlementWithoutStoredCredentials = true,
+                Status = "economy_consent_contracts_rules_ready",
+                StatusLabel = "Frozen Consent Hash · 16 Parties · 100 Live/Party · 32 Amendments · 7d/3d Windows",
+                AdvisoryNote = "Economic contracts freeze one consent hash at offer (invalidating and refunding acceptances on amendment), re-verify authority and conditions live at settlement across pure plan builders, and enforce strict caps (16 parties, 2 orgs, 16 conditions/deliverables, 32 shares/amendments, 16 open/issuer, 100 live/party, 8 retries, 7d draft/stale, 3d dispute).",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyConsentContractsRuleRow { Id = "frozen_consent_hash_amendment_refunds_and_live_settlement_reverification", Label = "Frozen Consent Hash, Amendment Refunds & Live Settlement Re-Verification", ValueText = "Frozen hash at offer · Edits/amendments invalidate & refund acceptances · Live auth re-check", Detail = "Offering a contract freezes a single consent hash so any edit invalidates prior acceptances, amendments refund escrow and advance the key generation, and settlement re-derives live authority and re-verifies every condition without stored credentials." });
+            plan.Rules.Add(new EconomyConsentContractsRuleRow { Id = "bounded_party_org_condition_deliverable_share_outcome_and_amendment_caps", Label = "Strict Party, Org, Condition, Deliverable, Share & Amendment Bounds", ValueText = "16 parties (2 org, 1 unconsented, 2 unaccepted/ext org) · 16 cond/deliv · 32 shares/amend · 8 outcomes · 1 deposit", Detail = "Each contract caps parties at 16 (at most 2 organizations, 1 unconsented organization party, and 2 unaccepted offers per external organization), 16 conditions, 16 deliverables, 32 shares, 8 outcomes, 32 amendments, and 1 deposit." });
+            plan.Rules.Add(new EconomyConsentContractsRuleRow { Id = "issuer_party_concurrency_caps_8_settle_retries_and_7d_3d_ttl_windows", Label = "16 Open/Issuer, 100 Live/Party, 8 Settle Attempts & 7d/3d Expiry Windows", ValueText = "16 open/issuer · 100 live/party · 8 settle attempts · 7d draft/stale · 3d dispute window", Detail = "Issuers hold at most 16 open offers, each party holds at most 100 live contracts, automatic settlement retries cap at 8 attempts, drafts and stale contracts expire after 7 days (604,800s), and open disputes expire after 3 days (259,200s)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48317,6 +48376,69 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckCreditCommand = "+credit";
         public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyClockDeadlinesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyClockDeadlinesRulesPlan
+    {
+        public int EconomicClockKindsCount = 4;
+        public int DefaultCatchUp = 3;
+        public int MaxCatchUpCap = 8;
+        public int SweepPeriodSecs = 30;
+        public int SweepGapDowntimeSecs = 60;
+        public bool DeadlinesCarryExplicitNamedClockNeverBareInt = true;
+        public bool BackwardClockYieldsZeroDuePeriodsNeverCharges = true;
+        public List<EconomyClockDeadlinesRuleRow> Rules { get; } = new List<EconomyClockDeadlinesRuleRow>();
+        public string Status = "economy_clock_deadlines_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class EconomyConsentContractsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyConsentContractsRulesPlan
+    {
+        public int MaxParties = 16;
+        public int MaxOrgPartiesPerContract = 2;
+        public int MaxUnconsentedOrgParties = 1;
+        public int MaxUnacceptedContractsPerExternalOrg = 2;
+        public int MaxConditions = 16;
+        public int MaxDeliverables = 16;
+        public int MaxShares = 32;
+        public int MaxOutcomes = 8;
+        public int MaxAmendments = 32;
+        public int MaxDeposits = 1;
+        public int MaxOpenContractsPerIssuer = 16;
+        public int MaxLiveContractsPerParty = 100;
+        public int MaxSettleAttempts = 8;
+        public int DraftTtlSecs = 604800;
+        public int DisputeTtlSecs = 259200;
+        public int StaleContractAgeSecs = 604800;
+        public bool FrozenConsentHashInvalidatesAcceptancesOnEdit = true;
+        public bool ConditionsReverifiedLiveAtSettlementWithoutStoredCredentials = true;
+        public List<EconomyConsentContractsRuleRow> Rules { get; } = new List<EconomyConsentContractsRuleRow>();
+        public string Status = "economy_consent_contracts_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
         public string CheckCoopCommand = "+coop";
     }
 }

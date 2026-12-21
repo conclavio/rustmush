@@ -56422,3 +56422,157 @@ export function buildEconomySweepTickRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface EconomyClockDeadlinesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyClockDeadlinesRulesPlan {
+  economicClockKindsCount: number;
+  defaultCatchUp: number;
+  maxCatchUpCap: number;
+  sweepPeriodSecs: number;
+  sweepGapDowntimeSecs: number;
+  deadlinesCarryExplicitNamedClockNeverBareInt: boolean;
+  backwardClockYieldsZeroDuePeriodsNeverCharges: boolean;
+  rules: EconomyClockDeadlinesRuleRow[];
+  status: "economy_clock_deadlines_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildEconomyClockDeadlinesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyClockDeadlinesRulesPlan {
+  const rules: EconomyClockDeadlinesRuleRow[] = [
+    {
+      id: "four_named_economic_clock_kinds_on_every_deadline",
+      label: "4 Named Economic Clocks Prevent Bare Timestamp Confusion",
+      valueText: "4 clock kinds (RealUtc, WorldIc, Manual, Cadence) · Explicit clock on every deadline",
+      detail: "Every economic deadline carries one of four named clock variants (RealUtc, WorldIc, Manual, or Cadence) instead of a bare integer timestamp so real-world, in-character, manual, and cadence schedules can never be crossed.",
+    },
+    {
+      id: "bounded_catch_up_clamped_1_to_8_default_3_derived_from_next_due",
+      label: "Bounded Catch-Up Clamped 1..8 (Default 3) Derived Strictly From Next Due",
+      valueText: "Default catch-up 3 · Clamped 1..8 at creation · Computed from next-due vs live clock",
+      detail: "Missed schedule catch-up defaults to 3 periods and is clamped to 1..=8 at creation, always computed from the persisted next-due timestamp against the live clock rather than counting ticks.",
+    },
+    {
+      id: "backward_clock_yields_zero_periods_and_60s_sweep_gap_marks_downtime",
+      label: "Backward Clock Rewind Yields Zero Due & 60s Sweep Gap Flags Downtime",
+      valueText: "Backward clock -> 0 due periods (no underflow) · 30s sweep period · 60s downtime gap",
+      detail: "A rewound clock always evaluates to zero due periods so time adjustments never underflow or overcharge, while a sweep gap past 60 seconds (twice the 30-second sweep period) classifies missed periods as server downtime.",
+    },
+  ];
+  return {
+    economicClockKindsCount: 4,
+    defaultCatchUp: 3,
+    maxCatchUpCap: 8,
+    sweepPeriodSecs: 30,
+    sweepGapDowntimeSecs: 60,
+    deadlinesCarryExplicitNamedClockNeverBareInt: true,
+    backwardClockYieldsZeroDuePeriodsNeverCharges: true,
+    rules,
+    status: "economy_clock_deadlines_rules_ready",
+    statusLabel: "4 Named Clocks · Catch-Up 1..8 (Default 3) · 60s Downtime Gap · Zero Rewind Charge",
+    advisoryNote:
+      "Economic deadlines require one of 4 named clocks (RealUtc, WorldIc, Manual, Cadence), clamp catch-up to 1..8 (default 3) strictly from next-due stamps, yield zero due periods on clock rewind, and classify gaps past 60 seconds (2x 30-second sweep) as downtime.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface EconomyConsentContractsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyConsentContractsRulesPlan {
+  maxParties: number;
+  maxOrgPartiesPerContract: number;
+  maxUnconsentedOrgParties: number;
+  maxUnacceptedContractsPerExternalOrg: number;
+  maxConditions: number;
+  maxDeliverables: number;
+  maxShares: number;
+  maxOutcomes: number;
+  maxAmendments: number;
+  maxDeposits: number;
+  maxOpenContractsPerIssuer: number;
+  maxLiveContractsPerParty: number;
+  maxSettleAttempts: number;
+  draftTtlSecs: number;
+  disputeTtlSecs: number;
+  staleContractAgeSecs: number;
+  frozenConsentHashInvalidatesAcceptancesOnEdit: boolean;
+  conditionsReverifiedLiveAtSettlementWithoutStoredCredentials: boolean;
+  rules: EconomyConsentContractsRuleRow[];
+  status: "economy_consent_contracts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyConsentContractsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyConsentContractsRulesPlan {
+  const rules: EconomyConsentContractsRuleRow[] = [
+    {
+      id: "frozen_consent_hash_amendment_refunds_and_live_settlement_reverification",
+      label: "Frozen Consent Hash, Amendment Refunds & Live Settlement Re-Verification",
+      valueText: "Frozen hash at offer · Edits/amendments invalidate & refund acceptances · Live auth re-check",
+      detail: "Offering a contract freezes a single consent hash so any edit invalidates prior acceptances, amendments refund escrow and advance the key generation, and settlement re-derives live authority and re-verifies every condition without stored credentials.",
+    },
+    {
+      id: "bounded_party_org_condition_deliverable_share_outcome_and_amendment_caps",
+      label: "Strict Party, Org, Condition, Deliverable, Share & Amendment Bounds",
+      valueText: "16 parties (2 org, 1 unconsented, 2 unaccepted/ext org) · 16 cond/deliv · 32 shares/amend · 8 outcomes · 1 deposit",
+      detail: "Each contract caps parties at 16 (at most 2 organizations, 1 unconsented organization party, and 2 unaccepted offers per external organization), 16 conditions, 16 deliverables, 32 shares, 8 outcomes, 32 amendments, and 1 deposit.",
+    },
+    {
+      id: "issuer_party_concurrency_caps_8_settle_retries_and_7d_3d_ttl_windows",
+      label: "16 Open/Issuer, 100 Live/Party, 8 Settle Attempts & 7d/3d Expiry Windows",
+      valueText: "16 open/issuer · 100 live/party · 8 settle attempts · 7d draft/stale · 3d dispute window",
+      detail: "Issuers hold at most 16 open offers, each party holds at most 100 live contracts, automatic settlement retries cap at 8 attempts, drafts and stale contracts expire after 7 days (604,800s), and open disputes expire after 3 days (259,200s).",
+    },
+  ];
+  return {
+    maxParties: 16,
+    maxOrgPartiesPerContract: 2,
+    maxUnconsentedOrgParties: 1,
+    maxUnacceptedContractsPerExternalOrg: 2,
+    maxConditions: 16,
+    maxDeliverables: 16,
+    maxShares: 32,
+    maxOutcomes: 8,
+    maxAmendments: 32,
+    maxDeposits: 1,
+    maxOpenContractsPerIssuer: 16,
+    maxLiveContractsPerParty: 100,
+    maxSettleAttempts: 8,
+    draftTtlSecs: 604800,
+    disputeTtlSecs: 259200,
+    staleContractAgeSecs: 604800,
+    frozenConsentHashInvalidatesAcceptancesOnEdit: true,
+    conditionsReverifiedLiveAtSettlementWithoutStoredCredentials: true,
+    rules,
+    status: "economy_consent_contracts_rules_ready",
+    statusLabel: "Frozen Consent Hash · 16 Parties · 100 Live/Party · 32 Amendments · 7d/3d Windows",
+    advisoryNote:
+      "Economic contracts freeze one consent hash at offer (invalidating and refunding acceptances on amendment), re-verify authority and conditions live at settlement across pure plan builders, and enforce strict caps (16 parties, 2 orgs, 16 conditions/deliverables, 32 shares/amendments, 16 open/issuer, 100 live/party, 8 retries, 7d draft/stale, 3d dispute).",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+  };
+}

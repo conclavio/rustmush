@@ -628,6 +628,8 @@
     buildEconomyEscalationLadderRulesAdvisor,
     buildEconomyRecurringObligationsRulesAdvisor,
     buildEconomySweepTickRulesAdvisor,
+    buildEconomyClockDeadlinesRulesAdvisor,
+    buildEconomyConsentContractsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4424,6 +4426,12 @@
   );
   const liveEconomySweepTickRules = $derived(
     buildEconomySweepTickRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyClockDeadlinesRules = $derived(
+    buildEconomyClockDeadlinesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyConsentContractsRules = $derived(
+    buildEconomyConsentContractsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24703,6 +24711,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomySweepTickRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Named Economic Clocks &amp; Bounded Catch-Up (4 Clocks · 1..8 Cap)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyClockDeadlinesRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyClockDeadlinesRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyClockDeadlinesRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="named economic clocks realutc worldic manual cadence bounded catch up 1 to 8 default 3 backward rewind zero charge and 60s downtime gap rules">
+                  <div class="order-card-head">
+                    <strong>Economic Clocks</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyClockDeadlinesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyClockDeadlinesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hashed-Consent Contracts &amp; Caps (16 Parties · 100 Live · 32 Amendments)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyConsentContractsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyConsentContractsRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyConsentContractsRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hashed consent economic contracts frozen hash amendment refunds live settlement reverification party condition deliverable share outcome and expiry rules">
+                  <div class="order-card-head">
+                    <strong>Consent Contracts</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyConsentContractsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyConsentContractsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
