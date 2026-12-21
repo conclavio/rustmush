@@ -27,6 +27,8 @@
   import {
     cloneAndHealDocumentWithNewSlug,
     cloneDocumentWithNewSlug,
+    cloneVariantFamilyBatch,
+    parseVariantFamilySpecs,
     previewCloneTarget,
     verifyClonedPack,
   } from "$lib/content/pack-cloner";
@@ -90,13 +92,33 @@
   let cloneSlug = $state<string>("");
   let cloneLabel = $state<string>("");
   let cloneAutoHeal = $state<boolean>(true);
+  const cloneFamilySpecs = $derived(
+    showCloneBar && cloneSlug.includes(",") ? parseVariantFamilySpecs(cloneSlug) : [],
+  );
+  const cloneFamilyBatch = $derived.by(() => {
+    if (!showCloneBar || !documentJson || !selectedPackId || cloneFamilySpecs.length < 2) {
+      return null;
+    }
+    try {
+      return cloneVariantFamilyBatch(
+        documentJson,
+        selectedPackId,
+        repoPath,
+        cloneFamilySpecs,
+        catalog,
+        stagedFiles,
+      );
+    } catch {
+      return null;
+    }
+  });
   const clonePreview = $derived(
-    showCloneBar && cloneSlug.trim().length > 0 && selectedPackId
+    showCloneBar && !cloneFamilyBatch && cloneSlug.trim().length > 0 && selectedPackId
       ? previewCloneTarget(selectedPackId, repoPath, cloneSlug)
       : null,
   );
   const cloneVerification = $derived.by(() => {
-    if (!showCloneBar || !documentJson || !selectedPackId || !cloneSlug.trim()) return null;
+    if (cloneFamilyBatch || !showCloneBar || !documentJson || !selectedPackId || !cloneSlug.trim()) return null;
     try {
       if (cloneAutoHeal) {
         return cloneAndHealDocumentWithNewSlug(
@@ -277,6 +299,18 @@
 
   function submitCloneActive(): void {
     if (!documentJson || !selectedPackId) return;
+    if (cloneFamilyBatch) {
+      if (!cloneFamilyBatch.combinedWizardResult) {
+        errorMessage = "All requested variant targets collide or failed validation.";
+        return;
+      }
+      if (handleWizardGenerate(cloneFamilyBatch.combinedWizardResult)) {
+        showCloneBar = false;
+        cloneSlug = "";
+        cloneLabel = "";
+      }
+      return;
+    }
     const slug = cloneSlug.trim();
     if (!slug) {
       errorMessage = "Enter a target slug to clone this document.";
@@ -1207,17 +1241,23 @@
       <button
         type="button"
         class="primary"
-        disabled={cloneVerification?.packIdCollision === true}
+        disabled={cloneFamilyBatch ? cloneFamilyBatch.readyCount === 0 : cloneVerification?.packIdCollision === true}
         onclick={submitCloneActive}
       >
-        Stage Cloned File
+        {cloneFamilyBatch
+          ? `Stage Variant Family (${cloneFamilyBatch.readyCount}/${cloneFamilyBatch.requestedCount})`
+          : "Stage Cloned File"}
       </button>
       {#if clonePreview}
         <span class="muted">
           Target: <code>{clonePreview.newRepoPath}</code> (<code>{clonePreview.newId}</code>)
         </span>
       {/if}
-      {#if cloneVerification}
+      {#if cloneFamilyBatch}
+        <span class="muted" data-testid="clone-verification-preview">
+          {cloneFamilyBatch.summary}
+        </span>
+      {:else if cloneVerification}
         <span class="muted" data-testid="clone-verification-preview">
           {cloneVerification.summary}
         </span>

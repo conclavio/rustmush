@@ -373,5 +373,37 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void VariantFamilyBatchCloner_ClonesHealsAndGuardsIntraBatchDuplicates()
+        {
+            var specs = TacSimPackClonerModel.ParseVariantFamilySpecs("juno_crater:Juno Crater, pallas_basin:Pallas Basin, juno_crater:Dup");
+            Assert.AreEqual(3, specs.Count);
+            var srcDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""region.old_crater"", ""kind"": ""atlas_region"", ""version"": 1, ""requires"": [] },
+                ""entries"": {
+                    ""region.old_crater"": {
+                        ""kind"": ""region"",
+                        ""def"": {
+                            ""name"": """", ""kind"": ""surface"", ""body"": ""old_crater"",
+                            ""extent"": [[0, 0], [400, 400]], ""ground_resolution_cm"": 1000,
+                            ""background"": { ""surface"": ""regolith"", ""mix"": [], ""relief_cm"": 0, ""relief_period_cm"": 1000, ""seed"": 2350 },
+                            ""theme"": { ""name"": """", ""banned"": [], ""pov_rules"": """" }
+                        }
+                    }
+                }
+            }");
+
+            var batch = TacSimPackClonerModel.CloneVariantFamilyBatch(
+                srcDoc, "region.old_crater", "atlas/region.old_crater.json", specs, null, null);
+            Assert.AreEqual(3, batch.RequestedCount);
+            Assert.AreEqual(2, batch.ReadyCount);
+            Assert.AreEqual(1, batch.DuplicateTargetCount);
+            Assert.IsNotNull(batch.CombinedWizardResult);
+            Assert.AreEqual("region.juno_crater", batch.CombinedWizardResult.Primary.Id);
+            Assert.AreEqual(1, batch.CombinedWizardResult.Companions.Count);
+            Assert.AreEqual("region.pallas_basin", batch.CombinedWizardResult.Companions[0].Id);
+            StringAssert.Contains("### Variant Family Clone Batch", batch.MarkdownSummary);
+        }
     }
 }

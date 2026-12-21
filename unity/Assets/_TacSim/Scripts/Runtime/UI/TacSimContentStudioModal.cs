@@ -1060,6 +1060,33 @@ namespace TacSim.UI
             return verified;
         }
 
+        public StudioVariantFamilyBatchResult LastVariantFamilyBatch { get; private set; }
+
+        public StudioVariantFamilyBatchResult CloneVariantFamilyFromActiveDocument(string rawCsvSpecs)
+        {
+            return CloneVariantFamilyFromActiveDocument(TacSimPackClonerModel.ParseVariantFamilySpecs(rawCsvSpecs));
+        }
+
+        public StudioVariantFamilyBatchResult CloneVariantFamilyFromActiveDocument(
+            IReadOnlyList<StudioVariantCloneSpec> specs)
+        {
+            if (ActiveDocument == null || specs == null || specs.Count == 0) return null;
+            var staged = Workspace != null ? Workspace.GetAllFiles() : null;
+            var batch = TacSimPackClonerModel.CloneVariantFamilyBatch(
+                ActiveDocument,
+                SelectedDocumentId,
+                SelectedRepoPath,
+                specs,
+                Catalog,
+                staged);
+            LastVariantFamilyBatch = batch;
+            if (batch.CombinedWizardResult != null)
+            {
+                ApplyWizardResult(batch.CombinedWizardResult, allowPatchExisting: false);
+            }
+            return batch;
+        }
+
         public string BuildWorkspacePrMarkdownSummary()
         {
             return TacSimSemanticDiffModel.BuildPrMarkdownSummary(Workspace.GetAllFiles());

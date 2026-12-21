@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   cloneAndHealDocumentWithNewSlug,
   cloneDocumentWithNewSlug,
+  cloneVariantFamilyBatch,
+  parseVariantFamilySpecs,
   previewCloneTarget,
   verifyClonedPack,
 } from "./pack-cloner";
@@ -272,5 +274,41 @@ describe("pack-cloner", () => {
     );
     expect(dupCheck.packIdCollision).toBe(true);
     expect(dupCheck.readyToStage).toBe(false);
+  });
+
+  it("batch-clones and heals a multi-tier Variant Family while guarding intra-batch and workspace collisions (PR 250)", () => {
+    const specs = parseVariantFamilySpecs("vesta_mk2:Vesta Mk II, vesta_mk3:Vesta Mk III, vesta_mk2:Dup");
+    expect(specs).toHaveLength(3);
+    const srcDoc = {
+      manifest: { id: "tacsim.pack.vesta_mk1", version: 2, kind: "rules_definition", requires: [] },
+      entries: {
+        "tacsim.weapon.vesta_mk1": {
+          kind: "weapon",
+          def: {
+            label: "Vesta Mk I",
+            family: "direct",
+            ammunition: "tacsim.ammunition.he_105",
+            cycle_ms: 4000,
+            heat_per_shot: 8,
+            accuracy: { base_permille: 700, range_band_m: [600, 1200, 1800] },
+          },
+        },
+      },
+    };
+    const batch = cloneVariantFamilyBatch(
+      srcDoc,
+      "tacsim.pack.vesta_mk1",
+      "weapons/vesta_mk1.json",
+      specs,
+      null,
+      [],
+    );
+    expect(batch.requestedCount).toBe(3);
+    expect(batch.readyCount).toBe(2);
+    expect(batch.duplicateTargetCount).toBe(1);
+    expect(batch.combinedWizardResult?.primary.id).toBe("tacsim.pack.vesta_mk2");
+    expect(batch.combinedWizardResult?.companions).toHaveLength(1);
+    expect(batch.combinedWizardResult?.companions[0]?.id).toBe("tacsim.pack.vesta_mk3");
+    expect(batch.markdownSummary).toContain("### Variant Family Clone Batch");
   });
 });
