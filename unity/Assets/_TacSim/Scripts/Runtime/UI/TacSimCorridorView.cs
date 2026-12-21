@@ -55,6 +55,7 @@ namespace TacSim.UI
         public StudioRelayCoverageAuditReport LastRelayCoverageAudit { get; private set; }
         public TacSimRelayCoverageAuditModel.StudioRelayCoverageReadinessReport LastRelayCoverageReadiness { get; private set; }
         public TacSimHardwareRelayModel.StudioRelayFailoverReport LastRelayFailover { get; private set; }
+        public TacSimHardwareRelayModel.StudioCatalogRelayHardwareEcosystemReport LastCatalogRelayHardwareEcosystem { get; private set; }
         public string SelectedFailoverNodeId { get; private set; } = string.Empty;
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
         public StudioOuterBodiesAuditReport LastOuterBodiesAudit { get; private set; }
@@ -531,6 +532,15 @@ namespace TacSim.UI
             LastRelayCoverageAudit = covAudit;
             var failover = TacSimHardwareRelayModel.SimulateRelayFailover(relayDef, SelectedFailoverNodeId);
             LastRelayFailover = failover;
+            string relayPackId = _doc != null && _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_relay") : "active_relay";
+            LastCatalogRelayHardwareEcosystem = TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(new[]
+            {
+                new TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput
+                {
+                    PackId = string.IsNullOrEmpty(relayPackId) ? "active_relay" : relayPackId,
+                    Doc = _doc,
+                },
+            }, _catalog?.Goods);
             _headerText.text = $"Entanglement Relay Network — {report.OperatorName} ({report.Nodes.Count} nodes, {report.Links.Count} pairs · Resilience {failover.ResilienceScore}% {failover.Grade})";
             string failoverSuffix = failover.SelectedScenario != null
                 ? $"\nFailover ({failover.SelectedScenario.FailedNodeId}): {failover.SelectedScenario.SurvivingReachablePairs}/{failover.SelectedScenario.MaxRemainingPairs} pairs ({failover.SelectedScenario.PairRetentionPct:0.#}%) | BW {failover.SelectedScenario.BandwidthRetentionPct:0.#}% | Isolated {failover.SelectedScenario.IsolatedSurvivors}"
@@ -541,7 +551,8 @@ namespace TacSim.UI
                 $"Total Capacity: {report.TotalBandwidth:0.#} u/s  |  Covered Rooms: {report.TotalCoveredRooms} across {report.DistinctStations} stations  |  Coverage Parity: {covAudit.CoverageScore}% ({covAudit.UncoveredRoomCount} dead-zones, {covAudit.OrphanRefCount} orphans)" +
                 covReadinessSuffix +
                 (!string.IsNullOrEmpty(report.SinglePointOfFailureNode) ? $"  |  Hub SPOF: {report.SinglePointOfFailureNode}" : string.Empty) +
-                failoverSuffix;
+                failoverSuffix +
+                $"\n{LastCatalogRelayHardwareEcosystem.Summary}";
 
             int count = Math.Min(report.Nodes.Count, MaxTiles);
             EnsureTiles(count);

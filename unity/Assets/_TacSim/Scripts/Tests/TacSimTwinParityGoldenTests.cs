@@ -12361,6 +12361,121 @@ namespace TacSim.Tests
                     bpsSec["expectedDegraded"],
                     TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(ParseBpsPacks(bpsSec["degradedSupportSuite"])));
             }
+
+            // Multi-Pack Relay Infrastructure, Service Tariff & Governed Hardware Ecosystem Matrix (engine #157)
+            {
+                var rheSec = fx["catalogRelayHardwareEcosystemMatrix"];
+                var rheGoods = new List<StudioGoodEntry>();
+                var rheGoodsArr = rheSec["goodsCatalog"].AsArray();
+                for (int gi = 0; gi < rheGoodsArr.Count; gi++)
+                {
+                    var gn = rheGoodsArr[gi];
+                    rheGoods.Add(new StudioGoodEntry
+                    {
+                        Id = gn.Str("id", ""),
+                        Label = gn.Str("label", ""),
+                        Family = gn.Str("family", ""),
+                        ReferenceMajor = gn.Double("reference_major", 0.0),
+                    });
+                }
+
+                List<TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput> ParseRhePacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertRheStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertRheReport(JsonNode expRhe, TacSimHardwareRelayModel.StudioCatalogRelayHardwareEcosystemReport actRhe)
+                {
+                    Assert.AreEqual(expRhe.Int("totalEcosystemPacks", -1), actRhe.TotalEcosystemPacks);
+                    Assert.AreEqual(expRhe.Int("activePackCount", -1), actRhe.ActivePackCount);
+                    Assert.AreEqual(expRhe.Int("historicalSnapshotCount", -1), actRhe.HistoricalSnapshotCount);
+                    Assert.AreEqual(expRhe.Int("readyPackCount", -1), actRhe.ReadyPackCount);
+                    Assert.AreEqual(expRhe.Int("blockedPackCount", -1), actRhe.BlockedPackCount);
+                    Assert.AreEqual(expRhe.Int("relayNetworkCount", -1), actRhe.RelayNetworkCount);
+                    Assert.AreEqual(expRhe.Int("relayServiceCount", -1), actRhe.RelayServiceCount);
+                    Assert.AreEqual(expRhe.Int("relayManufactureCount", -1), actRhe.RelayManufactureCount);
+                    Assert.AreEqual(expRhe.Int("governedHardwareCount", -1), actRhe.GovernedHardwareCount);
+                    Assert.AreEqual(expRhe.Int("activeRelayNodeCount", -1), actRhe.ActiveRelayNodeCount);
+                    Assert.AreEqual(expRhe.Int("activeRelayPairCount", -1), actRhe.ActiveRelayPairCount);
+                    Assert.AreEqual(expRhe.Int("activeTotalBandwidth", -1), actRhe.ActiveTotalBandwidth);
+                    Assert.AreEqual(expRhe.Int("activeCoveredRoomCount", -1), actRhe.ActiveCoveredRoomCount);
+                    Assert.AreEqual(expRhe.Int("distinctStationsCovered", -1), actRhe.DistinctStationsCovered);
+                    Assert.AreEqual(expRhe.Int("verifiedStationRoomRefs", -1), actRhe.VerifiedStationRoomRefs);
+                    Assert.AreEqual(expRhe.Int("brokenStationRoomRefs", -1), actRhe.BrokenStationRoomRefs);
+                    Assert.AreEqual(expRhe.Int("billingGovernmentCount", -1), actRhe.BillingGovernmentCount);
+                    AssertRheStringList(expRhe["relayManufactureProducts"], actRhe.RelayManufactureProducts);
+                    Assert.AreEqual(expRhe.Int("totalMonthlyHardwareDies", -1), actRhe.TotalMonthlyHardwareDies);
+                    Assert.AreEqual(expRhe.Int("errorCount", -1), actRhe.ErrorCount);
+                    Assert.AreEqual(expRhe.Int("warningCount", -1), actRhe.WarningCount);
+                    Assert.AreEqual(expRhe.Int("ecosystemScore", -1), actRhe.EcosystemScore);
+                    Assert.AreEqual(expRhe.Str("grade", ""), actRhe.Grade);
+                    Assert.AreEqual(expRhe.Str("summary", ""), actRhe.Summary);
+                    Assert.AreEqual(expRhe.Str("markdownReport", ""), actRhe.MarkdownReport);
+
+                    var expPacks = expRhe["packs"].AsArray();
+                    Assert.AreEqual(expPacks.Count, actRhe.Packs.Count);
+                    for (int pi = 0; pi < expPacks.Count; pi++)
+                    {
+                        var ep = expPacks[pi];
+                        var ap = actRhe.Packs[pi];
+                        Assert.AreEqual(ep.Str("packId", ""), ap.PackId);
+                        Assert.AreEqual(ep.Str("role", ""), ap.Role);
+                        Assert.AreEqual(ep.Str("manifestId", ""), ap.ManifestId);
+                        Assert.AreEqual(ep.Int("manifestVersion", -1), ap.ManifestVersion);
+                        Assert.AreEqual(ep.Bool("isHistoricalSnapshot", false), ap.IsHistoricalSnapshot);
+                        Assert.AreEqual(ep.Int("nodeCount", -1), ap.NodeCount);
+                        Assert.AreEqual(ep.Int("pairCount", -1), ap.PairCount);
+                        Assert.AreEqual(ep.Int("bandwidthUnitsPerSec", -1), ap.BandwidthUnitsPerSec);
+                        Assert.AreEqual(ep.Int("coveredRoomCount", -1), ap.CoveredRoomCount);
+                        Assert.AreEqual(ep.Int("failoverResiliencePct", -1), ap.FailoverResiliencePct);
+                        Assert.AreEqual(ep.Int("billingGovernmentCount", -1), ap.BillingGovernmentCount);
+                        Assert.AreEqual(ep.Int("recipeCount", -1), ap.RecipeCount);
+                        Assert.AreEqual(ep.Int("monthlyDies", -1), ap.MonthlyDies);
+                        Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
+                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
+                        Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
+                        Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
+                        Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
+                    }
+
+                    var expFinds = expRhe["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actRhe.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actRhe.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actRhe.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actRhe.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actRhe.Findings[fi].Message);
+                    }
+                }
+
+                AssertRheReport(
+                    rheSec["expectedShipped"],
+                    TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(ParseRhePacks(rheSec["shippedInfrastructure"]), rheGoods));
+                AssertRheReport(
+                    rheSec["expectedDegraded"],
+                    TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(ParseRhePacks(rheSec["degradedInfrastructure"]), rheGoods));
+                AssertRheReport(
+                    rheSec["expectedPartialServiceOnly"],
+                    TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(ParseRhePacks(rheSec["partialServiceOnly"]), rheGoods));
+            }
         }
     }
 }

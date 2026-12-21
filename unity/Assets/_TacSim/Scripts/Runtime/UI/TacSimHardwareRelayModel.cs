@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -647,7 +648,7 @@ namespace TacSim.UI
                     }
                     else if (broken)
                     {
-                        report.Warnings.Add($"Relay pair \"{kv.Key}\" references missing endpoint.");
+                        report.Warnings.Add($"Relay pair \"{kv.Key}\" references missing endpoint (\"{nodeA}\" <-> \"{nodeB}\").");
                     }
                     else
                     {
@@ -666,7 +667,7 @@ namespace TacSim.UI
                         bw[nodeA] += cap;
                         bw[nodeB] += cap;
                     }
-                    if (cap <= 0.0) report.Warnings.Add($"Relay pair \"{kv.Key}\" has zero bandwidth.");
+                    if (cap <= 0.0) report.Warnings.Add($"Relay pair \"{kv.Key}\" has zero bandwidth capacity.");
                     else if (cap > MaxRelayCapacity) report.Warnings.Add($"Relay pair \"{kv.Key}\" capacity ({cap:0}) exceeds loader max {MaxRelayCapacity:0}.");
                     if (!broken) report.TotalBandwidth += cap;
                     report.Links.Add(new StudioRelayTopologyLink
@@ -726,7 +727,7 @@ namespace TacSim.UI
                 }
                 report.TotalCoveredRooms += covCount;
                 bool isolated = degree[id] == 0;
-                if (isolated) report.Warnings.Add($"Relay node \"{id}\" has no active pair links.");
+                if (isolated) report.Warnings.Add($"Relay node \"{id}\" has no active entangled pair links.");
                 report.Nodes.Add(new StudioRelayTopologyNode
                 {
                     Id = id,
@@ -1904,6 +1905,924 @@ namespace TacSim.UI
                 BeforeReadiness = before,
                 AfterReadiness = after,
             };
+        }
+
+        // =========================================================================
+        // Multi-Pack Relay Infrastructure, Service Tariff & Governed Hardware
+        // Ecosystem Matrix (PR 275 / Engine #157)
+        // =========================================================================
+
+        public sealed class StudioRelayHardwareEcosystemPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioRelayHardwareEcosystemFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioRelayHardwarePackSummaryRow
+        {
+            public string PackId = string.Empty;
+            public string Role = string.Empty;
+            public string ManifestId = string.Empty;
+            public int ManifestVersion;
+            public bool IsHistoricalSnapshot;
+            public int NodeCount;
+            public int PairCount;
+            public int BandwidthUnitsPerSec;
+            public int CoveredRoomCount;
+            public int FailoverResiliencePct;
+            public int BillingGovernmentCount;
+            public int RecipeCount;
+            public int MonthlyDies;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public sealed class StudioCatalogRelayHardwareEcosystemReport
+        {
+            public int TotalEcosystemPacks;
+            public int ActivePackCount;
+            public int HistoricalSnapshotCount;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int RelayNetworkCount;
+            public int RelayServiceCount;
+            public int RelayManufactureCount;
+            public int GovernedHardwareCount;
+            public int ActiveRelayNodeCount;
+            public int ActiveRelayPairCount;
+            public int ActiveTotalBandwidth;
+            public int ActiveCoveredRoomCount;
+            public int DistinctStationsCovered;
+            public int VerifiedStationRoomRefs;
+            public int BrokenStationRoomRefs;
+            public int BillingGovernmentCount;
+            public readonly List<string> RelayManufactureProducts = new List<string>();
+            public int TotalMonthlyHardwareDies;
+            public int ErrorCount;
+            public int WarningCount;
+            public int EcosystemScore;
+            public string Grade = "F";
+            public readonly List<StudioRelayHardwarePackSummaryRow> Packs = new List<StudioRelayHardwarePackSummaryRow>();
+            public readonly List<StudioRelayHardwareEcosystemFinding> Findings = new List<StudioRelayHardwareEcosystemFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static int RoundAwayFromZero(double val)
+        {
+            return val >= 0.0 ? (int)Math.Floor(val + 0.5) : -(int)Math.Floor(-val + 0.5);
+        }
+
+        private static double ReadNumericFieldOrDefault(JsonNode obj, string key, double fallback)
+        {
+            if (obj == null || !obj.IsObject) return fallback;
+            var node = obj[key];
+            if (node == null || !node.IsNumber) return fallback;
+            double v = node.AsDouble(fallback);
+            return double.IsNaN(v) || double.IsInfinity(v) ? fallback : v;
+        }
+
+        public static string ClassifyRelayHardwarePackRole(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return null;
+            var entriesNode = doc["entries"];
+            if (entriesNode != null && entriesNode.IsObject)
+            {
+                bool hasRelayNetwork = false;
+                bool hasHardware = false;
+                bool hasRelayMfg = false;
+                var dict = entriesNode.AsObject();
+                if (dict != null)
+                {
+                    foreach (var kv in dict)
+                    {
+                        var val = kv.Value;
+                        if (val == null || !val.IsObject || val["def"] == null || !val["def"].IsObject) continue;
+                        string k = val.Str("kind", string.Empty);
+                        if (k == "relay_network")
+                        {
+                            hasRelayNetwork = true;
+                        }
+                        else if (k == "hardware_catalogue" || k == "hardware_recipe")
+                        {
+                            hasHardware = true;
+                        }
+                        else if (k == "recipe")
+                        {
+                            var def = val["def"];
+                            bool outputsRelay = false;
+                            var outputsArr = def["outputs"] != null ? def["outputs"].AsArray() : null;
+                            if (outputsArr != null)
+                            {
+                                for (int oi = 0; oi < outputsArr.Count; oi++)
+                                {
+                                    var o = outputsArr[oi];
+                                    if (o != null && o.IsObject && o.Str("commodity", string.Empty).StartsWith("relay_", StringComparison.Ordinal))
+                                    {
+                                        outputsRelay = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            bool requiresRelay = false;
+                            var reqsArr = def["requires"] != null ? def["requires"].AsArray() : null;
+                            if (reqsArr != null)
+                            {
+                                for (int ri = 0; ri < reqsArr.Count; ri++)
+                                {
+                                    if (reqsArr[ri] != null && reqsArr[ri].AsString(string.Empty).StartsWith("relay.", StringComparison.Ordinal))
+                                    {
+                                        requiresRelay = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (outputsRelay || requiresRelay)
+                                hasRelayMfg = true;
+                        }
+                    }
+                }
+                if (hasRelayNetwork) return "relay_network";
+                if (hasHardware) return "governed_hardware";
+                if (hasRelayMfg) return "relay_manufacture";
+            }
+
+            if (doc["policy"] != null && doc["policy"].IsObject &&
+                doc["retail"] != null && doc["retail"].IsObject &&
+                doc["billing"] != null && doc["billing"].IsObject)
+            {
+                return "relay_service";
+            }
+            return null;
+        }
+
+        public static bool IsRelayHardwareEcosystemPackDoc(JsonNode doc)
+        {
+            return ClassifyRelayHardwarePackRole(doc) != null;
+        }
+
+        private static bool TryExtractStationRoomsForRelay(JsonNode doc, out string stationPackId, out HashSet<string> rooms)
+        {
+            stationPackId = string.Empty;
+            rooms = null;
+            if (doc == null || !doc.IsObject) return false;
+            var entriesNode = doc["entries"];
+            if (entriesNode == null || !entriesNode.IsObject) return false;
+            var dict = entriesNode.AsObject();
+            if (dict == null) return false;
+
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var kv in dict)
+            {
+                var v = kv.Value;
+                if (v != null && v.IsObject &&
+                    string.Equals(v.Str("kind", string.Empty), "room", StringComparison.Ordinal) &&
+                    v["def"] != null && v["def"].IsObject)
+                {
+                    found.Add(kv.Key);
+                }
+            }
+            if (found.Count == 0) return false;
+            var manifest = doc["manifest"];
+            string mid = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+            if (string.IsNullOrEmpty(mid)) return false;
+            stationPackId = mid;
+            rooms = found;
+            return true;
+        }
+
+        public static StudioCatalogRelayHardwareEcosystemReport AuditCatalogRelayHardwareEcosystem(
+            IReadOnlyList<StudioRelayHardwareEcosystemPackInput> inputs,
+            IReadOnlyList<StudioGoodEntry> goodsCatalog = null)
+        {
+            var rep = new StudioCatalogRelayHardwareEcosystemReport();
+            var stationRoomsByPack = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var knownGoods = new HashSet<string>(StringComparer.Ordinal);
+            if (goodsCatalog != null)
+            {
+                for (int i = 0; i < goodsCatalog.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(goodsCatalog[i].Id))
+                        knownGoods.Add(goodsCatalog[i].Id);
+                }
+            }
+
+            var ecoPacks = new List<(string packId, string role, string manifestId, int manifestVersion, JsonNode doc)>();
+            var maxRelayVersionByManifest = new Dictionary<string, int>(StringComparer.Ordinal);
+            var relayManifestVersionOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var inp = inputs[i];
+                    if (inp == null || inp.Doc == null) continue;
+
+                    if (TryExtractStationRoomsForRelay(inp.Doc, out string stId, out var stRooms))
+                    {
+                        if (!stationRoomsByPack.TryGetValue(stId, out var existing))
+                        {
+                            existing = new HashSet<string>(StringComparer.Ordinal);
+                            stationRoomsByPack[stId] = existing;
+                        }
+                        foreach (string r in stRooms) existing.Add(r);
+                    }
+
+                    string role = ClassifyRelayHardwarePackRole(inp.Doc);
+                    if (role == null) continue;
+
+                    var manifest = inp.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    int manifestVersion = 0;
+                    if (manifest != null && manifest.IsObject && manifest["version"] != null && manifest["version"].IsNumber)
+                    {
+                        double mv = manifest["version"].AsDouble(0.0);
+                        if (!double.IsNaN(mv) && !double.IsInfinity(mv) && mv > 0)
+                            manifestVersion = (int)Math.Floor(mv);
+                    }
+                    else if (role == "relay_service" && inp.Doc["policy"] != null && inp.Doc["policy"].IsObject)
+                    {
+                        double pv = ReadNumericFieldOrDefault(inp.Doc["policy"], "version", 0.0);
+                        if (pv > 0) manifestVersion = (int)Math.Floor(pv);
+                    }
+
+                    string trimmedPackId = (inp.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : $"infra_{i + 1}");
+
+                    ecoPacks.Add((packId, role, manifestId, manifestVersion, inp.Doc));
+
+                    if (role == "relay_network" && !string.IsNullOrEmpty(manifestId))
+                    {
+                        if (manifestVersion > 0)
+                        {
+                            int curMax = maxRelayVersionByManifest.TryGetValue(manifestId, out int cm) ? cm : 0;
+                            if (manifestVersion > curMax) maxRelayVersionByManifest[manifestId] = manifestVersion;
+                        }
+                        string verKey = $"{manifestId}@v{manifestVersion}";
+                        if (!relayManifestVersionOwners.TryGetValue(verKey, out var owners))
+                        {
+                            owners = new List<string>();
+                            relayManifestVersionOwners[verKey] = owners;
+                        }
+                        owners.Add(packId);
+                    }
+                }
+            }
+
+            int relayNetworkCount = 0;
+            int relayServiceCount = 0;
+            int relayManufactureCount = 0;
+            int governedHardwareCount = 0;
+            int historicalSnapshotCount = 0;
+
+            int activeRelayNodeCount = 0;
+            int activeRelayPairCount = 0;
+            int activeTotalBandwidth = 0;
+            int activeCoveredRoomCount = 0;
+            var distinctStationsSet = new HashSet<string>(StringComparer.Ordinal);
+            int verifiedStationRoomRefs = 0;
+            int brokenStationRoomRefs = 0;
+            int billingGovernmentCount = 0;
+            var relayManufactureProductsSet = new HashSet<string>(StringComparer.Ordinal);
+            int totalMonthlyHardwareDies = 0;
+
+            var sortedVerKeys = new List<string>(relayManifestVersionOwners.Keys);
+            sortedVerKeys.Sort(StringComparer.Ordinal);
+            for (int vi = 0; vi < sortedVerKeys.Count; vi++)
+            {
+                string verKey = sortedVerKeys[vi];
+                var owners = relayManifestVersionOwners[verKey];
+                if (owners.Count > 1)
+                {
+                    var sortedOwners = new List<string>(owners);
+                    sortedOwners.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                    {
+                        Severity = "error",
+                        Code = "DUPLICATE_RELAY_MANIFEST_VERSION",
+                        TargetId = verKey,
+                        Message = $"Duplicate relay network manifest '{verKey}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                    });
+                }
+            }
+
+            for (int pi = 0; pi < ecoPacks.Count; pi++)
+            {
+                var ep = ecoPacks[pi];
+                bool isHistoricalSnapshot = false;
+                if (ep.role == "relay_network" && !string.IsNullOrEmpty(ep.manifestId) && ep.manifestVersion > 0)
+                {
+                    int maxVer = maxRelayVersionByManifest.TryGetValue(ep.manifestId, out int mv) ? mv : ep.manifestVersion;
+                    if (ep.manifestVersion < maxVer)
+                    {
+                        isHistoricalSnapshot = true;
+                        historicalSnapshotCount++;
+                    }
+                }
+
+                if (ep.role == "relay_network")
+                {
+                    relayNetworkCount++;
+                    var entriesDict = ep.doc["entries"] != null && ep.doc["entries"].IsObject ? ep.doc["entries"].AsObject() : null;
+                    JsonNode relayDef = JsonNode.NewObject();
+                    if (entriesDict != null)
+                    {
+                        var eKeys = new List<string>(entriesDict.Keys);
+                        eKeys.Sort(StringComparer.Ordinal);
+                        for (int ek = 0; ek < eKeys.Count; ek++)
+                        {
+                            var ev = entriesDict[eKeys[ek]];
+                            if (ev != null && ev.IsObject &&
+                                string.Equals(ev.Str("kind", string.Empty), "relay_network", StringComparison.Ordinal) &&
+                                ev["def"] != null && ev["def"].IsObject)
+                            {
+                                relayDef = ev["def"];
+                                break;
+                            }
+                        }
+                    }
+
+                    var net = AnalyzeRelayNetwork(relayDef);
+                    var failover = SimulateRelayFailover(relayDef, null);
+                    int bwInt = (int)RoundAwayFromZero(net.TotalBandwidth);
+
+                    int packErrs = 0;
+                    int packWarns = 0;
+
+                    for (int wi = 0; wi < net.Warnings.Count; wi++)
+                    {
+                        string w = net.Warnings[wi];
+                        if (w.IndexOf("single point of failure", StringComparison.Ordinal) >= 0) continue;
+                        packErrs++;
+                        rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                        {
+                            Severity = "error",
+                            Code = "RELAY_NETWORK_TOPOLOGY_ERROR",
+                            TargetId = ep.packId,
+                            Message = $"Relay pack '{ep.packId}': {w}",
+                        });
+                    }
+
+                    var rawNodesDict = relayDef["nodes"] != null && relayDef["nodes"].IsObject ? relayDef["nodes"].AsObject() : null;
+                    var nodeIds = rawNodesDict != null ? new List<string>(rawNodesDict.Keys) : new List<string>();
+                    nodeIds.Sort(StringComparer.Ordinal);
+                    for (int ni = 0; ni < nodeIds.Count; ni++)
+                    {
+                        string nid = nodeIds[ni];
+                        var ndObj = rawNodesDict[nid];
+                        var place = ndObj != null && ndObj.IsObject && ndObj["place"] != null && ndObj["place"].IsObject ? ndObj["place"] : null;
+                        string placePack = place != null ? place.Str("pack", string.Empty).Trim() : string.Empty;
+                        string placeEntry = place != null ? place.Str("entry", string.Empty).Trim() : string.Empty;
+                        if (string.IsNullOrEmpty(placePack) || string.IsNullOrEmpty(placeEntry))
+                        {
+                            packErrs++;
+                            rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                            {
+                                Severity = "error",
+                                Code = "INVALID_RELAY_PLACE_REF",
+                                TargetId = $"{ep.packId}:{nid}",
+                                Message = $"Relay node '{nid}' ({ep.packId}) is missing a station pack or room entry in 'place'.",
+                            });
+                        }
+                        else
+                        {
+                            if (!isHistoricalSnapshot) distinctStationsSet.Add(placePack);
+                            if (stationRoomsByPack.TryGetValue(placePack, out var knownRooms))
+                            {
+                                if (knownRooms.Contains(placeEntry))
+                                {
+                                    if (!isHistoricalSnapshot) verifiedStationRoomRefs++;
+                                }
+                                else
+                                {
+                                    if (!isHistoricalSnapshot) brokenStationRoomRefs++;
+                                    packErrs++;
+                                    rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                                    {
+                                        Severity = "error",
+                                        Code = "UNKNOWN_RELAY_ROOM_REF",
+                                        TargetId = $"{placePack}:{placeEntry}",
+                                        Message = $"Relay node '{nid}' ({ep.packId}) place references missing room '{placeEntry}' in station '{placePack}'.",
+                                    });
+                                }
+                            }
+                        }
+
+                        var covArr = ndObj != null && ndObj.IsObject && ndObj["coverage"] != null ? ndObj["coverage"].AsArray() : null;
+                        if (covArr != null)
+                        {
+                            for (int ci = 0; ci < covArr.Count; ci++)
+                            {
+                                var item = covArr[ci];
+                                if (item == null || !item.IsObject) continue;
+                                string covPack = item.Str("pack", string.Empty).Trim();
+                                string covEntry = item.Str("entry", string.Empty).Trim();
+                                if (!isHistoricalSnapshot && !string.IsNullOrEmpty(covPack)) distinctStationsSet.Add(covPack);
+                                if (!string.IsNullOrEmpty(covPack) && !string.IsNullOrEmpty(covEntry) &&
+                                    stationRoomsByPack.TryGetValue(covPack, out var knownRooms))
+                                {
+                                    if (knownRooms.Contains(covEntry))
+                                    {
+                                        if (!isHistoricalSnapshot) verifiedStationRoomRefs++;
+                                    }
+                                    else
+                                    {
+                                        if (!isHistoricalSnapshot) brokenStationRoomRefs++;
+                                        packErrs++;
+                                        rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                                        {
+                                            Severity = "error",
+                                            Code = "UNKNOWN_RELAY_ROOM_REF",
+                                            TargetId = $"{covPack}:{covEntry}",
+                                            Message = $"Relay node '{nid}' ({ep.packId}) coverage references missing room '{covEntry}' in station '{covPack}'.",
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    bool hasSpof = !string.IsNullOrEmpty(net.SinglePointOfFailureNode) ||
+                        (failover.NodeCount >= 3 && string.Equals(failover.Grade, "FRAGILE", StringComparison.Ordinal));
+                    if (!isHistoricalSnapshot && hasSpof)
+                    {
+                        packWarns++;
+                        string spofTarget = !string.IsNullOrEmpty(net.SinglePointOfFailureNode) ? net.SinglePointOfFailureNode : ep.packId;
+                        string spofHub = !string.IsNullOrEmpty(net.SinglePointOfFailureNode) ? net.SinglePointOfFailureNode : "mesh";
+                        rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                        {
+                            Severity = "warning",
+                            Code = "RELAY_NETWORK_SPOF",
+                            TargetId = spofTarget,
+                            Message = $"Relay pack '{ep.packId}' has single-point-of-failure hub '{spofHub}' (failover resilience {failover.ResilienceScore}%).",
+                        });
+                    }
+
+                    if (!isHistoricalSnapshot)
+                    {
+                        activeRelayNodeCount += net.Nodes.Count;
+                        activeRelayPairCount += net.Links.Count;
+                        activeTotalBandwidth += bwInt;
+                        activeCoveredRoomCount += net.TotalCoveredRooms;
+                    }
+
+                    int readinessScore = Math.Max(0, Math.Min(100, 100 - packErrs * 20 - packWarns * 10));
+                    bool readyForRelease = packErrs == 0 && readinessScore >= 85;
+                    rep.Packs.Add(new StudioRelayHardwarePackSummaryRow
+                    {
+                        PackId = ep.packId,
+                        Role = ep.role,
+                        ManifestId = ep.manifestId,
+                        ManifestVersion = ep.manifestVersion,
+                        IsHistoricalSnapshot = isHistoricalSnapshot,
+                        NodeCount = net.Nodes.Count,
+                        PairCount = net.Links.Count,
+                        BandwidthUnitsPerSec = bwInt,
+                        CoveredRoomCount = net.TotalCoveredRooms,
+                        FailoverResiliencePct = failover.ResilienceScore,
+                        ReadinessScore = readinessScore,
+                        Grade = ComputeHardwareReadinessGrade(readinessScore),
+                        ReadyForRelease = readyForRelease,
+                        ErrorCount = packErrs,
+                        WarningCount = packWarns,
+                    });
+                }
+                else if (ep.role == "relay_service")
+                {
+                    relayServiceCount++;
+                    var policy = ep.doc["policy"];
+                    var retail = ep.doc["retail"];
+                    var billing = ep.doc["billing"];
+                    var tariff = billing != null && billing.IsObject && billing["tariff"] != null && billing["tariff"].IsObject ? billing["tariff"] : null;
+
+                    int packErrs = 0;
+                    int packWarns = 0;
+                    void AddSvcErr(string detail)
+                    {
+                        packErrs++;
+                        rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                        {
+                            Severity = "error",
+                            Code = "RELAY_SERVICE_POLICY_INVALID",
+                            TargetId = ep.packId,
+                            Message = $"Relay service '{ep.packId}': {detail}",
+                        });
+                    }
+
+                    double bytesPerUnit = ReadNumericFieldOrDefault(policy, "bytes_per_unit", 0.0);
+                    double shortMsg = ReadNumericFieldOrDefault(policy, "short_message_bytes", 0.0);
+                    double burstUnits = ReadNumericFieldOrDefault(policy, "burst_units", 0.0);
+                    double stdDelay = ReadNumericFieldOrDefault(policy, "standard_delay_s", -1.0);
+                    double defMin = ReadNumericFieldOrDefault(policy, "deferred_min_s", 0.0);
+                    double winPeriod = ReadNumericFieldOrDefault(policy, "window_period_s", 0.0);
+                    double winDur = ReadNumericFieldOrDefault(policy, "window_duration_s", 0.0);
+                    double aging = ReadNumericFieldOrDefault(policy, "aging_s", 0.0);
+
+                    if (bytesPerUnit <= 0) AddSvcErr("policy.bytes_per_unit must be positive.");
+                    if (shortMsg <= 0 || shortMsg < bytesPerUnit) AddSvcErr("policy.short_message_bytes must be >= policy.bytes_per_unit.");
+                    if (burstUnits <= 0) AddSvcErr("policy.burst_units must be positive.");
+                    if (stdDelay < 0) AddSvcErr("policy.standard_delay_s cannot be negative.");
+                    if (defMin <= stdDelay) AddSvcErr("policy.deferred_min_s must exceed policy.standard_delay_s.");
+                    if (winPeriod <= 0) AddSvcErr("policy.window_period_s must be positive.");
+                    if (winDur <= 0 || (winPeriod > 0 && winDur > winPeriod)) AddSvcErr("policy.window_duration_s must lie in 1..window_period_s.");
+                    if (aging <= 0) AddSvcErr("policy.aging_s must be positive.");
+
+                    double rStd = ReadNumericFieldOrDefault(retail, "standard_minor", 0.0);
+                    double rPri = ReadNumericFieldOrDefault(retail, "priority_minor", 0.0);
+                    double rQuote = ReadNumericFieldOrDefault(retail, "quote_secs", 0.0);
+                    double rRes = ReadNumericFieldOrDefault(retail, "reservation_secs", 0.0);
+
+                    if (rStd <= 0) AddSvcErr("retail.standard_minor must be positive.");
+                    if (rPri <= rStd) AddSvcErr("retail.priority_minor must exceed retail.standard_minor.");
+                    if (rQuote <= 0) AddSvcErr("retail.quote_secs must be positive.");
+                    if (rRes <= 0 || rRes < rQuote) AddSvcErr("retail.reservation_secs must be >= retail.quote_secs.");
+
+                    double tPri = 0.0;
+                    double tSov = 0.0;
+                    if (tariff == null)
+                    {
+                        AddSvcErr("billing.tariff object is missing.");
+                    }
+                    else
+                    {
+                        double tPeriod = ReadNumericFieldOrDefault(tariff, "period_secs", 0.0);
+                        double tStd = ReadNumericFieldOrDefault(tariff, "standard_minor", 0.0);
+                        tPri = ReadNumericFieldOrDefault(tariff, "priority_minor", 0.0);
+                        tSov = ReadNumericFieldOrDefault(tariff, "sovereign_minor", 0.0);
+                        double tQuote = ReadNumericFieldOrDefault(tariff, "quote_secs", 0.0);
+                        if (tPeriod <= 0) AddSvcErr("billing.tariff.period_secs must be positive.");
+                        if (tStd <= 0) AddSvcErr("billing.tariff.standard_minor must be positive.");
+                        if (tPri <= tStd) AddSvcErr("billing.tariff.priority_minor must exceed billing.tariff.standard_minor.");
+                        if (tSov <= tPri) AddSvcErr("billing.tariff.sovereign_minor must exceed billing.tariff.priority_minor.");
+                        if (tQuote <= 0) AddSvcErr("billing.tariff.quote_secs must be positive.");
+                    }
+
+                    var rawGovs = billing != null && billing.IsObject && billing["governments"] != null ? billing["governments"].AsArray() : null;
+                    int validGovCount = 0;
+                    if (rawGovs != null)
+                    {
+                        for (int gi = 0; gi < rawGovs.Count; gi++)
+                        {
+                            var g = rawGovs[gi];
+                            if (g == null || !g.IsObject) continue;
+                            if (!string.IsNullOrEmpty(g.Str("port", string.Empty).Trim()) &&
+                                !string.IsNullOrEmpty(g.Str("institution", string.Empty).Trim()) &&
+                                !string.IsNullOrEmpty(g.Str("government", string.Empty).Trim()))
+                            {
+                                validGovCount++;
+                            }
+                        }
+                    }
+                    if (validGovCount == 0)
+                        AddSvcErr("billing.governments must register at least one government port.");
+                    billingGovernmentCount += validGovCount;
+
+                    if (rStd > 0 && rPri > rStd && rPri < rStd * 2)
+                    {
+                        packWarns++;
+                        rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                        {
+                            Severity = "warning",
+                            Code = "RELAY_TARIFF_FLAT_PREMIUM",
+                            TargetId = ep.packId,
+                            Message = $"Relay service '{ep.packId}' retail priority ({rPri.ToString(System.Globalization.CultureInfo.InvariantCulture)}) is less than 2x standard ({rStd.ToString(System.Globalization.CultureInfo.InvariantCulture)}).",
+                        });
+                    }
+                    if (tPri > 0 && tSov > tPri && tSov < tPri * 2)
+                    {
+                        packWarns++;
+                        rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                        {
+                            Severity = "warning",
+                            Code = "RELAY_TARIFF_FLAT_PREMIUM",
+                            TargetId = ep.packId,
+                            Message = $"Relay service '{ep.packId}' sovereign tariff ({tSov.ToString(System.Globalization.CultureInfo.InvariantCulture)}) is less than 2x priority ({tPri.ToString(System.Globalization.CultureInfo.InvariantCulture)}).",
+                        });
+                    }
+
+                    int readinessScore = Math.Max(0, Math.Min(100, 100 - packErrs * 20 - packWarns * 10));
+                    bool readyForRelease = packErrs == 0 && readinessScore >= 85;
+                    rep.Packs.Add(new StudioRelayHardwarePackSummaryRow
+                    {
+                        PackId = ep.packId,
+                        Role = ep.role,
+                        ManifestId = ep.manifestId,
+                        ManifestVersion = ep.manifestVersion,
+                        IsHistoricalSnapshot = false,
+                        BillingGovernmentCount = validGovCount,
+                        ReadinessScore = readinessScore,
+                        Grade = ComputeHardwareReadinessGrade(readinessScore),
+                        ReadyForRelease = readyForRelease,
+                        ErrorCount = packErrs,
+                        WarningCount = packWarns,
+                    });
+                }
+                else if (ep.role == "relay_manufacture")
+                {
+                    relayManufactureCount++;
+                    var entriesDict = ep.doc["entries"] != null && ep.doc["entries"].IsObject ? ep.doc["entries"].AsObject() : null;
+                    var rIds = entriesDict != null ? new List<string>(entriesDict.Keys) : new List<string>();
+                    rIds.Sort(StringComparer.Ordinal);
+                    int recipeCount = 0;
+                    int packErrs = 0;
+                    int packWarns = 0;
+
+                    for (int ri = 0; ri < rIds.Count; ri++)
+                    {
+                        string rid = rIds[ri];
+                        var raw = entriesDict[rid];
+                        if (raw == null || !raw.IsObject ||
+                            !string.Equals(raw.Str("kind", string.Empty), "recipe", StringComparison.Ordinal) ||
+                            raw["def"] == null || !raw["def"].IsObject)
+                        {
+                            continue;
+                        }
+                        recipeCount++;
+                        var def = raw["def"];
+                        double wu = ReadNumericFieldOrDefault(def, "work_units", 0.0);
+                        var ins = def["inputs"] != null ? def["inputs"].AsArray() : null;
+                        var outs = def["outputs"] != null ? def["outputs"].AsArray() : null;
+                        if (wu <= 0 || ins == null || ins.Count == 0 || outs == null || outs.Count == 0)
+                        {
+                            packErrs++;
+                            rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                            {
+                                Severity = "error",
+                                Code = "HARDWARE_PACK_NOT_READY",
+                                TargetId = $"{ep.packId}:{rid}",
+                                Message = $"Relay manufacture recipe '{rid}' ({ep.packId}) has invalid work_units or empty inputs/outputs.",
+                            });
+                        }
+                        if (outs != null)
+                        {
+                            for (int oi = 0; oi < outs.Count; oi++)
+                            {
+                                var o = outs[oi];
+                                if (o != null && o.IsObject)
+                                {
+                                    string c = o.Str("commodity", string.Empty).Trim();
+                                    if (!string.IsNullOrEmpty(c)) relayManufactureProductsSet.Add(c);
+                                }
+                            }
+                        }
+                        if (knownGoods.Count > 0 && ins != null)
+                        {
+                            for (int ii = 0; ii < ins.Count; ii++)
+                            {
+                                var inpLine = ins[ii];
+                                if (inpLine == null || !inpLine.IsObject) continue;
+                                string c = inpLine.Str("commodity", string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(c) && !knownGoods.Contains(c))
+                                {
+                                    packWarns++;
+                                    rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                                    {
+                                        Severity = "warning",
+                                        Code = "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+                                        TargetId = $"{ep.packId}:{c}",
+                                        Message = $"Relay manufacture recipe '{rid}' ({ep.packId}) references unknown feedstock commodity '{c}'.",
+                                    });
+                                }
+                            }
+                        }
+                    }
+
+                    int readinessScore = Math.Max(0, Math.Min(100, 100 - packErrs * 20 - packWarns * 10));
+                    bool readyForRelease = packErrs == 0 && readinessScore >= 85;
+                    rep.Packs.Add(new StudioRelayHardwarePackSummaryRow
+                    {
+                        PackId = ep.packId,
+                        Role = ep.role,
+                        ManifestId = ep.manifestId,
+                        ManifestVersion = ep.manifestVersion,
+                        IsHistoricalSnapshot = false,
+                        RecipeCount = recipeCount,
+                        ReadinessScore = readinessScore,
+                        Grade = ComputeHardwareReadinessGrade(readinessScore),
+                        ReadyForRelease = readyForRelease,
+                        ErrorCount = packErrs,
+                        WarningCount = packWarns,
+                    });
+                }
+                else if (ep.role == "governed_hardware")
+                {
+                    governedHardwareCount++;
+                    var ready = AnalyzePackReadiness(ep.doc, goodsCatalog);
+                    totalMonthlyHardwareDies += ready.TotalMonthlyDies;
+
+                    if (!ready.ReadyForRelease)
+                    {
+                        rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                        {
+                            Severity = "error",
+                            Code = "HARDWARE_PACK_NOT_READY",
+                            TargetId = ep.packId,
+                            Message = $"Governed hardware pack '{ep.packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
+                        });
+                    }
+                    if (knownGoods.Count > 0 && ready.UnknownDieChainGoodCount > 0)
+                    {
+                        rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                        {
+                            Severity = "warning",
+                            Code = "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+                            TargetId = ep.packId,
+                            Message = $"Governed hardware pack '{ep.packId}' references {ready.UnknownDieChainGoodCount} unknown die-chain feedstock good(s).",
+                        });
+                    }
+
+                    rep.Packs.Add(new StudioRelayHardwarePackSummaryRow
+                    {
+                        PackId = ep.packId,
+                        Role = ep.role,
+                        ManifestId = ep.manifestId,
+                        ManifestVersion = ep.manifestVersion,
+                        IsHistoricalSnapshot = false,
+                        RecipeCount = ready.RecipeCount,
+                        MonthlyDies = ready.TotalMonthlyDies,
+                        ReadinessScore = ready.ReadinessScore,
+                        Grade = ready.Grade,
+                        ReadyForRelease = ready.ReadyForRelease,
+                        ErrorCount = ready.TotalErrors,
+                        WarningCount = ready.TotalWarnings,
+                    });
+                }
+            }
+
+            int totalEcosystemPacks = rep.Packs.Count;
+            int activePackCount = totalEcosystemPacks - historicalSnapshotCount;
+            int readyPackCount = 0;
+            for (int i = 0; i < rep.Packs.Count; i++)
+                if (rep.Packs[i].ReadyForRelease) readyPackCount++;
+            int blockedPackCount = totalEcosystemPacks - readyPackCount;
+
+            var sortedProducts = new List<string>(relayManufactureProductsSet);
+            sortedProducts.Sort(StringComparer.Ordinal);
+            rep.RelayManufactureProducts.AddRange(sortedProducts);
+
+            if (totalEcosystemPacks == 0)
+            {
+                rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_INFRASTRUCTURE_ECOSYSTEM",
+                    TargetId = "ecosystem",
+                    Message = "No valid relay network, relay service, relay manufacture, or governed hardware packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                if (relayNetworkCount > 0 && relayServiceCount == 0)
+                {
+                    rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_RELAY_SERVICE_CONFIG",
+                        TargetId = "relay_service",
+                        Message = "Relay ecosystem defines network topologies without a relay service policy & tariff pack.",
+                    });
+                }
+                if (relayNetworkCount > 0 && !relayManufactureProductsSet.Contains("relay_pair"))
+                {
+                    rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_RELAY_MANUFACTURE_SUPPLY",
+                        TargetId = "relay_manufacture",
+                        Message = "Relay ecosystem has no manufacturing recipe producing 'relay_pair' replacement hardware.",
+                    });
+                }
+                if (relayNetworkCount == 0 && (relayServiceCount > 0 || relayManufactureCount > 0))
+                {
+                    rep.Findings.Add(new StudioRelayHardwareEcosystemFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_RELAY_NETWORK_PACK",
+                        TargetId = "relay_network",
+                        Message = "Relay service or manufacture packs are staged without an active relay_network topology pack.",
+                    });
+                }
+            }
+
+            rep.Packs.Sort((a, b) =>
+            {
+                int c = (a.IsHistoricalSnapshot ? 1 : 0).CompareTo(b.IsHistoricalSnapshot ? 1 : 0);
+                if (c != 0) return c;
+                c = (a.ReadyForRelease ? 1 : 0).CompareTo(b.ReadyForRelease ? 1 : 0);
+                if (c != 0) return c;
+                c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            rep.Findings.Sort((a, b) =>
+            {
+                int c = (string.Equals(a.Severity, "error", StringComparison.Ordinal) ? 0 : 1)
+                    .CompareTo(string.Equals(b.Severity, "error", StringComparison.Ordinal) ? 0 : 1);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.Code, b.Code);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.TargetId, b.TargetId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.Message, b.Message);
+            });
+
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (string.Equals(rep.Findings[i].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            int ecosystemScore = totalEcosystemPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
+            string grade = ComputeHardwareReadinessGrade(ecosystemScore);
+            int distinctStationsCovered = distinctStationsSet.Count;
+
+            rep.TotalEcosystemPacks = totalEcosystemPacks;
+            rep.ActivePackCount = activePackCount;
+            rep.HistoricalSnapshotCount = historicalSnapshotCount;
+            rep.ReadyPackCount = readyPackCount;
+            rep.BlockedPackCount = blockedPackCount;
+            rep.RelayNetworkCount = relayNetworkCount;
+            rep.RelayServiceCount = relayServiceCount;
+            rep.RelayManufactureCount = relayManufactureCount;
+            rep.GovernedHardwareCount = governedHardwareCount;
+            rep.ActiveRelayNodeCount = activeRelayNodeCount;
+            rep.ActiveRelayPairCount = activeRelayPairCount;
+            rep.ActiveTotalBandwidth = activeTotalBandwidth;
+            rep.ActiveCoveredRoomCount = activeCoveredRoomCount;
+            rep.DistinctStationsCovered = distinctStationsCovered;
+            rep.VerifiedStationRoomRefs = verifiedStationRoomRefs;
+            rep.BrokenStationRoomRefs = brokenStationRoomRefs;
+            rep.BillingGovernmentCount = billingGovernmentCount;
+            rep.TotalMonthlyHardwareDies = totalMonthlyHardwareDies;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.EcosystemScore = ecosystemScore;
+            rep.Grade = grade;
+            rep.Summary = $"Relay & Hardware Matrix Grade {grade} ({ecosystemScore}%) · {readyPackCount}/{totalEcosystemPacks} packs ({historicalSnapshotCount} hist) · {activeRelayNodeCount} nodes / {activeRelayPairCount} pairs ({activeTotalBandwidth} u/s) · {billingGovernmentCount} govs · {totalMonthlyHardwareDies} dies/mo · {errorCount}e/{warningCount}w";
+
+            string productsStr = rep.RelayManufactureProducts.Count > 0 ? string.Join(", ", rep.RelayManufactureProducts) : "none";
+            var md = new StringBuilder();
+            md.Append("## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix\n\n");
+            md.Append($"- **Score:** Grade {grade} ({ecosystemScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalEcosystemPacks} pack(s) ({activePackCount} active, {historicalSnapshotCount} historical, {readyPackCount}/{totalEcosystemPacks} release-ready) · {relayNetworkCount} network / {relayServiceCount} service / {relayManufactureCount} mfg / {governedHardwareCount} hardware\n");
+            md.Append($"- **Active Relay Mesh:** {activeRelayNodeCount} node(s), {activeRelayPairCount} pair(s), {activeTotalBandwidth} u/s, {activeCoveredRoomCount} covered rooms across {distinctStationsCovered} station(s) ({verifiedStationRoomRefs} verified / {brokenStationRoomRefs} broken refs)\n");
+            md.Append($"- **Governance & Supply:** {billingGovernmentCount} billing government(s) · {totalMonthlyHardwareDies} monthly core dies · Relay products: {productsStr}");
+
+            if (rep.Packs.Count > 0)
+            {
+                md.Append("\n\n### Ecosystem Packs (Weakest First)\n\n");
+                md.Append("| Pack | Role | Version | Readiness | Key Metric | Status |\n");
+                md.Append("| :--- | :--- | :---: | :---: | :--- | :---: |");
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var pr = rep.Packs[i];
+                    string verStr = pr.ManifestVersion > 0 ? $"v{pr.ManifestVersion}" : "-";
+                    string metric;
+                    if (pr.Role == "relay_network")
+                        metric = $"{pr.NodeCount}n/{pr.PairCount}p · {pr.BandwidthUnitsPerSec} u/s · {pr.FailoverResiliencePct}% res";
+                    else if (pr.Role == "relay_service")
+                        metric = $"{pr.BillingGovernmentCount} govs";
+                    else if (pr.Role == "relay_manufacture")
+                        metric = $"{pr.RecipeCount} recipes";
+                    else
+                        metric = $"{pr.MonthlyDies} dies/mo · {pr.RecipeCount} recipes";
+                    string status = pr.IsHistoricalSnapshot ? "historical" : (pr.ReadyForRelease ? "ready" : "blocked");
+                    md.Append($"\n| `{pr.PackId}` | {pr.Role} | {verStr} | {pr.Grade} ({pr.ReadinessScore}%) | {metric} | {status} |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
         }
     }
 }

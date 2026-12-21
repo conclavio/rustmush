@@ -31752,5 +31752,2060 @@
       "summary": "Ground Support Matrix Grade F (0%) · 1/4 packs · 3 ammo (2/5 pen) · 1 core (1/3 cls) · 1 plant (1/6 tier) · 1/2 weapons linked · 6e/12w",
       "markdownReport": "## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix\n\n- **Score:** Grade F (0%) — 6 error(s), 12 warning(s)\n- **Packs:** 4 support pack(s) (1/4 release-ready) · 5 total entries (0 resolution / 3 ammo / 1 core / 1 plant)\n- **Coverage:** Penetration 2/5 (ap, he) · Cores 1/3 (governed=yes, ungoverned=no) · Plants 1/6\n- **Weapon Cross-Links:** 1/2 weapon(s) matched (1 unresolved, 1 unused ammo)\n\n### Support Packs (Weakest First)\n\n| Pack | Res | Ammo | Core | Plant | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `ammunition/dup_b.json` | 0 | 1 | 0 | 0 | D (51%) | blocked |\n| `plants/partial_plants.json` | 0 | 0 | 0 | 1 | B (75%) | blocked |\n| `cores/partial_cores.json` | 0 | 0 | 1 | 0 | B (76%) | blocked |\n| `ammunition/dup_a.json` | 0 | 2 | 0 | 0 | A (100%) | ready |\n\n### Findings\n\n- **[ERROR / SUPPORT_PACK_NOT_READY]** Support pack 'ammunition/dup_b.json' is not release-ready (Grade D 51%, 3e/1w).\n- **[ERROR / SUPPORT_PACK_NOT_READY]** Support pack 'plants/partial_plants.json' is not release-ready (Grade B 75%, 0e/5w).\n- **[ERROR / SUPPORT_PACK_NOT_READY]** Support pack 'cores/partial_cores.json' is not release-ready (Grade B 76%, 0e/3w).\n- **[ERROR / DUPLICATE_SUPPORT_ENTRY_ID]** Duplicate support entry 'tacsim.ammunition.he_105' declared across packs: ammunition/dup_a.json, ammunition/dup_b.json.\n- **[ERROR / UNKNOWN_WEAPON_AMMO_REF]** Weapon 'tacsim.weapon.ghost_cannon' (weapons/mismatched.json) references unknown ammunition 'tacsim.ammunition.missing_shell'.\n- **[ERROR / WEAPON_AMMO_DELIVERY_MISMATCH]** Weapon 'tacsim.weapon.bad_laser' (beam delivery) is paired with incompatible 'he' ammunition 'tacsim.ammunition.he_105'.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'ball' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'beam' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'shaped' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_CORE_CLASS]** Compute core suite is missing Class II hardware.\n- **[WARNING / MISSING_CORE_CLASS]** Compute core suite is missing Class III hardware.\n- **[WARNING / MISSING_CORE_GOVERNANCE_PAIR]** Compute core suite has zero ungoverned core variants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Armored Vehicle' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Biped / Walker' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Station / Aux' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Orbital Hauler' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Capital Ship' mass-tier plants.\n- **[WARNING / UNUSED_AMMUNITION_ENTRY]** Ammunition 'tacsim.ammunition.orphan_ap' is not referenced by any weapon pack in the suite."
     }
+  },
+  "catalogRelayHardwareEcosystemMatrix": {
+    "goodsCatalog": [
+      {
+        "id": "instrument_boards",
+        "label": "Instrument Boards",
+        "family": "electronics",
+        "class": "trade",
+        "ledger_unit": "u",
+        "quote_unit": "u",
+        "stowage": "stow.general",
+        "measures": {
+          "si.mass_kg": 100
+        },
+        "reference_major": 500
+      },
+      {
+        "id": "strategic_ore",
+        "label": "Strategic Ore",
+        "family": "ores",
+        "class": "trade",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {
+          "si.mass_kg": 1000
+        },
+        "reference_major": 200
+      },
+      {
+        "id": "structural_alloys",
+        "label": "Structural Alloys",
+        "family": "metals",
+        "class": "trade",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {
+          "si.mass_kg": 1000
+        },
+        "reference_major": 150
+      },
+      {
+        "id": "relay_blank",
+        "label": "Relay Blank",
+        "family": "electronics",
+        "class": "trade",
+        "ledger_unit": "u",
+        "quote_unit": "u",
+        "stowage": "stow.general",
+        "measures": {
+          "si.mass_kg": 500
+        },
+        "reference_major": 800
+      },
+      {
+        "id": "relay_pair",
+        "label": "Relay Pair",
+        "family": "electronics",
+        "class": "trade",
+        "ledger_unit": "u",
+        "quote_unit": "u",
+        "stowage": "stow.general",
+        "measures": {
+          "si.mass_kg": 600
+        },
+        "reference_major": 2500
+      }
+    ],
+    "shippedInfrastructure": [
+      {
+        "packId": "relays/luna_ceres.json",
+        "doc": {
+          "entries": {
+            "network": {
+              "def": {
+                "nodes": {
+                  "ceres": {
+                    "coverage": [
+                      {
+                        "entry": "room.c01_berth_gallery",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c02_pressure",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c03_arrivals",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c04_concourse",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c05_registry",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c06_clearing",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c07_exchange",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c08_chandlery",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c09_tycho",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c10_slack_line",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c14_dockmaster",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c15_maintenance",
+                        "pack": "neighborhood.ceres_freeport"
+                      },
+                      {
+                        "entry": "room.c16_authority",
+                        "pack": "neighborhood.ceres_freeport"
+                      }
+                    ],
+                    "label": "Ceres relay endpoint",
+                    "place": {
+                      "entry": "room.c15_maintenance",
+                      "pack": "neighborhood.ceres_freeport"
+                    }
+                  },
+                  "kirkwood": {
+                    "coverage": [
+                      {
+                        "entry": "room.counter",
+                        "pack": "neighborhood.kirkwood_depot"
+                      },
+                      {
+                        "entry": "room.relay",
+                        "pack": "neighborhood.kirkwood_depot"
+                      }
+                    ],
+                    "label": "Kirkwood relay endpoint",
+                    "place": {
+                      "entry": "room.relay",
+                      "pack": "neighborhood.kirkwood_depot"
+                    }
+                  },
+                  "malapert": {
+                    "coverage": [
+                      {
+                        "entry": "room.l01_berth_gallery",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l02_pressure",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l12_dockmaster",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l08_receiving",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l15_spine",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l03_arrivals",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l04_concourse",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l05_registry",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l06_clearing",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l07_exchange",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l09_chandlery",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.l10_cold_trap",
+                        "pack": "neighborhood.aitken_highport"
+                      },
+                      {
+                        "entry": "room.counter",
+                        "pack": "neighborhood.malapert_exchange"
+                      },
+                      {
+                        "entry": "room.office",
+                        "pack": "neighborhood.malapert_exchange"
+                      },
+                      {
+                        "entry": "room.relay",
+                        "pack": "neighborhood.malapert_exchange"
+                      }
+                    ],
+                    "label": "Malapert relay endpoint",
+                    "place": {
+                      "entry": "room.relay",
+                      "pack": "neighborhood.malapert_exchange"
+                    }
+                  },
+                  "mercury": {
+                    "coverage": [
+                      {
+                        "entry": "room.counter",
+                        "pack": "neighborhood.mercury_relay"
+                      },
+                      {
+                        "entry": "room.relay",
+                        "pack": "neighborhood.mercury_relay"
+                      }
+                    ],
+                    "label": "Mercury relay endpoint",
+                    "place": {
+                      "entry": "room.relay",
+                      "pack": "neighborhood.mercury_relay"
+                    }
+                  },
+                  "phobos": {
+                    "coverage": [
+                      {
+                        "entry": "room.counter",
+                        "pack": "neighborhood.phobos_exchange"
+                      },
+                      {
+                        "entry": "room.relay",
+                        "pack": "neighborhood.phobos_exchange"
+                      },
+                      {
+                        "entry": "room.p01_berth_gallery",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p02_pressure",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p03_customs",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p04_concourse",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p05_harbourmaster",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p07_receiving",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p08_exchange",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p09_commissary",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p10_shift_board",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p11_service",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p12_observation",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.p15_maintenance",
+                        "pack": "neighborhood.stickney_yards"
+                      },
+                      {
+                        "entry": "room.d01_berth_gallery",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d02_pressure",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d03_customs",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d04_concourse",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d05_harbourmaster",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d06_moorings",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d08_exchange",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d09_commissary",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d10_long_straw",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d07_receiving",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      },
+                      {
+                        "entry": "room.d15_spine",
+                        "pack": "neighborhood.voltaire_anchorage"
+                      }
+                    ],
+                    "label": "Phobos relay endpoint",
+                    "place": {
+                      "entry": "room.relay",
+                      "pack": "neighborhood.phobos_exchange"
+                    }
+                  }
+                },
+                "operator_name": "Malapert Exchange",
+                "pairs": {
+                  "luna_ceres": {
+                    "capacity_units_per_ic_second": 8,
+                    "class_policy": "exchange",
+                    "halves": [
+                      {
+                        "id": "luna_ceres.luna",
+                        "node": "malapert"
+                      },
+                      {
+                        "id": "luna_ceres.ceres",
+                        "node": "ceres"
+                      }
+                    ]
+                  },
+                  "luna_kirkwood": {
+                    "capacity_units_per_ic_second": 8,
+                    "class_policy": "exchange",
+                    "halves": [
+                      {
+                        "id": "luna_kirkwood.luna",
+                        "node": "malapert"
+                      },
+                      {
+                        "id": "luna_kirkwood.kirkwood",
+                        "node": "kirkwood"
+                      }
+                    ]
+                  },
+                  "luna_mercury": {
+                    "capacity_units_per_ic_second": 8,
+                    "class_policy": "exchange",
+                    "halves": [
+                      {
+                        "id": "luna_mercury.luna",
+                        "node": "malapert"
+                      },
+                      {
+                        "id": "luna_mercury.mercury",
+                        "node": "mercury"
+                      }
+                    ]
+                  },
+                  "luna_phobos": {
+                    "capacity_units_per_ic_second": 8,
+                    "class_policy": "exchange",
+                    "halves": [
+                      {
+                        "id": "luna_phobos.luna",
+                        "node": "malapert"
+                      },
+                      {
+                        "id": "luna_phobos.phobos",
+                        "node": "phobos"
+                      }
+                    ]
+                  }
+                }
+              },
+              "kind": "relay_network"
+            }
+          },
+          "manifest": {
+            "digest": "add29cbf2d4eb2f5023ac339d96f99a8e262486faf7829ea834492838df93984",
+            "id": "tacsim.relay.luna_ceres",
+            "kind": "campaign_seed",
+            "requires": [
+              {
+                "id": "neighborhood.aitken_highport",
+                "version": 1
+              },
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 4
+              },
+              {
+                "id": "neighborhood.malapert_exchange",
+                "version": 1
+              },
+              {
+                "id": "neighborhood.phobos_exchange",
+                "version": 1
+              },
+              {
+                "id": "neighborhood.kirkwood_depot",
+                "version": 1
+              },
+              {
+                "id": "neighborhood.mercury_relay",
+                "version": 1
+              },
+              {
+                "id": "neighborhood.stickney_yards",
+                "version": 4
+              },
+              {
+                "id": "neighborhood.voltaire_anchorage",
+                "version": 1
+              },
+              {
+                "id": "tacsim.lane.ceres_phobos",
+                "version": 55
+              }
+            ],
+            "version": 46
+          }
+        }
+      },
+      {
+        "packId": "relays/luna_ceres-v1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.relay.luna_ceres",
+            "version": 1,
+            "kind": "campaign_seed",
+            "requires": [
+              {
+                "id": "neighborhood.aitken_highport",
+                "version": 1
+              },
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 2
+              }
+            ],
+            "digest": "59f32f5d013fc15188f5e50763084e371ce489d26302c446acdd26790a65a6d9"
+          },
+          "entries": {
+            "network": {
+              "kind": "relay_network",
+              "def": {
+                "operator_name": "Malapert Exchange",
+                "nodes": {
+                  "malapert": {
+                    "label": "Malapert relay endpoint",
+                    "place": {
+                      "pack": "neighborhood.aitken_highport",
+                      "entry": "room.l15_spine"
+                    },
+                    "coverage": [
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l01_berth_gallery"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l02_pressure"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l12_dockmaster"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l08_receiving"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l15_spine"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l03_arrivals"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l04_concourse"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l05_registry"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l06_clearing"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l07_exchange"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l09_chandlery"
+                      },
+                      {
+                        "pack": "neighborhood.aitken_highport",
+                        "entry": "room.l10_cold_trap"
+                      }
+                    ]
+                  },
+                  "ceres": {
+                    "label": "Ceres relay endpoint",
+                    "place": {
+                      "pack": "neighborhood.ceres_freeport",
+                      "entry": "room.c15_maintenance"
+                    },
+                    "coverage": [
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c01_berth_gallery"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c02_pressure"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c03_arrivals"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c04_concourse"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c05_registry"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c06_clearing"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c07_exchange"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c08_chandlery"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c09_tycho"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c10_slack_line"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c14_dockmaster"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c15_maintenance"
+                      },
+                      {
+                        "pack": "neighborhood.ceres_freeport",
+                        "entry": "room.c16_authority"
+                      }
+                    ]
+                  }
+                },
+                "pairs": {
+                  "luna_ceres": {
+                    "halves": [
+                      {
+                        "id": "luna_ceres.luna",
+                        "node": "malapert"
+                      },
+                      {
+                        "id": "luna_ceres.ceres",
+                        "node": "ceres"
+                      }
+                    ],
+                    "capacity_units_per_ic_second": 8,
+                    "class_policy": "exchange"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "relays/service-v1.json",
+        "doc": {
+          "policy": {
+            "version": 1,
+            "bytes_per_unit": 128,
+            "short_message_bytes": 1024,
+            "burst_units": 8,
+            "standard_delay_s": 60,
+            "deferred_min_s": 7200,
+            "window_period_s": 86400,
+            "window_start_s": 0,
+            "window_duration_s": 3600,
+            "aging_s": 300
+          },
+          "scandal_title": "The Exchange congestion board",
+          "scandal_summary": "Published service receipts show that the Malapert Exchange delayed Standard traffic while capacity was available.",
+          "retail": {
+            "version": 1,
+            "standard_minor": 100,
+            "priority_minor": 500,
+            "quote_secs": 600,
+            "reservation_secs": 86400
+          },
+          "billing": {
+            "tariff": {
+              "version": 1,
+              "period_secs": 86400,
+              "standard_minor": 2500,
+              "priority_minor": 10000,
+              "sovereign_minor": 50000,
+              "quote_secs": 600
+            },
+            "governments": [
+              {
+                "port": "luna_port",
+                "institution": "orbital_access",
+                "government": "Concord"
+              },
+              {
+                "port": "deimos_port",
+                "institution": "strategic_reserve",
+                "government": "Republic"
+              },
+              {
+                "port": "ceres_port",
+                "institution": "freeport_registry",
+                "government": "Ceres Freeport"
+              },
+              {
+                "port": "titan_port",
+                "institution": "titan_concession",
+                "government": "Saturn Charter"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "packId": "relays/manufacture-v1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.relay.manufacture",
+            "version": 2,
+            "kind": "rules_definition",
+            "requires": [],
+            "digest": "e422b0c4106960581f028d54eb8c57fde9348ab4ddd43967aecc08d50ae5dd22"
+          },
+          "entries": {
+            "private_pair": {
+              "kind": "recipe",
+              "def": {
+                "label": "Low-bandwidth entangled relay pair",
+                "inputs": [
+                  {
+                    "commodity": "relay_blank",
+                    "units": 1
+                  },
+                  {
+                    "commodity": "instrument_boards",
+                    "units": 2
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "relay_pair",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "relay.entanglement"
+                ],
+                "work_units": 120
+              }
+            },
+            "relay_blank": {
+              "kind": "recipe",
+              "def": {
+                "label": "Entanglement relay blank",
+                "inputs": [
+                  {
+                    "commodity": "structural_alloys",
+                    "units": 2
+                  },
+                  {
+                    "commodity": "instrument_boards",
+                    "units": 1
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "relay_blank",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "relay.entanglement"
+                ],
+                "work_units": 48
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "hardware/governed_hardware.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.governed_hardware",
+            "version": 1,
+            "kind": "rules_definition",
+            "requires": [],
+            "digest": "404c9588062e4e96c34a7bb8b7f8bcc3a9ad5112878f02e1ad9cbd11cbf67e5d"
+          },
+          "entries": {
+            "tacsim.hardware.catalogue": {
+              "kind": "hardware_catalogue",
+              "def": {
+                "format": 1,
+                "instrument": "tacsim.credit",
+                "scale": 2,
+                "tank": "tacsim.unit.line_tank",
+                "tank_minor": 10000000,
+                "core_minor": [
+                  300000,
+                  800000,
+                  2500000
+                ],
+                "integration_permille": 100,
+                "fitting_minor": 10000,
+                "ungovern_minor": 10000,
+                "monthly_dies": [
+                  64,
+                  16,
+                  4
+                ],
+                "die_chain": [
+                  [
+                    {
+                      "good": "instrument_boards",
+                      "units": 1
+                    },
+                    {
+                      "good": "strategic_ore",
+                      "units": 1
+                    }
+                  ],
+                  [
+                    {
+                      "good": "instrument_boards",
+                      "units": 2
+                    },
+                    {
+                      "good": "strategic_ore",
+                      "units": 1
+                    }
+                  ],
+                  [
+                    {
+                      "good": "instrument_boards",
+                      "units": 4
+                    },
+                    {
+                      "good": "strategic_ore",
+                      "units": 2
+                    }
+                  ]
+                ]
+              }
+            },
+            "core_integrate": {
+              "kind": "hardware_recipe",
+              "def": {
+                "format": 1,
+                "label": "Certified governed core integration",
+                "process": "integrate",
+                "work_units": [
+                  24,
+                  48,
+                  96
+                ]
+              }
+            },
+            "core_refit": {
+              "kind": "hardware_recipe",
+              "def": {
+                "format": 1,
+                "label": "Governed line-tank core fitting",
+                "process": "refit",
+                "work_units": [
+                  1,
+                  2,
+                  4
+                ]
+              }
+            },
+            "core_ungovern": {
+              "kind": "hardware_recipe",
+              "def": {
+                "format": 1,
+                "label": "Core fitting without the governor",
+                "process": "ungovern",
+                "work_units": [
+                  1,
+                  2,
+                  4
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "atlas/neighborhood.kirkwood_depot.json",
+        "doc": {
+          "brief": {
+            "prose": "The Co-op hosts the Exchange under a Freeport license. This checked strategic site supplies the Kirkwood endpoint without inventing a new trade-voyage route."
+          },
+          "entries": {
+            "exit.relay": {
+              "def": {
+                "from": "room.counter",
+                "lock": "staff",
+                "names": [
+                  "Kirkwood Relay Hall;relay",
+                  "Depot Message Counter;counter"
+                ],
+                "portal": {
+                  "mode": "open"
+                },
+                "to": "room.relay"
+              },
+              "kind": "exit"
+            },
+            "locality.compound": {
+              "def": {
+                "footprint": [
+                  [
+                    100,
+                    100
+                  ],
+                  [
+                    140,
+                    100
+                  ],
+                  [
+                    140,
+                    125
+                  ],
+                  [
+                    100,
+                    125
+                  ]
+                ],
+                "kind": "facility",
+                "name": "Kirkwood Depot Exchange",
+                "region": "region.kirkwood_depot"
+              },
+              "kind": "locality"
+            },
+            "neighborhood": {
+              "def": {
+                "footprint": [
+                  [
+                    100,
+                    100
+                  ],
+                  [
+                    140,
+                    100
+                  ],
+                  [
+                    140,
+                    125
+                  ],
+                  [
+                    100,
+                    125
+                  ]
+                ],
+                "hydration": {
+                  "enabled": false,
+                  "max_player_sites": 0
+                },
+                "locality": "locality.compound",
+                "name": "Kirkwood Depot Exchange",
+                "region": "region.kirkwood_depot",
+                "representation": "authored",
+                "resolution_cm": 100,
+                "room_budget": {
+                  "maximum": 2,
+                  "target": 2
+                },
+                "setting": "station"
+              },
+              "kind": "neighborhood"
+            },
+            "room.counter": {
+              "def": {
+                "access": "public",
+                "desc": "Co-op freight notices share a wall with the Exchange tariff board. A Freeport license and Tycho financing plate hang above the counter. Beyond the pressure port, picket lights mark the approach.",
+                "details": {
+                  "charter": "Concord-chartered neutral common carrier under the 2312 Settlement. Every suspension names its principal and reason; independent sanctions survive an arrears cure.",
+                  "tariffs": "Published service terms are available with +relay. All mail is IC and transits. Standard pays the declared wait; Priority and Sovereign wait for capacity; Deferred waits for an off-peak window."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      100,
+                      100
+                    ],
+                    [
+                      120,
+                      125
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Depot Message Counter",
+                "short_desc": "Depot Message Counter.",
+                "site": "site.compound",
+                "surface": {
+                  "floor": [
+                    "structure.compound",
+                    0
+                  ]
+                }
+              },
+              "kind": "room"
+            },
+            "room.relay": {
+              "def": {
+                "access": "restricted",
+                "desc": "The single cradle is bolted to the depot's central structure. MALAPERT is printed on its service plate. Exchange staff seals cover the maintenance panels; the host's cargo keys do not open them.",
+                "footprint": {
+                  "rect": [
+                    [
+                      120,
+                      100
+                    ],
+                    [
+                      140,
+                      125
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Kirkwood Relay Hall",
+                "short_desc": "Kirkwood Relay Hall.",
+                "site": "site.compound",
+                "surface": {
+                  "floor": [
+                    "structure.compound",
+                    0
+                  ]
+                }
+              },
+              "kind": "room"
+            },
+            "site.compound": {
+              "def": {
+                "footprint": [
+                  [
+                    100,
+                    100
+                  ],
+                  [
+                    140,
+                    100
+                  ],
+                  [
+                    140,
+                    125
+                  ],
+                  [
+                    100,
+                    125
+                  ]
+                ],
+                "name": "Kirkwood Depot Exchange",
+                "site_kind": "relay_compound"
+              },
+              "kind": "site"
+            },
+            "structure.compound": {
+              "def": {
+                "floors": [
+                  {
+                    "height_m": 4,
+                    "index": 0,
+                    "name": "Exchange Deck",
+                    "z_offset_m": 0
+                  }
+                ],
+                "footprint": [
+                  [
+                    100,
+                    100
+                  ],
+                  [
+                    140,
+                    100
+                  ],
+                  [
+                    140,
+                    125
+                  ],
+                  [
+                    100,
+                    125
+                  ]
+                ],
+                "site": "site.compound"
+              },
+              "kind": "structure"
+            }
+          },
+          "manifest": {
+            "digest": "2717ede9f772bac06845061320b5e05b5b91c00f3f1bd097131b6ed0e25cac86",
+            "id": "neighborhood.kirkwood_depot",
+            "kind": "neighborhood",
+            "requires": [
+              {
+                "id": "region.kirkwood_depot",
+                "version": 1
+              }
+            ],
+            "version": 1
+          }
+        }
+      },
+      {
+        "packId": "atlas/neighborhood.mercury_relay.json",
+        "doc": {
+          "brief": {
+            "prose": "The Mercury stub completes the authored public star. It does not add a player trade port or a half at another inner-system body."
+          },
+          "entries": {
+            "exit.relay": {
+              "def": {
+                "from": "room.counter",
+                "lock": "staff",
+                "names": [
+                  "Mercury Relay Chamber;relay",
+                  "Solar Authority Message Office;counter"
+                ],
+                "portal": {
+                  "mode": "open"
+                },
+                "to": "room.relay"
+              },
+              "kind": "exit"
+            },
+            "locality.compound": {
+              "def": {
+                "footprint": [
+                  [
+                    100,
+                    100
+                  ],
+                  [
+                    140,
+                    100
+                  ],
+                  [
+                    140,
+                    125
+                  ],
+                  [
+                    100,
+                    125
+                  ]
+                ],
+                "kind": "facility",
+                "name": "Solar Authority Relay Stub",
+                "region": "region.mercury_relay"
+              },
+              "kind": "locality"
+            },
+            "neighborhood": {
+              "def": {
+                "footprint": [
+                  [
+                    100,
+                    100
+                  ],
+                  [
+                    140,
+                    100
+                  ],
+                  [
+                    140,
+                    125
+                  ],
+                  [
+                    100,
+                    125
+                  ]
+                ],
+                "hydration": {
+                  "enabled": false,
+                  "max_player_sites": 0
+                },
+                "locality": "locality.compound",
+                "name": "Solar Authority Relay Stub",
+                "region": "region.mercury_relay",
+                "representation": "authored",
+                "resolution_cm": 100,
+                "room_budget": {
+                  "maximum": 2,
+                  "target": 2
+                },
+                "setting": "station"
+              },
+              "kind": "neighborhood"
+            },
+            "room.counter": {
+              "def": {
+                "access": "public",
+                "desc": "A cooled office holds a message terminal and the published Exchange tariffs. The Solar Authority's charter plate names Luna as the sole paired destination. This outpost is a strategic communications stub.",
+                "details": {
+                  "charter": "Concord-chartered neutral common carrier under the 2312 Settlement. Every suspension names its principal and reason; independent sanctions survive an arrears cure.",
+                  "tariffs": "Published service terms are available with +relay. All mail is IC and transits. Standard pays the declared wait; Priority and Sovereign wait for capacity; Deferred waits for an off-peak window."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      100,
+                      100
+                    ],
+                    [
+                      120,
+                      125
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Solar Authority Message Office",
+                "short_desc": "Solar Authority Message Office.",
+                "site": "site.compound",
+                "surface": {
+                  "floor": [
+                    "structure.compound",
+                    0
+                  ]
+                }
+              },
+              "kind": "room"
+            },
+            "room.relay": {
+              "def": {
+                "access": "restricted",
+                "desc": "A compact cradle occupies a cooled recess behind the service barrier. Its power and staff registers belong to the Exchange. The destination plate reads MALAPERT; there is no second link.",
+                "footprint": {
+                  "rect": [
+                    [
+                      120,
+                      100
+                    ],
+                    [
+                      140,
+                      125
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Mercury Relay Chamber",
+                "short_desc": "Mercury Relay Chamber.",
+                "site": "site.compound",
+                "surface": {
+                  "floor": [
+                    "structure.compound",
+                    0
+                  ]
+                }
+              },
+              "kind": "room"
+            },
+            "site.compound": {
+              "def": {
+                "footprint": [
+                  [
+                    100,
+                    100
+                  ],
+                  [
+                    140,
+                    100
+                  ],
+                  [
+                    140,
+                    125
+                  ],
+                  [
+                    100,
+                    125
+                  ]
+                ],
+                "name": "Solar Authority Relay Stub",
+                "site_kind": "relay_compound"
+              },
+              "kind": "site"
+            },
+            "structure.compound": {
+              "def": {
+                "floors": [
+                  {
+                    "height_m": 4,
+                    "index": 0,
+                    "name": "Exchange Deck",
+                    "z_offset_m": 0
+                  }
+                ],
+                "footprint": [
+                  [
+                    100,
+                    100
+                  ],
+                  [
+                    140,
+                    100
+                  ],
+                  [
+                    140,
+                    125
+                  ],
+                  [
+                    100,
+                    125
+                  ]
+                ],
+                "site": "site.compound"
+              },
+              "kind": "structure"
+            }
+          },
+          "manifest": {
+            "digest": "511d9a2997a9c1a05e9249639a680496fdf1439a8777124b7187150bf823ac49",
+            "id": "neighborhood.mercury_relay",
+            "kind": "neighborhood",
+            "requires": [
+              {
+                "id": "region.mercury_relay",
+                "version": 1
+              }
+            ],
+            "version": 1
+          }
+        }
+      }
+    ],
+    "degradedInfrastructure": [
+      {
+        "packId": "atlas/neighborhood.demo_hub.json",
+        "doc": {
+          "manifest": {
+            "id": "neighborhood.demo_hub",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "room.relay_bay": {
+              "kind": "room",
+              "def": {
+                "title": "Relay Bay"
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "relays/broken_a.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.relay.broken",
+            "version": 2,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "network": {
+              "kind": "relay_network",
+              "def": {
+                "operator_name": "Broken Net",
+                "nodes": {
+                  "alpha": {
+                    "label": "Alpha",
+                    "place": {
+                      "pack": "neighborhood.demo_hub",
+                      "entry": "room.missing_place"
+                    },
+                    "coverage": [
+                      {
+                        "pack": "neighborhood.demo_hub",
+                        "entry": "room.relay_bay"
+                      },
+                      {
+                        "pack": "neighborhood.demo_hub",
+                        "entry": "room.ghost_room"
+                      }
+                    ]
+                  },
+                  "beta": {
+                    "label": "Beta",
+                    "place": {
+                      "pack": "",
+                      "entry": ""
+                    },
+                    "coverage": []
+                  },
+                  "gamma": {
+                    "label": "Gamma",
+                    "place": {
+                      "pack": "neighborhood.demo_hub",
+                      "entry": "room.relay_bay"
+                    },
+                    "coverage": []
+                  }
+                },
+                "pairs": {
+                  "ab": {
+                    "capacity_units_per_ic_second": 8,
+                    "class_policy": "exchange",
+                    "halves": [
+                      {
+                        "id": "ab.a",
+                        "node": "alpha"
+                      },
+                      {
+                        "id": "ab.b",
+                        "node": "beta"
+                      }
+                    ]
+                  },
+                  "ag": {
+                    "capacity_units_per_ic_second": 0,
+                    "class_policy": "exchange",
+                    "halves": [
+                      {
+                        "id": "ag.a",
+                        "node": "alpha"
+                      },
+                      {
+                        "id": "ag.g",
+                        "node": "gamma"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "relays/broken_b.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.relay.broken",
+            "version": 2,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "network": {
+              "kind": "relay_network",
+              "def": {
+                "operator_name": "Dup Net",
+                "nodes": {
+                  "solo": {
+                    "label": "Solo",
+                    "place": {
+                      "pack": "neighborhood.demo_hub",
+                      "entry": "room.relay_bay"
+                    },
+                    "coverage": []
+                  }
+                },
+                "pairs": {}
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "relays/bad_service.json",
+        "doc": {
+          "policy": {
+            "version": 1,
+            "bytes_per_unit": 128,
+            "short_message_bytes": 64,
+            "burst_units": 8,
+            "standard_delay_s": 60,
+            "deferred_min_s": 30,
+            "window_period_s": 3600,
+            "window_duration_s": 7200,
+            "aging_s": 300
+          },
+          "retail": {
+            "version": 1,
+            "standard_minor": 100,
+            "priority_minor": 150,
+            "quote_secs": 600,
+            "reservation_secs": 300
+          },
+          "billing": {
+            "tariff": {
+              "version": 1,
+              "period_secs": 86400,
+              "standard_minor": 2500,
+              "priority_minor": 10000,
+              "sovereign_minor": 15000,
+              "quote_secs": 600
+            },
+            "governments": []
+          }
+        }
+      },
+      {
+        "packId": "relays/bad_mfg.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.relay.bad_mfg",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "relay_blank": {
+              "kind": "recipe",
+              "def": {
+                "label": "Bad Blank",
+                "inputs": [
+                  {
+                    "commodity": "unobtainium_wire",
+                    "units": 2
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "relay_blank",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "relay.entanglement"
+                ],
+                "work_units": 0
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "hardware/bad_hw.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.bad_hw",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.hardware.catalogue": {
+              "kind": "hardware_catalogue",
+              "def": {
+                "format": 1,
+                "instrument": "tacsim.credit",
+                "scale": 2,
+                "tank": "",
+                "tank_minor": 10000000,
+                "core_minor": [
+                  300000,
+                  800000,
+                  2500000
+                ],
+                "integration_permille": 100,
+                "fitting_minor": 10000,
+                "ungovern_minor": 10000,
+                "monthly_dies": [
+                  64,
+                  16,
+                  4
+                ],
+                "die_chain": [
+                  [
+                    {
+                      "good": "bogus_chip",
+                      "units": 1
+                    }
+                  ],
+                  [
+                    {
+                      "good": "instrument_boards",
+                      "units": 2
+                    }
+                  ],
+                  [
+                    {
+                      "good": "instrument_boards",
+                      "units": 4
+                    }
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "partialServiceOnly": [
+      {
+        "packId": "relays/service-v1.json",
+        "doc": {
+          "policy": {
+            "version": 1,
+            "bytes_per_unit": 128,
+            "short_message_bytes": 1024,
+            "burst_units": 8,
+            "standard_delay_s": 60,
+            "deferred_min_s": 7200,
+            "window_period_s": 86400,
+            "window_start_s": 0,
+            "window_duration_s": 3600,
+            "aging_s": 300
+          },
+          "scandal_title": "The Exchange congestion board",
+          "scandal_summary": "Published service receipts show that the Malapert Exchange delayed Standard traffic while capacity was available.",
+          "retail": {
+            "version": 1,
+            "standard_minor": 100,
+            "priority_minor": 500,
+            "quote_secs": 600,
+            "reservation_secs": 86400
+          },
+          "billing": {
+            "tariff": {
+              "version": 1,
+              "period_secs": 86400,
+              "standard_minor": 2500,
+              "priority_minor": 10000,
+              "sovereign_minor": 50000,
+              "quote_secs": 600
+            },
+            "governments": [
+              {
+                "port": "luna_port",
+                "institution": "orbital_access",
+                "government": "Concord"
+              },
+              {
+                "port": "deimos_port",
+                "institution": "strategic_reserve",
+                "government": "Republic"
+              },
+              {
+                "port": "ceres_port",
+                "institution": "freeport_registry",
+                "government": "Ceres Freeport"
+              },
+              {
+                "port": "titan_port",
+                "institution": "titan_concession",
+                "government": "Saturn Charter"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "expectedShipped": {
+      "totalEcosystemPacks": 5,
+      "activePackCount": 4,
+      "historicalSnapshotCount": 1,
+      "readyPackCount": 5,
+      "blockedPackCount": 0,
+      "relayNetworkCount": 2,
+      "relayServiceCount": 1,
+      "relayManufactureCount": 1,
+      "governedHardwareCount": 1,
+      "activeRelayNodeCount": 5,
+      "activeRelayPairCount": 4,
+      "activeTotalBandwidth": 32,
+      "activeCoveredRoomCount": 57,
+      "distinctStationsCovered": 8,
+      "verifiedStationRoomRefs": 6,
+      "brokenStationRoomRefs": 0,
+      "billingGovernmentCount": 4,
+      "relayManufactureProducts": [
+        "relay_blank",
+        "relay_pair"
+      ],
+      "totalMonthlyHardwareDies": 84,
+      "errorCount": 0,
+      "warningCount": 1,
+      "ecosystemScore": 95,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "relays/luna_ceres.json",
+          "role": "relay_network",
+          "manifestId": "tacsim.relay.luna_ceres",
+          "manifestVersion": 46,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 5,
+          "pairCount": 4,
+          "bandwidthUnitsPerSec": 32,
+          "coveredRoomCount": 57,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 0,
+          "recipeCount": 0,
+          "monthlyDies": 0,
+          "readinessScore": 90,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1
+        },
+        {
+          "packId": "hardware/governed_hardware.json",
+          "role": "governed_hardware",
+          "manifestId": "tacsim.pack.governed_hardware",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 0,
+          "pairCount": 0,
+          "bandwidthUnitsPerSec": 0,
+          "coveredRoomCount": 0,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 0,
+          "recipeCount": 3,
+          "monthlyDies": 84,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "relays/manufacture-v1.json",
+          "role": "relay_manufacture",
+          "manifestId": "tacsim.relay.manufacture",
+          "manifestVersion": 2,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 0,
+          "pairCount": 0,
+          "bandwidthUnitsPerSec": 0,
+          "coveredRoomCount": 0,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 0,
+          "recipeCount": 2,
+          "monthlyDies": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "relays/service-v1.json",
+          "role": "relay_service",
+          "manifestId": "",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 0,
+          "pairCount": 0,
+          "bandwidthUnitsPerSec": 0,
+          "coveredRoomCount": 0,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 4,
+          "recipeCount": 0,
+          "monthlyDies": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "relays/luna_ceres-v1.json",
+          "role": "relay_network",
+          "manifestId": "tacsim.relay.luna_ceres",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": true,
+          "nodeCount": 2,
+          "pairCount": 1,
+          "bandwidthUnitsPerSec": 8,
+          "coveredRoomCount": 25,
+          "failoverResiliencePct": 50,
+          "billingGovernmentCount": 0,
+          "recipeCount": 0,
+          "monthlyDies": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "RELAY_NETWORK_SPOF",
+          "targetId": "malapert",
+          "message": "Relay pack 'relays/luna_ceres.json' has single-point-of-failure hub 'malapert' (failover resilience 0%)."
+        }
+      ],
+      "summary": "Relay & Hardware Matrix Grade A (95%) · 5/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 0e/1w",
+      "markdownReport": "## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 5 pack(s) (4 active, 1 historical, 5/5 release-ready) · 2 network / 1 service / 1 mfg / 1 hardware\n- **Active Relay Mesh:** 5 node(s), 4 pair(s), 32 u/s, 57 covered rooms across 8 station(s) (6 verified / 0 broken refs)\n- **Governance & Supply:** 4 billing government(s) · 84 monthly core dies · Relay products: relay_blank, relay_pair\n\n### Ecosystem Packs (Weakest First)\n\n| Pack | Role | Version | Readiness | Key Metric | Status |\n| :--- | :--- | :---: | :---: | :--- | :---: |\n| `relays/luna_ceres.json` | relay_network | v46 | A (90%) | 5n/4p · 32 u/s · 0% res | ready |\n| `hardware/governed_hardware.json` | governed_hardware | v1 | A (100%) | 84 dies/mo · 3 recipes | ready |\n| `relays/manufacture-v1.json` | relay_manufacture | v2 | A (100%) | 2 recipes | ready |\n| `relays/service-v1.json` | relay_service | v1 | A (100%) | 4 govs | ready |\n| `relays/luna_ceres-v1.json` | relay_network | v1 | A (100%) | 2n/1p · 8 u/s · 50% res | historical |\n\n### Findings\n\n- **[WARNING / RELAY_NETWORK_SPOF]** Relay pack 'relays/luna_ceres.json' has single-point-of-failure hub 'malapert' (failover resilience 0%)."
+    },
+    "expectedDegraded": {
+      "totalEcosystemPacks": 5,
+      "activePackCount": 5,
+      "historicalSnapshotCount": 0,
+      "readyPackCount": 0,
+      "blockedPackCount": 5,
+      "relayNetworkCount": 2,
+      "relayServiceCount": 1,
+      "relayManufactureCount": 1,
+      "governedHardwareCount": 1,
+      "activeRelayNodeCount": 4,
+      "activeRelayPairCount": 2,
+      "activeTotalBandwidth": 8,
+      "activeCoveredRoomCount": 2,
+      "distinctStationsCovered": 1,
+      "verifiedStationRoomRefs": 3,
+      "brokenStationRoomRefs": 2,
+      "billingGovernmentCount": 0,
+      "relayManufactureProducts": [
+        "relay_blank"
+      ],
+      "totalMonthlyHardwareDies": 84,
+      "errorCount": 13,
+      "warningCount": 6,
+      "ecosystemScore": 0,
+      "grade": "F",
+      "packs": [
+        {
+          "packId": "relays/bad_service.json",
+          "role": "relay_service",
+          "manifestId": "",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 0,
+          "pairCount": 0,
+          "bandwidthUnitsPerSec": 0,
+          "coveredRoomCount": 0,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 0,
+          "recipeCount": 0,
+          "monthlyDies": 0,
+          "readinessScore": 0,
+          "grade": "F",
+          "readyForRelease": false,
+          "errorCount": 5,
+          "warningCount": 2
+        },
+        {
+          "packId": "relays/broken_a.json",
+          "role": "relay_network",
+          "manifestId": "tacsim.relay.broken",
+          "manifestVersion": 2,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 3,
+          "pairCount": 2,
+          "bandwidthUnitsPerSec": 8,
+          "coveredRoomCount": 2,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 0,
+          "recipeCount": 0,
+          "monthlyDies": 0,
+          "readinessScore": 10,
+          "grade": "F",
+          "readyForRelease": false,
+          "errorCount": 4,
+          "warningCount": 1
+        },
+        {
+          "packId": "hardware/bad_hw.json",
+          "role": "governed_hardware",
+          "manifestId": "tacsim.pack.bad_hw",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 0,
+          "pairCount": 0,
+          "bandwidthUnitsPerSec": 0,
+          "coveredRoomCount": 0,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 0,
+          "recipeCount": 0,
+          "monthlyDies": 84,
+          "readinessScore": 31,
+          "grade": "F",
+          "readyForRelease": false,
+          "errorCount": 5,
+          "warningCount": 0
+        },
+        {
+          "packId": "relays/bad_mfg.json",
+          "role": "relay_manufacture",
+          "manifestId": "tacsim.relay.bad_mfg",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 0,
+          "pairCount": 0,
+          "bandwidthUnitsPerSec": 0,
+          "coveredRoomCount": 0,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 0,
+          "recipeCount": 1,
+          "monthlyDies": 0,
+          "readinessScore": 70,
+          "grade": "C",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 1
+        },
+        {
+          "packId": "relays/broken_b.json",
+          "role": "relay_network",
+          "manifestId": "tacsim.relay.broken",
+          "manifestVersion": 2,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 1,
+          "pairCount": 0,
+          "bandwidthUnitsPerSec": 0,
+          "coveredRoomCount": 0,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 0,
+          "recipeCount": 0,
+          "monthlyDies": 0,
+          "readinessScore": 80,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "DUPLICATE_RELAY_MANIFEST_VERSION",
+          "targetId": "tacsim.relay.broken@v2",
+          "message": "Duplicate relay network manifest 'tacsim.relay.broken@v2' declared across packs: relays/broken_a.json, relays/broken_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "HARDWARE_PACK_NOT_READY",
+          "targetId": "hardware/bad_hw.json",
+          "message": "Governed hardware pack 'hardware/bad_hw.json' is not release-ready (Grade F 31%, 5e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "HARDWARE_PACK_NOT_READY",
+          "targetId": "relays/bad_mfg.json:relay_blank",
+          "message": "Relay manufacture recipe 'relay_blank' (relays/bad_mfg.json) has invalid work_units or empty inputs/outputs."
+        },
+        {
+          "severity": "error",
+          "code": "INVALID_RELAY_PLACE_REF",
+          "targetId": "relays/broken_a.json:beta",
+          "message": "Relay node 'beta' (relays/broken_a.json) is missing a station pack or room entry in 'place'."
+        },
+        {
+          "severity": "error",
+          "code": "RELAY_NETWORK_TOPOLOGY_ERROR",
+          "targetId": "relays/broken_a.json",
+          "message": "Relay pack 'relays/broken_a.json': Relay pair \"ag\" has zero bandwidth capacity."
+        },
+        {
+          "severity": "error",
+          "code": "RELAY_NETWORK_TOPOLOGY_ERROR",
+          "targetId": "relays/broken_b.json",
+          "message": "Relay pack 'relays/broken_b.json': Relay node \"solo\" has no active entangled pair links."
+        },
+        {
+          "severity": "error",
+          "code": "RELAY_SERVICE_POLICY_INVALID",
+          "targetId": "relays/bad_service.json",
+          "message": "Relay service 'relays/bad_service.json': billing.governments must register at least one government port."
+        },
+        {
+          "severity": "error",
+          "code": "RELAY_SERVICE_POLICY_INVALID",
+          "targetId": "relays/bad_service.json",
+          "message": "Relay service 'relays/bad_service.json': policy.deferred_min_s must exceed policy.standard_delay_s."
+        },
+        {
+          "severity": "error",
+          "code": "RELAY_SERVICE_POLICY_INVALID",
+          "targetId": "relays/bad_service.json",
+          "message": "Relay service 'relays/bad_service.json': policy.short_message_bytes must be >= policy.bytes_per_unit."
+        },
+        {
+          "severity": "error",
+          "code": "RELAY_SERVICE_POLICY_INVALID",
+          "targetId": "relays/bad_service.json",
+          "message": "Relay service 'relays/bad_service.json': policy.window_duration_s must lie in 1..window_period_s."
+        },
+        {
+          "severity": "error",
+          "code": "RELAY_SERVICE_POLICY_INVALID",
+          "targetId": "relays/bad_service.json",
+          "message": "Relay service 'relays/bad_service.json': retail.reservation_secs must be >= retail.quote_secs."
+        },
+        {
+          "severity": "error",
+          "code": "UNKNOWN_RELAY_ROOM_REF",
+          "targetId": "neighborhood.demo_hub:room.ghost_room",
+          "message": "Relay node 'alpha' (relays/broken_a.json) coverage references missing room 'room.ghost_room' in station 'neighborhood.demo_hub'."
+        },
+        {
+          "severity": "error",
+          "code": "UNKNOWN_RELAY_ROOM_REF",
+          "targetId": "neighborhood.demo_hub:room.missing_place",
+          "message": "Relay node 'alpha' (relays/broken_a.json) place references missing room 'room.missing_place' in station 'neighborhood.demo_hub'."
+        },
+        {
+          "severity": "warning",
+          "code": "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+          "targetId": "hardware/bad_hw.json",
+          "message": "Governed hardware pack 'hardware/bad_hw.json' references 1 unknown die-chain feedstock good(s)."
+        },
+        {
+          "severity": "warning",
+          "code": "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+          "targetId": "relays/bad_mfg.json:unobtainium_wire",
+          "message": "Relay manufacture recipe 'relay_blank' (relays/bad_mfg.json) references unknown feedstock commodity 'unobtainium_wire'."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_RELAY_MANUFACTURE_SUPPLY",
+          "targetId": "relay_manufacture",
+          "message": "Relay ecosystem has no manufacturing recipe producing 'relay_pair' replacement hardware."
+        },
+        {
+          "severity": "warning",
+          "code": "RELAY_NETWORK_SPOF",
+          "targetId": "alpha",
+          "message": "Relay pack 'relays/broken_a.json' has single-point-of-failure hub 'alpha' (failover resilience 0%)."
+        },
+        {
+          "severity": "warning",
+          "code": "RELAY_TARIFF_FLAT_PREMIUM",
+          "targetId": "relays/bad_service.json",
+          "message": "Relay service 'relays/bad_service.json' retail priority (150) is less than 2x standard (100)."
+        },
+        {
+          "severity": "warning",
+          "code": "RELAY_TARIFF_FLAT_PREMIUM",
+          "targetId": "relays/bad_service.json",
+          "message": "Relay service 'relays/bad_service.json' sovereign tariff (15000) is less than 2x priority (10000)."
+        }
+      ],
+      "summary": "Relay & Hardware Matrix Grade F (0%) · 0/5 packs (0 hist) · 4 nodes / 2 pairs (8 u/s) · 0 govs · 84 dies/mo · 13e/6w",
+      "markdownReport": "## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix\n\n- **Score:** Grade F (0%) — 13 error(s), 6 warning(s)\n- **Packs:** 5 pack(s) (5 active, 0 historical, 0/5 release-ready) · 2 network / 1 service / 1 mfg / 1 hardware\n- **Active Relay Mesh:** 4 node(s), 2 pair(s), 8 u/s, 2 covered rooms across 1 station(s) (3 verified / 2 broken refs)\n- **Governance & Supply:** 0 billing government(s) · 84 monthly core dies · Relay products: relay_blank\n\n### Ecosystem Packs (Weakest First)\n\n| Pack | Role | Version | Readiness | Key Metric | Status |\n| :--- | :--- | :---: | :---: | :--- | :---: |\n| `relays/bad_service.json` | relay_service | v1 | F (0%) | 0 govs | blocked |\n| `relays/broken_a.json` | relay_network | v2 | F (10%) | 3n/2p · 8 u/s · 0% res | blocked |\n| `hardware/bad_hw.json` | governed_hardware | v1 | F (31%) | 84 dies/mo · 0 recipes | blocked |\n| `relays/bad_mfg.json` | relay_manufacture | v1 | C (70%) | 1 recipes | blocked |\n| `relays/broken_b.json` | relay_network | v2 | B (80%) | 1n/0p · 0 u/s · 0% res | blocked |\n\n### Findings\n\n- **[ERROR / DUPLICATE_RELAY_MANIFEST_VERSION]** Duplicate relay network manifest 'tacsim.relay.broken@v2' declared across packs: relays/broken_a.json, relays/broken_b.json.\n- **[ERROR / HARDWARE_PACK_NOT_READY]** Governed hardware pack 'hardware/bad_hw.json' is not release-ready (Grade F 31%, 5e/0w).\n- **[ERROR / HARDWARE_PACK_NOT_READY]** Relay manufacture recipe 'relay_blank' (relays/bad_mfg.json) has invalid work_units or empty inputs/outputs.\n- **[ERROR / INVALID_RELAY_PLACE_REF]** Relay node 'beta' (relays/broken_a.json) is missing a station pack or room entry in 'place'.\n- **[ERROR / RELAY_NETWORK_TOPOLOGY_ERROR]** Relay pack 'relays/broken_a.json': Relay pair \"ag\" has zero bandwidth capacity.\n- **[ERROR / RELAY_NETWORK_TOPOLOGY_ERROR]** Relay pack 'relays/broken_b.json': Relay node \"solo\" has no active entangled pair links.\n- **[ERROR / RELAY_SERVICE_POLICY_INVALID]** Relay service 'relays/bad_service.json': billing.governments must register at least one government port.\n- **[ERROR / RELAY_SERVICE_POLICY_INVALID]** Relay service 'relays/bad_service.json': policy.deferred_min_s must exceed policy.standard_delay_s.\n- **[ERROR / RELAY_SERVICE_POLICY_INVALID]** Relay service 'relays/bad_service.json': policy.short_message_bytes must be >= policy.bytes_per_unit.\n- **[ERROR / RELAY_SERVICE_POLICY_INVALID]** Relay service 'relays/bad_service.json': policy.window_duration_s must lie in 1..window_period_s.\n- **[ERROR / RELAY_SERVICE_POLICY_INVALID]** Relay service 'relays/bad_service.json': retail.reservation_secs must be >= retail.quote_secs.\n- **[ERROR / UNKNOWN_RELAY_ROOM_REF]** Relay node 'alpha' (relays/broken_a.json) coverage references missing room 'room.ghost_room' in station 'neighborhood.demo_hub'.\n- **[ERROR / UNKNOWN_RELAY_ROOM_REF]** Relay node 'alpha' (relays/broken_a.json) place references missing room 'room.missing_place' in station 'neighborhood.demo_hub'.\n- **[WARNING / HARDWARE_FEEDSTOCK_UNKNOWN_GOOD]** Governed hardware pack 'hardware/bad_hw.json' references 1 unknown die-chain feedstock good(s).\n- **[WARNING / HARDWARE_FEEDSTOCK_UNKNOWN_GOOD]** Relay manufacture recipe 'relay_blank' (relays/bad_mfg.json) references unknown feedstock commodity 'unobtainium_wire'.\n- **[WARNING / MISSING_RELAY_MANUFACTURE_SUPPLY]** Relay ecosystem has no manufacturing recipe producing 'relay_pair' replacement hardware.\n- **[WARNING / RELAY_NETWORK_SPOF]** Relay pack 'relays/broken_a.json' has single-point-of-failure hub 'alpha' (failover resilience 0%).\n- **[WARNING / RELAY_TARIFF_FLAT_PREMIUM]** Relay service 'relays/bad_service.json' retail priority (150) is less than 2x standard (100).\n- **[WARNING / RELAY_TARIFF_FLAT_PREMIUM]** Relay service 'relays/bad_service.json' sovereign tariff (15000) is less than 2x priority (10000)."
+    },
+    "expectedPartialServiceOnly": {
+      "totalEcosystemPacks": 1,
+      "activePackCount": 1,
+      "historicalSnapshotCount": 0,
+      "readyPackCount": 1,
+      "blockedPackCount": 0,
+      "relayNetworkCount": 0,
+      "relayServiceCount": 1,
+      "relayManufactureCount": 0,
+      "governedHardwareCount": 0,
+      "activeRelayNodeCount": 0,
+      "activeRelayPairCount": 0,
+      "activeTotalBandwidth": 0,
+      "activeCoveredRoomCount": 0,
+      "distinctStationsCovered": 0,
+      "verifiedStationRoomRefs": 0,
+      "brokenStationRoomRefs": 0,
+      "billingGovernmentCount": 4,
+      "relayManufactureProducts": [],
+      "totalMonthlyHardwareDies": 0,
+      "errorCount": 0,
+      "warningCount": 1,
+      "ecosystemScore": 95,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "relays/service-v1.json",
+          "role": "relay_service",
+          "manifestId": "",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "nodeCount": 0,
+          "pairCount": 0,
+          "bandwidthUnitsPerSec": 0,
+          "coveredRoomCount": 0,
+          "failoverResiliencePct": 0,
+          "billingGovernmentCount": 4,
+          "recipeCount": 0,
+          "monthlyDies": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "MISSING_RELAY_NETWORK_PACK",
+          "targetId": "relay_network",
+          "message": "Relay service or manufacture packs are staged without an active relay_network topology pack."
+        }
+      ],
+      "summary": "Relay & Hardware Matrix Grade A (95%) · 1/1 packs (0 hist) · 0 nodes / 0 pairs (0 u/s) · 4 govs · 0 dies/mo · 0e/1w",
+      "markdownReport": "## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 1 pack(s) (1 active, 0 historical, 1/1 release-ready) · 0 network / 1 service / 0 mfg / 0 hardware\n- **Active Relay Mesh:** 0 node(s), 0 pair(s), 0 u/s, 0 covered rooms across 0 station(s) (0 verified / 0 broken refs)\n- **Governance & Supply:** 4 billing government(s) · 0 monthly core dies · Relay products: none\n\n### Ecosystem Packs (Weakest First)\n\n| Pack | Role | Version | Readiness | Key Metric | Status |\n| :--- | :--- | :---: | :---: | :--- | :---: |\n| `relays/service-v1.json` | relay_service | v1 | A (100%) | 4 govs | ready |\n\n### Findings\n\n- **[WARNING / MISSING_RELAY_NETWORK_PACK]** Relay service or manufacture packs are staged without an active relay_network topology pack."
+    }
   }
 }
