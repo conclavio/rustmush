@@ -651,6 +651,8 @@ import {
   buildHousingHomeInvariantRulesAdvisor,
   buildHousingExactLeaseMirrorRulesAdvisor,
   buildCampaignSeatAuditMusterRulesAdvisor,
+  buildRollSealMarkRingRulesAdvisor,
+  buildRollOwnerQualificationFenceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14308,5 +14310,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(aud.checkCrewCommand).toBe("+sortie/crew");
     expect(aud.checkPlansCommand).toBe("+sortie/plans");
     expect(aud.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave ZX: exposes Per-License Seal Mark Ring and Owner Qualification Fence rules", () => {
+    // 1. Per-License Seal Mark Ring & Ungoverned Evidence Retention
+    const slm = buildRollSealMarkRingRulesAdvisor({});
+    expect(slm.status).toBe("roll_seal_mark_ring_rules_ready");
+    expect(slm.maxMarksPerLicense).toBe(64);
+    expect(slm.maxRingBytes).toBe(16384);
+    expect(slm.maxSortieBytes).toBe(64);
+    expect(slm.sealMarkCapability).toBe("roll.registry.seal_mark");
+    expect(slm.writerActionId).toBe("record_licence_seal_mark");
+    expect(slm.evictsOldestGovernedBeforeAnyUngovernedMark).toBe(true);
+    expect(slm.unifiedAttestationWindowMatchesUnattestableFact).toBe(true);
+    expect(slm.rules).toHaveLength(3);
+    expect(slm.checkMindsCommand).toBe("+minds");
+    expect(slm.checkShipCommand).toBe("+ship");
+    expect(slm.checkCoopCommand).toBe("+coop");
+
+    // 2. Dependent Owner Qualification Replacement & Title Fence
+    const qlf = buildRollOwnerQualificationFenceRulesAdvisor({});
+    expect(qlf.status).toBe("roll_owner_qualification_fence_rules_ready");
+    expect(qlf.originalRootAnchorsCount).toBe(2);
+    expect(qlf.preservesSourceAncestryAcquisitionAndPaidGrants).toBe(true);
+    expect(qlf.titleChecksRequireActiveUnfrozenUnstolenEconomyAsset).toBe(true);
+    expect(qlf.qualificationFenceRechecksTitleRevisionAndParentFreshness).toBe(true);
+    expect(qlf.rules).toHaveLength(3);
+    expect(qlf.checkMindsCommand).toBe("+minds");
+    expect(qlf.checkCreditCommand).toBe("+credit");
+    expect(qlf.checkCoopCommand).toBe("+coop");
   });
 });

@@ -63018,3 +63018,129 @@ export function buildCampaignSeatAuditMusterRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface RollSealMarkRingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollSealMarkRingRulesPlan {
+  maxMarksPerLicense: number;
+  maxRingBytes: number;
+  maxSortieBytes: number;
+  sealMarkCapability: string;
+  writerActionId: string;
+  evictsOldestGovernedBeforeAnyUngovernedMark: boolean;
+  unifiedAttestationWindowMatchesUnattestableFact: boolean;
+  rules: RollSealMarkRingRuleRow[];
+  status: "roll_seal_mark_ring_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkShipCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRollSealMarkRingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollSealMarkRingRulesPlan {
+  const rules: RollSealMarkRingRuleRow[] = [
+    {
+      id: "sixty_four_mark_ring_evicts_oldest_governed_before_ungoverned_evidence",
+      label: "64-Mark Ring Keeps Ungoverned Flight Evidence Ahead Of Governed Runs",
+      valueText: "Max 64 marks/license · 16,384 B row cap · Drops oldest governed mark first",
+      detail: "Each license stores up to 64 seal marks (max 16,384 canonical bytes); once full, the oldest governed mark drops first and an ungoverned mark is evicted only if all 64 marks are ungoverned so routine flights cannot wash out evidence.",
+    },
+    {
+      id: "unified_attestation_window_drives_refusal_and_unattestable_fact",
+      label: "One Unified Window Drives Both Attestation Refusal & Unattestable Fact",
+      valueText: "Window [issued_at, min(now, grace_end)] · Evidence only · Resolves hull name",
+      detail: "Both owner-attestation refusal and the unattestable contract condition read the exact same window [issued_at, min(now, grace_end)], quoting the hull's current name (or fallback label) and IC date rather than a 16-hex token.",
+    },
+    {
+      id: "closed_writer_capability_and_surface_finish_telemetry_only",
+      label: "Closed Writer Path Requires roll.registry.seal_mark Or Surface Finish",
+      valueText: "Capability roll.registry.seal_mark · Sortie <= 64 B · Never player-wrapped",
+      detail: "Seal marks append solely through the live Org capability roll.registry.seal_mark or the tacsim_surface_done operator finish, validating nonzero hull IDs and trimmed 1..=64-byte sortie strings with no control characters.",
+    },
+  ];
+  return {
+    maxMarksPerLicense: 64,
+    maxRingBytes: 16384,
+    maxSortieBytes: 64,
+    sealMarkCapability: "roll.registry.seal_mark",
+    writerActionId: "record_licence_seal_mark",
+    evictsOldestGovernedBeforeAnyUngovernedMark: true,
+    unifiedAttestationWindowMatchesUnattestableFact: true,
+    rules,
+    status: "roll_seal_mark_ring_rules_ready",
+    statusLabel: "64-Mark Ring (16 KiB) · Governed Drops First · Unified Attest Window · roll.registry.seal_mark",
+    advisoryNote:
+      "Per-license seal mark rings hold 64 marks (16,384 B cap) and evict oldest governed flights first so ungoverned evidence cannot be washed out, driving both attestation refusal and contract facts over one unified term window.",
+    checkMindsCommand: "+minds",
+    checkShipCommand: "+ship",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface RollOwnerQualificationFenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollOwnerQualificationFenceRulesPlan {
+  originalRootAnchorsCount: number;
+  preservesSourceAncestryAcquisitionAndPaidGrants: boolean;
+  titleChecksRequireActiveUnfrozenUnstolenEconomyAsset: boolean;
+  qualificationFenceRechecksTitleRevisionAndParentFreshness: boolean;
+  rules: RollOwnerQualificationFenceRuleRow[];
+  status: "roll_owner_qualification_fence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRollOwnerQualificationFenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollOwnerQualificationFenceRulesPlan {
+  const rules: RollOwnerQualificationFenceRuleRow[] = [
+    {
+      id: "explicit_qualification_replacement_preserves_ancestry_and_paid_grants",
+      label: "Explicit Qualification Replacement Keeps Source Ancestry & Paid Grants Intact",
+      valueText: "2 original roots (Filed + OwnerParent) · Source ancestry & terms immutable",
+      detail: "Replacing a dependent owner's current qualification updates live standing across the Filed and OwnerParent root anchors without altering immutable source ancestry, acquisition records, owner terms, or paid grants.",
+    },
+    {
+      id: "live_economy_charter_title_verification_for_character_and_org_holders",
+      label: "Verifies Live Active, Unfrozen, Unstolen E4 Charter Title For Holders",
+      valueText: "Unfrozen EconomyStore · Non-GOING player & charter · Scoped Org grant if House",
+      detail: "Title verification requires an unfrozen economy, live non-GOING Player actor and charter object, active unfrozen unstolen E4 title with nonzero revision, and a live scoped org grant for organization holders (never staff substitution).",
+    },
+    {
+      id: "qualification_fence_rechecks_title_revision_and_parent_grant_freshness",
+      label: "QualificationFence Re-Checks Action, Commit, Title Revision & Parent Grant",
+      valueText: "Private owner request · No serialized authority · Rechecks title_revision & parent",
+      detail: "Serialized operation data can never construct qualification authority; at prepare, QualificationFence rechecks action, commit token, actor, owner and parent IDs, live charter title_revision, and parent grant freshness.",
+    },
+  ];
+  return {
+    originalRootAnchorsCount: 2,
+    preservesSourceAncestryAcquisitionAndPaidGrants: true,
+    titleChecksRequireActiveUnfrozenUnstolenEconomyAsset: true,
+    qualificationFenceRechecksTitleRevisionAndParentFreshness: true,
+    rules,
+    status: "roll_owner_qualification_fence_rules_ready",
+    statusLabel: "2 Root Anchors · Immutable Ancestry/Grants · Active E4 Title · QualificationFence Recheck",
+    advisoryNote:
+      "Dependent owner qualification replacement preserves source ancestry, acquisition history, and paid grants while requiring live active unfrozen unstolen E4 charter title and re-verifying title_revision plus parent freshness in QualificationFence.",
+    checkMindsCommand: "+minds",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+  };
+}

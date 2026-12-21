@@ -726,6 +726,8 @@
     buildHousingHomeInvariantRulesAdvisor,
     buildHousingExactLeaseMirrorRulesAdvisor,
     buildCampaignSeatAuditMusterRulesAdvisor,
+    buildRollSealMarkRingRulesAdvisor,
+    buildRollOwnerQualificationFenceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4816,6 +4818,12 @@
   );
   const liveCampaignSeatAuditMusterRules = $derived(
     buildCampaignSeatAuditMusterRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollSealMarkRingRules = $derived(
+    buildRollSealMarkRingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollOwnerQualificationFenceRules = $derived(
+    buildRollOwnerQualificationFenceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27447,6 +27455,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignSeatAuditMusterRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Per-License Seal Mark Ring &amp; Ungoverned Evidence Retention (64 Marks · 16 KiB)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollSealMarkRingRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollSealMarkRingRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollSealMarkRingRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll per license seal mark ring sixty four marks 16384 byte cap evicts oldest governed mark before ungoverned evidence unified attestation window and roll.registry.seal_mark capability">
+                  <div class="order-card-head">
+                    <strong>Seal Mark Ring</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollSealMarkRingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollSealMarkRingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Dependent Owner Qualification Replacement &amp; Title Fence (2 Roots · E4 Title)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollOwnerQualificationFenceRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollOwnerQualificationFenceRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollOwnerQualificationFenceRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll dependent owner qualification replacement two original roots preserves source ancestry and paid grants requires active unfrozen unstolen economy title and qualification fence rechecks title revision">
+                  <div class="order-card-head">
+                    <strong>Owner Qualification Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollOwnerQualificationFenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollOwnerQualificationFenceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -36336,6 +36336,51 @@ namespace TacSim.UI
             plan.Rules.Add(new CampaignSeatAuditMusterRuleRow { Id = "bounded_sixty_four_slot_muster_resolves_seats_without_position_leaks", Label = "Bounded 64-Slot Muster Resolves Crew Without Reading Contacts Or Positions", ValueText = "Max 64 slots visited · Player / human-NPC / AI / automation / vacant · Zero positions read", Detail = "Muster walks at most 64 station slots resolving players, human-directed NPCs, AI, automation, or vacancy (never canceling on vacancy) while never reading ContactState or unit coordinates." });
             return plan;
         }
+
+        public static RollSealMarkRingRulesPlan BuildRollSealMarkRingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollSealMarkRingRulesPlan
+            {
+                MaxMarksPerLicense = 64,
+                MaxRingBytes = 16384,
+                MaxSortieBytes = 64,
+                SealMarkCapability = "roll.registry.seal_mark",
+                WriterActionId = "record_licence_seal_mark",
+                EvictsOldestGovernedBeforeAnyUngovernedMark = true,
+                UnifiedAttestationWindowMatchesUnattestableFact = true,
+                Status = "roll_seal_mark_ring_rules_ready",
+                StatusLabel = "64-Mark Ring (16 KiB) · Governed Drops First · Unified Attest Window · roll.registry.seal_mark",
+                AdvisoryNote = "Per-license seal mark rings hold 64 marks (16,384 B cap) and evict oldest governed flights first so ungoverned evidence cannot be washed out, driving both attestation refusal and contract facts over one unified term window.",
+                CheckMindsCommand = "+minds",
+                CheckShipCommand = "+ship",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new RollSealMarkRingRuleRow { Id = "sixty_four_mark_ring_evicts_oldest_governed_before_ungoverned_evidence", Label = "64-Mark Ring Keeps Ungoverned Flight Evidence Ahead Of Governed Runs", ValueText = "Max 64 marks/license · 16,384 B row cap · Drops oldest governed mark first", Detail = "Each license stores up to 64 seal marks (max 16,384 canonical bytes); once full, the oldest governed mark drops first and an ungoverned mark is evicted only if all 64 marks are ungoverned so routine flights cannot wash out evidence." });
+            plan.Rules.Add(new RollSealMarkRingRuleRow { Id = "unified_attestation_window_drives_refusal_and_unattestable_fact", Label = "One Unified Window Drives Both Attestation Refusal & Unattestable Fact", ValueText = "Window [issued_at, min(now, grace_end)] · Evidence only · Resolves hull name", Detail = "Both owner-attestation refusal and the unattestable contract condition read the exact same window [issued_at, min(now, grace_end)], quoting the hull's current name (or fallback label) and IC date rather than a 16-hex token." });
+            plan.Rules.Add(new RollSealMarkRingRuleRow { Id = "closed_writer_capability_and_surface_finish_telemetry_only", Label = "Closed Writer Path Requires roll.registry.seal_mark Or Surface Finish", ValueText = "Capability roll.registry.seal_mark · Sortie <= 64 B · Never player-wrapped", Detail = "Seal marks append solely through the live Org capability roll.registry.seal_mark or the tacsim_surface_done operator finish, validating nonzero hull IDs and trimmed 1..=64-byte sortie strings with no control characters." });
+            return plan;
+        }
+
+        public static RollOwnerQualificationFenceRulesPlan BuildRollOwnerQualificationFenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollOwnerQualificationFenceRulesPlan
+            {
+                OriginalRootAnchorsCount = 2,
+                PreservesSourceAncestryAcquisitionAndPaidGrants = true,
+                TitleChecksRequireActiveUnfrozenUnstolenEconomyAsset = true,
+                QualificationFenceRechecksTitleRevisionAndParentFreshness = true,
+                Status = "roll_owner_qualification_fence_rules_ready",
+                StatusLabel = "2 Root Anchors · Immutable Ancestry/Grants · Active E4 Title · QualificationFence Recheck",
+                AdvisoryNote = "Dependent owner qualification replacement preserves source ancestry, acquisition history, and paid grants while requiring live active unfrozen unstolen E4 charter title and re-verifying title_revision plus parent freshness in QualificationFence.",
+                CheckMindsCommand = "+minds",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new RollOwnerQualificationFenceRuleRow { Id = "explicit_qualification_replacement_preserves_ancestry_and_paid_grants", Label = "Explicit Qualification Replacement Keeps Source Ancestry & Paid Grants Intact", ValueText = "2 original roots (Filed + OwnerParent) · Source ancestry & terms immutable", Detail = "Replacing a dependent owner's current qualification updates live standing across the Filed and OwnerParent root anchors without altering immutable source ancestry, acquisition records, owner terms, or paid grants." });
+            plan.Rules.Add(new RollOwnerQualificationFenceRuleRow { Id = "live_economy_charter_title_verification_for_character_and_org_holders", Label = "Verifies Live Active, Unfrozen, Unstolen E4 Charter Title For Holders", ValueText = "Unfrozen EconomyStore · Non-GOING player & charter · Scoped Org grant if House", Detail = "Title verification requires an unfrozen economy, live non-GOING Player actor and charter object, active unfrozen unstolen E4 title with nonzero revision, and a live scoped org grant for organization holders (never staff substitution)." });
+            plan.Rules.Add(new RollOwnerQualificationFenceRuleRow { Id = "qualification_fence_rechecks_title_revision_and_parent_grant_freshness", Label = "QualificationFence Re-Checks Action, Commit, Title Revision & Parent Grant", ValueText = "Private owner request · No serialized authority · Rechecks title_revision & parent", Detail = "Serialized operation data can never construct qualification authority; at prepare, QualificationFence rechecks action, commit token, actor, owner and parent IDs, live charter title_revision, and parent grant freshness." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53345,6 +53390,55 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class RollSealMarkRingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollSealMarkRingRulesPlan
+    {
+        public int MaxMarksPerLicense = 64;
+        public int MaxRingBytes = 16384;
+        public int MaxSortieBytes = 64;
+        public string SealMarkCapability = "roll.registry.seal_mark";
+        public string WriterActionId = "record_licence_seal_mark";
+        public bool EvictsOldestGovernedBeforeAnyUngovernedMark = true;
+        public bool UnifiedAttestationWindowMatchesUnattestableFact = true;
+        public List<RollSealMarkRingRuleRow> Rules { get; } = new List<RollSealMarkRingRuleRow>();
+        public string Status = "roll_seal_mark_ring_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckShipCommand = "+ship";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class RollOwnerQualificationFenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollOwnerQualificationFenceRulesPlan
+    {
+        public int OriginalRootAnchorsCount = 2;
+        public bool PreservesSourceAncestryAcquisitionAndPaidGrants = true;
+        public bool TitleChecksRequireActiveUnfrozenUnstolenEconomyAsset = true;
+        public bool QualificationFenceRechecksTitleRevisionAndParentFreshness = true;
+        public List<RollOwnerQualificationFenceRuleRow> Rules { get; } = new List<RollOwnerQualificationFenceRuleRow>();
+        public string Status = "roll_owner_qualification_fence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCreditCommand = "+credit";
         public string CheckCoopCommand = "+coop";
     }
 }
