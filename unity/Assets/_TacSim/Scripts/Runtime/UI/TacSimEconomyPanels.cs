@@ -2265,6 +2265,15 @@ namespace TacSim.UI
         private Button _mchRsmCrewBtn;
         public FirstTimeTutorialHintsRulesPlan LatestFirstTimeTutorialHintsRules { get; private set; }
         public BootMatchResumeRulesPlan LatestBootMatchResumeRules { get; private set; }
+        // Wave VK (PR 198): Atomic Profile Runtime Switch + Closed 6-Objective Squad Order Semantics
+        private Button _prfRntMindsBtn;
+        private Button _prfRntCoreBtn;
+        private Button _prfRntPlansBtn;
+        private Button _dlbOrdPlansBtn;
+        private Button _dlbOrdCrewBtn;
+        private Button _dlbOrdMindsBtn;
+        public ProfileRuntimeSwitchRulesPlan LatestProfileRuntimeSwitchRules { get; private set; }
+        public SquadOrderSemanticsRulesPlan LatestSquadOrderSemanticsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4519,6 +4528,12 @@ namespace TacSim.UI
                 "mch_rsm_plans" => _mchRsmPlansBtn,
                 "mch_rsm_minds" => _mchRsmMindsBtn,
                 "mch_rsm_crew" => _mchRsmCrewBtn,
+                "prf_rnt_minds" => _prfRntMindsBtn,
+                "prf_rnt_core" => _prfRntCoreBtn,
+                "prf_rnt_plans" => _prfRntPlansBtn,
+                "dlb_ord_plans" => _dlbOrdPlansBtn,
+                "dlb_ord_crew" => _dlbOrdCrewBtn,
+                "dlb_ord_minds" => _dlbOrdMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7270,6 +7285,14 @@ namespace TacSim.UI
             _mchRsmPlansBtn = null;
             _mchRsmMindsBtn = null;
             _mchRsmCrewBtn = null;
+            LatestProfileRuntimeSwitchRules = null;
+            LatestSquadOrderSemanticsRules = null;
+            _prfRntMindsBtn = null;
+            _prfRntCoreBtn = null;
+            _prfRntPlansBtn = null;
+            _dlbOrdPlansBtn = null;
+            _dlbOrdCrewBtn = null;
+            _dlbOrdMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13548,6 +13571,14 @@ namespace TacSim.UI
             _mchRsmPlansBtn = null;
             _mchRsmMindsBtn = null;
             _mchRsmCrewBtn = null;
+            LatestProfileRuntimeSwitchRules = null;
+            LatestSquadOrderSemanticsRules = null;
+            _prfRntMindsBtn = null;
+            _prfRntCoreBtn = null;
+            _prfRntPlansBtn = null;
+            _dlbOrdPlansBtn = null;
+            _dlbOrdCrewBtn = null;
+            _dlbOrdMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21301,6 +21332,37 @@ namespace TacSim.UI
                 SetRect(_mchRsmMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mchRsmCrewBtn = CreateButton(rsmcVj.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rsmCrewCmdVj));
                 SetRect(_mchRsmCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VK (PR 198): Atomic Profile Runtime Switch + Closed 6-Objective Squad Order Semantics
+                LatestProfileRuntimeSwitchRules = TacSimEconomyParsers.BuildProfileRuntimeSwitchRulesAdvisor(tradeForIndustry);
+                var prfVk = LatestProfileRuntimeSwitchRules;
+                var prfcVk = CreateCardRow(_industryOrderCardsRoot, "ProfileRuntimeSwitchCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var prflVk = CreateText(prfcVk.transform, $"[PROFILE SWITCH: {prfVk.StatusLabel}] {prfVk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prflVk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prfMindsCmdVk = prfVk.CheckMindsCommand;
+                string prfCoreCmdVk = prfVk.CheckCoreCommand;
+                string prfPlansCmdVk = prfVk.CheckSortiePlansCommand;
+                _prfRntMindsBtn = CreateButton(prfcVk.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prfMindsCmdVk));
+                SetRect(_prfRntMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prfRntCoreBtn = CreateButton(prfcVk.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prfCoreCmdVk));
+                SetRect(_prfRntCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prfRntPlansBtn = CreateButton(prfcVk.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prfPlansCmdVk));
+                SetRect(_prfRntPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSquadOrderSemanticsRules = TacSimEconomyParsers.BuildSquadOrderSemanticsRulesAdvisor(tradeForIndustry);
+                var ordVk = LatestSquadOrderSemanticsRules;
+                var ordcVk = CreateCardRow(_industryOrderCardsRoot, "SquadOrderSemanticsCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var ordlVk = CreateText(ordcVk.transform, $"[SQUAD ORDERS: {ordVk.StatusLabel}] {ordVk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ordlVk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ordPlansCmdVk = ordVk.CheckSortiePlansCommand;
+                string ordCrewCmdVk = ordVk.CheckSortieCrewCommand;
+                string ordMindsCmdVk = ordVk.CheckMindsCommand;
+                _dlbOrdPlansBtn = CreateButton(ordcVk.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ordPlansCmdVk));
+                SetRect(_dlbOrdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _dlbOrdCrewBtn = CreateButton(ordcVk.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ordCrewCmdVk));
+                SetRect(_dlbOrdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _dlbOrdMindsBtn = CreateButton(ordcVk.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ordMindsCmdVk));
+                SetRect(_dlbOrdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

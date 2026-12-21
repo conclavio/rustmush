@@ -492,6 +492,8 @@
     buildPolityOffenseLedgerRulesAdvisor,
     buildFirstTimeTutorialHintsRulesAdvisor,
     buildBootMatchResumeRulesAdvisor,
+    buildProfileRuntimeSwitchRulesAdvisor,
+    buildSquadOrderSemanticsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3880,6 +3882,12 @@
   );
   const liveBootMatchResumeRules = $derived(
     buildBootMatchResumeRulesAdvisor(app.tacsim.trade),
+  );
+  const liveProfileRuntimeSwitchRules = $derived(
+    buildProfileRuntimeSwitchRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSquadOrderSemanticsRules = $derived(
+    buildSquadOrderSemanticsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20895,6 +20903,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBootMatchResumeRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Atomic Profile Runtime Switch, 10 s Cooldown &amp; Split Floors</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveProfileRuntimeSwitchRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProfileRuntimeSwitchRules.checkCoreCommand)}>
+                      Core Fitting
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProfileRuntimeSwitchRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="atomic profile runtime switch 10 second cooldown profile token fence byte identical memory 6 bit slot override clear and split card rom floor rules">
+                  <div class="order-card-head">
+                    <strong>Profile Runtime Switch</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveProfileRuntimeSwitchRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveProfileRuntimeSwitchRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Closed 6-Objective Squad Orders, Arena-Clock TTL &amp; 3 Range Bands</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSquadOrderSemanticsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSquadOrderSemanticsRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSquadOrderSemanticsRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="closed 6 objective squad order semantics double validated arena clock ttl horizon split and 3 fire cap range band rules">
+                  <div class="order-card-head">
+                    <strong>Squad Order Semantics</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSquadOrderSemanticsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSquadOrderSemanticsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
