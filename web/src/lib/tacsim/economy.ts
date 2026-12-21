@@ -58310,3 +58310,137 @@ export function buildIndustryFacilityCapacityBookRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface MarketQuoteDrawCutoffsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketQuoteDrawCutoffsRulesPlan {
+  quoteTtlLiveSecs: number;
+  quoteTtlRemoteSecs: number;
+  maxLapsedSweepPerCall: number;
+  dealWindowSecs: number;
+  drawWindowSecs: number;
+  drawSettleMarginSecs: number;
+  maxOpenSellsPerVendor: number;
+  quotesReserveNothingUntilContractActivation: boolean;
+  exactLotSellsWholeOnlyAndStaleQuoteRefusalByteIdentical: boolean;
+  rules: MarketQuoteDrawCutoffsRuleRow[];
+  status: "market_quote_draw_cutoff_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildMarketQuoteDrawCutoffsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketQuoteDrawCutoffsRulesPlan {
+  const rules: MarketQuoteDrawCutoffsRuleRow[] = [
+    {
+      id: "non_reserving_quotes_1h_live_24h_remote_and_32_lapsed_cleanup",
+      label: "Non-Reserving Quotes (1h Live · 24h Remote) & 32-Quote Lapsed Cleanup",
+      valueText: "3,600s live · 86,400s remote · 32 lapsed swept/call · Quantity decrements only at activation",
+      detail: "A quote records a price, expiry, and declared revision stamps without reserving stock; listing quantity decrements strictly at contract activation (buyer-as-issuer), while each quote request clears up to 32 lapsed quotes so expired quotes never wedge a buyer.",
+    },
+    {
+      id: "draw_sale_1h_window_with_600s_settle_margin_and_4_open_sells_per_vendor",
+      label: "1h Draw Window, 600s Settle Cutoff Margin & Max 4 Open Sells/Vendor",
+      valueText: "24h standard deal · 1h Draw window (draw_by = accept + 3,000s, 600s margin) · Max 4 sells/vendor",
+      detail: "Standard deals run for 24 hours (86,400s), Draw sales run for 1 real hour (3,600s) with a 600-second cutoff margin (draw_by = accept + 3,000s) so late draws cannot land after expiry, and sellers hold at most 4 standing sell offers against one vendor.",
+    },
+    {
+      id: "whole_lot_quantity_rule_governed_core_gate_and_byte_identical_stale_refusal",
+      label: "Whole-Lot Quote Rule, Governed-Core Gate & Byte-Identical Stale Refusal",
+      valueText: "Exact lots sell whole only · Governed cores use fitting shop · All stale reasons return identical refusal",
+      detail: "Exact-lot listings refuse partial quantities (preventing post-payment prepare failures), governed cores sell only with their managed title at fitting shops, and every expired, repriced, halted, or sold-out quote returns the exact same byte-identical refusal.",
+    },
+  ];
+  return {
+    quoteTtlLiveSecs: 3600,
+    quoteTtlRemoteSecs: 86400,
+    maxLapsedSweepPerCall: 32,
+    dealWindowSecs: 86400,
+    drawWindowSecs: 3600,
+    drawSettleMarginSecs: 600,
+    maxOpenSellsPerVendor: 4,
+    quotesReserveNothingUntilContractActivation: true,
+    exactLotSellsWholeOnlyAndStaleQuoteRefusalByteIdentical: true,
+    rules,
+    status: "market_quote_draw_cutoff_rules_ready",
+    statusLabel: "1h Live / 24h Remote Quotes · 600s Draw Cutoff · Whole-Lot Only · 4 Sells/Vendor",
+    advisoryNote:
+      "Market quotes reserve nothing until buyer-as-issuer contract activation (1h live / 24h remote TTL, sweeping 32 lapsed quotes per call), enforce a 1h Draw window with 600s settle cutoff margin and max 4 open sells per vendor, sell exact lots whole only, and return byte-identical stale refusals.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface MarketPublicDepthProjectionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketPublicDepthProjectionRulesPlan {
+  depthBucketsCount: number;
+  projectionWindowSecs: number;
+  depthQuantityStep: number;
+  projectionVisitCap: number;
+  viewerArgumentFreeGuaranteesByteIdenticalPublicOutput: boolean;
+  onlyPublicListingsAndVerifiedSettledContractsCount: boolean;
+  rules: MarketPublicDepthProjectionRuleRow[];
+  status: "market_public_depth_projection_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildMarketPublicDepthProjectionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketPublicDepthProjectionRulesPlan {
+  const rules: MarketPublicDepthProjectionRuleRow[] = [
+    {
+      id: "viewer_argument_free_projection_proves_byte_identical_public_output",
+      label: "Viewer-Free Projection Guarantees Byte-Identical Public Market Data",
+      valueText: "Zero viewer argument · Hidden orgs, private listings & open quotes contribute zero to band/depth",
+      detail: "MarketStore::projection takes no viewer parameter at all so two worlds differing only in hidden listings, hidden organizations, or open buyer quotes produce byte-identical band, depth, last trade, and volume for every observer.",
+    },
+    {
+      id: "eight_depth_buckets_floored_to_10_unit_steps_and_7_day_settled_window",
+      label: "8 Depth Buckets Floored to 10-Unit Steps & 7-Day Verified Settled Window",
+      valueText: "8 price buckets · Quantities floored to multiples of 10 · 7-day (604,800s) settled-contract window",
+      detail: "Published depth aggregates neighboring offers into 8 price buckets floored to 10-unit steps (publishing 137 as 130 and omitting thin markets under 10) while 7-day volume and last-trade rows re-verify ContractState::Settled against the economy snapshot.",
+    },
+    {
+      id: "filter_then_take_256_cap_prevents_hidden_listings_displacing_public_depth",
+      label: "Filter-Then-Take 256 Cap Prevents Hidden Wall Displacement",
+      valueText: "Max 256 matched levels/tape rows folded AFTER public filtering · Zero seller/account IDs published",
+      detail: "The 256-row fold cap applies strictly after filtering to public listings and settled contracts so a wall of hidden listings can never push public offers out of the published price band or depth table.",
+    },
+  ];
+  return {
+    depthBucketsCount: 8,
+    projectionWindowSecs: 604800,
+    depthQuantityStep: 10,
+    projectionVisitCap: 256,
+    viewerArgumentFreeGuaranteesByteIdenticalPublicOutput: true,
+    onlyPublicListingsAndVerifiedSettledContractsCount: true,
+    rules,
+    status: "market_public_depth_projection_rules_ready",
+    statusLabel: "Viewer-Free Depth · 8 Buckets (Step 10) · 7d Settled Window · Filter-Then-Take 256",
+    advisoryNote:
+      "Public market depth is computed with zero viewer parameter over public listings and verified settled contracts across 8 price buckets floored to 10-unit steps over a 7-day (604,800s) window, applying its 256-row fold cap strictly after public filtering.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkChartCommand: "+chart",
+  };
+}

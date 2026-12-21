@@ -34612,6 +34612,55 @@ namespace TacSim.UI
             plan.Rules.Add(new IndustryFacilityCapacityBookRuleRow { Id = "industry_owner_scoped_capacity_reservation_guard_validator", Label = "Owner-Scoped Capacity Reservation Guard Refuses Foreign Providers", ValueText = "Keyed (industry, Reservation) · Never collides with inventory guard · Rejects foreign providers", Detail = "Industry registers its own Reservation guard validator under the industry owner ID so facility slot holds never collide with inventory holds and any guard naming a foreign provider is refused." });
             return plan;
         }
+
+        public static MarketQuoteDrawCutoffsRulesPlan BuildMarketQuoteDrawCutoffsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketQuoteDrawCutoffsRulesPlan
+            {
+                QuoteTtlLiveSecs = 3600,
+                QuoteTtlRemoteSecs = 86400,
+                MaxLapsedSweepPerCall = 32,
+                DealWindowSecs = 86400,
+                DrawWindowSecs = 3600,
+                DrawSettleMarginSecs = 600,
+                MaxOpenSellsPerVendor = 4,
+                QuotesReserveNothingUntilContractActivation = true,
+                ExactLotSellsWholeOnlyAndStaleQuoteRefusalByteIdentical = true,
+                Status = "market_quote_draw_cutoff_rules_ready",
+                StatusLabel = "1h Live / 24h Remote Quotes · 600s Draw Cutoff · Whole-Lot Only · 4 Sells/Vendor",
+                AdvisoryNote = "Market quotes reserve nothing until buyer-as-issuer contract activation (1h live / 24h remote TTL, sweeping 32 lapsed quotes per call), enforce a 1h Draw window with 600s settle cutoff margin and max 4 open sells per vendor, sell exact lots whole only, and return byte-identical stale refusals.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new MarketQuoteDrawCutoffsRuleRow { Id = "non_reserving_quotes_1h_live_24h_remote_and_32_lapsed_cleanup", Label = "Non-Reserving Quotes (1h Live · 24h Remote) & 32-Quote Lapsed Cleanup", ValueText = "3,600s live · 86,400s remote · 32 lapsed swept/call · Quantity decrements only at activation", Detail = "A quote records a price, expiry, and declared revision stamps without reserving stock; listing quantity decrements strictly at contract activation (buyer-as-issuer), while each quote request clears up to 32 lapsed quotes so expired quotes never wedge a buyer." });
+            plan.Rules.Add(new MarketQuoteDrawCutoffsRuleRow { Id = "draw_sale_1h_window_with_600s_settle_margin_and_4_open_sells_per_vendor", Label = "1h Draw Window, 600s Settle Cutoff Margin & Max 4 Open Sells/Vendor", ValueText = "24h standard deal · 1h Draw window (draw_by = accept + 3,000s, 600s margin) · Max 4 sells/vendor", Detail = "Standard deals run for 24 hours (86,400s), Draw sales run for 1 real hour (3,600s) with a 600-second cutoff margin (draw_by = accept + 3,000s) so late draws cannot land after expiry, and sellers hold at most 4 standing sell offers against one vendor." });
+            plan.Rules.Add(new MarketQuoteDrawCutoffsRuleRow { Id = "whole_lot_quantity_rule_governed_core_gate_and_byte_identical_stale_refusal", Label = "Whole-Lot Quote Rule, Governed-Core Gate & Byte-Identical Stale Refusal", ValueText = "Exact lots sell whole only · Governed cores use fitting shop · All stale reasons return identical refusal", Detail = "Exact-lot listings refuse partial quantities (preventing post-payment prepare failures), governed cores sell only with their managed title at fitting shops, and every expired, repriced, halted, or sold-out quote returns the exact same byte-identical refusal." });
+            return plan;
+        }
+
+        public static MarketPublicDepthProjectionRulesPlan BuildMarketPublicDepthProjectionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketPublicDepthProjectionRulesPlan
+            {
+                DepthBucketsCount = 8,
+                ProjectionWindowSecs = 604800,
+                DepthQuantityStep = 10,
+                ProjectionVisitCap = 256,
+                ViewerArgumentFreeGuaranteesByteIdenticalPublicOutput = true,
+                OnlyPublicListingsAndVerifiedSettledContractsCount = true,
+                Status = "market_public_depth_projection_rules_ready",
+                StatusLabel = "Viewer-Free Depth · 8 Buckets (Step 10) · 7d Settled Window · Filter-Then-Take 256",
+                AdvisoryNote = "Public market depth is computed with zero viewer parameter over public listings and verified settled contracts across 8 price buckets floored to 10-unit steps over a 7-day (604,800s) window, applying its 256-row fold cap strictly after public filtering.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new MarketPublicDepthProjectionRuleRow { Id = "viewer_argument_free_projection_proves_byte_identical_public_output", Label = "Viewer-Free Projection Guarantees Byte-Identical Public Market Data", ValueText = "Zero viewer argument · Hidden orgs, private listings & open quotes contribute zero to band/depth", Detail = "MarketStore::projection takes no viewer parameter at all so two worlds differing only in hidden listings, hidden organizations, or open buyer quotes produce byte-identical band, depth, last trade, and volume for every observer." });
+            plan.Rules.Add(new MarketPublicDepthProjectionRuleRow { Id = "eight_depth_buckets_floored_to_10_unit_steps_and_7_day_settled_window", Label = "8 Depth Buckets Floored to 10-Unit Steps & 7-Day Verified Settled Window", ValueText = "8 price buckets · Quantities floored to multiples of 10 · 7-day (604,800s) settled-contract window", Detail = "Published depth aggregates neighboring offers into 8 price buckets floored to 10-unit steps (publishing 137 as 130 and omitting thin markets under 10) while 7-day volume and last-trade rows re-verify ContractState::Settled against the economy snapshot." });
+            plan.Rules.Add(new MarketPublicDepthProjectionRuleRow { Id = "filter_then_take_256_cap_prevents_hidden_listings_displacing_public_depth", Label = "Filter-Then-Take 256 Cap Prevents Hidden Wall Displacement", ValueText = "Max 256 matched levels/tape rows folded AFTER public filtering · Zero seller/account IDs published", Detail = "The 256-row fold cap applies strictly after filtering to public listings and settled contracts so a wall of hidden listings can never push public offers out of the published price band or depth table." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49758,5 +49807,58 @@ namespace TacSim.UI
         public string CheckWorksCommand = "+works";
         public string CheckYardCommand = "+yard";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class MarketQuoteDrawCutoffsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketQuoteDrawCutoffsRulesPlan
+    {
+        public int QuoteTtlLiveSecs = 3600;
+        public int QuoteTtlRemoteSecs = 86400;
+        public int MaxLapsedSweepPerCall = 32;
+        public int DealWindowSecs = 86400;
+        public int DrawWindowSecs = 3600;
+        public int DrawSettleMarginSecs = 600;
+        public int MaxOpenSellsPerVendor = 4;
+        public bool QuotesReserveNothingUntilContractActivation = true;
+        public bool ExactLotSellsWholeOnlyAndStaleQuoteRefusalByteIdentical = true;
+        public List<MarketQuoteDrawCutoffsRuleRow> Rules { get; } = new List<MarketQuoteDrawCutoffsRuleRow>();
+        public string Status = "market_quote_draw_cutoff_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class MarketPublicDepthProjectionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketPublicDepthProjectionRulesPlan
+    {
+        public int DepthBucketsCount = 8;
+        public int ProjectionWindowSecs = 604800;
+        public int DepthQuantityStep = 10;
+        public int ProjectionVisitCap = 256;
+        public bool ViewerArgumentFreeGuaranteesByteIdenticalPublicOutput = true;
+        public bool OnlyPublicListingsAndVerifiedSettledContractsCount = true;
+        public List<MarketPublicDepthProjectionRuleRow> Rules { get; } = new List<MarketPublicDepthProjectionRuleRow>();
+        public string Status = "market_public_depth_projection_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckChartCommand = "+chart";
     }
 }
