@@ -63144,3 +63144,131 @@ export function buildRollOwnerQualificationFenceRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface RollIcClaimsHullAuthorityRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollIcClaimsHullAuthorityRulesPlan {
+  maxOpenIcClaims: number;
+  maxIcClaimHistory: number;
+  hullAuthorityArmsCount: number;
+  hullRefusalArmsCount: number;
+  staffAndAssignmentNeverSubstituteForHullAuthority: boolean;
+  closeReadsNoAuthorityAndKeepsOpenClaimsIntact: boolean;
+  rules: RollIcClaimsHullAuthorityRuleRow[];
+  status: "roll_ic_claims_hull_authority_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMindsCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRollIcClaimsHullAuthorityRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollIcClaimsHullAuthorityRulesPlan {
+  const rules: RollIcClaimsHullAuthorityRuleRow[] = [
+    {
+      id: "fixed_ic_claim_storage_ceilings_and_closed_composed_owner_path",
+      label: "Fixed IC Claim Ceilings (1,024 Open · 8,192 History) & Closed Custody Proof",
+      valueText: "Max 1,024 open claims · Max 8,192 claim history · Closed owner writer only",
+      detail: "Fixed storage bounds (1,024 open, 8,192 history) are Roll capacity limits rather than paid seat entitlements; out-of-character selection never installs claims without real Tacsim/Tactics/Sim custody proof.",
+    },
+    {
+      id: "ordered_three_arm_hull_authority_title_lease_office",
+      label: "Ordered Three-Arm Hull Authority: Personal Title -> Active Lease -> Org Office",
+      valueText: "3 arms (Title, Lease, Office) · Live roll.holder.org read · Zero staff bypass",
+      detail: "Opening a licensed mind claim checks unscoped personal Title first, then an Active lessor Lease encumbrance naming the actor as tenant, then a live read-only roll.holder.org Office grant, with zero staff or assignment substitution.",
+    },
+    {
+      id: "three_refusal_arms_and_live_read_independence_from_claim_close",
+      label: "Refusals (Unavailable / Untitled / Anothers) & Authority-Free Claim Close",
+      valueText: "3 refusal arms · Row stores title revision only · Close reads zero authority",
+      detail: "Hull admission returns Unavailable, Untitled, or Anothers when refused and records only the title revision on the claim row; ending a lease or revoking a grant mid-flight never force-closes an open claim.",
+    },
+  ];
+  return {
+    maxOpenIcClaims: 1024,
+    maxIcClaimHistory: 8192,
+    hullAuthorityArmsCount: 3,
+    hullRefusalArmsCount: 3,
+    staffAndAssignmentNeverSubstituteForHullAuthority: true,
+    closeReadsNoAuthorityAndKeepsOpenClaimsIntact: true,
+    rules,
+    status: "roll_ic_claims_hull_authority_rules_ready",
+    statusLabel: "1,024 Open · 8,192 History · Title -> Lease -> Office · Zero Staff Bypass",
+    advisoryNote:
+      "In-character mind claims cap storage at 1,024 open and 8,192 history records and check hull admission in strict order (Personal Title -> Active Lease -> Scoped Org Office) with zero staff substitution and authority-free claim closure.",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface RollAuthorWithdrawalFenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollAuthorWithdrawalFenceRulesPlan {
+  actionId: string;
+  outcomeId: string;
+  protocolId: string;
+  hasZeroRecallOrSourcePower: boolean;
+  excludesHousesAndNonAuthorCharterHolders: boolean;
+  withdrawalFenceRechecksEconomyReadinessAndTitleRevision: boolean;
+  rules: RollAuthorWithdrawalFenceRuleRow[];
+  status: "roll_author_withdrawal_fence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildRollAuthorWithdrawalFenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollAuthorWithdrawalFenceRulesPlan {
+  const rules: RollAuthorWithdrawalFenceRuleRow[] = [
+    {
+      id: "permanent_metadata_withdrawal_confers_zero_recall_or_source_power",
+      label: "Permanent Metadata Withdrawal (personal_author_withdrawal_v1) Has Zero Recall Power",
+      valueText: "Action withdraw_authored_mind -> authored_mind_withdrawn · recall: false",
+      detail: "Personal author withdrawal permanently withdraws listing metadata under personal_author_withdrawal_v1 without conferring any source-editing power or Registry recall authority over already captured copies.",
+    },
+    {
+      id: "initial_author_and_current_unscoped_personal_charter_title_only",
+      label: "Restricted Strictly To Initial Author Holding Active Unscoped Personal Title",
+      valueText: "Excludes Houses & later non-author buyers · Non-GOING player & charter · Active E4 title",
+      detail: "Withdrawal checks current unscoped personal charter title (active, unfrozen, unstolen, nonzero revision) held by the initial filing author, deliberately excluding Houses and subsequent non-author charter holders.",
+    },
+    {
+      id: "withdrawal_fence_rechecks_economy_readiness_latch_and_title_revision",
+      label: "WithdrawalFence Re-Checks Composition Economy Readiness Latch & Title Revision",
+      valueText: "Process-local EconomyReadiness latch · Refuses already withdrawn/recalled · Rechecks title",
+      detail: "Refusing revisions already withdrawn or recalled, WithdrawalFence rechecks the composition-captured economy initial_filing readiness latch, commit token, filed ID, and live title_revision during prepare.",
+    },
+  ];
+  return {
+    actionId: "withdraw_authored_mind",
+    outcomeId: "authored_mind_withdrawn",
+    protocolId: "personal_author_withdrawal_v1",
+    hasZeroRecallOrSourcePower: true,
+    excludesHousesAndNonAuthorCharterHolders: true,
+    withdrawalFenceRechecksEconomyReadinessAndTitleRevision: true,
+    rules,
+    status: "roll_author_withdrawal_fence_rules_ready",
+    statusLabel: "withdraw_authored_mind · Zero Recall Power · Initial Author Personal Title · Fence Recheck",
+    advisoryNote:
+      "Personal author withdrawal (withdraw_authored_mind) permanently withdraws metadata with zero recall or source power, restricts authority to the initial author holding active unscoped personal charter title, and rechecks economy readiness and title_revision in WithdrawalFence.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}

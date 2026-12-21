@@ -36381,6 +36381,52 @@ namespace TacSim.UI
             plan.Rules.Add(new RollOwnerQualificationFenceRuleRow { Id = "qualification_fence_rechecks_title_revision_and_parent_grant_freshness", Label = "QualificationFence Re-Checks Action, Commit, Title Revision & Parent Grant", ValueText = "Private owner request · No serialized authority · Rechecks title_revision & parent", Detail = "Serialized operation data can never construct qualification authority; at prepare, QualificationFence rechecks action, commit token, actor, owner and parent IDs, live charter title_revision, and parent grant freshness." });
             return plan;
         }
+
+        public static RollIcClaimsHullAuthorityRulesPlan BuildRollIcClaimsHullAuthorityRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollIcClaimsHullAuthorityRulesPlan
+            {
+                MaxOpenIcClaims = 1024,
+                MaxIcClaimHistory = 8192,
+                HullAuthorityArmsCount = 3,
+                HullRefusalArmsCount = 3,
+                StaffAndAssignmentNeverSubstituteForHullAuthority = true,
+                CloseReadsNoAuthorityAndKeepsOpenClaimsIntact = true,
+                Status = "roll_ic_claims_hull_authority_rules_ready",
+                StatusLabel = "1,024 Open · 8,192 History · Title -> Lease -> Office · Zero Staff Bypass",
+                AdvisoryNote = "In-character mind claims cap storage at 1,024 open and 8,192 history records and check hull admission in strict order (Personal Title -> Active Lease -> Scoped Org Office) with zero staff substitution and authority-free claim closure.",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new RollIcClaimsHullAuthorityRuleRow { Id = "fixed_ic_claim_storage_ceilings_and_closed_composed_owner_path", Label = "Fixed IC Claim Ceilings (1,024 Open · 8,192 History) & Closed Custody Proof", ValueText = "Max 1,024 open claims · Max 8,192 claim history · Closed owner writer only", Detail = "Fixed storage bounds (1,024 open, 8,192 history) are Roll capacity limits rather than paid seat entitlements; out-of-character selection never installs claims without real Tacsim/Tactics/Sim custody proof." });
+            plan.Rules.Add(new RollIcClaimsHullAuthorityRuleRow { Id = "ordered_three_arm_hull_authority_title_lease_office", Label = "Ordered Three-Arm Hull Authority: Personal Title -> Active Lease -> Org Office", ValueText = "3 arms (Title, Lease, Office) · Live roll.holder.org read · Zero staff bypass", Detail = "Opening a licensed mind claim checks unscoped personal Title first, then an Active lessor Lease encumbrance naming the actor as tenant, then a live read-only roll.holder.org Office grant, with zero staff or assignment substitution." });
+            plan.Rules.Add(new RollIcClaimsHullAuthorityRuleRow { Id = "three_refusal_arms_and_live_read_independence_from_claim_close", Label = "Refusals (Unavailable / Untitled / Anothers) & Authority-Free Claim Close", ValueText = "3 refusal arms · Row stores title revision only · Close reads zero authority", Detail = "Hull admission returns Unavailable, Untitled, or Anothers when refused and records only the title revision on the claim row; ending a lease or revoking a grant mid-flight never force-closes an open claim." });
+            return plan;
+        }
+
+        public static RollAuthorWithdrawalFenceRulesPlan BuildRollAuthorWithdrawalFenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollAuthorWithdrawalFenceRulesPlan
+            {
+                ActionId = "withdraw_authored_mind",
+                OutcomeId = "authored_mind_withdrawn",
+                ProtocolId = "personal_author_withdrawal_v1",
+                HasZeroRecallOrSourcePower = true,
+                ExcludesHousesAndNonAuthorCharterHolders = true,
+                WithdrawalFenceRechecksEconomyReadinessAndTitleRevision = true,
+                Status = "roll_author_withdrawal_fence_rules_ready",
+                StatusLabel = "withdraw_authored_mind · Zero Recall Power · Initial Author Personal Title · Fence Recheck",
+                AdvisoryNote = "Personal author withdrawal (withdraw_authored_mind) permanently withdraws metadata with zero recall or source power, restricts authority to the initial author holding active unscoped personal charter title, and rechecks economy readiness and title_revision in WithdrawalFence.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new RollAuthorWithdrawalFenceRuleRow { Id = "permanent_metadata_withdrawal_confers_zero_recall_or_source_power", Label = "Permanent Metadata Withdrawal (personal_author_withdrawal_v1) Has Zero Recall Power", ValueText = "Action withdraw_authored_mind -> authored_mind_withdrawn · recall: false", Detail = "Personal author withdrawal permanently withdraws listing metadata under personal_author_withdrawal_v1 without conferring any source-editing power or Registry recall authority over already captured copies." });
+            plan.Rules.Add(new RollAuthorWithdrawalFenceRuleRow { Id = "initial_author_and_current_unscoped_personal_charter_title_only", Label = "Restricted Strictly To Initial Author Holding Active Unscoped Personal Title", ValueText = "Excludes Houses & later non-author buyers · Non-GOING player & charter · Active E4 title", Detail = "Withdrawal checks current unscoped personal charter title (active, unfrozen, unstolen, nonzero revision) held by the initial filing author, deliberately excluding Houses and subsequent non-author charter holders." });
+            plan.Rules.Add(new RollAuthorWithdrawalFenceRuleRow { Id = "withdrawal_fence_rechecks_economy_readiness_latch_and_title_revision", Label = "WithdrawalFence Re-Checks Composition Economy Readiness Latch & Title Revision", ValueText = "Process-local EconomyReadiness latch · Refuses already withdrawn/recalled · Rechecks title", Detail = "Refusing revisions already withdrawn or recalled, WithdrawalFence rechecks the composition-captured economy initial_filing readiness latch, commit token, filed ID, and live title_revision during prepare." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53440,5 +53486,55 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCreditCommand = "+credit";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class RollIcClaimsHullAuthorityRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollIcClaimsHullAuthorityRulesPlan
+    {
+        public int MaxOpenIcClaims = 1024;
+        public int MaxIcClaimHistory = 8192;
+        public int HullAuthorityArmsCount = 3;
+        public int HullRefusalArmsCount = 3;
+        public bool StaffAndAssignmentNeverSubstituteForHullAuthority = true;
+        public bool CloseReadsNoAuthorityAndKeepsOpenClaimsIntact = true;
+        public List<RollIcClaimsHullAuthorityRuleRow> Rules { get; } = new List<RollIcClaimsHullAuthorityRuleRow>();
+        public string Status = "roll_ic_claims_hull_authority_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class RollAuthorWithdrawalFenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollAuthorWithdrawalFenceRulesPlan
+    {
+        public string ActionId = "withdraw_authored_mind";
+        public string OutcomeId = "authored_mind_withdrawn";
+        public string ProtocolId = "personal_author_withdrawal_v1";
+        public bool HasZeroRecallOrSourcePower = true;
+        public bool ExcludesHousesAndNonAuthorCharterHolders = true;
+        public bool WithdrawalFenceRechecksEconomyReadinessAndTitleRevision = true;
+        public List<RollAuthorWithdrawalFenceRuleRow> Rules { get; } = new List<RollAuthorWithdrawalFenceRuleRow>();
+        public string Status = "roll_author_withdrawal_fence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
     }
 }

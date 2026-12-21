@@ -653,6 +653,8 @@ import {
   buildCampaignSeatAuditMusterRulesAdvisor,
   buildRollSealMarkRingRulesAdvisor,
   buildRollOwnerQualificationFenceRulesAdvisor,
+  buildRollIcClaimsHullAuthorityRulesAdvisor,
+  buildRollAuthorWithdrawalFenceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14339,5 +14341,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(qlf.checkMindsCommand).toBe("+minds");
     expect(qlf.checkCreditCommand).toBe("+credit");
     expect(qlf.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave ZY: exposes IC Mind Claims Hull Authority and Author Withdrawal Fence rules", () => {
+    // 1. IC Mind Claims History & Three-Arm Hull Authority
+    const icc = buildRollIcClaimsHullAuthorityRulesAdvisor({});
+    expect(icc.status).toBe("roll_ic_claims_hull_authority_rules_ready");
+    expect(icc.maxOpenIcClaims).toBe(1024);
+    expect(icc.maxIcClaimHistory).toBe(8192);
+    expect(icc.hullAuthorityArmsCount).toBe(3);
+    expect(icc.hullRefusalArmsCount).toBe(3);
+    expect(icc.staffAndAssignmentNeverSubstituteForHullAuthority).toBe(true);
+    expect(icc.closeReadsNoAuthorityAndKeepsOpenClaimsIntact).toBe(true);
+    expect(icc.rules).toHaveLength(3);
+    expect(icc.checkShipCommand).toBe("+ship");
+    expect(icc.checkMindsCommand).toBe("+minds");
+    expect(icc.checkCoopCommand).toBe("+coop");
+
+    // 2. Personal Author Metadata Withdrawal & Title Fence
+    const wdr = buildRollAuthorWithdrawalFenceRulesAdvisor({});
+    expect(wdr.status).toBe("roll_author_withdrawal_fence_rules_ready");
+    expect(wdr.actionId).toBe("withdraw_authored_mind");
+    expect(wdr.outcomeId).toBe("authored_mind_withdrawn");
+    expect(wdr.protocolId).toBe("personal_author_withdrawal_v1");
+    expect(wdr.hasZeroRecallOrSourcePower).toBe(true);
+    expect(wdr.excludesHousesAndNonAuthorCharterHolders).toBe(true);
+    expect(wdr.withdrawalFenceRechecksEconomyReadinessAndTitleRevision).toBe(true);
+    expect(wdr.rules).toHaveLength(3);
+    expect(wdr.checkMindsCommand).toBe("+minds");
+    expect(wdr.checkMarketCommand).toBe("+market");
+    expect(wdr.checkCreditCommand).toBe("+credit");
   });
 });
