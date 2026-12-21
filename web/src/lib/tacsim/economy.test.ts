@@ -509,6 +509,8 @@ import {
   buildCenterComputePoolRulesAdvisor,
   buildMindAuthoringBoundaryRulesAdvisor,
   buildStockTankResetRulesAdvisor,
+  buildMindHoldingsSeamRulesAdvisor,
+  buildArenaDefinitionSeamRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11859,5 +11861,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rst.checkTvCommand).toBe("+tv");
     expect(rst.checkPlansCommand).toBe("+sortie/plans");
     expect(rst.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave XE: exposes character-keyed mind holdings seam (6 presets, draft: prefix) and arena definition geometry seam (256x256 @ 1,000 cm, 8-cell entries) rules", () => {
+    // 1. Mind Holdings Seam
+    const hld = buildMindHoldingsSeamRulesAdvisor({});
+    expect(hld.status).toBe("match_mind_holdings_seam_rules_ready");
+    expect(hld.defaultDoctrinePresetsCount).toBe(6);
+    expect(hld.keyedByBoardingCharacterNeverAccount).toBe(true);
+    expect(hld.draftPrefixDisambiguatesSavedMinds).toBe(true);
+    expect(hld.lobbyRecordsChoiceCheckoutResolvesAndSeals).toBe(true);
+    expect(hld.rules).toHaveLength(3);
+    expect(hld.checkMindsCommand).toBe("+minds");
+    expect(hld.checkPlansCommand).toBe("+sortie/plans");
+    expect(hld.checkCoreCommand).toBe("+core");
+
+    // 2. Arena Definition Geometry Seam
+    const def = buildArenaDefinitionSeamRulesAdvisor({});
+    expect(def.status).toBe("match_arena_definition_seam_rules_ready");
+    expect(def.defaultWindowCells).toBe(256);
+    expect(def.arenaCellCentimeters).toBe(1000);
+    expect(def.entryZoneDepthCells).toBe(8);
+    expect(def.missingPackAtlasRefusesNeverSubstitutesFlat).toBe(true);
+    expect(def.standInFallbackAnswersOnlyTwoStockIds).toBe(true);
+    expect(def.rules).toHaveLength(3);
+    expect(def.checkChartCommand).toBe("+chart/ground");
+    expect(def.checkTvCommand).toBe("+tv");
+    expect(def.checkPlansCommand).toBe("+sortie/plans");
   });
 });

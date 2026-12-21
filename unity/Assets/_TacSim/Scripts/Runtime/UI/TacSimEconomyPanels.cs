@@ -2679,6 +2679,15 @@ namespace TacSim.UI
         private Button _mchRstBayBtn;
         public MindAuthoringBoundaryRulesPlan LatestMindAuthoringBoundaryRules { get; private set; }
         public StockTankResetRulesPlan LatestStockTankResetRules { get; private set; }
+        // Wave XE (PR 244 — 1,550+ Unity CI Milestone): Mind Holdings Seam + Arena Definition Geometry Seam
+        private Button _mchHldMindsBtn;
+        private Button _mchHldPlansBtn;
+        private Button _mchHldCoreBtn;
+        private Button _mchDefChartBtn;
+        private Button _mchDefTvBtn;
+        private Button _mchDefPlansBtn;
+        public MindHoldingsSeamRulesPlan LatestMindHoldingsSeamRules { get; private set; }
+        public ArenaDefinitionSeamRulesPlan LatestArenaDefinitionSeamRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5209,6 +5218,12 @@ namespace TacSim.UI
                 "mch_rst_tv" => _mchRstTvBtn,
                 "mch_rst_plans" => _mchRstPlansBtn,
                 "mch_rst_bay" => _mchRstBayBtn,
+                "mch_hld_minds" => _mchHldMindsBtn,
+                "mch_hld_plans" => _mchHldPlansBtn,
+                "mch_hld_core" => _mchHldCoreBtn,
+                "mch_def_chart" => _mchDefChartBtn,
+                "mch_def_tv" => _mchDefTvBtn,
+                "mch_def_plans" => _mchDefPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8328,6 +8343,14 @@ namespace TacSim.UI
             _mchRstTvBtn = null;
             _mchRstPlansBtn = null;
             _mchRstBayBtn = null;
+            LatestMindHoldingsSeamRules = null;
+            LatestArenaDefinitionSeamRules = null;
+            _mchHldMindsBtn = null;
+            _mchHldPlansBtn = null;
+            _mchHldCoreBtn = null;
+            _mchDefChartBtn = null;
+            _mchDefTvBtn = null;
+            _mchDefPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14974,6 +14997,14 @@ namespace TacSim.UI
             _mchRstTvBtn = null;
             _mchRstPlansBtn = null;
             _mchRstBayBtn = null;
+            LatestMindHoldingsSeamRules = null;
+            LatestArenaDefinitionSeamRules = null;
+            _mchHldMindsBtn = null;
+            _mchHldPlansBtn = null;
+            _mchHldCoreBtn = null;
+            _mchDefChartBtn = null;
+            _mchDefTvBtn = null;
+            _mchDefPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24153,6 +24184,37 @@ namespace TacSim.UI
                 SetRect(_mchRstPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mchRstBayBtn = CreateButton(rstcXd.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstBayCmdXd));
                 SetRect(_mchRstBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XE (PR 244 — 1,550+ Unity CI Milestone): Mind Holdings Seam + Arena Definition Geometry Seam
+                LatestMindHoldingsSeamRules = TacSimEconomyParsers.BuildMindHoldingsSeamRulesAdvisor(tradeForIndustry);
+                var hldXe = LatestMindHoldingsSeamRules;
+                var hldcXe = CreateCardRow(_industryOrderCardsRoot, "MindHoldingsSeamRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var hldlXe = CreateText(hldcXe.transform, $"[MIND HOLDINGS: {hldXe.StatusLabel}] {hldXe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hldlXe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hldMindsCmdXe = hldXe.CheckMindsCommand;
+                string hldPlansCmdXe = hldXe.CheckPlansCommand;
+                string hldCoreCmdXe = hldXe.CheckCoreCommand;
+                _mchHldMindsBtn = CreateButton(hldcXe.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hldMindsCmdXe));
+                SetRect(_mchHldMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mchHldPlansBtn = CreateButton(hldcXe.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hldPlansCmdXe));
+                SetRect(_mchHldPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mchHldCoreBtn = CreateButton(hldcXe.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hldCoreCmdXe));
+                SetRect(_mchHldCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaDefinitionSeamRules = TacSimEconomyParsers.BuildArenaDefinitionSeamRulesAdvisor(tradeForIndustry);
+                var defXe = LatestArenaDefinitionSeamRules;
+                var defcXe = CreateCardRow(_industryOrderCardsRoot, "ArenaDefinitionSeamRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var deflXe = CreateText(defcXe.transform, $"[ARENA GEOMETRY: {defXe.StatusLabel}] {defXe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(deflXe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string defChartCmdXe = defXe.CheckChartCommand;
+                string defTvCmdXe = defXe.CheckTvCommand;
+                string defPlansCmdXe = defXe.CheckPlansCommand;
+                _mchDefChartBtn = CreateButton(defcXe.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(defChartCmdXe));
+                SetRect(_mchDefChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mchDefTvBtn = CreateButton(defcXe.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(defTvCmdXe));
+                SetRect(_mchDefTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mchDefPlansBtn = CreateButton(defcXe.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(defPlansCmdXe));
+                SetRect(_mchDefPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
