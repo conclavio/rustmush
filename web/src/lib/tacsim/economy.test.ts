@@ -563,6 +563,8 @@ import {
   buildSimDeployedCustodyRulesAdvisor,
   buildEconomyCanonAttestationRulesAdvisor,
   buildEconomyAssetOpOrdinalsRulesAdvisor,
+  buildSimActiveStationFocusRulesAdvisor,
+  buildSimSpatialInteriorCustodyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12757,5 +12759,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(aop.checkMarketCommand).toBe("+market");
     expect(aop.checkCreditCommand).toBe("+credit");
     expect(aop.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave YF: exposes ephemeral active-station focus (64 billets, 2 ReachProofs, driver-bound proxy) and spatial interior vault custody (1,024 scan, depth 8, exact duals) rules", () => {
+    // 1. Ephemeral Active-Station Focus & ReachProof
+    const foc = buildSimActiveStationFocusRulesAdvisor({});
+    expect(foc.status).toBe("sim_active_station_focus_rules_ready");
+    expect(foc.maxBilletsListed).toBe(64);
+    expect(foc.reachProofVariantsCount).toBe(2);
+    expect(foc.ephemeralWorldMemoryNeverPersistedAcrossBoot).toBe(true);
+    expect(foc.unwiredAccountOracleFailsClosedOnNone).toBe(true);
+    expect(foc.proxySeatBoundToClaimingDriverNotAccountStable).toBe(true);
+    expect(foc.rules).toHaveLength(3);
+    expect(foc.checkShipCommand).toBe("+ship");
+    expect(foc.checkCrewCommand).toBe("+sortie/crew");
+    expect(foc.checkTvCommand).toBe("+tv");
+
+    // 2. Spatial Interior Vault Custody Backend
+    const cst = buildSimSpatialInteriorCustodyRulesAdvisor({});
+    expect(cst.status).toBe("sim_spatial_interior_custody_rules_ready");
+    expect(cst.maxDepositSubtreeScan).toBe(1024);
+    expect(cst.maxSpatialDepth).toBe(8);
+    expect(cst.refusesActorsNestedVaultsMultiRoomAndCycles).toBe(true);
+    expect(cst.requiresSimParticipantBehaviorNeverAutoAttached).toBe(true);
+    expect(cst.holdsAndContentsExactMathematicalDuals).toBe(true);
+    expect(cst.rules).toHaveLength(3);
+    expect(cst.checkBayCommand).toBe("+bay ship");
+    expect(cst.checkShipCommand).toBe("+ship");
+    expect(cst.checkMarketCommand).toBe("+market");
   });
 });

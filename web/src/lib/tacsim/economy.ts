@@ -57100,3 +57100,127 @@ export function buildEconomyAssetOpOrdinalsRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface SimActiveStationFocusRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimActiveStationFocusRulesPlan {
+  maxBilletsListed: number;
+  reachProofVariantsCount: number;
+  ephemeralWorldMemoryNeverPersistedAcrossBoot: boolean;
+  unwiredAccountOracleFailsClosedOnNone: boolean;
+  proxySeatBoundToClaimingDriverNotAccountStable: boolean;
+  rules: SimActiveStationFocusRuleRow[];
+  status: "sim_active_station_focus_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCrewCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSimActiveStationFocusRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimActiveStationFocusRulesPlan {
+  const rules: SimActiveStationFocusRuleRow[] = [
+    {
+      id: "ephemeral_focus_memory_64_billet_enumeration_and_fail_closed_account_oracle",
+      label: "Ephemeral Focus Memory, 64-Billet Cap & Fail-Closed Account Oracle",
+      valueText: "Never persisted across boot · Max 64 billets listed · Unwired account oracle refuses",
+      detail: "Foreground station focus lives strictly in ephemeral world memory (reconnecting players re-claim after restart), bounds single-pass billet enumeration at 64, and fails closed whenever the account-distinctness oracle is unwired or unknown.",
+    },
+    {
+      id: "two_reach_proof_modes_console_and_remote_link_with_no_ordering_rank",
+      label: "2 ReachProof Modes (Console & RemoteLink) With Live Co-Location Checks",
+      valueText: "Console (live room co-location) · RemoteLink (live terminal + path) · Ownership alone never proves reach",
+      detail: "Ownership alone never satisfies reach: a Console proof requires the driven actor to remain live and co-located in the anchored console room, while a RemoteLink requires both terminal and delivery path live with no ordering combinator that could fail open.",
+    },
+    {
+      id: "proxy_seat_drive_bound_to_claiming_character_not_account_stable",
+      label: "Proxy Seat Drive Bound Strictly to the Claiming Character",
+      valueText: "Driver character recorded separately from driven actor · Other alts on same account cannot drive",
+      detail: "Proxy seats record the claiming human driver character separately from the operated character so only the consenting character who took the seat may drive it, never unrelated characters sharing the same account.",
+    },
+  ];
+  return {
+    maxBilletsListed: 64,
+    reachProofVariantsCount: 2,
+    ephemeralWorldMemoryNeverPersistedAcrossBoot: true,
+    unwiredAccountOracleFailsClosedOnNone: true,
+    proxySeatBoundToClaimingDriverNotAccountStable: true,
+    rules,
+    status: "sim_active_station_focus_rules_ready",
+    statusLabel: "Ephemeral Focus · 64 Billet Cap · 2 ReachProofs · Fail-Closed Oracle · Driver-Bound Proxy",
+    advisoryNote:
+      "Active-station focus is ephemeral world memory (re-claimed after boot) capped at 64 listed billets, fails closed on unwired account oracles, verifies live Console or RemoteLink reach proofs, and binds proxy seat driving strictly to the claiming character.",
+    checkShipCommand: "+ship",
+    checkCrewCommand: "+sortie/crew",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface SimSpatialInteriorCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimSpatialInteriorCustodyRulesPlan {
+  maxDepositSubtreeScan: number;
+  maxSpatialDepth: number;
+  refusesActorsNestedVaultsMultiRoomAndCycles: boolean;
+  requiresSimParticipantBehaviorNeverAutoAttached: boolean;
+  holdsAndContentsExactMathematicalDuals: boolean;
+  rules: SimSpatialInteriorCustodyRuleRow[];
+  status: "sim_spatial_interior_custody_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildSimSpatialInteriorCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimSpatialInteriorCustodyRulesPlan {
+  const rules: SimSpatialInteriorCustodyRuleRow[] = [
+    {
+      id: "transitively_bounded_deposit_scan_refuses_actors_nested_vaults_and_cycles",
+      label: "1,024-Node Subtree Scan Refuses Actors, Nested Vaults, Multi-Room & Cycles",
+      valueText: "Max 1,024 subtree nodes · Max depth 8 · Actors, nested vaults, multi-room, cycles & dependents refused",
+      detail: "Depositing an item into a spatial interior vault walks physical containment up to 1,024 nodes (spatial depth cap 8), refusing actors, nested vault backings, multi-room walkable interiors, spatial dependents, anchored spaces, and containment cycles.",
+    },
+    {
+      id: "sim_claims_veto_and_explicit_sim_participant_behavior_requirement",
+      label: "Simulation Movement Veto & Explicit sim.participant Requirement",
+      valueText: "Sim-bound, journeying & custodied objects vetoed from ordinary boxes · Never auto-attaches behavior",
+      detail: "Simulation-bound hosts, journeying carriers, and actively custodied units cannot be routed into ordinary containers, and interior deposits require the sim.participant behavior to be pre-authored rather than attached as a bank side effect.",
+    },
+    {
+      id: "prevalidated_all_or_nothing_moves_and_exact_holds_contents_duality",
+      label: "Validate-Before-Mutate Transitions & Exact Holds/Contents Duality",
+      valueText: "Destination pre-validated before mutation · Enclosing vault never absorbs nested vault escrow",
+      detail: "Every interior custody deposit and withdrawal validates destinations before mutating state so no move half-applies, and interior contents exclude nested boundaries so holds and contents stay exact mathematical duals.",
+    },
+  ];
+  return {
+    maxDepositSubtreeScan: 1024,
+    maxSpatialDepth: 8,
+    refusesActorsNestedVaultsMultiRoomAndCycles: true,
+    requiresSimParticipantBehaviorNeverAutoAttached: true,
+    holdsAndContentsExactMathematicalDuals: true,
+    rules,
+    status: "sim_spatial_interior_custody_rules_ready",
+    statusLabel: "1,024 Subtree Scan · Depth 8 · No Actors/Nested Vaults/Cycles · Exact Holds Duality",
+    advisoryNote:
+      "Spatial interior vault custody validates moves before mutating, scans up to 1,024 descendants (depth cap 8) to refuse actors, nested vaults, multi-room interiors, and cycles, requires pre-authored sim.participant behavior, and keeps holds and contents exact duals.",
+    checkBayCommand: "+bay ship",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}

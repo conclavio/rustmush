@@ -34169,6 +34169,50 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyAssetOpOrdinalsRuleRow { Id = "report_stolen_set_catalog_and_abandon_provenance_invariants", Label = "Stolen Claims, Catalog Re-Tagging & Provenance-Retaining Abandonment", ValueText = "Transfer needs both sides · ReportStolen flags Disputed · SetCatalog lapses quotes · Abandon keeps owner", Detail = "Title transfers require authority on both sides, stolen reports mark assets Disputed without moving title, catalog updates bump asset revision to lapse stale quotes deterministically, and abandonment keeps the last title owner for provenance without touching custody." });
             return plan;
         }
+
+        public static SimActiveStationFocusRulesPlan BuildSimActiveStationFocusRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimActiveStationFocusRulesPlan
+            {
+                MaxBilletsListed = 64,
+                ReachProofVariantsCount = 2,
+                EphemeralWorldMemoryNeverPersistedAcrossBoot = true,
+                UnwiredAccountOracleFailsClosedOnNone = true,
+                ProxySeatBoundToClaimingDriverNotAccountStable = true,
+                Status = "sim_active_station_focus_rules_ready",
+                StatusLabel = "Ephemeral Focus · 64 Billet Cap · 2 ReachProofs · Fail-Closed Oracle · Driver-Bound Proxy",
+                AdvisoryNote = "Active-station focus is ephemeral world memory (re-claimed after boot) capped at 64 listed billets, fails closed on unwired account oracles, verifies live Console or RemoteLink reach proofs, and binds proxy seat driving strictly to the claiming character.",
+                CheckShipCommand = "+ship",
+                CheckCrewCommand = "+sortie/crew",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new SimActiveStationFocusRuleRow { Id = "ephemeral_focus_memory_64_billet_enumeration_and_fail_closed_account_oracle", Label = "Ephemeral Focus Memory, 64-Billet Cap & Fail-Closed Account Oracle", ValueText = "Never persisted across boot · Max 64 billets listed · Unwired account oracle refuses", Detail = "Foreground station focus lives strictly in ephemeral world memory (reconnecting players re-claim after restart), bounds single-pass billet enumeration at 64, and fails closed whenever the account-distinctness oracle is unwired or unknown." });
+            plan.Rules.Add(new SimActiveStationFocusRuleRow { Id = "two_reach_proof_modes_console_and_remote_link_with_no_ordering_rank", Label = "2 ReachProof Modes (Console & RemoteLink) With Live Co-Location Checks", ValueText = "Console (live room co-location) · RemoteLink (live terminal + path) · Ownership alone never proves reach", Detail = "Ownership alone never satisfies reach: a Console proof requires the driven actor to remain live and co-located in the anchored console room, while a RemoteLink requires both terminal and delivery path live with no ordering combinator that could fail open." });
+            plan.Rules.Add(new SimActiveStationFocusRuleRow { Id = "proxy_seat_drive_bound_to_claiming_character_not_account_stable", Label = "Proxy Seat Drive Bound Strictly to the Claiming Character", ValueText = "Driver character recorded separately from driven actor · Other alts on same account cannot drive", Detail = "Proxy seats record the claiming human driver character separately from the operated character so only the consenting character who took the seat may drive it, never unrelated characters sharing the same account." });
+            return plan;
+        }
+
+        public static SimSpatialInteriorCustodyRulesPlan BuildSimSpatialInteriorCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimSpatialInteriorCustodyRulesPlan
+            {
+                MaxDepositSubtreeScan = 1024,
+                MaxSpatialDepth = 8,
+                RefusesActorsNestedVaultsMultiRoomAndCycles = true,
+                RequiresSimParticipantBehaviorNeverAutoAttached = true,
+                HoldsAndContentsExactMathematicalDuals = true,
+                Status = "sim_spatial_interior_custody_rules_ready",
+                StatusLabel = "1,024 Subtree Scan · Depth 8 · No Actors/Nested Vaults/Cycles · Exact Holds Duality",
+                AdvisoryNote = "Spatial interior vault custody validates moves before mutating, scans up to 1,024 descendants (depth cap 8) to refuse actors, nested vaults, multi-room interiors, and cycles, requires pre-authored sim.participant behavior, and keeps holds and contents exact duals.",
+                CheckBayCommand = "+bay ship",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new SimSpatialInteriorCustodyRuleRow { Id = "transitively_bounded_deposit_scan_refuses_actors_nested_vaults_and_cycles", Label = "1,024-Node Subtree Scan Refuses Actors, Nested Vaults, Multi-Room & Cycles", ValueText = "Max 1,024 subtree nodes · Max depth 8 · Actors, nested vaults, multi-room, cycles & dependents refused", Detail = "Depositing an item into a spatial interior vault walks physical containment up to 1,024 nodes (spatial depth cap 8), refusing actors, nested vault backings, multi-room walkable interiors, spatial dependents, anchored spaces, and containment cycles." });
+            plan.Rules.Add(new SimSpatialInteriorCustodyRuleRow { Id = "sim_claims_veto_and_explicit_sim_participant_behavior_requirement", Label = "Simulation Movement Veto & Explicit sim.participant Requirement", ValueText = "Sim-bound, journeying & custodied objects vetoed from ordinary boxes · Never auto-attaches behavior", Detail = "Simulation-bound hosts, journeying carriers, and actively custodied units cannot be routed into ordinary containers, and interior deposits require the sim.participant behavior to be pre-authored rather than attached as a bank side effect." });
+            plan.Rules.Add(new SimSpatialInteriorCustodyRuleRow { Id = "prevalidated_all_or_nothing_moves_and_exact_holds_contents_duality", Label = "Validate-Before-Mutate Transitions & Exact Holds/Contents Duality", ValueText = "Destination pre-validated before mutation · Enclosing vault never absorbs nested vault escrow", Detail = "Every interior custody deposit and withdrawal validates destinations before mutating state so no move half-applies, and interior contents exclude nested boundaries so holds and contents stay exact mathematical duals." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48836,5 +48880,53 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckCreditCommand = "+credit";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class SimActiveStationFocusRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimActiveStationFocusRulesPlan
+    {
+        public int MaxBilletsListed = 64;
+        public int ReachProofVariantsCount = 2;
+        public bool EphemeralWorldMemoryNeverPersistedAcrossBoot = true;
+        public bool UnwiredAccountOracleFailsClosedOnNone = true;
+        public bool ProxySeatBoundToClaimingDriverNotAccountStable = true;
+        public List<SimActiveStationFocusRuleRow> Rules { get; } = new List<SimActiveStationFocusRuleRow>();
+        public string Status = "sim_active_station_focus_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class SimSpatialInteriorCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimSpatialInteriorCustodyRulesPlan
+    {
+        public int MaxDepositSubtreeScan = 1024;
+        public int MaxSpatialDepth = 8;
+        public bool RefusesActorsNestedVaultsMultiRoomAndCycles = true;
+        public bool RequiresSimParticipantBehaviorNeverAutoAttached = true;
+        public bool HoldsAndContentsExactMathematicalDuals = true;
+        public List<SimSpatialInteriorCustodyRuleRow> Rules { get; } = new List<SimSpatialInteriorCustodyRuleRow>();
+        public string Status = "sim_spatial_interior_custody_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
     }
 }
