@@ -23,6 +23,15 @@ printed by the offer, then read `+quest` to confirm your committed journal.
 An NPC can offer several quests. Use the full quest key printed by the service
 when a command needs to distinguish them; it never guesses between active jobs.
 
+The full-screen TUI, the web client and the 3D client put a mark on a person who
+has something for you. When more than one fits, you see the first of these:
+
+  ?   You can finish a quest with them now.
+  !   They have a quest to offer you.
+  ?   A quest of theirs is still in progress (drawn dimmer than the first).
+  $   They want passage on a ship.
+  #   They are crew for hire.
+
 Declining or abandoning is terminal for that quest and gives no reward or
 relationship penalty. Decline an unaccepted offer with its exact token; abandon
 work you already accepted. Neither command undoes ordinary trades, bookings or
@@ -46,6 +55,12 @@ At the respective desk or bar, use `+quest/offer Ilse`, `+quest/offer Dov`,
 `+quest/offer Yusra` or `+quest/offer Rosalind`. These first names work as object
 name prefixes; the service also prints exact commands using the giver's object
 number.
+
+A new pilot has a guided series of quests, and five optional offers at Ceres stay
+off the marks and the clients' lists until it has gone far enough. Ilse's, Dov's
+and both of Rosalind's wait until you finish the guided metals run. Ma's favor
+about Nadia's passage waits until you enroll in the Co-op. Nothing is locked:
+`+quest/offer` shows them, and you can accept them, at any time.
 
 Ilse's invitation is a reason to read `+coop` and decide whether the First
 Captain program suits you. The Co-op stakes each account once; never enroll just

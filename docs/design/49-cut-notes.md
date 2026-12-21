@@ -1401,7 +1401,8 @@ packs, and **not minted**: no unit binding names them, so the definition registr
   mind's rows. The player's `+tac/torp` and `+tac/railgun` still fire the first of each family:
   `space/commands.rs` is CC.9's, and `FireMount` is ready for a mount argument.
 - **The Catalog Studio's listing** of the two space packs (doc 34's CS.3 directories). The
-  studio's check already builds them through `Catalog::build_fielded`.
+  studio's check already builds them through `Catalog::build_fielded`. *(Note, 2026-12-21: both are
+  listed now. A published copy changes no ship: ships are still built from the compiled-in content.)*
 - A torpedo's integrity at launch (100) and its flight cap (90 s) stay kernel constants.
 
 ## CC.9
@@ -1692,7 +1693,8 @@ Runs were on conclav.dev, with the unit's patch applied on CC.9's tip (`3d8d118b
   plus a labour fee, like the ground's `+bay/order rearm`. It fills to `magazine_max()`, sets
   `fired_since_full` to nought, and rewrites or revokes `tacsim.space.magazines`. Its draws are
   EX.0's `loaded`.
-- **A refit refills.** `+coop/refit` re-instantiates the unit (`mush_tactics::module`'s
+- **A refit refills.** *(Note, 2026-12-21: no longer. A refit carries the ship's own stores across and
+  loads nothing, `crates/tacsim/src/port/refit.rs`.)* `+coop/refit` re-instantiates the unit (`mush_tactics::module`'s
   re-instantiate route, `port/refit.rs`), which drops every capability, the kept magazines and
   the subsystem record among them. A refit therefore rearms for free. Fixing that belongs with
   the refit's owner.
@@ -1816,8 +1818,10 @@ Runs were on conclav.dev, with the patch applied on `73d05678b`.
   `tacsim.space.subsystems` (a space hull's crits) when it repairs her. But `complete` writes the
   work through `ic_condition_plan`, which drops capability ops, so the revoke never lands, and a
   bay repair leaves her crits. (Part 1's survey above read the intent, not the landing.) The
-  magazine record rides its own op for that reason.
-- **`+coop/refit` still refills for free** (part 1).
+  magazine record rides its own op for that reason. *(Note, 2026-12-21: fixed. A bay repair clears
+  them, `crits_cleared` in `crates/tacsim/src/port/bay_work/mod.rs`.)*
+- **`+coop/refit` still refills for free** (part 1). *(Note, 2026-12-21: no longer; see the note
+  there.)*
 
 ## CC.8
 

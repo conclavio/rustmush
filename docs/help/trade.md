@@ -46,6 +46,10 @@ when the houses move them, and stock and intake are finite. Read them where you
 stand with `+market/list`; `+market/depth <catalog>:<code>` gives the public
 picture of one good.
 
+The web and 3D clients also show each port's best posted prices wherever you are.
+They come from a bulletin that is published once an IC day, so a price may have
+moved since. Read the board at the port before you count on one.
+
 ## Buying
 
 `+market/buy <good> <amount>` buys by name: `+market/buy reaction mass 12`

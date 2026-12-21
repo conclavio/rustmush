@@ -236,6 +236,10 @@ committed form and the published form are the same bytes: committing a published
 copying two files, and the shipped pack then dedupes against the ledger row by digest exactly as an
 operator pack on `pack_paths` does today (`Catalog::build_from`).
 
+*(Note, 2026-12-21: there is a third exit. The Content Studio can hand its workspace to the content
+pull request service, [ops.md](../ops.md#content-pull-requests). The server then makes the commit, and
+with pushing switched on it opens a pull request. A person still reviews and merges it.)*
+
 **D-31-9 The runtime design registry rides the pack ledger.** A published design is an operator
 pack whose bytes live in Redis instead of on a path: `tacsim:design:{id}@{version}` holds the pack
 and the look, and the existing `tacsim:pack:{id}@{version}` ledger row holds its digest, so the

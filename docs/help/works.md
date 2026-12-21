@@ -11,7 +11,8 @@ rigs), and Stickney builds the heavy ones (`help ports`).
 +works
 +works/quote <recipe> [qty]
 +works/order <recipe> [qty][=<org>]
-+works/deliver <order>=<good> <qty>
++works/deliver <order>=<good> <qty>[, <good> <qty>...]
++works/deliver <order>=all
 +works/buy <order>[=<good>]
 +works/collect <order>
 +works/cancel <order>
@@ -32,7 +33,9 @@ made is the organization's.
 `+works/deliver <order>=<good> <qty>` moves goods on the bill from your hold,
 docked at this port, into the order's escrow. A part goes in as its lots. Deliver
 as many times as the bill takes: the work starts once the bill is covered and a
-slot is free, in the order orders were booked.
+slot is free, in the order orders were booked. Name several goods with commas
+between them, or say `=all` to move everything in your hold that the bill still
+needs. `+yard/deliver` takes the same.
 
 `+works/buy <order>[=<good>]` buys the bill's next short line, or that good's, at
 this port's asks, straight into the escrow from your own account; you need no hold
@@ -53,7 +56,8 @@ the booking fee is forfeit, and so is the fee for the work done so far.
 +yard
 +yard/quote <recipe>
 +yard/order <recipe>[=<org>]
-+yard/deliver <order>=<good> <qty>
++yard/deliver <order>=<good> <qty>[, <good> <qty>...]
++yard/deliver <order>=all
 +yard/buy <order>[=<good>]
 +yard/collect <order>
 +yard/cancel <order>

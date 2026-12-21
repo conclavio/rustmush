@@ -338,8 +338,10 @@ weapon, because a weapon's chance is its own.
 
 Locking one of **your own** side puts `(FRIENDLY)` after the name, on the lock,
 on `WEAPONSTATUS` and on every hit: `Locked on RB (FRIENDLY), 62% to hit.`
-Nothing is refused. The word is the whole of the warning, and what you do next
-is yours.
+The arena refuses nothing: a `FIRE` you type goes out. The word is the whole of
+the warning, and what you do next is yours. The pictures are more careful. In
+the TUI's picture, on the web and in the 3D client, the fire keys and buttons do
+nothing while your lock is a friendly, a neutral or a wreck.
 
 `FIRE` shoots the lock with your machine's main gun — the cannon on a tank that
 carries one, the autocannon on the scout car; `WEAPONSTATUS` lists what you
@@ -802,13 +804,30 @@ While the picture is showing (the bottom line names the keys):
                  the center with its heading, your contacts in their team's
                  colors, your lock ringed, the named spots lettered, your
                  weapons' ranges and your sight as faint rings and your look
-                 as a wedge; `v` again for the view from the seat
+                 as a wedge; `v` again for a slanted view from above and
+                 behind, and once more for the view from the seat
   f              weapons free or weapons hold (`FIRE FREE` / `FIRE HOLD`);
                  the line over the picture says which
-  g              a volley (`FIRE ALL`)
+  g              a volley (`FIRE ALL`); when a full volley would overheat you,
+                 a `FIRE` for each mount your heat has room for instead
+  G              a full volley, whatever the heat (`FIRE ALL`)
+  ! @ # $        fire the first, second, third or fourth mount alone
+                 (Shift and the digit, on a US keyboard)
+  F              fire by itself or stop: `FIRE ALL WHEN odds >= 60`, and off
+                 again (it sends `FIRE FREE` first if fire is held)
   t, T           lock the next or previous contact: hostiles first, then
                  unidentified, then your own side, nearest first in each;
                  with nothing locked, the first
+  Tab, Shift-Tab the same, through live hostiles only
+  l              lock by itself or stop: `LOCK nearest WHEN nolock`, and off
+  n              scan your lock (`SCAN`)
+  m              EMCON on or off
+  z, P           start your machine up (`STARTUP`)
+  K              break away: turn about and go to full speed
+  A, S           a set of orders for an ambush, or for an assault
+  y, N           answer your detachment leader's order: wilco, or negative
+  b              the glass overlay on the picture, on or off
+  +, -           zoom in or out
   F1–F6          practice detachment: an order for the corresponding slot;
                  otherwise F1 opens `ORDER ALL `, F2–F6 `ORDER 2 ` to `ORDER 6 `.
                  Enter sends it, Esc drops it
