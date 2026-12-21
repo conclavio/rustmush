@@ -56710,3 +56710,139 @@ export function buildSimIcExclusionRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface SimDomainPromotionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimDomainPromotionRulesPlan {
+  maxActiveDomains: number;
+  quietBoundaryIcSecs: number;
+  promotionTriggersCount: number;
+  summaryWrittenBeforeDemotionClearsActivation: boolean;
+  demotionChangesCadenceNeverStateByteIdentical: boolean;
+  workflowRecordsStampedStrictlyOnWorldIcClock: boolean;
+  rules: SimDomainPromotionRuleRow[];
+  status: "sim_domain_promotion_cadence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildSimDomainPromotionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimDomainPromotionRulesPlan {
+  const rules: SimDomainPromotionRuleRow[] = [
+    {
+      id: "hard_limit_8_simultaneous_tactical_domains_queues_excess_never_drops",
+      label: "Max 8 Active Tactical Domains — Excess Triggers Queue, Never Drop",
+      valueText: "Max 8 active domains · 4 deterministic triggers · Overflow queues and re-evaluates",
+      detail: "The simulation never runs tactically as a whole: at most 8 domains promote simultaneously on four deterministic triggers (PlayerPresent, CredibleContact, Interception, OperationActivated), queuing excess triggers for re-evaluation rather than dropping them.",
+    },
+    {
+      id: "10_second_ic_quiet_boundary_and_summary_before_activation_clear",
+      label: "10s Quiet Boundary & Durable Summary Before Demotion",
+      valueText: "10s world-IC quiet boundary · Summary persisted before clearing activation",
+      detail: "A promoted domain demotes only after standing quiet for 10 in-character seconds and writing a durable summary first; if summary construction fails, the domain remains promoted and alerts operators rather than demoting without a record.",
+    },
+    {
+      id: "cadence_only_transition_preserves_byte_identical_state_on_world_ic_clock",
+      label: "Cadence-Only Demotion Preserves Byte-Identical State on World-IC Clock",
+      valueText: "Promote -> demote -> promote byte-identical · Strictly WorldIc single-generation windows",
+      detail: "Promotion and demotion alter tick cadence without mutating placements or subtrees so state survives round-trips byte-identically, while every activation and summary record requires a single non-backward WorldIc clock generation.",
+    },
+  ];
+  return {
+    maxActiveDomains: 8,
+    quietBoundaryIcSecs: 10,
+    promotionTriggersCount: 4,
+    summaryWrittenBeforeDemotionClearsActivation: true,
+    demotionChangesCadenceNeverStateByteIdentical: true,
+    workflowRecordsStampedStrictlyOnWorldIcClock: true,
+    rules,
+    status: "sim_domain_promotion_cadence_rules_ready",
+    statusLabel: "Max 8 Active Domains · 4 Triggers · 10s Quiet Boundary · Summary-First Demotion",
+    advisoryNote:
+      "At most 8 domains run at tactical cadence simultaneously across 4 deterministic triggers (excess requests queue, never drop); demotion requires a 10-second in-character quiet boundary and durable summary written first, keeping state byte-identical on a single WorldIc clock generation.",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface SimPhysicalTransitionsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimPhysicalTransitionsRulesPlan {
+  maxPendingIntents: number;
+  pendingWindowSecs: number;
+  maxRequestBytes: number;
+  maxReadDependencies: number;
+  maxRoomContents: number;
+  maxFactBytes: number;
+  maxResidentRecords: number;
+  maxResidentBytes: number;
+  refusesOversizedWorldsWithoutTruncatingTopology: boolean;
+  acceptsTransitionRequestsNeverCallerBuiltPlans: boolean;
+  rules: SimPhysicalTransitionsRuleRow[];
+  status: "sim_physical_transition_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkTvCommand: string;
+  checkCrewCommand: string;
+}
+
+export function buildSimPhysicalTransitionsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimPhysicalTransitionsRulesPlan {
+  const rules: SimPhysicalTransitionsRuleRow[] = [
+    {
+      id: "closed_structural_requests_64_pending_60s_window_and_16kib_request_cap",
+      label: "Closed Structural Requests: 64 Pending, 60s Window & 16 KiB Cap",
+      valueText: "Max 64 pending intents · 60s validity · 16 KiB request · 512 read deps · 512 room contents",
+      detail: "Closed physical transitions accept raw transition requests (never caller-built plans or postimages), expire pending intents after 60 seconds (max 64 pending), and cap each request at 16,384 bytes, 512 read dependencies, and 512 room occupants.",
+    },
+    {
+      id: "resident_spatial_census_4096_records_4mib_and_2mib_fact_limit_without_truncation",
+      label: "4,096-Record / 4 MiB Resident Ceiling & 2 MiB Fact Cap (No Truncation)",
+      valueText: "Max 4,096 resident records · Max 4 MiB resident bytes · Max 2 MiB fact bytes",
+      detail: "Because canonical planning rebuilds spatial indexes, worlds exceeding 4,096 resident records or 4 MiB serialized state (or 2 MiB crossing facts) are refused cleanly before allocation without ever truncating topology.",
+    },
+    {
+      id: "same_commit_crossing_captures_and_refusal_of_carrier_quarantine_station_hosts",
+      label: "Same-Commit Personnel Crossings & Lifecycle/Control-Gen Refusals",
+      valueText: "World-IC crossing receipts paired atomically · Carrier/quarantine/retire/station hosts refused",
+      detail: "Version-2 preparation pairs structural receipts with bounded world-IC personnel crossing captures in one commit while refusing carrier moves, quarantine, retire, and station or focus hosts that require dedicated lifecycle or control-generation refresh owners.",
+    },
+  ];
+  return {
+    maxPendingIntents: 64,
+    pendingWindowSecs: 60,
+    maxRequestBytes: 16384,
+    maxReadDependencies: 512,
+    maxRoomContents: 512,
+    maxFactBytes: 2097152,
+    maxResidentRecords: 4096,
+    maxResidentBytes: 4194304,
+    refusesOversizedWorldsWithoutTruncatingTopology: true,
+    acceptsTransitionRequestsNeverCallerBuiltPlans: true,
+    rules,
+    status: "sim_physical_transition_bounds_rules_ready",
+    statusLabel: "64 Pending/60s · 16 KiB Req · 4,096 Records / 4 MiB Ceiling · No Truncation",
+    advisoryNote:
+      "Closed structural transitions accept transition requests (never caller plans) within strict bounds (64 pending for 60s, 16 KiB request, 512 dependencies and room contents, 2 MiB facts, 4,096 resident records / 4 MiB state), pairing world-IC personnel crossings atomically and refusing oversized or lifecycle-owned transitions without truncating topology.",
+    checkShipCommand: "+ship",
+    checkTvCommand: "+tv",
+    checkCrewCommand: "+sortie/crew",
+  };
+}

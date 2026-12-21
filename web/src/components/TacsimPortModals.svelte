@@ -632,6 +632,8 @@
     buildEconomyConsentContractsRulesAdvisor,
     buildEconomyOfflineNoticesRulesAdvisor,
     buildSimIcExclusionRulesAdvisor,
+    buildSimDomainPromotionRulesAdvisor,
+    buildSimPhysicalTransitionsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4440,6 +4442,12 @@
   );
   const liveSimIcExclusionRules = $derived(
     buildSimIcExclusionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimDomainPromotionRules = $derived(
+    buildSimDomainPromotionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimPhysicalTransitionsRules = $derived(
+    buildSimPhysicalTransitionsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24815,6 +24823,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimIcExclusionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Tactical Domain Promotion &amp; Demotion Cadence (Max 8 · 10s Quiet)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimDomainPromotionRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimDomainPromotionRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimDomainPromotionRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sim tactical domain promotion max 8 active domains 4 triggers 10 second quiet boundary summary before demotion and byte identical worldic state rules">
+                  <div class="order-card-head">
+                    <strong>Domain Cadence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimDomainPromotionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimDomainPromotionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Closed Structural Physical Transitions &amp; Resident Bounds (4,096 / 4 MiB)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimPhysicalTransitionsRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimPhysicalTransitionsRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimPhysicalTransitionsRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="closed structural physical transitions 64 pending 60s window 16 kib request 512 deps 4096 resident records 4 mib ceiling and no topology truncation rules">
+                  <div class="order-card-head">
+                    <strong>Physical Transitions</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimPhysicalTransitionsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimPhysicalTransitionsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

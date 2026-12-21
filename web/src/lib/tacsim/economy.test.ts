@@ -557,6 +557,8 @@ import {
   buildEconomyConsentContractsRulesAdvisor,
   buildEconomyOfflineNoticesRulesAdvisor,
   buildSimIcExclusionRulesAdvisor,
+  buildSimDomainPromotionRulesAdvisor,
+  buildSimPhysicalTransitionsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12658,5 +12660,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(icx.checkTvCommand).toBe("+tv");
     expect(icx.checkShipCommand).toBe("+ship");
     expect(icx.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave YC: exposes tactical domain promotion cadence (max 8 active, 4 triggers, 10s quiet) and closed structural physical transition bounds (64 pending, 16 KiB, 4,096 records / 4 MiB) rules", () => {
+    // 1. Tactical Domain Promotion & Demotion Cadence
+    const dom = buildSimDomainPromotionRulesAdvisor({});
+    expect(dom.status).toBe("sim_domain_promotion_cadence_rules_ready");
+    expect(dom.maxActiveDomains).toBe(8);
+    expect(dom.quietBoundaryIcSecs).toBe(10);
+    expect(dom.promotionTriggersCount).toBe(4);
+    expect(dom.summaryWrittenBeforeDemotionClearsActivation).toBe(true);
+    expect(dom.demotionChangesCadenceNeverStateByteIdentical).toBe(true);
+    expect(dom.workflowRecordsStampedStrictlyOnWorldIcClock).toBe(true);
+    expect(dom.rules).toHaveLength(3);
+    expect(dom.checkTvCommand).toBe("+tv");
+    expect(dom.checkShipCommand).toBe("+ship");
+    expect(dom.checkChartCommand).toBe("+chart");
+
+    // 2. Closed Structural Physical Transitions & Resident Bounds
+    const phy = buildSimPhysicalTransitionsRulesAdvisor({});
+    expect(phy.status).toBe("sim_physical_transition_bounds_rules_ready");
+    expect(phy.maxPendingIntents).toBe(64);
+    expect(phy.pendingWindowSecs).toBe(60);
+    expect(phy.maxRequestBytes).toBe(16384);
+    expect(phy.maxReadDependencies).toBe(512);
+    expect(phy.maxRoomContents).toBe(512);
+    expect(phy.maxFactBytes).toBe(2097152);
+    expect(phy.maxResidentRecords).toBe(4096);
+    expect(phy.maxResidentBytes).toBe(4194304);
+    expect(phy.refusesOversizedWorldsWithoutTruncatingTopology).toBe(true);
+    expect(phy.acceptsTransitionRequestsNeverCallerBuiltPlans).toBe(true);
+    expect(phy.rules).toHaveLength(3);
+    expect(phy.checkShipCommand).toBe("+ship");
+    expect(phy.checkTvCommand).toBe("+tv");
+    expect(phy.checkCrewCommand).toBe("+sortie/crew");
   });
 });
