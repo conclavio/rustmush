@@ -2499,6 +2499,15 @@ namespace TacSim.UI
         private Button _mndSrcPlansBtn;
         public MindWorkshopRetirementGateRulesPlan LatestMindWorkshopRetirementGateRules { get; private set; }
         public MindFiledSourceReaderRulesPlan LatestMindFiledSourceReaderRules { get; private set; }
+        // Wave WK (PR 224): Simulator Center Identity Ladders + Atomic Mid-Field Unit Join
+        private Button _mtcCtrPlansBtn;
+        private Button _mtcCtrShipBtn;
+        private Button _mtcCtrQuestBtn;
+        private Button _arnJonPlansBtn;
+        private Button _arnJonCrewBtn;
+        private Button _arnJonTvBtn;
+        public SimulatorCenterIdentityLaddersRulesPlan LatestSimulatorCenterIdentityLaddersRules { get; private set; }
+        public ArenaAtomicMidFieldJoinRulesPlan LatestArenaAtomicMidFieldJoinRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4909,6 +4918,12 @@ namespace TacSim.UI
                 "mnd_src_minds" => _mndSrcMindsBtn,
                 "mnd_src_market" => _mndSrcMarketBtn,
                 "mnd_src_plans" => _mndSrcPlansBtn,
+                "mtc_ctr_plans" => _mtcCtrPlansBtn,
+                "mtc_ctr_ship" => _mtcCtrShipBtn,
+                "mtc_ctr_quest" => _mtcCtrQuestBtn,
+                "arn_jon_plans" => _arnJonPlansBtn,
+                "arn_jon_crew" => _arnJonCrewBtn,
+                "arn_jon_tv" => _arnJonTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7868,6 +7883,14 @@ namespace TacSim.UI
             _mndSrcMindsBtn = null;
             _mndSrcMarketBtn = null;
             _mndSrcPlansBtn = null;
+            LatestSimulatorCenterIdentityLaddersRules = null;
+            LatestArenaAtomicMidFieldJoinRules = null;
+            _mtcCtrPlansBtn = null;
+            _mtcCtrShipBtn = null;
+            _mtcCtrQuestBtn = null;
+            _arnJonPlansBtn = null;
+            _arnJonCrewBtn = null;
+            _arnJonTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14354,6 +14377,14 @@ namespace TacSim.UI
             _mndSrcMindsBtn = null;
             _mndSrcMarketBtn = null;
             _mndSrcPlansBtn = null;
+            LatestSimulatorCenterIdentityLaddersRules = null;
+            LatestArenaAtomicMidFieldJoinRules = null;
+            _mtcCtrPlansBtn = null;
+            _mtcCtrShipBtn = null;
+            _mtcCtrQuestBtn = null;
+            _arnJonPlansBtn = null;
+            _arnJonCrewBtn = null;
+            _arnJonTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22913,6 +22944,37 @@ namespace TacSim.UI
                 SetRect(_mndSrcMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndSrcPlansBtn = CreateButton(srccWj.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srcPlansCmdWj));
                 SetRect(_mndSrcPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WK (PR 224): Simulator Center Identity Ladders + Atomic Mid-Field Unit Join
+                LatestSimulatorCenterIdentityLaddersRules = TacSimEconomyParsers.BuildSimulatorCenterIdentityLaddersRulesAdvisor(tradeForIndustry);
+                var ctrWk = LatestSimulatorCenterIdentityLaddersRules;
+                var ctrcWk = CreateCardRow(_industryOrderCardsRoot, "SimulatorCenterIdentityLaddersCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var ctrlWk = CreateText(ctrcWk.transform, $"[SIM CENTER: {ctrWk.StatusLabel}] {ctrWk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ctrlWk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ctrPlansCmdWk = ctrWk.CheckPlansCommand;
+                string ctrShipCmdWk = ctrWk.CheckShipCommand;
+                string ctrQuestCmdWk = ctrWk.CheckQuestCommand;
+                _mtcCtrPlansBtn = CreateButton(ctrcWk.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ctrPlansCmdWk));
+                SetRect(_mtcCtrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mtcCtrShipBtn = CreateButton(ctrcWk.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ctrShipCmdWk));
+                SetRect(_mtcCtrShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mtcCtrQuestBtn = CreateButton(ctrcWk.transform, "QUESTS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ctrQuestCmdWk));
+                SetRect(_mtcCtrQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaAtomicMidFieldJoinRules = TacSimEconomyParsers.BuildArenaAtomicMidFieldJoinRulesAdvisor(tradeForIndustry);
+                var jonWk = LatestArenaAtomicMidFieldJoinRules;
+                var joncWk = CreateCardRow(_industryOrderCardsRoot, "ArenaAtomicMidFieldJoinCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var jonlWk = CreateText(joncWk.transform, $"[FIELD JOIN: {jonWk.StatusLabel}] {jonWk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(jonlWk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string jonPlansCmdWk = jonWk.CheckPlansCommand;
+                string jonCrewCmdWk = jonWk.CheckCrewCommand;
+                string jonTvCmdWk = jonWk.CheckTvCommand;
+                _arnJonPlansBtn = CreateButton(joncWk.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(jonPlansCmdWk));
+                SetRect(_arnJonPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnJonCrewBtn = CreateButton(joncWk.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jonCrewCmdWk));
+                SetRect(_arnJonCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnJonTvBtn = CreateButton(joncWk.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jonTvCmdWk));
+                SetRect(_arnJonTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

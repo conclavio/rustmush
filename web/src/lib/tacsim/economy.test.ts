@@ -469,6 +469,8 @@ import {
   buildDeliberationCostGuardRulesAdvisor,
   buildMindWorkshopRetirementGateRulesAdvisor,
   buildMindFiledSourceReaderRulesAdvisor,
+  buildSimulatorCenterIdentityLaddersRulesAdvisor,
+  buildArenaAtomicMidFieldJoinRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11247,5 +11249,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(src.checkMindsCommand).toBe("+minds");
     expect(src.checkMarketCommand).toBe("+market");
     expect(src.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave WK: exposes simulator center identity ladders (3 rooms, 12 pods, 2 ladders) and atomic mid-field join (Chebyshev rings, clone-and-swap) rules", () => {
+    // 1. Simulator Center Identity Ladders
+    const ctr = buildSimulatorCenterIdentityLaddersRulesAdvisor({});
+    expect(ctr.status).toBe("simulator_center_identity_ladders_rules_ready");
+    expect(ctr.centerRoomsCount).toBe(3);
+    expect(ctr.podsPerSide).toBe(6);
+    expect(ctr.totalPodEntries).toBe(12);
+    expect(ctr.identityLaddersCount).toBe(2);
+    expect(ctr.packEntryIdsReplaceNameMatching).toBe(true);
+    expect(ctr.seatedPodPilotCountsInTeamRoom).toBe(true);
+    expect(ctr.rules).toHaveLength(3);
+    expect(ctr.checkPlansCommand).toBe("+sortie/plans");
+    expect(ctr.checkShipCommand).toBe("+ship");
+    expect(ctr.checkQuestCommand).toBe("+quest");
+
+    // 2. Atomic Mid-Field Unit Join
+    const jon = buildArenaAtomicMidFieldJoinRulesAdvisor({});
+    expect(jon.status).toBe("arena_atomic_mid_field_join_rules_ready");
+    expect(jon.icHostEndedFieldOnly).toBe(true);
+    expect(jon.chebyshevRowMajorRingPlacement).toBe(true);
+    expect(jon.atomicCloneAndSwapLeavesArenaUntouchedOnError).toBe(true);
+    expect(jon.scriptedSealRequiresRetainedSourceAndNeverVoidsField).toBe(true);
+    expect(jon.reclaimsUnusedCardsAndClearsWithdrawnTombstone).toBe(true);
+    expect(jon.rules).toHaveLength(3);
+    expect(jon.checkPlansCommand).toBe("+sortie/plans");
+    expect(jon.checkCrewCommand).toBe("+sortie/crew");
+    expect(jon.checkTvCommand).toBe("+tv");
   });
 });
