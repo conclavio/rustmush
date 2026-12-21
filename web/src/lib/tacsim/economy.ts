@@ -54846,3 +54846,131 @@ export function buildIndustryDepositCustodyRulesAdvisor(
     checkWorksCommand: "+works",
   };
 }
+
+export interface MarketOneStepBuyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketOneStepBuyRulesPlan {
+  maxBoardPagesScanned: number;
+  maxGoodNamesInRefusal: number;
+  nameMatchRankExact: number;
+  nameMatchRankWordOrTag: number;
+  reusesAuthoritativeQuoteAndAcceptPath: boolean;
+  excludesSelfListingsAndForeignPrivateOffers: boolean;
+  supportsAtomicListingIdPurchaseWithMaxPriceCap: boolean;
+  rules: MarketOneStepBuyRuleRow[];
+  status: "market_one_step_buy_routing_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildMarketOneStepBuyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketOneStepBuyRulesPlan {
+  const rules: MarketOneStepBuyRuleRow[] = [
+    {
+      id: "cheapest_ask_name_routing_across_4_visible_board_pages",
+      label: "Cheapest-Ask Name Routing Across Up to 4 Viewer-Visible Board Pages",
+      valueText: "Up to 4 board pages scanned · Exact name/code rank 2, word/tag prefix rank 1 · Max 12 refusal names",
+      detail: "Name lookup reads at most 4 viewer-visible board pages (preserving existence hiding), scoring exact catalog name or code matches at rank 2 over word-prefix or tag matches at rank 1, and capping refusal name hints at 12 goods.",
+    },
+    {
+      id: "atomic_quote_and_purchase_with_optional_max_minor_price_cap",
+      label: "Atomic One-Step Quote/Purchase With Optional max=<minor> Cap",
+      valueText: "Routes through authoritative trade::quote & trade::accept_at · Supports listing ID + max price cap",
+      detail: "One-step good purchases and deterministic listing-ID UI purchases execute through the exact same quote and accept_at handlers as two-step trades, enforcing venue gates, visibility, and optional minor-unit price ceilings.",
+    },
+    {
+      id: "buyable_filter_excludes_bids_own_listings_and_foreign_private_offers",
+      label: "Buyable Filter Excludes Wanted Bids, Own Listings & Private Offers",
+      valueText: "Requires positive ask stock · Excludes actor's own personal listings & private offers to others",
+      detail: "Auto-selection considers only positive-stock asks that are neither the buyer's own personal listing nor a private offer addressed to another principal.",
+    },
+  ];
+  return {
+    maxBoardPagesScanned: 4,
+    maxGoodNamesInRefusal: 12,
+    nameMatchRankExact: 2,
+    nameMatchRankWordOrTag: 1,
+    reusesAuthoritativeQuoteAndAcceptPath: true,
+    excludesSelfListingsAndForeignPrivateOffers: true,
+    supportsAtomicListingIdPurchaseWithMaxPriceCap: true,
+    rules,
+    status: "market_one_step_buy_routing_rules_ready",
+    statusLabel: "4-Page Cheapest-Ask Scan · Rank-2 Exact Match · Optional max=<minor> Cap",
+    advisoryNote:
+      "One-step market buying scans up to 4 viewer-visible board pages (capping refusal hints at 12 names), ranks exact matches over word/tag prefixes, excludes own listings and foreign private offers, and settles atomically through quote + accept_at with optional minor-unit price caps.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface TacticsComponentReplacementRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsComponentReplacementRulesPlan {
+  maxReplacementRoots: number;
+  componentsReplacedPerOperation: number;
+  requiresThingKindNotGoingAndMatchingBindingVersion: boolean;
+  policyAuthorizesTargetAndIncomingOnly: boolean;
+  requiresTrustedCompositionForCustodyFeeTitleAndOrder: boolean;
+  rules: TacticsComponentReplacementRuleRow[];
+  status: "tactics_component_replacement_participant_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkBayCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildTacticsComponentReplacementRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsComponentReplacementRulesPlan {
+  const rules: TacticsComponentReplacementRuleRow[] = [
+    {
+      id: "frozen_24_root_policy_cap_for_single_component_core_exchange",
+      label: "24-Root Frozen Replacement Policy for Single-Component Core Exchange",
+      valueText: "Up to 24 exact roots per frozen policy · Replaces 1 registered component across governed & coreless bases",
+      detail: "The component_replacement participant caps each frozen policy at 24 exact hull roots (covering governed chassis families, ungoverned twins, and coreless rig/ship bases) to swap one registered component.",
+    },
+    {
+      id: "object_fence_checks_thing_kind_non_going_owner_location_and_schema",
+      label: "Physical ObjectFence Guards Kind, GOING Flag, Location & Schema",
+      valueText: "Requires ObjKind::Thing, not GOING, unit binding schema version, optimistic revision & owner/location match",
+      detail: "Every prepared replacement captures an ObjectFence verifying the hull is a live Thing object (never GOING) at matching owner, location, flags, binding schema version, and optimistic unit revision.",
+    },
+    {
+      id: "opaque_replacement_patch_and_trusted_multi_owner_composition",
+      label: "Opaque ReplacementPatch & Trusted Multi-Owner Custody/Fee Pairing",
+      valueText: "Policy returns ReplacementChoice (target + incoming) only · Tactics emits ReplacementJournal for custody",
+      detail: "Tactics independently validates the entire structural replacement behind an opaque ReplacementPatch and outputs a read-only ReplacementJournal, while trusted composition pairs custody, fees, title, and work-order owners.",
+    },
+  ];
+  return {
+    maxReplacementRoots: 24,
+    componentsReplacedPerOperation: 1,
+    requiresThingKindNotGoingAndMatchingBindingVersion: true,
+    policyAuthorizesTargetAndIncomingOnly: true,
+    requiresTrustedCompositionForCustodyFeeTitleAndOrder: true,
+    rules,
+    status: "tactics_component_replacement_participant_rules_ready",
+    statusLabel: "24-Root Policy Cap · 1-Component Core Swap · ObjectFence · Opaque ReplacementPatch",
+    advisoryNote:
+      "Core-exchange replacement swaps 1 registered component across up to 24 frozen hull roots, enforcing a live Thing ObjectFence (non-GOING, binding schema, owner/location, revision) behind an opaque ReplacementPatch paired with custody, fee, title, and order owners.",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+    checkWorksCommand: "+works",
+  };
+}

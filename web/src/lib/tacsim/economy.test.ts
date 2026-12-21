@@ -529,6 +529,8 @@ import {
   buildIndustryWorkOrderCadenceRulesAdvisor,
   buildMarketPersonalSellerRulesAdvisor,
   buildIndustryDepositCustodyRulesAdvisor,
+  buildMarketOneStepBuyRulesAdvisor,
+  buildTacticsComponentReplacementRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12174,5 +12176,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cus.checkSurveyCommand).toBe("+survey");
     expect(cus.checkChartCommand).toBe("+chart/ground");
     expect(cus.checkWorksCommand).toBe("+works");
+  });
+
+  it("Wave XO: exposes one-step market buy (4 pages, 12 refusal names, max cap) and core-exchange component replacement (24 roots, ObjectFence) rules", () => {
+    // 1. One-Step Market Purchase & Cheapest-Ask Routing
+    const buy = buildMarketOneStepBuyRulesAdvisor({});
+    expect(buy.status).toBe("market_one_step_buy_routing_rules_ready");
+    expect(buy.maxBoardPagesScanned).toBe(4);
+    expect(buy.maxGoodNamesInRefusal).toBe(12);
+    expect(buy.nameMatchRankExact).toBe(2);
+    expect(buy.nameMatchRankWordOrTag).toBe(1);
+    expect(buy.reusesAuthoritativeQuoteAndAcceptPath).toBe(true);
+    expect(buy.excludesSelfListingsAndForeignPrivateOffers).toBe(true);
+    expect(buy.supportsAtomicListingIdPurchaseWithMaxPriceCap).toBe(true);
+    expect(buy.rules).toHaveLength(3);
+    expect(buy.checkMarketCommand).toBe("+market");
+    expect(buy.checkVendorsCommand).toBe("+market/vendors");
+    expect(buy.checkShipCommand).toBe("+ship");
+
+    // 2. Tactics Core-Exchange Component Replacement Participant
+    const rep = buildTacticsComponentReplacementRulesAdvisor({});
+    expect(rep.status).toBe("tactics_component_replacement_participant_rules_ready");
+    expect(rep.maxReplacementRoots).toBe(24);
+    expect(rep.componentsReplacedPerOperation).toBe(1);
+    expect(rep.requiresThingKindNotGoingAndMatchingBindingVersion).toBe(true);
+    expect(rep.policyAuthorizesTargetAndIncomingOnly).toBe(true);
+    expect(rep.requiresTrustedCompositionForCustodyFeeTitleAndOrder).toBe(true);
+    expect(rep.rules).toHaveLength(3);
+    expect(rep.checkCoreCommand).toBe("+core");
+    expect(rep.checkBayCommand).toBe("+bay ship");
+    expect(rep.checkWorksCommand).toBe("+works");
   });
 });

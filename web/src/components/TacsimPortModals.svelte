@@ -604,6 +604,8 @@
     buildIndustryWorkOrderCadenceRulesAdvisor,
     buildMarketPersonalSellerRulesAdvisor,
     buildIndustryDepositCustodyRulesAdvisor,
+    buildMarketOneStepBuyRulesAdvisor,
+    buildTacticsComponentReplacementRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4328,6 +4330,12 @@
   );
   const liveIndustryDepositCustodyRules = $derived(
     buildIndustryDepositCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketOneStepBuyRules = $derived(
+    buildMarketOneStepBuyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsComponentReplacementRules = $derived(
+    buildTacticsComponentReplacementRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24031,6 +24039,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryDepositCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>One-Step Market Purchase &amp; Cheapest-Ask Routing (4 Pages · Max Cap)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketOneStepBuyRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketOneStepBuyRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketOneStepBuyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="one step market purchase 4 visible board page cheapest ask routing rank 2 exact match optional max minor price cap and self listing exclusion rules">
+                  <div class="order-card-head">
+                    <strong>One-Step Market Buy</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketOneStepBuyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketOneStepBuyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Core-Exchange Component Replacement (24 Roots &amp; ObjectFence)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsComponentReplacementRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsComponentReplacementRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsComponentReplacementRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics component replacement participant 24 root policy cap single component core swap object fence and opaque replacement patch rules">
+                  <div class="order-card-head">
+                    <strong>Core Component Swap</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsComponentReplacementRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsComponentReplacementRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
