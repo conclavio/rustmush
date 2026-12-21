@@ -617,6 +617,8 @@ import {
   buildEconomyIdempotencyBloomRulesAdvisor,
   buildEconomyConfigLimitsRulesAdvisor,
   buildEconomyEventObserverRulesAdvisor,
+  buildEconomyJournalFoldRulesAdvisor,
+  buildEconomyBootReplayRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13741,5 +13743,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(obs.checkCreditCommand).toBe("+credit");
     expect(obs.checkMarketCommand).toBe("+market");
     expect(obs.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave ZG: exposes Economy Journal Fold/Shadow and Directional Boot Replay rules", () => {
+    // 1. Economy Journal Fold & Title-Lineage Shadow
+    const fld = buildEconomyJournalFoldRulesAdvisor({});
+    expect(fld.status).toBe("economy_journal_fold_rules_ready");
+    expect(fld.titleChangingEffectKindsCount).toBe(2);
+    expect(fld.boxedBootAuditFamiliesCount).toBe(2);
+    expect(fld.bootAndLiveStoreShareOneFoldFunction).toBe(true);
+    expect(fld.writeTimeShadowDriftCheckedBeforeCheckpoint).toBe(true);
+    expect(fld.oldCheckpointsOmitSparseProofsRequiringFullReplayForCommerce).toBe(true);
+    expect(fld.rules).toHaveLength(3);
+    expect(fld.checkCreditCommand).toBe("+credit");
+    expect(fld.checkMarketCommand).toBe("+market");
+    expect(fld.checkCoopCommand).toBe("+coop");
+
+    // 2. Directional Journal Boot Replay & Durable Freeze Floors
+    const bot = buildEconomyBootReplayRulesAdvisor({});
+    expect(bot.status).toBe("economy_boot_replay_rules_ready");
+    expect(bot.bootExtraReconciliationPassesCount).toBe(4);
+    expect(bot.laggingProjectionSilentlyReDerivedToJournalHead).toBe(true);
+    expect(bot.driftAheadOrConservationBreakLatchesDurableFreeze).toBe(true);
+    expect(bot.missingAssetDocRebuildsFrozenUnjournaledDocNotLoaded).toBe(true);
+    expect(bot.custodyNoneWarnsNeverFreezesSomeFalseFreezes).toBe(true);
+    expect(bot.metaPersistedEveryBootForDurableFreezeAndAllocatorFloors).toBe(true);
+    expect(bot.rules).toHaveLength(3);
+    expect(bot.checkCreditCommand).toBe("+credit");
+    expect(bot.checkCoopCommand).toBe("+coop");
+    expect(bot.checkMarketCommand).toBe("+market");
   });
 });

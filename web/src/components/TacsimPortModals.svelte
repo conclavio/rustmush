@@ -692,6 +692,8 @@
     buildEconomyIdempotencyBloomRulesAdvisor,
     buildEconomyConfigLimitsRulesAdvisor,
     buildEconomyEventObserverRulesAdvisor,
+    buildEconomyJournalFoldRulesAdvisor,
+    buildEconomyBootReplayRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4680,6 +4682,12 @@
   );
   const liveEconomyEventObserverRules = $derived(
     buildEconomyEventObserverRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyJournalFoldRules = $derived(
+    buildEconomyJournalFoldRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyBootReplayRules = $derived(
+    buildEconomyBootReplayRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26495,6 +26503,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyEventObserverRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Economy Journal Fold &amp; Title-Lineage Shadow (Single Boot/Live Fold · 2 Boxed Audits)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyJournalFoldRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyJournalFoldRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyJournalFoldRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy journal fold shared boot and live fold function title lineage delta created and title transferred two boxed boot audits and sparse commerce replay gate">
+                  <div class="order-card-head">
+                    <strong>Journal Fold &amp; Shadow</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyJournalFoldRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyJournalFoldRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Directional Journal Boot Replay &amp; Durable Freeze Floors (4 Passes · Custody Audit)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyBootReplayRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyBootReplayRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyBootReplayRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy directional boot replay heals lagging projections freezes drift and conservation breaks runs four asset vault liveness custody passes and persists durable freeze floors">
+                  <div class="order-card-head">
+                    <strong>Directional Boot Replay</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyBootReplayRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyBootReplayRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
