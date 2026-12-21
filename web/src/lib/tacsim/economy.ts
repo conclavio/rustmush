@@ -44860,3 +44860,127 @@ export function buildMindVerifiedResimulationRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface MindOrderLossProbesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindOrderLossProbesRulesPlan {
+  observedPhasesCount: number;
+  maximumThinksBudget: number;
+  trackedFactBitsCount: number;
+  creditsFactsOnlyAfterAnswerLands: boolean;
+  expiryBudgetCoversTtlPlusOneFullPass: boolean;
+  rules: MindOrderLossProbesRuleRow[];
+  status: "mind_order_loss_probes_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildMindOrderLossProbesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindOrderLossProbesRulesPlan {
+  const rules: MindOrderLossProbesRuleRow[] = [
+    {
+      id: "four_observed_phases_armed_unarmed_probes_and_sixty_four_thinks",
+      label: "4 Observed Order/Loss Phases (Move/Hold/Withdraw/Lost) & 64-Think Rating Cap",
+      valueText: "OrderLossArmed & OrderLossUnarmed · Classes I/II/III · maximum_thinks = 64 · 8 tracked fact bits",
+      detail: "Registry rating probes test standing orders (Move, Hold, Withdraw) and sensor expiry (Lost) across 4 observed phases in both armed and unarmed fixtures for Classes I–III, enforcing a strict 64-think cap and 8 public fact bits (Move, Hold, Withdraw, Locked, Lost, Hurt, Miss, Dry).",
+    },
+    {
+      id: "facts_credited_only_on_landed_answer_and_custody_phase_isolation",
+      label: "Facts Credited Strictly After Answer Lands — Custody Isolates Phases Preserving Memory",
+      valueText: "phase_landings requires actual landed answer per phase · sealed program & source memory preserved",
+      detail: "Each public fact is credited only after the mind answer that actually read it lands in the arena, and custody switches isolate fixture phases cleanly without ever resetting source memory or replacing the sealed program.",
+    },
+    {
+      id: "unclamped_sensor_expiry_budget_covers_ttl_plus_one_pass",
+      label: "Unclamped Sensor Expiry Budget Covers Full TTL Plus 1 Pass for Stagger",
+      valueText: "expiry_budget = pass_ms * lost_after_passes + pass_ms · zero config clamp · opening think at t = 0",
+      detail: "The probe deadline must meet or exceed captured contact TTL plus one full sensor pass to cover pass stagger without config clamping, taking the first bounded invocation at t = 0 and scheduling all later thinks via the real class due queue.",
+    },
+  ];
+  return {
+    observedPhasesCount: 4,
+    maximumThinksBudget: 64,
+    trackedFactBitsCount: 8,
+    creditsFactsOnlyAfterAnswerLands: true,
+    expiryBudgetCoversTtlPlusOneFullPass: true,
+    rules,
+    status: "mind_order_loss_probes_rules_ready",
+    statusLabel: "4 Observed Phases · 64-Think Cap · 8 Fact Bits · Landed-Only Credit · TTL + 1 Pass Budget",
+    advisoryNote:
+      "Mind rating order-loss probes (armed and unarmed across Classes I–III) enforce a 64-think budget across 4 observed phases (Move, Hold, Withdraw, Lost) and 8 fact bits, crediting facts only after answers land and budgeting full sensor TTL plus one pass for stagger.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface UnwarrantedRegistryChronicleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnwarrantedRegistryChronicleRulesPlan {
+  tickIntervalSeconds: number;
+  hullsPerTickLimit: number;
+  findsRetainedPerHull: number;
+  maxTrackedHulls: number;
+  publicCanonLineNamesNobodyAndAdvancesRedDies: boolean;
+  rules: UnwarrantedRegistryChronicleRuleRow[];
+  status: "unwarranted_registry_chronicle_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildUnwarrantedRegistryChronicleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnwarrantedRegistryChronicleRulesPlan {
+  const rules: UnwarrantedRegistryChronicleRuleRow[] = [
+    {
+      id: "anonymous_minds_unwarranted_canon_line_advances_red_dies_clock",
+      label: "Ungoverned Core Finding Emits Anonymous minds.unwarranted Canon & Advances Red Dies",
+      valueText: "record.governed == Some(false) or unlawful box fire -> anonymous canon line -> Red Dies clock",
+      detail: "Every Registry inspection reading an ungoverned fitted core (or an unlawful journaled arm/fire box line) emits one anonymous public minds.unwarranted canon line naming no hull, mind, operator, or holder and advances the Republic's Red Dies front clock.",
+    },
+    {
+      id: "three_writer_separation_one_second_tick_and_sixty_four_hull_batch",
+      label: "3-Step Writer Separation — 1 s Tick Reads Up to 64 Hulls Per Fire With Boot Catchup",
+      valueText: "Inspection writes record -> RAM observer notes hull -> 1 s tick reads <= 64 hulls & saves cursor first",
+      detail: "Strict writer separation keeps the ActionStateChanged observer RAM-only while the 1-second registry.unwarranted tick drains up to 64 hulls per fire, saving each hull's cursor before committing terminal canon lines and recovering all hulls across restarts at boot.",
+    },
+    {
+      id: "chronicle_bounds_dual_replay_guard_and_corrupt_key_hold",
+      label: "65,536-Hull / 64-Find Ring Cap, Dual Replay Guard & Corrupt-Document Hold",
+      valueText: "MAX_HULLS = 65,536 · FINDS_PER_HULL = 64 · cursor + tacsim.registry.unwarranted/<hull>/<seq> guard",
+      detail: "The chronicle caps tracking at 65,536 hulls and 64 ascending findings per hull (draining oldest first), guards against replay via both hull cursor and canon source prefix, and halts chronicling until staff repair if the stored document fails to decode.",
+    },
+  ];
+  return {
+    tickIntervalSeconds: 1,
+    hullsPerTickLimit: 64,
+    findsRetainedPerHull: 64,
+    maxTrackedHulls: 65536,
+    publicCanonLineNamesNobodyAndAdvancesRedDies: true,
+    rules,
+    status: "unwarranted_registry_chronicle_rules_ready",
+    statusLabel: "1 s Tick (64 Hulls/Fire) · 64 Finds/Hull · 65,536 Cap · Anonymous Canon -> Red Dies · Dual Replay Guard",
+    advisoryNote:
+      "Unwarranted Registry findings (ungoverned fitted cores or unlawful journaled fire) run a 1-second 3-writer chronicle (up to 64 hulls/fire, 64 findings/hull, 65,536 hulls max) emitting anonymous minds.unwarranted canon lines that advance the Red Dies clock with dual cursor/source replay guards.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkCoopCommand: "+coop",
+  };
+}

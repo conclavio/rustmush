@@ -375,6 +375,8 @@ import {
   buildFieldPostureSyncRulesAdvisor,
   buildFieldOwnSensorTestimonyRulesAdvisor,
   buildMindVerifiedResimulationRulesAdvisor,
+  buildMindOrderLossProbesRulesAdvisor,
+  buildUnwarrantedRegistryChronicleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9684,5 +9686,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rsm.checkMindsCommand).toBe("+minds");
     expect(rsm.checkCoreCommand).toBe("+core");
     expect(rsm.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave UP: computes mind order-loss probe rules and unwarranted Registry chronicle rules", () => {
+    // 1. Mind Rating Order-Loss Probes (Armed/Unarmed, 4 Phases & 64 Thinks)
+    const lss = buildMindOrderLossProbesRulesAdvisor({});
+    expect(lss.status).toBe("mind_order_loss_probes_rules_ready");
+    expect(lss.observedPhasesCount).toBe(4);
+    expect(lss.maximumThinksBudget).toBe(64);
+    expect(lss.trackedFactBitsCount).toBe(8);
+    expect(lss.creditsFactsOnlyAfterAnswerLands).toBe(true);
+    expect(lss.expiryBudgetCoversTtlPlusOneFullPass).toBe(true);
+    expect(lss.rules).toHaveLength(3);
+    expect(lss.checkMindsCommand).toBe("+minds");
+    expect(lss.checkCoreCommand).toBe("+core");
+    expect(lss.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Unwarranted Core Inspection Chronicle & Red Dies Front Advance
+    const unw = buildUnwarrantedRegistryChronicleRulesAdvisor({});
+    expect(unw.status).toBe("unwarranted_registry_chronicle_rules_ready");
+    expect(unw.tickIntervalSeconds).toBe(1);
+    expect(unw.hullsPerTickLimit).toBe(64);
+    expect(unw.findsRetainedPerHull).toBe(64);
+    expect(unw.maxTrackedHulls).toBe(65536);
+    expect(unw.publicCanonLineNamesNobodyAndAdvancesRedDies).toBe(true);
+    expect(unw.rules).toHaveLength(3);
+    expect(unw.checkMindsCommand).toBe("+minds");
+    expect(unw.checkCoreCommand).toBe("+core");
+    expect(unw.checkCoopCommand).toBe("+coop");
   });
 });

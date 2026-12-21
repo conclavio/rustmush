@@ -29780,6 +29780,50 @@ namespace TacSim.UI
             plan.Rules.Add(new MindVerifiedResimulationRuleRow { Id = "settled_barrier_arena_access_and_unpaid_catchup_free_forking", Label = "Arena Hidden Mid-Pulse & Settled-Barrier Forks Never Run Unpaid Catchup", ValueText = "arena() returns None while pulse active · fork_settled() copies frozen state at settled barriers only", Detail = "ReplaySession refuses exposing the arena while any pulse is partially applied, and fork_settled() clones frozen state strictly at complete application barriers without running unpaid catchup." });
             return plan;
         }
+
+        public static MindOrderLossProbesRulesPlan BuildMindOrderLossProbesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindOrderLossProbesRulesPlan
+            {
+                ObservedPhasesCount = 4,
+                MaximumThinksBudget = 64,
+                TrackedFactBitsCount = 8,
+                CreditsFactsOnlyAfterAnswerLands = true,
+                ExpiryBudgetCoversTtlPlusOneFullPass = true,
+                Status = "mind_order_loss_probes_rules_ready",
+                StatusLabel = "4 Observed Phases · 64-Think Cap · 8 Fact Bits · Landed-Only Credit · TTL + 1 Pass Budget",
+                AdvisoryNote = "Mind rating order-loss probes (armed and unarmed across Classes I–III) enforce a 64-think budget across 4 observed phases (Move, Hold, Withdraw, Lost) and 8 fact bits, crediting facts only after answers land and budgeting full sensor TTL plus one pass for stagger.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new MindOrderLossProbesRuleRow { Id = "four_observed_phases_armed_unarmed_probes_and_sixty_four_thinks", Label = "4 Observed Order/Loss Phases (Move/Hold/Withdraw/Lost) & 64-Think Rating Cap", ValueText = "OrderLossArmed & OrderLossUnarmed · Classes I/II/III · maximum_thinks = 64 · 8 tracked fact bits", Detail = "Registry rating probes test standing orders (Move, Hold, Withdraw) and sensor expiry (Lost) across 4 observed phases in both armed and unarmed fixtures for Classes I–III, enforcing a strict 64-think cap and 8 public fact bits (Move, Hold, Withdraw, Locked, Lost, Hurt, Miss, Dry)." });
+            plan.Rules.Add(new MindOrderLossProbesRuleRow { Id = "facts_credited_only_on_landed_answer_and_custody_phase_isolation", Label = "Facts Credited Strictly After Answer Lands — Custody Isolates Phases Preserving Memory", ValueText = "phase_landings requires actual landed answer per phase · sealed program & source memory preserved", Detail = "Each public fact is credited only after the mind answer that actually read it lands in the arena, and custody switches isolate fixture phases cleanly without ever resetting source memory or replacing the sealed program." });
+            plan.Rules.Add(new MindOrderLossProbesRuleRow { Id = "unclamped_sensor_expiry_budget_covers_ttl_plus_one_pass", Label = "Unclamped Sensor Expiry Budget Covers Full TTL Plus 1 Pass for Stagger", ValueText = "expiry_budget = pass_ms * lost_after_passes + pass_ms · zero config clamp · opening think at t = 0", Detail = "The probe deadline must meet or exceed captured contact TTL plus one full sensor pass to cover pass stagger without config clamping, taking the first bounded invocation at t = 0 and scheduling all later thinks via the real class due queue." });
+            return plan;
+        }
+
+        public static UnwarrantedRegistryChronicleRulesPlan BuildUnwarrantedRegistryChronicleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnwarrantedRegistryChronicleRulesPlan
+            {
+                TickIntervalSeconds = 1,
+                HullsPerTickLimit = 64,
+                FindsRetainedPerHull = 64,
+                MaxTrackedHulls = 65536,
+                PublicCanonLineNamesNobodyAndAdvancesRedDies = true,
+                Status = "unwarranted_registry_chronicle_rules_ready",
+                StatusLabel = "1 s Tick (64 Hulls/Fire) · 64 Finds/Hull · 65,536 Cap · Anonymous Canon -> Red Dies · Dual Replay Guard",
+                AdvisoryNote = "Unwarranted Registry findings (ungoverned fitted cores or unlawful journaled fire) run a 1-second 3-writer chronicle (up to 64 hulls/fire, 64 findings/hull, 65,536 hulls max) emitting anonymous minds.unwarranted canon lines that advance the Red Dies clock with dual cursor/source replay guards.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new UnwarrantedRegistryChronicleRuleRow { Id = "anonymous_minds_unwarranted_canon_line_advances_red_dies_clock", Label = "Ungoverned Core Finding Emits Anonymous minds.unwarranted Canon & Advances Red Dies", ValueText = "record.governed == Some(false) or unlawful box fire -> anonymous canon line -> Red Dies clock", Detail = "Every Registry inspection reading an ungoverned fitted core (or an unlawful journaled arm/fire box line) emits one anonymous public minds.unwarranted canon line naming no hull, mind, operator, or holder and advances the Republic's Red Dies front clock." });
+            plan.Rules.Add(new UnwarrantedRegistryChronicleRuleRow { Id = "three_writer_separation_one_second_tick_and_sixty_four_hull_batch", Label = "3-Step Writer Separation — 1 s Tick Reads Up to 64 Hulls Per Fire With Boot Catchup", ValueText = "Inspection writes record -> RAM observer notes hull -> 1 s tick reads <= 64 hulls & saves cursor first", Detail = "Strict writer separation keeps the ActionStateChanged observer RAM-only while the 1-second registry.unwarranted tick drains up to 64 hulls per fire, saving each hull's cursor before committing terminal canon lines and recovering all hulls across restarts at boot." });
+            plan.Rules.Add(new UnwarrantedRegistryChronicleRuleRow { Id = "chronicle_bounds_dual_replay_guard_and_corrupt_key_hold", Label = "65,536-Hull / 64-Find Ring Cap, Dual Replay Guard & Corrupt-Document Hold", ValueText = "MAX_HULLS = 65,536 · FINDS_PER_HULL = 64 · cursor + tacsim.registry.unwarranted/<hull>/<seq> guard", Detail = "The chronicle caps tracking at 65,536 hulls and 64 ascending findings per hull (draining oldest first), guards against replay via both hull cursor and canon source prefix, and halts chronicling until staff repair if the stored document fails to decode." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39682,5 +39726,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class MindOrderLossProbesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindOrderLossProbesRulesPlan
+    {
+        public int ObservedPhasesCount = 4;
+        public int MaximumThinksBudget = 64;
+        public int TrackedFactBitsCount = 8;
+        public bool CreditsFactsOnlyAfterAnswerLands = true;
+        public bool ExpiryBudgetCoversTtlPlusOneFullPass = true;
+        public List<MindOrderLossProbesRuleRow> Rules { get; } = new List<MindOrderLossProbesRuleRow>();
+        public string Status = "mind_order_loss_probes_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class UnwarrantedRegistryChronicleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnwarrantedRegistryChronicleRulesPlan
+    {
+        public int TickIntervalSeconds = 1;
+        public int HullsPerTickLimit = 64;
+        public int FindsRetainedPerHull = 64;
+        public int MaxTrackedHulls = 65536;
+        public bool PublicCanonLineNamesNobodyAndAdvancesRedDies = true;
+        public List<UnwarrantedRegistryChronicleRuleRow> Rules { get; } = new List<UnwarrantedRegistryChronicleRuleRow>();
+        public string Status = "unwarranted_registry_chronicle_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckCoopCommand = "+coop";
     }
 }
