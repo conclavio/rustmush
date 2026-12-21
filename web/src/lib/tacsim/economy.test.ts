@@ -423,6 +423,8 @@ import {
   buildSkyChartPanelRulesAdvisor,
   buildFrozenQuestCatalogBoundsRulesAdvisor,
   buildSpaceWeaponsMountsRulesAdvisor,
+  buildAuthoredSpaceMountBoundsRulesAdvisor,
+  buildTitledPortPlantsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10443,5 +10445,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wpn.checkShipCommand).toBe("+ship");
     expect(wpn.checkBayShipCommand).toBe("+bay ship");
     expect(wpn.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave VN: exposes authored space mount/fit bounds (2,000 km, 250 ms/5 s floors, 16 mounts, 64 decoys) and titled port plants monotonic growth rules", () => {
+    // 1. Authored Space Mount & Fit Bounds
+    const mnt = buildAuthoredSpaceMountBoundsRulesAdvisor({});
+    expect(mnt.status).toBe("authored_space_mount_bounds_rules_ready");
+    expect(mnt.maxSpaceRangeM).toBe(2000000);
+    expect(mnt.autoDefenseCycleFloorMs).toBe(250);
+    expect(mnt.offensiveFireCycleFloorMs).toBe(5000);
+    expect(mnt.maxSpaceCycleMs).toBe(3600000);
+    expect(mnt.maxSpaceDamage).toBe(100000);
+    expect(mnt.maxSalvo).toBe(8);
+    expect(mnt.maxMagazine).toBe(60000);
+    expect(mnt.maxPdMagazine).toBe(1000000);
+    expect(mnt.maxFitMounts).toBe(16);
+    expect(mnt.maxDecoys).toBe(64);
+    expect(mnt.maxRcs).toBe(10000);
+    expect(mnt.rules).toHaveLength(3);
+    expect(mnt.checkShipCommand).toBe("+ship");
+    expect(mnt.checkBayShipCommand).toBe("+bay ship");
+    expect(mnt.checkYardCommand).toBe("+yard");
+
+    // 2. Titled Port Plants & Monotonic Yard Capability Growth
+    const pln = buildTitledPortPlantsRulesAdvisor({});
+    expect(pln.status).toBe("titled_port_plants_rules_ready");
+    expect(pln.facilityBlockKindsCount).toBe(3);
+    expect(pln.refinerySlotsCount).toBe(1);
+    expect(pln.refineryIsOwnerOnlyUnbooked).toBe(true);
+    expect(pln.preservesOwnerHeldBuyerTermsAcrossLaneUpdates).toBe(true);
+    expect(pln.allowsMonotonicCapabilityGrowthWithoutDrift).toBe(true);
+    expect(pln.refusesDroppedCapabilityOrSlotCountDrift).toBe(true);
+    expect(pln.rules).toHaveLength(3);
+    expect(pln.checkWorksCommand).toBe("+works");
+    expect(pln.checkYardCommand).toBe("+yard");
+    expect(pln.checkMarketCommand).toBe("+market");
   });
 });

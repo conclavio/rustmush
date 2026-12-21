@@ -30875,6 +30875,57 @@ namespace TacSim.UI
             plan.Rules.Add(new SpaceWeaponsMountsRuleRow { Id = "torpedo_flight_cap_pdc_defaults_and_compact_magazine_accounting", Label = "90 s Torpedo Cap, Automatic PDC Bursts (500 ms / 50 dmg) & Compact Magazines", ValueText = "90,000 ms torpedo flight · 100 integrity · 500 ms PDC burst (50 dmg) · fired_since_full tracks max", Detail = "Guided torpedoes inherit launcher velocity with a 90,000 ms (90 s) flight cap and 100 default integrity, countered by automatic PDC bursts (500 ms cooldown, 50 damage/burst) or defense-mode lasers, while fired_since_full preserves magazine_max for mind reads while keeping idle saves compact." });
             return plan;
         }
+
+        public static AuthoredSpaceMountBoundsRulesPlan BuildAuthoredSpaceMountBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AuthoredSpaceMountBoundsRulesPlan
+            {
+                MaxSpaceRangeM = 2000000,
+                AutoDefenseCycleFloorMs = 250,
+                OffensiveFireCycleFloorMs = 5000,
+                MaxSpaceCycleMs = 3600000,
+                MaxSpaceDamage = 100000,
+                MaxSalvo = 8,
+                MaxMagazine = 60000,
+                MaxPdMagazine = 1000000,
+                MaxFitMounts = 16,
+                MaxDecoys = 64,
+                MaxRcs = 10000,
+                Status = "authored_space_mount_bounds_rules_ready",
+                StatusLabel = "2,000 km Cap · 250 ms Auto / 5 s Fire Floor · 8 Salvo · 16 Mounts · 64 Decoys · Strict Fit Check",
+                AdvisoryNote = "Authored space_mount and space_fit definitions cap reach at 2,000 km (2,000,000 m), split cycle floors at 250 ms for auto defense/PDC vs 5 s for player/mind offensive fire, cap salvos at 8, magazines at 60,000 (1,000,000 PDC), and hull fits at 16 mounts, 64 decoys, and 10,000 RCS.",
+                CheckShipCommand = "+ship",
+                CheckBayShipCommand = "+bay ship",
+                CheckYardCommand = "+yard"
+            };
+            plan.Rules.Add(new AuthoredSpaceMountBoundsRuleRow { Id = "space_mount_reach_and_split_cycle_floors", Label = "2,000 km Space Reach Cap & Split 250 ms Auto vs 5 s Offensive Cycle Floors", ValueText = "Max 2,000,000 m (2,000 km) · 250 ms auto defense/PDC floor · 5,000 ms player/mind offense floor · 1 hr cap", Detail = "Authored space_mount rows extend reach up to 2,000,000 meters (2,000 km, vs ground's 100 km cap) and enforce split cycle floors: 250 ms (one bubble substep) for automatic point defense and defense-mode lasers, and 5,000 ms (5 s) for player- or mind-fired tubes, offense lasers, and spinal guns." });
+            plan.Rules.Add(new AuthoredSpaceMountBoundsRuleRow { Id = "salvo_ballistic_and_magazine_hard_ceilings", Label = "Hard Ballistic & Magazine Caps (8 Salvo, 100k Damage, 60k Tubes / 1M PDC)", ValueText = "Max 8 salvo · 100,000 damage · 10,000 m/s^2 torpedo · 100,000 m/s dv · 60,000 mag · 1,000,000 PDC ammo", Detail = "Catalog build rejects any space_mount exceeding 8 tubes per salvo, 100,000 single-hit damage, 10,000 m/s^2 (1,000 g) torpedo acceleration, 100,000 m/s torpedo delta-v, 1,000–1,000,000 m/s spinal muzzle speed, 10,000 burst rounds, 60,000 tube/spinal magazine, or 1,000,000 PDC magazine." });
+            plan.Rules.Add(new AuthoredSpaceMountBoundsRuleRow { Id = "space_fit_hull_caps_and_strict_mode_reference_validation", Label = "Hull space_fit Caps (16 Mounts, 64 Decoys, 10k RCS) & Strict Fit Validation", ValueText = "Max 16 mounts/hull · max 64 decoys · max 10,000 RCS · fit binds exact laser modes & magazine rules", Detail = "Each hull's space_fit carries at most 16 mounts, 64 decoy canisters, and 10,000 RCS, with Catalog::build refusing duplicate ids across packs, invalid unit/mount references, magazines on lasers, or disallowed laser start modes." });
+            return plan;
+        }
+
+        public static TitledPortPlantsRulesPlan BuildTitledPortPlantsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TitledPortPlantsRulesPlan
+            {
+                FacilityBlockKindsCount = 3,
+                RefinerySlotsCount = 1,
+                RefineryIsOwnerOnlyUnbooked = true,
+                PreservesOwnerHeldBuyerTermsAcrossLaneUpdates = true,
+                AllowsMonotonicCapabilityGrowthWithoutDrift = true,
+                RefusesDroppedCapabilityOrSlotCountDrift = true,
+                Status = "titled_port_plants_rules_ready",
+                StatusLabel = "Refinery/Works/Yard Blocks · Capability-Gated Heavy Yards · Titled Owner-Held Sales · Monotonic Growth",
+                AdvisoryNote = "Port plants open 3 titled facility blocks (1-slot unbooked owner-only refinery, public works, and capability-gated light/heavy yards): sold owner-held facilities keep buyer ownership and terms across lane updates, while preflight permits monotonic capability growth in place and refuses slot-count or dropped-capability drift.",
+                CheckWorksCommand = "+works",
+                CheckYardCommand = "+yard",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new TitledPortPlantsRuleRow { Id = "three_port_plant_blocks_and_capability_gated_yards", Label = "3 Port Plant Blocks (Refinery, Works, Yard) & Capability-Gated Heavy Yards", ValueText = "Refinery (1 owner-only unbooked smelt slot) · Works (public slots) · Yard (light vs heavy capability)", Detail = "Each port authors up to 3 facility blocks on physical rooms: a 1-slot owner-only unbooked refinery for vendor mill smelting, public works slots with booking and per-work fees, and yards gated strictly by capability (Ceres light tacsim.yard vs Stickney heavy tacsim.yard.heavy)." });
+            plan.Rules.Add(new TitledPortPlantsRuleRow { Id = "titled_facility_asset_sale_preserves_owner_held_terms", Label = "Registry-Titled Facility Rooms & Owner-Held Preservation Across Lane Updates", ValueText = "Titled to operator on open · sellable as market asset · buyer ownership & terms preserved on re-apply", Detail = "Every port plant room is titled to its operator under the registry issuer so it can be sold via market asset sale; once owner-held by a buyer, lane preflight accepts it as authored and re-terming leaves buyer ownership and buyer terms untouched." });
+            plan.Rules.Add(new TitledPortPlantsRuleRow { Id = "monotonic_capability_growth_and_zero_drift_preflight", Label = "Monotonic Capability Growth In-Place vs Strict Slot & Drop-Drift Refusal", ValueText = "Adding capabilities widens in place (same revision) · slot count change or dropped capability refused", Detail = "Lane upgrades may monotonically grow a facility's capability set in place without bumping revision, while any dropped capability or changed slot count is flagged as drift and refused during preflight before any world write." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41968,5 +42019,60 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckBayShipCommand = "+bay ship";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class AuthoredSpaceMountBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AuthoredSpaceMountBoundsRulesPlan
+    {
+        public int MaxSpaceRangeM = 2000000;
+        public int AutoDefenseCycleFloorMs = 250;
+        public int OffensiveFireCycleFloorMs = 5000;
+        public int MaxSpaceCycleMs = 3600000;
+        public int MaxSpaceDamage = 100000;
+        public int MaxSalvo = 8;
+        public int MaxMagazine = 60000;
+        public int MaxPdMagazine = 1000000;
+        public int MaxFitMounts = 16;
+        public int MaxDecoys = 64;
+        public int MaxRcs = 10000;
+        public List<AuthoredSpaceMountBoundsRuleRow> Rules { get; } = new List<AuthoredSpaceMountBoundsRuleRow>();
+        public string Status = "authored_space_mount_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckBayShipCommand = "+bay ship";
+        public string CheckYardCommand = "+yard";
+    }
+
+    public sealed class TitledPortPlantsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TitledPortPlantsRulesPlan
+    {
+        public int FacilityBlockKindsCount = 3;
+        public int RefinerySlotsCount = 1;
+        public bool RefineryIsOwnerOnlyUnbooked = true;
+        public bool PreservesOwnerHeldBuyerTermsAcrossLaneUpdates = true;
+        public bool AllowsMonotonicCapabilityGrowthWithoutDrift = true;
+        public bool RefusesDroppedCapabilityOrSlotCountDrift = true;
+        public List<TitledPortPlantsRuleRow> Rules { get; } = new List<TitledPortPlantsRuleRow>();
+        public string Status = "titled_port_plants_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckYardCommand = "+yard";
+        public string CheckMarketCommand = "+market";
     }
 }
