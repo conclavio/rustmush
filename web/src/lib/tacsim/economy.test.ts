@@ -549,6 +549,8 @@ import {
   buildSimControlHandoffRulesAdvisor,
   buildSimRouteLegHazardsRulesAdvisor,
   buildSimPersonnelCaptureRulesAdvisor,
+  buildEconomyMoneyCensusRulesAdvisor,
+  buildEconomyEscalationLadderRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12504,5 +12506,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cap.checkShipCommand).toBe("+ship");
     expect(cap.checkCrewCommand).toBe("+sortie/crew");
     expect(cap.checkPassageCommand).toBe("+passage");
+  });
+
+  it("Wave XY: exposes zero-sum money census (168 IC days, 4 currencies, 262,144 scan, 5 classes) and 4-level escalation ladder (9 kinds, 16 boot cap, 7d GC) rules", () => {
+    // 1. Zero-Sum Money Census
+    const cns = buildEconomyMoneyCensusRulesAdvisor({});
+    expect(cns.status).toBe("economy_money_census_rules_ready");
+    expect(cns.censusSchemaVersion).toBe(1);
+    expect(cns.icDaySecs).toBe(86400);
+    expect(cns.maxRowsPerInstrument).toBe(168);
+    expect(cns.maxTrackedInstruments).toBe(4);
+    expect(cns.maxAccountsScannedPerReading).toBe(262144);
+    expect(cns.maxSystemAccountsNamed).toBe(256);
+    expect(cns.holdingClassesCount).toBe(5);
+    expect(cns.defaultShownRows).toBe(7);
+    expect(cns.maxShownRows).toBe(28);
+    expect(cns.zeroSumHoldingsPlusSystemBalancesIdentity).toBe(true);
+    expect(cns.rules).toHaveLength(3);
+    expect(cns.checkMarketCommand).toBe("+market");
+    expect(cns.checkCreditCommand).toBe("+credit");
+    expect(cns.checkCoopCommand).toBe("+coop");
+
+    // 2. Graded 4-Level Economy Escalation Ladder
+    const esc = buildEconomyEscalationLadderRulesAdvisor({});
+    expect(esc.status).toBe("economy_escalation_ladder_rules_ready");
+    expect(esc.ladderLevelsCount).toBe(4);
+    expect(esc.escalationKindsCount).toBe(9);
+    expect(esc.maxEscalationContextBytes).toBe(1024);
+    expect(esc.maxRecommendedCommands).toBe(4);
+    expect(esc.escalationGcAfterRealSecs).toBe(604800);
+    expect(esc.maxBootEscalations).toBe(16);
+    expect(esc.level2SuspendsOnlyAffectedSubjectNeverWholeWorld).toBe(true);
+    expect(esc.unreadableLeafEscalationSkippedLoudlyAtBoot).toBe(true);
+    expect(esc.rules).toHaveLength(3);
+    expect(esc.checkCreditCommand).toBe("+credit");
+    expect(esc.checkMarketCommand).toBe("+market");
+    expect(esc.checkCoopCommand).toBe("+coop");
   });
 });

@@ -56146,3 +56146,143 @@ export function buildSimPersonnelCaptureRulesAdvisor(
     checkPassageCommand: "+passage",
   };
 }
+
+export interface EconomyMoneyCensusRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyMoneyCensusRulesPlan {
+  censusSchemaVersion: number;
+  icDaySecs: number;
+  maxRowsPerInstrument: number;
+  maxTrackedInstruments: number;
+  maxAccountsScannedPerReading: number;
+  maxSystemAccountsNamed: number;
+  holdingClassesCount: number;
+  defaultShownRows: number;
+  maxShownRows: number;
+  zeroSumHoldingsPlusSystemBalancesIdentity: boolean;
+  rules: EconomyMoneyCensusRuleRow[];
+  status: "economy_money_census_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyMoneyCensusRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyMoneyCensusRulesPlan {
+  const rules: EconomyMoneyCensusRuleRow[] = [
+    {
+      id: "daily_ic_balance_diff_measures_sources_sinks_and_zero_sum_drift",
+      label: "Daily IC Balance Readings Track Net Mint, Sinks & Zero-Sum Drift",
+      valueText: "86,400 IC s/day · System balance fall = net mint, rise = fee sink · Holdings + System = 0",
+      detail: "Because journal entries carry wall stamps while the IC clock can re-anchor across restarts, the money census diffs daily balance readings so every currency keeps zero-sum identity (net system mint equals holdings change, drift 0 unless scan-capped).",
+    },
+    {
+      id: "bounded_168_row_history_4_instruments_262144_scan_and_256_system_cap",
+      label: "Bounded 168-Row Week Window, 4 Currencies & 262,144-Account Scan Cap",
+      valueText: "Schema v1 · 168 rows (1 real week at 24:1) · Up to 4 currencies · 262,144 scan · 256 system accounts",
+      detail: "The census document stores up to 168 daily rows across at most 4 currency instruments, scanning up to 262,144 accounts on day rollover and naming up to 256 system accounts (summing any excess) with 7 default / 28 max displayed rows.",
+    },
+    {
+      id: "five_holding_classes_separate_system_flows_from_lane_house_org_player",
+      label: "5 Holding Classes Separate System Flows From Lane, House, Org & Players",
+      valueText: "Classes: lane, house, org, player, other · System principals are flows only, never holdings",
+      detail: "MoneyCensusHook classifies organizations into lane institutions, Houses, or general organizations alongside players and other objects, while system principals always report as flow sources or sinks rather than holdings.",
+    },
+  ];
+  return {
+    censusSchemaVersion: 1,
+    icDaySecs: 86400,
+    maxRowsPerInstrument: 168,
+    maxTrackedInstruments: 4,
+    maxAccountsScannedPerReading: 262144,
+    maxSystemAccountsNamed: 256,
+    holdingClassesCount: 5,
+    defaultShownRows: 7,
+    maxShownRows: 28,
+    zeroSumHoldingsPlusSystemBalancesIdentity: true,
+    rules,
+    status: "economy_money_census_rules_ready",
+    statusLabel: "168 IC-Day Window · 4 Currencies · 262k Scan Cap · Zero-Sum Mint/Sink Identity",
+    advisoryNote:
+      "The money census snapshots daily IC balances across up to 4 currencies and 168 rows (1 real week at 24:1, 262,144-account scan cap), classifying holdings across 5 classes while verifying zero-sum net system mint against holdings change.",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface EconomyEscalationLadderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyEscalationLadderRulesPlan {
+  ladderLevelsCount: number;
+  escalationKindsCount: number;
+  maxEscalationContextBytes: number;
+  maxRecommendedCommands: number;
+  escalationGcAfterRealSecs: number;
+  maxBootEscalations: number;
+  level2SuspendsOnlyAffectedSubjectNeverWholeWorld: boolean;
+  unreadableLeafEscalationSkippedLoudlyAtBoot: boolean;
+  rules: EconomyEscalationLadderRuleRow[];
+  status: "economy_escalation_ladder_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyEscalationLadderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyEscalationLadderRulesPlan {
+  const rules: EconomyEscalationLadderRuleRow[] = [
+    {
+      id: "four_level_graded_ladder_resolves_locally_and_isolates_fault_subjects",
+      label: "4-Level Escalation Ladder Isolates Local Faults From World Freezes",
+      valueText: "Level 0 resolve · Level 1 inform · Level 2 page & suspend subject only · Level 3 whole-economy freeze",
+      detail: "The economy auto-resolves determinable outcomes at level 0, logs informational notes at level 1, suspends only the single affected subject at level 2 (never halting unrelated players), and reserves level-3 whole-economy freeze for untrusted journal integrity.",
+    },
+    {
+      id: "nine_escalation_kinds_per_subject_dedupe_and_separate_announcement_subject",
+      label: "9 Typed Escalation Kinds With Per-Subject Deduplication",
+      valueText: "9 kinds (SettlementRefused..AllocatorExhausted) · Per-subject dedupe · Dropped notices never mask freeze",
+      detail: "All nine escalation kinds deduplicate one open alert per subject across obligations, holds, contracts, housing, and cadences, keeping dropped announcements on their own subject so they can never suppress a level-3 freeze record.",
+    },
+    {
+      id: "bounded_1kib_diagnosis_4_commands_16_boot_cap_and_7_day_gc",
+      label: "1 KiB Diagnosis, Up to 4 Prefilled Commands, 16 Boot Cap & 7-Day GC",
+      valueText: "Max 1,024B context · Up to 4 prefilled commands · Max 16 boot alerts · Acknowledged records GC after 7 real days",
+      detail: "Level-2 and level-3 leaf records cap context at 1,024 bytes, attach up to 4 ready-to-run commands, cap boot-time alerts at 16 (still suspending excess broken subjects), skip unreadable leaf docs loudly without failing boot, and expire 7 real days after acknowledgment.",
+    },
+  ];
+  return {
+    ladderLevelsCount: 4,
+    escalationKindsCount: 9,
+    maxEscalationContextBytes: 1024,
+    maxRecommendedCommands: 4,
+    escalationGcAfterRealSecs: 604800,
+    maxBootEscalations: 16,
+    level2SuspendsOnlyAffectedSubjectNeverWholeWorld: true,
+    unreadableLeafEscalationSkippedLoudlyAtBoot: true,
+    rules,
+    status: "economy_escalation_ladder_rules_ready",
+    statusLabel: "4-Level Ladder · 9 Kinds · Subject-Only Level-2 Pause · 16 Boot Cap · 7d GC",
+    advisoryNote:
+      "The graded 4-level escalation ladder handles 9 fault kinds by resolving determinable outcomes automatically, suspending only the affected subject at level 2 (max 16 boot alerts, 1,024-byte context, 4 prefilled commands, 7-day GC after acknowledgment), and reserving level-3 freezes for journal integrity faults.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
