@@ -2778,6 +2778,15 @@ namespace TacSim.UI
         private Button _tacRepWorksBtn;
         public MarketOneStepBuyRulesPlan LatestMarketOneStepBuyRules { get; private set; }
         public TacticsComponentReplacementRulesPlan LatestTacticsComponentReplacementRules { get; private set; }
+        // Wave XP (PR 255): Bay Refit Part Custody Lifecycle + Haul Carriage Leg Transfers
+        private Button _invBayBayBtn;
+        private Button _invBayQuoteBtn;
+        private Button _invBayWorksBtn;
+        private Button _invCarShipBtn;
+        private Button _invCarMarketBtn;
+        private Button _invCarChartBtn;
+        public InventoryBayPartCustodyRulesPlan LatestInventoryBayPartCustodyRules { get; private set; }
+        public InventoryHaulCarriageRulesPlan LatestInventoryHaulCarriageRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5374,6 +5383,12 @@ namespace TacSim.UI
                 "tac_rep_core" => _tacRepCoreBtn,
                 "tac_rep_bay" => _tacRepBayBtn,
                 "tac_rep_works" => _tacRepWorksBtn,
+                "inv_bay_bay" => _invBayBayBtn,
+                "inv_bay_quote" => _invBayQuoteBtn,
+                "inv_bay_works" => _invBayWorksBtn,
+                "inv_car_ship" => _invCarShipBtn,
+                "inv_car_market" => _invCarMarketBtn,
+                "inv_car_chart" => _invCarChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8581,6 +8596,14 @@ namespace TacSim.UI
             _tacRepCoreBtn = null;
             _tacRepBayBtn = null;
             _tacRepWorksBtn = null;
+            LatestInventoryBayPartCustodyRules = null;
+            LatestInventoryHaulCarriageRules = null;
+            _invBayBayBtn = null;
+            _invBayQuoteBtn = null;
+            _invBayWorksBtn = null;
+            _invCarShipBtn = null;
+            _invCarMarketBtn = null;
+            _invCarChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15315,6 +15338,14 @@ namespace TacSim.UI
             _tacRepCoreBtn = null;
             _tacRepBayBtn = null;
             _tacRepWorksBtn = null;
+            LatestInventoryBayPartCustodyRules = null;
+            LatestInventoryHaulCarriageRules = null;
+            _invBayBayBtn = null;
+            _invBayQuoteBtn = null;
+            _invBayWorksBtn = null;
+            _invCarShipBtn = null;
+            _invCarMarketBtn = null;
+            _invCarChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24829,6 +24860,36 @@ namespace TacSim.UI
                 SetRect(_tacRepBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _tacRepWorksBtn = CreateButton(repcXo.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(repWorksCmdXo));
                 SetRect(_tacRepWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestInventoryBayPartCustodyRules = TacSimEconomyParsers.BuildInventoryBayPartCustodyRulesAdvisor(tradeForIndustry);
+                var bayXp = LatestInventoryBayPartCustodyRules;
+                var baycXp = CreateCardRow(_industryOrderCardsRoot, "InventoryBayPartCustodyRulesCard", new Color(0.22f, 0.25f, 0.27f, 0.96f), 40f);
+                var baylXp = CreateText(baycXp.transform, $"[BAY PART CUSTODY: {bayXp.StatusLabel}] {bayXp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(baylXp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bayBayCmdXp = bayXp.CheckBayCommand;
+                string bayQuoteCmdXp = bayXp.CheckQuoteCommand;
+                string bayWorksCmdXp = bayXp.CheckWorksCommand;
+                _invBayBayBtn = CreateButton(baycXp.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bayBayCmdXp));
+                SetRect(_invBayBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _invBayQuoteBtn = CreateButton(baycXp.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bayQuoteCmdXp));
+                SetRect(_invBayQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _invBayWorksBtn = CreateButton(baycXp.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bayWorksCmdXp));
+                SetRect(_invBayWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestInventoryHaulCarriageRules = TacSimEconomyParsers.BuildInventoryHaulCarriageRulesAdvisor(tradeForIndustry);
+                var carXp = LatestInventoryHaulCarriageRules;
+                var carcXp = CreateCardRow(_industryOrderCardsRoot, "InventoryHaulCarriageRulesCard", new Color(0.24f, 0.24f, 0.21f, 0.96f), 40f);
+                var carlXp = CreateText(carcXp.transform, $"[HAUL CARRIAGE: {carXp.StatusLabel}] {carXp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(carlXp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string carShipCmdXp = carXp.CheckShipCommand;
+                string carMarketCmdXp = carXp.CheckMarketCommand;
+                string carChartCmdXp = carXp.CheckChartCommand;
+                _invCarShipBtn = CreateButton(carcXp.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(carShipCmdXp));
+                SetRect(_invCarShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _invCarMarketBtn = CreateButton(carcXp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(carMarketCmdXp));
+                SetRect(_invCarMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _invCarChartBtn = CreateButton(carcXp.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(carChartCmdXp));
+                SetRect(_invCarChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -33394,6 +33394,52 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsComponentReplacementRuleRow { Id = "opaque_replacement_patch_and_trusted_multi_owner_composition", Label = "Opaque ReplacementPatch & Trusted Multi-Owner Custody/Fee Pairing", ValueText = "Policy returns ReplacementChoice (target + incoming) only · Tactics emits ReplacementJournal for custody", Detail = "Tactics independently validates the entire structural replacement behind an opaque ReplacementPatch and outputs a read-only ReplacementJournal, while trusted composition pairs custody, fees, title, and work-order owners." });
             return plan;
         }
+
+        public static InventoryBayPartCustodyRulesPlan BuildInventoryBayPartCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryBayPartCustodyRulesPlan
+            {
+                BoundIndustryActionsCount = 3,
+                MaxBayPartOperations = 8192,
+                CustodyStatesCount = 3,
+                CustodyFormatVersion = 1,
+                InstallReturnsRemovedPartToSameStoresAsNewLot = true,
+                HeldPartCannotBeMovedSplitOrSoldByOrdinaryVerbs = true,
+                Status = "inventory_bay_part_custody_rules_ready",
+                StatusLabel = "3 Bound Bay Actions · 8,192 Op Cap · In-Place Hold · Displaced Part Returned",
+                AdvisoryNote = "Bay refit part custody binds strictly to Industry's 3 v1 bay actions (accept/install/cancel, 8,192 op cap): accept locks the 1-unit part lot in place in bay stores, install consumes it and returns any removed part to the same stores as a new lot, and cancel releases the hold.",
+                CheckBayCommand = "+bay ship",
+                CheckQuoteCommand = "+bay/quote ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new InventoryBayPartCustodyRuleRow { Id = "three_bound_industry_bay_refit_actions_and_8192_operation_cap", Label = "3 Bound Industry Bay-Refit Actions & 8,192 Operation Cap", ValueText = "accept_bay_refit, install_bay_refit, cancel_bay_refit (v1) · Max 8,192 operations · Format v1", Detail = "Trusted composition binds bay part custody exclusively to Industry's three version-1 bay-refit actions—accept, install, and cancel—capped at 8,192 tracked operations with strict format-1 commit integrity." });
+            plan.Rules.Add(new InventoryBayPartCustodyRuleRow { Id = "accept_holds_one_unit_lot_in_bay_stores_locking_ordinary_verbs", Label = "Accept Locks 1-Unit Lot In-Place Inside Bay Stores", ValueText = "BayPartState::Held keeps lot in bay stores · Ordinary verbs cannot move, split, or sell it", Detail = "Accept marks the one-unit part lot held directly inside the bay's stores without relocating it, blocking ordinary inventory verbs from moving, splitting, or listing it until the order finishes." });
+            plan.Rules.Add(new InventoryBayPartCustodyRuleRow { Id = "install_consumes_held_lot_and_returns_removed_part_cancel_releases", Label = "Install Consumes Held Part & Returns Displaced Part; Cancel Releases", ValueText = "Held -> Consumed (removed part returns to same stores as new lot) or Released on cancel", Detail = "Installing consumes the held part lot and deposits any removed component back into the same bay stores as a fresh lot under a distinct terminal commit token, while cancel releases the hold back to normal stock." });
+            return plan;
+        }
+
+        public static InventoryHaulCarriageRulesPlan BuildInventoryHaulCarriageRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryHaulCarriageRulesPlan
+            {
+                WritesPerPoolPerLeg = 1,
+                RejectsSameSourceAndDestinationEndpoint = true,
+                LapsedHoldExpiresAndDebitsInSingleWrite = true,
+                DestinationHoldOutlivesJobWorkPlusTtl = true,
+                CallerDerivedTransferMarkerPreventsReplay = true,
+                MintsNothingAndCarriesLineageIntact = true,
+                Status = "inventory_haul_carriage_leg_rules_ready",
+                StatusLabel = "1 Write/Pool/Leg · Lapsed Deadline Return · Lineage Preserved · Replay Guarded",
+                AdvisoryNote = "Haul carriage moves job-reserved cargo in 1 atomic write per pool—consuming or expiring lapsed source holds, crediting destinations with extended job holds and intact lineage, and guarding each leg against replay via caller-derived inventory.transferred markers.",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new InventoryHaulCarriageRuleRow { Id = "single_write_per_pool_consumes_source_hold_and_credits_destination", Label = "Single-Write Per-Pool Carriage Leg Consumes Source Hold Atomically", ValueText = "1 write per pool per ActionTxn · Rejects from == to & zero qty · Source loses exact destination credit", Detail = "InventoryFamilies::carry moves haul cargo in one atomic write per pool—consuming the job's source hold (or debiting free stock), crediting the destination, and preserving commodity lineage without minting anything." });
+            plan.Rules.Add(new InventoryHaulCarriageRuleRow { Id = "lapsed_deadline_return_and_destination_hold_outliving_job_ttl", Label = "Lapsed Deadline Return & Destination Hold Outliving Job Window", ValueText = "Expired source hold expires & debits in one write · Kept destination hold outlives work + inventory TTL", Detail = "If a source hold passes its deadline, carriage expires and debits it in the same write so overdue cargo can still return; when a leg retains the hold at destination, its deadline extends past job work time plus inventory TTL." });
+            plan.Rules.Add(new InventoryHaulCarriageRuleRow { Id = "caller_derived_transferred_marker_prevents_leg_replay", Label = "Caller-Derived inventory.transferred Marker Prevents Duplicate Legs", ValueText = "One applied marker retained in source ring · Existing marker refuses with AlreadyExists (zero writes on error)", Detail = "Every carriage leg records one caller-derived inventory.transferred marker in the source ring and refuses replays with AlreadyExists while guaranteeing zero writes on any validation or book error." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47222,5 +47268,55 @@ namespace TacSim.UI
         public string CheckCoreCommand = "+core";
         public string CheckBayCommand = "+bay ship";
         public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class InventoryBayPartCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryBayPartCustodyRulesPlan
+    {
+        public int BoundIndustryActionsCount = 3;
+        public int MaxBayPartOperations = 8192;
+        public int CustodyStatesCount = 3;
+        public int CustodyFormatVersion = 1;
+        public bool InstallReturnsRemovedPartToSameStoresAsNewLot = true;
+        public bool HeldPartCannotBeMovedSplitOrSoldByOrdinaryVerbs = true;
+        public List<InventoryBayPartCustodyRuleRow> Rules { get; } = new List<InventoryBayPartCustodyRuleRow>();
+        public string Status = "inventory_bay_part_custody_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckQuoteCommand = "+bay/quote ship";
+        public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class InventoryHaulCarriageRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryHaulCarriageRulesPlan
+    {
+        public int WritesPerPoolPerLeg = 1;
+        public bool RejectsSameSourceAndDestinationEndpoint = true;
+        public bool LapsedHoldExpiresAndDebitsInSingleWrite = true;
+        public bool DestinationHoldOutlivesJobWorkPlusTtl = true;
+        public bool CallerDerivedTransferMarkerPreventsReplay = true;
+        public bool MintsNothingAndCarriesLineageIntact = true;
+        public List<InventoryHaulCarriageRuleRow> Rules { get; } = new List<InventoryHaulCarriageRuleRow>();
+        public string Status = "inventory_haul_carriage_leg_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
     }
 }

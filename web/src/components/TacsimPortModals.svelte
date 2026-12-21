@@ -606,6 +606,8 @@
     buildIndustryDepositCustodyRulesAdvisor,
     buildMarketOneStepBuyRulesAdvisor,
     buildTacticsComponentReplacementRulesAdvisor,
+    buildInventoryBayPartCustodyRulesAdvisor,
+    buildInventoryHaulCarriageRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4336,6 +4338,12 @@
   );
   const liveTacticsComponentReplacementRules = $derived(
     buildTacticsComponentReplacementRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryBayPartCustodyRules = $derived(
+    buildInventoryBayPartCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryHaulCarriageRules = $derived(
+    buildInventoryHaulCarriageRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24087,6 +24095,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsComponentReplacementRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bay Refit Part Custody (Accept Hold · Install Return · Cancel Release)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryBayPartCustodyRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryBayPartCustodyRules.checkQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryBayPartCustodyRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bay refit part custody 3 bound industry actions 8192 operation cap in place store hold displaced part return and cancel release rules">
+                  <div class="order-card-head">
+                    <strong>Bay Part Custody</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryBayPartCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryBayPartCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Haul Carriage Leg Transfers (Job Holds &amp; Deadline Return)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryHaulCarriageRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryHaulCarriageRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryHaulCarriageRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="haul carriage leg transfers single atomic write per pool lapsed deadline return lineage preservation and transfer marker replay guard rules">
+                  <div class="order-card-head">
+                    <strong>Haul Carriage Legs</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryHaulCarriageRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryHaulCarriageRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
