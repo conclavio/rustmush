@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -671,6 +673,612 @@ namespace TacSim.UI
                 }
             }
             return sb.ToString().Replace("\r\n", "\n");
+        }
+
+        // =========================================================================
+        // Cross-Catalog Goods & Multi-Pack Industry Economy Supply Network Matrix
+        // (PR 271 / Engine #153)
+        // =========================================================================
+
+        public sealed class StudioEconomyNetworkPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioEconomyNetworkFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioEconomyPackSummaryRow
+        {
+            public string PackId = string.Empty;
+            public string PackKind = "recipes"; // "goods" | "recipes" | "hulls"
+            public int EntryCount;
+            public int UnderwaterCount;
+            public int UnpricedRefCount;
+            public double AverageMarginPct;
+            public int TotalWorkUnits;
+        }
+
+        public sealed class StudioCatalogEconomyNetworkReport
+        {
+            public int TotalPacks;
+            public int GoodsPackCount;
+            public int RecipePackCount;
+            public int HullPackCount;
+            public int TotalGoods;
+            public int ActiveGoodCount;
+            public int UnusedGoodCount;
+            public int TotalRecipes;
+            public int StandardRecipeCount;
+            public int HullKitRecipeCount;
+            public int RawCount;
+            public int IntermediateCount;
+            public int FinishedCount;
+            public int MaxChainDepth;
+            public string DeepestCommodityId = string.Empty;
+            public int ChokepointCount;
+            public int UnderwaterCount;
+            public int CycleCount;
+            public int UnpricedCount;
+            public readonly List<string> FacilityTags = new List<string>();
+            public readonly List<string> UnusedGoodIds = new List<string>();
+            public int ErrorCount;
+            public int WarningCount;
+            public int NetworkScore;
+            public string Grade = "F";
+            public readonly List<StudioEconomyPackSummaryRow> Packs = new List<StudioEconomyPackSummaryRow>();
+            public readonly List<StudioEconomyNetworkFinding> Findings = new List<StudioEconomyNetworkFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private sealed class ValidEconPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+            public bool HasGoods;
+            public bool HasRecipes;
+        }
+
+        private static double Round1AwayEcon(double val)
+        {
+            double scaled = val * 10.0;
+            double r = scaled >= 0.0 ? Math.Floor(scaled + 0.5) : -Math.Floor(-scaled + 0.5);
+            return r / 10.0;
+        }
+
+        private static string EconomyGradeForScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        public static bool IsGoodsTableDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var arr = doc["goods"].AsArray();
+            if (arr == null) return false;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var item = arr[i];
+                if (item != null && item.IsObject && !string.IsNullOrEmpty(item.Str("id", string.Empty).Trim()))
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool IsRecipePackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            var dict = entries.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var rec = kv.Value;
+                if (rec != null && rec.IsObject &&
+                    string.Equals(rec.Str("kind", string.Empty), "recipe", StringComparison.Ordinal) &&
+                    rec["def"] != null && rec["def"].IsObject)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static StudioCatalogEconomyNetworkReport AuditCatalogEconomyNetwork(
+            IReadOnlyList<StudioEconomyNetworkPackInput> inputs,
+            IReadOnlyList<StudioGoodEntry> fallbackGoods = null)
+        {
+            var rep = new StudioCatalogEconomyNetworkReport();
+            var validPacks = new List<ValidEconPackInput>();
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || input.Doc == null) continue;
+                    bool hasGoods = IsGoodsTableDoc(input.Doc);
+                    bool hasRecipes = IsRecipePackDoc(input.Doc);
+                    if (!hasGoods && !hasRecipes) continue;
+                    var manifest = input.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : (hasGoods ? $"goods_{i + 1}" : $"industry_{i + 1}"));
+                    validPacks.Add(new ValidEconPackInput { PackId = packId, Doc = input.Doc, HasGoods = hasGoods, HasRecipes = hasRecipes });
+                }
+            }
+
+            var goodIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var mergedGoodById = new Dictionary<string, StudioGoodEntry>(StringComparer.Ordinal);
+            int goodsPackCount = 0;
+
+            // Pass 1: collect goods tables
+            for (int pi = 0; pi < validPacks.Count; pi++)
+            {
+                var vp = validPacks[pi];
+                if (!vp.HasGoods) continue;
+                goodsPackCount++;
+                var goodsArr = vp.Doc["goods"].AsArray();
+                int countInPack = 0;
+                int zeroPricedInPack = 0;
+
+                if (goodsArr != null)
+                {
+                    for (int gi = 0; gi < goodsArr.Count; gi++)
+                    {
+                        var raw = goodsArr[gi];
+                        if (raw == null || !raw.IsObject) continue;
+                        string gid = raw.Str("id", string.Empty).Trim();
+                        if (string.IsNullOrEmpty(gid)) continue;
+                        countInPack++;
+
+                        if (!goodIdOwners.TryGetValue(gid, out var owners))
+                        {
+                            owners = new List<string>();
+                            goodIdOwners[gid] = owners;
+                        }
+                        owners.Add(vp.PackId);
+
+                        string rawLabel = raw.Str("label", string.Empty).Trim();
+                        string label = !string.IsNullOrEmpty(rawLabel) ? rawLabel : gid;
+                        string family = raw.Str("family", string.Empty).Trim();
+                        string cls = raw.Str("class", string.Empty).Trim();
+                        string ledgerUnit = raw.Str("ledger_unit", string.Empty).Trim();
+                        string quoteUnit = raw.Str("quote_unit", string.Empty).Trim();
+                        string stowage = raw.Str("stowage", "stow.bulk").Trim();
+                        if (string.IsNullOrEmpty(stowage)) stowage = "stow.bulk";
+                        double refMajor = raw.ContainsKey("reference_major") && raw["reference_major"].IsNumber
+                            ? raw["reference_major"].AsDouble(0.0)
+                            : 0.0;
+                        if (!string.Equals(cls, "kit", StringComparison.Ordinal) &&
+                            !gid.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal) &&
+                            refMajor <= 0.0)
+                        {
+                            zeroPricedInPack++;
+                        }
+
+                        if (!mergedGoodById.ContainsKey(gid))
+                        {
+                            mergedGoodById[gid] = new StudioGoodEntry
+                            {
+                                Id = gid,
+                                Label = label,
+                                Family = family,
+                                GoodClass = cls,
+                                LedgerUnit = ledgerUnit,
+                                QuoteUnit = quoteUnit,
+                                Stowage = stowage,
+                                ReferenceMajor = refMajor,
+                            };
+                        }
+                    }
+                }
+
+                rep.Packs.Add(new StudioEconomyPackSummaryRow
+                {
+                    PackId = vp.PackId,
+                    PackKind = "goods",
+                    EntryCount = countInPack,
+                    UnderwaterCount = 0,
+                    UnpricedRefCount = zeroPricedInPack,
+                    AverageMarginPct = 0.0,
+                    TotalWorkUnits = 0,
+                });
+            }
+
+            if (fallbackGoods != null)
+            {
+                for (int fi = 0; fi < fallbackGoods.Count; fi++)
+                {
+                    var fg = fallbackGoods[fi];
+                    if (fg == null || string.IsNullOrEmpty(fg.Id)) continue;
+                    string gid = fg.Id.Trim();
+                    if (string.IsNullOrEmpty(gid) || mergedGoodById.ContainsKey(gid)) continue;
+                    mergedGoodById[gid] = fg;
+                }
+            }
+
+            var mergedGoods = new List<StudioGoodEntry>(mergedGoodById.Values);
+            mergedGoods.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+
+            // Pass 2: collect recipe/hull packs and merge into unified network
+            var recipeIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var mergedEntriesObj = JsonNode.NewObject();
+            var facilityTagSet = new HashSet<string>(StringComparer.Ordinal);
+            int recipePackCount = 0;
+            int hullPackCount = 0;
+
+            for (int pi = 0; pi < validPacks.Count; pi++)
+            {
+                var vp = validPacks[pi];
+                if (!vp.HasRecipes) continue;
+                var entriesDict = vp.Doc["entries"].AsObject();
+                var rIds = new List<string>();
+                if (entriesDict != null)
+                {
+                    foreach (var kv in entriesDict)
+                    {
+                        if (kv.Value != null && kv.Value.IsObject &&
+                            string.Equals(kv.Value.Str("kind", string.Empty), "recipe", StringComparison.Ordinal) &&
+                            kv.Value["def"] != null && kv.Value["def"].IsObject)
+                        {
+                            rIds.Add(kv.Key);
+                        }
+                    }
+                }
+                rIds.Sort(StringComparer.Ordinal);
+
+                for (int ri = 0; ri < rIds.Count; ri++)
+                {
+                    string rid = rIds[ri];
+                    var entry = entriesDict[rid];
+                    var def = entry["def"];
+
+                    if (!recipeIdOwners.TryGetValue(rid, out var owners))
+                    {
+                        owners = new List<string>();
+                        recipeIdOwners[rid] = owners;
+                    }
+                    owners.Add(vp.PackId);
+
+                    var reqsArr = def["requires"].AsArray();
+                    if (reqsArr != null)
+                    {
+                        for (int q = 0; q < reqsArr.Count; q++)
+                        {
+                            if (reqsArr[q].Kind == JsonKind.String)
+                            {
+                                string tag = reqsArr[q].AsString(string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(tag)) facilityTagSet.Add(tag);
+                            }
+                        }
+                    }
+
+                    if (!mergedEntriesObj.ContainsKey(rid))
+                        mergedEntriesObj[rid] = entry;
+                }
+
+                var subGraph = Build(vp.Doc, mergedGoods);
+                bool allHullKits = subGraph.Recipes.Count > 0;
+                for (int rIdx = 0; rIdx < subGraph.Recipes.Count && allHullKits; rIdx++)
+                {
+                    var rec = subGraph.Recipes[rIdx];
+                    if (rec.Outputs.Count == 0) { allHullKits = false; break; }
+                    for (int oIdx = 0; oIdx < rec.Outputs.Count; oIdx++)
+                    {
+                        if (!rec.Outputs[oIdx].Commodity.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal))
+                        {
+                            allHullKits = false;
+                            break;
+                        }
+                    }
+                }
+                string packKind = allHullKits ? "hulls" : "recipes";
+                if (packKind == "hulls") hullPackCount++;
+                else recipePackCount++;
+
+                int totalWorkUnits = 0;
+                for (int rIdx = 0; rIdx < subGraph.Recipes.Count; rIdx++)
+                    totalWorkUnits += subGraph.Recipes[rIdx].WorkUnits;
+
+                rep.Packs.Add(new StudioEconomyPackSummaryRow
+                {
+                    PackId = vp.PackId,
+                    PackKind = packKind,
+                    EntryCount = subGraph.Recipes.Count,
+                    UnderwaterCount = subGraph.UnderwaterRecipeIds.Count,
+                    UnpricedRefCount = subGraph.UnpricedCommodities.Count,
+                    AverageMarginPct = Round1AwayEcon(subGraph.AverageMarginPct),
+                    TotalWorkUnits = totalWorkUnits,
+                });
+            }
+
+            // Sort pack rows weakest-first deterministically
+            rep.Packs.Sort((a, b) =>
+            {
+                int c = b.UnderwaterCount.CompareTo(a.UnderwaterCount);
+                if (c != 0) return c;
+                c = b.UnpricedRefCount.CompareTo(a.UnpricedRefCount);
+                if (c != 0) return c;
+                c = a.AverageMarginPct.CompareTo(b.AverageMarginPct);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            var mergedDoc = JsonNode.NewObject();
+            mergedDoc["entries"] = mergedEntriesObj;
+            var mergedGraph = Build(mergedDoc, mergedGoods);
+            var resilience = AuditResilience(mergedGraph);
+
+            var referencedCommodities = new HashSet<string>(StringComparer.Ordinal);
+            int hullKitRecipeCount = 0;
+            for (int i = 0; i < mergedGraph.Recipes.Count; i++)
+            {
+                var r = mergedGraph.Recipes[i];
+                bool isHullKit = false;
+                for (int j = 0; j < r.Inputs.Count; j++)
+                    referencedCommodities.Add(r.Inputs[j].Commodity);
+                for (int j = 0; j < r.Outputs.Count; j++)
+                {
+                    string outCid = r.Outputs[j].Commodity;
+                    referencedCommodities.Add(outCid);
+                    if (outCid.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal))
+                        isHullKit = true;
+                }
+                if (isHullKit) hullKitRecipeCount++;
+            }
+
+            int totalGoods = mergedGoods.Count;
+            int activeGoodCount = 0;
+            for (int i = 0; i < mergedGoods.Count; i++)
+            {
+                var g = mergedGoods[i];
+                if (referencedCommodities.Contains(g.Id))
+                {
+                    activeGoodCount++;
+                }
+                else if (!string.Equals(g.GoodClass, "kit", StringComparison.Ordinal) &&
+                         !g.Id.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal))
+                {
+                    rep.UnusedGoodIds.Add(g.Id);
+                }
+            }
+            int unusedGoodCount = rep.UnusedGoodIds.Count;
+            int totalRecipes = mergedGraph.Recipes.Count;
+            int standardRecipeCount = totalRecipes - hullKitRecipeCount;
+
+            rep.FacilityTags.AddRange(facilityTagSet);
+            rep.FacilityTags.Sort(StringComparer.Ordinal);
+
+            int totalPacks = validPacks.Count;
+            if (totalPacks == 0)
+            {
+                rep.Findings.Add(new StudioEconomyNetworkFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_ECONOMY_NETWORK",
+                    TargetId = "network",
+                    Message = "No valid market goods tables or industry recipe packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                var sortedGoodIds = new List<string>(goodIdOwners.Keys);
+                sortedGoodIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedGoodIds.Count; i++)
+                {
+                    string gid = sortedGoodIds[i];
+                    var owners = goodIdOwners[gid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioEconomyNetworkFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_GOOD_ID",
+                            TargetId = gid,
+                            Message = $"Duplicate commodity '{gid}' declared across goods tables: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedRecipeIds = new List<string>(recipeIdOwners.Keys);
+                sortedRecipeIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedRecipeIds.Count; i++)
+                {
+                    string rid = sortedRecipeIds[i];
+                    var owners = recipeIdOwners[rid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioEconomyNetworkFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_RECIPE_ID",
+                            TargetId = rid,
+                            Message = $"Duplicate recipe '{rid}' declared across industry packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < resilience.CycleCommodityIds.Count; i++)
+                {
+                    string cid = resilience.CycleCommodityIds[i];
+                    rep.Findings.Add(new StudioEconomyNetworkFinding
+                    {
+                        Severity = "error",
+                        Code = "CIRCULAR_SUPPLY_CYCLE",
+                        TargetId = cid,
+                        Message = $"Commodity '{cid}' participates in a circular cross-pack crafting cycle.",
+                    });
+                }
+
+                for (int i = 0; i < resilience.ZeroWorkRecipeIds.Count; i++)
+                {
+                    string rid = resilience.ZeroWorkRecipeIds[i];
+                    rep.Findings.Add(new StudioEconomyNetworkFinding
+                    {
+                        Severity = "error",
+                        Code = "ZERO_WORK_RECIPE",
+                        TargetId = rid,
+                        Message = $"Recipe '{rid}' declares non-positive work units (zero-labor exploit risk).",
+                    });
+                }
+
+                if (totalGoods > 0)
+                {
+                    for (int i = 0; i < resilience.UnpricedCommodities.Count; i++)
+                    {
+                        string cid = resilience.UnpricedCommodities[i];
+                        rep.Findings.Add(new StudioEconomyNetworkFinding
+                        {
+                            Severity = "error",
+                            Code = "UNPRICED_RECIPE_COMMODITY",
+                            TargetId = cid,
+                            Message = $"Recipe references commodity '{cid}' which has no reference price in the goods catalog.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < resilience.UnderwaterRecipeIds.Count; i++)
+                {
+                    string rid = resilience.UnderwaterRecipeIds[i];
+                    rep.Findings.Add(new StudioEconomyNetworkFinding
+                    {
+                        Severity = "warning",
+                        Code = "UNDERWATER_RECIPE",
+                        TargetId = rid,
+                        Message = $"Recipe '{rid}' has negative gross margin (input cost exceeds output reference value).",
+                    });
+                }
+
+                for (int i = 0; i < resilience.ChokepointCommodityIds.Count; i++)
+                {
+                    string cid = resilience.ChokepointCommodityIds[i];
+                    rep.Findings.Add(new StudioEconomyNetworkFinding
+                    {
+                        Severity = "warning",
+                        Code = "SINGLE_SOURCE_CHOKEPOINT",
+                        TargetId = cid,
+                        Message = $"Intermediate '{cid}' feeds multiple downstream recipes via a single producer.",
+                    });
+                }
+
+                if (totalGoods > 0 && totalRecipes == 0)
+                {
+                    rep.Findings.Add(new StudioEconomyNetworkFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_GOODS_OR_RECIPES_HALF",
+                        TargetId = "recipes",
+                        Message = "Goods catalog supplied without any industry recipe packs; stage recipes-v2.json or hulls-v2.json to audit supply flows.",
+                    });
+                }
+                else if (totalRecipes > 0 && totalGoods == 0)
+                {
+                    rep.Findings.Add(new StudioEconomyNetworkFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_GOODS_OR_RECIPES_HALF",
+                        TargetId = "goods",
+                        Message = "Industry recipe packs supplied without any market goods catalog; stage market/goods.json to evaluate pricing and margins.",
+                    });
+                }
+            }
+
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (string.Equals(rep.Findings[i].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            int networkScore = totalPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - errorCount * 18 - warningCount * 5));
+            string grade = EconomyGradeForScore(networkScore);
+
+            int chokepointCount = resilience.ChokepointCommodityIds.Count;
+            int underwaterCount = resilience.UnderwaterRecipeIds.Count;
+            int cycleCount = resilience.CycleCommodityIds.Count;
+            int unpricedCount = resilience.UnpricedCommodities.Count;
+
+            rep.TotalPacks = totalPacks;
+            rep.GoodsPackCount = goodsPackCount;
+            rep.RecipePackCount = recipePackCount;
+            rep.HullPackCount = hullPackCount;
+            rep.TotalGoods = totalGoods;
+            rep.ActiveGoodCount = activeGoodCount;
+            rep.UnusedGoodCount = unusedGoodCount;
+            rep.TotalRecipes = totalRecipes;
+            rep.StandardRecipeCount = standardRecipeCount;
+            rep.HullKitRecipeCount = hullKitRecipeCount;
+            rep.RawCount = resilience.RawCount;
+            rep.IntermediateCount = resilience.IntermediateCount;
+            rep.FinishedCount = resilience.FinishedCount;
+            rep.MaxChainDepth = resilience.MaxChainDepth;
+            rep.DeepestCommodityId = resilience.DeepestCommodityId ?? string.Empty;
+            rep.ChokepointCount = chokepointCount;
+            rep.UnderwaterCount = underwaterCount;
+            rep.CycleCount = cycleCount;
+            rep.UnpricedCount = unpricedCount;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.NetworkScore = networkScore;
+            rep.Grade = grade;
+            rep.Summary = $"Economy Network Grade {grade} ({networkScore}%) · {totalGoods} goods × {totalRecipes} recipes ({standardRecipeCount} mfg / {hullKitRecipeCount} hull) · Depth {resilience.MaxChainDepth} · {chokepointCount} chokepoint(s) · {underwaterCount} underwater · {errorCount}e/{warningCount}w";
+
+            var md = new StringBuilder();
+            md.Append("## Cross-Catalog Goods & Industry Economy Network Matrix\n\n");
+            md.Append($"- **Score:** Grade {grade} ({networkScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalPacks} pack(s) ({goodsPackCount} goods / {recipePackCount} recipe / {hullPackCount} hull layup)\n");
+            md.Append($"- **Commodities:** {totalGoods} total ({activeGoodCount} active in crafting / {unusedGoodCount} trade-only) · {resilience.RawCount} raw / {resilience.IntermediateCount} intermediate / {resilience.FinishedCount} finished\n");
+            string deepTag = !string.IsNullOrEmpty(rep.DeepestCommodityId) ? $" ({rep.DeepestCommodityId})" : string.Empty;
+            string facTag = rep.FacilityTags.Count > 0 ? string.Join(", ", rep.FacilityTags) : "none";
+            md.Append($"- **Supply Topology:** {totalRecipes} recipe(s) ({standardRecipeCount} manufacturing / {hullKitRecipeCount} hull kits) · max depth {resilience.MaxChainDepth}{deepTag} · {chokepointCount} chokepoint(s) · {underwaterCount} underwater · {cycleCount} cycle(s) · facilities: {facTag}");
+
+            if (rep.Packs.Count > 0)
+            {
+                md.Append("\n\n### Economy Packs (Weakest First)\n\n");
+                md.Append("| Pack | Kind | Entries | Underwater | Unpriced / Zero | Avg Margin | Work Units |\n");
+                md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var pr = rep.Packs[i];
+                    string marginStr = pr.AverageMarginPct.ToString("0.0", CultureInfo.InvariantCulture);
+                    md.Append($"\n| `{pr.PackId}` | {pr.PackKind} | {pr.EntryCount} | {pr.UnderwaterCount} | {pr.UnpricedRefCount} | {marginStr}% | {pr.TotalWorkUnits} |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
         }
     }
 

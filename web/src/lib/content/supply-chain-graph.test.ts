@@ -1,8 +1,14 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
+  auditCatalogEconomyNetwork,
   auditSupplyChainResilience,
   buildSupplyChainGraph,
   formatSupplyChainResilienceMarkdown,
+  isGoodsTableDoc,
+  isRecipePackDoc,
 } from "./supply-chain-graph";
 import type { GoodCatalogEntry } from "./store";
 
@@ -103,5 +109,44 @@ describe("supply-chain-graph", () => {
     expect(md).toContain("CIRCULAR_CRAFT_CYCLE");
     expect(md).toContain("UNDERWATER_RECIPE");
     expect(md.includes("\r\n")).toBe(false);
+  });
+
+  it("cross-audits real shipped market/goods.json + industry/recipes-v2.json + industry/hulls-v2.json (PR 271)", () => {
+    const contentDir = path.resolve(__dirname, "../../../../crates/tacsim/content");
+    const goodsDoc = JSON.parse(readFileSync(path.join(contentDir, "market/goods.json"), "utf-8")) as JsonValue;
+    const recipesDoc = JSON.parse(readFileSync(path.join(contentDir, "industry/recipes-v2.json"), "utf-8")) as JsonValue;
+    const hullsDoc = JSON.parse(readFileSync(path.join(contentDir, "industry/hulls-v2.json"), "utf-8")) as JsonValue;
+
+    expect(isGoodsTableDoc(goodsDoc)).toBe(true);
+    expect(isRecipePackDoc(goodsDoc)).toBe(false);
+    expect(isRecipePackDoc(recipesDoc)).toBe(true);
+    expect(isRecipePackDoc(hullsDoc)).toBe(true);
+    expect(isGoodsTableDoc(null)).toBe(false);
+    expect(isRecipePackDoc(null)).toBe(false);
+
+    const rep = auditCatalogEconomyNetwork([
+      { packId: "market/goods.json", doc: goodsDoc },
+      { packId: "industry/recipes-v2.json", doc: recipesDoc },
+      { packId: "industry/hulls-v2.json", doc: hullsDoc },
+    ]);
+    expect(rep.totalPacks).toBe(3);
+    expect(rep.goodsPackCount).toBe(1);
+    expect(rep.recipePackCount).toBe(1);
+    expect(rep.hullPackCount).toBe(1);
+    expect(rep.totalGoods).toBe(53);
+    expect(rep.totalRecipes).toBe(45);
+    expect(rep.standardRecipeCount).toBe(28);
+    expect(rep.hullKitRecipeCount).toBe(17);
+    expect(rep.maxChainDepth).toBeGreaterThanOrEqual(3);
+    expect(rep.errorCount).toBe(0);
+    expect(rep.unpricedCount).toBe(0);
+    expect(rep.cycleCount).toBe(0);
+    expect(rep.grade).toBe("B");
+    expect(rep.markdownReport).toContain("## Cross-Catalog Goods & Industry Economy Network Matrix");
+
+    const empty = auditCatalogEconomyNetwork([]);
+    expect(empty.networkScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_ECONOMY_NETWORK"]);
   });
 });

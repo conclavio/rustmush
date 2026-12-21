@@ -28105,5 +28105,599 @@
       "summary": "Space Ordnance Matrix Grade A (94%) · 6 fit(s) (4 warship / 2 hauler) × 0 mount(s) (0/4 families) · 0/34 slots linked · 0e/1w",
       "markdownReport": "## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix\n\n- **Score:** Grade A (94%) — 0 error(s), 1 warning(s)\n- **Packs:** 1 pack(s) (1/1 release-ready · 1 fit pack(s) / 0 mount pack(s))\n- **Ship Fits:** 6 fit(s) (4 warship / 2 hauler / 0 unscreened) · 0/34 mount slot(s) linked (0 unresolved)\n- **Space Mounts:** 0 mount(s) (0 fitted / 0 unused) · Families 0/4 (none)\n\n### Ship Fits (Weakest First)\n\n| Fit | Hull | Screen | Slots Linked | Sustained dmg/min | Fit Score |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n| `tacsim.space_fit.corvette` (Republic Customs corvette) | `tacsim.unit.corvette` | warship (2.0) | 0/6 | 0 | 100% |\n| `tacsim.space_fit.corvette_interdictor` (Interdictor picket) | `tacsim.unit.corvette` | warship (2.0) | 0/6 | 0 | 100% |\n| `tacsim.space_fit.dray` (Dray bulk hauler) | `tacsim.unit.dray` | hauler (1.0) | 0/4 | 0 | 100% |\n| `tacsim.space_fit.dray_p` (Dray-P prospector) | `tacsim.unit.dray_p` | hauler (1.0) | 0/4 | 0 | 100% |\n| `tacsim.space_fit.halcyon` (Halcyon cruiser) | `tacsim.unit.halcyon` | warship (2.0) | 0/8 | 0 | 100% |\n| `tacsim.space_fit.raider_heavy` (Belt raider) | `tacsim.unit.raider_heavy` | warship (2.0) | 0/6 | 0 | 100% |\n\n### Findings\n\n- **[WARNING / MISSING_FIT_OR_MOUNT_HALF]** Space fit packs were supplied without any space_mount catalog; stage mounts.json to cross-verify weapon slots."
     }
+  },
+  "catalogEconomyNetworkMatrix": {
+    "healthyEconomyNetwork": [
+      {
+        "packId": "market/goods.json",
+        "doc": {
+          "goods": [
+            {
+              "id": "iron_ore",
+              "label": "Iron Ore",
+              "family": "ores",
+              "class": "raw",
+              "stowage": "stow.bulk",
+              "reference_major": 50
+            },
+            {
+              "id": "carbon_ore",
+              "label": "Carbon Ore",
+              "family": "ores",
+              "class": "raw",
+              "stowage": "stow.bulk",
+              "reference_major": 40
+            },
+            {
+              "id": "structural_alloys",
+              "label": "Structural Alloys",
+              "family": "metals",
+              "class": "trade",
+              "stowage": "stow.bulk",
+              "reference_major": 220
+            },
+            {
+              "id": "industrial_parts",
+              "label": "Industrial Parts",
+              "family": "parts",
+              "class": "trade",
+              "stowage": "stow.bulk",
+              "reference_major": 480
+            },
+            {
+              "id": "provisions",
+              "label": "Crew Provisions",
+              "family": "life",
+              "class": "trade",
+              "stowage": "stow.provisions",
+              "reference_major": 90
+            }
+          ]
+        }
+      },
+      {
+        "packId": "industry/recipes.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.industry.recipes",
+            "version": 1
+          },
+          "entries": {
+            "smelt_alloy": {
+              "kind": "recipe",
+              "def": {
+                "label": "Alloy Smelting",
+                "inputs": [
+                  {
+                    "commodity": "iron_ore",
+                    "units": 2
+                  },
+                  {
+                    "commodity": "carbon_ore",
+                    "units": 1
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "structural_alloys",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "tacsim.works"
+                ],
+                "work_units": 12
+              }
+            },
+            "fab_parts": {
+              "kind": "recipe",
+              "def": {
+                "label": "Parts Fabrication",
+                "inputs": [
+                  {
+                    "commodity": "structural_alloys",
+                    "units": 1
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "industrial_parts",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "tacsim.works"
+                ],
+                "work_units": 20
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "industry/hulls.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.industry.hulls",
+            "version": 1
+          },
+          "entries": {
+            "dray": {
+              "kind": "recipe",
+              "def": {
+                "label": "Dray Hull Layup",
+                "inputs": [
+                  {
+                    "commodity": "structural_alloys",
+                    "units": 40
+                  },
+                  {
+                    "commodity": "industrial_parts",
+                    "units": 10
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "tacsim.hull_kit.dray",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "tacsim.yard"
+                ],
+                "work_units": 120
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedHealthy": {
+      "totalPacks": 3,
+      "goodsPackCount": 1,
+      "recipePackCount": 1,
+      "hullPackCount": 1,
+      "totalGoods": 5,
+      "activeGoodCount": 4,
+      "unusedGoodCount": 1,
+      "totalRecipes": 3,
+      "standardRecipeCount": 2,
+      "hullKitRecipeCount": 1,
+      "rawCount": 2,
+      "intermediateCount": 2,
+      "finishedCount": 1,
+      "maxChainDepth": 3,
+      "deepestCommodityId": "tacsim.hull_kit.dray",
+      "chokepointCount": 1,
+      "underwaterCount": 0,
+      "cycleCount": 0,
+      "unpricedCount": 0,
+      "facilityTags": [
+        "tacsim.works",
+        "tacsim.yard"
+      ],
+      "unusedGoodIds": [
+        "provisions"
+      ],
+      "errorCount": 0,
+      "warningCount": 1,
+      "networkScore": 95,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "industry/hulls.json",
+          "packKind": "hulls",
+          "entryCount": 1,
+          "underwaterCount": 0,
+          "unpricedRefCount": 0,
+          "averageMarginPct": 0,
+          "totalWorkUnits": 120
+        },
+        {
+          "packId": "market/goods.json",
+          "packKind": "goods",
+          "entryCount": 5,
+          "underwaterCount": 0,
+          "unpricedRefCount": 0,
+          "averageMarginPct": 0,
+          "totalWorkUnits": 0
+        },
+        {
+          "packId": "industry/recipes.json",
+          "packKind": "recipes",
+          "entryCount": 2,
+          "underwaterCount": 0,
+          "unpricedRefCount": 0,
+          "averageMarginPct": 87.7,
+          "totalWorkUnits": 32
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "SINGLE_SOURCE_CHOKEPOINT",
+          "targetId": "structural_alloys",
+          "message": "Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer."
+        }
+      ],
+      "summary": "Economy Network Grade A (95%) · 5 goods × 3 recipes (2 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 0e/1w",
+      "markdownReport": "## Cross-Catalog Goods & Industry Economy Network Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 3 pack(s) (1 goods / 1 recipe / 1 hull layup)\n- **Commodities:** 5 total (4 active in crafting / 1 trade-only) · 2 raw / 2 intermediate / 1 finished\n- **Supply Topology:** 3 recipe(s) (2 manufacturing / 1 hull kits) · max depth 3 (tacsim.hull_kit.dray) · 1 chokepoint(s) · 0 underwater · 0 cycle(s) · facilities: tacsim.works, tacsim.yard\n\n### Economy Packs (Weakest First)\n\n| Pack | Kind | Entries | Underwater | Unpriced / Zero | Avg Margin | Work Units |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `industry/hulls.json` | hulls | 1 | 0 | 0 | 0.0% | 120 |\n| `market/goods.json` | goods | 5 | 0 | 0 | 0.0% | 0 |\n| `industry/recipes.json` | recipes | 2 | 0 | 0 | 87.7% | 32 |\n\n### Findings\n\n- **[WARNING / SINGLE_SOURCE_CHOKEPOINT]** Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer."
+    },
+    "degradedEconomyNetwork": [
+      {
+        "packId": "market/goods_a.json",
+        "doc": {
+          "goods": [
+            {
+              "id": "alloy_a",
+              "label": "Alloy A",
+              "class": "trade",
+              "reference_major": 200
+            },
+            {
+              "id": "alloy_b",
+              "label": "Alloy B",
+              "class": "trade",
+              "reference_major": 100
+            },
+            {
+              "id": "cheap_bolt",
+              "label": "Cheap Bolt",
+              "class": "trade",
+              "reference_major": 50
+            }
+          ]
+        }
+      },
+      {
+        "packId": "market/goods_b.json",
+        "doc": {
+          "goods": [
+            {
+              "id": "alloy_a",
+              "label": "Dup Alloy A",
+              "class": "trade",
+              "reference_major": 200
+            }
+          ]
+        }
+      },
+      {
+        "packId": "industry/broken_a.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.industry.broken_a",
+            "version": 1
+          },
+          "entries": {
+            "cycle_1": {
+              "kind": "recipe",
+              "def": {
+                "label": "Cycle A->B",
+                "inputs": [
+                  {
+                    "commodity": "alloy_a",
+                    "units": 1
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "alloy_b",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "tacsim.works"
+                ],
+                "work_units": 5
+              }
+            },
+            "cycle_2": {
+              "kind": "recipe",
+              "def": {
+                "label": "Cycle B->A",
+                "inputs": [
+                  {
+                    "commodity": "alloy_b",
+                    "units": 1
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "alloy_a",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "tacsim.works"
+                ],
+                "work_units": 0
+              }
+            },
+            "bad_bolt": {
+              "kind": "recipe",
+              "def": {
+                "label": "Underwater Ghost Bolt",
+                "inputs": [
+                  {
+                    "commodity": "alloy_a",
+                    "units": 1
+                  },
+                  {
+                    "commodity": "unobtanium",
+                    "units": 1
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "cheap_bolt",
+                    "units": 1
+                  }
+                ],
+                "requires": [
+                  "tacsim.works"
+                ],
+                "work_units": 4
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "industry/broken_b.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.industry.broken_b",
+            "version": 1
+          },
+          "entries": {
+            "bad_bolt": {
+              "kind": "recipe",
+              "def": {
+                "label": "Duplicate Bolt",
+                "inputs": [
+                  {
+                    "commodity": "alloy_b",
+                    "units": 1
+                  }
+                ],
+                "outputs": [
+                  {
+                    "commodity": "cheap_bolt",
+                    "units": 2
+                  }
+                ],
+                "requires": [
+                  "tacsim.works"
+                ],
+                "work_units": 4
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "totalPacks": 4,
+      "goodsPackCount": 2,
+      "recipePackCount": 2,
+      "hullPackCount": 0,
+      "totalGoods": 3,
+      "activeGoodCount": 3,
+      "unusedGoodCount": 0,
+      "totalRecipes": 3,
+      "standardRecipeCount": 3,
+      "hullKitRecipeCount": 0,
+      "rawCount": 1,
+      "intermediateCount": 2,
+      "finishedCount": 1,
+      "maxChainDepth": 3,
+      "deepestCommodityId": "cheap_bolt",
+      "chokepointCount": 1,
+      "underwaterCount": 2,
+      "cycleCount": 2,
+      "unpricedCount": 1,
+      "facilityTags": [
+        "tacsim.works"
+      ],
+      "unusedGoodIds": [],
+      "errorCount": 5,
+      "warningCount": 3,
+      "networkScore": 0,
+      "grade": "F",
+      "packs": [
+        {
+          "packId": "industry/broken_a.json",
+          "packKind": "recipes",
+          "entryCount": 3,
+          "underwaterCount": 2,
+          "unpricedRefCount": 1,
+          "averageMarginPct": -8.3,
+          "totalWorkUnits": 10
+        },
+        {
+          "packId": "industry/broken_b.json",
+          "packKind": "recipes",
+          "entryCount": 1,
+          "underwaterCount": 0,
+          "unpricedRefCount": 0,
+          "averageMarginPct": 0,
+          "totalWorkUnits": 4
+        },
+        {
+          "packId": "market/goods_a.json",
+          "packKind": "goods",
+          "entryCount": 3,
+          "underwaterCount": 0,
+          "unpricedRefCount": 0,
+          "averageMarginPct": 0,
+          "totalWorkUnits": 0
+        },
+        {
+          "packId": "market/goods_b.json",
+          "packKind": "goods",
+          "entryCount": 1,
+          "underwaterCount": 0,
+          "unpricedRefCount": 0,
+          "averageMarginPct": 0,
+          "totalWorkUnits": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "DUPLICATE_GOOD_ID",
+          "targetId": "alloy_a",
+          "message": "Duplicate commodity 'alloy_a' declared across goods tables: market/goods_a.json, market/goods_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_RECIPE_ID",
+          "targetId": "bad_bolt",
+          "message": "Duplicate recipe 'bad_bolt' declared across industry packs: industry/broken_a.json, industry/broken_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "CIRCULAR_SUPPLY_CYCLE",
+          "targetId": "alloy_a",
+          "message": "Commodity 'alloy_a' participates in a circular cross-pack crafting cycle."
+        },
+        {
+          "severity": "error",
+          "code": "CIRCULAR_SUPPLY_CYCLE",
+          "targetId": "alloy_b",
+          "message": "Commodity 'alloy_b' participates in a circular cross-pack crafting cycle."
+        },
+        {
+          "severity": "error",
+          "code": "UNPRICED_RECIPE_COMMODITY",
+          "targetId": "unobtanium",
+          "message": "Recipe references commodity 'unobtanium' which has no reference price in the goods catalog."
+        },
+        {
+          "severity": "warning",
+          "code": "UNDERWATER_RECIPE",
+          "targetId": "bad_bolt",
+          "message": "Recipe 'bad_bolt' has negative gross margin (input cost exceeds output reference value)."
+        },
+        {
+          "severity": "warning",
+          "code": "UNDERWATER_RECIPE",
+          "targetId": "cycle_1",
+          "message": "Recipe 'cycle_1' has negative gross margin (input cost exceeds output reference value)."
+        },
+        {
+          "severity": "warning",
+          "code": "SINGLE_SOURCE_CHOKEPOINT",
+          "targetId": "alloy_a",
+          "message": "Intermediate 'alloy_a' feeds multiple downstream recipes via a single producer."
+        }
+      ],
+      "summary": "Economy Network Grade F (0%) · 3 goods × 3 recipes (3 mfg / 0 hull) · Depth 3 · 1 chokepoint(s) · 2 underwater · 5e/3w",
+      "markdownReport": "## Cross-Catalog Goods & Industry Economy Network Matrix\n\n- **Score:** Grade F (0%) — 5 error(s), 3 warning(s)\n- **Packs:** 4 pack(s) (2 goods / 2 recipe / 0 hull layup)\n- **Commodities:** 3 total (3 active in crafting / 0 trade-only) · 1 raw / 2 intermediate / 1 finished\n- **Supply Topology:** 3 recipe(s) (3 manufacturing / 0 hull kits) · max depth 3 (cheap_bolt) · 1 chokepoint(s) · 2 underwater · 2 cycle(s) · facilities: tacsim.works\n\n### Economy Packs (Weakest First)\n\n| Pack | Kind | Entries | Underwater | Unpriced / Zero | Avg Margin | Work Units |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `industry/broken_a.json` | recipes | 3 | 2 | 1 | -8.3% | 10 |\n| `industry/broken_b.json` | recipes | 1 | 0 | 0 | 0.0% | 4 |\n| `market/goods_a.json` | goods | 3 | 0 | 0 | 0.0% | 0 |\n| `market/goods_b.json` | goods | 1 | 0 | 0 | 0.0% | 0 |\n\n### Findings\n\n- **[ERROR / DUPLICATE_GOOD_ID]** Duplicate commodity 'alloy_a' declared across goods tables: market/goods_a.json, market/goods_b.json.\n- **[ERROR / DUPLICATE_RECIPE_ID]** Duplicate recipe 'bad_bolt' declared across industry packs: industry/broken_a.json, industry/broken_b.json.\n- **[ERROR / CIRCULAR_SUPPLY_CYCLE]** Commodity 'alloy_a' participates in a circular cross-pack crafting cycle.\n- **[ERROR / CIRCULAR_SUPPLY_CYCLE]** Commodity 'alloy_b' participates in a circular cross-pack crafting cycle.\n- **[ERROR / UNPRICED_RECIPE_COMMODITY]** Recipe references commodity 'unobtanium' which has no reference price in the goods catalog.\n- **[WARNING / UNDERWATER_RECIPE]** Recipe 'bad_bolt' has negative gross margin (input cost exceeds output reference value).\n- **[WARNING / UNDERWATER_RECIPE]** Recipe 'cycle_1' has negative gross margin (input cost exceeds output reference value).\n- **[WARNING / SINGLE_SOURCE_CHOKEPOINT]** Intermediate 'alloy_a' feeds multiple downstream recipes via a single producer."
+    },
+    "goodsOnlyHalf": [
+      {
+        "packId": "market/goods.json",
+        "doc": {
+          "goods": [
+            {
+              "id": "iron_ore",
+              "label": "Iron Ore",
+              "family": "ores",
+              "class": "raw",
+              "stowage": "stow.bulk",
+              "reference_major": 50
+            },
+            {
+              "id": "carbon_ore",
+              "label": "Carbon Ore",
+              "family": "ores",
+              "class": "raw",
+              "stowage": "stow.bulk",
+              "reference_major": 40
+            },
+            {
+              "id": "structural_alloys",
+              "label": "Structural Alloys",
+              "family": "metals",
+              "class": "trade",
+              "stowage": "stow.bulk",
+              "reference_major": 220
+            },
+            {
+              "id": "industrial_parts",
+              "label": "Industrial Parts",
+              "family": "parts",
+              "class": "trade",
+              "stowage": "stow.bulk",
+              "reference_major": 480
+            },
+            {
+              "id": "provisions",
+              "label": "Crew Provisions",
+              "family": "life",
+              "class": "trade",
+              "stowage": "stow.provisions",
+              "reference_major": 90
+            }
+          ]
+        }
+      }
+    ],
+    "expectedGoodsOnly": {
+      "totalPacks": 1,
+      "goodsPackCount": 1,
+      "recipePackCount": 0,
+      "hullPackCount": 0,
+      "totalGoods": 5,
+      "activeGoodCount": 0,
+      "unusedGoodCount": 5,
+      "totalRecipes": 0,
+      "standardRecipeCount": 0,
+      "hullKitRecipeCount": 0,
+      "rawCount": 0,
+      "intermediateCount": 0,
+      "finishedCount": 0,
+      "maxChainDepth": 0,
+      "deepestCommodityId": "",
+      "chokepointCount": 0,
+      "underwaterCount": 0,
+      "cycleCount": 0,
+      "unpricedCount": 0,
+      "facilityTags": [],
+      "unusedGoodIds": [
+        "carbon_ore",
+        "industrial_parts",
+        "iron_ore",
+        "provisions",
+        "structural_alloys"
+      ],
+      "errorCount": 0,
+      "warningCount": 1,
+      "networkScore": 95,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "market/goods.json",
+          "packKind": "goods",
+          "entryCount": 5,
+          "underwaterCount": 0,
+          "unpricedRefCount": 0,
+          "averageMarginPct": 0,
+          "totalWorkUnits": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "MISSING_GOODS_OR_RECIPES_HALF",
+          "targetId": "recipes",
+          "message": "Goods catalog supplied without any industry recipe packs; stage recipes-v2.json or hulls-v2.json to audit supply flows."
+        }
+      ],
+      "summary": "Economy Network Grade A (95%) · 5 goods × 0 recipes (0 mfg / 0 hull) · Depth 0 · 0 chokepoint(s) · 0 underwater · 0e/1w",
+      "markdownReport": "## Cross-Catalog Goods & Industry Economy Network Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 1 pack(s) (1 goods / 0 recipe / 0 hull layup)\n- **Commodities:** 5 total (0 active in crafting / 5 trade-only) · 0 raw / 0 intermediate / 0 finished\n- **Supply Topology:** 0 recipe(s) (0 manufacturing / 0 hull kits) · max depth 0 · 0 chokepoint(s) · 0 underwater · 0 cycle(s) · facilities: none\n\n### Economy Packs (Weakest First)\n\n| Pack | Kind | Entries | Underwater | Unpriced / Zero | Avg Margin | Work Units |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `market/goods.json` | goods | 5 | 0 | 0 | 0.0% | 0 |\n\n### Findings\n\n- **[WARNING / MISSING_GOODS_OR_RECIPES_HALF]** Goods catalog supplied without any industry recipe packs; stage recipes-v2.json or hulls-v2.json to audit supply flows."
+    }
   }
 }

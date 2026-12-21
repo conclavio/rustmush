@@ -385,6 +385,7 @@ import {
   executeLiveStudioOneClickFix,
 } from "./studio-health-dashboard";
 import {
+  auditCatalogEconomyNetwork,
   auditSupplyChainResilience,
   buildSupplyChainGraph,
   expandSupplyChainBom,
@@ -11310,6 +11311,20 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(auditCatalogSpaceOrdnanceSuite(sosSec.fitsOnlyHalf)).toEqual(
         sosSec.expectedFitsOnly,
+      );
+    }
+
+    // Cross-Catalog Goods & Multi-Pack Industry Economy Supply Network Matrix (engine #153)
+    {
+      const ecnSec = FIXTURE.catalogEconomyNetworkMatrix;
+      expect(auditCatalogEconomyNetwork(ecnSec.healthyEconomyNetwork)).toEqual(
+        ecnSec.expectedHealthy,
+      );
+      expect(auditCatalogEconomyNetwork(ecnSec.degradedEconomyNetwork)).toEqual(
+        ecnSec.expectedDegraded,
+      );
+      expect(auditCatalogEconomyNetwork(ecnSec.goodsOnlyHalf)).toEqual(
+        ecnSec.expectedGoodsOnly,
       );
     }
   });

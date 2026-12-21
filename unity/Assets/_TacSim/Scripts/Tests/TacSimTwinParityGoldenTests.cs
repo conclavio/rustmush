@@ -11954,6 +11954,98 @@ namespace TacSim.Tests
                     sosSec["expectedFitsOnly"],
                     TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(ParseSosPacks(sosSec["fitsOnlyHalf"])));
             }
+
+            // Cross-Catalog Goods & Multi-Pack Industry Economy Supply Network Matrix (engine #153)
+            {
+                var ecnSec = fx["catalogEconomyNetworkMatrix"];
+                List<TacSimSupplyChainModel.StudioEconomyNetworkPackInput> ParseEcnPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimSupplyChainModel.StudioEconomyNetworkPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimSupplyChainModel.StudioEconomyNetworkPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertEcnStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertEcnReport(JsonNode expEcn, TacSimSupplyChainModel.StudioCatalogEconomyNetworkReport actEcn)
+                {
+                    Assert.AreEqual(expEcn.Int("totalPacks", -1), actEcn.TotalPacks);
+                    Assert.AreEqual(expEcn.Int("goodsPackCount", -1), actEcn.GoodsPackCount);
+                    Assert.AreEqual(expEcn.Int("recipePackCount", -1), actEcn.RecipePackCount);
+                    Assert.AreEqual(expEcn.Int("hullPackCount", -1), actEcn.HullPackCount);
+                    Assert.AreEqual(expEcn.Int("totalGoods", -1), actEcn.TotalGoods);
+                    Assert.AreEqual(expEcn.Int("activeGoodCount", -1), actEcn.ActiveGoodCount);
+                    Assert.AreEqual(expEcn.Int("unusedGoodCount", -1), actEcn.UnusedGoodCount);
+                    Assert.AreEqual(expEcn.Int("totalRecipes", -1), actEcn.TotalRecipes);
+                    Assert.AreEqual(expEcn.Int("standardRecipeCount", -1), actEcn.StandardRecipeCount);
+                    Assert.AreEqual(expEcn.Int("hullKitRecipeCount", -1), actEcn.HullKitRecipeCount);
+                    Assert.AreEqual(expEcn.Int("rawCount", -1), actEcn.RawCount);
+                    Assert.AreEqual(expEcn.Int("intermediateCount", -1), actEcn.IntermediateCount);
+                    Assert.AreEqual(expEcn.Int("finishedCount", -1), actEcn.FinishedCount);
+                    Assert.AreEqual(expEcn.Int("maxChainDepth", -1), actEcn.MaxChainDepth);
+                    Assert.AreEqual(expEcn.Str("deepestCommodityId", ""), actEcn.DeepestCommodityId);
+                    Assert.AreEqual(expEcn.Int("chokepointCount", -1), actEcn.ChokepointCount);
+                    Assert.AreEqual(expEcn.Int("underwaterCount", -1), actEcn.UnderwaterCount);
+                    Assert.AreEqual(expEcn.Int("cycleCount", -1), actEcn.CycleCount);
+                    Assert.AreEqual(expEcn.Int("unpricedCount", -1), actEcn.UnpricedCount);
+                    AssertEcnStringList(expEcn["facilityTags"], actEcn.FacilityTags);
+                    AssertEcnStringList(expEcn["unusedGoodIds"], actEcn.UnusedGoodIds);
+                    Assert.AreEqual(expEcn.Int("errorCount", -1), actEcn.ErrorCount);
+                    Assert.AreEqual(expEcn.Int("warningCount", -1), actEcn.WarningCount);
+                    Assert.AreEqual(expEcn.Int("networkScore", -1), actEcn.NetworkScore);
+                    Assert.AreEqual(expEcn.Str("grade", ""), actEcn.Grade);
+                    Assert.AreEqual(expEcn.Str("summary", ""), actEcn.Summary);
+                    Assert.AreEqual(expEcn.Str("markdownReport", ""), actEcn.MarkdownReport);
+
+                    var expPacks = expEcn["packs"].AsArray();
+                    Assert.AreEqual(expPacks.Count, actEcn.Packs.Count);
+                    for (int pi = 0; pi < expPacks.Count; pi++)
+                    {
+                        var ep = expPacks[pi];
+                        var ap = actEcn.Packs[pi];
+                        Assert.AreEqual(ep.Str("packId", ""), ap.PackId);
+                        Assert.AreEqual(ep.Str("packKind", ""), ap.PackKind);
+                        Assert.AreEqual(ep.Int("entryCount", -1), ap.EntryCount);
+                        Assert.AreEqual(ep.Int("underwaterCount", -1), ap.UnderwaterCount);
+                        Assert.AreEqual(ep.Int("unpricedRefCount", -1), ap.UnpricedRefCount);
+                        Assert.AreEqual(ep.Double("averageMarginPct", -999), ap.AverageMarginPct, 1e-6);
+                        Assert.AreEqual(ep.Int("totalWorkUnits", -1), ap.TotalWorkUnits);
+                    }
+
+                    var expFinds = expEcn["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actEcn.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actEcn.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actEcn.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actEcn.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actEcn.Findings[fi].Message);
+                    }
+                }
+
+                AssertEcnReport(
+                    ecnSec["expectedHealthy"],
+                    TacSimSupplyChainModel.AuditCatalogEconomyNetwork(ParseEcnPacks(ecnSec["healthyEconomyNetwork"])));
+                AssertEcnReport(
+                    ecnSec["expectedDegraded"],
+                    TacSimSupplyChainModel.AuditCatalogEconomyNetwork(ParseEcnPacks(ecnSec["degradedEconomyNetwork"])));
+                AssertEcnReport(
+                    ecnSec["expectedGoodsOnly"],
+                    TacSimSupplyChainModel.AuditCatalogEconomyNetwork(ParseEcnPacks(ecnSec["goodsOnlyHalf"])));
+            }
         }
     }
 }

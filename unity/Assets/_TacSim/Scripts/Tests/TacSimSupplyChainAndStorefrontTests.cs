@@ -183,6 +183,40 @@ namespace TacSim.Tests
             string md = TacSimSupplyChainModel.FormatResilienceMarkdown(rep);
             Assert.IsTrue(md.Contains("SINGLE_SOURCE_CHOKEPOINT"));
             Assert.IsFalse(md.Contains("\r\n"));
+
+            var emptyNet = TacSimSupplyChainModel.AuditCatalogEconomyNetwork(
+                new System.Collections.Generic.List<TacSimSupplyChainModel.StudioEconomyNetworkPackInput>());
+            Assert.AreEqual(0, emptyNet.NetworkScore);
+            Assert.AreEqual("F", emptyNet.Grade);
+            Assert.AreEqual(1, emptyNet.Findings.Count);
+            Assert.AreEqual("EMPTY_ECONOMY_NETWORK", emptyNet.Findings[0].Code);
+
+            var host = new UnityEngine.GameObject("EconomyNetViewTest");
+            try
+            {
+                var cat = new ContentStudioCatalog();
+                cat.Goods.AddRange(goods);
+                var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
+                view.Refresh(doc, "smelt", cat);
+                Assert.IsNotNull(view.LastCatalogEconomyNetwork);
+                Assert.AreEqual(3, view.LastCatalogEconomyNetwork.TotalRecipes);
+                Assert.AreEqual(4, view.LastCatalogEconomyNetwork.TotalGoods);
+
+                var goodsDoc = JsonNode.Parse(@"{
+                    ""measures"": [],
+                    ""goods"": [
+                        { ""id"": ""raw_ore"", ""label"": ""Raw Ore"", ""class"": ""raw"", ""stowage"": ""stow.bulk"", ""reference_major"": 50, ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 500 } }
+                    ]
+                }");
+                view.Refresh(goodsDoc, "raw_ore", cat);
+                Assert.IsNotNull(view.LastCatalogEconomyNetwork);
+                Assert.AreEqual(1, view.LastCatalogEconomyNetwork.TotalGoods);
+                Assert.AreEqual(1, view.LastCatalogEconomyNetwork.GoodsPackCount);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+            }
         }
     }
 }
