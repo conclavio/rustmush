@@ -1925,7 +1925,8 @@ holds its outcomes at 150 km, 300 km and on the closing pass.
 - **The offence laser** at the raider's ambush range of 120 km lands a point a pulse: the Dray's
   answer arrives, and does little.
 - **Decoys are not counted.** A decoy is the pilot's to launch (`+tac/decoy`) and spoofs one round
-  each: a Dray carries four.
+  each: a Dray carries four. *(Note, 2026-12-21: `+tac/decoy` did not exist when this was written, and
+  it does now. The survival figures here leave decoys out, so they leave out a tool that pilots have.)*
 
 **The story** (`space::tick::thinks_tests::cc8_a_corvette_disables_a_dray_that_dodges`): the
 interdictor, flown by its shipped doctrine, takes a Dray 160 km off who is radiating for a fight

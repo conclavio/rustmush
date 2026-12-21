@@ -116,10 +116,10 @@ of standing with each faction that party's principals openly stand in, at most
 ten a field for one pair of parties. Each principal is told. A shooter whose
 party fired on a standing Friend is offered the void: `+field/void` within ten
 IC minutes, or before the leader's next command, drops that change. Fire on
-anyone else stands. For now a graphical client can use up that chance for you:
-its desks ask the server questions of their own, and each one counts as a
-command (opening the Squad desk sends `+party`). Type `+field/void` before you
-open anything else.
+anyone else stands. For now the TUI, the web client and the 3D client can use
+up that chance for you: their desks ask the server questions of their own, and
+each one counts as a command (opening the Squad desk sends `+party`). Type
+`+field/void` before you open anything else.
 
 A leader who is not connected when the field settles does not lose the offer.
 It waits for them: at their next login they read "While you were away your

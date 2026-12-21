@@ -3695,8 +3695,9 @@ on. The code is `crates/mush-net-web/src/content_pr.rs`.
 
 **What it accepts.** A request can hold 32 files of up to 1 MiB each, 4 MiB in all. A file must be
 `.json` or `.rhai`, and be under `crates/tacsim/content/` or `crates/mush-pixel/looks/`. A signed pack must
-verify. Each request works in a temporary worktree, so the checkout's own files are not touched, and it
-commits to a new `content-studio/<name>` branch.
+verify. A `/pr` request works in a temporary worktree, so the checkout's own files are not touched, and
+unless it is a `dry_run` it commits to a new `content-studio/<name>` branch. Preflight and status read the
+checkout directly; preflight and `/pr` first fetch the base branch from `origin`, if there is one.
 
 | Route | What it does |
 |---|---|

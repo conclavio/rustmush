@@ -340,8 +340,10 @@ Locking one of **your own** side puts `(FRIENDLY)` after the name, on the lock,
 on `WEAPONSTATUS` and on every hit: `Locked on RB (FRIENDLY), 62% to hit.`
 The arena refuses nothing: a `FIRE` you type goes out. The word is the whole of
 the warning, and what you do next is yours. The pictures are more careful. In
-the TUI's picture, on the web and in the 3D client, the fire keys and buttons do
-nothing while your lock is a friendly, a neutral or a wreck.
+the TUI's picture, on the web and in the 3D client, the keys and buttons that fire
+at once (`g` for a volley, or one mount alone) do nothing while your lock is a
+friendly, a neutral or a wreck. The standing orders are not held back: `f`
+(`FIRE FREE`) and `F` (fire by itself) still go out whatever you have locked.
 
 `FIRE` shoots the lock with your machine's main gun — the cannon on a tank that
 carries one, the autocannon on the scout car; `WEAPONSTATUS` lists what you

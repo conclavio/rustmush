@@ -134,8 +134,15 @@ confirm with Enter. The exceptions:
 - walking an exit on the scene screen;
 - Ctrl-Y, which takes an offer;
 - the slot of the action bar that leaves the helm;
-- the port drawer: `u` and `w` buy fuel and stores, Enter moves goods in or out of
-  a locker, and `p` and `P` pause and resume a sailing plan;
+- the port drawer (Ctrl-T). Its keys act as soon as you press them: they buy, sell,
+  move goods to and from a locker, enroll you in the co-op, order a refit, leave the
+  ship, file, pause or resume a sailing plan, and start a simulator drill or match.
+  Buying is one key too: the client accepts the quote for you if the price has not
+  gone up. Only undocking, clearing a sailing plan and a buy from the arbitrage list
+  ask for the key a second time;
+- the station picture (Ctrl-G on the scene screen): walking moves you from room to
+  room, `e` uses what is in front of you (it can take the helm or leave the ship),
+  and `f` does the quest action shown at the bottom;
 - the windows that F10 to F12, Ctrl-B and Ctrl-F open, which print their own keys;
 - the cockpit screen's picture below and the ship's pictures (`help space`),
   whose keys are a pilot's controls.
@@ -158,8 +165,8 @@ Ctrl-K opens the command palette above the input box: every
 command you may use, your channel aliases and the room's exits, filtered as
 you type after the slash. Enter (or Tab) puts the highlighted entry in the
 box — a game command's usage line, ready to edit — and Esc closes the
-palette keeping your text. The entries that open a desk or a window act at once
-instead. A few commands are the TUI's own and keep their
+palette keeping your text. On Enter, the entries that open a desk or a window act
+at once instead; Tab never opens them. A few commands are the TUI's own and keep their
 slash: `/clear` hides what is on screen, `/help` opens the key help,
 `/history` loads older scene history, `/notui` detaches, `/quests` opens your
 quests and `/minds` the mind workshop. One more is not in the palette:
@@ -293,8 +300,8 @@ reads the scene back, and is not taken as the line you were composing.
              faster: four times, sixteen times; `<` slower), `,` and `.`
              step a keyframe, Left and Right move five seconds and `[` and
              `]` ten, Home or `0` goes to the start, End to the end, and `r`
-             starts it again. `n` and `N` jump to the next or last hit, `w`
-             and `W` to the next or last wreck. `u` and `x` work as above,
+             starts it again. `n` and `N` jump to the next or last hit or
+             wreck, `w` and `W` to wrecks only. `u` and `x` work as above,
              and Tab moves the focus too; `g` puts it on the tank with the
              best score, three for a wreck and one for a hit. `v` changes
              the view, `+` and `-` zoom, `C` copies a report of the match,

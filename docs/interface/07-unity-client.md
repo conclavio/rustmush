@@ -60,8 +60,14 @@ in `Scripts/Runtime/UI`.
 | Shift+F8 | Content Studio, for staff | `TacSimContentStudioModal` |
 
 The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
-tabs are the exchange, price history, jobs, industry and the sailing plan. In a fight the letter keys
-belong to the ship or the vehicle, so these windows do not open on them.
+tabs are the exchange, price history, jobs, industry and the sailing plan.
+
+**Some letter keys are taken while you are at the controls**, so their windows do not open on them:
+- at the helm in space, G, O and J;
+- in the arena, G, M, N and L;
+- while docking by hand, all eight letters in the table.
+
+A window that is already open still closes on its key, except G while docking.
 
 **The stages.** The scene follows where the character is.
 
@@ -100,10 +106,13 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 **What it lacks today.** The code for these exists in the `*Model.cs` files, but no control in the window
 reaches it:
 - Heal All, the full repair tools for one kind of pack, and the release reports;
-- the pack cloner, the global search and the wizards;
+- the pack cloner and the global search;
+- the quest, cast, corridor, arena, encounter, region and mind wizards;
 - the check against the repository before a pull request.
 
-`New Wizard` makes a station whichever tab is open. Long lists stop at 48 rows.
+`New Wizard` asks nothing. It makes a draft with fixed values for the open tab: a unit, a look, a
+component, a storefront on the corridor tab, or a station. On the NPC, quest and workspace tabs it also
+makes a station. Long lists stop at 48 rows.
 
 Most `*Model.cs` files are hand-written copies of a module in `web/src/lib/content`, named in the file's
 header. A change to one needs the same change in the other.
@@ -142,9 +151,9 @@ What ties the client to the server:
 - **Commands.** `client_verbs.rs` in `mush-contract-tests` checks that each command written in the
   runtime scripts is one the server has. It checks the verb and its switches, not the arguments.
 
-What ties it to the web client: `studio_twin_parity.json` and `trade_twin_parity.json` in
-`crates/tacsim/tests/support` hold both clients to the same numbers. No Rust code reads them, so both
-clients can be wrong together.
+What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
+`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. No Rust
+code reads them, so both clients can be wrong together.
 
 ## What is not checked
 
