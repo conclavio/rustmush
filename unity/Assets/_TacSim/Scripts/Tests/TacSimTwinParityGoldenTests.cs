@@ -10207,6 +10207,92 @@ namespace TacSim.Tests
                     clcSec["expectedGapped"],
                     TacSimLookStudioModel.AuditCatalogLookCoverage(ContentStudioCatalog.Parse(clcSec["gappedCatalog"])));
             }
+
+            // Multi-Hull Fleet Trade-Route Convoy Assignment & Profitability Matrix (engine #131)
+            {
+                var fcmSec = fx["fleetTradeAssignmentMatrix"];
+                var fcmGoods = new List<StudioGoodEntry>();
+                var fcmGoodsArr = fcmSec["goods"].AsArray();
+                for (int gi = 0; gi < fcmGoodsArr.Count; gi++)
+                {
+                    var gn = fcmGoodsArr[gi];
+                    var ge = new StudioGoodEntry
+                    {
+                        Id = gn.Str("id", ""),
+                        Label = gn.Str("label", ""),
+                        Stowage = gn.Str("stowage", ""),
+                    };
+                    var mObj = gn["measures"];
+                    if (mObj != null && mObj.IsObject)
+                    {
+                        foreach (var kv in mObj.AsObject())
+                            ge.Measures[kv.Key] = kv.Value.AsDouble(0.0);
+                    }
+                    fcmGoods.Add(ge);
+                }
+
+                void AssertFcmMatrix(JsonNode expFcm, StudioFleetTradeAssignmentMatrix actFcm)
+                {
+                    Assert.AreEqual(expFcm.Int("holdFillPct", -1), actFcm.HoldFillPct);
+                    Assert.AreEqual(expFcm.Double("fuelCostMultiplier", -1.0), actFcm.FuelCostMultiplier, 0.001);
+                    Assert.AreEqual(expFcm.Int("totalAssignedLegs", -1), actFcm.TotalAssignedLegs);
+                    Assert.AreEqual(expFcm.Int("activeHullCount", -1), actFcm.ActiveHullCount);
+                    Assert.AreEqual(expFcm.Str("dominantHullId", ""), actFcm.DominantHullId);
+                    Assert.AreEqual(expFcm.Int("dominantHullSharePct", -1), actFcm.DominantHullSharePct);
+                    Assert.AreEqual(expFcm.Int("combinedConvoyDailyNetCr", -1), actFcm.CombinedConvoyDailyNetCr);
+                    Assert.AreEqual(expFcm.Int("hullDiversityScore", -1), actFcm.HullDiversityScore);
+                    Assert.AreEqual(expFcm.Str("grade", ""), actFcm.Grade);
+                    Assert.AreEqual(expFcm.Str("summary", ""), actFcm.Summary);
+                    Assert.AreEqual(expFcm.Str("markdownMatrix", ""), actFcm.MarkdownMatrix);
+
+                    var expObs = expFcm["obsoleteHullIds"].AsArray();
+                    Assert.AreEqual(expObs.Count, actFcm.ObsoleteHullIds.Count);
+                    for (int oi = 0; oi < expObs.Count; oi++)
+                        Assert.AreEqual(expObs[oi].AsString(""), actFcm.ObsoleteHullIds[oi]);
+
+                    var expRows = expFcm["hullRows"].AsArray();
+                    Assert.AreEqual(expRows.Count, actFcm.HullRows.Count);
+                    for (int ri = 0; ri < expRows.Count; ri++)
+                    {
+                        var er = expRows[ri];
+                        var ar = actFcm.HullRows[ri];
+                        Assert.AreEqual(er.Str("hullId", ""), ar.HullId);
+                        Assert.AreEqual(er.Str("hullLabel", ""), ar.HullLabel);
+                        Assert.AreEqual(er.Int("profitableLegCount", -1), ar.ProfitableLegCount);
+                        Assert.AreEqual(er.Int("incompatibleLegCount", -1), ar.IncompatibleLegCount);
+                        Assert.AreEqual(er.Int("medianNetPerDayCr", -1), ar.MedianNetPerDayCr);
+                        Assert.AreEqual(er.Str("bestLegGoodId", ""), ar.BestLegGoodId);
+                        Assert.AreEqual(er.Int("bestLegNetPerDayCr", -1), ar.BestLegNetPerDayCr);
+                        Assert.AreEqual(er.Int("bestLegRiskAdjPerDayCr", -1), ar.BestLegRiskAdjPerDayCr);
+                        Assert.AreEqual(er.Int("bestLoopNetPerDayCr", -1), ar.BestLoopNetPerDayCr);
+                        Assert.AreEqual(er.Int("wonLegCount", -1), ar.WonLegCount);
+                        Assert.AreEqual(er.Bool("obsolete", false), ar.Obsolete);
+                    }
+
+                    var expAsgn = expFcm["assignments"].AsArray();
+                    Assert.AreEqual(expAsgn.Count, actFcm.Assignments.Count);
+                    for (int ai = 0; ai < expAsgn.Count; ai++)
+                    {
+                        var ea = expAsgn[ai];
+                        var aa = actFcm.Assignments[ai];
+                        Assert.AreEqual(ea.Str("goodId", ""), aa.GoodId);
+                        Assert.AreEqual(ea.Str("buyPortId", ""), aa.BuyPortId);
+                        Assert.AreEqual(ea.Str("sellPortId", ""), aa.SellPortId);
+                        Assert.AreEqual(ea.Str("recommendedHullId", ""), aa.RecommendedHullId);
+                        Assert.AreEqual(ea.Int("bestRiskAdjPerDayCr", -1), aa.BestRiskAdjPerDayCr);
+                        Assert.AreEqual(ea.Int("bestNetPerDayCr", -1), aa.BestNetPerDayCr);
+                        Assert.AreEqual(ea.Str("runnerUpHullId", ""), aa.RunnerUpHullId);
+                        Assert.AreEqual(ea.Int("advantagePct", -1), aa.AdvantagePct);
+                    }
+                }
+
+                AssertFcmMatrix(
+                    fcmSec["expectedDiverse"],
+                    TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(fcmSec["diverseDoc"], fcmGoods));
+                AssertFcmMatrix(
+                    fcmSec["expectedNarrow"],
+                    TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(fcmSec["narrowDoc"], fcmGoods, 80, 1.25));
+            }
         }
     }
 }

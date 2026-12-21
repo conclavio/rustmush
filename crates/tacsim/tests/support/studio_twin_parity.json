@@ -14140,5 +14140,382 @@
       "summary": "Look Coverage Grade F (6%) · 1/3 ground (33%) · 2 look(s) (1 sprites, 1 models) · 4e/5w",
       "markdownMatrix": "### Catalog Look & Sprite Coverage Matrix (Grade F · 6%)\n- **Ground Unit Coverage**: 1/3 (33%) · **Conflicts**: 1\n- **Looks**: 2 total (1 dolls · 1 sprites · 1 baked models)\n\n| Uncovered Unit | Suggested Slug | Short | Archetype | Doll View |\n| :--- | :--- | :---: | :---: | :---: |\n| `tacsim.unit.biped_mk1` | `biped_mk1` | `BIP` | walker | upright |\n| `tacsim.unit.recon_drone` | `recon_drone` | `REC` | drone | top |"
     }
+  },
+  "fleetTradeAssignmentMatrix": {
+    "goods": [
+      {
+        "id": "iron_ore",
+        "label": "Iron Ore",
+        "stowage": "stow.ore",
+        "measures": {
+          "si.mass_kg": 1000,
+          "si.volume_l": 1000
+        }
+      },
+      {
+        "id": "luxury_chips",
+        "label": "Luxury Chips",
+        "stowage": "stow.bulk",
+        "measures": {
+          "si.mass_kg": 1000,
+          "si.volume_l": 1000
+        }
+      },
+      {
+        "id": "grain_bulk",
+        "label": "Grain Bulk",
+        "stowage": "stow.bulk",
+        "measures": {
+          "si.mass_kg": 1000,
+          "si.volume_l": 1000
+        }
+      }
+    ],
+    "diverseDoc": {
+      "manifest": {
+        "id": "tacsim.lane.diverse_convoy",
+        "version": 1
+      },
+      "entries": {
+        "ceres_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Ceres Freeport",
+            "location": "ceres",
+            "vendors": [
+              {
+                "asks": [
+                  {
+                    "good": "iron_ore",
+                    "price_major": 100
+                  },
+                  {
+                    "good": "luxury_chips",
+                    "price_major": 400
+                  },
+                  {
+                    "good": "grain_bulk",
+                    "price_major": 50
+                  }
+                ],
+                "stock": [
+                  {
+                    "good": "iron_ore",
+                    "qty": 200
+                  },
+                  {
+                    "good": "luxury_chips",
+                    "qty": 200
+                  },
+                  {
+                    "good": "grain_bulk",
+                    "qty": 200
+                  }
+                ],
+                "bids": [
+                  {
+                    "good": "luxury_chips",
+                    "price_major": 350,
+                    "intake": 100
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "mars_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Mars Orbital",
+            "location": "mars",
+            "vendors": [
+              {
+                "asks": [
+                  {
+                    "good": "luxury_chips",
+                    "price_major": 500
+                  }
+                ],
+                "stock": [
+                  {
+                    "good": "luxury_chips",
+                    "qty": 100
+                  }
+                ],
+                "bids": [
+                  {
+                    "good": "iron_ore",
+                    "price_major": 240,
+                    "intake": 200
+                  },
+                  {
+                    "good": "luxury_chips",
+                    "price_major": 720,
+                    "intake": 200
+                  },
+                  {
+                    "good": "grain_bulk",
+                    "price_major": 95,
+                    "intake": 200
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "route.cm": {
+          "kind": "route",
+          "def": {
+            "from": "ceres",
+            "to": "mars",
+            "duration_days": 4,
+            "hazard": 2
+          }
+        },
+        "route.mc": {
+          "kind": "route",
+          "def": {
+            "from": "mars",
+            "to": "ceres",
+            "duration_days": 4,
+            "hazard": 2
+          }
+        }
+      }
+    },
+    "narrowDoc": {
+      "manifest": {
+        "id": "tacsim.lane.narrow_convoy",
+        "version": 1
+      },
+      "entries": {
+        "ceres_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Ceres Freeport",
+            "location": "ceres",
+            "vendors": [
+              {
+                "asks": [
+                  {
+                    "good": "luxury_chips",
+                    "price_major": 400
+                  }
+                ],
+                "stock": [
+                  {
+                    "good": "luxury_chips",
+                    "qty": 200
+                  }
+                ],
+                "bids": []
+              }
+            ]
+          }
+        },
+        "mars_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Mars Orbital",
+            "location": "mars",
+            "vendors": [
+              {
+                "asks": [],
+                "stock": [],
+                "bids": [
+                  {
+                    "good": "luxury_chips",
+                    "price_major": 720,
+                    "intake": 200
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "route.cm": {
+          "kind": "route",
+          "def": {
+            "from": "ceres",
+            "to": "mars",
+            "duration_days": 4,
+            "hazard": 2
+          }
+        }
+      }
+    },
+    "expectedDiverse": {
+      "holdFillPct": 100,
+      "fuelCostMultiplier": 1,
+      "totalAssignedLegs": 3,
+      "activeHullCount": 3,
+      "obsoleteHullIds": [],
+      "dominantHullId": "corvette",
+      "dominantHullSharePct": 33,
+      "combinedConvoyDailyNetCr": 24548,
+      "hullDiversityScore": 100,
+      "grade": "A",
+      "hullRows": [
+        {
+          "hullId": "dray",
+          "hullLabel": "Dray Freighter (100t)",
+          "profitableLegCount": 3,
+          "incompatibleLegCount": 1,
+          "medianNetPerDayCr": 2700,
+          "bestLegGoodId": "luxury_chips",
+          "bestLegBuyPortId": "ceres_port",
+          "bestLegSellPortId": "mars_port",
+          "bestLegNetPerDayCr": 7200,
+          "bestLegRiskAdjPerDayCr": 5538,
+          "bestLoopNetPerDayCr": 0,
+          "wonLegCount": 1,
+          "obsolete": false
+        },
+        {
+          "hullId": "dray_p",
+          "hullLabel": "Dray-P Fast Trader (86t)",
+          "profitableLegCount": 3,
+          "incompatibleLegCount": 0,
+          "medianNetPerDayCr": 3381,
+          "bestLegGoodId": "luxury_chips",
+          "bestLegBuyPortId": "ceres_port",
+          "bestLegSellPortId": "mars_port",
+          "bestLegNetPerDayCr": 9335,
+          "bestLegRiskAdjPerDayCr": 7181,
+          "bestLoopNetPerDayCr": 0,
+          "wonLegCount": 1,
+          "obsolete": false
+        },
+        {
+          "hullId": "corvette",
+          "hullLabel": "Corvette Armed Runner (100t)",
+          "profitableLegCount": 3,
+          "incompatibleLegCount": 1,
+          "medianNetPerDayCr": 5378,
+          "bestLegGoodId": "luxury_chips",
+          "bestLegBuyPortId": "ceres_port",
+          "bestLegSellPortId": "mars_port",
+          "bestLegNetPerDayCr": 15378,
+          "bestLegRiskAdjPerDayCr": 11829,
+          "bestLoopNetPerDayCr": 0,
+          "wonLegCount": 1,
+          "obsolete": false
+        }
+      ],
+      "assignments": [
+        {
+          "goodId": "luxury_chips",
+          "goodLabel": "Luxury Chips",
+          "buyPortId": "ceres_port",
+          "sellPortId": "mars_port",
+          "recommendedHullId": "corvette",
+          "bestRiskAdjPerDayCr": 11829,
+          "bestNetPerDayCr": 15378,
+          "runnerUpHullId": "dray_p",
+          "advantagePct": 65
+        },
+        {
+          "goodId": "iron_ore",
+          "goodLabel": "Iron Ore",
+          "buyPortId": "ceres_port",
+          "sellPortId": "mars_port",
+          "recommendedHullId": "dray_p",
+          "bestRiskAdjPerDayCr": 2601,
+          "bestNetPerDayCr": 3381,
+          "runnerUpHullId": "",
+          "advantagePct": 100
+        },
+        {
+          "goodId": "grain_bulk",
+          "goodLabel": "Grain Bulk",
+          "buyPortId": "ceres_port",
+          "sellPortId": "mars_port",
+          "recommendedHullId": "dray",
+          "bestRiskAdjPerDayCr": 250,
+          "bestNetPerDayCr": 325,
+          "runnerUpHullId": "dray_p",
+          "advantagePct": 37
+        }
+      ],
+      "summary": "Fleet Hull Mix Grade A (100%) · 3/3 active hulls · 3 leg(s) · Combined 24548 cr/d · Top: corvette (33%)",
+      "markdownMatrix": "### Multi-Hull Fleet Convoy Profitability Matrix (Grade A · 100%)\n- **Active Hulls**: 3/3 · **Assigned Legs**: 3 · **Combined Convoy**: 24548 cr/d\n- **Dominant Hull**: corvette (33%) · **Obsolete**: none\n\n| Hull | Won Legs | Profitable | Median cr/d | Best Risk-Adj cr/d | Best Loop cr/d | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `dray` | 1 | 3 | 2700 | 5538 | 0 | active |\n| `dray_p` | 1 | 3 | 3381 | 7181 | 0 | active |\n| `corvette` | 1 | 3 | 5378 | 11829 | 0 | active |"
+    },
+    "expectedNarrow": {
+      "holdFillPct": 80,
+      "fuelCostMultiplier": 1.25,
+      "totalAssignedLegs": 1,
+      "activeHullCount": 1,
+      "obsoleteHullIds": [
+        "dray",
+        "dray_p"
+      ],
+      "dominantHullId": "corvette",
+      "dominantHullSharePct": 100,
+      "combinedConvoyDailyNetCr": 18022,
+      "hullDiversityScore": 23,
+      "grade": "F",
+      "hullRows": [
+        {
+          "hullId": "dray",
+          "hullLabel": "Dray Freighter (100t)",
+          "profitableLegCount": 1,
+          "incompatibleLegCount": 0,
+          "medianNetPerDayCr": 5400,
+          "bestLegGoodId": "luxury_chips",
+          "bestLegBuyPortId": "ceres_port",
+          "bestLegSellPortId": "mars_port",
+          "bestLegNetPerDayCr": 5400,
+          "bestLegRiskAdjPerDayCr": 4154,
+          "bestLoopNetPerDayCr": 0,
+          "wonLegCount": 0,
+          "obsolete": true
+        },
+        {
+          "hullId": "dray_p",
+          "hullLabel": "Dray-P Fast Trader (86t)",
+          "profitableLegCount": 1,
+          "incompatibleLegCount": 0,
+          "medianNetPerDayCr": 6807,
+          "bestLegGoodId": "luxury_chips",
+          "bestLegBuyPortId": "ceres_port",
+          "bestLegSellPortId": "mars_port",
+          "bestLegNetPerDayCr": 6807,
+          "bestLegRiskAdjPerDayCr": 5236,
+          "bestLoopNetPerDayCr": 0,
+          "wonLegCount": 0,
+          "obsolete": true
+        },
+        {
+          "hullId": "corvette",
+          "hullLabel": "Corvette Armed Runner (100t)",
+          "profitableLegCount": 1,
+          "incompatibleLegCount": 0,
+          "medianNetPerDayCr": 11222,
+          "bestLegGoodId": "luxury_chips",
+          "bestLegBuyPortId": "ceres_port",
+          "bestLegSellPortId": "mars_port",
+          "bestLegNetPerDayCr": 11222,
+          "bestLegRiskAdjPerDayCr": 8632,
+          "bestLoopNetPerDayCr": 0,
+          "wonLegCount": 1,
+          "obsolete": false
+        }
+      ],
+      "assignments": [
+        {
+          "goodId": "luxury_chips",
+          "goodLabel": "Luxury Chips",
+          "buyPortId": "ceres_port",
+          "sellPortId": "mars_port",
+          "recommendedHullId": "corvette",
+          "bestRiskAdjPerDayCr": 8632,
+          "bestNetPerDayCr": 11222,
+          "runnerUpHullId": "dray_p",
+          "advantagePct": 65
+        }
+      ],
+      "summary": "Fleet Hull Mix Grade F (23%) · 1/3 active hulls · 1 leg(s) · Combined 18022 cr/d · Top: corvette (100%)",
+      "markdownMatrix": "### Multi-Hull Fleet Convoy Profitability Matrix (Grade F · 23%)\n- **Active Hulls**: 1/3 · **Assigned Legs**: 1 · **Combined Convoy**: 18022 cr/d\n- **Dominant Hull**: corvette (100%) · **Obsolete**: dray, dray_p\n\n| Hull | Won Legs | Profitable | Median cr/d | Best Risk-Adj cr/d | Best Loop cr/d | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `dray` | 0 | 1 | 5400 | 4154 | 0 | obsolete |\n| `dray_p` | 0 | 1 | 6807 | 5236 | 0 | obsolete |\n| `corvette` | 1 | 1 | 11222 | 8632 | 0 | active |"
+    }
   }
 }

@@ -67,6 +67,7 @@ namespace TacSim.UI
         public TacSimStorefrontEconomicsModel.StudioPortStorefrontReadinessReport LastStorefrontReadiness { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorTradeLoopReport LastTradeLoopReport { get; private set; }
+        public StudioFleetTradeAssignmentMatrix LastFleetTradeMatrix { get; private set; }
         public TacSimCorridorArbitrageModel.StudioCorridorArbitrageStabilityReport LastArbitrageStability { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
         public TacSimCorridorNetworkAuditModel.StudioCorridorServiceReadinessReport LastServiceReadiness { get; private set; }
@@ -896,6 +897,11 @@ namespace TacSim.UI
                 VoyageHoldFillPct,
                 VoyageFuelCostMultiplier);
             LastTradeLoopReport = TacSimCorridorVoyageModel.PlanTradeLoops(LastVoyageReport);
+            LastFleetTradeMatrix = TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(
+                _doc,
+                _catalog.Goods,
+                VoyageHoldFillPct,
+                VoyageFuelCostMultiplier);
             int loops = LastArbitrageStability != null ? LastArbitrageStability.IntraPortLoopCount : 0;
 
             string stabTag = LastArbitrageStability != null
