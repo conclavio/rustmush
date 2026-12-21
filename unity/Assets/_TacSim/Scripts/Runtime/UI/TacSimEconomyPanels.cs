@@ -2652,6 +2652,15 @@ namespace TacSim.UI
         private Button _mndCtxTvBtn;
         public MindRhaiRunnerRulesPlan LatestMindRhaiRunnerRules { get; private set; }
         public MindThinkContextRulesPlan LatestMindThinkContextRules { get; private set; }
+        // Wave XB (PR 241): Saved Draft Mind Holdings + Process-Wide FIFO Mind Think Pool
+        private Button _mchDrfMindsBtn;
+        private Button _mchDrfPlansBtn;
+        private Button _mchDrfCoreBtn;
+        private Button _mndPlMindsBtn;
+        private Button _mndPlCoreBtn;
+        private Button _mndPlTvBtn;
+        public DraftHoldingsRulesPlan LatestDraftHoldingsRules { get; private set; }
+        public MindThinkPoolRulesPlan LatestMindThinkPoolRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5164,6 +5173,12 @@ namespace TacSim.UI
                 "mnd_ctx_minds" => _mndCtxMindsBtn,
                 "mnd_ctx_plans" => _mndCtxPlansBtn,
                 "mnd_ctx_tv" => _mndCtxTvBtn,
+                "mch_drf_minds" => _mchDrfMindsBtn,
+                "mch_drf_plans" => _mchDrfPlansBtn,
+                "mch_drf_core" => _mchDrfCoreBtn,
+                "mnd_pl_minds" => _mndPlMindsBtn,
+                "mnd_pl_core" => _mndPlCoreBtn,
+                "mnd_pl_tv" => _mndPlTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8259,6 +8274,14 @@ namespace TacSim.UI
             _mndCtxMindsBtn = null;
             _mndCtxPlansBtn = null;
             _mndCtxTvBtn = null;
+            LatestDraftHoldingsRules = null;
+            LatestMindThinkPoolRules = null;
+            _mchDrfMindsBtn = null;
+            _mchDrfPlansBtn = null;
+            _mchDrfCoreBtn = null;
+            _mndPlMindsBtn = null;
+            _mndPlCoreBtn = null;
+            _mndPlTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14881,6 +14904,14 @@ namespace TacSim.UI
             _mndCtxMindsBtn = null;
             _mndCtxPlansBtn = null;
             _mndCtxTvBtn = null;
+            LatestDraftHoldingsRules = null;
+            LatestMindThinkPoolRules = null;
+            _mchDrfMindsBtn = null;
+            _mchDrfPlansBtn = null;
+            _mchDrfCoreBtn = null;
+            _mndPlMindsBtn = null;
+            _mndPlCoreBtn = null;
+            _mndPlTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23967,6 +23998,37 @@ namespace TacSim.UI
                 SetRect(_mndCtxPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndCtxTvBtn = CreateButton(ctxcXa.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ctxTvCmdXa));
                 SetRect(_mndCtxTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XB (PR 241): Saved Draft Mind Holdings + Process-Wide FIFO Mind Think Pool
+                LatestDraftHoldingsRules = TacSimEconomyParsers.BuildDraftHoldingsRulesAdvisor(tradeForIndustry);
+                var drfXb = LatestDraftHoldingsRules;
+                var drfcXb = CreateCardRow(_industryOrderCardsRoot, "DraftHoldingsRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var drflXb = CreateText(drfcXb.transform, $"[DRAFT HOLDINGS: {drfXb.StatusLabel}] {drfXb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(drflXb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string drfMindsCmdXb = drfXb.CheckMindsCommand;
+                string drfPlansCmdXb = drfXb.CheckPlansCommand;
+                string drfCoreCmdXb = drfXb.CheckCoreCommand;
+                _mchDrfMindsBtn = CreateButton(drfcXb.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(drfMindsCmdXb));
+                SetRect(_mchDrfMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mchDrfPlansBtn = CreateButton(drfcXb.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(drfPlansCmdXb));
+                SetRect(_mchDrfPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mchDrfCoreBtn = CreateButton(drfcXb.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(drfCoreCmdXb));
+                SetRect(_mchDrfCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindThinkPoolRules = TacSimEconomyParsers.BuildMindThinkPoolRulesAdvisor(tradeForIndustry);
+                var plXb = LatestMindThinkPoolRules;
+                var plcXb = CreateCardRow(_industryOrderCardsRoot, "MindThinkPoolRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var pllXb = CreateText(plcXb.transform, $"[THINK POOL: {plXb.StatusLabel}] {plXb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pllXb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string plMindsCmdXb = plXb.CheckMindsCommand;
+                string plCoreCmdXb = plXb.CheckCoreCommand;
+                string plTvCmdXb = plXb.CheckTvCommand;
+                _mndPlMindsBtn = CreateButton(plcXb.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(plMindsCmdXb));
+                SetRect(_mndPlMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndPlCoreBtn = CreateButton(plcXb.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plCoreCmdXb));
+                SetRect(_mndPlCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndPlTvBtn = CreateButton(plcXb.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plTvCmdXb));
+                SetRect(_mndPlTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -53184,3 +53184,129 @@ export function buildMindThinkContextRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave XB (PR 241): Saved Draft Mind Holdings + Process-Wide FIFO Mind Think Pool ──
+
+export interface DraftHoldingsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface DraftHoldingsRulesPlan {
+  selectionModesCount: number;
+  minimumAuthoredCoreClass: number;
+  excludesMarkedDerivativesViaOriginalAccess: boolean;
+  checkoutRevalidatesExactSavedPinUnderOwner: boolean;
+  diagnosticAccessCheckedSeparatelyFromFrozenSeal: boolean;
+  rules: DraftHoldingsRuleRow[];
+  status: "draft_mind_holdings_checkout_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildDraftHoldingsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): DraftHoldingsRulesPlan {
+  const rules: DraftHoldingsRuleRow[] = [
+    {
+      id: "two_saved_selection_modes_follow_or_pin_scoped_to_authenticated_actor",
+      label: "2 Selection Modes (Follow vs Exact Pin) Scoped Strictly to Authenticated Actor",
+      valueText: "Follow stable mind ID or exact Pin (character, mind, revision, digest) · Display name cosmetic after resolve",
+      detail: "Character-owned saved minds resolve through SavedChoice strictly from the authenticated actor rather than any arbitrary owner in a request, binding either a Follow reference or an immutable Pin while rejecting cross-character or cross-mind pins.",
+    },
+    {
+      id: "checkout_revalidates_exact_pin_current_abi_class_and_original_access",
+      label: "Checkout Revalidates Exact Pin, Current ABI, Class I-III & Original Access",
+      valueText: "Rejects Class 0, mismatched ABI, quarantined/removed revisions & marked derivatives · Later edits never mutate seals",
+      detail: "Before freezing a saved draft into custody, checkout verifies current executable ABI, core class I through III, intact source digest, and require_original_access—blocking marked derivatives from the personal draft exception while leaving already-sealed matches immutable.",
+    },
+    {
+      id: "current_diagnostic_access_checked_separately_from_frozen_execution_seal",
+      label: "Diagnostic Source Access Resolved Separately From Active Frozen Execution Custody",
+      valueText: "Running sealed sorties continue uninterrupted · Live diagnostics verify current parent-rights & digest",
+      detail: "Checking live diagnostic source access for a Draft origin verifies the current RollStore revision digest and original-access rights independently, so active captured sorties keep flying without leaking revoked derivative diagnostics.",
+    },
+  ];
+  return {
+    selectionModesCount: 2,
+    minimumAuthoredCoreClass: 1,
+    excludesMarkedDerivativesViaOriginalAccess: true,
+    checkoutRevalidatesExactSavedPinUnderOwner: true,
+    diagnosticAccessCheckedSeparatelyFromFrozenSeal: true,
+    rules,
+    status: "draft_mind_holdings_checkout_rules_ready",
+    statusLabel: "Follow vs Exact Pin · Class I-III · Marked Derivatives Blocked · Immutable Custody",
+    advisoryNote:
+      "Saved draft mind holdings resolve Follow or exact Pin selections strictly under the authenticated owner, revalidating current ABI, Class I-III, source integrity, and original-access rights at checkout while checking diagnostic access separately from frozen seals.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface MindThinkPoolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindThinkPoolRulesPlan {
+  defaultWorkerThreadsCount: number;
+  fifoBatchAndJobOrderPreserved: boolean;
+  saturationDelaysWakeNeverChangesResult: boolean;
+  escapedWorkerPanicVoidsMatchWholeBatch: boolean;
+  arenaLibraryIsolatedFromPoolModule: boolean;
+  rules: MindThinkPoolRuleRow[];
+  status: "mind_think_pool_fifo_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildMindThinkPoolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindThinkPoolRulesPlan {
+  const rules: MindThinkPoolRuleRow[] = [
+    {
+      id: "single_world_think_pool_shared_across_matches_and_space_bubbles",
+      label: "One Lazily Sized World Pool (Stock 2 Workers) Shared by Matches & Space Bubbles",
+      valueText: "Default 2 tacsim-mind-N std threads · Sized once from store config via PoolSlot · Isolated outside arena/",
+      detail: "Each server initializes one pure-std MindPool (default 2 worker threads) lazily through TacsimStore::mind_pool so both ground matches and space bubbles share the configured worker count without leaking pool types into the arena library.",
+    },
+    {
+      id: "strict_fifo_batch_queue_preserves_deterministic_job_order_under_load",
+      label: "Strict FIFO Batch & Job Order — Saturation Delays Wakes Without Changing Results",
+      valueText: "Head batch finishes before next batch starts · Answers returned in job order · Pure frozen CollectedThink inputs",
+      detail: "Workers pull jobs strictly first-in first-out from the head batch and deliver answers in job order before the next pulse or snapshot encode; heavy load shows up solely as pool_wait_us latency, never as a divergent sim outcome.",
+    },
+    {
+      id: "escaped_worker_panic_fails_whole_batch_and_voids_match_preserving_thread",
+      label: "Escaped Worker Panic Fails Whole Batch & Voids Match While Keeping Thread Alive",
+      valueText: "Sandbox panics fault normally · Escaped runner panic returns BatchFailed (unit, think_seq) -> Void match",
+      detail: "While sandbox-caught panics follow the runner fault label rule, any panic escaping a runner on a worker thread is caught to preserve the worker, fails the batch whole with BatchFailed, and voids the match cleanly.",
+    },
+  ];
+  return {
+    defaultWorkerThreadsCount: 2,
+    fifoBatchAndJobOrderPreserved: true,
+    saturationDelaysWakeNeverChangesResult: true,
+    escapedWorkerPanicVoidsMatchWholeBatch: true,
+    arenaLibraryIsolatedFromPoolModule: true,
+    rules,
+    status: "mind_think_pool_fifo_rules_ready",
+    statusLabel: "Stock 2 Workers · Shared World Pool · Strict FIFO Order · Escaped Panic Voids Match",
+    advisoryNote:
+      "TacSim's world-shared MindPool (stock 2 pure-std workers) executes frozen CollectedThink batches strictly FIFO and returns answers in job order so saturation only adds wait latency, while any escaped runner panic fails the batch whole and voids the match.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkTvCommand: "+tv",
+  };
+}
