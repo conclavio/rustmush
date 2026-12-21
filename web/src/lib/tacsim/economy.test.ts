@@ -553,6 +553,8 @@ import {
   buildEconomyEscalationLadderRulesAdvisor,
   buildEconomyRecurringObligationsRulesAdvisor,
   buildEconomySweepTickRulesAdvisor,
+  buildEconomyClockDeadlinesRulesAdvisor,
+  buildEconomyConsentContractsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12578,5 +12580,48 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(swp.checkCreditCommand).toBe("+credit");
     expect(swp.checkMarketCommand).toBe("+market");
     expect(swp.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave YA: exposes named economic clocks (4 clocks, catch-up 1..8, 60s downtime gap) and hashed-consent contracts (16 parties, 100 live, 32 amendments, 7d/3d windows) rules", () => {
+    // 1. Named Economic Clocks, Deadlines & Bounded Catch-Up
+    const clk = buildEconomyClockDeadlinesRulesAdvisor({});
+    expect(clk.status).toBe("economy_clock_deadlines_rules_ready");
+    expect(clk.economicClockKindsCount).toBe(4);
+    expect(clk.defaultCatchUp).toBe(3);
+    expect(clk.maxCatchUpCap).toBe(8);
+    expect(clk.sweepPeriodSecs).toBe(30);
+    expect(clk.sweepGapDowntimeSecs).toBe(60);
+    expect(clk.deadlinesCarryExplicitNamedClockNeverBareInt).toBe(true);
+    expect(clk.backwardClockYieldsZeroDuePeriodsNeverCharges).toBe(true);
+    expect(clk.rules).toHaveLength(3);
+    expect(clk.checkCreditCommand).toBe("+credit");
+    expect(clk.checkMarketCommand).toBe("+market");
+    expect(clk.checkChartCommand).toBe("+chart");
+
+    // 2. Hashed-Consent Economic Contracts & Party/Amendment Caps
+    const cnt = buildEconomyConsentContractsRulesAdvisor({});
+    expect(cnt.status).toBe("economy_consent_contracts_rules_ready");
+    expect(cnt.maxParties).toBe(16);
+    expect(cnt.maxOrgPartiesPerContract).toBe(2);
+    expect(cnt.maxUnconsentedOrgParties).toBe(1);
+    expect(cnt.maxUnacceptedContractsPerExternalOrg).toBe(2);
+    expect(cnt.maxConditions).toBe(16);
+    expect(cnt.maxDeliverables).toBe(16);
+    expect(cnt.maxShares).toBe(32);
+    expect(cnt.maxOutcomes).toBe(8);
+    expect(cnt.maxAmendments).toBe(32);
+    expect(cnt.maxDeposits).toBe(1);
+    expect(cnt.maxOpenContractsPerIssuer).toBe(16);
+    expect(cnt.maxLiveContractsPerParty).toBe(100);
+    expect(cnt.maxSettleAttempts).toBe(8);
+    expect(cnt.draftTtlSecs).toBe(604800);
+    expect(cnt.disputeTtlSecs).toBe(259200);
+    expect(cnt.staleContractAgeSecs).toBe(604800);
+    expect(cnt.frozenConsentHashInvalidatesAcceptancesOnEdit).toBe(true);
+    expect(cnt.conditionsReverifiedLiveAtSettlementWithoutStoredCredentials).toBe(true);
+    expect(cnt.rules).toHaveLength(3);
+    expect(cnt.checkMarketCommand).toBe("+market");
+    expect(cnt.checkCreditCommand).toBe("+credit");
+    expect(cnt.checkCoopCommand).toBe("+coop");
   });
 });
