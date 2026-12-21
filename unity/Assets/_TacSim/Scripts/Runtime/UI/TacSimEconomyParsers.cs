@@ -30090,6 +30090,52 @@ namespace TacSim.UI
             plan.Rules.Add(new KeplerElementPropagationRuleRow { Id = "three_hundred_sixty_five_day_civil_date_gregorian_jd_bridge", Label = "365-Day Game CivilDate to Gregorian Julian Day Parity Bridge", ValueText = "No Feb 29 in game CivilDate · mapped by calendar label to Gregorian JD · Rust/Python km parity", Detail = "Game CivilDate uses a uniform 365-day calendar without Feb 29 and maps directly by calendar label into Gregorian Julian Day numbers so server Rust propagation and offline Python ephemeris tooling agree to the kilometer." });
             return plan;
         }
+
+        public static PolityRegionsTermsRulesPlan BuildPolityRegionsTermsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PolityRegionsTermsRulesPlan
+            {
+                PolitiesCount = 6,
+                MaxRegionRows = 64,
+                MaxPlacesPerRegion = 32,
+                MaxHoldsPerRegion = 16,
+                HoldKindsCount = 4,
+                MaxTermsPermille = 1000,
+                MaxTermsMajorCredits = 1000000,
+                Status = "polity_regions_terms_rules_ready",
+                StatusLabel = "6 Polities · <=64 Regions (4 Hold Kinds, 1 De Facto) · De Jure Licenses vs De Facto Duties & Co-op Terms",
+                AdvisoryNote = "Six polities (Freeport, Republic, Concord, Syndicate, Company, Townships) govern up to 64 seeded regions (<=32 places, <=16 holds across DeJure, DeFacto, Covert, Economic; max 1 DeFacto): De Jure sets licenses, permits, and claims while De Facto governs duties, restricted goods, audits, fines, and new Co-op enrollment shares (never altering frozen enrollments).",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new PolityRegionsTermsRuleRow { Id = "six_polities_seeded_regions_and_four_hold_kinds", Label = "6 Polities, World-Start Region Seeding & 4 Hold Kinds (Single De Facto Cap)", ValueText = "Six polities · 1–64 regions · <=32 places · <=16 holds · DeJure / DeFacto (max 1) / Covert / Economic", Detail = "Six polities (Freeport, Republic, Concord, Syndicate, Company, Townships) map from lane organization tags into up to 64 regions seeded once at world start—so later pack updates never overwrite flipped control—with at most one De Facto holder per region." });
+            plan.Rules.Add(new PolityRegionsTermsRuleRow { Id = "de_jure_licensing_versus_de_facto_enforcement_and_fees", Label = "De Jure Licenses & Claims vs De Facto Fees, Duties & Port Enforcement", ValueText = "De Jure governs licenses, permits, claims · De Facto governs transit/import duties, audits & fines", Detail = "When legal and effective control diverge in a region, De Jure authority continues issuing licenses, permits, and claims while the De Facto holder sets live fees, transit and import duties, restricted goods enforcement, and fine schedules." });
+            plan.Rules.Add(new PolityRegionsTermsRuleRow { Id = "bounded_polity_terms_lifting_papers_and_frozen_coop_enrollments", Label = "Bounded Terms Schedule (1,000‰ / 1M cr), Lifting Papers & Frozen Co-op Shares", ValueText = "Rates <= 1,000‰ · floors/fines <= 1,000,000 cr · papers lift restrictions · existing Co-op enrollments frozen", Detail = "Each polity terms row bounds rates at 1,000‰ and floors or fines at 1,000,000 credits, honors lifting papers (such as Freeport prospecting permits) on restricted goods, and applies new Co-op share rates strictly to new enrollments without altering existing frozen ones." });
+            return plan;
+        }
+
+        public static MountStableRefitFamilyRulesPlan BuildMountStableRefitFamilyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MountStableRefitFamilyRulesPlan
+            {
+                MaxRemovedComponentsPerRefit = 1,
+                MaxInstalledComponentsPerRefit = 1,
+                DerivedSectionCellsCount = 2,
+                DiscoversFamilyDynamicallyOnCopy = true,
+                MountStableNotIdStable = true,
+                Status = "mount_stable_refit_family_rules_ready",
+                StatusLabel = "Mount-Stable Catalog Transitions (<=1 Out / <=1 In) · Dynamic Copy Discovery · 2 Heat-Derived Cells",
+                AdvisoryNote = "Unit refits are mount-stable transitions between registered catalog designs—at most one component removed and one installed on the same mount, never a free edit—discovered dynamically on a copy against the frozen catalog with fresh parts at starting values and only TacSim's 2 heat-derived cells allowed to appear, drop, or re-bound.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckYardCommand = "+yard"
+            };
+            plan.Rules.Add(new MountStableRefitFamilyRuleRow { Id = "mount_stable_single_swap_between_catalog_designs", Label = "Mount-Stable Registered Catalog Transitions (<= 1 Removed, <= 1 Installed)", ValueText = "Mount-stable (not ID-stable) · <= 1 component out & <= 1 in on same mount · zero free-form edits", Detail = "Refitting transitions an existing unit from one registered catalog design to another by removing at most one component and installing at most one component on the exact same mount while keeping every other mount unchanged." });
+            plan.Rules.Add(new MountStableRefitFamilyRuleRow { Id = "dynamic_refit_family_discovery_on_frozen_registry_copy", Label = "Dynamic Refit Family Discovery on Copy — Live Unit Untouched & Fresh Part Starts", ValueText = "Evaluated on a copy across frozen DefinitionRegistry · live hull untouched · new parts start fresh", Detail = "A hull's legal refit family is discovered dynamically by testing transitions on a scratch copy against the frozen catalog definition registry—leaving the live unit untouched—and any newly fitted component instantiates at its starting cell values." });
+            plan.Rules.Add(new MountStableRefitFamilyRuleRow { Id = "two_heat_derived_section_cells_only_structural_delta", Label = "Only 2 Heat-Derived Section Cells (Heat & Heat Sink) May Add, Drop, or Re-Bound", ValueText = "Two derived cells (heat, heat_sink) · permitted to add/drop/re-bound on heat weapon swaps", Detail = "Across a mount-stable refit transition, only TacSim's two derived thermal section cells (heat and heat_sink) are permitted to be added, dropped, or re-bounded when installing or removing heat-generating weapons." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40330,5 +40376,55 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart";
         public string CheckShipCommand = "+ship";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class PolityRegionsTermsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PolityRegionsTermsRulesPlan
+    {
+        public int PolitiesCount = 6;
+        public int MaxRegionRows = 64;
+        public int MaxPlacesPerRegion = 32;
+        public int MaxHoldsPerRegion = 16;
+        public int HoldKindsCount = 4;
+        public int MaxTermsPermille = 1000;
+        public int MaxTermsMajorCredits = 1000000;
+        public List<PolityRegionsTermsRuleRow> Rules { get; } = new List<PolityRegionsTermsRuleRow>();
+        public string Status = "polity_regions_terms_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class MountStableRefitFamilyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MountStableRefitFamilyRulesPlan
+    {
+        public int MaxRemovedComponentsPerRefit = 1;
+        public int MaxInstalledComponentsPerRefit = 1;
+        public int DerivedSectionCellsCount = 2;
+        public bool DiscoversFamilyDynamicallyOnCopy = true;
+        public bool MountStableNotIdStable = true;
+        public List<MountStableRefitFamilyRuleRow> Rules { get; } = new List<MountStableRefitFamilyRuleRow>();
+        public string Status = "mount_stable_refit_family_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckYardCommand = "+yard";
     }
 }

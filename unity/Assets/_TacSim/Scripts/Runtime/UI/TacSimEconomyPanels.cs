@@ -2139,6 +2139,15 @@ namespace TacSim.UI
         private Button _kepPrpSurveyBtn;
         public EphemerisConstantSkyRulesPlan LatestEphemerisConstantSkyRules { get; private set; }
         public KeplerElementPropagationRulesPlan LatestKeplerElementPropagationRules { get; private set; }
+        // Wave UW (PR 184): Six Polities Region Control & Terms + Mount-Stable Refit Families
+        private Button _polRegChartBtn;
+        private Button _polRegMarketBtn;
+        private Button _polRegCoopBtn;
+        private Button _rftFamBayBtn;
+        private Button _rftFamBayQuoteBtn;
+        private Button _rftFamYardBtn;
+        public PolityRegionsTermsRulesPlan LatestPolityRegionsTermsRules { get; private set; }
+        public MountStableRefitFamilyRulesPlan LatestMountStableRefitFamilyRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4309,6 +4318,12 @@ namespace TacSim.UI
                 "kep_prp_chart" => _kepPrpChartBtn,
                 "kep_prp_ship" => _kepPrpShipBtn,
                 "kep_prp_survey" => _kepPrpSurveyBtn,
+                "pol_reg_chart" => _polRegChartBtn,
+                "pol_reg_market" => _polRegMarketBtn,
+                "pol_reg_coop" => _polRegCoopBtn,
+                "rft_fam_bay" => _rftFamBayBtn,
+                "rft_fam_bay_quote" => _rftFamBayQuoteBtn,
+                "rft_fam_yard" => _rftFamYardBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6948,6 +6963,14 @@ namespace TacSim.UI
             _kepPrpChartBtn = null;
             _kepPrpShipBtn = null;
             _kepPrpSurveyBtn = null;
+            LatestPolityRegionsTermsRules = null;
+            LatestMountStableRefitFamilyRules = null;
+            _polRegChartBtn = null;
+            _polRegMarketBtn = null;
+            _polRegCoopBtn = null;
+            _rftFamBayBtn = null;
+            _rftFamBayQuoteBtn = null;
+            _rftFamYardBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13114,6 +13137,14 @@ namespace TacSim.UI
             _kepPrpChartBtn = null;
             _kepPrpShipBtn = null;
             _kepPrpSurveyBtn = null;
+            LatestPolityRegionsTermsRules = null;
+            LatestMountStableRefitFamilyRules = null;
+            _polRegChartBtn = null;
+            _polRegMarketBtn = null;
+            _polRegCoopBtn = null;
+            _rftFamBayBtn = null;
+            _rftFamBayQuoteBtn = null;
+            _rftFamYardBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20433,6 +20464,37 @@ namespace TacSim.UI
                 SetRect(_kepPrpShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _kepPrpSurveyBtn = CreateButton(kepcUv.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(kepSurveyCmdUv));
                 SetRect(_kepPrpSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UW (PR 184): Six Polities Region Control & Terms + Mount-Stable Refit Families
+                LatestPolityRegionsTermsRules = TacSimEconomyParsers.BuildPolityRegionsTermsRulesAdvisor(tradeForIndustry);
+                var polUw = LatestPolityRegionsTermsRules;
+                var polcUw = CreateCardRow(_industryOrderCardsRoot, "PolityRegionsTermsCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var pollUw = CreateText(polcUw.transform, $"[POLITY TERMS: {polUw.StatusLabel}] {polUw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pollUw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string polChartCmdUw = polUw.CheckChartCommand;
+                string polMarketCmdUw = polUw.CheckMarketCommand;
+                string polCoopCmdUw = polUw.CheckCoopCommand;
+                _polRegChartBtn = CreateButton(polcUw.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(polChartCmdUw));
+                SetRect(_polRegChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _polRegMarketBtn = CreateButton(polcUw.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polMarketCmdUw));
+                SetRect(_polRegMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _polRegCoopBtn = CreateButton(polcUw.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polCoopCmdUw));
+                SetRect(_polRegCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMountStableRefitFamilyRules = TacSimEconomyParsers.BuildMountStableRefitFamilyRulesAdvisor(tradeForIndustry);
+                var rftUw = LatestMountStableRefitFamilyRules;
+                var rftcUw = CreateCardRow(_industryOrderCardsRoot, "MountStableRefitFamilyCard", new Color(0.18f, 0.24f, 0.26f, 0.96f), 40f);
+                var rftlUw = CreateText(rftcUw.transform, $"[REFIT FAMILY: {rftUw.StatusLabel}] {rftUw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rftlUw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rftBayCmdUw = rftUw.CheckBayCommand;
+                string rftBayQuoteCmdUw = rftUw.CheckBayQuoteCommand;
+                string rftYardCmdUw = rftUw.CheckYardCommand;
+                _rftFamBayBtn = CreateButton(rftcUw.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rftBayCmdUw));
+                SetRect(_rftFamBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rftFamBayQuoteBtn = CreateButton(rftcUw.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rftBayQuoteCmdUw));
+                SetRect(_rftFamBayQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rftFamYardBtn = CreateButton(rftcUw.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rftYardCmdUw));
+                SetRect(_rftFamYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

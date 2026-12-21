@@ -464,6 +464,8 @@
     buildPortSecurityProvenOffensesRulesAdvisor,
     buildEphemerisConstantSkyRulesAdvisor,
     buildKeplerElementPropagationRulesAdvisor,
+    buildPolityRegionsTermsRulesAdvisor,
+    buildMountStableRefitFamilyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3768,6 +3770,12 @@
   );
   const liveKeplerElementPropagationRules = $derived(
     buildKeplerElementPropagationRulesAdvisor(app.tacsim.trade),
+  );
+  const livePolityRegionsTermsRules = $derived(
+    buildPolityRegionsTermsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMountStableRefitFamilyRules = $derived(
+    buildMountStableRefitFamilyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20111,6 +20119,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveKeplerElementPropagationRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Six Polities, Region Control Holds &amp; De Facto Polity Terms Schedule</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePolityRegionsTermsRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePolityRegionsTermsRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePolityRegionsTermsRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="six polities region control holds de jure licenses versus de facto duties terms schedule and frozen coop enrollments rules">
+                  <div class="order-card-head">
+                    <strong>Polity Regions &amp; Terms</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePolityRegionsTermsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePolityRegionsTermsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mount-Stable Refit Families &amp; Derived Heat-Cell Transitions</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMountStableRefitFamilyRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMountStableRefitFamilyRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMountStableRefitFamilyRules.checkYardCommand)}>
+                      Shipyard
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mount stable refit family registered catalog transitions single component swap dynamic discovery and two heat derived cells rules">
+                  <div class="order-card-head">
+                    <strong>Mount-Stable Refit Family</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMountStableRefitFamilyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMountStableRefitFamilyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
