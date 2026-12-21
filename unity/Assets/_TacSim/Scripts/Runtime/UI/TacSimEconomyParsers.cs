@@ -34406,6 +34406,62 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsIcCustodyRuleRow { Id = "fixed_four_owner_provider_seal_digests_and_non_transferable_close_authority", Label = "Fixed Four-Owner Provider, 32B Non-Zero Digests & No Close Capability From History", ValueText = "Requires tacsim open/close v1 actions + non-zero 32B digests · Decoded history grants zero close authority", Detail = "Only the fixed four-owner provider may ask this adapter to publish open or close transitions with non-zero unit, sortie, dispatcher, and 32-byte digests; reading decoded custody history never grants a host capability to close a hull." });
             return plan;
         }
+
+        public static InventoryRecordLineageRulesPlan BuildInventoryRecordLineageRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryRecordLineageRulesPlan
+            {
+                MaxPoolsPerEndpoint = 256,
+                MaxLotsPerEndpoint = 512,
+                MaxLotParents = 16,
+                MaxLineageDepth = 32,
+                ReservationTtlIcDays = 7,
+                MaxPoolQuantity = 1000000000000L,
+                MaxLotQuantity = 1000000000,
+                MaxTrancheAbsorbed = 256,
+                MaxTrancheInherited = 64,
+                MaxTrancheGenerations = 64,
+                MaxRetainedTerminalReservations = 32,
+                MaxGrade = 100,
+                MaxRetainedMarkersPerEndpoint = 32,
+                MarkerRetentionRealSecs = 86400,
+                MaxMarkerRing = 128,
+                MaxRingEvictionsPerPush = 8,
+                Status = "inventory_record_lineage_marker_ring_rules_ready",
+                StatusLabel = "256 Pools · 512 Lots · Depth 32 · 64 Tranche Gens · 7d Holds · 128 Marker Ring (24h Real)",
+                AdvisoryNote = "Inventory records enforce strict TryFrom caps per vault endpoint (256 pools, 512 lots, 1e12 pool / 1e9 lot ceilings, grade 0..100, 16 parents, depth 32, 64 tranche generations, 7 IC-day reservations) plus a fail-closed 128-slot marker ring protecting 24h real-clock proof.",
+                CheckMarketCommand = "+market",
+                CheckBayCommand = "+bay ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new InventoryRecordLineageRuleRow { Id = "endpoint_pool_lot_grade_and_quantity_ceilings_on_strict_try_from_wires", Label = "256 Pools, 512 Lots/Endpoint, Grade 0..100 & Strict TryFrom Wires", ValueText = "256 pools · 512 lots/endpoint · Pool cap 1e12 · Lot cap 1e9 · Grade 0..100 (slag legal)", Detail = "Every vault endpoint bounds pools at 256 (matching the goods catalog), live lots at 512, pool quantity at 1,000,000,000,000, lot quantity at 1,000,000,000, and grade at 0..100, re-running every invariant on load through strict TryFrom wires." });
+            plan.Rules.Add(new InventoryRecordLineageRuleRow { Id = "bounded_lot_lineage_tranche_generations_and_7_ic_day_reservation_ttl", Label = "Bounded Lineage (16 Parents, Depth 32), 64 Tranche Gens & 7 IC-Day Holds", ValueText = "16 merge parents · Depth 32 · 256 absorbed / 64 inherited / 64 tranche gens · 7d hold · 32 terminal retained", Detail = "Lot merges cap parents at 16 and stored lineage depth at 32, rolling tranches across up to 64 generations (256 absorbed, 64 inherited roots) so no cap stalls transfers, while reservations expire after 7 in-character days and prune past 32 terminal records." });
+            plan.Rules.Add(new InventoryRecordLineageRuleRow { Id = "per_endpoint_marker_ring_24h_real_retention_and_fail_closed_128_cap", Label = "Per-Endpoint Marker Ring: 32 Floor, 24h Real Horizon & 128 Fail-Closed Cap", ValueText = "32 retained floor · 86,400s (24h real) young lock · 128 hard ring cap · Max 8 evictions/push", Detail = "Applied transfer markers retain at least 32 newest entries per endpoint and never evict markers younger than 86,400 real seconds (draining up to 8 aged entries per push), failing closed at 128 young entries rather than dropping live dispute proof." });
+            return plan;
+        }
+
+        public static InventoryPoolGuardRulesPlan BuildInventoryPoolGuardRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryPoolGuardRulesPlan
+            {
+                TypedInventoryFamiliesCount = 11,
+                MarkerCausalMaxBytes = 512,
+                DerivedMarkerIdHexLen = 80,
+                ReservationGuardPointLookups = 2,
+                CausalDerivationEnsuresIdenticalReplayPostImage = true,
+                GuardRejectsForeignProviderMissingOrTerminalReservation = true,
+                Status = "inventory_pool_guard_causal_rules_ready",
+                StatusLabel = "11 Atomic Families · Causal Replay IDs · 80-Hex Offer Markers · 2-Lookup Guard",
+                AdvisoryNote = "Inventory pools pair scalar and reservation book atomically across 11 typed families, derive replay-identical lot/tranche IDs and 80-hex offer-time transfer markers (512B causal cap), and validate holds via an O(1) 2-point-lookup owner-scoped guard.",
+                CheckMarketCommand = "+market",
+                CheckWorksCommand = "+works",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new InventoryPoolGuardRuleRow { Id = "atomic_scalar_and_reservation_book_pair_across_11_typed_families", Label = "Atomic Scalar + ReservationBook Pair Across 11 Typed Inventory Families", ValueText = "11 typed state families · Every verb commits scalar + book + census + tally in one bundle", Detail = "Each commodity pool pairs a BoundedScalar and ReservationBook under one derived ReservationBookId across 11 typed state families (with zero world objects per lot), routing every quantity change through checked book arithmetic in one atomic bundle." });
+            plan.Rules.Add(new InventoryPoolGuardRuleRow { Id = "causal_replay_identical_ids_and_80_hex_offer_time_marker_derivation", Label = "Causal Replay-Identical IDs & 80-Hex Offer-Time Transfer Markers", ValueText = "Deterministic hash from request+ordinal · 80-hex marker ({16B timestamp}{64B hash}) · 512B causal cap", Detail = "Lot and tranche IDs derive deterministically from causal request hashes so crash retries produce byte-identical post-images, while transfer markers derive 80-hex IDs from up to 512 canonical bytes at offer time so market contracts can gate on exact delivery facts." });
+            plan.Rules.Add(new InventoryPoolGuardRuleRow { Id = "two_point_lookup_reservation_guard_eliminates_scan_cliff_and_cross_owner_spoofing", Label = "O(1) 2-Lookup Reservation Guard Eliminates Budget Cliff & Cross-Owner Spoofs", ValueText = "2 point lookups (reservation_index -> book) · Rejects wrong owner, bumped revision, or terminal state", Detail = "The inventory reservation guard resolves a reservation's book through a companion index in two point lookups (eliminating book-scan budget cliffs) and returns false for foreign providers, missing records, stale revisions, or non-Held states." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49330,5 +49386,65 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class InventoryRecordLineageRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryRecordLineageRulesPlan
+    {
+        public int MaxPoolsPerEndpoint = 256;
+        public int MaxLotsPerEndpoint = 512;
+        public int MaxLotParents = 16;
+        public int MaxLineageDepth = 32;
+        public int ReservationTtlIcDays = 7;
+        public long MaxPoolQuantity = 1000000000000L;
+        public int MaxLotQuantity = 1000000000;
+        public int MaxTrancheAbsorbed = 256;
+        public int MaxTrancheInherited = 64;
+        public int MaxTrancheGenerations = 64;
+        public int MaxRetainedTerminalReservations = 32;
+        public int MaxGrade = 100;
+        public int MaxRetainedMarkersPerEndpoint = 32;
+        public int MarkerRetentionRealSecs = 86400;
+        public int MaxMarkerRing = 128;
+        public int MaxRingEvictionsPerPush = 8;
+        public List<InventoryRecordLineageRuleRow> Rules { get; } = new List<InventoryRecordLineageRuleRow>();
+        public string Status = "inventory_record_lineage_marker_ring_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class InventoryPoolGuardRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryPoolGuardRulesPlan
+    {
+        public int TypedInventoryFamiliesCount = 11;
+        public int MarkerCausalMaxBytes = 512;
+        public int DerivedMarkerIdHexLen = 80;
+        public int ReservationGuardPointLookups = 2;
+        public bool CausalDerivationEnsuresIdenticalReplayPostImage = true;
+        public bool GuardRejectsForeignProviderMissingOrTerminalReservation = true;
+        public List<InventoryPoolGuardRuleRow> Rules { get; } = new List<InventoryPoolGuardRuleRow>();
+        public string Status = "inventory_pool_guard_causal_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckWorksCommand = "+works";
+        public string CheckBayCommand = "+bay ship";
     }
 }

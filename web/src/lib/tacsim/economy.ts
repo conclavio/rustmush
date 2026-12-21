@@ -57754,3 +57754,151 @@ export function buildTacticsIcCustodyRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface InventoryRecordLineageRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryRecordLineageRulesPlan {
+  maxPoolsPerEndpoint: number;
+  maxLotsPerEndpoint: number;
+  maxLotParents: number;
+  maxLineageDepth: number;
+  reservationTtlIcDays: number;
+  maxPoolQuantity: number;
+  maxLotQuantity: number;
+  maxTrancheAbsorbed: number;
+  maxTrancheInherited: number;
+  maxTrancheGenerations: number;
+  maxRetainedTerminalReservations: number;
+  maxGrade: number;
+  maxRetainedMarkersPerEndpoint: number;
+  markerRetentionRealSecs: number;
+  maxMarkerRing: number;
+  maxRingEvictionsPerPush: number;
+  rules: InventoryRecordLineageRuleRow[];
+  status: "inventory_record_lineage_marker_ring_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkBayCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildInventoryRecordLineageRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryRecordLineageRulesPlan {
+  const rules: InventoryRecordLineageRuleRow[] = [
+    {
+      id: "endpoint_pool_lot_grade_and_quantity_ceilings_on_strict_try_from_wires",
+      label: "256 Pools, 512 Lots/Endpoint, Grade 0..100 & Strict TryFrom Wires",
+      valueText: "256 pools · 512 lots/endpoint · Pool cap 1e12 · Lot cap 1e9 · Grade 0..100 (slag legal)",
+      detail: "Every vault endpoint bounds pools at 256 (matching the goods catalog), live lots at 512, pool quantity at 1,000,000,000,000, lot quantity at 1,000,000,000, and grade at 0..100, re-running every invariant on load through strict TryFrom wires.",
+    },
+    {
+      id: "bounded_lot_lineage_tranche_generations_and_7_ic_day_reservation_ttl",
+      label: "Bounded Lineage (16 Parents, Depth 32), 64 Tranche Gens & 7 IC-Day Holds",
+      valueText: "16 merge parents · Depth 32 · 256 absorbed / 64 inherited / 64 tranche gens · 7d hold · 32 terminal retained",
+      detail: "Lot merges cap parents at 16 and stored lineage depth at 32, rolling tranches across up to 64 generations (256 absorbed, 64 inherited roots) so no cap stalls transfers, while reservations expire after 7 in-character days and prune past 32 terminal records.",
+    },
+    {
+      id: "per_endpoint_marker_ring_24h_real_retention_and_fail_closed_128_cap",
+      label: "Per-Endpoint Marker Ring: 32 Floor, 24h Real Horizon & 128 Fail-Closed Cap",
+      valueText: "32 retained floor · 86,400s (24h real) young lock · 128 hard ring cap · Max 8 evictions/push",
+      detail: "Applied transfer markers retain at least 32 newest entries per endpoint and never evict markers younger than 86,400 real seconds (draining up to 8 aged entries per push), failing closed at 128 young entries rather than dropping live dispute proof.",
+    },
+  ];
+  return {
+    maxPoolsPerEndpoint: 256,
+    maxLotsPerEndpoint: 512,
+    maxLotParents: 16,
+    maxLineageDepth: 32,
+    reservationTtlIcDays: 7,
+    maxPoolQuantity: 1000000000000,
+    maxLotQuantity: 1000000000,
+    maxTrancheAbsorbed: 256,
+    maxTrancheInherited: 64,
+    maxTrancheGenerations: 64,
+    maxRetainedTerminalReservations: 32,
+    maxGrade: 100,
+    maxRetainedMarkersPerEndpoint: 32,
+    markerRetentionRealSecs: 86400,
+    maxMarkerRing: 128,
+    maxRingEvictionsPerPush: 8,
+    rules,
+    status: "inventory_record_lineage_marker_ring_rules_ready",
+    statusLabel: "256 Pools · 512 Lots · Depth 32 · 64 Tranche Gens · 7d Holds · 128 Marker Ring (24h Real)",
+    advisoryNote:
+      "Inventory records enforce strict TryFrom caps per vault endpoint (256 pools, 512 lots, 1e12 pool / 1e9 lot ceilings, grade 0..100, 16 parents, depth 32, 64 tranche generations, 7 IC-day reservations) plus a fail-closed 128-slot marker ring protecting 24h real-clock proof.",
+    checkMarketCommand: "+market",
+    checkBayCommand: "+bay ship",
+    checkWorksCommand: "+works",
+  };
+}
+
+export interface InventoryPoolGuardRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryPoolGuardRulesPlan {
+  typedInventoryFamiliesCount: number;
+  markerCausalMaxBytes: number;
+  derivedMarkerIdHexLen: number;
+  reservationGuardPointLookups: number;
+  causalDerivationEnsuresIdenticalReplayPostImage: boolean;
+  guardRejectsForeignProviderMissingOrTerminalReservation: boolean;
+  rules: InventoryPoolGuardRuleRow[];
+  status: "inventory_pool_guard_causal_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkWorksCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildInventoryPoolGuardRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryPoolGuardRulesPlan {
+  const rules: InventoryPoolGuardRuleRow[] = [
+    {
+      id: "atomic_scalar_and_reservation_book_pair_across_11_typed_families",
+      label: "Atomic Scalar + ReservationBook Pair Across 11 Typed Inventory Families",
+      valueText: "11 typed state families · Every verb commits scalar + book + census + tally in one bundle",
+      detail: "Each commodity pool pairs a BoundedScalar and ReservationBook under one derived ReservationBookId across 11 typed state families (with zero world objects per lot), routing every quantity change through checked book arithmetic in one atomic bundle.",
+    },
+    {
+      id: "causal_replay_identical_ids_and_80_hex_offer_time_marker_derivation",
+      label: "Causal Replay-Identical IDs & 80-Hex Offer-Time Transfer Markers",
+      valueText: "Deterministic hash from request+ordinal · 80-hex marker ({16B timestamp}{64B hash}) · 512B causal cap",
+      detail: "Lot and tranche IDs derive deterministically from causal request hashes so crash retries produce byte-identical post-images, while transfer markers derive 80-hex IDs from up to 512 canonical bytes at offer time so market contracts can gate on exact delivery facts.",
+    },
+    {
+      id: "two_point_lookup_reservation_guard_eliminates_scan_cliff_and_cross_owner_spoofing",
+      label: "O(1) 2-Lookup Reservation Guard Eliminates Budget Cliff & Cross-Owner Spoofs",
+      valueText: "2 point lookups (reservation_index -> book) · Rejects wrong owner, bumped revision, or terminal state",
+      detail: "The inventory reservation guard resolves a reservation's book through a companion index in two point lookups (eliminating book-scan budget cliffs) and returns false for foreign providers, missing records, stale revisions, or non-Held states.",
+    },
+  ];
+  return {
+    typedInventoryFamiliesCount: 11,
+    markerCausalMaxBytes: 512,
+    derivedMarkerIdHexLen: 80,
+    reservationGuardPointLookups: 2,
+    causalDerivationEnsuresIdenticalReplayPostImage: true,
+    guardRejectsForeignProviderMissingOrTerminalReservation: true,
+    rules,
+    status: "inventory_pool_guard_causal_rules_ready",
+    statusLabel: "11 Atomic Families · Causal Replay IDs · 80-Hex Offer Markers · 2-Lookup Guard",
+    advisoryNote:
+      "Inventory pools pair scalar and reservation book atomically across 11 typed families, derive replay-identical lot/tranche IDs and 80-hex offer-time transfer markers (512B causal cap), and validate holds via an O(1) 2-point-lookup owner-scoped guard.",
+    checkMarketCommand: "+market",
+    checkWorksCommand: "+works",
+    checkBayCommand: "+bay ship",
+  };
+}
