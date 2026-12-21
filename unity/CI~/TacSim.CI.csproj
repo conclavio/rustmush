@@ -1,21 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- The headless Unity check: `dotnet test` on this project compiles the client's three real assemblies
+       (TacSim.Client, TacSim.Client.Editor, TacSim.Client.Tests) apart, each against only what its .asmdef
+       references, and runs the NUnit tests. This project is the test assembly; the other two are in their
+       folders, and the engine's own assemblies are the stubs under Stubs/.
+
+       It proves that the C# compiles and that the logic tests pass. It never opens Unity: the real editor
+       compiles the project and runs its tests before each client build (doc 53, Q-53-29). -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <RollForward>Major</RollForward>
-    <LangVersion>9.0</LangVersion>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <Nullable>disable</Nullable>
-    <IsPackable>false</IsPackable>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NoWarn>$(NoWarn);CS0067;CS0169;CS0414;CS0649</NoWarn>
+    <AssemblyName>TacSim.Client.Tests</AssemblyName>
+    <!-- Straight under bin/, not in a folder of its own: tests find the repository by counting folders up. -->
+    <BaseOutputPath>bin/</BaseOutputPath>
+    <Asmdef>$(UnityScripts)Tests/TacSim.Client.Tests.asmdef</Asmdef>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="UnityEngineStubs.cs" />
-    <Compile Include="..\Assets\_TacSim\Scripts\Runtime\**\*.cs" />
-    <Compile Include="..\Assets\_TacSim\Scripts\Editor\**\*.cs" />
-    <Compile Include="..\Assets\_TacSim\Scripts\Tests\*.cs" />
+    <Compile Include="$(UnityScripts)Tests/*.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,4 +22,5 @@
     <PackageReference Include="NUnit" Version="3.14.0" />
     <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
   </ItemGroup>
+  <Import Project="Asmdef.targets" />
 </Project>
