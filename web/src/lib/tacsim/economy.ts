@@ -60252,3 +60252,133 @@ export function buildEconomyMindHolderScopeRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface EconomyCheckpointDriftRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyCheckpointDriftRulesPlan {
+  checkpointFormat: number;
+  checkpointHashDomain: string;
+  maxPartRows: number;
+  defaultCheckpointEveryEntries: number;
+  checkpointIsNeverAuthorityInvalidReplaysWholeJournal: boolean;
+  writtenPartsFirstHeadLastWithOrphanGc: boolean;
+  writeTimeShadowDriftFreezesEconomy: boolean;
+  rules: EconomyCheckpointDriftRuleRow[];
+  status: "economy_checkpoint_drift_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyCheckpointDriftRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyCheckpointDriftRulesPlan {
+  const rules: EconomyCheckpointDriftRuleRow[] = [
+    {
+      id: "format_4_checkpoints_accelerate_boot_without_ever_becoming_authority",
+      label: "Format-4 Checkpoints Accelerate Boot Without Ever Replacing Journal Truth",
+      valueText: "Format 4 (exact title lineage) · Every 10,000 entries · Max 25,000 rows/part · Invalid replays whole",
+      detail: "Checkpoints persist the hash-validated journal fold under rustmush.economy.checkpoint.v1 every 10,000 entries (up to 25,000 rows per immutable idem part plus a bloom key filter); invalid or format-3 checkpoints are ignored and replayed whole.",
+    },
+    {
+      id: "parts_first_head_last_write_order_and_immutable_part_inheritance",
+      label: "Parts-First, Head-Last Writes & Immutable Part Inheritance Prevent Tearing",
+      valueText: "Immutable idem & bloom parts written before checkpoint:{seq} head · Crashed orphans swept next write",
+      detail: "Checkpoints inherit existing immutable parts by SHA-256 and write only new ranges before committing the head document last so any crash leaves unreferenced parts cleanly swept on the next checkpoint.",
+    },
+    {
+      id: "write_time_shadow_drift_check_freezes_economy_before_persisting_corrupt_fold",
+      label: "Write-Time Journal-Shadow Drift Check Freezes Economy Before Persisting",
+      valueText: "Compares every account, title & hold projection against shadow · Mismatch writes nothing & freezes",
+      detail: "Before writing any checkpoint, every account, title, and reservation projection is compared against the live journal shadow; any mismatch aborts the write, logs an error, and immediately freezes the economy.",
+    },
+  ];
+  return {
+    checkpointFormat: 4,
+    checkpointHashDomain: "rustmush.economy.checkpoint.v1",
+    maxPartRows: 25000,
+    defaultCheckpointEveryEntries: 10000,
+    checkpointIsNeverAuthorityInvalidReplaysWholeJournal: true,
+    writtenPartsFirstHeadLastWithOrphanGc: true,
+    writeTimeShadowDriftFreezesEconomy: true,
+    rules,
+    status: "economy_checkpoint_drift_rules_ready",
+    statusLabel: "Format 4 · 10,000-Entry Cadence · 25,000 Rows/Part · Parts-First · Drift Freezes Economy",
+    advisoryNote:
+      "Economy format-4 checkpoints run every 10,000 journal entries (max 25,000 rows per immutable part + bloom filter, parts written before head) purely as boot accelerators—invalid checkpoints replay whole and any write-time shadow drift immediately freezes the economy.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface InventoryIndivisibleLotHoldRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryIndivisibleLotHoldRulesPlan {
+  maxHolderBytes: number;
+  refusedDivisibleOpsCount: number;
+  exclusiveHolderOpsCount: number;
+  maxHoldersPerLot: number;
+  ordinaryLotVerbsRefuseHeldLotWithExactInput: boolean;
+  relocateHeldPreservesExactLotIdForBuyer: boolean;
+  rules: InventoryIndivisibleLotHoldRuleRow[];
+  status: "inventory_indivisible_lot_hold_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildInventoryIndivisibleLotHoldRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryIndivisibleLotHoldRulesPlan {
+  const rules: InventoryIndivisibleLotHoldRuleRow[] = [
+    {
+      id: "indivisible_parts_refuse_split_merge_and_dissolve_across_entire_lifecycle",
+      label: "Indivisible Parts Stay One Identified Lot From Birth to Fit or Scrap",
+      valueText: "3 refused ops (split, merge, dissolve -> Indivisible) · Composition-owned IndivisibleGoods seam",
+      detail: "Goods marked indivisible (such as ship and rig parts) remain one identified lot from creation until fitted or scrapped, refusing split, merge, and dissolve with InventoryError::Indivisible across all verbs.",
+    },
+    {
+      id: "lot_keyed_exclusive_hold_caps_one_holder_per_lot_in_96_ascii_bytes",
+      label: "Lot-Keyed Exclusive Hold Allows At Most 1 Holder Per Lot (1..=96B ASCII)",
+      valueText: "Max 1 holder/lot · 1..=96 ASCII-byte holder key · Ordinary verbs refuse held lots (ExactInput)",
+      detail: "Holding an exact lot for a market listing or refit order keys custody directly by LotId (format 1, 1..=96 ASCII-byte holder) so at most one holder can claim a lot and every ordinary inventory verb refuses it.",
+    },
+    {
+      id: "only_matching_holder_may_release_relocate_or_consume_held_lot",
+      label: "Only Matching Holder May Release, Relocate (Same ID) or Consume Held Lot",
+      valueText: "3 holder-only ops (release_lot, relocate_held, consume_held) · Relocate preserves exact LotId",
+      detail: "No external path can steal or split a held lot: only the recorded holder may release it in place, relocate it to a buyer preserving its exact LotId on sale, or consume it during component fitting.",
+    },
+  ];
+  return {
+    maxHolderBytes: 96,
+    refusedDivisibleOpsCount: 3,
+    exclusiveHolderOpsCount: 3,
+    maxHoldersPerLot: 1,
+    ordinaryLotVerbsRefuseHeldLotWithExactInput: true,
+    relocateHeldPreservesExactLotIdForBuyer: true,
+    rules,
+    status: "inventory_indivisible_lot_hold_rules_ready",
+    statusLabel: "Indivisible Parts (No Split/Merge/Dissolve) · 1 Holder/Lot (96B) · Exact-ID Relocate",
+    advisoryNote:
+      "Indivisible part lots refuse split, merge, and dissolve across their full lifecycle, while exclusive lot-keyed holds (1 holder per lot, 1..=96B ASCII) block ordinary verbs with ExactInput so only the holder can release, relocate preserving exact LotId, or consume.",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+  };
+}
