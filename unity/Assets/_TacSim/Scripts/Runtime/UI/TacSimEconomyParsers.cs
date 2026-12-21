@@ -35769,6 +35769,55 @@ namespace TacSim.UI
             plan.Rules.Add(new CampaignRecoveryPoolRuleRow { Id = "twenty_eight_ic_day_accept_window_and_fourteen_day_post_lease_cooldown", Label = "28 IC-Day Acceptance Window (2,419,200s) & 14-Day Cooldown (1,209,600s)", ValueText = "28 IC-day offer accept TTL (reclaims unaccepted hull) · 14-day default cooldown · Standard economy lease", Detail = "Offered loaner leases hold a hull for 28 IC days (2,419,200 seconds) so offline players can accept before the tick reclaims it, followed by a 14-day (1,209,600-second) default cooldown using the standard economy lease model." });
             return plan;
         }
+
+        public static CampaignProxySeatMusterRulesPlan BuildCampaignProxySeatMusterRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignProxySeatMusterRulesPlan
+            {
+                ConsentDomain = "campaign.seat.v1",
+                MaxSeatOffersPerOperation = 32,
+                SeatOfferTtlSecs = 604800,
+                MaxCrewNamed = 16,
+                MaxSeatChannels = 32,
+                MaxMusterSlots = 64,
+                MaxSeatLabelBytes = 240,
+                MaxRetainedMusters = 8,
+                ProxySeatIsConsentGrantNeverEconomyContract = true,
+                DriverTokenDerivedFromSeatCoordsNeverAccount = true,
+                Status = "campaign_proxy_seat_muster_rules_ready",
+                StatusLabel = "32 Seats (7d TTL) · 16 Crew · 64 Muster Slots (8 Ring) · Uncorrelatable Token",
+                AdvisoryNote = "Campaign proxy seats operate as campaign.seat.v1 consent grants (max 32 offers/grants per op, 7-day TTL, 16 named crew, 32 channels, 64 muster slots in an 8-report ring), issuing per-seat DriverTokens uncorrelated with accounts.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new CampaignProxySeatMusterRuleRow { Id = "proxy_seat_is_domain_separated_consent_grant_never_economy_contract", Label = "Proxy Seat Is A Consent Grant (campaign.seat.v1), Never An Economy Contract", ValueText = "Domain campaign.seat.v1 · Live authority stays in Sim billet/channel/lease · Workflow-only records", Detail = "Because an out-of-character proxy player is not an in-world principal, proxy seat offers hash under campaign.seat.v1 via shared consent_digest without touching the contract engine; legality reads live Sim leases, never SeatGrant workflow docs." });
+            plan.Rules.Add(new CampaignProxySeatMusterRuleRow { Id = "bounded_seat_offers_7d_ttl_crew_channels_and_8_report_muster_ring", Label = "32 Seat Offers (7d TTL), 16 Named Crew, 32 Channels, 64 Muster Slots & 8-Report Ring", ValueText = "32 offers/grants (604,800s TTL) · 16 crew · 32 channels · 64 muster slots · 240B label · 8 retained musters", Detail = "Each operation caps at 32 live seat offers/grants (7-day unaccepted expiry), 16 named crew per complement, 32 seat channels, 240B labels, 64 slots per muster report, and an 8-report retention ring evicting superseded musters in-bundle." });
+            plan.Rules.Add(new CampaignProxySeatMusterRuleRow { Id = "uncorrelatable_driver_token_derived_from_seat_coordinates_never_account", Label = "Per-Grant DriverToken Derived From Seat Coordinates — Never From Player Account", ValueText = "Two seats accepted by one player yield uncorrelatable tokens · Token-to-account audit lives server-side", Detail = "Each seat grant mints an opaque DriverToken from the seat's own coordinates rather than the player account, preventing cross-seat correlation in projections while keeping staff audit rows strictly outside the world." });
+            return plan;
+        }
+
+        public static CampaignOperationTermsHashRulesPlan BuildCampaignOperationTermsHashRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignOperationTermsHashRulesPlan
+            {
+                ConsentDigestBytes = 32,
+                DomainSeparatedSpacesCount = 3,
+                BondHoldIdExcludedSoActivationFreezesHashCleanly = true,
+                DefendersSortedDedupedByPrincipalKeySidesStayOrdered = true,
+                RosterEditsNeverMutateFrozenTermsHash = true,
+                Status = "campaign_operation_terms_hash_rules_ready",
+                StatusLabel = "32B Shared Digest · 3 Domains · Sorted Defenders / Ordered Sides · Roster-Invariant",
+                AdvisoryNote = "Campaign operation terms compute a 32-byte domain-separated consent_digest across 3 isolated spaces (contract, operation, seat), canonicalizing defender sets while keeping sides ordered and leaving the frozen hash invariant across activation HoldIds and roster edits.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new CampaignOperationTermsHashRuleRow { Id = "shared_consent_digest_domain_separated_across_contract_operation_and_seat", Label = "Shared 32-Byte consent_digest Domain-Separated Across Contract, Operation & Seat", ValueText = "32-byte SHA-256 digest · Domain is first canonical field · 3 isolated consent spaces (no cross-replay)", Detail = "Operation terms use mush_economy::consent_digest with the domain carried as the first canonical field, guaranteeing an operation hash can never replay as a contract or proxy-seat hash without forking the hasher." });
+            plan.Rules.Add(new CampaignOperationTermsHashRuleRow { Id = "canonical_defenders_sorted_deduped_while_sides_stay_ordered_content", Label = "Eligible Defenders Sort & Dedupe By principal_key While Sides Stay Ordered Content", ValueText = "Reordering defenders yields identical hash · Reordering attacker/defender sides changes consent", Detail = "Principal lists canonicalize via principal_key sorting and deduplication so defender order is irrelevant, whereas sides, legal targets, and stakes preserve order as consented content." });
+            plan.Rules.Add(new CampaignOperationTermsHashRuleRow { Id = "bond_hold_id_and_roster_edits_never_mutate_frozen_activation_hash", Label = "Bond HoldId Omitted & Roster Changes Never Mutate Frozen Activation Hash", ValueText = "Only bond account/amount/forfeit_to hashed · Frozen at activation & re-verified on every transition", Detail = "Bond HoldId is excluded so minting the hold at activation freezes the exact pre-activation hash, and runtime roster joins never touch OperationTerms so consent_intact stays byte-identical across every transition." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52164,5 +52213,58 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckCreditCommand = "+credit";
         public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class CampaignProxySeatMusterRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignProxySeatMusterRulesPlan
+    {
+        public string ConsentDomain = "campaign.seat.v1";
+        public int MaxSeatOffersPerOperation = 32;
+        public int SeatOfferTtlSecs = 604800;
+        public int MaxCrewNamed = 16;
+        public int MaxSeatChannels = 32;
+        public int MaxMusterSlots = 64;
+        public int MaxSeatLabelBytes = 240;
+        public int MaxRetainedMusters = 8;
+        public bool ProxySeatIsConsentGrantNeverEconomyContract = true;
+        public bool DriverTokenDerivedFromSeatCoordsNeverAccount = true;
+        public List<CampaignProxySeatMusterRuleRow> Rules { get; } = new List<CampaignProxySeatMusterRuleRow>();
+        public string Status = "campaign_proxy_seat_muster_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class CampaignOperationTermsHashRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignOperationTermsHashRulesPlan
+    {
+        public int ConsentDigestBytes = 32;
+        public int DomainSeparatedSpacesCount = 3;
+        public bool BondHoldIdExcludedSoActivationFreezesHashCleanly = true;
+        public bool DefendersSortedDedupedByPrincipalKeySidesStayOrdered = true;
+        public bool RosterEditsNeverMutateFrozenTermsHash = true;
+        public List<CampaignOperationTermsHashRuleRow> Rules { get; } = new List<CampaignOperationTermsHashRuleRow>();
+        public string Status = "campaign_operation_terms_hash_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
     }
 }

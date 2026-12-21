@@ -61452,3 +61452,137 @@ export function buildCampaignRecoveryPoolRulesAdvisor(
     checkSalvageCommand: "+salvage",
   };
 }
+
+export interface CampaignProxySeatMusterRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignProxySeatMusterRulesPlan {
+  consentDomain: string;
+  maxSeatOffersPerOperation: number;
+  seatOfferTtlSecs: number;
+  maxCrewNamed: number;
+  maxSeatChannels: number;
+  maxMusterSlots: number;
+  maxSeatLabelBytes: number;
+  maxRetainedMusters: number;
+  proxySeatIsConsentGrantNeverEconomyContract: boolean;
+  driverTokenDerivedFromSeatCoordsNeverAccount: boolean;
+  rules: CampaignProxySeatMusterRuleRow[];
+  status: "campaign_proxy_seat_muster_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildCampaignProxySeatMusterRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignProxySeatMusterRulesPlan {
+  const rules: CampaignProxySeatMusterRuleRow[] = [
+    {
+      id: "proxy_seat_is_domain_separated_consent_grant_never_economy_contract",
+      label: "Proxy Seat Is A Consent Grant (campaign.seat.v1), Never An Economy Contract",
+      valueText: "Domain campaign.seat.v1 · Live authority stays in Sim billet/channel/lease · Workflow-only records",
+      detail: "Because an out-of-character proxy player is not an in-world principal, proxy seat offers hash under campaign.seat.v1 via shared consent_digest without touching the contract engine; legality reads live Sim leases, never SeatGrant workflow docs.",
+    },
+    {
+      id: "bounded_seat_offers_7d_ttl_crew_channels_and_8_report_muster_ring",
+      label: "32 Seat Offers (7d TTL), 16 Named Crew, 32 Channels, 64 Muster Slots & 8-Report Ring",
+      valueText: "32 offers/grants (604,800s TTL) · 16 crew · 32 channels · 64 muster slots · 240B label · 8 retained musters",
+      detail: "Each operation caps at 32 live seat offers/grants (7-day unaccepted expiry), 16 named crew per complement, 32 seat channels, 240B labels, 64 slots per muster report, and an 8-report retention ring evicting superseded musters in-bundle.",
+    },
+    {
+      id: "uncorrelatable_driver_token_derived_from_seat_coordinates_never_account",
+      label: "Per-Grant DriverToken Derived From Seat Coordinates — Never From Player Account",
+      valueText: "Two seats accepted by one player yield uncorrelatable tokens · Token-to-account audit lives server-side",
+      detail: "Each seat grant mints an opaque DriverToken from the seat's own coordinates rather than the player account, preventing cross-seat correlation in projections while keeping staff audit rows strictly outside the world.",
+    },
+  ];
+  return {
+    consentDomain: "campaign.seat.v1",
+    maxSeatOffersPerOperation: 32,
+    seatOfferTtlSecs: 604800,
+    maxCrewNamed: 16,
+    maxSeatChannels: 32,
+    maxMusterSlots: 64,
+    maxSeatLabelBytes: 240,
+    maxRetainedMusters: 8,
+    proxySeatIsConsentGrantNeverEconomyContract: true,
+    driverTokenDerivedFromSeatCoordsNeverAccount: true,
+    rules,
+    status: "campaign_proxy_seat_muster_rules_ready",
+    statusLabel: "32 Seats (7d TTL) · 16 Crew · 64 Muster Slots (8 Ring) · Uncorrelatable Token",
+    advisoryNote:
+      "Campaign proxy seats operate as campaign.seat.v1 consent grants (max 32 offers/grants per op, 7-day TTL, 16 named crew, 32 channels, 64 muster slots in an 8-report ring), issuing per-seat DriverTokens uncorrelated with accounts.",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface CampaignOperationTermsHashRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignOperationTermsHashRulesPlan {
+  consentDigestBytes: number;
+  domainSeparatedSpacesCount: number;
+  bondHoldIdExcludedSoActivationFreezesHashCleanly: boolean;
+  defendersSortedDedupedByPrincipalKeySidesStayOrdered: boolean;
+  rosterEditsNeverMutateFrozenTermsHash: boolean;
+  rules: CampaignOperationTermsHashRuleRow[];
+  status: "campaign_operation_terms_hash_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildCampaignOperationTermsHashRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignOperationTermsHashRulesPlan {
+  const rules: CampaignOperationTermsHashRuleRow[] = [
+    {
+      id: "shared_consent_digest_domain_separated_across_contract_operation_and_seat",
+      label: "Shared 32-Byte consent_digest Domain-Separated Across Contract, Operation & Seat",
+      valueText: "32-byte SHA-256 digest · Domain is first canonical field · 3 isolated consent spaces (no cross-replay)",
+      detail: "Operation terms use mush_economy::consent_digest with the domain carried as the first canonical field, guaranteeing an operation hash can never replay as a contract or proxy-seat hash without forking the hasher.",
+    },
+    {
+      id: "canonical_defenders_sorted_deduped_while_sides_stay_ordered_content",
+      label: "Eligible Defenders Sort & Dedupe By principal_key While Sides Stay Ordered Content",
+      valueText: "Reordering defenders yields identical hash · Reordering attacker/defender sides changes consent",
+      detail: "Principal lists canonicalize via principal_key sorting and deduplication so defender order is irrelevant, whereas sides, legal targets, and stakes preserve order as consented content.",
+    },
+    {
+      id: "bond_hold_id_and_roster_edits_never_mutate_frozen_activation_hash",
+      label: "Bond HoldId Omitted & Roster Changes Never Mutate Frozen Activation Hash",
+      valueText: "Only bond account/amount/forfeit_to hashed · Frozen at activation & re-verified on every transition",
+      detail: "Bond HoldId is excluded so minting the hold at activation freezes the exact pre-activation hash, and runtime roster joins never touch OperationTerms so consent_intact stays byte-identical across every transition.",
+    },
+  ];
+  return {
+    consentDigestBytes: 32,
+    domainSeparatedSpacesCount: 3,
+    bondHoldIdExcludedSoActivationFreezesHashCleanly: true,
+    defendersSortedDedupedByPrincipalKeySidesStayOrdered: true,
+    rosterEditsNeverMutateFrozenTermsHash: true,
+    rules,
+    status: "campaign_operation_terms_hash_rules_ready",
+    statusLabel: "32B Shared Digest · 3 Domains · Sorted Defenders / Ordered Sides · Roster-Invariant",
+    advisoryNote:
+      "Campaign operation terms compute a 32-byte domain-separated consent_digest across 3 isolated spaces (contract, operation, seat), canonicalizing defender sets while keeping sides ordered and leaving the frozen hash invariant across activation HoldIds and roster edits.",
+    checkPlansCommand: "+sortie/plans",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+  };
+}

@@ -3094,6 +3094,12 @@ namespace TacSim.UI
         private Button _cmpRecShipBtn;
         private Button _cmpRecCreditBtn;
         private Button _cmpRecSalvageBtn;
+        private Button _cmpSeaCrewBtn;
+        private Button _cmpSeaPlansBtn;
+        private Button _cmpSeaCoopBtn;
+        private Button _cmpTrmPlansBtn;
+        private Button _cmpTrmCoopBtn;
+        private Button _cmpTrmCreditBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3172,6 +3178,8 @@ namespace TacSim.UI
         public CampaignFormationHierarchyRulesPlan LatestCampaignFormationHierarchyRules { get; private set; }
         public CampaignTerminalSettlementRulesPlan LatestCampaignTerminalSettlementRules { get; private set; }
         public CampaignRecoveryPoolRulesPlan LatestCampaignRecoveryPoolRules { get; private set; }
+        public CampaignProxySeatMusterRulesPlan LatestCampaignProxySeatMusterRules { get; private set; }
+        public CampaignOperationTermsHashRulesPlan LatestCampaignOperationTermsHashRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6056,6 +6064,12 @@ namespace TacSim.UI
                 "cmp_rec_ship" => _cmpRecShipBtn,
                 "cmp_rec_credit" => _cmpRecCreditBtn,
                 "cmp_rec_salvage" => _cmpRecSalvageBtn,
+                "cmp_sea_crew" => _cmpSeaCrewBtn,
+                "cmp_sea_plans" => _cmpSeaPlansBtn,
+                "cmp_sea_coop" => _cmpSeaCoopBtn,
+                "cmp_trm_plans" => _cmpTrmPlansBtn,
+                "cmp_trm_coop" => _cmpTrmCoopBtn,
+                "cmp_trm_credit" => _cmpTrmCreditBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9647,6 +9661,14 @@ namespace TacSim.UI
             _cmpRecShipBtn = null;
             _cmpRecCreditBtn = null;
             _cmpRecSalvageBtn = null;
+            LatestCampaignProxySeatMusterRules = null;
+            LatestCampaignOperationTermsHashRules = null;
+            _cmpSeaCrewBtn = null;
+            _cmpSeaPlansBtn = null;
+            _cmpSeaCoopBtn = null;
+            _cmpTrmPlansBtn = null;
+            _cmpTrmCoopBtn = null;
+            _cmpTrmCreditBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16765,6 +16787,14 @@ namespace TacSim.UI
             _cmpRecShipBtn = null;
             _cmpRecCreditBtn = null;
             _cmpRecSalvageBtn = null;
+            LatestCampaignProxySeatMusterRules = null;
+            LatestCampaignOperationTermsHashRules = null;
+            _cmpSeaCrewBtn = null;
+            _cmpSeaPlansBtn = null;
+            _cmpSeaCoopBtn = null;
+            _cmpTrmPlansBtn = null;
+            _cmpTrmCoopBtn = null;
+            _cmpTrmCreditBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -27719,6 +27749,36 @@ namespace TacSim.UI
                 SetRect(_cmpRecCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _cmpRecSalvageBtn = CreateButton(reccZk.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recSalvageCmdZk));
                 SetRect(_cmpRecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCampaignProxySeatMusterRules = TacSimEconomyParsers.BuildCampaignProxySeatMusterRulesAdvisor(tradeForIndustry);
+                var seaZl = LatestCampaignProxySeatMusterRules;
+                var seacZl = CreateCardRow(_industryOrderCardsRoot, "CampaignProxySeatMusterRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var sealZl = CreateText(seacZl.transform, $"[SEAT MUST: {seaZl.StatusLabel}] {seaZl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sealZl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string seaCrewCmdZl = seaZl.CheckCrewCommand;
+                string seaPlansCmdZl = seaZl.CheckPlansCommand;
+                string seaCoopCmdZl = seaZl.CheckCoopCommand;
+                _cmpSeaCrewBtn = CreateButton(seacZl.transform, "CREW", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(seaCrewCmdZl));
+                SetRect(_cmpSeaCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cmpSeaPlansBtn = CreateButton(seacZl.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(seaPlansCmdZl));
+                SetRect(_cmpSeaPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cmpSeaCoopBtn = CreateButton(seacZl.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(seaCoopCmdZl));
+                SetRect(_cmpSeaCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCampaignOperationTermsHashRules = TacSimEconomyParsers.BuildCampaignOperationTermsHashRulesAdvisor(tradeForIndustry);
+                var trmZl = LatestCampaignOperationTermsHashRules;
+                var trmcZl = CreateCardRow(_industryOrderCardsRoot, "CampaignOperationTermsHashRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var trmlZl = CreateText(trmcZl.transform, $"[OP TERMS: {trmZl.StatusLabel}] {trmZl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(trmlZl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string trmPlansCmdZl = trmZl.CheckPlansCommand;
+                string trmCoopCmdZl = trmZl.CheckCoopCommand;
+                string trmCreditCmdZl = trmZl.CheckCreditCommand;
+                _cmpTrmPlansBtn = CreateButton(trmcZl.transform, "PLANS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(trmPlansCmdZl));
+                SetRect(_cmpTrmPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cmpTrmCoopBtn = CreateButton(trmcZl.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trmCoopCmdZl));
+                SetRect(_cmpTrmCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cmpTrmCreditBtn = CreateButton(trmcZl.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trmCreditCmdZl));
+                SetRect(_cmpTrmCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -702,6 +702,8 @@
     buildCampaignFormationHierarchyRulesAdvisor,
     buildCampaignTerminalSettlementRulesAdvisor,
     buildCampaignRecoveryPoolRulesAdvisor,
+    buildCampaignProxySeatMusterRulesAdvisor,
+    buildCampaignOperationTermsHashRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4720,6 +4722,12 @@
   );
   const liveCampaignRecoveryPoolRules = $derived(
     buildCampaignRecoveryPoolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignProxySeatMusterRules = $derived(
+    buildCampaignProxySeatMusterRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignOperationTermsHashRules = $derived(
+    buildCampaignOperationTermsHashRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26775,6 +26783,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignRecoveryPoolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Proxy Seat Consent Grants, Crew &amp; Muster Ring (32 Seats · 7d TTL · 8 Ring)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignProxySeatMusterRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignProxySeatMusterRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignProxySeatMusterRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign proxy seat consent grants campaign seat v1 32 offers 7 day ttl 16 named crew 32 channels 64 muster slots 8 report ring and uncorrelatable seat driver token">
+                  <div class="order-card-head">
+                    <strong>Proxy Seats &amp; Muster</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignProxySeatMusterRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignProxySeatMusterRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Domain-Separated Operation Terms Consent Hash (32B · 3 Domains · Roster-Invariant)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignOperationTermsHashRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignOperationTermsHashRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignOperationTermsHashRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign operation terms consent hash 32 byte sha256 domain separated across three spaces canonical sorted defenders ordered sides bond hold id excluded and roster edit invariant">
+                  <div class="order-card-head">
+                    <strong>Operation Terms Hash</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignOperationTermsHashRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignOperationTermsHashRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

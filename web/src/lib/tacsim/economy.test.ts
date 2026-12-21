@@ -627,6 +627,8 @@ import {
   buildCampaignFormationHierarchyRulesAdvisor,
   buildCampaignTerminalSettlementRulesAdvisor,
   buildCampaignRecoveryPoolRulesAdvisor,
+  buildCampaignProxySeatMusterRulesAdvisor,
+  buildCampaignOperationTermsHashRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13909,5 +13911,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rec.checkShipCommand).toBe("+ship");
     expect(rec.checkCreditCommand).toBe("+credit");
     expect(rec.checkSalvageCommand).toBe("+salvage");
+  });
+
+  it("Wave ZL: exposes Campaign Proxy Seat/Muster and Operation Terms Consent Hash rules", () => {
+    // 1. Proxy Seat Consent Grants, Crew & Muster Ring
+    const sea = buildCampaignProxySeatMusterRulesAdvisor({});
+    expect(sea.status).toBe("campaign_proxy_seat_muster_rules_ready");
+    expect(sea.consentDomain).toBe("campaign.seat.v1");
+    expect(sea.maxSeatOffersPerOperation).toBe(32);
+    expect(sea.seatOfferTtlSecs).toBe(604800);
+    expect(sea.maxCrewNamed).toBe(16);
+    expect(sea.maxSeatChannels).toBe(32);
+    expect(sea.maxMusterSlots).toBe(64);
+    expect(sea.maxSeatLabelBytes).toBe(240);
+    expect(sea.maxRetainedMusters).toBe(8);
+    expect(sea.proxySeatIsConsentGrantNeverEconomyContract).toBe(true);
+    expect(sea.driverTokenDerivedFromSeatCoordsNeverAccount).toBe(true);
+    expect(sea.rules).toHaveLength(3);
+    expect(sea.checkCrewCommand).toBe("+sortie/crew");
+    expect(sea.checkPlansCommand).toBe("+sortie/plans");
+    expect(sea.checkCoopCommand).toBe("+coop");
+
+    // 2. Domain-Separated Operation Terms Consent Hash
+    const trm = buildCampaignOperationTermsHashRulesAdvisor({});
+    expect(trm.status).toBe("campaign_operation_terms_hash_rules_ready");
+    expect(trm.consentDigestBytes).toBe(32);
+    expect(trm.domainSeparatedSpacesCount).toBe(3);
+    expect(trm.bondHoldIdExcludedSoActivationFreezesHashCleanly).toBe(true);
+    expect(trm.defendersSortedDedupedByPrincipalKeySidesStayOrdered).toBe(true);
+    expect(trm.rosterEditsNeverMutateFrozenTermsHash).toBe(true);
+    expect(trm.rules).toHaveLength(3);
+    expect(trm.checkPlansCommand).toBe("+sortie/plans");
+    expect(trm.checkCoopCommand).toBe("+coop");
+    expect(trm.checkCreditCommand).toBe("+credit");
   });
 });
