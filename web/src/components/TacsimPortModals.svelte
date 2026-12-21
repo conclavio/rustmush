@@ -658,6 +658,8 @@
     buildIndustryFacilityCapacityBookRulesAdvisor,
     buildMarketQuoteDrawCutoffsRulesAdvisor,
     buildMarketPublicDepthProjectionRulesAdvisor,
+    buildMarketStorefrontTapeBoundsRulesAdvisor,
+    buildIndustryOreDepositSurveyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4544,6 +4546,12 @@
   );
   const liveMarketPublicDepthProjectionRules = $derived(
     buildMarketPublicDepthProjectionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketStorefrontTapeBoundsRules = $derived(
+    buildMarketStorefrontTapeBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryOreDepositSurveyRules = $derived(
+    buildIndustryOreDepositSurveyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25543,6 +25551,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketPublicDepthProjectionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Market Storefront, Catalog &amp; Trade-Tape Ceilings (4,096 Catalog · 2,048 Quotes / 1,024 Tape)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketStorefrontTapeBoundsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketStorefrontTapeBoundsRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketStorefrontTapeBoundsRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="market storefront catalog 4096 listings 1024 vendors 64 quotes 2048 trade tape 1024 and 8 open quotes per buyer bounds">
+                  <div class="order-card-head">
+                    <strong>Storefront &amp; Tape Caps</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketStorefrontTapeBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketStorefrontTapeBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ore Deposit Reserves, Survey Bands &amp; Claim Tenure Caps (8 Deposits · 8 Bands · 10y Term)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryOreDepositSurveyRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryOreDepositSurveyRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryOreDepositSurveyRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ore deposit reserves in inventory pools 8 survey bands non narrowing disclosures 8 claims per subject 10 year term and 4096 markers">
+                  <div class="order-card-head">
+                    <strong>Deposit &amp; Survey Caps</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryOreDepositSurveyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryOreDepositSurveyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
