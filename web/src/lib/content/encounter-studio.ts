@@ -2640,3 +2640,440 @@ export function healEncounterSuite(
     afterReadiness,
   };
 }
+
+// =========================================================================
+// Multi-Pack Frontier Encounter Portfolio & Escalation Diversity Matrix
+// (PR 265 / Engine #147)
+// =========================================================================
+
+export type EncounterCatalogPillar =
+  | "raiders_table"
+  | "proving_scenarios"
+  | "picket_cast";
+
+export type EncounterCatalogFindingCode =
+  | "EMPTY_ENCOUNTER_PORTFOLIO"
+  | "ENCOUNTER_PACK_NOT_READY"
+  | "DUPLICATE_RAIDER_PARTY_ID"
+  | "DUPLICATE_SCENARIO_NAME"
+  | "MISSING_ENCOUNTER_PILLAR"
+  | "NARROW_RAIDER_DIFFICULTY_BAND"
+  | "NARROW_OPFOR_HULL_ROSTER";
+
+export interface EncounterCatalogPackInput {
+  packId: string;
+  doc: JsonValue;
+  suiteKind?: EncounterSuiteKind;
+}
+
+export interface EncounterCatalogFinding {
+  severity: "error" | "warning";
+  code: EncounterCatalogFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface EncounterCatalogPackEntry {
+  packId: string;
+  suiteKind: EncounterCatalogPillar;
+  itemCount: number;
+  distinctHullCount: number;
+  readinessScore: number;
+  grade: EncounterSuiteReadinessGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+  autoFixableCount: number;
+}
+
+export interface EncounterCatalogMatrixReport {
+  totalPacks: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  totalRaiderParties: number;
+  totalProvingScenarios: number;
+  totalPicketActors: number;
+  kindCounts: Record<EncounterCatalogPillar, number>;
+  coveredKinds: EncounterCatalogPillar[];
+  missingKinds: EncounterCatalogPillar[];
+  distinctSites: string[];
+  distinctUnitHulls: string[];
+  distinctDifficultyTiers: RaiderDifficultyTier[];
+  distinctProvingModes: string[];
+  distinctDoctrines: string[];
+  averageReadinessScore: number;
+  errorCount: number;
+  warningCount: number;
+  portfolioScore: number;
+  grade: EncounterSuiteReadinessGrade;
+  packs: EncounterCatalogPackEntry[];
+  findings: EncounterCatalogFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const ALL_ENCOUNTER_PILLARS: readonly EncounterCatalogPillar[] = [
+  "raiders_table",
+  "proving_scenarios",
+  "picket_cast",
+];
+
+const DIFFICULTY_TIER_ORDER: readonly RaiderDifficultyTier[] = [
+  "low",
+  "moderate",
+  "high",
+  "extreme",
+];
+
+function cmpOrdinalEncounter(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Detects whether a JSON document is a raiders, proving scenarios, or picket cast pack. */
+export function detectEncounterSuiteKind(
+  doc: JsonValue | null | undefined,
+): EncounterSuiteKind {
+  if (!isRecord(doc)) return "unknown";
+  if (Array.isArray(doc.raiders)) return "raiders_table";
+  if (Array.isArray(doc.scenarios)) return "proving_scenarios";
+  if (!isRecord(doc.entries) && (isRecord(doc.corvette) || isRecord(doc.raider))) {
+    return "picket_cast";
+  }
+  return "unknown";
+}
+
+function pillarDisplayLabel(kind: EncounterCatalogPillar): string {
+  if (kind === "raiders_table") return "Frontier Raiders";
+  if (kind === "proving_scenarios") return "Proving Scenarios";
+  return "Space Picket Cast";
+}
+
+/**
+ * Audits a multi-pack portfolio of encounter files (`field/raiders.json`,
+ * `proving/scenarios.json`, `space/picket_cast.json`) across pillar coverage,
+ * escalation difficulty tiers, unit hull variety, cross-pack ID collisions,
+ * and per-pack release readiness.
+ */
+export function auditEncounterCatalogMatrix(
+  inputs: readonly EncounterCatalogPackInput[],
+  catalog?: CatalogData | null,
+): EncounterCatalogMatrixReport {
+  const packs: EncounterCatalogPackEntry[] = [];
+  const kindCounts: Record<EncounterCatalogPillar, number> = {
+    raiders_table: 0,
+    proving_scenarios: 0,
+    picket_cast: 0,
+  };
+
+  let totalRaiderParties = 0;
+  let totalProvingScenarios = 0;
+  let totalPicketActors = 0;
+
+  const allSites = new Set<string>();
+  const allHulls = new Set<string>();
+  const seenDifficultyTiers = new Set<RaiderDifficultyTier>();
+  const allProvingModes = new Set<string>();
+  const allDoctrines = new Set<string>();
+
+  const raiderIdOwners = new Map<string, string[]>();
+  const scenarioNameOwners = new Map<string, string[]>();
+
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (!input || !input.doc) continue;
+    const rawKind =
+      input.suiteKind === "raiders_table" ||
+      input.suiteKind === "proving_scenarios" ||
+      input.suiteKind === "picket_cast"
+        ? input.suiteKind
+        : detectEncounterSuiteKind(input.doc);
+    if (rawKind === "unknown") continue;
+
+    const suiteKind: EncounterCatalogPillar = rawKind;
+    const trimmedPackId = (input.packId ?? "").trim();
+    const packId = trimmedPackId || `${suiteKind}_${i + 1}`;
+    const readiness = analyzeEncounterSuiteReadiness(input.doc, suiteKind, catalog);
+    const packHulls = new Set<string>();
+
+    let itemCount = readiness.itemCount;
+    if (suiteKind === "raiders_table") {
+      const rep = analyzeRaidersDoc(input.doc);
+      itemCount = rep.parties.length;
+      totalRaiderParties += rep.parties.length;
+      for (const p of rep.parties) {
+        const pid = p.id.trim();
+        if (pid) {
+          const owners = raiderIdOwners.get(pid) ?? [];
+          owners.push(packId);
+          raiderIdOwners.set(pid, owners);
+        }
+        const site = p.site.trim().toLowerCase();
+        if (site) allSites.add(site);
+        const carrierU = p.carrierUnit.trim();
+        if (carrierU) {
+          packHulls.add(carrierU);
+          allHulls.add(carrierU);
+        }
+        for (const u of p.units) {
+          const uid = u.unit.trim();
+          if (uid) {
+            packHulls.add(uid);
+            allHulls.add(uid);
+          }
+        }
+        const budget = evaluateRaiderPartyBudget(p, catalog);
+        seenDifficultyTiers.add(budget.difficultyTier);
+      }
+    } else if (suiteKind === "proving_scenarios") {
+      const rep = analyzeProvingScenarios(input.doc);
+      itemCount = rep.scenarios.length;
+      totalProvingScenarios += rep.scenarios.length;
+      for (const s of rep.scenarios) {
+        const sName = s.name.trim();
+        if (sName) {
+          const owners = scenarioNameOwners.get(sName) ?? [];
+          owners.push(packId);
+          scenarioNameOwners.set(sName, owners);
+        }
+        const mode = s.mode.trim();
+        if (mode) allProvingModes.add(mode);
+      }
+      if (isRecord(input.doc) && isRecord(input.doc.chassis)) {
+        const ch = input.doc.chassis;
+        for (const tier of ["I", "II", "III"] as const) {
+          const uid = typeof ch[tier] === "string" ? ch[tier].trim() : "";
+          if (uid) {
+            packHulls.add(uid);
+            allHulls.add(uid);
+          }
+        }
+      }
+    } else if (suiteKind === "picket_cast") {
+      const rep = analyzePicketCast(input.doc);
+      itemCount = rep.actors.length;
+      totalPicketActors += rep.actors.length;
+      if (isRecord(input.doc)) {
+        for (const key of ["corvette", "raider", "interdictor"] as const) {
+          const actor = input.doc[key];
+          if (!isRecord(actor)) continue;
+          const uid = typeof actor.unit === "string" ? actor.unit.trim() : "";
+          if (uid) {
+            packHulls.add(uid);
+            allHulls.add(uid);
+          }
+          const docName = typeof actor.doctrine === "string" ? actor.doctrine.trim() : "";
+          if (docName) allDoctrines.add(docName);
+        }
+        if (isRecord(input.doc.drone)) {
+          const droneDoc =
+            typeof input.doc.drone.doctrine === "string" ? input.doc.drone.doctrine.trim() : "";
+          if (droneDoc) allDoctrines.add(droneDoc);
+        }
+      }
+    }
+
+    kindCounts[suiteKind] += 1;
+
+    packs.push({
+      packId,
+      suiteKind,
+      itemCount,
+      distinctHullCount: packHulls.size,
+      readinessScore: readiness.readinessScore,
+      grade: readiness.grade,
+      readyForRelease: readiness.readyForRelease,
+      errorCount: readiness.totalErrors,
+      warningCount: readiness.totalWarnings,
+      autoFixableCount: readiness.autoFixableCount,
+    });
+  }
+
+  // Sort weakest-first deterministically
+  packs.sort(
+    (a, b) =>
+      a.readinessScore - b.readinessScore ||
+      b.errorCount - a.errorCount ||
+      cmpOrdinalEncounter(a.suiteKind, b.suiteKind) ||
+      cmpOrdinalEncounter(a.packId, b.packId),
+  );
+
+  const coveredKinds = ALL_ENCOUNTER_PILLARS.filter((k) => kindCounts[k] > 0);
+  const missingKinds = ALL_ENCOUNTER_PILLARS.filter((k) => kindCounts[k] === 0);
+  const distinctSites = Array.from(allSites).sort(cmpOrdinalEncounter);
+  const distinctUnitHulls = Array.from(allHulls).sort(cmpOrdinalEncounter);
+  const distinctDifficultyTiers = DIFFICULTY_TIER_ORDER.filter((t) =>
+    seenDifficultyTiers.has(t),
+  );
+  const distinctProvingModes = Array.from(allProvingModes).sort(cmpOrdinalEncounter);
+  const distinctDoctrines = Array.from(allDoctrines).sort(cmpOrdinalEncounter);
+
+  const findings: EncounterCatalogFinding[] = [];
+  if (packs.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_ENCOUNTER_PORTFOLIO",
+      targetId: "portfolio",
+      message:
+        "No valid encounter packs (raiders, proving scenarios, or picket casts) were supplied to audit.",
+    });
+  } else {
+    for (const p of packs) {
+      if (!p.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "ENCOUNTER_PACK_NOT_READY",
+          targetId: p.packId,
+          message: `Encounter pack '${p.packId}' (${p.suiteKind}) is not release-ready (Grade ${p.grade} ${p.readinessScore}%, ${p.errorCount}e/${p.warningCount}w).`,
+        });
+      }
+    }
+
+    const sortedRaiderIds = Array.from(raiderIdOwners.keys()).sort(cmpOrdinalEncounter);
+    for (const rid of sortedRaiderIds) {
+      const owners = raiderIdOwners.get(rid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalEncounter);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_RAIDER_PARTY_ID",
+          targetId: rid,
+          message: `Duplicate raider party '${rid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    const sortedScenNames = Array.from(scenarioNameOwners.keys()).sort(cmpOrdinalEncounter);
+    for (const sn of sortedScenNames) {
+      const owners = scenarioNameOwners.get(sn)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalEncounter);
+        findings.push({
+          severity: "warning",
+          code: "DUPLICATE_SCENARIO_NAME",
+          targetId: sn,
+          message: `Duplicate proving scenario '${sn}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    for (const mk of missingKinds) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_ENCOUNTER_PILLAR",
+        targetId: mk,
+        message: `Encounter portfolio has zero '${mk}' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast).`,
+      });
+    }
+
+    if (totalRaiderParties >= 2 && distinctDifficultyTiers.length < 2) {
+      const tierTxt =
+        distinctDifficultyTiers.length > 0 ? distinctDifficultyTiers.join(", ") : "none";
+      findings.push({
+        severity: "warning",
+        code: "NARROW_RAIDER_DIFFICULTY_BAND",
+        targetId: "portfolio",
+        message: `Raider parties cluster into only ${distinctDifficultyTiers.length} difficulty tier (${tierTxt}); spread encounters across low, moderate, and high/extreme threats.`,
+      });
+    }
+
+    if (distinctUnitHulls.length < 3) {
+      findings.push({
+        severity: "warning",
+        code: "NARROW_OPFOR_HULL_ROSTER",
+        targetId: "portfolio",
+        message: `Encounter portfolio fields only ${distinctUnitHulls.length} distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls.`,
+      });
+    }
+  }
+
+  let readyPackCount = 0;
+  let sumReadiness = 0;
+  for (const p of packs) {
+    if (p.readyForRelease) readyPackCount += 1;
+    sumReadiness += p.readinessScore;
+  }
+
+  const totalPacks = packs.length;
+  const blockedPackCount = totalPacks - readyPackCount;
+  const averageReadinessScore =
+    totalPacks === 0 ? 0 : roundAwayFromZeroPicket(sumReadiness / totalPacks);
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const portfolioScore =
+    totalPacks === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
+  const grade = encounterSuiteGrade(portfolioScore);
+
+  const summary = `Encounter Portfolio Grade ${grade} (${portfolioScore}%) · ${totalPacks} pack(s) · ${readyPackCount}/${totalPacks} ready · ${coveredKinds.length}/3 pillars · ${totalRaiderParties} raider(s) · ${totalProvingScenarios} scenario(s) · ${totalPicketActors} picket(s) · ${distinctUnitHulls.length} hull(s) · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Frontier Encounter Portfolio & Escalation Diversity Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${portfolioScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Portfolio:** ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready) · avg readiness ${averageReadinessScore}%`,
+    `- **Pillar Coverage:** ${coveredKinds.length}/3 (${coveredKinds.length > 0 ? coveredKinds.join(", ") : "none"})`,
+    `- **Force Footprint:** ${totalRaiderParties} raider party(ies) · ${totalProvingScenarios} proving scenario(s) · ${totalPicketActors} picket actor(s) · ${distinctUnitHulls.length} distinct hull(s)`,
+    `- **Escalation & Modes:** difficulty tiers [${distinctDifficultyTiers.length > 0 ? distinctDifficultyTiers.join(", ") : "none"}] · proving modes [${distinctProvingModes.length > 0 ? distinctProvingModes.join(", ") : "none"}] · sites [${distinctSites.length > 0 ? distinctSites.join(", ") : "none"}]`,
+    "",
+    "### Pillar Coverage",
+    "",
+    "| Pillar | Key | Packs | Status |",
+    "| :--- | :---: | :---: | :---: |",
+  ];
+
+  for (const pillar of ALL_ENCOUNTER_PILLARS) {
+    const cnt = kindCounts[pillar];
+    mdLines.push(
+      `| ${pillarDisplayLabel(pillar)} | \`${pillar}\` | ${cnt} | ${cnt > 0 ? "Covered" : "Missing"} |`,
+    );
+  }
+
+  if (packs.length > 0) {
+    mdLines.push(
+      "",
+      "### Encounter Packs (Weakest First)",
+      "",
+      "| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const p of packs) {
+      mdLines.push(
+        `| \`${p.packId}\` | ${p.suiteKind} | ${p.itemCount} | ${p.distinctHullCount} | ${p.errorCount} | ${p.warningCount} | ${p.grade} (${p.readinessScore}%) |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalPacks,
+    readyPackCount,
+    blockedPackCount,
+    totalRaiderParties,
+    totalProvingScenarios,
+    totalPicketActors,
+    kindCounts,
+    coveredKinds,
+    missingKinds,
+    distinctSites,
+    distinctUnitHulls,
+    distinctDifficultyTiers,
+    distinctProvingModes,
+    distinctDoctrines,
+    averageReadinessScore,
+    errorCount,
+    warningCount,
+    portfolioScore,
+    grade,
+    packs,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

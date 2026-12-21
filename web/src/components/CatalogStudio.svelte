@@ -4673,7 +4673,7 @@
   {:else if (shape === "mind_envelope" || shape === "mind_manifest") && documentJson && typeof documentJson === "object"}
     <MindEnvelopeStudio {documentJson} {shape} {stagedFiles} {onChange} />
   {:else if (shape === "raiders_table" || shape === "proving_scenarios" || shape === "picket_cast") && documentJson}
-    <EncounterStudio {documentJson} {shape} {catalog} {onChange} />
+    <EncounterStudio {documentJson} {shape} {catalog} {stagedFiles} {onChange} />
   {:else if (shape === "relay_service" || shape === "proving_conduct") && documentJson}
     <RelayServiceAndConductStudio {documentJson} {shape} {catalog} {onChange} />
   {/if}

@@ -8,9 +8,11 @@ import {
   analyzePicketCast,
   analyzeProvingScenarios,
   analyzeRaidersDoc,
+  auditEncounterCatalogMatrix,
   auditPicketCast,
   auditProvingScenarios,
   auditRaidersEncounter,
+  detectEncounterSuiteKind,
   healEncounterSuite,
   mutateRaiderUnits,
   mutateScenarioSpawn,
@@ -334,5 +336,49 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     expect(kHeal.synthesizedItems).toBe(3);
     expect(kHeal.afterReadiness.readinessScore).toBe(100);
     expect(healEncounterSuite(kHeal.doc, "picket_cast").changed).toBe(false);
+  });
+
+  it("audits all 3 real shipped TacSim encounter packs as a unified Encounter Portfolio Matrix", () => {
+    const contentRoot = path.resolve(process.cwd(), "../crates/tacsim/content");
+    const files = ["field/raiders.json", "proving/scenarios.json", "space/picket_cast.json"];
+    const packs = files.map((rel) => ({
+      packId: rel,
+      doc: JSON.parse(readFileSync(path.join(contentRoot, rel), "utf8")) as JsonValue,
+    }));
+
+    expect(detectEncounterSuiteKind(packs[0]!.doc)).toBe("raiders_table");
+    expect(detectEncounterSuiteKind(packs[1]!.doc)).toBe("proving_scenarios");
+    expect(detectEncounterSuiteKind(packs[2]!.doc)).toBe("picket_cast");
+
+    const portfolio = auditEncounterCatalogMatrix(packs, null);
+    expect(portfolio.totalPacks).toBe(3);
+    expect(portfolio.readyPackCount).toBe(3);
+    expect(portfolio.blockedPackCount).toBe(0);
+    expect(portfolio.coveredKinds).toEqual(["raiders_table", "proving_scenarios", "picket_cast"]);
+    expect(portfolio.missingKinds).toEqual([]);
+    expect(portfolio.totalRaiderParties).toBe(2);
+    expect(portfolio.totalProvingScenarios).toBe(3);
+    expect(portfolio.totalPicketActors).toBe(3);
+    expect(portfolio.distinctUnitHulls).toEqual([
+      "tacsim.unit.corvette",
+      "tacsim.unit.dray",
+      "tacsim.unit.heavy_mk1",
+      "tacsim.unit.line_tank",
+      "tacsim.unit.raider_heavy",
+    ]);
+    expect(portfolio.distinctSites).toEqual(["ahuna_port", "urvara_port"]);
+    expect(portfolio.distinctProvingModes).toEqual(["hold", "skirmish"]);
+    expect(portfolio.errorCount).toBe(0);
+    expect(portfolio.markdownReport).toContain("## Frontier Encounter Portfolio & Escalation Diversity Matrix");
+    expect(portfolio.markdownReport).toContain("field/raiders.json");
+  });
+
+  it("reports EMPTY_ENCOUNTER_PORTFOLIO Grade F (0%) when no encounter packs are supplied", () => {
+    const empty = auditEncounterCatalogMatrix([{ packId: "other.json", doc: { hello: 1 } }], null);
+    expect(empty.totalPacks).toBe(0);
+    expect(empty.portfolioScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.errorCount).toBe(1);
+    expect(empty.findings[0]?.code).toBe("EMPTY_ENCOUNTER_PORTFOLIO");
   });
 });

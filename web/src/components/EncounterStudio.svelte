@@ -4,11 +4,13 @@
   import type { JsonValue } from "$lib/proto";
   import type { CatalogData } from "$lib/content/store";
   import type { ComponentDocShape } from "$lib/content/catalog-editor";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     PICKET_ENGAGEMENT_PRESETS,
     PROVING_FORMATION_PRESETS,
     RAIDER_WAVE_PRESETS,
     RAMP_REACH_CELLS,
+    type EncounterCatalogPackInput,
     type ProvingFormationPresetId,
     type RaiderWavePresetId,
     addProvingScenarioFromPreset,
@@ -20,10 +22,12 @@
     analyzeRaiderCampaignCurve,
     analyzeRaidersDoc,
     applyPicketEngagementPreset,
+    auditEncounterCatalogMatrix,
     auditPicketCast,
     auditProvingScenarios,
     auditRaidersEncounter,
     autoTuneRaiderEscalation,
+    detectEncounterSuiteKind,
     duplicateProvingScenario,
     duplicateRaiderParty,
     evaluateRaiderPartyBudget,
@@ -46,11 +50,13 @@
     documentJson,
     shape,
     catalog = null,
+    stagedFiles = [],
     onChange,
   }: {
     documentJson: JsonValue;
     shape: ComponentDocShape;
     catalog?: CatalogData | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
@@ -61,6 +67,7 @@
   let picketSimTarget = $state<"raider" | "interdictor">("raider");
   let newUnitId = $state<string>("tacsim.unit.line_tank");
   let newUnitName = $state<string>("Raider Three");
+  let portfolioCopyNote = $state<string>("");
 
   const raidersReport = $derived(shape === "raiders_table" ? analyzeRaidersDoc(documentJson) : null);
   const activeParty = $derived(
@@ -103,6 +110,45 @@
       ? analyzeEncounterSuiteReadiness(documentJson, suiteKind, catalog)
       : null,
   );
+  const portfolioMatrix = $derived.by(() => {
+    const packs: EncounterCatalogPackInput[] = [];
+    if (suiteKind !== "unknown") {
+      packs.push({
+        packId:
+          suiteKind === "raiders_table"
+            ? "field/raiders.json"
+            : suiteKind === "proving_scenarios"
+              ? "proving/scenarios.json"
+              : "space/picket_cast.json",
+        doc: documentJson,
+        suiteKind,
+      });
+    }
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || sf.currentDoc === documentJson) continue;
+      const sfKind = detectEncounterSuiteKind(sf.currentDoc);
+      if (sfKind === "unknown") continue;
+      packs.push({
+        packId: sf.repoPath || sf.id || sfKind,
+        doc: sf.currentDoc,
+        suiteKind: sfKind,
+      });
+    }
+    return auditEncounterCatalogMatrix(packs, catalog);
+  });
+
+  async function copyPortfolioMarkdown(): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(portfolioMatrix.markdownReport);
+        portfolioCopyNote = "Copied Encounter Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    portfolioCopyNote = "Generated Encounter Matrix (.md)";
+  }
 
   function handleHealEncounterSuite(): void {
     if (suiteKind === "unknown") return;
@@ -162,6 +208,32 @@
           </button>
         {/if}
       </div>
+    </div>
+  {/if}
+  {#if portfolioMatrix.totalPacks > 0}
+    <div
+      class="enc-audit"
+      class:warn={portfolioMatrix.errorCount > 0 || portfolioMatrix.warningCount > 0}
+      data-testid="encounter-portfolio-matrix-bar"
+    >
+      <div class="card-head">
+        <span>
+          Encounter Portfolio:
+          <strong>Grade {portfolioMatrix.grade} ({portfolioMatrix.portfolioScore}%)</strong>
+          · {portfolioMatrix.totalPacks} pack(s) · {portfolioMatrix.coveredKinds.length}/3 pillars · {portfolioMatrix.distinctUnitHulls.length} hull(s) · {portfolioMatrix.errorCount}e/{portfolioMatrix.warningCount}w
+        </span>
+        <button
+          type="button"
+          class="fix-btn"
+          data-testid="copy-encounter-portfolio-md-btn"
+          onclick={copyPortfolioMarkdown}
+        >
+          Copy Encounter Matrix (.md)
+        </button>
+      </div>
+      {#if portfolioCopyNote}
+        <span class="enc-copy-note" data-testid="encounter-portfolio-copy-note">{portfolioCopyNote}</span>
+      {/if}
     </div>
   {/if}
   {#if shape === "raiders_table" && raidersReport}

@@ -372,8 +372,30 @@ namespace TacSim.Tests
             view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
             Assert.AreEqual(100, view.LastEncounterSuiteReadiness.ReadinessScore);
             Assert.IsTrue(view.LastEncounterSuiteReadiness.ReadyForRelease);
+            Assert.IsNotNull(view.LastEncounterPortfolioMatrix);
+            Assert.AreEqual(1, view.LastEncounterPortfolioMatrix.TotalPacks);
+            Assert.AreEqual(1, view.LastEncounterPortfolioMatrix.ReadyPackCount);
 
             Object.DestroyImmediate(host);
+        }
+
+        [Test]
+        public void AuditEncounterCatalogMatrix_ReportsEmptyAndDetectsShapes()
+        {
+            var empty = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(
+                new[]
+                {
+                    new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput
+                    {
+                        PackId = "other.json",
+                        Doc = JsonNode.Parse(@"{""hello"":1}"),
+                    },
+                });
+            Assert.AreEqual(0, empty.TotalPacks);
+            Assert.AreEqual(0, empty.PortfolioScore);
+            Assert.AreEqual("F", empty.Grade);
+            Assert.AreEqual(1, empty.ErrorCount);
+            Assert.AreEqual("EMPTY_ENCOUNTER_PORTFOLIO", empty.Findings[0].Code);
         }
     }
 }

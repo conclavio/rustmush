@@ -20693,5 +20693,713 @@
       "summary": "Region Atlas Grade F (16%) · 3 pack(s) · 2/3 ready · 1 body(ies) · 1 surface(s) · 2 locality(ies) · 0.32 km² · 3e/5w",
       "markdownReport": "## Region Biome Atlas & Celestial Body Coverage Matrix\n\n- **Score:** Grade F (16%) — 3 error(s), 5 warning(s)\n- **Atlas Footprint:** 3 pack(s) (2/3 release-ready) · 3 region(s) · 2 locality(ies) · 0.32 km² · avg readiness 84%\n- **Celestial Bodies:** 1 (ceres)\n- **Surface Biomes:** 1 (regolith)\n- **2350 Guardrails:** 2/3 compliant\n\n### Celestial Body Coverage\n\n| Body | Packs | Regions | Localities | Area (km²) | Surfaces | Ready |\n| :--- | :---: | :---: | :---: | :---: | :--- | :---: |\n| `ceres` | 2 | 2 | 2 | 0.32 | regolith | 2/2 |\n| `unset` | 1 | 1 | 0 | 0 | regolith | 0/1 |\n\n### Region Packs (Weakest First)\n\n| Pack | Body | Kind | Surface | Localities | Area (km²) | 2350 | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `atlas/region.broken_rim.json` (region.shared_crater) | unset | surface | regolith | 0 | 0 | Gap | D (52%) |\n| `atlas/region.dup_two.json` (Ceres North) | ceres | surface | regolith | 1 | 0.16 | OK | A (100%) |\n| `atlas/region.dup_one.json` (Shared Crater A) | ceres | surface | regolith | 1 | 0.16 | OK | A (100%) |\n\n### Findings\n\n- **[ERROR / REGION_PACK_NOT_READY]** Region pack 'atlas/region.broken_rim.json' (region.shared_crater) is not release-ready (Grade D 52%, 2e/1w).\n- **[ERROR / DUPLICATE_REGION_ID]** Duplicate region entry 'region.shared_crater' declared across packs: atlas/region.broken_rim.json, atlas/region.dup_one.json.\n- **[ERROR / DUPLICATE_LOCALITY_ID]** Duplicate locality entry 'locality.shared_pad' declared across packs: atlas/region.dup_one.json, atlas/region.dup_two.json.\n- **[WARNING / THEME_GUARDRAIL_GAP]** Region pack 'atlas/region.broken_rim.json' is missing canonical TacSim 2350 theme guardrails.\n- **[WARNING / UNSET_CELESTIAL_BODY]** Region pack 'atlas/region.broken_rim.json' does not declare a celestial body.\n- **[WARNING / PACK_WITHOUT_LOCALITY]** Region pack 'atlas/region.broken_rim.json' defines zero localities; add a port, depot, relay, or outpost footprint.\n- **[WARNING / NARROW_SURFACE_BIOME_VARIETY]** Atlas packs share only 1 surface biome (regolith); diversify with rock, ice, or sand terrains.\n- **[WARNING / NARROW_BODY_COVERAGE]** Atlas covers only 1 celestial body (ceres); expand across Belt, Mars, or outer bodies."
     }
+  },
+  "encounterPortfolioMatrix": {
+    "healthyPortfolio": [
+      {
+        "packId": "field/raiders.json",
+        "doc": {
+          "schema": 5,
+          "raiders": [
+            {
+              "id": "tacsim.raider.ahuna_probe",
+              "label": "Ahuna Probe",
+              "leader": "Maren Kestrel",
+              "organization": "Ceres Freebooters",
+              "resolve_permille": 450,
+              "site": "ahuna_port",
+              "carrier": {
+                "unit": "tacsim.unit.dray",
+                "name": "Probe Barge",
+                "cell": [
+                  24,
+                  0
+                ],
+                "heading_mdeg": 90000,
+                "ramp": [
+                  26,
+                  0
+                ]
+              },
+              "units": [
+                {
+                  "unit": "tacsim.unit.scout_mk1",
+                  "name": "Scout One",
+                  "heading_mdeg": 90000
+                }
+              ],
+              "director": {
+                "presence_flights": 1,
+                "ore_kg": 500,
+                "cooldown_ic_s": 21600,
+                "threat": 1
+              }
+            },
+            {
+              "id": "tacsim.raider.urvara_lance",
+              "label": "Urvara Siege Lance",
+              "leader": "Oda Marrin",
+              "organization": "Reach Reavers",
+              "resolve_permille": 850,
+              "site": "urvara_port",
+              "carrier": {
+                "unit": "tacsim.unit.dray",
+                "name": "Siege Barge",
+                "cell": [
+                  36,
+                  12
+                ],
+                "heading_mdeg": 270000,
+                "ramp": [
+                  38,
+                  12
+                ]
+              },
+              "units": [
+                {
+                  "unit": "tacsim.unit.line_tank",
+                  "name": "Lance One",
+                  "heading_mdeg": 270000
+                },
+                {
+                  "unit": "tacsim.unit.heavy_mk1",
+                  "name": "Lance Two",
+                  "heading_mdeg": 270000
+                },
+                {
+                  "unit": "tacsim.unit.heavy_mk1",
+                  "name": "Lance Three",
+                  "heading_mdeg": 270000
+                }
+              ],
+              "director": {
+                "presence_flights": 3,
+                "ore_kg": 2500,
+                "cooldown_ic_s": 43200,
+                "threat": 3
+              }
+            }
+          ]
+        }
+      },
+      {
+        "packId": "proving/scenarios.json",
+        "doc": {
+          "format": 1,
+          "ground": "tacsim.arena.proving_ground",
+          "chassis": {
+            "I": "tacsim.unit.line_tank",
+            "II": "tacsim.unit.line_tank",
+            "III": "tacsim.unit.heavy_mk1"
+          },
+          "scenarios": [
+            {
+              "name": "duel",
+              "mode": "skirmish",
+              "red": [
+                [
+                  104,
+                  97
+                ],
+                [
+                  104,
+                  96
+                ],
+                [
+                  104,
+                  98
+                ],
+                [
+                  103,
+                  97
+                ],
+                [
+                  103,
+                  96
+                ],
+                [
+                  103,
+                  98
+                ]
+              ],
+              "blue": [
+                [
+                  152,
+                  97
+                ],
+                [
+                  152,
+                  96
+                ],
+                [
+                  152,
+                  98
+                ],
+                [
+                  153,
+                  97
+                ],
+                [
+                  153,
+                  96
+                ],
+                [
+                  153,
+                  98
+                ]
+              ]
+            },
+            {
+              "name": "hold",
+              "mode": "hold",
+              "red": [
+                [
+                  98,
+                  122
+                ],
+                [
+                  100,
+                  125
+                ],
+                [
+                  102,
+                  127
+                ],
+                [
+                  102,
+                  129
+                ],
+                [
+                  100,
+                  131
+                ],
+                [
+                  98,
+                  134
+                ]
+              ],
+              "blue": [
+                [
+                  158,
+                  122
+                ],
+                [
+                  156,
+                  125
+                ],
+                [
+                  154,
+                  127
+                ],
+                [
+                  154,
+                  129
+                ],
+                [
+                  156,
+                  131
+                ],
+                [
+                  158,
+                  134
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "packId": "space/picket_cast.json",
+        "doc": {
+          "corvette": {
+            "commander": "Customs Picket Commander",
+            "organization": "Republic Customs",
+            "hull_name": "Republic Customs Corvette",
+            "unit": "tacsim.unit.corvette",
+            "overlay": "tacsim.unit.corvette",
+            "doctrine": "kirkwood_picket",
+            "doctrine_sha256": "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e",
+            "pos_m": [
+              -6000,
+              400,
+              0
+            ],
+            "vel_mmps": [
+              13800,
+              0,
+              0
+            ]
+          },
+          "raider": {
+            "commander": "Kaelen Vane",
+            "organization": "Kirkwood Corsairs",
+            "hull_name": "Belt Raider",
+            "unit": "tacsim.unit.raider_heavy",
+            "overlay": "tacsim.unit.raider_heavy",
+            "doctrine": "belt_raider",
+            "doctrine_sha256": "47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4",
+            "pos_m": [
+              120000,
+              0,
+              0
+            ],
+            "vel_mmps": [
+              -20000,
+              0,
+              0
+            ]
+          },
+          "drone": {
+            "doctrine": "drone_mining",
+            "doctrine_sha256": "f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04"
+          }
+        }
+      }
+    ],
+    "expectedHealthy": {
+      "totalPacks": 3,
+      "readyPackCount": 3,
+      "blockedPackCount": 0,
+      "totalRaiderParties": 2,
+      "totalProvingScenarios": 2,
+      "totalPicketActors": 2,
+      "kindCounts": {
+        "raiders_table": 1,
+        "proving_scenarios": 1,
+        "picket_cast": 1
+      },
+      "coveredKinds": [
+        "raiders_table",
+        "proving_scenarios",
+        "picket_cast"
+      ],
+      "missingKinds": [],
+      "distinctSites": [
+        "ahuna_port",
+        "urvara_port"
+      ],
+      "distinctUnitHulls": [
+        "tacsim.unit.corvette",
+        "tacsim.unit.dray",
+        "tacsim.unit.heavy_mk1",
+        "tacsim.unit.line_tank",
+        "tacsim.unit.raider_heavy",
+        "tacsim.unit.scout_mk1"
+      ],
+      "distinctDifficultyTiers": [
+        "low",
+        "high"
+      ],
+      "distinctProvingModes": [
+        "hold",
+        "skirmish"
+      ],
+      "distinctDoctrines": [
+        "belt_raider",
+        "drone_mining",
+        "kirkwood_picket"
+      ],
+      "averageReadinessScore": 97,
+      "errorCount": 0,
+      "warningCount": 0,
+      "portfolioScore": 100,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "field/raiders.json",
+          "suiteKind": "raiders_table",
+          "itemCount": 2,
+          "distinctHullCount": 4,
+          "readinessScore": 92,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "space/picket_cast.json",
+          "suiteKind": "picket_cast",
+          "itemCount": 2,
+          "distinctHullCount": 2,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "proving/scenarios.json",
+          "suiteKind": "proving_scenarios",
+          "itemCount": 2,
+          "distinctHullCount": 2,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        }
+      ],
+      "findings": [],
+      "summary": "Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w",
+      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Portfolio:** 3 pack(s) (3/3 release-ready) · avg readiness 97%\n- **Pillar Coverage:** 3/3 (raiders_table, proving_scenarios, picket_cast)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 2 picket actor(s) · 6 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low, high] · proving modes [hold, skirmish] · sites [ahuna_port, urvara_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 1 | Covered |\n| Proving Scenarios | `proving_scenarios` | 1 | Covered |\n| Space Picket Cast | `picket_cast` | 1 | Covered |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders.json` | raiders_table | 2 | 4 | 0 | 1 | A (92%) |\n| `space/picket_cast.json` | picket_cast | 2 | 2 | 0 | 0 | A (100%) |\n| `proving/scenarios.json` | proving_scenarios | 2 | 2 | 0 | 0 | A (100%) |"
+    },
+    "degradedPortfolio": [
+      {
+        "packId": "field/raiders_a.json",
+        "doc": {
+          "schema": 4,
+          "raiders": [
+            {
+              "id": "tacsim.raider.dup_crew",
+              "label": "Dup One",
+              "leader": "Varga",
+              "organization": "Skulk",
+              "resolve_permille": 500,
+              "site": "ahuna_port",
+              "carrier": {
+                "unit": "tacsim.unit.line_tank",
+                "name": "Barge A",
+                "cell": [
+                  10,
+                  0
+                ],
+                "heading_mdeg": 90000,
+                "ramp": [
+                  30,
+                  0
+                ]
+              },
+              "units": [
+                {
+                  "unit": "tacsim.unit.line_tank",
+                  "name": "Unit A",
+                  "heading_mdeg": 90000
+                }
+              ],
+              "director": {
+                "presence_flights": 2,
+                "ore_kg": 1000,
+                "cooldown_ic_s": 36000,
+                "threat": 1
+              }
+            }
+          ]
+        }
+      },
+      {
+        "packId": "field/raiders_b.json",
+        "doc": {
+          "schema": 5,
+          "raiders": [
+            {
+              "id": "tacsim.raider.dup_crew",
+              "label": "Dup Two",
+              "leader": "Oda",
+              "organization": "Skulk",
+              "resolve_permille": 500,
+              "site": "ahuna_port",
+              "carrier": {
+                "unit": "tacsim.unit.line_tank",
+                "name": "Barge B",
+                "cell": [
+                  20,
+                  0
+                ],
+                "heading_mdeg": 90000,
+                "ramp": [
+                  22,
+                  0
+                ]
+              },
+              "units": [
+                {
+                  "unit": "tacsim.unit.line_tank",
+                  "name": "Unit B",
+                  "heading_mdeg": 90000
+                }
+              ],
+              "director": {
+                "presence_flights": 2,
+                "ore_kg": 1000,
+                "cooldown_ic_s": 36000,
+                "threat": 1
+              }
+            }
+          ]
+        }
+      },
+      {
+        "packId": "proving/scenarios_a.json",
+        "doc": {
+          "format": 1,
+          "ground": "tacsim.arena.proving_ground",
+          "chassis": {
+            "I": "tacsim.unit.line_tank",
+            "II": "tacsim.unit.line_tank",
+            "III": "tacsim.unit.line_tank"
+          },
+          "scenarios": [
+            {
+              "name": "shared_duel",
+              "mode": "skirmish",
+              "red": [
+                [
+                  104,
+                  97
+                ],
+                [
+                  104,
+                  96
+                ],
+                [
+                  104,
+                  98
+                ],
+                [
+                  103,
+                  97
+                ],
+                [
+                  103,
+                  96
+                ],
+                [
+                  103,
+                  98
+                ]
+              ],
+              "blue": [
+                [
+                  152,
+                  97
+                ],
+                [
+                  152,
+                  96
+                ],
+                [
+                  152,
+                  98
+                ],
+                [
+                  153,
+                  97
+                ],
+                [
+                  153,
+                  96
+                ],
+                [
+                  153,
+                  98
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "packId": "proving/scenarios_b.json",
+        "doc": {
+          "format": 1,
+          "ground": "tacsim.arena.proving_ground",
+          "chassis": {
+            "I": "tacsim.unit.line_tank",
+            "II": "tacsim.unit.line_tank",
+            "III": "tacsim.unit.line_tank"
+          },
+          "scenarios": [
+            {
+              "name": "shared_duel",
+              "mode": "hold",
+              "red": [
+                [
+                  104,
+                  97
+                ],
+                [
+                  104,
+                  96
+                ],
+                [
+                  104,
+                  98
+                ],
+                [
+                  103,
+                  97
+                ],
+                [
+                  103,
+                  96
+                ],
+                [
+                  103,
+                  98
+                ]
+              ],
+              "blue": [
+                [
+                  152,
+                  97
+                ],
+                [
+                  152,
+                  96
+                ],
+                [
+                  152,
+                  98
+                ],
+                [
+                  153,
+                  97
+                ],
+                [
+                  153,
+                  96
+                ],
+                [
+                  153,
+                  98
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "totalPacks": 4,
+      "readyPackCount": 3,
+      "blockedPackCount": 1,
+      "totalRaiderParties": 2,
+      "totalProvingScenarios": 2,
+      "totalPicketActors": 0,
+      "kindCounts": {
+        "raiders_table": 2,
+        "proving_scenarios": 2,
+        "picket_cast": 0
+      },
+      "coveredKinds": [
+        "raiders_table",
+        "proving_scenarios"
+      ],
+      "missingKinds": [
+        "picket_cast"
+      ],
+      "distinctSites": [
+        "ahuna_port"
+      ],
+      "distinctUnitHulls": [
+        "tacsim.unit.line_tank"
+      ],
+      "distinctDifficultyTiers": [
+        "low"
+      ],
+      "distinctProvingModes": [
+        "hold",
+        "skirmish"
+      ],
+      "distinctDoctrines": [],
+      "averageReadinessScore": 88,
+      "errorCount": 2,
+      "warningCount": 4,
+      "portfolioScore": 40,
+      "grade": "D",
+      "packs": [
+        {
+          "packId": "field/raiders_a.json",
+          "suiteKind": "raiders_table",
+          "itemCount": 1,
+          "distinctHullCount": 1,
+          "readinessScore": 68,
+          "grade": "C",
+          "readyForRelease": false,
+          "errorCount": 2,
+          "warningCount": 0,
+          "autoFixableCount": 2
+        },
+        {
+          "packId": "proving/scenarios_a.json",
+          "suiteKind": "proving_scenarios",
+          "itemCount": 1,
+          "distinctHullCount": 1,
+          "readinessScore": 92,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1,
+          "autoFixableCount": 1
+        },
+        {
+          "packId": "proving/scenarios_b.json",
+          "suiteKind": "proving_scenarios",
+          "itemCount": 1,
+          "distinctHullCount": 1,
+          "readinessScore": 92,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1,
+          "autoFixableCount": 1
+        },
+        {
+          "packId": "field/raiders_b.json",
+          "suiteKind": "raiders_table",
+          "itemCount": 1,
+          "distinctHullCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "ENCOUNTER_PACK_NOT_READY",
+          "targetId": "field/raiders_a.json",
+          "message": "Encounter pack 'field/raiders_a.json' (raiders_table) is not release-ready (Grade C 68%, 2e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_RAIDER_PARTY_ID",
+          "targetId": "tacsim.raider.dup_crew",
+          "message": "Duplicate raider party 'tacsim.raider.dup_crew' declared across packs: field/raiders_a.json, field/raiders_b.json."
+        },
+        {
+          "severity": "warning",
+          "code": "DUPLICATE_SCENARIO_NAME",
+          "targetId": "shared_duel",
+          "message": "Duplicate proving scenario 'shared_duel' declared across packs: proving/scenarios_a.json, proving/scenarios_b.json."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_ENCOUNTER_PILLAR",
+          "targetId": "picket_cast",
+          "message": "Encounter portfolio has zero 'picket_cast' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast)."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_RAIDER_DIFFICULTY_BAND",
+          "targetId": "portfolio",
+          "message": "Raider parties cluster into only 1 difficulty tier (low); spread encounters across low, moderate, and high/extreme threats."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_OPFOR_HULL_ROSTER",
+          "targetId": "portfolio",
+          "message": "Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
+        }
+      ],
+      "summary": "Encounter Portfolio Grade D (40%) · 4 pack(s) · 3/4 ready · 2/3 pillars · 2 raider(s) · 2 scenario(s) · 0 picket(s) · 1 hull(s) · 2e/4w",
+      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Score:** Grade D (40%) — 2 error(s), 4 warning(s)\n- **Portfolio:** 4 pack(s) (3/4 release-ready) · avg readiness 88%\n- **Pillar Coverage:** 2/3 (raiders_table, proving_scenarios)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 0 picket actor(s) · 1 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low] · proving modes [hold, skirmish] · sites [ahuna_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 2 | Covered |\n| Proving Scenarios | `proving_scenarios` | 2 | Covered |\n| Space Picket Cast | `picket_cast` | 0 | Missing |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders_a.json` | raiders_table | 1 | 1 | 2 | 0 | C (68%) |\n| `proving/scenarios_a.json` | proving_scenarios | 1 | 1 | 0 | 1 | A (92%) |\n| `proving/scenarios_b.json` | proving_scenarios | 1 | 1 | 0 | 1 | A (92%) |\n| `field/raiders_b.json` | raiders_table | 1 | 1 | 0 | 0 | A (100%) |\n\n### Findings\n\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'field/raiders_a.json' (raiders_table) is not release-ready (Grade C 68%, 2e/0w).\n- **[ERROR / DUPLICATE_RAIDER_PARTY_ID]** Duplicate raider party 'tacsim.raider.dup_crew' declared across packs: field/raiders_a.json, field/raiders_b.json.\n- **[WARNING / DUPLICATE_SCENARIO_NAME]** Duplicate proving scenario 'shared_duel' declared across packs: proving/scenarios_a.json, proving/scenarios_b.json.\n- **[WARNING / MISSING_ENCOUNTER_PILLAR]** Encounter portfolio has zero 'picket_cast' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast).\n- **[WARNING / NARROW_RAIDER_DIFFICULTY_BAND]** Raider parties cluster into only 1 difficulty tier (low); spread encounters across low, moderate, and high/extreme threats.\n- **[WARNING / NARROW_OPFOR_HULL_ROSTER]** Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
+    }
   }
 }
