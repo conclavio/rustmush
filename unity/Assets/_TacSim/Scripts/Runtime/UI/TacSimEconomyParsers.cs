@@ -36292,6 +36292,50 @@ namespace TacSim.UI
             plan.Rules.Add(new HousingHomeInvariantRuleRow { Id = "transitive_container_walk_fails_closed_on_cycle_or_depth_overflow", Label = "Transitive Container Walk Fails Closed On Cycle Or Depth Overflow", ValueText = "3 enclosing outcomes (Room, Unlocated, LimitOrCycle) · LimitOrCycle -> anchor clear", Detail = "Resolving effective_home_room walks enclosing containers to catch items homed in spare rooms or boxes, treating cycles or depth overflows as inside-anchor must-clear so departing items disperse to Limbo." });
             return plan;
         }
+
+        public static HousingExactLeaseMirrorRulesPlan BuildHousingExactLeaseMirrorRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingExactLeaseMirrorRulesPlan
+            {
+                BindEdgeKindsCount = 2,
+                ObservedEconomyEventArmsCount = 2,
+                HousingMovesZeroMoneyEconomyOwnsRent = true,
+                PendingObligationSentinelUsesU64Max = true,
+                EndingTenancyCancelsLeaseToPreventRentAfterEnd = true,
+                Status = "housing_exact_lease_mirror_rules_ready",
+                StatusLabel = "Zero Housing Money Moves · u64::MAX Pending Sentinel · 2 Bind Edges · No Post-End Rent",
+                AdvisoryNote = "Exact-mode housing never moves money: it observes ObligationChanged and ContractChanged across a u64::MAX pending sentinel and 2 bind edges (ContractActivated vs BindingDue), canceling the E4 lease in-step on tenancy end.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new HousingExactLeaseMirrorRuleRow { Id = "housing_moves_zero_money_and_mirrors_contract_and_obligation_events", Label = "Housing Moves Zero Money - Mirrors E4 Lease Contract & Rent Obligation", ValueText = "2 observed event arms (ObligationChanged, ContractChanged) · Economy settles rent", Detail = "In exact mode a tenancy shadows an E4 lease contract and rent obligation, mirroring settled periods back to Active and missed periods into Grace while the economy owns every debit under its own authority." });
+            plan.Rules.Add(new HousingExactLeaseMirrorRuleRow { Id = "pending_obligation_u64_max_sentinel_and_two_edge_activation_binding", Label = "Pending Sentinel (u64::MAX) & Two-Edge Activation Binding (Quiet vs Fault)", ValueText = "Sentinel u64::MAX (PENDING_OBLIGATION) · 2 bind edges (ContractActivated, BindingDue)", Detail = "Drafted leases carry u64::MAX (unreachable by economy allocators) until the rent obligation spawns; ContractActivated stays quiet before deliverable creation while BindingDue reports a missing rent record as a real fault." });
+            plan.Rules.Add(new HousingExactLeaseMirrorRuleRow { Id = "bidirectional_end_lease_unwind_prevents_rent_after_tenancy_end", Label = "Ending Tenancy Closes E4 Lease In Same Step To Prevent Rent After End", ValueText = "Terminal contract -> Settled · Tenancy end calls end_lease to cancel rent", Detail = "A terminal contract resolves the tenancy explicitly, and ending a tenancy first closes its lease in the same step so the economy cancels the rent obligation and never debits a former tenant." });
+            return plan;
+        }
+
+        public static CampaignSeatAuditMusterRulesPlan BuildCampaignSeatAuditMusterRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignSeatAuditMusterRulesPlan
+            {
+                MaxMusterSlots = 64,
+                AuditVerdictsCount = 3,
+                UnwiredAuditHolderFailsClosed = true,
+                OpaqueTokensNeverLeakAccountIdsToWorld = true,
+                MusterReadsNoContactStateOrUnitPositions = true,
+                Status = "campaign_seat_audit_muster_rules_ready",
+                StatusLabel = "Fail-Closed Audit · Opaque Tokens · 3 Verdicts · Max 64 Muster Slots · Zero Position Leak",
+                AdvisoryNote = "Campaign seat attribution fails closed when unwired and compares accounts strictly inside the RAM seam (Same, Different, Unknown) via opaque tokens, while 64-slot musters resolve billets and vacancy without reading contacts or positions.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new CampaignSeatAuditMusterRuleRow { Id = "unwired_seat_audit_holder_fails_closed_with_opaque_server_tokens", Label = "Unwired SeatAuditHolder Fails Closed & Mints Opaque Server Driver Tokens", ValueText = "Unwired holder refuses grants & seats · Process-nonce token never recomputable", Detail = "SeatAuditHolder refuses seat taking and grant activation whenever unwired, minting opaque server-side driver tokens from seed plus a process-scoped nonce outside world state." });
+            plan.Rules.Add(new CampaignSeatAuditMusterRuleRow { Id = "identity_and_staff_verdicts_never_expose_account_ids_into_world", Label = "Attribution Verdicts (Same / Different / Unknown) Never Leak Account IDs", ValueText = "3 AuditVerdict arms (Same, Different, Unknown) · Account IDs never leave RAM seam", Detail = "Live activation identity checks and staff attribution queries compare accounts strictly inside the audit seam, returning only Same, Different, or Unknown without printing or storing account IDs." });
+            plan.Rules.Add(new CampaignSeatAuditMusterRuleRow { Id = "bounded_sixty_four_slot_muster_resolves_seats_without_position_leaks", Label = "Bounded 64-Slot Muster Resolves Crew Without Reading Contacts Or Positions", ValueText = "Max 64 slots visited · Player / human-NPC / AI / automation / vacant · Zero positions read", Detail = "Muster walks at most 64 station slots resolving players, human-directed NPCs, AI, automation, or vacancy (never canceling on vacancy) while never reading ContactState or unit coordinates." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53254,5 +53298,53 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckCreditCommand = "+credit";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class HousingExactLeaseMirrorRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingExactLeaseMirrorRulesPlan
+    {
+        public int BindEdgeKindsCount = 2;
+        public int ObservedEconomyEventArmsCount = 2;
+        public bool HousingMovesZeroMoneyEconomyOwnsRent = true;
+        public bool PendingObligationSentinelUsesU64Max = true;
+        public bool EndingTenancyCancelsLeaseToPreventRentAfterEnd = true;
+        public List<HousingExactLeaseMirrorRuleRow> Rules { get; } = new List<HousingExactLeaseMirrorRuleRow>();
+        public string Status = "housing_exact_lease_mirror_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class CampaignSeatAuditMusterRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignSeatAuditMusterRulesPlan
+    {
+        public int MaxMusterSlots = 64;
+        public int AuditVerdictsCount = 3;
+        public bool UnwiredAuditHolderFailsClosed = true;
+        public bool OpaqueTokensNeverLeakAccountIdsToWorld = true;
+        public bool MusterReadsNoContactStateOrUnitPositions = true;
+        public List<CampaignSeatAuditMusterRuleRow> Rules { get; } = new List<CampaignSeatAuditMusterRuleRow>();
+        public string Status = "campaign_seat_audit_muster_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoopCommand = "+coop";
     }
 }

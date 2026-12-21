@@ -724,6 +724,8 @@
     buildPropagationDispatchQueueRulesAdvisor,
     buildCampaignCompiledDeclareRulesAdvisor,
     buildHousingHomeInvariantRulesAdvisor,
+    buildHousingExactLeaseMirrorRulesAdvisor,
+    buildCampaignSeatAuditMusterRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4808,6 +4810,12 @@
   );
   const liveHousingHomeInvariantRules = $derived(
     buildHousingHomeInvariantRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingExactLeaseMirrorRules = $derived(
+    buildHousingExactLeaseMirrorRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignSeatAuditMusterRules = $derived(
+    buildCampaignSeatAuditMusterRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27391,6 +27399,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingHomeInvariantRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Housing Exact-Mode Lease Mirror &amp; Pending Obligation (Zero Housing Money)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingExactLeaseMirrorRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingExactLeaseMirrorRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingExactLeaseMirrorRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing exact mode lease mirror zero money moved observes obligation and contract changed u64 max pending sentinel two bind edges and cancels lease on tenancy end">
+                  <div class="order-card-head">
+                    <strong>Exact Lease Mirror</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingExactLeaseMirrorRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingExactLeaseMirrorRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Campaign Seat-Audit Attribution &amp; Privacy-Safe Muster (64 Slots · Opaque Tokens)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignSeatAuditMusterRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignSeatAuditMusterRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignSeatAuditMusterRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign seat audit holder fails closed opaque server tokens three audit verdicts never leaking account ids and sixty four slot muster reading no contacts or positions">
+                  <div class="order-card-head">
+                    <strong>Seat Audit &amp; Muster</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignSeatAuditMusterRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignSeatAuditMusterRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
