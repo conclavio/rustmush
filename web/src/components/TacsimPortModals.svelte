@@ -566,6 +566,8 @@
     buildPortHouseConsumeSinkRulesAdvisor,
     buildMindNativeKernelWrappersRulesAdvisor,
     buildSurveyStandingReceiptsRulesAdvisor,
+    buildSurfaceMineYieldPaceRulesAdvisor,
+    buildPortPublicDeskAffiliationsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4176,6 +4178,12 @@
   );
   const liveSurveyStandingReceiptsRules = $derived(
     buildSurveyStandingReceiptsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceMineYieldPaceRules = $derived(
+    buildSurfaceMineYieldPaceRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortPublicDeskAffiliationsRules = $derived(
+    buildPortPublicDeskAffiliationsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22967,6 +22975,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSurveyStandingReceiptsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Pure Surface Mining Yield, Pace &amp; Blind-Core Room Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceMineYieldPaceRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceMineYieldPaceRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceMineYieldPaceRules.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="pure surface mining yield pace 1 2 3 tonnes 3 tonne blind core room 24 tonne pocket cap 4 fit bounds and 8 step end precedence rules">
+                  <div class="order-card-head">
+                    <strong>Surface Mine Yields</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceMineYieldPaceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceMineYieldPaceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Public Desk Affiliations &amp; One-Time Content-Latch Binding</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortPublicDeskAffiliationsRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortPublicDeskAffiliationsRules.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortPublicDeskAffiliationsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="public desk affiliations 2 authored ceres desks content latch bound one time marker survives staff edits and independent of membership or intel rules">
+                  <div class="order-card-head">
+                    <strong>Public Desk Affiliations</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortPublicDeskAffiliationsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortPublicDeskAffiliationsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

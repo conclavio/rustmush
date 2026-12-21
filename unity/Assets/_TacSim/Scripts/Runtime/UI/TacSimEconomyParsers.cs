@@ -32494,6 +32494,49 @@ namespace TacSim.UI
             plan.Rules.Add(new SurveyStandingReceiptsRuleRow { Id = "assigned_public_survey_representative_gains_trust_and_disposition", Label = "Original Public Survey Representative Gains +10 Trust & +5 Disposition When Paid", ValueText = "+10 trust & +5 disposition on paid completion · Applies only while the original representative remains assigned", Detail = "Upon paid completion of a commissioned survey, the original assigned public survey representative awards +10 trust and +5 disposition toward the surveyor—only if that representative remains assigned when settlement completes." });
             return plan;
         }
+
+        public static SurfaceMineYieldPaceRulesPlan BuildSurfaceMineYieldPaceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceMineYieldPaceRulesPlan
+            {
+                Mk1BlindRoomTonnes = 3,
+                MaxPocketTonnes = 24,
+                BoundStopCausesCount = 4,
+                RunEndPrecedenceLevelsCount = 8,
+                TerrainSetsPacePocketSetsTonnes = true,
+                Status = "surface_mine_yield_pace_rules_ready",
+                StatusLabel = "1/2/3 t Yield · 3 t Blind Room · 24 t Pocket Cap · 4 Fit Bounds · 8-Step End Precedence",
+                AdvisoryNote = "Pure surface mining rules separate terrain pace (rock multiplies cycle_s) from pocket yield (lean 1 t, fair 2 t, rich 3 t/cycle up to 24 t), enforce a 3 t blind-core room to prevent class leaks, bound runs by construction across 4 fit limits and an 8-step end precedence, and never serialize MinePlan truth.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SurfaceMineYieldPaceRuleRow { Id = "terrain_pace_pocket_yield_and_non_rising_cycle_sequence", Label = "Terrain Sets Pace (Rock Multiplier) & Pocket Class Sets Yield (1/2/3 t, <= 24 t Cap)", ValueText = "Lean 1 t · Fair 2 t · Rich 3 t/cycle (Mk1) · Max 24 t/pocket · Regolith/ice cycle_s · Rock *= rock_factor", Detail = "Drill footing governs cycle duration (rock multiplies base cycle_s by rock_factor) while pocket grade sets per-cycle yield (1, 2, or 3 t on Mk1 up to 24 t total, never rising and drawing the exact remainder on the final cycle)." });
+            plan.Rules.Add(new SurfaceMineYieldPaceRuleRow { Id = "blind_core_room_equals_richest_yield_and_four_fit_bounds", Label = "3 t Blind-Core Room Prevents Grade Leaks & 4 Construction-Time Fit Bounds", ValueText = "blind_room_t = max(lean, fair, rich) = 3 t · 4 stop bounds (WorkedOut, Hopper, Hold, Cap) · Hopper beats Hold", Detail = "Blind cores always require the drill's richest yield (3 t on Mk1) so accepting or refusing a blind run never leaks pocket class; commitments fit both hopper and hold in mass and packed volume across 4 bounds without clamping." });
+            plan.Rules.Add(new SurfaceMineYieldPaceRuleRow { Id = "eight_level_run_end_precedence_and_non_serializing_mine_plan", Label = "8-Step Run-End Precedence & Non-Serializing MinePlan Truth Boundary", ValueText = "Refused > WorkedOut > Stopped > Dark > License > Claimed > Lease > Done · MinePlan derives zero serde", Detail = "Preview, offer, prepare, and finish share one pure 8-level run-end precedence and cursor conservation invariant (initial - pool == sum drawn), while MinePlan carries pocket truth without serde so hidden grade never serializes to clients." });
+            return plan;
+        }
+
+        public static PortPublicDeskAffiliationsRulesPlan BuildPortPublicDeskAffiliationsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortPublicDeskAffiliationsRulesPlan
+            {
+                AuthoredCeresDesksCount = 2,
+                BoundByContentLatchNotName = true,
+                OneTimeMarkerSurvivesStaffEdits = true,
+                IndependentOfIntelAndMembership = true,
+                Status = "port_public_desk_affiliations_rules_ready",
+                StatusLabel = "2 Authored Desks · Content-Latch Bound · One-Time Marker · Staff Edits Win · Non-Membership",
+                AdvisoryNote = "Ceres public desk affiliations bind two authored service representatives strictly through active content latches and live port organizations using a one-time marker that survives staff edits, granting zero faction membership or intel rights and scoping survey completion awareness to the active non-hidden factor.",
+                CheckCoopCommand = "+coop",
+                CheckSurveyCommand = "+survey",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new PortPublicDeskAffiliationsRuleRow { Id = "two_authored_ceres_desks_bound_by_content_latch_not_name", Label = "2 Authored Ceres Service Desks Bound Strictly by Content Latch & Actual Org", ValueText = "npc.oduya (program org) & npc.qureshi (occator) · Skips retired/anomalous packs · Never matches names", Detail = "Public service representatives resolve exclusively from active non-anomalous Ceres content latches and real port organizations rather than renameable display names or unimplemented polity labels." });
+            plan.Rules.Add(new PortPublicDeskAffiliationsRuleRow { Id = "one_time_binding_marker_survives_staff_edits_and_removals", Label = "One-Time Binding Marker Survives Staff Edits (Prior Staff Affiliation Always Wins)", ValueText = "tacsim.public_desk_binding (schema 1) · Installed once · Ticks never re-hire a staff-cleared representative", Detail = "Reconciliation stamps a persistent one-time binding marker only when absent and respects any prior explicit staff affiliation, ensuring automated ticks never silently put a reassigned or cleared employee back on payroll." });
+            plan.Rules.Add(new PortPublicDeskAffiliationsRuleRow { Id = "public_affiliation_grants_zero_membership_or_intel_rights", Label = "Independent of Faction Membership & Intel Rights — Scoped Survey Factor Discovery", ValueText = "Zero membership, informant or intel authority · Only assigned non-hidden survey factor learns of completions", Detail = "Public desk affiliation carries no faction membership, informant principal status, or intel access; only the named, non-hidden public survey representative learns of a completed survey commission." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45342,5 +45385,52 @@ namespace TacSim.UI
         public string CheckSurveyCommand = "+survey";
         public string CheckCoopCommand = "+coop";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class SurfaceMineYieldPaceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfaceMineYieldPaceRulesPlan
+    {
+        public int Mk1BlindRoomTonnes = 3;
+        public int MaxPocketTonnes = 24;
+        public int BoundStopCausesCount = 4;
+        public int RunEndPrecedenceLevelsCount = 8;
+        public bool TerrainSetsPacePocketSetsTonnes = true;
+        public List<SurfaceMineYieldPaceRuleRow> Rules { get; } = new List<SurfaceMineYieldPaceRuleRow>();
+        public string Status = "surface_mine_yield_pace_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class PortPublicDeskAffiliationsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortPublicDeskAffiliationsRulesPlan
+    {
+        public int AuthoredCeresDesksCount = 2;
+        public bool BoundByContentLatchNotName = true;
+        public bool OneTimeMarkerSurvivesStaffEdits = true;
+        public bool IndependentOfIntelAndMembership = true;
+        public List<PortPublicDeskAffiliationsRuleRow> Rules { get; } = new List<PortPublicDeskAffiliationsRuleRow>();
+        public string Status = "port_public_desk_affiliations_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckSurveyCommand = "+survey";
+        public string CheckMarketCommand = "+market";
     }
 }

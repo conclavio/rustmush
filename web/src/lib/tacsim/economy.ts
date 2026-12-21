@@ -52426,3 +52426,127 @@ export function buildSurveyStandingReceiptsRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave WV (PR 235): Pure Surface Mining Yield & Pace + Public Desk Affiliations ──
+
+export interface SurfaceMineYieldPaceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfaceMineYieldPaceRulesPlan {
+  mk1BlindRoomTonnes: number;
+  maxPocketTonnes: number;
+  boundStopCausesCount: number;
+  runEndPrecedenceLevelsCount: number;
+  terrainSetsPacePocketSetsTonnes: boolean;
+  rules: SurfaceMineYieldPaceRuleRow[];
+  status: "surface_mine_yield_pace_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSurfaceMineYieldPaceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceMineYieldPaceRulesPlan {
+  const rules: SurfaceMineYieldPaceRuleRow[] = [
+    {
+      id: "terrain_pace_pocket_yield_and_non_rising_cycle_sequence",
+      label: "Terrain Sets Pace (Rock Multiplier) & Pocket Class Sets Yield (1/2/3 t, <= 24 t Cap)",
+      valueText: "Lean 1 t · Fair 2 t · Rich 3 t/cycle (Mk1) · Max 24 t/pocket · Regolith/ice cycle_s · Rock *= rock_factor",
+      detail: "Drill footing governs cycle duration (rock multiplies base cycle_s by rock_factor) while pocket grade sets per-cycle yield (1, 2, or 3 t on Mk1 up to 24 t total, never rising and drawing the exact remainder on the final cycle).",
+    },
+    {
+      id: "blind_core_room_equals_richest_yield_and_four_fit_bounds",
+      label: "3 t Blind-Core Room Prevents Grade Leaks & 4 Construction-Time Fit Bounds",
+      valueText: "blind_room_t = max(lean, fair, rich) = 3 t · 4 stop bounds (WorkedOut, Hopper, Hold, Cap) · Hopper beats Hold",
+      detail: "Blind cores always require the drill's richest yield (3 t on Mk1) so accepting or refusing a blind run never leaks pocket class; commitments fit both hopper and hold in mass and packed volume across 4 bounds without clamping.",
+    },
+    {
+      id: "eight_level_run_end_precedence_and_non_serializing_mine_plan",
+      label: "8-Step Run-End Precedence & Non-Serializing MinePlan Truth Boundary",
+      valueText: "Refused > WorkedOut > Stopped > Dark > License > Claimed > Lease > Done · MinePlan derives zero serde",
+      detail: "Preview, offer, prepare, and finish share one pure 8-level run-end precedence and cursor conservation invariant (initial - pool == sum drawn), while MinePlan carries pocket truth without serde so hidden grade never serializes to clients.",
+    },
+  ];
+  return {
+    mk1BlindRoomTonnes: 3,
+    maxPocketTonnes: 24,
+    boundStopCausesCount: 4,
+    runEndPrecedenceLevelsCount: 8,
+    terrainSetsPacePocketSetsTonnes: true,
+    rules,
+    status: "surface_mine_yield_pace_rules_ready",
+    statusLabel: "1/2/3 t Yield · 3 t Blind Room · 24 t Pocket Cap · 4 Fit Bounds · 8-Step End Precedence",
+    advisoryNote:
+      "Pure surface mining rules separate terrain pace (rock multiplies cycle_s) from pocket yield (lean 1 t, fair 2 t, rich 3 t/cycle up to 24 t), enforce a 3 t blind-core room to prevent class leaks, bound runs by construction across 4 fit limits and an 8-step end precedence, and never serialize MinePlan truth.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface PortPublicDeskAffiliationsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortPublicDeskAffiliationsRulesPlan {
+  authoredCeresDesksCount: number;
+  boundByContentLatchNotName: boolean;
+  oneTimeMarkerSurvivesStaffEdits: boolean;
+  independentOfIntelAndMembership: boolean;
+  rules: PortPublicDeskAffiliationsRuleRow[];
+  status: "port_public_desk_affiliations_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkSurveyCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildPortPublicDeskAffiliationsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortPublicDeskAffiliationsRulesPlan {
+  const rules: PortPublicDeskAffiliationsRuleRow[] = [
+    {
+      id: "two_authored_ceres_desks_bound_by_content_latch_not_name",
+      label: "2 Authored Ceres Service Desks Bound Strictly by Content Latch & Actual Org",
+      valueText: "npc.oduya (program org) & npc.qureshi (occator) · Skips retired/anomalous packs · Never matches names",
+      detail: "Public service representatives resolve exclusively from active non-anomalous Ceres content latches and real port organizations rather than renameable display names or unimplemented polity labels.",
+    },
+    {
+      id: "one_time_binding_marker_survives_staff_edits_and_removals",
+      label: "One-Time Binding Marker Survives Staff Edits (Prior Staff Affiliation Always Wins)",
+      valueText: "tacsim.public_desk_binding (schema 1) · Installed once · Ticks never re-hire a staff-cleared representative",
+      detail: "Reconciliation stamps a persistent one-time binding marker only when absent and respects any prior explicit staff affiliation, ensuring automated ticks never silently put a reassigned or cleared employee back on payroll.",
+    },
+    {
+      id: "public_affiliation_grants_zero_membership_or_intel_rights",
+      label: "Independent of Faction Membership & Intel Rights — Scoped Survey Factor Discovery",
+      valueText: "Zero membership, informant or intel authority · Only assigned non-hidden survey factor learns of completions",
+      detail: "Public desk affiliation carries no faction membership, informant principal status, or intel access; only the named, non-hidden public survey representative learns of a completed survey commission.",
+    },
+  ];
+  return {
+    authoredCeresDesksCount: 2,
+    boundByContentLatchNotName: true,
+    oneTimeMarkerSurvivesStaffEdits: true,
+    independentOfIntelAndMembership: true,
+    rules,
+    status: "port_public_desk_affiliations_rules_ready",
+    statusLabel: "2 Authored Desks · Content-Latch Bound · One-Time Marker · Staff Edits Win · Non-Membership",
+    advisoryNote:
+      "Ceres public desk affiliations bind two authored service representatives strictly through active content latches and live port organizations using a one-time marker that survives staff edits, granting zero faction membership or intel rights and scoping survey completion awareness to the active non-hidden factor.",
+    checkCoopCommand: "+coop",
+    checkSurveyCommand: "+survey",
+    checkMarketCommand: "+market",
+  };
+}
