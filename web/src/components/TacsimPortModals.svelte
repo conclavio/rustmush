@@ -574,6 +574,8 @@
     buildMindSealLicenseStateRulesAdvisor,
     buildMindDoctrineTeachingLibraryRulesAdvisor,
     buildMindMetadataSandboxRulesAdvisor,
+    buildMindRuleSampleSidecarRulesAdvisor,
+    buildMindCanonicalCardSchemaRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4208,6 +4210,12 @@
   );
   const liveMindMetadataSandboxRules = $derived(
     buildMindMetadataSandboxRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindRuleSampleSidecarRules = $derived(
+    buildMindRuleSampleSidecarRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindCanonicalCardSchemaRules = $derived(
+    buildMindCanonicalCardSchemaRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23191,6 +23199,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindMetadataSandboxRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Metered Rule Sampling Sidecar (Once-Per-Think Frozen Profile Bridge)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindRuleSampleSidecarRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindRuleSampleSidecarRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindRuleSampleSidecarRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="metered rule sample sidecar once per think memoized contact scaled fee owner and monotonic clock interval check rules">
+                  <div class="order-card-head">
+                    <strong>Rule Sample Sidecar</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindRuleSampleSidecarRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindRuleSampleSidecarRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Canonical Read-Only Card Schema (24 Stock Getters &amp; 64-Byte .get)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindCanonicalCardSchemaRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindCanonicalCardSchemaRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindCanonicalCardSchemaRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="canonical read only card schema 24 stock getters 64 byte field limit 4 value types shared immutable type rules">
+                  <div class="order-card-head">
+                    <strong>Canonical Card Schema</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindCanonicalCardSchemaRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindCanonicalCardSchemaRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

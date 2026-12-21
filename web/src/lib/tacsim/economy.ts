@@ -52932,3 +52932,129 @@ export function buildMindMetadataSandboxRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+// ── Wave WZ (PR 239 — W-Series Finale): Metered Rule Sample Sidecar + Canonical Read-Only Card Schema ──
+
+export interface MindRuleSampleSidecarRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindRuleSampleSidecarRulesPlan {
+  maxSamplesPerThink: number;
+  emitsZeroStationIntents: boolean;
+  checksProfileOwnerAndMonotonicInterval: boolean;
+  chargesContactScaledSampleFee: boolean;
+  bindsOffGridPictureTimestamp: boolean;
+  rules: MindRuleSampleSidecarRuleRow[];
+  status: "mind_rule_sample_sidecar_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindRuleSampleSidecarRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindRuleSampleSidecarRulesPlan {
+  const rules: MindRuleSampleSidecarRuleRow[] = [
+    {
+      id: "memoized_once_per_think_with_zero_station_intents_and_contact_fee",
+      label: "Memoized Once per Think — Charges Contact-Scaled Fee & Emits Zero Station Intents",
+      valueText: "Max 1 sample/think (cached on ThinkContext) · Contact-scaled sample fee · Zero direct intents",
+      detail: "Published stock::rules() evaluates and charges the bound profile's contact-scaled sample fee at most once per think—caching the typed RuleSample sidecar on ThinkContext so repeated calls reuse it without double-charging and emitting zero station intents itself.",
+    },
+    {
+      id: "enforces_profile_owner_and_monotonic_sampling_interval_from_context",
+      label: "Verifies Profile Owner & Monotonic Clock Interval Strictly From ThinkContext",
+      valueText: "Zero script arguments · Requires profile_token.unit == ctx.unit & 0 <= view.t_ms <= lands_ms < next_lands_ms",
+      detail: "Scripts supply zero program, clock, unit, generation, or view parameters: the bridge pulls every bound strictly from ThinkContext and turns any owner mismatch or non-monotonic interval into a whole-think type fault.",
+    },
+    {
+      id: "binds_off_grid_captured_picture_timestamp_and_refuses_timer_tampering",
+      label: "Binds Off-Grid Picture Timestamp (view.t_ms) Without Strikes & Refuses Timer Mismatch",
+      valueText: "Stamps sampled_ms = view.t_ms · Off-grid captures land cleanly · Timer-stamped forgery strikes & drops intents",
+      detail: "Off-grid think collections bind sampled_ms to the actual captured picture time (view.t_ms) so valid samples land with zero strikes, whereas a sample stamped with the scheduled timer instead of its picture faults immediately on settlement.",
+    },
+  ];
+  return {
+    maxSamplesPerThink: 1,
+    emitsZeroStationIntents: true,
+    checksProfileOwnerAndMonotonicInterval: true,
+    chargesContactScaledSampleFee: true,
+    bindsOffGridPictureTimestamp: true,
+    rules,
+    status: "mind_rule_sample_sidecar_rules_ready",
+    statusLabel: "Max 1 Sample/Think · Contact-Scaled Fee · Owner & Clock Verified · Zero Direct Intents",
+    advisoryNote:
+      "Published stock::rules() samples frozen bound profiles at most once per think from ThinkContext alone—charging a contact-scaled fee, verifying owner identity and monotonic intervals, binding off-grid view.t_ms without strikes, and emitting zero station intents.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface MindCanonicalCardSchemaRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindCanonicalCardSchemaRulesPlan {
+  stockGetterCount: number;
+  maxFieldNameBytes: number;
+  valueVariantsCount: number;
+  sharedImmutableTypeNoPerSourceEngine: boolean;
+  stockGettersRequireStockShapedCard: boolean;
+  rules: MindCanonicalCardSchemaRuleRow[];
+  status: "mind_canonical_card_schema_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildMindCanonicalCardSchemaRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindCanonicalCardSchemaRulesPlan {
+  const rules: MindCanonicalCardSchemaRuleRow[] = [
+    {
+      id: "single_shared_immutable_card_type_with_closed_schema_get_method",
+      label: "One Shared Immutable Card Type — Metered .get(field) With 64-Byte Name Cap",
+      valueText: "Zero per-source engines · 4 value kinds (Integer, Boolean, Word, Set) · 64-byte field limit · Unit on miss",
+      detail: "Every authored revision shares one immutable Card type regardless of schema or profile count; generic closed-schema .get(field) charges a read fee, caps field names at 64 bytes, and returns unit on unknown keys with zero fallback values.",
+    },
+    {
+      id: "twenty_four_pinned_stock_getters_in_struct_field_order",
+      label: "24 Stock Compatibility Getters Pinned in StockCard Field Order",
+      valueText: "24 stock fields (stance, band_permille -> engage_band_permille, close_m ... stop_unseen)",
+      detail: "Stock-shaped cards expose exactly 24 typed getters matching StockCard's field order (including band_permille aliasing engage_band_permille), translating enums directly to canonical serde words.",
+    },
+    {
+      id: "explicit_stock_compatibility_prevents_silent_cross_schema_aliasing",
+      label: "Stock Aliases Active Strictly on Complete Stock-Shaped Cards",
+      valueText: "Custom authored schemas read unit from stock getters · Must use declared field names via .get()",
+      detail: "Stock compatibility is opt-in by shape: if an authored mind defines an unrelated custom schema, every stock compatibility getter returns unit so scripts explicitly read their declared field names through .get().",
+    },
+  ];
+  return {
+    stockGetterCount: 24,
+    maxFieldNameBytes: 64,
+    valueVariantsCount: 4,
+    sharedImmutableTypeNoPerSourceEngine: true,
+    stockGettersRequireStockShapedCard: true,
+    rules,
+    status: "mind_canonical_card_schema_rules_ready",
+    statusLabel: "24 Stock Getters · 64-Byte .get() Cap · 4 Value Types · Shared Immutable Card Type",
+    advisoryNote:
+      "Every authored revision shares one read-only canonical Card type exposing metered closed-schema .get(field) (64-byte name cap, 4 value kinds, unit on miss) plus 24 stock compatibility getters active strictly on complete stock-shaped cards.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}
