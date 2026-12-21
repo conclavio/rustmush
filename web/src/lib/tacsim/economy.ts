@@ -49702,3 +49702,143 @@ export function buildProcurementLedgerIndexRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface RelayWorldTermsFrontRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RelayWorldTermsFrontRulesPlan {
+  storyVersion: number;
+  minFullStarVersion: number;
+  publicNodesCount: number;
+  publicPairsCount: number;
+  clockSegments: number;
+  throttledSegments: number;
+  suspendedSegments: number;
+  maxCaseFacts: number;
+  maxSourceBytes: number;
+  maxReasonBytes: number;
+  historyOnlyNeverSecondBillingEngine: boolean;
+  cancellationPreservesExistingServiceDebt: boolean;
+  rules: RelayWorldTermsFrontRuleRow[];
+  status: "relay_world_terms_front_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildRelayWorldTermsFrontRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RelayWorldTermsFrontRulesPlan {
+  const rules: RelayWorldTermsFrontRuleRow[] = [
+    {
+      id: "full_public_star_v2_and_terms_of_service_front",
+      label: "Full Public Star (v2+, 5 Nodes / 4 Pairs) Seeds Terms of Service Front",
+      valueText: "tacsim.relay.luna_ceres v2+ · 5 public nodes · 4 pairs · 4-segment Terms of Service clock",
+      detail: "Once the full Luna relay star latches at version 2 or higher (five public nodes across four relay pairs with no retirement or anomaly), the world seeds the Terms of Service front with one 4-segment clock and relocates the Postmaster once into Malapert Exchange's office.",
+    },
+    {
+      id: "two_typed_facts_single_principal_progression",
+      label: "At Most Two Typed Facts for One Principal (Throttled 2/4 -> Suspended 4/4)",
+      valueText: "Max 2 facts · Throttled = 2/4 · Suspended = 4/4 · source <= 48 B · reason <= 160 B",
+      detail: "The case records at most two non-Served restriction facts for one principal and operator with distinct canon IDs, source strings up to 48 bytes, and non-empty control-free reasons up to 160 bytes: Throttled advances the clock to 2/4 and Suspended completes it at 4/4.",
+    },
+    {
+      id: "history_only_clock_and_cancellation_debt_rule",
+      label: "Pure History Clock — Never a Second Billing Engine; Cancellation Keeps Debt",
+      valueText: "advance_on = none · Money-owned restriction projection · Cancellation ends collection only",
+      detail: "The Terms clock is pure attributed history (never advancing autonomously or acting as a second billing engine), and canceling a relay subscription stops future collection without erasing existing service debt or terminal arrears.",
+    },
+  ];
+  return {
+    storyVersion: 1,
+    minFullStarVersion: 2,
+    publicNodesCount: 5,
+    publicPairsCount: 4,
+    clockSegments: 4,
+    throttledSegments: 2,
+    suspendedSegments: 4,
+    maxCaseFacts: 2,
+    maxSourceBytes: 48,
+    maxReasonBytes: 160,
+    historyOnlyNeverSecondBillingEngine: true,
+    cancellationPreservesExistingServiceDebt: true,
+    rules,
+    status: "relay_world_terms_front_rules_ready",
+    statusLabel: "Luna Star v2+ (5 Nodes / 4 Pairs) · 4-Seg Clock (2 Throttled / 4 Suspended) · History-Only",
+    advisoryNote:
+      "The full Luna relay star (v2+, 5 public nodes, 4 pairs) maintains one 4-segment Terms of Service history clock tracking up to 2 restriction facts for one principal (Throttled 2/4 -> Suspended 4/4, source <= 48 B, reason <= 160 B); subscription cancellation ends collection without clearing existing service debt.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface UnderwritingPublicationAuthorityRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnderwritingPublicationAuthorityRulesPlan {
+  capabilityId: string;
+  maxPublicationSources: number;
+  allowedSourceTagsCount: number;
+  requiredReadyOwnersCount: number;
+  livePrepareFenceReverifiesRevisions: boolean;
+  serializedWitnessNeverGrantsAuthority: boolean;
+  rules: UnderwritingPublicationAuthorityRuleRow[];
+  status: "underwriting_publication_authority_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildUnderwritingPublicationAuthorityRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnderwritingPublicationAuthorityRulesPlan {
+  const rules: UnderwritingPublicationAuthorityRuleRow[] = [
+    {
+      id: "scoped_publish_capability_and_64_source_bound",
+      label: "Scoped economy.coverage.publish Capability & 64-Source Bounded Witness",
+      valueText: "economy.coverage.publish · Active org & scope · <= 64 sorted unique (tag, revision) sources",
+      detail: "Publishing an underwriting product requires an active Player actor (not GOING) authorized on an active organization and active scope under economy.coverage.publish, recording 1 to 64 strictly ordered unique source revisions from the four tags grant, role, delegation, or policy.",
+    },
+    {
+      id: "four_owner_readiness_gate_at_every_prepare_boundary",
+      label: "Four-Owner Readiness Gate (roll, tacsim, economy, org) Checked Live",
+      valueText: "roll + tacsim + economy + org ready · Exact action definition ref checked at prepare",
+      detail: "Every preparation boundary verifies that all four owner namespaces (roll, tacsim, economy, and org) report ready and that the exact published action descriptor matches the captured registry before any state transition proceeds.",
+    },
+    {
+      id: "publication_fence_rechecks_revisions_never_trusts_serialized_bytes",
+      label: "PublicationFence Re-Checks Live Revisions — Serialized Witness Never Authorizes",
+      valueText: "actual.at >= captured.at · Exact org_rev, scope_rev & sources · Witness is attribution only",
+      detail: "Serialized witness fields serve strictly as historical attribution and never mint authorization: PublicationFence re-captures live org authorization at prepare time and rejects any drift in actor, principal, commit token, organization revision, scope revision, or source set.",
+    },
+  ];
+  return {
+    capabilityId: "economy.coverage.publish",
+    maxPublicationSources: 64,
+    allowedSourceTagsCount: 4,
+    requiredReadyOwnersCount: 4,
+    livePrepareFenceReverifiesRevisions: true,
+    serializedWitnessNeverGrantsAuthority: true,
+    rules,
+    status: "underwriting_publication_authority_rules_ready",
+    statusLabel: "economy.coverage.publish · <= 64 Sources (4 Tags) · 4 Ready Owners · Live Revision Fence",
+    advisoryNote:
+      "Underwriting publication enforces economy.coverage.publish over an active org and scope (1–64 sorted unique grant/role/delegation/policy sources), requires all 4 owners (roll, tacsim, economy, org) ready, and re-verifies exact revisions inside PublicationFence so serialized witness bytes never grant authorization.",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}

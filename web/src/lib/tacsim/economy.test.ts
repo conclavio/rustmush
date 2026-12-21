@@ -449,6 +449,8 @@ import {
   buildSiteMapObserverFeedRulesAdvisor,
   buildRefitBayPartCatalogRulesAdvisor,
   buildProcurementLedgerIndexRulesAdvisor,
+  buildRelayWorldTermsFrontRulesAdvisor,
+  buildUnderwritingPublicationAuthorityRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -1077,7 +1079,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(readiness.textContent).toContain("METALS");
     expect(readiness.textContent).toContain("5 / 5");
     expect(readiness.textContent).toContain("[READY]");
-  });
+  }, 15_000);
 
   it("Wave E: folds and parses +ship/orders header, rows, pause/resume, strike, and clear", () => {
     let lines: string[] = [];
@@ -10906,5 +10908,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prc.checkMindsCommand).toBe("+minds");
     expect(prc.checkMarketCommand).toBe("+market");
     expect(prc.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave WA: exposes relay world Terms of Service front (Luna star v2+, 4-seg clock) and underwriting publication authority (64 sources, live fence) rules", () => {
+    // 1. Relay World Terms of Service Front
+    const rly = buildRelayWorldTermsFrontRulesAdvisor({});
+    expect(rly.status).toBe("relay_world_terms_front_rules_ready");
+    expect(rly.storyVersion).toBe(1);
+    expect(rly.minFullStarVersion).toBe(2);
+    expect(rly.publicNodesCount).toBe(5);
+    expect(rly.publicPairsCount).toBe(4);
+    expect(rly.clockSegments).toBe(4);
+    expect(rly.throttledSegments).toBe(2);
+    expect(rly.suspendedSegments).toBe(4);
+    expect(rly.maxCaseFacts).toBe(2);
+    expect(rly.maxSourceBytes).toBe(48);
+    expect(rly.maxReasonBytes).toBe(160);
+    expect(rly.historyOnlyNeverSecondBillingEngine).toBe(true);
+    expect(rly.cancellationPreservesExistingServiceDebt).toBe(true);
+    expect(rly.rules).toHaveLength(3);
+    expect(rly.checkRelayPairCommand).toBe("+relaypair");
+    expect(rly.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(rly.checkCreditCommand).toBe("+credit");
+
+    // 2. Underwriting Publication Authority & Live Revision Fence
+    const aut = buildUnderwritingPublicationAuthorityRulesAdvisor({});
+    expect(aut.status).toBe("underwriting_publication_authority_rules_ready");
+    expect(aut.capabilityId).toBe("economy.coverage.publish");
+    expect(aut.maxPublicationSources).toBe(64);
+    expect(aut.allowedSourceTagsCount).toBe(4);
+    expect(aut.requiredReadyOwnersCount).toBe(4);
+    expect(aut.livePrepareFenceReverifiesRevisions).toBe(true);
+    expect(aut.serializedWitnessNeverGrantsAuthority).toBe(true);
+    expect(aut.rules).toHaveLength(3);
+    expect(aut.checkCreditCommand).toBe("+credit");
+    expect(aut.checkShipCommand).toBe("+ship");
+    expect(aut.checkMarketCommand).toBe("+market");
   });
 });

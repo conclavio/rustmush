@@ -2409,6 +2409,15 @@ namespace TacSim.UI
         private Button _prcLdgCreditBtn;
         public RefitBayPartCatalogRulesPlan LatestRefitBayPartCatalogRules { get; private set; }
         public ProcurementLedgerIndexRulesPlan LatestProcurementLedgerIndexRules { get; private set; }
+        // Wave WA (PR 214 — W-Series Launch): Relay World Terms Front + Underwriting Publication Authority
+        private Button _rlyWldPairBtn;
+        private Button _rlyWldFleetBtn;
+        private Button _rlyWldCreditBtn;
+        private Button _undAutCreditBtn;
+        private Button _undAutShipBtn;
+        private Button _undAutMarketBtn;
+        public RelayWorldTermsFrontRulesPlan LatestRelayWorldTermsFrontRules { get; private set; }
+        public UnderwritingPublicationAuthorityRulesPlan LatestUnderwritingPublicationAuthorityRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4759,6 +4768,12 @@ namespace TacSim.UI
                 "prc_ldg_minds" => _prcLdgMindsBtn,
                 "prc_ldg_market" => _prcLdgMarketBtn,
                 "prc_ldg_credit" => _prcLdgCreditBtn,
+                "rly_wld_pair" => _rlyWldPairBtn,
+                "rly_wld_fleet" => _rlyWldFleetBtn,
+                "rly_wld_credit" => _rlyWldCreditBtn,
+                "und_aut_credit" => _undAutCreditBtn,
+                "und_aut_ship" => _undAutShipBtn,
+                "und_aut_market" => _undAutMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7638,6 +7653,14 @@ namespace TacSim.UI
             _prcLdgMindsBtn = null;
             _prcLdgMarketBtn = null;
             _prcLdgCreditBtn = null;
+            LatestRelayWorldTermsFrontRules = null;
+            LatestUnderwritingPublicationAuthorityRules = null;
+            _rlyWldPairBtn = null;
+            _rlyWldFleetBtn = null;
+            _rlyWldCreditBtn = null;
+            _undAutCreditBtn = null;
+            _undAutShipBtn = null;
+            _undAutMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14044,6 +14067,14 @@ namespace TacSim.UI
             _prcLdgMindsBtn = null;
             _prcLdgMarketBtn = null;
             _prcLdgCreditBtn = null;
+            LatestRelayWorldTermsFrontRules = null;
+            LatestUnderwritingPublicationAuthorityRules = null;
+            _rlyWldPairBtn = null;
+            _rlyWldFleetBtn = null;
+            _rlyWldCreditBtn = null;
+            _undAutCreditBtn = null;
+            _undAutShipBtn = null;
+            _undAutMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22293,6 +22324,37 @@ namespace TacSim.UI
                 SetRect(_prcLdgMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prcLdgCreditBtn = CreateButton(prccVz.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcCreditCmdVz));
                 SetRect(_prcLdgCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WA (PR 214 — W-Series Launch): Relay World Terms Front + Underwriting Publication Authority
+                LatestRelayWorldTermsFrontRules = TacSimEconomyParsers.BuildRelayWorldTermsFrontRulesAdvisor(tradeForIndustry);
+                var rlyWa = LatestRelayWorldTermsFrontRules;
+                var rlycWa = CreateCardRow(_industryOrderCardsRoot, "RelayWorldTermsFrontCard", new Color(0.22f, 0.20f, 0.28f, 0.96f), 40f);
+                var rlylWa = CreateText(rlycWa.transform, $"[RELAY TERMS: {rlyWa.StatusLabel}] {rlyWa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rlylWa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rlyPairCmdWa = rlyWa.CheckRelayPairCommand;
+                string rlyFleetCmdWa = rlyWa.CheckRelayFleetCommand;
+                string rlyCreditCmdWa = rlyWa.CheckCreditCommand;
+                _rlyWldPairBtn = CreateButton(rlycWa.transform, "PAIRS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rlyPairCmdWa));
+                SetRect(_rlyWldPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rlyWldFleetBtn = CreateButton(rlycWa.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlyFleetCmdWa));
+                SetRect(_rlyWldFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rlyWldCreditBtn = CreateButton(rlycWa.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlyCreditCmdWa));
+                SetRect(_rlyWldCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestUnderwritingPublicationAuthorityRules = TacSimEconomyParsers.BuildUnderwritingPublicationAuthorityRulesAdvisor(tradeForIndustry);
+                var autWa = LatestUnderwritingPublicationAuthorityRules;
+                var autcWa = CreateCardRow(_industryOrderCardsRoot, "UnderwritingPublicationAuthorityCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var autlWa = CreateText(autcWa.transform, $"[PUBLISH FENCE: {autWa.StatusLabel}] {autWa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(autlWa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string autCreditCmdWa = autWa.CheckCreditCommand;
+                string autShipCmdWa = autWa.CheckShipCommand;
+                string autMarketCmdWa = autWa.CheckMarketCommand;
+                _undAutCreditBtn = CreateButton(autcWa.transform, "CREDIT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(autCreditCmdWa));
+                SetRect(_undAutCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _undAutShipBtn = CreateButton(autcWa.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(autShipCmdWa));
+                SetRect(_undAutShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _undAutMarketBtn = CreateButton(autcWa.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(autMarketCmdWa));
+                SetRect(_undAutMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

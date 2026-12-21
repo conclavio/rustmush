@@ -524,6 +524,8 @@
     buildSiteMapObserverFeedRulesAdvisor,
     buildRefitBayPartCatalogRulesAdvisor,
     buildProcurementLedgerIndexRulesAdvisor,
+    buildRelayWorldTermsFrontRulesAdvisor,
+    buildUnderwritingPublicationAuthorityRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4008,6 +4010,12 @@
   );
   const liveProcurementLedgerIndexRules = $derived(
     buildProcurementLedgerIndexRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRelayWorldTermsFrontRules = $derived(
+    buildRelayWorldTermsFrontRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnderwritingPublicationAuthorityRules = $derived(
+    buildUnderwritingPublicationAuthorityRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21791,6 +21799,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveProcurementLedgerIndexRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay World Terms of Service Front &amp; 4-Segment History Clock</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayWorldTermsFrontRules.checkRelayPairCommand)}>
+                      Relay Pairs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayWorldTermsFrontRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayWorldTermsFrontRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="relay world terms of service front luna star v2 5 public nodes 4 pairs 4 segment restriction clock and cancellation debt preservation rules">
+                  <div class="order-card-head">
+                    <strong>Relay Terms Front</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRelayWorldTermsFrontRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayWorldTermsFrontRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Underwriting Publication Authority &amp; Live Revision Fence</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnderwritingPublicationAuthorityRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingPublicationAuthorityRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingPublicationAuthorityRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="underwriting publication authority economy coverage publish 64 source bound 4 ready owners and live prepare fence revision verification rules">
+                  <div class="order-card-head">
+                    <strong>Publication Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnderwritingPublicationAuthorityRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingPublicationAuthorityRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
