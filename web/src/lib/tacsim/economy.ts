@@ -63646,3 +63646,133 @@ export function buildOrgBootPolarityRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface HousingAssessTickRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingAssessTickRulesPlan {
+  tickTag: string;
+  tickPeriodSecs: number;
+  maxVisitedPerFire: number;
+  maxWorkedPerFire: number;
+  oneAssessedPeriodMaxPerTenancyRegardlessOfDowntime: boolean;
+  idleShortCircuitKeyedOnPopulationVersionAndCadences: boolean;
+  rules: HousingAssessTickRuleRow[];
+  status: "housing_assess_tick_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildHousingAssessTickRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingAssessTickRulesPlan {
+  const rules: HousingAssessTickRuleRow[] = [
+    {
+      id: "thirty_second_pull_tick_with_independent_visit_and_work_budgets",
+      label: "30-Second Pull-Tick With Independent 256-Visit & 128-Work Rotation Budgets",
+      valueText: "Tag housing.assess (30 s) · Max 256 visited · Max 128 worked · Advances past skipped",
+      detail: "Housing pulls cadence positions on a 30-second coarse tick without subscribing inside the economy sweep, enforcing independent 256-visit and 128-work budgets while advancing its rotation cursor past skipped tenancies too.",
+    },
+    {
+      id: "idle_short_circuit_and_zero_cloning_before_due_check",
+      label: "Idle Short-Circuit (Constant-Time) & Zero Cloning Before Due Check",
+      valueText: "Keyed on (population_version, cadence_fingerprint) · Clones only due tenancies",
+      detail: "After a clean complete sweep, subsequent fires short-circuit in constant time while population_version and cadence positions stay unchanged, and non-due or quarantined tenancies are read by borrow without cloning.",
+    },
+    {
+      id: "one_assessed_period_max_per_fire_even_after_extended_downtime",
+      label: "At Most One Assessed Period Per Fire Even After Extended Downtime",
+      valueText: "Never charges downtime backlog · Quarantined skipped · Pending leases keep catch-up active",
+      detail: "Even if a cadence jumped dozens of periods across downtime, each tenancy advances at most one assessed period per fire so a restart never drains the 3-period delinquency ladder while a player was asleep.",
+    },
+  ];
+  return {
+    tickTag: "housing.assess",
+    tickPeriodSecs: 30,
+    maxVisitedPerFire: 256,
+    maxWorkedPerFire: 128,
+    oneAssessedPeriodMaxPerTenancyRegardlessOfDowntime: true,
+    idleShortCircuitKeyedOnPopulationVersionAndCadences: true,
+    rules,
+    status: "housing_assess_tick_rules_ready",
+    statusLabel: "housing.assess (30 s) · 256 Visited / 128 Worked · Idle Short-Circuit · 1 Period/Fire",
+    advisoryNote:
+      "The 30-second housing.assess pull-tick enforces independent 256-visit and 128-work rotation budgets, short-circuits in constant time between cadence boundaries, avoids cloning until due, and assesses at most one period even after downtime.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface CampaignOperationsTickRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignOperationsTickRulesPlan {
+  tickTag: string;
+  tickPeriodSecs: number;
+  maxVisitedPerFire: number;
+  maxWorkedPerFire: number;
+  maxSeatsPerFire: number;
+  independentPullArmsCount: number;
+  makesZeroAuthoritativeSubmissionsAvoidingCadenceCollisions: boolean;
+  rules: CampaignOperationsTickRuleRow[];
+  status: "campaign_operations_tick_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCrewCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildCampaignOperationsTickRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignOperationsTickRulesPlan {
+  const rules: CampaignOperationsTickRuleRow[] = [
+    {
+      id: "fifteen_second_coarse_pull_tick_with_four_independently_budgeted_arms",
+      label: "15-Second Coarse Pull-Tick Runs Four Independently Budgeted Pull Arms",
+      valueText: "Tag campaign.operations (15 s) · 64 visited · 16 worked · 32 seats · 4 arms",
+      detail: "One 15-second pull-tick drives seat activation observation, seat grant expiry (32 per fire), loaner recovery sweep, and operations rotation (64 visited, 16 worked) under separate budgets so no lane starves settlement.",
+    },
+    {
+      id: "zero_authoritative_submissions_prevent_tick_cadence_drain_collisions",
+      label: "Zero Authoritative Submissions Prevent Tick-Cadence Drain Collisions",
+      valueText: "Exempt workflow docs, economy carve-out & canon · Zero submit_authoritative calls",
+      detail: "Making zero authoritative submissions guarantees campaign.operations can never collide in a deferred drain with 1-second sim.domain_pulse or 2-second propagation.detection regardless of fire alignment.",
+    },
+    {
+      id: "one_consumer_per_op_paused_skip_and_dual_cursor_persistence",
+      label: "One Consumer/Op/Fire, Paused-Subject Skip & Dual-Cursor Meta Persistence",
+      valueText: "Max 1 consumer/op/fire · Paused ops skip cleanly · Persists campaign_meta on cursor move",
+      detail: "Resolving operations advance at most one idempotent consumer per fire, paused operations skip without starving neighboring fan-out, and campaign_meta persists whenever either the operations or recovery cursor moves.",
+    },
+  ];
+  return {
+    tickTag: "campaign.operations",
+    tickPeriodSecs: 15,
+    maxVisitedPerFire: 64,
+    maxWorkedPerFire: 16,
+    maxSeatsPerFire: 32,
+    independentPullArmsCount: 4,
+    makesZeroAuthoritativeSubmissionsAvoidingCadenceCollisions: true,
+    rules,
+    status: "campaign_operations_tick_rules_ready",
+    statusLabel: "campaign.operations (15 s) · 4 Arms · 64 Visit / 16 Work / 32 Seats · Zero Auth Submit",
+    advisoryNote:
+      "The 15-second campaign.operations pull-tick budgets four independent arms (64 visited, 16 worked, 32 seats, recovery sweep), makes zero authoritative submissions to avoid drain collisions, and persists both cursors cleanly.",
+    checkPlansCommand: "+sortie/plans",
+    checkCrewCommand: "+sortie/crew",
+    checkCoopCommand: "+coop",
+  };
+}
