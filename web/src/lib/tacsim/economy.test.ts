@@ -405,6 +405,8 @@ import {
   buildUnifiedSkySeamRulesAdvisor,
   buildAtomicDepartureBurnRulesAdvisor,
   buildCrewDailyWagesRulesAdvisor,
+  buildMindInputTapeStoreRulesAdvisor,
+  buildFreeportProspectingLicenseRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10149,5 +10151,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wge.checkSortieCrewCommand).toBe("+sortie/crew");
     expect(wge.checkCreditCommand).toBe("+credit");
     expect(wge.checkSortiePlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave VE: computes mind input tape store rules and Freeport prospecting license rules", () => {
+    // 1. World-Side Input Tape Store, Pinning & Private Bench Lease
+    const tap = buildMindInputTapeStoreRulesAdvisor({});
+    expect(tap.status).toBe("mind_input_tape_store_rules_ready");
+    expect(tap.defaultRetainedBytes).toBe(134217728);
+    expect(tap.maxRetainedBytes).toBe(1073741824);
+    expect(tap.markerReservationBytes).toBe(4096);
+    expect(tap.failureReasonMaxChars).toBe(240);
+    expect(tap.keepsPayloadsEncodedUntilAdmittedBench).toBe(true);
+    expect(tap.activeLeasePinBlocksEviction).toBe(true);
+    expect(tap.rules).toHaveLength(3);
+    expect(tap.checkMindsCommand).toBe("+minds");
+    expect(tap.checkCoreCommand).toBe("+core");
+    expect(tap.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Freeport Prospecting License (2,500 cr / 168 d + 28 d Grace, 1/Account, Frozen Until Paid)
+    const lic = buildFreeportProspectingLicenseRulesAdvisor({});
+    expect(lic.status).toBe("freeport_prospecting_license_rules_ready");
+    expect(lic.licenseFeeCredits).toBe(2500);
+    expect(lic.termIcDays).toBe(168);
+    expect(lic.graceIcDays).toBe(28);
+    expect(lic.settleWindowRealSeconds).toBe(3600);
+    expect(lic.oneLicensePerGatewayAccount).toBe(true);
+    expect(lic.neverActiveUnpaidFrozenUntilContractActivates).toBe(true);
+    expect(lic.rules).toHaveLength(3);
+    expect(lic.checkSurveyCommand).toBe("+survey");
+    expect(lic.checkGroundChartCommand).toBe("+chart/ground");
+    expect(lic.checkCreditCommand).toBe("+credit");
   });
 });

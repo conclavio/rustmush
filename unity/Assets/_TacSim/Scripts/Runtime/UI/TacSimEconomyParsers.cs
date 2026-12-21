@@ -30455,6 +30455,52 @@ namespace TacSim.UI
             plan.Rules.Add(new CrewDailyWagesRuleRow { Id = "player_crew_for_hire_board_listing_across_four_duties", Label = "Station Crew-for-Hire Board Listing Across 4 Duties — Record Only, Never a Contract", ValueText = "Four duties (mining, combat, recovery, technician) · active while at station · player-drafted deals", Detail = "Players standing in a port station may list themselves on its job board across mining, combat, recovery, or technician duties (rating or officer scale wage) as an offered service record—never auto-binding a contract until both parties draft terms." });
             return plan;
         }
+
+        public static MindInputTapeStoreRulesPlan BuildMindInputTapeStoreRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindInputTapeStoreRulesPlan
+            {
+                DefaultRetainedBytes = 134217728L,
+                MaxRetainedBytes = 1073741824L,
+                MarkerReservationBytes = 4096,
+                FailureReasonMaxChars = 240,
+                KeepsPayloadsEncodedUntilAdmittedBench = true,
+                ActiveLeasePinBlocksEviction = true,
+                Status = "mind_input_tape_store_rules_ready",
+                StatusLabel = "128 MiB Default / 1 GiB Cap · 4 KiB Marker Reserve · Encoded Cache · Pinned Lease Eviction Guard",
+                AdvisoryNote = "World-side mind input tapes cache encoded heads and chunks within a bounded store (128 MiB default, 4 MiB–1 GiB configurable, 4 KiB fixed marker reservation per entry, 240-char failure reasons): only an admitted private bench decodes events, active recording entries and live TapeLease pins block eviction, and checkout requires hull ownership plus Complete status.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new MindInputTapeStoreRuleRow { Id = "bounded_encoded_tape_store_and_marker_reservation", Label = "Bounded Encoded Tape Store (128 MiB Default, 4 MiB–1 GiB Cap) & 4 KiB Marker", ValueText = "Default 128 MiB · max 1 GiB · 4,096 B marker reservation/entry · 240-char failure reasons", Detail = "TapeStore bounds total resident bytes across encoded headers, chunks, and a fixed 4,096-byte marker reservation per entry (128 MiB default, configurable 4–1,024 MiB) while capping recorder failure strings at 240 characters." });
+            plan.Rules.Add(new MindInputTapeStoreRuleRow { Id = "active_recording_and_pinned_lease_eviction_protection", Label = "Active Recording & Pinned TapeLease Eviction Guard — Zero Mid-Bench Drop", ValueText = "Entries in Recording status or held by an active TapeLease pin cannot be selected as eviction victims", Detail = "Cache eviction selects only unpinned, non-recording entries (strong pin count == 1), guaranteeing neither live matches nor checked-out private bench leases can be evicted out from under a running resimulation." });
+            plan.Rules.Add(new MindInputTapeStoreRuleRow { Id = "hull_ownership_complete_gate_and_encoded_until_bench_decode", Label = "Hull Ownership + Complete Checkout Gate & Decode-Only-on-Admitted-Bench", ValueText = "Payloads stay encoded in store · checkout checks owner + Complete + unretired · artifact digest pinned", Detail = "Stored tape chunks stay encoded in memory until an admitted private bench checks out a non-retired Complete tape for an owner whose seal matches the hull, returning a pinned TapeLease with a 32-byte artifact digest." });
+            return plan;
+        }
+
+        public static FreeportProspectingLicenseRulesPlan BuildFreeportProspectingLicenseRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FreeportProspectingLicenseRulesPlan
+            {
+                LicenseFeeCredits = 2500,
+                TermIcDays = 168,
+                GraceIcDays = 28,
+                SettleWindowRealSeconds = 3600,
+                OneLicensePerGatewayAccount = true,
+                NeverActiveUnpaidFrozenUntilContractActivates = true,
+                Status = "freeport_prospecting_license_rules_ready",
+                StatusLabel = "2,500 cr · 168 IC d Term + 28 IC d Grace (Still Authorizes) · 1/Account · Frozen Until Paid",
+                AdvisoryNote = "Freeport Registry prospecting licenses cost 2,500.00cr for 168 IC days plus 28 IC days of grace (during which the license still authorizes and renewals extend from expiry; past grace, renewals run from now): one license per gateway account, bought from anywhere via a public E4 contract (3,600 s settlement window), with entitlement accounts opened Frozen and activated only after fee activation.",
+                CheckSurveyCommand = "+survey",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new FreeportProspectingLicenseRuleRow { Id = "two_thousand_five_hundred_credit_term_grace_and_pure_read_lapse", Label = "2,500 cr / 168 IC-Day Term + 28 IC-Day Authorizing Grace & Pure-Read Lapse", ValueText = "Fee 2,500 cr · 168 IC d term + 28 IC d grace (still authorizes) · lapse computed purely, never ticked", Detail = "Buying from anywhere grants 168 IC days plus 28 IC days of authorizing grace (renewing during term or grace extends from expiry, while lapsed purchases restart from now); standing is always computed purely at each gated act with zero lapse ticks." });
+            plan.Rules.Add(new FreeportProspectingLicenseRuleRow { Id = "one_license_per_gateway_account_and_public_contract_forfeit_guard", Label = "One License Per Gateway Account & 3,600 s Public Contract Escrow Guard", ValueText = "Keyed by gateway account hash (1/account) · Public E4 contract · 3,600 s settle window (Forfeit to Registry)", Detail = "Each gateway account holds at most one prospecting license across its characters; purchases settle through a public E4 contract into the Registry's account with a 3,600-second settlement window that forfeits stalled escrow strictly to the Registry." });
+            plan.Rules.Add(new FreeportProspectingLicenseRuleRow { Id = "frozen_until_activated_no_unpaid_active_entitlement_invariant", Label = "Zero Unpaid Active Entitlements — Opened Frozen, Activated Only Past Fee Contract", ValueText = "Entitlement opened Frozen -> set Active only after contract activates · refused residue safely reused", Detail = "An entitlement account opens Frozen and switches Active only after the fee contract activates, ensuring failed buys leave harmless Frozen residue reusable on retry while a Frozen account with an existing record reads as a staff suspension." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41092,5 +41138,55 @@ namespace TacSim.UI
         public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckCreditCommand = "+credit";
         public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class MindInputTapeStoreRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindInputTapeStoreRulesPlan
+    {
+        public long DefaultRetainedBytes = 134217728L;
+        public long MaxRetainedBytes = 1073741824L;
+        public int MarkerReservationBytes = 4096;
+        public int FailureReasonMaxChars = 240;
+        public bool KeepsPayloadsEncodedUntilAdmittedBench = true;
+        public bool ActiveLeasePinBlocksEviction = true;
+        public List<MindInputTapeStoreRuleRow> Rules { get; } = new List<MindInputTapeStoreRuleRow>();
+        public string Status = "mind_input_tape_store_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class FreeportProspectingLicenseRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FreeportProspectingLicenseRulesPlan
+    {
+        public int LicenseFeeCredits = 2500;
+        public int TermIcDays = 168;
+        public int GraceIcDays = 28;
+        public int SettleWindowRealSeconds = 3600;
+        public bool OneLicensePerGatewayAccount = true;
+        public bool NeverActiveUnpaidFrozenUntilContractActivates = true;
+        public List<FreeportProspectingLicenseRuleRow> Rules { get; } = new List<FreeportProspectingLicenseRuleRow>();
+        public string Status = "freeport_prospecting_license_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckCreditCommand = "+credit";
     }
 }

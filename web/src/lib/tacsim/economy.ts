@@ -46750,3 +46750,131 @@ export function buildCrewDailyWagesRulesAdvisor(
     checkSortiePlansCommand: "+sortie/plans",
   };
 }
+
+export interface MindInputTapeStoreRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindInputTapeStoreRulesPlan {
+  defaultRetainedBytes: number;
+  maxRetainedBytes: number;
+  markerReservationBytes: number;
+  failureReasonMaxChars: number;
+  keepsPayloadsEncodedUntilAdmittedBench: boolean;
+  activeLeasePinBlocksEviction: boolean;
+  rules: MindInputTapeStoreRuleRow[];
+  status: "mind_input_tape_store_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildMindInputTapeStoreRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindInputTapeStoreRulesPlan {
+  const rules: MindInputTapeStoreRuleRow[] = [
+    {
+      id: "bounded_encoded_tape_store_and_marker_reservation",
+      label: "Bounded Encoded Tape Store (128 MiB Default, 4 MiB–1 GiB Cap) & 4 KiB Marker",
+      valueText: "Default 128 MiB · max 1 GiB · 4,096 B marker reservation/entry · 240-char failure reasons",
+      detail: "TapeStore bounds total resident bytes across encoded headers, chunks, and a fixed 4,096-byte marker reservation per entry (128 MiB default, configurable 4–1,024 MiB) while capping recorder failure strings at 240 characters.",
+    },
+    {
+      id: "active_recording_and_pinned_lease_eviction_protection",
+      label: "Active Recording & Pinned TapeLease Eviction Guard — Zero Mid-Bench Drop",
+      valueText: "Entries in Recording status or held by an active TapeLease pin cannot be selected as eviction victims",
+      detail: "Cache eviction selects only unpinned, non-recording entries (strong pin count == 1), guaranteeing neither live matches nor checked-out private bench leases can be evicted out from under a running resimulation.",
+    },
+    {
+      id: "hull_ownership_complete_gate_and_encoded_until_bench_decode",
+      label: "Hull Ownership + Complete Checkout Gate & Decode-Only-on-Admitted-Bench",
+      valueText: "Payloads stay encoded in store · checkout checks owner + Complete + unretired · artifact digest pinned",
+      detail: "Stored tape chunks stay encoded in memory until an admitted private bench checks out a non-retired Complete tape for an owner whose seal matches the hull, returning a pinned TapeLease with a 32-byte artifact digest.",
+    },
+  ];
+  return {
+    defaultRetainedBytes: 134217728,
+    maxRetainedBytes: 1073741824,
+    markerReservationBytes: 4096,
+    failureReasonMaxChars: 240,
+    keepsPayloadsEncodedUntilAdmittedBench: true,
+    activeLeasePinBlocksEviction: true,
+    rules,
+    status: "mind_input_tape_store_rules_ready",
+    statusLabel: "128 MiB Default / 1 GiB Cap · 4 KiB Marker Reserve · Encoded Cache · Pinned Lease Eviction Guard",
+    advisoryNote:
+      "World-side mind input tapes cache encoded heads and chunks within a bounded store (128 MiB default, 4 MiB–1 GiB configurable, 4 KiB fixed marker reservation per entry, 240-char failure reasons): only an admitted private bench decodes events, active recording entries and live TapeLease pins block eviction, and checkout requires hull ownership plus Complete status.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface FreeportProspectingLicenseRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FreeportProspectingLicenseRulesPlan {
+  licenseFeeCredits: number;
+  termIcDays: number;
+  graceIcDays: number;
+  settleWindowRealSeconds: number;
+  oneLicensePerGatewayAccount: boolean;
+  neverActiveUnpaidFrozenUntilContractActivates: boolean;
+  rules: FreeportProspectingLicenseRuleRow[];
+  status: "freeport_prospecting_license_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkGroundChartCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildFreeportProspectingLicenseRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FreeportProspectingLicenseRulesPlan {
+  const rules: FreeportProspectingLicenseRuleRow[] = [
+    {
+      id: "two_thousand_five_hundred_credit_term_grace_and_pure_read_lapse",
+      label: "2,500 cr / 168 IC-Day Term + 28 IC-Day Authorizing Grace & Pure-Read Lapse",
+      valueText: "Fee 2,500 cr · 168 IC d term + 28 IC d grace (still authorizes) · lapse computed purely, never ticked",
+      detail: "Buying from anywhere grants 168 IC days plus 28 IC days of authorizing grace (renewing during term or grace extends from expiry, while lapsed purchases restart from now); standing is always computed purely at each gated act with zero lapse ticks.",
+    },
+    {
+      id: "one_license_per_gateway_account_and_public_contract_forfeit_guard",
+      label: "One License Per Gateway Account & 3,600 s Public Contract Escrow Guard",
+      valueText: "Keyed by gateway account hash (1/account) · Public E4 contract · 3,600 s settle window (Forfeit to Registry)",
+      detail: "Each gateway account holds at most one prospecting license across its characters; purchases settle through a public E4 contract into the Registry's account with a 3,600-second settlement window that forfeits stalled escrow strictly to the Registry.",
+    },
+    {
+      id: "frozen_until_activated_no_unpaid_active_entitlement_invariant",
+      label: "Zero Unpaid Active Entitlements — Opened Frozen, Activated Only Past Fee Contract",
+      valueText: "Entitlement opened Frozen -> set Active only after contract activates · refused residue safely reused",
+      detail: "An entitlement account opens Frozen and switches Active only after the fee contract activates, ensuring failed buys leave harmless Frozen residue reusable on retry while a Frozen account with an existing record reads as a staff suspension.",
+    },
+  ];
+  return {
+    licenseFeeCredits: 2500,
+    termIcDays: 168,
+    graceIcDays: 28,
+    settleWindowRealSeconds: 3600,
+    oneLicensePerGatewayAccount: true,
+    neverActiveUnpaidFrozenUntilContractActivates: true,
+    rules,
+    status: "freeport_prospecting_license_rules_ready",
+    statusLabel: "2,500 cr · 168 IC d Term + 28 IC d Grace (Still Authorizes) · 1/Account · Frozen Until Paid",
+    advisoryNote:
+      "Freeport Registry prospecting licenses cost 2,500.00cr for 168 IC days plus 28 IC days of grace (during which the license still authorizes and renewals extend from expiry; past grace, renewals run from now): one license per gateway account, bought from anywhere via a public E4 contract (3,600 s settlement window), with entitlement accounts opened Frozen and activated only after fee activation.",
+    checkSurveyCommand: "+survey",
+    checkGroundChartCommand: "+chart/ground",
+    checkCreditCommand: "+credit",
+  };
+}

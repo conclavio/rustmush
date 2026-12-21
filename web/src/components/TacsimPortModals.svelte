@@ -480,6 +480,8 @@
     buildUnifiedSkySeamRulesAdvisor,
     buildAtomicDepartureBurnRulesAdvisor,
     buildCrewDailyWagesRulesAdvisor,
+    buildMindInputTapeStoreRulesAdvisor,
+    buildFreeportProspectingLicenseRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3832,6 +3834,12 @@
   );
   const liveCrewDailyWagesRules = $derived(
     buildCrewDailyWagesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindInputTapeStoreRules = $derived(
+    buildMindInputTapeStoreRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFreeportProspectingLicenseRules = $derived(
+    buildFreeportProspectingLicenseRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20559,6 +20567,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCrewDailyWagesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>World-Side Mind Input Tape Store (128 MiB–1 GiB) &amp; Pinned Bench Leases</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindInputTapeStoreRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindInputTapeStoreRules.checkCoreCommand)}>
+                      Core Shop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindInputTapeStoreRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="world side mind input tape store 128 mib default 1 gib cap 4 kib marker reservation pinned lease eviction guard and encoded bench checkout rules">
+                  <div class="order-card-head">
+                    <strong>Mind Input Tape Store</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindInputTapeStoreRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindInputTapeStoreRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Freeport Prospecting License (2,500 cr / 168 d + 28 d Grace) &amp; Frozen-Until-Paid</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFreeportProspectingLicenseRules.checkSurveyCommand)}>
+                      Survey Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFreeportProspectingLicenseRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFreeportProspectingLicenseRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="freeport prospecting license 2500 credits 168 ic day term 28 day authorizing grace one per gateway account and frozen until paid rules">
+                  <div class="order-card-head">
+                    <strong>Prospecting License</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFreeportProspectingLicenseRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFreeportProspectingLicenseRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
