@@ -620,6 +620,8 @@
     buildTacticsDetachmentPlanningRulesAdvisor,
     buildSimCarrierJourneyRulesAdvisor,
     buildSimRelayTopologyRulesAdvisor,
+    buildSimSeatActivationGateRulesAdvisor,
+    buildSimControlHandoffRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4392,6 +4394,12 @@
   );
   const liveSimRelayTopologyRules = $derived(
     buildSimRelayTopologyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimSeatActivationGateRules = $derived(
+    buildSimSeatActivationGateRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimControlHandoffRules = $derived(
+    buildSimControlHandoffRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24479,6 +24487,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimRelayTopologyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Seat Activation K6 Gate &amp; Lease Mirror (No Human Eviction)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimSeatActivationGateRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimSeatActivationGateRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimSeatActivationGateRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="seat activation 3 leg k6 gate live human operator protection 1024 record read only control lease mirror and resumable cursor rules">
+                  <div class="order-card-head">
+                    <strong>Seat Activation Gate</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimSeatActivationGateRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimSeatActivationGateRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Control Handoff Leases &amp; Physical NPC Console Presence (4 KiB)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimControlHandoffRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimControlHandoffRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimControlHandoffRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="control handoff 4 authoritative actions 1 reusable schedule per subject channel 4 kib job cap physical npc console presence and per channel billet lease rules">
+                  <div class="order-card-head">
+                    <strong>Control Handoff Leases</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimControlHandoffRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimControlHandoffRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

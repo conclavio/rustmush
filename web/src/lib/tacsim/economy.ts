@@ -55890,3 +55890,127 @@ export function buildSimRelayTopologyRulesAdvisor(
     checkFleetCommand: "+relayfleet",
   };
 }
+
+export interface SimSeatActivationGateRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimSeatActivationGateRulesPlan {
+  maxLeaseViewRecordsPerRefresh: number;
+  seatRequestTransitionsCount: number;
+  k6GateLegsCount: number;
+  liveHumanOperatorNeverEvictedByFallback: boolean;
+  mirrorIsReadOnlyNeverAuthorityWithResumableCursor: boolean;
+  rules: SimSeatActivationGateRuleRow[];
+  status: "sim_seat_activation_k6_gate_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkShipCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSimSeatActivationGateRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimSeatActivationGateRulesPlan {
+  const rules: SimSeatActivationGateRuleRow[] = [
+    {
+      id: "three_leg_k6_seat_gate_never_evicts_live_human_operator",
+      label: "3-Leg K6 Seat Gate Protects Live Human Operators From Eviction",
+      valueText: "StationHeld (never evicts live human) · ChannelLeased (no non-fallback lease) · Kernel BeforeBoundary",
+      detail: "Seat activation enforces three legs—requiring the station to be vacant or held only by the grant's declared fallback, confirming no channel carries another principal's live lease, and obeying the kernel's BeforeBoundary fence.",
+    },
+    {
+      id: "three_seat_transitions_route_through_single_control_handoff_request",
+      label: "Activate, Release & Revoke Share Single control_handoff_request Path",
+      valueText: "SeatRequest (activate/release/revoke) · All leases originate solely from control_handoff_request",
+      detail: "Campaign seat management reaches sim through two export seams only—request_seat_activation and channel_lease_holder—so activate, release, and revoke never mint a control lease outside control_handoff_request.",
+    },
+    {
+      id: "read_only_1024_record_lease_mirror_with_resumable_wrap_cursor",
+      label: "Read-Only 1,024-Record ControlLeaseView Mirror & Resumable Scan Cursor",
+      valueText: "MAX_LEASE_VIEW_RECORDS = 1,024/refresh · Stored cursor wraps full family · Authoritative check in offer",
+      detail: "ControlLeaseView mirrors up to 1,024 leases per refresh over a stored cursor (setting complete only after a full wrap) and is strictly read-only; authoritative leg-2 eviction refusal executes live inside HandoffProvider.",
+    },
+  ];
+  return {
+    maxLeaseViewRecordsPerRefresh: 1024,
+    seatRequestTransitionsCount: 3,
+    k6GateLegsCount: 3,
+    liveHumanOperatorNeverEvictedByFallback: true,
+    mirrorIsReadOnlyNeverAuthorityWithResumableCursor: true,
+    rules,
+    status: "sim_seat_activation_k6_gate_rules_ready",
+    statusLabel: "3-Leg K6 Gate · Live Human Protected · 1,024-Record Read-Only Mirror",
+    advisoryNote:
+      "Seat activation enforces the 3-leg K6 gate (StationHeld protecting live human operators, ChannelLeased, and kernel BeforeBoundary), routes activate/release/revoke strictly through control_handoff_request, and refreshes a read-only 1,024-record lease mirror across a resumable cursor.",
+    checkCrewCommand: "+sortie/crew",
+    checkShipCommand: "+ship",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface SimControlHandoffRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimControlHandoffRulesPlan {
+  handoffLifecycleActionsCount: number;
+  maxHandoffJobBytes: number;
+  reusableSchedulesPerSubjectChannel: number;
+  npcRequiresPhysicalPresenceAtDeclaredConsoleNoProxy: boolean;
+  multiChannelConsoleLeasesEachBilletChannel: boolean;
+  rules: SimControlHandoffRuleRow[];
+  status: "sim_control_handoff_lease_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildSimControlHandoffRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimControlHandoffRulesPlan {
+  const rules: SimControlHandoffRuleRow[] = [
+    {
+      id: "four_handoff_actions_and_one_reusable_schedule_per_subject_channel",
+      label: "4 Authoritative Handoff Actions & 1 Reusable Schedule Per Channel",
+      valueText: "request, release, cancel, apply · 1 pending lease + 1 reusable schedule per (subject, channel) · 4 KiB job cap",
+      detail: "Control handoffs commit through four authoritative actions (request, release, cancel, apply) storing one pending lease and one reusable durable schedule per (subject, channel) with a 4,096-byte job cap before changing holder and epoch together.",
+    },
+    {
+      id: "physical_npc_station_presence_rejects_proxy_or_quarantined_actors",
+      label: "Physical NPC Console Presence Rejects Proxy Focus & Quarantined Actors",
+      valueText: "Live non-GOING Npc in anchored MovingObject console room · Rejects quarantined or held units · 1 unique console",
+      detail: "Physical NPC control handoffs require a real, live, unquarantined NPC physically standing in the declared console room anchored to the host unit—no account or proxy focus—and reject ambiguous multi-seat matches.",
+    },
+    {
+      id: "hashed_npc_station_revision_and_per_channel_billet_leasing",
+      label: "Hashed npc_station_presence Revision & Per-Channel Billet Leasing",
+      valueText: "sim.npc_station.v1 hashes (actor, unit, station, epoch) · Multi-channel consoles lease each granted billet channel",
+      detail: "NpcStationValidator hashes actor, unit, station, and control generation into a live revision token so leaving the console invalidates pending handoffs, while multi-channel consoles lease one channel per granted billet.",
+    },
+  ];
+  return {
+    handoffLifecycleActionsCount: 4,
+    maxHandoffJobBytes: 4096,
+    reusableSchedulesPerSubjectChannel: 1,
+    npcRequiresPhysicalPresenceAtDeclaredConsoleNoProxy: true,
+    multiChannelConsoleLeasesEachBilletChannel: true,
+    rules,
+    status: "sim_control_handoff_lease_rules_ready",
+    statusLabel: "4 Handoff Actions · 4 KiB Job Cap · Physical NPC Console · Per-Channel Leases",
+    advisoryNote:
+      "Rules-neutral control handoffs use 4 authoritative actions (request/release/cancel/apply) with 1 reusable schedule per (subject, channel) and a 4,096-byte job cap, requiring live physical NPC console presence verified by hashed npc_station_presence revisions.",
+    checkShipCommand: "+ship",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+  };
+}

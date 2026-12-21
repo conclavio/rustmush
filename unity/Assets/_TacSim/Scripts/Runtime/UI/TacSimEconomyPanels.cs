@@ -2841,6 +2841,15 @@ namespace TacSim.UI
         private Button _simRlyFleetBtn;
         public SimCarrierJourneyRulesPlan LatestSimCarrierJourneyRules { get; private set; }
         public SimRelayTopologyRulesPlan LatestSimRelayTopologyRules { get; private set; }
+        // Wave XW (PR 262): Seat Activation K6 Gate + Rules-Neutral Control Handoff Leases
+        private Button _simSatCrewBtn;
+        private Button _simSatShipBtn;
+        private Button _simSatTvBtn;
+        private Button _simHndShipBtn;
+        private Button _simHndCrewBtn;
+        private Button _simHndPlansBtn;
+        public SimSeatActivationGateRulesPlan LatestSimSeatActivationGateRules { get; private set; }
+        public SimControlHandoffRulesPlan LatestSimControlHandoffRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5479,6 +5488,12 @@ namespace TacSim.UI
                 "sim_rly_pair" => _simRlyPairBtn,
                 "sim_rly_stock" => _simRlyStockBtn,
                 "sim_rly_fleet" => _simRlyFleetBtn,
+                "sim_sat_crew" => _simSatCrewBtn,
+                "sim_sat_ship" => _simSatShipBtn,
+                "sim_sat_tv" => _simSatTvBtn,
+                "sim_hnd_ship" => _simHndShipBtn,
+                "sim_hnd_crew" => _simHndCrewBtn,
+                "sim_hnd_plans" => _simHndPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8742,6 +8757,14 @@ namespace TacSim.UI
             _simRlyPairBtn = null;
             _simRlyStockBtn = null;
             _simRlyFleetBtn = null;
+            LatestSimSeatActivationGateRules = null;
+            LatestSimControlHandoffRules = null;
+            _simSatCrewBtn = null;
+            _simSatShipBtn = null;
+            _simSatTvBtn = null;
+            _simHndShipBtn = null;
+            _simHndCrewBtn = null;
+            _simHndPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15532,6 +15555,14 @@ namespace TacSim.UI
             _simRlyPairBtn = null;
             _simRlyStockBtn = null;
             _simRlyFleetBtn = null;
+            LatestSimSeatActivationGateRules = null;
+            LatestSimControlHandoffRules = null;
+            _simSatCrewBtn = null;
+            _simSatShipBtn = null;
+            _simSatTvBtn = null;
+            _simHndShipBtn = null;
+            _simHndCrewBtn = null;
+            _simHndPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25256,6 +25287,36 @@ namespace TacSim.UI
                 SetRect(_simRlyStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _simRlyFleetBtn = CreateButton(rlycXv.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlyFleetCmdXv));
                 SetRect(_simRlyFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimSeatActivationGateRules = TacSimEconomyParsers.BuildSimSeatActivationGateRulesAdvisor(tradeForIndustry);
+                var satXw = LatestSimSeatActivationGateRules;
+                var satcXw = CreateCardRow(_industryOrderCardsRoot, "SimSeatActivationGateRulesCard", new Color(0.22f, 0.24f, 0.27f, 0.96f), 40f);
+                var satlXw = CreateText(satcXw.transform, $"[SEAT GATE: {satXw.StatusLabel}] {satXw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(satlXw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string satCrewCmdXw = satXw.CheckCrewCommand;
+                string satShipCmdXw = satXw.CheckShipCommand;
+                string satTvCmdXw = satXw.CheckTvCommand;
+                _simSatCrewBtn = CreateButton(satcXw.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(satCrewCmdXw));
+                SetRect(_simSatCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simSatShipBtn = CreateButton(satcXw.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(satShipCmdXw));
+                SetRect(_simSatShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simSatTvBtn = CreateButton(satcXw.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(satTvCmdXw));
+                SetRect(_simSatTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimControlHandoffRules = TacSimEconomyParsers.BuildSimControlHandoffRulesAdvisor(tradeForIndustry);
+                var hndXw = LatestSimControlHandoffRules;
+                var hndcXw = CreateCardRow(_industryOrderCardsRoot, "SimControlHandoffRulesCard", new Color(0.24f, 0.23f, 0.26f, 0.96f), 40f);
+                var hndlXw = CreateText(hndcXw.transform, $"[CONTROL HANDOFF: {hndXw.StatusLabel}] {hndXw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hndlXw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hndShipCmdXw = hndXw.CheckShipCommand;
+                string hndCrewCmdXw = hndXw.CheckCrewCommand;
+                string hndPlansCmdXw = hndXw.CheckPlansCommand;
+                _simHndShipBtn = CreateButton(hndcXw.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hndShipCmdXw));
+                SetRect(_simHndShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simHndCrewBtn = CreateButton(hndcXw.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hndCrewCmdXw));
+                SetRect(_simHndCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simHndPlansBtn = CreateButton(hndcXw.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hndPlansCmdXw));
+                SetRect(_simHndPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
