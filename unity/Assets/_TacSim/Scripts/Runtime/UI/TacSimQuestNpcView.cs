@@ -51,6 +51,7 @@ namespace TacSim.UI
         public StudioQuestCampaignReport LastQuestCampaignReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
         public TacSimQuestIntegrityModel.StudioQuestCampaignReadinessReport LastQuestCampaignReadiness { get; private set; }
+        public TacSimQuestIntegrityModel.StudioCatalogQuestCoverageReport LastCatalogQuestCoverage { get; private set; }
         public StudioQuestGiverWorkloadReport LastGiverWorkloadReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
         public long CastDailyTokenCap { get; private set; } = TacSimCastPackAuditModel.DefaultDailyTokenCap;
@@ -512,6 +513,12 @@ namespace TacSim.UI
             var dag = TacSimQuestNpcGraphModel.BuildQuestDagLayout(_packId, quests, _catalog);
             LastQuestCampaignReadiness = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(quests, _catalog, _packId);
             LastQuestIntegrityReport = LastQuestCampaignReadiness.Audit;
+            var suiteInput = new List<TacSimQuestIntegrityModel.StudioQuestSuitePackInput>
+            {
+                new TacSimQuestIntegrityModel.StudioQuestSuitePackInput { PackId = _packId },
+            };
+            suiteInput[0].Quests.AddRange(quests);
+            LastCatalogQuestCoverage = TacSimQuestIntegrityModel.AuditCatalogQuestCoverage(suiteInput, _catalog);
             LastQuestCampaignReport = TacSimNpcDialogueSimModel.SimulateQuestCampaign(_packId, quests);
             LastGiverWorkloadReport = TacSimQuestNpcGraphModel.AuditGiverWorkload(quests, _catalog);
             var active = FindQuest(quests, _selectedEntryId);
@@ -523,6 +530,7 @@ namespace TacSim.UI
                 ? $"Graph Valid  |  Max Chain Depth: {dag.MaxRank + 1}  |  Cross-pack pins: {CountCrossPack(dag.Edges)}"
                 : $"Warnings ({dag.Warnings.Count}): {dag.Warnings[0]}");
             tel.AppendLine($"Campaign {LastQuestCampaignReport.CampaignHealthScore}%  |  Effective ~{LastQuestCampaignReport.EffectiveCampaignMinutes:0.#} min  |  Critical Path: {LastQuestCampaignReport.MaxChainDepth} quests ({LastQuestCampaignReport.CriticalPathMinutes:0.#} min)");
+            tel.AppendLine(LastCatalogQuestCoverage.Summary);
             if (active != null)
             {
                 LastQuestPacingReport = TacSimNpcDialogueSimModel.AnalyzeQuestPacing(active);

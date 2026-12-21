@@ -1415,6 +1415,7 @@
           {latchedVersion}
           {documentJson}
           {catalog}
+          {stagedFiles}
           {rpc}
           onChange={applyStructuredEdit}
           onStatus={(msg) => (statusMessage = msg)}

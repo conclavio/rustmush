@@ -368,6 +368,9 @@ namespace TacSim.Tests
                 Assert.IsFalse(view.LastQuestCampaignReadiness.NeedsHealing);
                 Assert.AreEqual(100, view.LastQuestCampaignReadiness.CampaignReadinessScore);
                 Assert.AreEqual("A", view.LastQuestCampaignReadiness.CampaignReadinessGrade);
+                Assert.IsNotNull(view.LastCatalogQuestCoverage);
+                Assert.AreEqual(2, view.LastCatalogQuestCoverage.TotalQuests);
+                StringAssert.Contains("Quest Suite Grade", view.TelemetryText);
             }
             finally
             {

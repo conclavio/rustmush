@@ -7,6 +7,7 @@
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     applyAssistPatchToQuest,
     applyQuestModelToDoc,
@@ -41,9 +42,11 @@
   } from "$lib/content/npc-dialogue-sim";
   import {
     analyzeQuestPackCampaignReadiness,
+    auditCatalogQuestCoverage,
     healQuestPackIntegrity,
     repairQuestBrokenRooms,
     repairQuestIntegrity,
+    type QuestCoveragePackInput,
   } from "$lib/content/quest-integrity-audit";
 
   let {
@@ -51,6 +54,7 @@
     latchedVersion,
     documentJson,
     catalog,
+    stagedFiles = [],
     rpc,
     onChange,
     onStatus,
@@ -60,6 +64,7 @@
     latchedVersion: number | null;
     documentJson: JsonValue | null;
     catalog: CatalogData;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     rpc: ContentStudioRpc | null;
     onChange: (nextDoc: JsonValue) => void;
     onStatus: (msg: string) => void;
@@ -87,6 +92,34 @@
   );
   const integrityAudit = $derived(campaignReadiness.audit);
   const giverWorkload = $derived(auditQuestGiverWorkload(quests, catalog));
+  const suitePacks = $derived.by<QuestCoveragePackInput[]>(() => {
+    const list: QuestCoveragePackInput[] = [];
+    if (quests.length > 0 || packId) {
+      list.push({ packId, quests });
+    }
+    for (const sf of stagedFiles) {
+      if (sf.id === packId) continue;
+      const otherQuests = extractQuestModels(sf.currentDoc);
+      if (otherQuests.length > 0) {
+        list.push({ packId: sf.id, quests: otherQuests });
+      }
+    }
+    return list;
+  });
+  const catalogQuestCoverage = $derived(auditCatalogQuestCoverage(suitePacks, catalog));
+
+  async function copySuiteCoverageMarkdown(): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogQuestCoverage.markdownReport);
+        onStatus("Copied Catalog Quest Suite Coverage Markdown to clipboard.");
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    onStatus("Generated Catalog Quest Suite Coverage Markdown report.");
+  }
 
   const giverMeta = $derived(
     activeQuest
@@ -340,6 +373,30 @@
             Qualify Bare Prereqs ({campaignSim.unqualifiedPrereqIds.length})
           </button>
         {/if}
+      </div>
+    {/if}
+
+    {#if catalogQuestCoverage.totalQuests > 0 || catalogQuestCoverage.totalPortCount > 0}
+      <div class="dag-head" data-testid="catalog-quest-coverage-bar">
+        <span class="pacing-pill">{catalogQuestCoverage.summary}</span>
+        {#if catalogQuestCoverage.missingPillars.length > 0}
+          <span class="dag-warn-pill">
+            Missing pillars: {catalogQuestCoverage.missingPillars.join(", ")}
+          </span>
+        {/if}
+        {#if catalogQuestCoverage.overCapGiverCount > 0}
+          <span class="dag-warn-pill">
+            {catalogQuestCoverage.overCapGiverCount} giver(s) over global cap
+          </span>
+        {/if}
+        <button
+          type="button"
+          class="integrity-fix-btn"
+          data-testid="copy-quest-suite-md-btn"
+          onclick={() => void copySuiteCoverageMarkdown()}
+        >
+          Copy Suite Coverage (.md)
+        </button>
       </div>
     {/if}
 

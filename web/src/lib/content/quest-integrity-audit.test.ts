@@ -4,6 +4,7 @@ import { emptyCatalog } from "./store";
 import { extractQuestModels, type QuestEditorModel } from "./quest-editor";
 import {
   analyzeQuestPackCampaignReadiness,
+  auditCatalogQuestCoverage,
   auditQuestPack,
   healQuestPackIntegrity,
   repairQuestBrokenRooms,
@@ -452,5 +453,77 @@ describe("quest-integrity-audit", () => {
     expect(after.audit.errorCount).toBe(0);
     expect(after.campaignReadinessScore).toBe(100);
     expect(healQuestPackIntegrity(res.doc, cat, "tacsim.quests.overcap").healed).toBe(false);
+  });
+
+  it("audits multi-pack catalog quest coverage, cross-pack cycles, global giver caps, and uncovered ports", () => {
+    const cat = emptyCatalog();
+    cat.ports.push(
+      { id: "ceres", venue: "Ceres Freeport", location: "ceres", area: "neighborhood.ceres_freeport", rooms: {}, orgs: [], vendors: ["v.c"] },
+      { id: "vesta", venue: "Vesta Crucible", location: "vesta", area: "neighborhood.vesta", rooms: {}, orgs: [], vendors: [] },
+    );
+    cat.npcs.push({
+      pack_id: "tacsim.cast.ceres_freeport",
+      entry_id: "npc.oduya",
+      name: "Oduya",
+      room_pack: "neighborhood.ceres_freeport",
+      room: "room.c05_registry",
+      tier: "major",
+      role: "station",
+      interfaces: ["quest"],
+      command_refs: ["+quest"],
+      tags: [],
+      quest_count: 0,
+      code_bound: false,
+      code_bindings: [],
+      latched: false,
+    });
+
+    const emptyRep = auditCatalogQuestCoverage([], cat);
+    expect(emptyRep.score).toBe(0);
+    expect(emptyRep.grade).toBe("F");
+    expect(emptyRep.findings.some((f) => f.code === "EMPTY_QUEST_SUITE")).toBe(true);
+    expect(emptyRep.portCoveragePct).toBe(0);
+
+    const makeDoc = (packId: string, prefix: string, count: number): JsonValue => {
+      const entries: Record<string, JsonValue> = {};
+      for (let i = 0; i < count; i++) {
+        entries[`quest.${prefix}_${i}`] = {
+          kind: "quest",
+          def: {
+            npc: "npc.oduya",
+            npc_pack: "neighborhood.ceres_freeport",
+            prerequisite: "open",
+            title: `${prefix} Job ${i}`,
+            destination: "ceres",
+            introduction: "Go.",
+            completion: "Done.",
+            checkpoints: [
+              {
+                id: "s1",
+                title: "Step",
+                room_pack: "neighborhood.ceres_freeport",
+                room_entry: "room.c05_registry",
+                instructions: "Check.",
+                objective: { kind: i === 0 ? "trade" : "observation", origin: "ceres", destination: "ceres", commodity: "water", quantity: 1 },
+              },
+            ],
+          },
+        };
+      }
+      return { manifest: { id: packId, version: 1, kind: "campaign_seed" }, entries };
+    };
+
+    const rep = auditCatalogQuestCoverage(
+      [
+        { packId: "tacsim.quests.p1", quests: extractQuestModels(makeDoc("tacsim.quests.p1", "a", 5)) },
+        { packId: "tacsim.quests.p2", quests: extractQuestModels(makeDoc("tacsim.quests.p2", "b", 4)) },
+      ],
+      cat,
+    );
+    expect(rep.overCapGiverCount).toBe(1);
+    expect(rep.findings.some((f) => f.code === "GLOBAL_GIVER_OVER_CAP")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "UNCOVERED_PORT_DESTINATION" && f.targetId === "vesta")).toBe(true);
+    expect(rep.missingPillars).toEqual(["field_industry", "survey"]);
+    expect(rep.markdownReport).toContain("## Catalog Quest Suite & Port Coverage Report");
   });
 });

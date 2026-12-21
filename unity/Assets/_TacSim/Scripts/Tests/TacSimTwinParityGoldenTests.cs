@@ -10751,6 +10751,126 @@ namespace TacSim.Tests
                     Assert.AreEqual(exp.Bool("readyToStage", false), prev.ReadyToStage);
                 }
             }
+
+            // Multi-Pack Catalog Quest Suite & Port Coverage Auditor (engine #140)
+            {
+                var cqcSec = fx["catalogQuestCoverageMatrix"];
+                List<TacSimQuestIntegrityModel.StudioQuestSuitePackInput> ParseCqcPacks(JsonNode packsNode)
+                {
+                    var list = new List<TacSimQuestIntegrityModel.StudioQuestSuitePackInput>();
+                    var arr = packsNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        var input = new TacSimQuestIntegrityModel.StudioQuestSuitePackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                        };
+                        var qArr = pn["quests"].AsArray();
+                        for (int qi = 0; qi < qArr.Count; qi++)
+                        {
+                            var qn = qArr[qi];
+                            var qm = new StudioQuestModel
+                            {
+                                EntryId = qn.Str("entryId", ""),
+                                Npc = qn.Str("npc", ""),
+                                NpcPack = qn.Str("npcPack", ""),
+                                TurnInDestination = qn.Str("turnInDestination", ""),
+                                PrerequisiteKind = qn.Str("prerequisiteKind", "open"),
+                                PrerequisiteQuest = qn.Str("prerequisiteQuest", ""),
+                                ChoiceGroup = qn.Str("choiceGroup", ""),
+                                ChoicePath = qn.Str("choicePath", ""),
+                                Title = qn.Str("title", ""),
+                                Destination = qn.Str("destination", ""),
+                                Introduction = qn.Str("introduction", ""),
+                                Completion = qn.Str("completion", ""),
+                            };
+                            var cpArr = qn["checkpoints"].AsArray();
+                            for (int ci = 0; ci < cpArr.Count; ci++)
+                            {
+                                var cn = cpArr[ci];
+                                var on = cn["objective"];
+                                qm.Checkpoints.Add(new StudioQuestCheckpoint
+                                {
+                                    Id = cn.Str("id", ""),
+                                    Title = cn.Str("title", ""),
+                                    RoomPack = cn.Str("roomPack", ""),
+                                    RoomEntry = cn.Str("roomEntry", ""),
+                                    Detail = cn.Str("detail", ""),
+                                    Instructions = cn.Str("instructions", ""),
+                                    Objective = new StudioQuestObjective
+                                    {
+                                        Kind = on.Str("kind", "observation"),
+                                        Origin = on.Str("origin", ""),
+                                        Destination = on.Str("destination", ""),
+                                        Market = on.Str("market", ""),
+                                        Unit = on.Str("unit", ""),
+                                        Commodity = on.Str("commodity", ""),
+                                        Quantity = on.Int("quantity", 1),
+                                        NpcPack = on.Str("npcPack", ""),
+                                        Npc = on.Str("npc", ""),
+                                        Mode = on.Str("mode", "scan"),
+                                    },
+                                });
+                            }
+                            input.Quests.Add(qm);
+                        }
+                        list.Add(input);
+                    }
+                    return list;
+                }
+
+                void AssertCqcReport(JsonNode expCqc, TacSimQuestIntegrityModel.StudioCatalogQuestCoverageReport actCqc, bool checkDetailed)
+                {
+                    Assert.AreEqual(expCqc.Int("packCount", -1), actCqc.PackCount);
+                    Assert.AreEqual(expCqc.Int("totalQuests", -1), actCqc.TotalQuests);
+                    Assert.AreEqual(expCqc.Int("totalPortCount", -1), actCqc.TotalPortCount);
+                    Assert.AreEqual(expCqc.Int("coveredPortCount", -1), actCqc.CoveredPortCount);
+                    Assert.AreEqual(expCqc.Int("portCoveragePct", -1), actCqc.PortCoveragePct);
+                    Assert.AreEqual(expCqc.Int("coveredPillarCount", -1), actCqc.CoveredPillarCount);
+                    var expMissing = expCqc["missingPillars"].AsArray();
+                    Assert.AreEqual(expMissing.Count, actCqc.MissingPillars.Count);
+                    for (int mi = 0; mi < expMissing.Count; mi++)
+                        Assert.AreEqual(expMissing[mi].AsString(""), actCqc.MissingPillars[mi]);
+                    Assert.AreEqual(expCqc.Int("crossPackEdgeCount", -1), actCqc.CrossPackEdgeCount);
+                    Assert.AreEqual(expCqc.Int("maxChainDepth", -1), actCqc.MaxChainDepth);
+                    Assert.AreEqual(expCqc.Int("overCapGiverCount", -1), actCqc.OverCapGiverCount);
+                    Assert.AreEqual(expCqc.Int("errorCount", -1), actCqc.ErrorCount);
+                    Assert.AreEqual(expCqc.Int("warningCount", -1), actCqc.WarningCount);
+                    Assert.AreEqual(expCqc.Int("score", -1), actCqc.Score);
+                    Assert.AreEqual(expCqc.Str("grade", ""), actCqc.Grade);
+                    Assert.AreEqual(expCqc.Str("summary", ""), actCqc.Summary);
+                    Assert.AreEqual(expCqc.Str("markdownReport", ""), actCqc.MarkdownReport);
+
+                    if (checkDetailed)
+                    {
+                        var expCodes = expCqc["findingCodes"].AsArray();
+                        Assert.AreEqual(expCodes.Count, actCqc.Findings.Count);
+                        for (int fi = 0; fi < expCodes.Count; fi++)
+                            Assert.AreEqual(expCodes[fi].AsString(""), actCqc.Findings[fi].Code);
+
+                        var expPorts = expCqc["portOrder"].AsArray();
+                        Assert.AreEqual(expPorts.Count, actCqc.PortRows.Count);
+                        for (int pi = 0; pi < expPorts.Count; pi++)
+                            Assert.AreEqual(expPorts[pi].AsString(""), $"{actCqc.PortRows[pi].PortId}:{actCqc.PortRows[pi].QuestCount}");
+
+                        var expGivers = expCqc["giverOrder"].AsArray();
+                        Assert.AreEqual(expGivers.Count, actCqc.GiverRows.Count);
+                        for (int gi = 0; gi < expGivers.Count; gi++)
+                            Assert.AreEqual(expGivers[gi].AsString(""), $"{actCqc.GiverRows[gi].NpcId}:{actCqc.GiverRows[gi].QuestCount}:{(actCqc.GiverRows[gi].OverCap ? "true" : "false")}");
+                    }
+                }
+
+                var cqcHealthyRep = TacSimQuestIntegrityModel.AuditCatalogQuestCoverage(
+                    ParseCqcPacks(cqcSec["healthyPacks"]),
+                    ContentStudioCatalog.Parse(cqcSec["healthyCatalog"]));
+                AssertCqcReport(cqcSec["expectedHealthy"], cqcHealthyRep, false);
+
+                var cqcDegradedRep = TacSimQuestIntegrityModel.AuditCatalogQuestCoverage(
+                    ParseCqcPacks(cqcSec["degradedPacks"]),
+                    ContentStudioCatalog.Parse(cqcSec["degradedCatalog"]));
+                AssertCqcReport(cqcSec["expectedDegraded"], cqcDegradedRep, true);
+            }
         }
     }
 }
