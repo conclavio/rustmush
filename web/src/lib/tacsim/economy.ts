@@ -46878,3 +46878,131 @@ export function buildFreeportProspectingLicenseRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface HouseProcurementTickRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HouseProcurementTickRulesPlan {
+  maxListingPagesPerFire: number;
+  maxTallyReadsPerFire: number;
+  maxHoldingsReads: number;
+  maxLedgerRows: number;
+  maxQuoteWaits: number;
+  maxHullAssets: number;
+  rules: HouseProcurementTickRuleRow[];
+  status: "house_procurement_tick_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildHouseProcurementTickRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HouseProcurementTickRulesPlan {
+  const rules: HouseProcurementTickRuleRow[] = [
+    {
+      id: "bounded_per_fire_listing_tally_holdings_and_ledger_budgets",
+      label: "Bounded Per-Fire Budgets (4 Listing Pages, 8 Tallies, 16 Holdings, 256 Ledger Rows)",
+      valueText: "4 listing pages/fire · 8 tally reads/fire · 16 holdings reads · 256 ledger rows · 4,096 hull assets",
+      detail: "Each procurement fire runs one bounded step per House policy—reading at most 4 listing pages, 8 rating tallies, 16 holdings pages, 256 organization ledger rows, and 4,096 titled hulls—so tick latency stays strictly flat regardless of catalog growth.",
+    },
+    {
+      id: "six_fire_quote_wait_skip_and_rotating_cross_month_scan_cursor",
+      label: "6-Fire Quote-Wait Skip & Rotating Cross-Month Scan Cursor",
+      valueText: "Six unseen quote waits before month skip · rotating scan_cursors wrap across IC months · 256 page keys",
+      detail: "If a submitted Quote remains unseen for 6 fires the listing skips cleanly for the month, and when score caches truncate a scan, rotating scan_cursors resume from the stopped token next month so every listing gets fair exposure.",
+    },
+    {
+      id: "ram_pacing_only_and_durable_ledger_restart_recovery",
+      label: "Ephemeral Pacing Only — Zero Durable Loss on Restart & One-Row Offer Pin",
+      valueText: "Restart empties RAM slot cleanly · re-derives from ledger/market/Roll · 1 pinned row/agent offer",
+      detail: "ProcurementState keeps only ephemeral pacing and monthly score caches in RAM (never stored on the Roll); after any restart the next fire re-derives exact progress from durable ledger rows, market state, and Roll holdings while pinning a single ledger row per agent offer.",
+    },
+  ];
+  return {
+    maxListingPagesPerFire: 4,
+    maxTallyReadsPerFire: 8,
+    maxHoldingsReads: 16,
+    maxLedgerRows: 256,
+    maxQuoteWaits: 6,
+    maxHullAssets: 4096,
+    rules,
+    status: "house_procurement_tick_rules_ready",
+    statusLabel: "4 Listing Pages / 8 Tallies / Fire · 16 Holdings · 256 Ledger Rows · 6 Quote Waits · Rotating Cursor",
+    advisoryNote:
+      "House mind procurement ticks pace one step per policy per fire under the House agent: bounded at 4 listing pages and 8 rating tally reads per fire, 16 holdings reads, 256 ledger rows, 6 unseen quote waits before skipping for the month, and 4,096 titled hulls—with rotating cross-month cursors and restart-safe re-derivation from durable ledgers.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface SquadDeliberationBoundaryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SquadDeliberationBoundaryRulesPlan {
+  forcedToolName: string;
+  maxTokensPlaceholder: number;
+  orderObjectivesCount: number;
+  minOrderTtlMs: number;
+  maxOrderTtlMs: number;
+  fallsBackToReflexDoctrineNeverIdle: boolean;
+  rules: SquadDeliberationBoundaryRuleRow[];
+  status: "squad_deliberation_boundary_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildSquadDeliberationBoundaryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SquadDeliberationBoundaryRulesPlan {
+  const rules: SquadDeliberationBoundaryRuleRow[] = [
+    {
+      id: "order_vocabulary_as_security_boundary_six_objectives_and_ttl_bounds",
+      label: "Order Vocabulary Security Boundary — Forced issue_order, 6 Objectives & 1–600 s TTL",
+      valueText: "Tool issue_order (512 tokens) · hold/advance/engage/withdraw/screen/support · TTL 1,000–600,000 ms",
+      detail: "Even a compromised model can emit strictly one of 6 validated squad objectives (with in-window advance coords, 0–359 screen bearing, member ordinal support, or listed contact hint) and a 1,000–600,000 ms TTL—with zero free text or arbitrary commands.",
+    },
+    {
+      id: "strict_observer_rule_opaque_contacts_and_ordinal_only_squad_members",
+      label: "Strict Observer Rule — Opaque Contacts & Ordinal-Only Squad Members",
+      valueText: "Zero raw ObjId printed · members by ordinal (1..N) · relative stances (unknown/friendly/hostile)",
+      detail: "SquadBrief omits raw commander, leader, and member object IDs from prompts, identifying squadmates strictly by roster ordinal and enemies solely by opaque contact IDs held by the commander with squad-relative stances and range bands.",
+    },
+    {
+      id: "zero_idle_reflex_doctrine_fallback_on_any_provider_failure",
+      label: "Zero-Idle Reflex Doctrine Fallback on Disabled LLM, Budget, Breaker, or Malformed Reply",
+      valueText: "Single repair turn · any refusal/timeout/breaker -> no order -> reflex doctrine keeps fighting",
+      detail: "Deliberation reuses the single structured protocol with one schema repair turn; disabled LLM config, missing routes, budget trips, open circuit breakers, or twice-malformed replies emit no order so the squad fights on through reflex doctrine rather than idling.",
+    },
+  ];
+  return {
+    forcedToolName: "issue_order",
+    maxTokensPlaceholder: 512,
+    orderObjectivesCount: 6,
+    minOrderTtlMs: 1000,
+    maxOrderTtlMs: 600000,
+    fallsBackToReflexDoctrineNeverIdle: true,
+    rules,
+    status: "squad_deliberation_boundary_rules_ready",
+    statusLabel: "Forced issue_order Tool (6 Objectives, 1–600 s TTL) · Observer-Safe Ordinals · Reflex Fallback",
+    advisoryNote:
+      "Squad tactical deliberation runs one structured call with forced tool issue_order (512-token default; 6 objectives: hold, advance, engage, withdraw, screen, support; 1,000–600,000 ms TTL): the order vocabulary is the security boundary (zero raw object IDs, only commander-visible contacts and squad ordinals), and any LLM failure falls back immediately to reflex doctrine—never idle.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkMindsCommand: "+minds",
+  };
+}

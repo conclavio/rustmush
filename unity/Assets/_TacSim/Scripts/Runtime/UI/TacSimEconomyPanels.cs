@@ -2220,6 +2220,15 @@ namespace TacSim.UI
         private Button _prtLicCreditBtn;
         public MindInputTapeStoreRulesPlan LatestMindInputTapeStoreRules { get; private set; }
         public FreeportProspectingLicenseRulesPlan LatestFreeportProspectingLicenseRules { get; private set; }
+        // Wave VF (PR 193): House Mind Procurement Tick + Squad Deliberation Tool Boundary
+        private Button _prcTckMindsBtn;
+        private Button _prcTckMarketBtn;
+        private Button _prcTckCoopBtn;
+        private Button _dlbReqPlansBtn;
+        private Button _dlbReqCrewBtn;
+        private Button _dlbReqMindsBtn;
+        public HouseProcurementTickRulesPlan LatestHouseProcurementTickRules { get; private set; }
+        public SquadDeliberationBoundaryRulesPlan LatestSquadDeliberationBoundaryRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4444,6 +4453,12 @@ namespace TacSim.UI
                 "prt_lic_survey" => _prtLicSurveyBtn,
                 "prt_lic_chart" => _prtLicChartBtn,
                 "prt_lic_credit" => _prtLicCreditBtn,
+                "prc_tck_minds" => _prcTckMindsBtn,
+                "prc_tck_market" => _prcTckMarketBtn,
+                "prc_tck_coop" => _prcTckCoopBtn,
+                "dlb_req_plans" => _dlbReqPlansBtn,
+                "dlb_req_crew" => _dlbReqCrewBtn,
+                "dlb_req_minds" => _dlbReqMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7155,6 +7170,14 @@ namespace TacSim.UI
             _prtLicSurveyBtn = null;
             _prtLicChartBtn = null;
             _prtLicCreditBtn = null;
+            LatestHouseProcurementTickRules = null;
+            LatestSquadDeliberationBoundaryRules = null;
+            _prcTckMindsBtn = null;
+            _prcTckMarketBtn = null;
+            _prcTckCoopBtn = null;
+            _dlbReqPlansBtn = null;
+            _dlbReqCrewBtn = null;
+            _dlbReqMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13393,6 +13416,14 @@ namespace TacSim.UI
             _prtLicSurveyBtn = null;
             _prtLicChartBtn = null;
             _prtLicCreditBtn = null;
+            LatestHouseProcurementTickRules = null;
+            LatestSquadDeliberationBoundaryRules = null;
+            _prcTckMindsBtn = null;
+            _prcTckMarketBtn = null;
+            _prcTckCoopBtn = null;
+            _dlbReqPlansBtn = null;
+            _dlbReqCrewBtn = null;
+            _dlbReqMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20991,6 +21022,37 @@ namespace TacSim.UI
                 SetRect(_prtLicChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtLicCreditBtn = CreateButton(liccVe.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(licCreditCmdVe));
                 SetRect(_prtLicCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VF (PR 193): House Mind Procurement Tick + Squad Deliberation Tool Boundary
+                LatestHouseProcurementTickRules = TacSimEconomyParsers.BuildHouseProcurementTickRulesAdvisor(tradeForIndustry);
+                var prcVf = LatestHouseProcurementTickRules;
+                var prccVf = CreateCardRow(_industryOrderCardsRoot, "HouseProcurementTickCard", new Color(0.20f, 0.22f, 0.26f, 0.96f), 40f);
+                var prclVf = CreateText(prccVf.transform, $"[PROCUREMENT TICK: {prcVf.StatusLabel}] {prcVf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prclVf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prcMindsCmdVf = prcVf.CheckMindsCommand;
+                string prcMarketCmdVf = prcVf.CheckMarketCommand;
+                string prcCoopCmdVf = prcVf.CheckCoopCommand;
+                _prcTckMindsBtn = CreateButton(prccVf.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prcMindsCmdVf));
+                SetRect(_prcTckMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prcTckMarketBtn = CreateButton(prccVf.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcMarketCmdVf));
+                SetRect(_prcTckMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prcTckCoopBtn = CreateButton(prccVf.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcCoopCmdVf));
+                SetRect(_prcTckCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSquadDeliberationBoundaryRules = TacSimEconomyParsers.BuildSquadDeliberationBoundaryRulesAdvisor(tradeForIndustry);
+                var dlbVf = LatestSquadDeliberationBoundaryRules;
+                var dlbcVf = CreateCardRow(_industryOrderCardsRoot, "SquadDeliberationBoundaryCard", new Color(0.24f, 0.18f, 0.24f, 0.96f), 40f);
+                var dlblVf = CreateText(dlbcVf.transform, $"[DELIBERATION: {dlbVf.StatusLabel}] {dlbVf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dlblVf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dlbPlansCmdVf = dlbVf.CheckSortiePlansCommand;
+                string dlbCrewCmdVf = dlbVf.CheckSortieCrewCommand;
+                string dlbMindsCmdVf = dlbVf.CheckMindsCommand;
+                _dlbReqPlansBtn = CreateButton(dlbcVf.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dlbPlansCmdVf));
+                SetRect(_dlbReqPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _dlbReqCrewBtn = CreateButton(dlbcVf.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dlbCrewCmdVf));
+                SetRect(_dlbReqCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _dlbReqMindsBtn = CreateButton(dlbcVf.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dlbMindsCmdVf));
+                SetRect(_dlbReqMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
