@@ -2031,6 +2031,15 @@ namespace TacSim.UI
         private Button _uwQlfMarketBtn;
         public UnderwritingPrecommitFenceRulesPlan LatestUnderwritingPrecommitFenceRules { get; private set; }
         public UnderwritingConductQualificationRulesPlan LatestUnderwritingConductQualificationRules { get; private set; }
+        // Wave UK (PR 172): Relay Message Commerce Reservations + Relay Foundry Blanks & Pair Cap
+        private Button _rlyCmrFleetBtn;
+        private Button _rlyCmrCreditBtn;
+        private Button _rlyCmrMarketBtn;
+        private Button _rlyFndPairBtn;
+        private Button _rlyFndStockBtn;
+        private Button _rlyFndFleetBtn;
+        public RelayCommerceReservationRulesPlan LatestRelayCommerceReservationRules { get; private set; }
+        public RelayFoundryBlanksRulesPlan LatestRelayFoundryBlanksRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4129,6 +4138,12 @@ namespace TacSim.UI
                 "uw_qlf_minds" => _uwQlfMindsBtn,
                 "uw_qlf_ship" => _uwQlfShipBtn,
                 "uw_qlf_market" => _uwQlfMarketBtn,
+                "rly_cmr_fleet" => _rlyCmrFleetBtn,
+                "rly_cmr_credit" => _rlyCmrCreditBtn,
+                "rly_cmr_market" => _rlyCmrMarketBtn,
+                "rly_fnd_pair" => _rlyFndPairBtn,
+                "rly_fnd_stock" => _rlyFndStockBtn,
+                "rly_fnd_fleet" => _rlyFndFleetBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6672,6 +6687,14 @@ namespace TacSim.UI
             _uwQlfMindsBtn = null;
             _uwQlfShipBtn = null;
             _uwQlfMarketBtn = null;
+            LatestRelayCommerceReservationRules = null;
+            LatestRelayFoundryBlanksRules = null;
+            _rlyCmrFleetBtn = null;
+            _rlyCmrCreditBtn = null;
+            _rlyCmrMarketBtn = null;
+            _rlyFndPairBtn = null;
+            _rlyFndStockBtn = null;
+            _rlyFndFleetBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12742,6 +12765,14 @@ namespace TacSim.UI
             _uwQlfMindsBtn = null;
             _uwQlfShipBtn = null;
             _uwQlfMarketBtn = null;
+            LatestRelayCommerceReservationRules = null;
+            LatestRelayFoundryBlanksRules = null;
+            _rlyCmrFleetBtn = null;
+            _rlyCmrCreditBtn = null;
+            _rlyCmrMarketBtn = null;
+            _rlyFndPairBtn = null;
+            _rlyFndStockBtn = null;
+            _rlyFndFleetBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19689,6 +19720,37 @@ namespace TacSim.UI
                 SetRect(_uwQlfShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _uwQlfMarketBtn = CreateButton(qlfcUj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qlfMarketCmdUj));
                 SetRect(_uwQlfMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UK (PR 172): Relay Message Commerce Reservations + Relay Foundry Blanks & Pair Cap
+                LatestRelayCommerceReservationRules = TacSimEconomyParsers.BuildRelayCommerceReservationRulesAdvisor(tradeForIndustry);
+                var cmrUk = LatestRelayCommerceReservationRules;
+                var cmrcUk = CreateCardRow(_industryOrderCardsRoot, "RelayCommerceReservationCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var cmrlUk = CreateText(cmrcUk.transform, $"[RELAY HOLDS: {cmrUk.StatusLabel}] {cmrUk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cmrlUk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cmrFleetCmdUk = cmrUk.CheckRelayFleetCommand;
+                string cmrCreditCmdUk = cmrUk.CheckCreditCommand;
+                string cmrMarketCmdUk = cmrUk.CheckMarketCommand;
+                _rlyCmrFleetBtn = CreateButton(cmrcUk.transform, "FLEET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cmrFleetCmdUk));
+                SetRect(_rlyCmrFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rlyCmrCreditBtn = CreateButton(cmrcUk.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cmrCreditCmdUk));
+                SetRect(_rlyCmrCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rlyCmrMarketBtn = CreateButton(cmrcUk.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cmrMarketCmdUk));
+                SetRect(_rlyCmrMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRelayFoundryBlanksRules = TacSimEconomyParsers.BuildRelayFoundryBlanksRulesAdvisor(tradeForIndustry);
+                var fndUk = LatestRelayFoundryBlanksRules;
+                var fndcUk = CreateCardRow(_industryOrderCardsRoot, "RelayFoundryBlanksCard", new Color(0.22f, 0.20f, 0.16f, 0.96f), 40f);
+                var fndlUk = CreateText(fndcUk.transform, $"[RELAY FOUNDRY: {fndUk.StatusLabel}] {fndUk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fndlUk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string fndPairCmdUk = fndUk.CheckRelayPairCommand;
+                string fndStockCmdUk = fndUk.CheckRelayStockCommand;
+                string fndFleetCmdUk = fndUk.CheckRelayFleetCommand;
+                _rlyFndPairBtn = CreateButton(fndcUk.transform, "PAIR", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fndPairCmdUk));
+                SetRect(_rlyFndPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rlyFndStockBtn = CreateButton(fndcUk.transform, "STOCK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fndStockCmdUk));
+                SetRect(_rlyFndStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rlyFndFleetBtn = CreateButton(fndcUk.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fndFleetCmdUk));
+                SetRect(_rlyFndFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -365,6 +365,8 @@ import {
   buildRelayBillingGraceRulesAdvisor,
   buildUnderwritingPrecommitFenceRulesAdvisor,
   buildUnderwritingConductQualificationRulesAdvisor,
+  buildRelayCommerceReservationRulesAdvisor,
+  buildRelayFoundryBlanksRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9534,5 +9536,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(qlf.checkMindsCommand).toBe("+minds");
     expect(qlf.checkShipCommand).toBe("+ship");
     expect(qlf.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave UK: computes relay message reservation rules and relay foundry blank/pair cap rules", () => {
+    // 1. Relay Message Commerce Reservations & First-TX Capture
+    const cmr = buildRelayCommerceReservationRulesAdvisor({});
+    expect(cmr.status).toBe("relay_commerce_reservation_rules_ready");
+    expect(cmr.reservationPurpose).toBe("relay.message");
+    expect(cmr.operatingAccountName).toBe("Malapert Exchange/operating");
+    expect(cmr.terminalHoldRetentionRealDays).toBe(7);
+    expect(cmr.capturesAtFirstTransmissionOrReleasesUnconsumed).toBe(true);
+    expect(cmr.bootRefusesOrphanReservationsAndSecondCapitalization).toBe(true);
+    expect(cmr.rules).toHaveLength(3);
+    expect(cmr.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(cmr.checkCreditCommand).toBe("+credit");
+    expect(cmr.checkMarketCommand).toBe("+market");
+
+    // 2. Relay Foundry Blank Stocking, Pair Cap & Cradle Retention
+    const fnd = buildRelayFoundryBlanksRulesAdvisor({});
+    expect(fnd.status).toBe("relay_foundry_blanks_rules_ready");
+    expect(fnd.manufacturePackVersion).toBe(2);
+    expect(fnd.initialStaffStockBlanks).toBe(8);
+    expect(fnd.defaultInstallablePrivatePairs).toBe(13);
+    expect(fnd.nodesConsumedPerPrivatePair).toBe(2);
+    expect(fnd.dismountedFleetPairRetainsOriginalCradles).toBe(true);
+    expect(fnd.rules).toHaveLength(3);
+    expect(fnd.checkRelayPairCommand).toBe("+relaypair");
+    expect(fnd.checkRelayStockCommand).toBe("+relaypair/stock");
+    expect(fnd.checkRelayFleetCommand).toBe("+relayfleet");
   });
 });

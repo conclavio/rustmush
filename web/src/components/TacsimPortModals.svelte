@@ -440,6 +440,8 @@
     buildRelayBillingGraceRulesAdvisor,
     buildUnderwritingPrecommitFenceRulesAdvisor,
     buildUnderwritingConductQualificationRulesAdvisor,
+    buildRelayCommerceReservationRulesAdvisor,
+    buildRelayFoundryBlanksRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3672,6 +3674,12 @@
   );
   const liveUnderwritingConductQualificationRules = $derived(
     buildUnderwritingConductQualificationRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRelayCommerceReservationRules = $derived(
+    buildRelayCommerceReservationRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRelayFoundryBlanksRules = $derived(
+    buildRelayFoundryBlanksRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19439,6 +19447,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingConductQualificationRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay Message Commerce Reservations &amp; First-TX Capture</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayCommerceReservationRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayCommerceReservationRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayCommerceReservationRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="relay message commerce reservation active credit account first transmission capture seven day hold gc and reverse boot audit rules">
+                  <div class="order-card-head">
+                    <strong>Relay Message Reservations</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRelayCommerceReservationRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayCommerceReservationRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay Foundry Blank Stocking, Pair Cap &amp; Cradle Retention</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayFoundryBlanksRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayFoundryBlanksRules.checkRelayStockCommand)}>
+                      Foundry Stock
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayFoundryBlanksRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="relay foundry manufacture pack v2 eight stock blanks thirteen private pairs two nodes per pair and fleet cradle retention rules">
+                  <div class="order-card-head">
+                    <strong>Relay Foundry &amp; Blanks</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRelayFoundryBlanksRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayFoundryBlanksRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

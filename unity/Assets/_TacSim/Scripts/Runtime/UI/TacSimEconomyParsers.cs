@@ -29560,6 +29560,50 @@ namespace TacSim.UI
             plan.Rules.Add(new UnderwritingConductQualificationRuleRow { Id = "single_selected_governed_scripted_profile_execution_proof", Label = "Single Selected Governed Scripted Profile Required — Multi-Profile Catalog Rejected", ValueText = "governed && SealEngine::Scripted && identity == requested && cards.selected.len() == 1", Detail = "Launch qualification inspects the actual departure seal and demands a governed Scripted mind whose identity matches the requested mind with exactly 1 selected profile matching the approval—a matching profile sitting inside a multi-profile catalog never qualifies." });
             return plan;
         }
+
+        public static RelayCommerceReservationRulesPlan BuildRelayCommerceReservationRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RelayCommerceReservationRulesPlan
+            {
+                ReservationPurpose = "relay.message",
+                OperatingAccountName = "Malapert Exchange/operating",
+                TerminalHoldRetentionRealDays = 7,
+                CapturesAtFirstTransmissionOrReleasesUnconsumed = true,
+                BootRefusesOrphanReservationsAndSecondCapitalization = true,
+                Status = "relay_commerce_reservation_rules_ready",
+                StatusLabel = "relay.message Hold · First-TX Capture/Release · 7d GC Safe · Reverse Boot Audit · Zero Re-Cap",
+                AdvisoryNote = "Relay message commerce (relay.message) places protected non-impersonable holds on the issuer's active credit account payable to Malapert Exchange/operating, captures on first Exchange transmission or releases unconsumed (safe past 7-day hold GC), and reverse-audits orphans and account identity at boot.",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new RelayCommerceReservationRuleRow { Id = "protected_relay_message_reservation_on_active_credit_account", Label = "Protected relay.message Hold Placed Only on Issuer's Active Credit Account", ValueText = "Purpose relay.message · actor == quote issuer · active non-system credit account · zero impersonation", Detail = "Relay message quotes place an engine-protected reservation (relay.message) solely from an active non-system credit account viewable by the quote's own issuer, naming the Exchange operator organization (Malapert Exchange/operating) as beneficiary." });
+            plan.Rules.Add(new RelayCommerceReservationRuleRow { Id = "first_transmission_capture_or_unconsumed_release_with_seven_day_hold_gc", Label = "Captures on First Transmission or Releases Unconsumed — 7-Day Hold GC Safe", ValueText = "HoldOp::Capture at first Exchange transmission · HoldOp::Release if unused · 7-day hold projection GC", Detail = "Settlement captures the exact reserved amount at first Exchange transmission or releases it cleanly when unconsumed (supporting dual-control approval retries); terminal hold projections garbage-collect after 7 real days without ever invalidating committed transport receipts." });
+            plan.Rules.Add(new RelayCommerceReservationRuleRow { Id = "reverse_boot_audit_blocks_orphans_drift_and_second_capitalization", Label = "Reverse Boot Audit Blocks Orphan Holds, Settlement Drift & Second Capitalization", ValueText = "Audits all relay.message holds <= MAX_PURCHASES · pins payee account · never re-capitalizes on loss", Detail = "At startup, relay commerce reverse-audits every live relay.message reservation against MAX_PURCHASES and committed purchase records, verifies Malapert Exchange/operating account identity and journal settlement parity, and refuses boot rather than authoring a second capitalization." });
+            return plan;
+        }
+
+        public static RelayFoundryBlanksRulesPlan BuildRelayFoundryBlanksRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RelayFoundryBlanksRulesPlan
+            {
+                ManufacturePackVersion = 2,
+                InitialStaffStockBlanks = 8,
+                DefaultInstallablePrivatePairs = 13,
+                NodesConsumedPerPrivatePair = 2,
+                DismountedFleetPairRetainsOriginalCradles = true,
+                Status = "relay_foundry_blanks_rules_ready",
+                StatusLabel = "Pack v2 · 8 Stock Blanks · 2 Nodes/Pair (13 Private Cap) · Conserved Halves · Fleet Cradle Retention",
+                AdvisoryNote = "The lunar relay foundry (tacsim.relay.manufacture v2) starts from 8 stock blanks (+relaypair/stock), caps issued blanks and fabricated pairs at 2 registry nodes per pair (13 private pairs beside the 5-node public star), conserves unique lot receipts and titled pair halves, and retains dismounted Fleet cradles for checked remounting.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayStockCommand = "+relaypair/stock",
+                CheckRelayFleetCommand = "+relayfleet"
+            };
+            plan.Rules.Add(new RelayFoundryBlanksRuleRow { Id = "manufacture_pack_v2_staff_stock_blanks_and_blank_receipt_pool", Label = "Manufacture Pack v2 — 8 Initial Staff Stock Blanks & Conserved Blank Pool", ValueText = "tacsim.relay.manufacture v2 · STOCK_BLANKS = 8 (+relaypair/stock) · private_pair & relay_blank recipes", Detail = "Lunar relay fabrication pins tacsim.relay.manufacture v2 (requiring relay.entanglement knowhow), seeding the foundry pool with 8 initial blanks via +relaypair/stock and crediting additional relay_blank lots one-for-one with zero duplicate lot consumption." });
+            plan.Rules.Add(new RelayFoundryBlanksRuleRow { Id = "registry_node_budget_caps_private_pairs_at_two_nodes_each", Label = "Registry Node Cap Bounds Issued Blanks & Fabricated Pairs (13 Default Private Pairs)", ValueText = "2 registry nodes per private pair · 13 installable beside 5-node public star · hard blank/pair refusal", Detail = "Every private relay pair consumes 2 relay registry nodes (yielding 13 installable private pairs alongside the public star's 5 nodes); both blank issuance and pair claims refuse once the live registry node/pair budget is reached." });
+            plan.Rules.Add(new RelayFoundryBlanksRuleRow { Id = "physical_halves_cradle_retention_and_ram_proposal_safety", Label = "Conserved Pair Halves, Dismounted Cradle Retention & Loss-Free RAM Proposals", ValueText = "2 titled cargo halves per pair · removed Fleet pairs keep cradles for remount · RAM proposals safe", Detail = "Each fabricated pair mints two unique physical cargo halves tracked through title and installation; removed Fleet pairs retain their original dismounted cradles for checked remounting, and losing a RAM-only offer proposal never loses inputs or completed fabrications." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39222,5 +39266,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckShipCommand = "+ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class RelayCommerceReservationRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RelayCommerceReservationRulesPlan
+    {
+        public string ReservationPurpose = "relay.message";
+        public string OperatingAccountName = "Malapert Exchange/operating";
+        public int TerminalHoldRetentionRealDays = 7;
+        public bool CapturesAtFirstTransmissionOrReleasesUnconsumed = true;
+        public bool BootRefusesOrphanReservationsAndSecondCapitalization = true;
+        public List<RelayCommerceReservationRuleRow> Rules { get; } = new List<RelayCommerceReservationRuleRow>();
+        public string Status = "relay_commerce_reservation_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class RelayFoundryBlanksRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RelayFoundryBlanksRulesPlan
+    {
+        public int ManufacturePackVersion = 2;
+        public int InitialStaffStockBlanks = 8;
+        public int DefaultInstallablePrivatePairs = 13;
+        public int NodesConsumedPerPrivatePair = 2;
+        public bool DismountedFleetPairRetainsOriginalCradles = true;
+        public List<RelayFoundryBlanksRuleRow> Rules { get; } = new List<RelayFoundryBlanksRuleRow>();
+        public string Status = "relay_foundry_blanks_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayStockCommand = "+relaypair/stock";
+        public string CheckRelayFleetCommand = "+relayfleet";
     }
 }
