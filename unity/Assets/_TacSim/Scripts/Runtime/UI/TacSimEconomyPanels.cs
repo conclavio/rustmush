@@ -2418,6 +2418,15 @@ namespace TacSim.UI
         private Button _undAutMarketBtn;
         public RelayWorldTermsFrontRulesPlan LatestRelayWorldTermsFrontRules { get; private set; }
         public UnderwritingPublicationAuthorityRulesPlan LatestUnderwritingPublicationAuthorityRules { get; private set; }
+        // Wave WB (PR 215): Underwriting Boot Audit Inverse + Core Fitting Counter Pacer
+        private Button _undAudCreditBtn;
+        private Button _undAudShipBtn;
+        private Button _undAudMarketBtn;
+        private Button _hdwCntCoreBtn;
+        private Button _hdwCntBayBtn;
+        private Button _hdwCntCoopBtn;
+        public UnderwritingBootAuditRulesPlan LatestUnderwritingBootAuditRules { get; private set; }
+        public CoreFittingCounterPacerRulesPlan LatestCoreFittingCounterPacerRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4774,6 +4783,12 @@ namespace TacSim.UI
                 "und_aut_credit" => _undAutCreditBtn,
                 "und_aut_ship" => _undAutShipBtn,
                 "und_aut_market" => _undAutMarketBtn,
+                "und_aud_credit" => _undAudCreditBtn,
+                "und_aud_ship" => _undAudShipBtn,
+                "und_aud_market" => _undAudMarketBtn,
+                "hdw_cnt_core" => _hdwCntCoreBtn,
+                "hdw_cnt_bay" => _hdwCntBayBtn,
+                "hdw_cnt_coop" => _hdwCntCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7661,6 +7676,14 @@ namespace TacSim.UI
             _undAutCreditBtn = null;
             _undAutShipBtn = null;
             _undAutMarketBtn = null;
+            LatestUnderwritingBootAuditRules = null;
+            LatestCoreFittingCounterPacerRules = null;
+            _undAudCreditBtn = null;
+            _undAudShipBtn = null;
+            _undAudMarketBtn = null;
+            _hdwCntCoreBtn = null;
+            _hdwCntBayBtn = null;
+            _hdwCntCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14075,6 +14098,14 @@ namespace TacSim.UI
             _undAutCreditBtn = null;
             _undAutShipBtn = null;
             _undAutMarketBtn = null;
+            LatestUnderwritingBootAuditRules = null;
+            LatestCoreFittingCounterPacerRules = null;
+            _undAudCreditBtn = null;
+            _undAudShipBtn = null;
+            _undAudMarketBtn = null;
+            _hdwCntCoreBtn = null;
+            _hdwCntBayBtn = null;
+            _hdwCntCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22355,6 +22386,37 @@ namespace TacSim.UI
                 SetRect(_undAutShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _undAutMarketBtn = CreateButton(autcWa.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(autMarketCmdWa));
                 SetRect(_undAutMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WB (PR 215): Underwriting Boot Audit Inverse + Core Fitting Counter Pacer
+                LatestUnderwritingBootAuditRules = TacSimEconomyParsers.BuildUnderwritingBootAuditRulesAdvisor(tradeForIndustry);
+                var audWb = LatestUnderwritingBootAuditRules;
+                var audcWb = CreateCardRow(_industryOrderCardsRoot, "UnderwritingBootAuditCard", new Color(0.24f, 0.20f, 0.26f, 0.96f), 40f);
+                var audlWb = CreateText(audcWb.transform, $"[BOOT AUDIT: {audWb.StatusLabel}] {audWb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(audlWb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string audCreditCmdWb = audWb.CheckCreditCommand;
+                string audShipCmdWb = audWb.CheckShipCommand;
+                string audMarketCmdWb = audWb.CheckMarketCommand;
+                _undAudCreditBtn = CreateButton(audcWb.transform, "CREDIT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(audCreditCmdWb));
+                SetRect(_undAudCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _undAudShipBtn = CreateButton(audcWb.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(audShipCmdWb));
+                SetRect(_undAudShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _undAudMarketBtn = CreateButton(audcWb.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(audMarketCmdWb));
+                SetRect(_undAudMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCoreFittingCounterPacerRules = TacSimEconomyParsers.BuildCoreFittingCounterPacerRulesAdvisor(tradeForIndustry);
+                var cntWb = LatestCoreFittingCounterPacerRules;
+                var cntcWb = CreateCardRow(_industryOrderCardsRoot, "CoreFittingCounterPacerCard", new Color(0.20f, 0.24f, 0.26f, 0.96f), 40f);
+                var cntlWb = CreateText(cntcWb.transform, $"[CORE COUNTER: {cntWb.StatusLabel}] {cntWb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cntlWb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cntCoreCmdWb = cntWb.CheckCoreCommand;
+                string cntBayCmdWb = cntWb.CheckBayCommand;
+                string cntCoopCmdWb = cntWb.CheckCoopCommand;
+                _hdwCntCoreBtn = CreateButton(cntcWb.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cntCoreCmdWb));
+                SetRect(_hdwCntCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hdwCntBayBtn = CreateButton(cntcWb.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntBayCmdWb));
+                SetRect(_hdwCntBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hdwCntCoopBtn = CreateButton(cntcWb.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntCoopCmdWb));
+                SetRect(_hdwCntCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

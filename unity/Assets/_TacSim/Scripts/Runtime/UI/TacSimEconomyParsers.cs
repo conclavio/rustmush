@@ -31572,6 +31572,53 @@ namespace TacSim.UI
             plan.Rules.Add(new UnderwritingPublicationAuthorityRuleRow { Id = "publication_fence_rechecks_revisions_never_trusts_serialized_bytes", Label = "PublicationFence Re-Checks Live Revisions — Serialized Witness Never Authorizes", ValueText = "actual.at >= captured.at · Exact org_rev, scope_rev & sources · Witness is attribution only", Detail = "Serialized witness fields serve strictly as historical attribution and never mint authorization: PublicationFence re-captures live org authorization at prepare time and rejects any drift in actor, principal, commit token, organization revision, scope revision, or source set." });
             return plan;
         }
+
+        public static UnderwritingBootAuditRulesPlan BuildUnderwritingBootAuditRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnderwritingBootAuditRulesPlan
+            {
+                AuditedFamiliesCount = 8,
+                ScanPageSize = 128,
+                MaxRowsPerFamily = 65536,
+                HullKeyHexDigits = 8,
+                EnforcesUniqueCommitsRequestsAndOpens = true,
+                LoadedBytesNeverMintDepartureOrLossAuthority = true,
+                Status = "underwriting_boot_audit_rules_ready",
+                StatusLabel = "8 Families · 128/Page · 65,536 Cap · 1:1 Native/Economy/Roll Parity · Zero Authority From Bytes",
+                AdvisoryNote = "Underwriting boot audit scans all 8 state families in 128-row pages (up to 65,536 rows, 8-hex hull keys), enforcing 1:1 parity across native Publications, EconomyStore histories, and Roll bindings while rejecting duplicate commits, requests, or opens so loaded bytes never mint authority.",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new UnderwritingBootAuditRuleRow { Id = "eight_state_families_paged_128_capped_65536", Label = "Eight State Families Scanned in 128-Row Pages (65,536 Row Cap)", ValueText = "8 families (products/quotes/policies/exposures/hulls/terminals/receipts/counts) · 128/page · <= 65,536 rows", Detail = "Boot auditing scans all eight underwriting state families in 128-row strictly ascending pages capped at 65,536 rows per family, validating every canonical JSON size limit, exact encoded key equality, and 8-hex-digit hull head keys." });
+            plan.Rules.Add(new UnderwritingBootAuditRuleRow { Id = "four_way_native_host_economy_and_roll_parity", Label = "Exact 1:1 Parity Across Native Publications, EconomyStore & Roll Bindings", ValueText = "products == native · policies == economy histories == exposures == bindings · receipts == terminals", Detail = "Loaded rows must match native Publications, EconomyStore coverage histories, CoverageWriter boot retentions and bindings, and the registry counts row 1:1; any qualified quote also re-verifies its retained trial proof and sortie history." });
+            plan.Rules.Add(new UnderwritingBootAuditRuleRow { Id = "unique_tokens_adjudicator_match_and_no_authority_from_bytes", Label = "Unique Commits/Requests/Opens & Loaded Bytes Never Mint Authority", ValueText = "No duplicate commits, requests, quotes, or ic_open · Active policy adjudicator check · Roll ready required", Detail = "Boot audit rejects duplicate commit tokens, request digests, reused quotes, reused ic_open timestamps, or active policies mismatched from the live adjudicator service, ensuring loaded bytes never mint departure or loss authority without Roll readiness." });
+            return plan;
+        }
+
+        public static CoreFittingCounterPacerRulesPlan BuildCoreFittingCounterPacerRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CoreFittingCounterPacerRulesPlan
+            {
+                TickPeriodSeconds = 2,
+                StepPatienceFires = 3,
+                MaxStepTries = 4,
+                MaxConcurrentRequestsPerPlayer = 1,
+                ExplicitGoConsentRequired = true,
+                DurableProjectionResumesAcrossRestarts = true,
+                NonGodShopAgentOnly = true,
+                Status = "core_fitting_counter_pacer_rules_ready",
+                StatusLabel = "2 s Tick · 3-Fire Patience / 4 Tries · 1 Req/Player · Explicit go Consent · Restart-Safe",
+                AdvisoryNote = "The fitting shop counter paces 1 request per player on a 2 s Coarse tick (3-fire patience, 4 tries max, non-GOD agent), requiring explicit go consent for remote core buys (Class III needs end-user registration) or in-shop titled hull fits while durable projections resume paid orders cleanly across restarts.",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new CoreFittingCounterPacerRuleRow { Id = "two_second_coarse_tick_with_3_fire_patience_and_4_tries", Label = "Coarse 2 s Counter Tick (3-Fire Patience · 4-Try Step Cap · 1 Request/Player)", ValueText = "tacsim.core_counter · 2 s period · 3-fire step patience · 4 max tries · 1 active request/player", Detail = "The fitting shop counter runs a 2-second Coarse tick pacing one active buy or fit request per player as a non-GOD shop agent; unseen steps retry after 3 fires up to 4 attempts before notifying staff while preserving any paid order." });
+            plan.Rules.Add(new CoreFittingCounterPacerRuleRow { Id = "explicit_go_consent_and_buy_vs_fit_venue_gates", Label = "Explicit go Consent — Remote Core Buy vs In-Shop Titled Hull Fit", ValueText = "Preview first, go consents to price · Buy from anywhere (Class III needs end-user) · Fit at shop on titled hull", Detail = "Players preview price and IC hours first and pass go to consent; governed core buys can be ordered from anywhere (Class III requires Registry end-user registration), whereas core fittings must be signed at the shop with a titled Dray or prospector rig present (buy out Co-op charters first; displaced cores return to hand)." });
+            plan.Rules.Add(new CoreFittingCounterPacerRuleRow { Id = "durable_counter_projection_resumes_paid_orders_after_restart", Label = "Volatile Pacer Only — Durable Projections Resume Paid Orders After Restart", ValueText = "In-memory queue paces only · Durable industry projection holds paid order · Re-asking picks up", Detail = "The counter keeps only its pacing queue in memory while reading every step off durable industry projections and world state, so a server restart never loses a paid order—the scheduled IC hours keep running and asking again picks up right where it stood." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43418,5 +43465,56 @@ namespace TacSim.UI
         public string CheckCreditCommand = "+credit";
         public string CheckShipCommand = "+ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class UnderwritingBootAuditRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnderwritingBootAuditRulesPlan
+    {
+        public int AuditedFamiliesCount = 8;
+        public int ScanPageSize = 128;
+        public int MaxRowsPerFamily = 65536;
+        public int HullKeyHexDigits = 8;
+        public bool EnforcesUniqueCommitsRequestsAndOpens = true;
+        public bool LoadedBytesNeverMintDepartureOrLossAuthority = true;
+        public List<UnderwritingBootAuditRuleRow> Rules { get; } = new List<UnderwritingBootAuditRuleRow>();
+        public string Status = "underwriting_boot_audit_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class CoreFittingCounterPacerRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CoreFittingCounterPacerRulesPlan
+    {
+        public int TickPeriodSeconds = 2;
+        public int StepPatienceFires = 3;
+        public int MaxStepTries = 4;
+        public int MaxConcurrentRequestsPerPlayer = 1;
+        public bool ExplicitGoConsentRequired = true;
+        public bool DurableProjectionResumesAcrossRestarts = true;
+        public bool NonGodShopAgentOnly = true;
+        public List<CoreFittingCounterPacerRuleRow> Rules { get; } = new List<CoreFittingCounterPacerRuleRow>();
+        public string Status = "core_fitting_counter_pacer_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckCoopCommand = "+coop";
     }
 }

@@ -49842,3 +49842,133 @@ export function buildUnderwritingPublicationAuthorityRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface UnderwritingBootAuditRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnderwritingBootAuditRulesPlan {
+  auditedFamiliesCount: number;
+  scanPageSize: number;
+  maxRowsPerFamily: number;
+  hullKeyHexDigits: number;
+  enforcesUniqueCommitsRequestsAndOpens: boolean;
+  loadedBytesNeverMintDepartureOrLossAuthority: boolean;
+  rules: UnderwritingBootAuditRuleRow[];
+  status: "underwriting_boot_audit_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildUnderwritingBootAuditRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnderwritingBootAuditRulesPlan {
+  const rules: UnderwritingBootAuditRuleRow[] = [
+    {
+      id: "eight_state_families_paged_128_capped_65536",
+      label: "Eight State Families Scanned in 128-Row Pages (65,536 Row Cap)",
+      valueText: "8 families (products/quotes/policies/exposures/hulls/terminals/receipts/counts) · 128/page · <= 65,536 rows",
+      detail: "Boot auditing scans all eight underwriting state families in 128-row strictly ascending pages capped at 65,536 rows per family, validating every canonical JSON size limit, exact encoded key equality, and 8-hex-digit hull head keys.",
+    },
+    {
+      id: "four_way_native_host_economy_and_roll_parity",
+      label: "Exact 1:1 Parity Across Native Publications, EconomyStore & Roll Bindings",
+      valueText: "products == native · policies == economy histories == exposures == bindings · receipts == terminals",
+      detail: "Loaded rows must match native Publications, EconomyStore coverage histories, CoverageWriter boot retentions and bindings, and the registry counts row 1:1; any qualified quote also re-verifies its retained trial proof and sortie history.",
+    },
+    {
+      id: "unique_tokens_adjudicator_match_and_no_authority_from_bytes",
+      label: "Unique Commits/Requests/Opens & Loaded Bytes Never Mint Authority",
+      valueText: "No duplicate commits, requests, quotes, or ic_open · Active policy adjudicator check · Roll ready required",
+      detail: "Boot audit rejects duplicate commit tokens, request digests, reused quotes, reused ic_open timestamps, or active policies mismatched from the live adjudicator service, ensuring loaded bytes never mint departure or loss authority without Roll readiness.",
+    },
+  ];
+  return {
+    auditedFamiliesCount: 8,
+    scanPageSize: 128,
+    maxRowsPerFamily: 65536,
+    hullKeyHexDigits: 8,
+    enforcesUniqueCommitsRequestsAndOpens: true,
+    loadedBytesNeverMintDepartureOrLossAuthority: true,
+    rules,
+    status: "underwriting_boot_audit_rules_ready",
+    statusLabel: "8 Families · 128/Page · 65,536 Cap · 1:1 Native/Economy/Roll Parity · Zero Authority From Bytes",
+    advisoryNote:
+      "Underwriting boot audit scans all 8 state families in 128-row pages (up to 65,536 rows, 8-hex hull keys), enforcing 1:1 parity across native Publications, EconomyStore histories, and Roll bindings while rejecting duplicate commits, requests, or opens so loaded bytes never mint authority.",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface CoreFittingCounterPacerRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CoreFittingCounterPacerRulesPlan {
+  tickPeriodSeconds: number;
+  stepPatienceFires: number;
+  maxStepTries: number;
+  maxConcurrentRequestsPerPlayer: number;
+  explicitGoConsentRequired: boolean;
+  durableProjectionResumesAcrossRestarts: boolean;
+  nonGodShopAgentOnly: boolean;
+  rules: CoreFittingCounterPacerRuleRow[];
+  status: "core_fitting_counter_pacer_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkBayCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildCoreFittingCounterPacerRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CoreFittingCounterPacerRulesPlan {
+  const rules: CoreFittingCounterPacerRuleRow[] = [
+    {
+      id: "two_second_coarse_tick_with_3_fire_patience_and_4_tries",
+      label: "Coarse 2 s Counter Tick (3-Fire Patience · 4-Try Step Cap · 1 Request/Player)",
+      valueText: "tacsim.core_counter · 2 s period · 3-fire step patience · 4 max tries · 1 active request/player",
+      detail: "The fitting shop counter runs a 2-second Coarse tick pacing one active buy or fit request per player as a non-GOD shop agent; unseen steps retry after 3 fires up to 4 attempts before notifying staff while preserving any paid order.",
+    },
+    {
+      id: "explicit_go_consent_and_buy_vs_fit_venue_gates",
+      label: "Explicit go Consent — Remote Core Buy vs In-Shop Titled Hull Fit",
+      valueText: "Preview first, go consents to price · Buy from anywhere (Class III needs end-user) · Fit at shop on titled hull",
+      detail: "Players preview price and IC hours first and pass go to consent; governed core buys can be ordered from anywhere (Class III requires Registry end-user registration), whereas core fittings must be signed at the shop with a titled Dray or prospector rig present (buy out Co-op charters first; displaced cores return to hand).",
+    },
+    {
+      id: "durable_counter_projection_resumes_paid_orders_after_restart",
+      label: "Volatile Pacer Only — Durable Projections Resume Paid Orders After Restart",
+      valueText: "In-memory queue paces only · Durable industry projection holds paid order · Re-asking picks up",
+      detail: "The counter keeps only its pacing queue in memory while reading every step off durable industry projections and world state, so a server restart never loses a paid order—the scheduled IC hours keep running and asking again picks up right where it stood.",
+    },
+  ];
+  return {
+    tickPeriodSeconds: 2,
+    stepPatienceFires: 3,
+    maxStepTries: 4,
+    maxConcurrentRequestsPerPlayer: 1,
+    explicitGoConsentRequired: true,
+    durableProjectionResumesAcrossRestarts: true,
+    nonGodShopAgentOnly: true,
+    rules,
+    status: "core_fitting_counter_pacer_rules_ready",
+    statusLabel: "2 s Tick · 3-Fire Patience / 4 Tries · 1 Req/Player · Explicit go Consent · Restart-Safe",
+    advisoryNote:
+      "The fitting shop counter paces 1 request per player on a 2 s Coarse tick (3-fire patience, 4 tries max, non-GOD agent), requiring explicit go consent for remote core buys (Class III needs end-user registration) or in-shop titled hull fits while durable projections resume paid orders cleanly across restarts.",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+    checkCoopCommand: "+coop",
+  };
+}
