@@ -481,6 +481,8 @@ import {
   buildArenaStockCardSliderRulesAdvisor,
   buildArenaNativeStockMindRulesAdvisor,
   buildMatchFiledExecutableRulesAdvisor,
+  buildOnboardShipSimBayRulesAdvisor,
+  buildMatchRecordLifecycleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11434,5 +11436,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fld.checkMindsCommand).toBe("+minds");
     expect(fld.checkCoreCommand).toBe("+core");
     expect(fld.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave WQ: exposes onboard ship sim bay (2–4 pods, 20 drill ranks, 222 s delay) and match record lifecycle (8 states, 2 running docs, 4 disjoint keys) rules", () => {
+    // 1. Onboard Ship Sim Bay
+    const shp = buildOnboardShipSimBayRulesAdvisor({});
+    expect(shp.status).toBe("onboard_ship_sim_bay_rules_ready");
+    expect(shp.commercialMaxPods).toBe(2);
+    expect(shp.navalMaxPods).toBe(4);
+    expect(shp.maxEntriesPerDrillLeaderboard).toBe(20);
+    expect(shp.maxLocalShipHistoryEntries).toBe(10);
+    expect(shp.nominalBeltDelayIcSecs).toBe(222);
+    expect(shp.ephemeralVirtualUnitsNeverRiskIcCustody).toBe(true);
+    expect(shp.rules).toHaveLength(3);
+    expect(shp.checkShipCommand).toBe("+ship");
+    expect(shp.checkPlansCommand).toBe("+sortie/plans");
+    expect(shp.checkCoopCommand).toBe("+coop");
+
+    // 2. Match Record Lifecycle
+    const rec = buildMatchRecordLifecycleRulesAdvisor({});
+    expect(rec.status).toBe("match_record_lifecycle_rules_ready");
+    expect(rec.lifecycleStatesCount).toBe(8);
+    expect(rec.terminalStatesCount).toBe(3);
+    expect(rec.runningDocumentsCount).toBe(2);
+    expect(rec.disjointKeyParsersCount).toBe(4);
+    expect(rec.bootOnlyReadableStrictUnknownKeyRefusal).toBe(true);
+    expect(rec.rules).toHaveLength(3);
+    expect(rec.checkPlansCommand).toBe("+sortie/plans");
+    expect(rec.checkShipCommand).toBe("+ship");
+    expect(rec.checkQuestCommand).toBe("+quest");
   });
 });

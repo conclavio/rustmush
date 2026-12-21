@@ -556,6 +556,8 @@
     buildArenaStockCardSliderRulesAdvisor,
     buildArenaNativeStockMindRulesAdvisor,
     buildMatchFiledExecutableRulesAdvisor,
+    buildOnboardShipSimBayRulesAdvisor,
+    buildMatchRecordLifecycleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4136,6 +4138,12 @@
   );
   const liveMatchFiledExecutableRules = $derived(
     buildMatchFiledExecutableRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOnboardShipSimBayRules = $derived(
+    buildOnboardShipSimBayRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMatchRecordLifecycleRules = $derived(
+    buildMatchRecordLifecycleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22687,6 +22695,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchFiledExecutableRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Onboard Engineering Combat Simulator Bay &amp; Async Tournaments</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOnboardShipSimBayRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOnboardShipSimBayRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOnboardShipSimBayRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="onboard engineering combat simulator bay 2 commercial pods 4 naval pods 20 drill ranks 10 local history 222 s light delay and virtual units rules">
+                  <div class="order-card-head">
+                    <strong>Ship Sim Bay</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOnboardShipSimBayRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOnboardShipSimBayRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Match Record Lifecycle &amp; Disjoint Live/Snapshot Persistence</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMatchRecordLifecycleRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchRecordLifecycleRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchRecordLifecycleRules.checkQuestCommand)}>
+                      Quests
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="match record lifecycle 8 states 3 terminal 2 private running documents 4 disjoint key spaces boot only visibility and strict schema rules">
+                  <div class="order-card-head">
+                    <strong>Match Lifecycle</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMatchRecordLifecycleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchRecordLifecycleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
