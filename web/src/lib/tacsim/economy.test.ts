@@ -475,6 +475,8 @@ import {
   buildMindTraceFeedRulesAdvisor,
   buildMindStandardStarterRulesAdvisor,
   buildMindMeteredStockHelpersRulesAdvisor,
+  buildMindSealedRunnerInstallRulesAdvisor,
+  buildArenaStateHashFoldRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11341,5 +11343,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stk.checkMindsCommand).toBe("+minds");
     expect(stk.checkCoreCommand).toBe("+core");
     expect(stk.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave WN: exposes sealed mind runner installation (3 engines, shared SHA-256 compile) and deterministic state hash v2 (8 B fold, 3 tempos) rules", () => {
+    // 1. Sealed Mind Runner Installation
+    const sld = buildMindSealedRunnerInstallRulesAdvisor({});
+    expect(sld.status).toBe("mind_sealed_runner_install_rules_ready");
+    expect(sld.sealEnginesCount).toBe(3);
+    expect(sld.installErrorKindsCount).toBe(2);
+    expect(sld.sharedCompilationBySourceSha256).toBe(true);
+    expect(sld.allOrNothingNeverSwapsMind).toBe(true);
+    expect(sld.singleHullInstallPreservesPeers).toBe(true);
+    expect(sld.rules).toHaveLength(3);
+    expect(sld.checkMindsCommand).toBe("+minds");
+    expect(sld.checkPlansCommand).toBe("+sortie/plans");
+    expect(sld.checkCoreCommand).toBe("+core");
+
+    // 2. Deterministic State Hash v2 Fold
+    const hsh = buildArenaStateHashFoldRulesAdvisor({});
+    expect(hsh.status).toBe("arena_state_hash_fold_rules_ready");
+    expect(hsh.hashVersion).toBe(2);
+    expect(hsh.foldWordBytes).toBe(8);
+    expect(hsh.crossTempoTestRatesCount).toBe(3);
+    expect(hsh.quantizedIntegersOnlyNoFloatOrWallTime).toBe(true);
+    expect(hsh.fieldWalkReplacesJsonForNoticesAndIntents).toBe(true);
+    expect(hsh.fnv1aPreservedForRngAndDesignators).toBe(true);
+    expect(hsh.rules).toHaveLength(3);
+    expect(hsh.checkPlansCommand).toBe("+sortie/plans");
+    expect(hsh.checkTvCommand).toBe("+tv");
+    expect(hsh.checkMindsCommand).toBe("+minds");
   });
 });
