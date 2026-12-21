@@ -573,6 +573,8 @@ import {
   buildTacticsDetachmentRosterRulesAdvisor,
   buildTacticsDetachmentOrderBookRulesAdvisor,
   buildTacticsIcCustodyRulesAdvisor,
+  buildInventoryRecordLineageRulesAdvisor,
+  buildInventoryPoolGuardRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12924,5 +12926,45 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(icc.checkTvCommand).toBe("+tv");
     expect(icc.checkPlansCommand).toBe("+sortie/plans");
     expect(icc.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave YK: exposes inventory record lineage & marker-ring bounds (256 pools, 512 lots, depth 32, 128 ring) and atomic pool/guard causal rules (11 families, 80-hex marker, 2-lookup guard)", () => {
+    // 1. Inventory Pool, Lot Lineage & Marker-Ring Bounds
+    const rec = buildInventoryRecordLineageRulesAdvisor({});
+    expect(rec.status).toBe("inventory_record_lineage_marker_ring_rules_ready");
+    expect(rec.maxPoolsPerEndpoint).toBe(256);
+    expect(rec.maxLotsPerEndpoint).toBe(512);
+    expect(rec.maxLotParents).toBe(16);
+    expect(rec.maxLineageDepth).toBe(32);
+    expect(rec.reservationTtlIcDays).toBe(7);
+    expect(rec.maxPoolQuantity).toBe(1000000000000);
+    expect(rec.maxLotQuantity).toBe(1000000000);
+    expect(rec.maxTrancheAbsorbed).toBe(256);
+    expect(rec.maxTrancheInherited).toBe(64);
+    expect(rec.maxTrancheGenerations).toBe(64);
+    expect(rec.maxRetainedTerminalReservations).toBe(32);
+    expect(rec.maxGrade).toBe(100);
+    expect(rec.maxRetainedMarkersPerEndpoint).toBe(32);
+    expect(rec.markerRetentionRealSecs).toBe(86400);
+    expect(rec.maxMarkerRing).toBe(128);
+    expect(rec.maxRingEvictionsPerPush).toBe(8);
+    expect(rec.rules).toHaveLength(3);
+    expect(rec.checkMarketCommand).toBe("+market");
+    expect(rec.checkBayCommand).toBe("+bay ship");
+    expect(rec.checkWorksCommand).toBe("+works");
+
+    // 2. Inventory Pool Atomic Pair, Causal IDs & Reservation Guard
+    const pol = buildInventoryPoolGuardRulesAdvisor({});
+    expect(pol.status).toBe("inventory_pool_guard_causal_rules_ready");
+    expect(pol.typedInventoryFamiliesCount).toBe(11);
+    expect(pol.markerCausalMaxBytes).toBe(512);
+    expect(pol.derivedMarkerIdHexLen).toBe(80);
+    expect(pol.reservationGuardPointLookups).toBe(2);
+    expect(pol.causalDerivationEnsuresIdenticalReplayPostImage).toBe(true);
+    expect(pol.guardRejectsForeignProviderMissingOrTerminalReservation).toBe(true);
+    expect(pol.rules).toHaveLength(3);
+    expect(pol.checkMarketCommand).toBe("+market");
+    expect(pol.checkWorksCommand).toBe("+works");
+    expect(pol.checkBayCommand).toBe("+bay ship");
   });
 });

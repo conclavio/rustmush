@@ -648,6 +648,8 @@
     buildTacticsDetachmentRosterRulesAdvisor,
     buildTacticsDetachmentOrderBookRulesAdvisor,
     buildTacticsIcCustodyRulesAdvisor,
+    buildInventoryRecordLineageRulesAdvisor,
+    buildInventoryPoolGuardRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4504,6 +4506,12 @@
   );
   const liveTacticsIcCustodyRules = $derived(
     buildTacticsIcCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryRecordLineageRules = $derived(
+    buildInventoryRecordLineageRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryPoolGuardRules = $derived(
+    buildInventoryPoolGuardRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25263,6 +25271,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsIcCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Inventory Pool, Lot Lineage &amp; Marker-Ring Bounds (256 Pools · 128 Ring)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryRecordLineageRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryRecordLineageRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryRecordLineageRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="inventory pool lot lineage and marker ring bounds 256 pools 512 lots 16 parents depth 32 64 tranche gens 7 ic day holds and 128 marker ring 24h real lock rules">
+                  <div class="order-card-head">
+                    <strong>Inventory Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryRecordLineageRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryRecordLineageRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Inventory Pool Atomic Pair, Causal IDs &amp; 2-Lookup Guard</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryPoolGuardRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryPoolGuardRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryPoolGuardRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="inventory pool atomic scalar book pair 11 typed families causal replay identical ids 80 hex offer time markers and 2 point lookup reservation guard rules">
+                  <div class="order-card-head">
+                    <strong>Pool &amp; Hold Guard</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryPoolGuardRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryPoolGuardRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
