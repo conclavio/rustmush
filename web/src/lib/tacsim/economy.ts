@@ -63272,3 +63272,125 @@ export function buildRollAuthorWithdrawalFenceRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface RollRegistryRevocationFenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollRegistryRevocationFenceRulesPlan {
+  revocationCapability: string;
+  requiredReason: string;
+  revocableTermPhasesCount: number;
+  oldEvidenceAndCapturedSortiesStayImmutable: boolean;
+  newTermRequiresNormalFreshAdmission: boolean;
+  rules: RollRegistryRevocationFenceRuleRow[];
+  status: "roll_registry_revocation_fence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildRollRegistryRevocationFenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollRegistryRevocationFenceRulesPlan {
+  const rules: RollRegistryRevocationFenceRuleRow[] = [
+    {
+      id: "sanctions_one_accepted_term_while_keeping_evidence_and_sorties_immutable",
+      label: "Sanctions One Accepted License Term; Old Evidence & Sorties Stay Immutable",
+      valueText: "Capability roll.registry.revoke · Reason RegistryReview · Fresh admission for new terms",
+      detail: "Registry revocation sanctions a single accepted license term while preserving historical evidence and captured sorties as immutable; obtaining any later term requires full normal fresh admission.",
+    },
+    {
+      id: "revocation_fence_requires_active_or_grace_term_phase_at_world_ic_now",
+      label: "RevocationFence Requires Live Active Or Grace Term Phase At World IC Time",
+      valueText: "2 revocable phases (Active, Grace) · NotEffective or Lapsed returns Stale",
+      detail: "At prepare, RevocationFence evaluates the term window at current world IC seconds and admits revocation solely during Active or Grace phases, refusing stale or already-lapsed terms.",
+    },
+    {
+      id: "live_org_authority_recheck_with_pending_and_resale_root_tracking",
+      label: "Re-Checks Live Org Authority & Preserves Charter-Pending / Paid-Resale Roots",
+      valueText: "Self-actor & empty targets · Rechecks action, commit, actor, license ID & Org grant",
+      detail: "RevocationFence re-parses the canonical numeric license ID, re-verifies live Org standing on roll.registry.revoke at the IC timestamp, and retains optional charter-pending and paid-resale root tracking.",
+    },
+  ];
+  return {
+    revocationCapability: "roll.registry.revoke",
+    requiredReason: "RegistryReview",
+    revocableTermPhasesCount: 2,
+    oldEvidenceAndCapturedSortiesStayImmutable: true,
+    newTermRequiresNormalFreshAdmission: true,
+    rules,
+    status: "roll_registry_revocation_fence_rules_ready",
+    statusLabel: "roll.registry.revoke · Active/Grace Only · Immutable Sorties · Fresh Admission",
+    advisoryNote:
+      "Registry license revocation requires live Org authorization on roll.registry.revoke with reason RegistryReview during Active or Grace phases, leaves captured sorties and old evidence immutable, and requires normal fresh admission for any new term.",
+    checkMindsCommand: "+minds",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface RollClosedServiceGuardsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollClosedServiceGuardsRulesPlan {
+  guardKind: string;
+  closedServiceBranchesCount: number;
+  eachBranchAcceptsOnlyOwnRetainedOpaqueIntent: boolean;
+  noExtensibleValidatorListOrGenericBypass: boolean;
+  rules: RollClosedServiceGuardsRuleRow[];
+  status: "roll_closed_service_guards_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRollClosedServiceGuardsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollClosedServiceGuardsRulesPlan {
+  const rules: RollClosedServiceGuardsRuleRow[] = [
+    {
+      id: "single_closed_capability_guard_validator_across_four_active_services",
+      label: "Single Closed Capability Guard Validator Covers Exactly Four Active Services",
+      valueText: "AuthorityGuardKind::Capability · 4 branches (facts, rating recall, charter_pending, paid_resale)",
+      detail: "Roll registers one closed AuthorityGuardKind::Capability validator enumerating exactly four active service branches (facts, rating reconformance recall, charter_pending, and paid_resale) with no extensible plugin list.",
+    },
+    {
+      id: "each_branch_accepts_only_its_own_retained_opaque_intent",
+      label: "Each Service Branch Accepts Strictly Its Own Retained Opaque Intent",
+      valueText: "Exact opaque-intent match per branch · Zero cross-service intent reuse",
+      detail: "Every service branch validates only its own retained opaque intent record so a guard artifact minted for one Roll workflow can never validate or substitute inside another branch.",
+    },
+    {
+      id: "zero_generic_service_authority_or_current_rights_bypass",
+      label: "Zero Generic Service Authority Or Current-Rights Bypass Path",
+      valueText: "No wildcard service authority · No current-rights bypass · Fail-closed check",
+      detail: "Refusing any generic service authority or current-rights shortcut ensures every Roll capability guard fails closed unless the exact underlying workflow intent remains live.",
+    },
+  ];
+  return {
+    guardKind: "Capability",
+    closedServiceBranchesCount: 4,
+    eachBranchAcceptsOnlyOwnRetainedOpaqueIntent: true,
+    noExtensibleValidatorListOrGenericBypass: true,
+    rules,
+    status: "roll_closed_service_guards_rules_ready",
+    statusLabel: "Closed Capability Guard · 4 Active Services · Own Opaque Intent · Zero Generic Bypass",
+    advisoryNote:
+      "Roll registers one closed AuthorityGuardKind::Capability validator across exactly four active services (facts, rating recall, charter_pending, paid_resale), where each branch accepts only its own retained opaque intent with zero generic bypass.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}

@@ -730,6 +730,8 @@
     buildRollOwnerQualificationFenceRulesAdvisor,
     buildRollIcClaimsHullAuthorityRulesAdvisor,
     buildRollAuthorWithdrawalFenceRulesAdvisor,
+    buildRollRegistryRevocationFenceRulesAdvisor,
+    buildRollClosedServiceGuardsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4832,6 +4834,12 @@
   );
   const liveRollAuthorWithdrawalFenceRules = $derived(
     buildRollAuthorWithdrawalFenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollRegistryRevocationFenceRules = $derived(
+    buildRollRegistryRevocationFenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollClosedServiceGuardsRules = $derived(
+    buildRollClosedServiceGuardsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27559,6 +27567,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRollAuthorWithdrawalFenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Registry License Term Revocation &amp; Active/Grace Fence (roll.registry.revoke)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollRegistryRevocationFenceRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollRegistryRevocationFenceRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollRegistryRevocationFenceRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll registry revocation capability roll.registry.revoke reason registry review active or grace phases only immutable old evidence and captured sorties and fresh admission for new term">
+                  <div class="order-card-head">
+                    <strong>Registry Revocation Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollRegistryRevocationFenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollRegistryRevocationFenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Closed Roll Capability Guard Validator (4 Active Services · Opaque Intents)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollClosedServiceGuardsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollClosedServiceGuardsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollClosedServiceGuardsRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll closed capability guard validator four explicit active services facts rating recall charter pending and paid resale own retained opaque intent and zero generic bypass">
+                  <div class="order-card-head">
+                    <strong>Closed Service Guards</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollClosedServiceGuardsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollClosedServiceGuardsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

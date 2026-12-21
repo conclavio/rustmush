@@ -655,6 +655,8 @@ import {
   buildRollOwnerQualificationFenceRulesAdvisor,
   buildRollIcClaimsHullAuthorityRulesAdvisor,
   buildRollAuthorWithdrawalFenceRulesAdvisor,
+  buildRollRegistryRevocationFenceRulesAdvisor,
+  buildRollClosedServiceGuardsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14371,5 +14373,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wdr.checkMindsCommand).toBe("+minds");
     expect(wdr.checkMarketCommand).toBe("+market");
     expect(wdr.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave ZZ: exposes Registry Revocation Fence and Closed Roll Service Guards rules", () => {
+    // 1. Registry License Term Revocation & Active/Grace Fence
+    const rev = buildRollRegistryRevocationFenceRulesAdvisor({});
+    expect(rev.status).toBe("roll_registry_revocation_fence_rules_ready");
+    expect(rev.revocationCapability).toBe("roll.registry.revoke");
+    expect(rev.requiredReason).toBe("RegistryReview");
+    expect(rev.revocableTermPhasesCount).toBe(2);
+    expect(rev.oldEvidenceAndCapturedSortiesStayImmutable).toBe(true);
+    expect(rev.newTermRequiresNormalFreshAdmission).toBe(true);
+    expect(rev.rules).toHaveLength(3);
+    expect(rev.checkMindsCommand).toBe("+minds");
+    expect(rev.checkCoopCommand).toBe("+coop");
+    expect(rev.checkCreditCommand).toBe("+credit");
+
+    // 2. Closed Roll Capability Guard Validator
+    const svg = buildRollClosedServiceGuardsRulesAdvisor({});
+    expect(svg.status).toBe("roll_closed_service_guards_rules_ready");
+    expect(svg.guardKind).toBe("Capability");
+    expect(svg.closedServiceBranchesCount).toBe(4);
+    expect(svg.eachBranchAcceptsOnlyOwnRetainedOpaqueIntent).toBe(true);
+    expect(svg.noExtensibleValidatorListOrGenericBypass).toBe(true);
+    expect(svg.rules).toHaveLength(3);
+    expect(svg.checkMindsCommand).toBe("+minds");
+    expect(svg.checkMarketCommand).toBe("+market");
+    expect(svg.checkCoopCommand).toBe("+coop");
   });
 });

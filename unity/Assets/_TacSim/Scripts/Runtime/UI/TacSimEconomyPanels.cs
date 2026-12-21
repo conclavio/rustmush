@@ -3178,6 +3178,12 @@ namespace TacSim.UI
         private Button _rllWdrMindsBtn;
         private Button _rllWdrMarketBtn;
         private Button _rllWdrCreditBtn;
+        private Button _rllRevMindsBtn;
+        private Button _rllRevCoopBtn;
+        private Button _rllRevCreditBtn;
+        private Button _rllSvgMindsBtn;
+        private Button _rllSvgMarketBtn;
+        private Button _rllSvgCoopBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3284,6 +3290,8 @@ namespace TacSim.UI
         public RollOwnerQualificationFenceRulesPlan LatestRollOwnerQualificationFenceRules { get; private set; }
         public RollIcClaimsHullAuthorityRulesPlan LatestRollIcClaimsHullAuthorityRules { get; private set; }
         public RollAuthorWithdrawalFenceRulesPlan LatestRollAuthorWithdrawalFenceRules { get; private set; }
+        public RollRegistryRevocationFenceRulesPlan LatestRollRegistryRevocationFenceRules { get; private set; }
+        public RollClosedServiceGuardsRulesPlan LatestRollClosedServiceGuardsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6252,6 +6260,12 @@ namespace TacSim.UI
                 "rll_wdr_minds" => _rllWdrMindsBtn,
                 "rll_wdr_market" => _rllWdrMarketBtn,
                 "rll_wdr_credit" => _rllWdrCreditBtn,
+                "rll_rev_minds" => _rllRevMindsBtn,
+                "rll_rev_coop" => _rllRevCoopBtn,
+                "rll_rev_credit" => _rllRevCreditBtn,
+                "rll_svg_minds" => _rllSvgMindsBtn,
+                "rll_svg_market" => _rllSvgMarketBtn,
+                "rll_svg_coop" => _rllSvgCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9955,6 +9969,14 @@ namespace TacSim.UI
             _rllWdrMindsBtn = null;
             _rllWdrMarketBtn = null;
             _rllWdrCreditBtn = null;
+            LatestRollRegistryRevocationFenceRules = null;
+            LatestRollClosedServiceGuardsRules = null;
+            _rllRevMindsBtn = null;
+            _rllRevCoopBtn = null;
+            _rllRevCreditBtn = null;
+            _rllSvgMindsBtn = null;
+            _rllSvgMarketBtn = null;
+            _rllSvgCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -17185,6 +17207,14 @@ namespace TacSim.UI
             _rllWdrMindsBtn = null;
             _rllWdrMarketBtn = null;
             _rllWdrCreditBtn = null;
+            LatestRollRegistryRevocationFenceRules = null;
+            LatestRollClosedServiceGuardsRules = null;
+            _rllRevMindsBtn = null;
+            _rllRevCoopBtn = null;
+            _rllRevCreditBtn = null;
+            _rllSvgMindsBtn = null;
+            _rllSvgMarketBtn = null;
+            _rllSvgCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -28559,6 +28589,36 @@ namespace TacSim.UI
                 SetRect(_rllWdrMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rllWdrCreditBtn = CreateButton(wdrcZy.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wdrCreditCmdZy));
                 SetRect(_rllWdrCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRollRegistryRevocationFenceRules = TacSimEconomyParsers.BuildRollRegistryRevocationFenceRulesAdvisor(tradeForIndustry);
+                var revZz = LatestRollRegistryRevocationFenceRules;
+                var revcZz = CreateCardRow(_industryOrderCardsRoot, "RollRegistryRevocationFenceRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var revlZz = CreateText(revcZz.transform, $"[REG REV: {revZz.StatusLabel}] {revZz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(revlZz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string revMindsCmdZz = revZz.CheckMindsCommand;
+                string revCoopCmdZz = revZz.CheckCoopCommand;
+                string revCreditCmdZz = revZz.CheckCreditCommand;
+                _rllRevMindsBtn = CreateButton(revcZz.transform, "MINDS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(revMindsCmdZz));
+                SetRect(_rllRevMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rllRevCoopBtn = CreateButton(revcZz.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(revCoopCmdZz));
+                SetRect(_rllRevCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rllRevCreditBtn = CreateButton(revcZz.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(revCreditCmdZz));
+                SetRect(_rllRevCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRollClosedServiceGuardsRules = TacSimEconomyParsers.BuildRollClosedServiceGuardsRulesAdvisor(tradeForIndustry);
+                var svgZz = LatestRollClosedServiceGuardsRules;
+                var svgcZz = CreateCardRow(_industryOrderCardsRoot, "RollClosedServiceGuardsRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var svglZz = CreateText(svgcZz.transform, $"[SVC GRD: {svgZz.StatusLabel}] {svgZz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(svglZz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string svgMindsCmdZz = svgZz.CheckMindsCommand;
+                string svgMarketCmdZz = svgZz.CheckMarketCommand;
+                string svgCoopCmdZz = svgZz.CheckCoopCommand;
+                _rllSvgMindsBtn = CreateButton(svgcZz.transform, "MINDS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(svgMindsCmdZz));
+                SetRect(_rllSvgMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rllSvgMarketBtn = CreateButton(svgcZz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(svgMarketCmdZz));
+                SetRect(_rllSvgMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rllSvgCoopBtn = CreateButton(svgcZz.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(svgCoopCmdZz));
+                SetRect(_rllSvgCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
