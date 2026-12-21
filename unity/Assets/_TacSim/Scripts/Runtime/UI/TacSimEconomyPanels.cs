@@ -2274,6 +2274,15 @@ namespace TacSim.UI
         private Button _dlbOrdMindsBtn;
         public ProfileRuntimeSwitchRulesPlan LatestProfileRuntimeSwitchRules { get; private set; }
         public SquadOrderSemanticsRulesPlan LatestSquadOrderSemanticsRules { get; private set; }
+        // Wave VL (PR 199): Trial-Only Physical Meter + sky.chart Grid Panel
+        private Button _phyMtrMindsBtn;
+        private Button _phyMtrCoreBtn;
+        private Button _phyMtrPlansBtn;
+        private Button _skyChtChartBtn;
+        private Button _skyChtShipBtn;
+        private Button _skyChtMarketBtn;
+        public TrialPhysicalMeterRulesPlan LatestTrialPhysicalMeterRules { get; private set; }
+        public SkyChartPanelRulesPlan LatestSkyChartPanelRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4534,6 +4543,12 @@ namespace TacSim.UI
                 "dlb_ord_plans" => _dlbOrdPlansBtn,
                 "dlb_ord_crew" => _dlbOrdCrewBtn,
                 "dlb_ord_minds" => _dlbOrdMindsBtn,
+                "phy_mtr_minds" => _phyMtrMindsBtn,
+                "phy_mtr_core" => _phyMtrCoreBtn,
+                "phy_mtr_plans" => _phyMtrPlansBtn,
+                "sky_cht_chart" => _skyChtChartBtn,
+                "sky_cht_ship" => _skyChtShipBtn,
+                "sky_cht_market" => _skyChtMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7293,6 +7308,14 @@ namespace TacSim.UI
             _dlbOrdPlansBtn = null;
             _dlbOrdCrewBtn = null;
             _dlbOrdMindsBtn = null;
+            LatestTrialPhysicalMeterRules = null;
+            LatestSkyChartPanelRules = null;
+            _phyMtrMindsBtn = null;
+            _phyMtrCoreBtn = null;
+            _phyMtrPlansBtn = null;
+            _skyChtChartBtn = null;
+            _skyChtShipBtn = null;
+            _skyChtMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13579,6 +13602,14 @@ namespace TacSim.UI
             _dlbOrdPlansBtn = null;
             _dlbOrdCrewBtn = null;
             _dlbOrdMindsBtn = null;
+            LatestTrialPhysicalMeterRules = null;
+            LatestSkyChartPanelRules = null;
+            _phyMtrMindsBtn = null;
+            _phyMtrCoreBtn = null;
+            _phyMtrPlansBtn = null;
+            _skyChtChartBtn = null;
+            _skyChtShipBtn = null;
+            _skyChtMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21363,6 +21394,37 @@ namespace TacSim.UI
                 SetRect(_dlbOrdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _dlbOrdMindsBtn = CreateButton(ordcVk.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ordMindsCmdVk));
                 SetRect(_dlbOrdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VL (PR 199): Trial-Only Physical Meter + sky.chart Grid Panel
+                LatestTrialPhysicalMeterRules = TacSimEconomyParsers.BuildTrialPhysicalMeterRulesAdvisor(tradeForIndustry);
+                var phyVl = LatestTrialPhysicalMeterRules;
+                var phycVl = CreateCardRow(_industryOrderCardsRoot, "TrialPhysicalMeterCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var phylVl = CreateText(phycVl.transform, $"[PHYSICAL METER: {phyVl.StatusLabel}] {phyVl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(phylVl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string phyMindsCmdVl = phyVl.CheckMindsCommand;
+                string phyCoreCmdVl = phyVl.CheckCoreCommand;
+                string phyPlansCmdVl = phyVl.CheckSortiePlansCommand;
+                _phyMtrMindsBtn = CreateButton(phycVl.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(phyMindsCmdVl));
+                SetRect(_phyMtrMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _phyMtrCoreBtn = CreateButton(phycVl.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(phyCoreCmdVl));
+                SetRect(_phyMtrCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _phyMtrPlansBtn = CreateButton(phycVl.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(phyPlansCmdVl));
+                SetRect(_phyMtrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSkyChartPanelRules = TacSimEconomyParsers.BuildSkyChartPanelRulesAdvisor(tradeForIndustry);
+                var skyVl = LatestSkyChartPanelRules;
+                var skycVl = CreateCardRow(_industryOrderCardsRoot, "SkyChartPanelCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var skylVl = CreateText(skycVl.transform, $"[SKY CHART: {skyVl.StatusLabel}] {skyVl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(skylVl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string skyChartCmdVl = skyVl.CheckChartCommand;
+                string skyShipCmdVl = skyVl.CheckShipCommand;
+                string skyMarketCmdVl = skyVl.CheckMarketCommand;
+                _skyChtChartBtn = CreateButton(skycVl.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(skyChartCmdVl));
+                SetRect(_skyChtChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _skyChtShipBtn = CreateButton(skycVl.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(skyShipCmdVl));
+                SetRect(_skyChtShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _skyChtMarketBtn = CreateButton(skycVl.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(skyMarketCmdVl));
+                SetRect(_skyChtMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

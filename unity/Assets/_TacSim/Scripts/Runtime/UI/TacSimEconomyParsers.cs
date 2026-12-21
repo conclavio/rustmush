@@ -30774,6 +30774,55 @@ namespace TacSim.UI
             plan.Rules.Add(new SquadOrderSemanticsRuleRow { Id = "three_closed_fire_cap_range_bands_matching_cockpit_contacts", Label = "3 Closed Fire-Cap Range Bands Matching Cockpit Contacts", ValueText = "Close · Effective · Far (unrestricted) · beyond excluded", Detail = "Fire-cap ceilings select strictly from 3 closed RangeBand steps (Close, Effective, Far) matching cockpit contact distance labels; beyond-range is never an order cap and Far leaves fire range unrestricted." });
             return plan;
         }
+
+        public static TrialPhysicalMeterRulesPlan BuildTrialPhysicalMeterRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TrialPhysicalMeterRulesPlan
+            {
+                MinMeteredUnits = 1,
+                MaxMeteredUnits = 2,
+                MaxPendingPerUnit = 64,
+                RomBindingCapBytes = 131072,
+                TrackedThinkKindsCount = 3,
+                RefusesCoreClassZeroAndDirtyInitialState = true,
+                WitnessNeverSubstitutesForTestedCoverage = true,
+                Status = "trial_physical_meter_rules_ready",
+                StatusLabel = "1–2 Metered Units · 64 Pending Cap · 128 KiB ROM Cap · 3 Think Kinds · Begin-Witness Fence",
+                AdvisoryNote = "Registry physical trials meter 1–2 non-Class-0 units from a clean initial state (max 64 pending/unit), derive Class-0 ROM bindings non-mutatingly under a 128 KiB (131,072 B) serialized cap, and record 3 think kinds (Tested, Degraded, Rom) plus faults and cancellations under a begin-witness digest that never substitutes for tested coverage.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new TrialPhysicalMeterRuleRow { Id = "trial_only_settled_boundary_and_clean_initial_state_gate", Label = "Trial-Only Boundary Meter (1–2 Units, Non-Zero Core & Clean Initial State)", ValueText = "1–2 metered units · never CoreClass Zero · think_seq = 0 · max 64 pending/unit", Detail = "Registry physical metering operates strictly as a trial-only observer at the settled arena boundary over 1 to 2 non-Class-0 units starting from a completely clean state (think_seq 0, zero pending/dropped/strikes/traces/diagnostic override, capped at 64 pending thinks per unit)." });
+            plan.Rules.Add(new TrialPhysicalMeterRuleRow { Id = "uninstalled_clone_rom_binding_and_128kib_cap", Label = "Non-Mutating Clone Class-0 ROM Derivation & 128 KiB Binding Cap", ValueText = "128 KiB (131,072 B) serialized cap · derived on uninstalled clone · refuses bound error", Detail = "The meter derives the exact Class-0 ROM binding on an uninstalled arena clone without mutating live match state, capping serialized binding evidence at 128 KiB (131,072 bytes) and refusing oversized bindings immediately." });
+            plan.Rules.Add(new TrialPhysicalMeterRuleRow { Id = "three_think_kinds_fault_accounting_and_witness_digest", Label = "3 Think Kinds, Fault/Cancel Accounting & Begin-Witness Digest", ValueText = "Tested · Degraded · Rom · ops faults, refusals, canceled uncalled/pending · begin witness v1", Detail = "Physical summaries count all 3 think kinds (Tested, Degraded, Rom) alongside operation faults, refusals, and canceled uncalled or pending thinks, anchored by a begin-witness digest that authenticates the run without ever substituting for tested-source coverage." });
+            return plan;
+        }
+
+        public static SkyChartPanelRulesPlan BuildSkyChartPanelRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SkyChartPanelRulesPlan
+            {
+                SchemaVersion = 1,
+                GridWidth = 60,
+                GridHeight = 28,
+                OrbitDotStepDeg = 5,
+                NamedBodyGlyphsCount = 16,
+                RadialKneeTenthsAu = 3,
+                PulledNeverPushedWithPerActorRateLimit = true,
+                ViewerVantageDrawnLastOverNeighbors = true,
+                Status = "sky_chart_panel_rules_ready",
+                StatusLabel = "60x28 Grid + Vector Frame · 0.3 AU Log Radial Scale · 16 Body Glyphs · Pulled Rate-Limited Keyframe",
+                AdvisoryNote = "The sky.chart v1 feed delivers one pulled, per-actor rate-limited keyframe carrying a 60x28 grid (5-degree orbit rings, 16 fixed body glyphs, viewer vantage always drawn last over neighbors), vector positions on the shared 0.3 AU logarithmic radial curve, and server text lines.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new SkyChartPanelRuleRow { Id = "sky_chart_one_frame_three_renders_and_pulled_rate_limit", Label = "One Keyframe, Three Renders (TUI, Line & Web) — Pulled Never Pushed", ValueText = "sky.chart v1 · 60x28 grid + vector chart + text lines · per-actor rate limit", Detail = "Each sky.chart subscription answers one pulled keyframe containing the 60x28 flat grid (TUI and line fallback), vector heliocentric data for Web rendering, and exact text lines, protected by a per-actor rate limiter and planned empty for the port's program hull (helm charts plan actual load)." });
+            plan.Rules.Add(new SkyChartPanelRuleRow { Id = "logarithmic_radial_scale_knee_point_three_au", Label = "Logarithmic Radial Scale (Knee 0.3 AU) Shared Across Server & Web", ValueText = "R0 = 0.3 AU · ln(1 + r/R0) / ln(1 + au_max/R0) · 2:1 cell aspect · 5 deg ring dots", Detail = "Orbits map via ln(1 + r / 0.3 AU) / ln(1 + au_max / 0.3 AU) on a 2:1 column-to-row aspect with orbit rings dotted every 5 degrees so Mercury, Earth, Mars, the Belt, and Saturn remain distinct rows on a single 28-row map." });
+            plan.Rules.Add(new SkyChartPanelRuleRow { Id = "sixteen_body_glyphs_shared_moon_cells_and_vantage_priority", Label = "16 Named Body Glyphs, Parent-Cell Moons & Viewer-Vantage Priority", ValueText = "16 body letters · Sun * · orbit . · route : · viewer body drawn last over neighbors", Detail = "Sixteen core lane bodies claim fixed glyphs while moons share their parent's cell without cluttering the map; nearest bodies claim cells first, except the viewer's own vantage body which always renders last so neighbors never hide your port." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41758,5 +41807,58 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class TrialPhysicalMeterRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TrialPhysicalMeterRulesPlan
+    {
+        public int MinMeteredUnits = 1;
+        public int MaxMeteredUnits = 2;
+        public int MaxPendingPerUnit = 64;
+        public int RomBindingCapBytes = 131072;
+        public int TrackedThinkKindsCount = 3;
+        public bool RefusesCoreClassZeroAndDirtyInitialState = true;
+        public bool WitnessNeverSubstitutesForTestedCoverage = true;
+        public List<TrialPhysicalMeterRuleRow> Rules { get; } = new List<TrialPhysicalMeterRuleRow>();
+        public string Status = "trial_physical_meter_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SkyChartPanelRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SkyChartPanelRulesPlan
+    {
+        public int SchemaVersion = 1;
+        public int GridWidth = 60;
+        public int GridHeight = 28;
+        public int OrbitDotStepDeg = 5;
+        public int NamedBodyGlyphsCount = 16;
+        public int RadialKneeTenthsAu = 3;
+        public bool PulledNeverPushedWithPerActorRateLimit = true;
+        public bool ViewerVantageDrawnLastOverNeighbors = true;
+        public List<SkyChartPanelRuleRow> Rules { get; } = new List<SkyChartPanelRuleRow>();
+        public string Status = "sky_chart_panel_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
     }
 }
