@@ -633,6 +633,8 @@ import {
   buildHousingTenancyLadderRulesAdvisor,
   buildHousingQuarantineRulesAdvisor,
   buildPropagationRelayRoutingRulesAdvisor,
+  buildPropagationAdmissionPoolsRulesAdvisor,
+  buildOrgAuthorizationEngineRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14015,5 +14017,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rtg.checkRelayPairCommand).toBe("+relaypair");
     expect(rtg.checkRelayFleetCommand).toBe("+relayfleet");
     expect(rtg.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave ZO: exposes Propagation Admission Pools and Org Authorization Engine rules", () => {
+    // 1. Propagation Traffic Admission Pools & Control Reserve
+    const adm = buildPropagationAdmissionPoolsRulesAdvisor({});
+    expect(adm.status).toBe("propagation_admission_pools_rules_ready");
+    expect(adm.producerPoolsCount).toBe(4);
+    expect(adm.maxPrincipalPending).toBe(32);
+    expect(adm.maxPrincipalControlPending).toBe(16);
+    expect(adm.maxPrincipalEnvelopes).toBe(256);
+    expect(adm.maxOrgEnvelopes).toBe(512);
+    expect(adm.maxProducerPending).toBe(48);
+    expect(adm.maxExternalData).toBe(64);
+    expect(adm.controlReserve).toBe(16);
+    expect(adm.externalDataCannotConsumeTacticalOrControlReserve).toBe(true);
+    expect(adm.sourceReservationChargedOnceThroughTerminalReceipt).toBe(true);
+    expect(adm.rules).toHaveLength(3);
+    expect(adm.checkRelayPairCommand).toBe("+relaypair");
+    expect(adm.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(adm.checkCoopCommand).toBe("+coop");
+
+    // 2. Org Default-Deny Authorization & Live Delegation Engine
+    const aut = buildOrgAuthorizationEngineRulesAdvisor({});
+    expect(aut.status).toBe("org_authorization_engine_rules_ready");
+    expect(aut.denyReasonsCount).toBe(6);
+    expect(aut.defaultDenyWithExplicitDenyAlwaysWinning).toBe(true);
+    expect(aut.unresolvablePredicateSuppressesAllowAndSatisfiesDeny).toBe(true);
+    expect(aut.delegationFullyReResolvesLiveSourceEveryCall).toBe(true);
+    expect(aut.existenceRevealingDenialsCollapsedToNoAuthorityPublicly).toBe(true);
+    expect(aut.inactiveOrgOrRetiredScopeDeniesBeforeGrantsOrPolicies).toBe(true);
+    expect(aut.rules).toHaveLength(3);
+    expect(aut.checkCoopCommand).toBe("+coop");
+    expect(aut.checkCreditCommand).toBe("+credit");
+    expect(aut.checkCrewCommand).toBe("+sortie/crew");
   });
 });

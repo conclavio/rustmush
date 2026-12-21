@@ -61856,3 +61856,139 @@ export function buildPropagationRelayRoutingRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface PropagationAdmissionPoolsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationAdmissionPoolsRulesPlan {
+  producerPoolsCount: number;
+  maxPrincipalPending: number;
+  maxPrincipalControlPending: number;
+  maxPrincipalEnvelopes: number;
+  maxOrgEnvelopes: number;
+  maxProducerPending: number;
+  maxExternalData: number;
+  controlReserve: number;
+  externalDataCannotConsumeTacticalOrControlReserve: boolean;
+  sourceReservationChargedOnceThroughTerminalReceipt: boolean;
+  rules: PropagationAdmissionPoolsRuleRow[];
+  status: "propagation_admission_pools_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildPropagationAdmissionPoolsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationAdmissionPoolsRulesPlan {
+  const rules: PropagationAdmissionPoolsRuleRow[] = [
+    {
+      id: "four_isolated_producer_pools_protect_tactical_headroom_and_16_control_reserve",
+      label: "4 Producer Pools Protect Tactical Headroom & 16-Slot Control Reserve",
+      valueText: "4 pools (Mail, Channel, Tactical, Control) · Max 64 external data · 16 control reserve · 48/producer",
+      detail: "Admission assigns every message server-side across Mail, Channel, Tactical, and Control (no client pool choice), capping external mail/channel data at 64 so bulk traffic can never starve tactical traffic or the 16-slot control reserve.",
+    },
+    {
+      id: "per_principal_and_per_organization_pending_and_retained_envelope_quotas",
+      label: "Per-Principal (32 Pending / 16 Control / 256 Retained) & Per-Org (512 Retained) Caps",
+      valueText: "32 pending/actor · 16 pending control/actor · 256 retained/actor · 512 retained/organization",
+      detail: "Non-reapable envelopes cap at 256 per actor and 512 per organization (32 pending and 16 pending control per actor) so no single actor or organization can exhaust the global relay store.",
+    },
+    {
+      id: "single_counted_source_reservations_through_terminal_receipt_without_dropping_existing",
+      label: "Durable Source Reservations Count Once Through Return & Grandfather Existing Work",
+      valueText: "Outbound -> return -> completion uses 1 slot · Existing traffic never dropped on quota upgrades",
+      detail: "Admission counts durable source reservations and accepted envelopes exactly once—keeping mail charged on one slot through return receipts—and grandfathers pre-existing traffic on upgrade rather than dropping in-flight messages.",
+    },
+  ];
+  return {
+    producerPoolsCount: 4,
+    maxPrincipalPending: 32,
+    maxPrincipalControlPending: 16,
+    maxPrincipalEnvelopes: 256,
+    maxOrgEnvelopes: 512,
+    maxProducerPending: 48,
+    maxExternalData: 64,
+    controlReserve: 16,
+    externalDataCannotConsumeTacticalOrControlReserve: true,
+    sourceReservationChargedOnceThroughTerminalReceipt: true,
+    rules,
+    status: "propagation_admission_pools_rules_ready",
+    statusLabel: "4 Pools · 64 External / 16 Control Reserve · 32/256 Actor · 512 Org Envelopes",
+    advisoryNote:
+      "Relay admission isolates 4 server-assigned pools (Mail, Channel, Tactical, Control) with a 64 external cap, 48 producer cap, 16-slot control reserve, 32 pending / 256 retained per actor, and 512 retained per organization, counting source reservations once.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface OrgAuthorizationEngineRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OrgAuthorizationEngineRulesPlan {
+  denyReasonsCount: number;
+  defaultDenyWithExplicitDenyAlwaysWinning: boolean;
+  unresolvablePredicateSuppressesAllowAndSatisfiesDeny: boolean;
+  delegationFullyReResolvesLiveSourceEveryCall: boolean;
+  existenceRevealingDenialsCollapsedToNoAuthorityPublicly: boolean;
+  inactiveOrgOrRetiredScopeDeniesBeforeGrantsOrPolicies: boolean;
+  rules: OrgAuthorizationEngineRuleRow[];
+  status: "org_authorization_engine_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+  checkCrewCommand: string;
+}
+
+export function buildOrgAuthorizationEngineRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OrgAuthorizationEngineRulesPlan {
+  const rules: OrgAuthorizationEngineRuleRow[] = [
+    {
+      id: "default_deny_formula_with_explicit_deny_override_and_fail_closed_predicates",
+      label: "Default-Deny Resolution, Explicit Deny Override & Fail-Closed Cross-Module Predicates",
+      valueText: "(grant OR policy_allow) AND NOT policy_deny · Unresolvable predicate blocks Allow & satisfies Deny",
+      detail: "Pure world-free authorization defaults to Deny, combines direct grants, active role grants, one-hop delegations, and policy allows, lets any matching Deny win unconditionally, and treats unresolvable predicates fail-closed.",
+    },
+    {
+      id: "live_source_re_resolution_for_delegations_and_whole_org_inactive_kill_switch",
+      label: "Full Live Re-Resolution For Delegations & Whole-Org Inactive/Retired Kill Switch",
+      valueText: "Delegations re-verify live expiry/delegable/scope every call · Inactive org/scope denies first",
+      detail: "Every delegation fully re-resolves its live source grant (existence, window, delegable flag, scope containment) instead of comparing revision numbers, and any retired scope or non-Active org denies before evaluating grants or policies.",
+    },
+    {
+      id: "six_staff_safe_deny_reasons_with_public_existence_hiding_and_internal_witness",
+      label: "6 Staff-Safe DenyReasons Collapse Existence Publicly & Keep AuthWitness Server-Internal",
+      valueText: "NoSuchScope & Inactive collapse into NoAuthority publicly · AuthWitness never exposed to actors",
+      detail: "Six typed DenyReason variants (NoAuthority, ExplicitDeny, AmountRequired, LimitExceeded, NoSuchScope, Inactive) hide hidden org existence publicly while AuthWitness stays strictly server-internal for staleness re-checks.",
+    },
+  ];
+  return {
+    denyReasonsCount: 6,
+    defaultDenyWithExplicitDenyAlwaysWinning: true,
+    unresolvablePredicateSuppressesAllowAndSatisfiesDeny: true,
+    delegationFullyReResolvesLiveSourceEveryCall: true,
+    existenceRevealingDenialsCollapsedToNoAuthorityPublicly: true,
+    inactiveOrgOrRetiredScopeDeniesBeforeGrantsOrPolicies: true,
+    rules,
+    status: "org_authorization_engine_rules_ready",
+    statusLabel: "Default-Deny · Deny Wins · Live Delegation Re-Resolve · 6 DenyReasons (Existence-Hidden)",
+    advisoryNote:
+      "Org authorization enforces default-deny ((grant OR policy_allow) AND NOT policy_deny), fails closed on unresolvable predicates, re-resolves live delegation sources every call, denies inactive orgs/retired scopes first, and hides existence across 6 DenyReasons.",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+    checkCrewCommand: "+sortie/crew",
+  };
+}
