@@ -32759,6 +32759,50 @@ namespace TacSim.UI
             plan.Rules.Add(new MindThinkContextRuleRow { Id = "one_think_per_thread_arc_sharing_and_independent_terrain_query_cap", Label = "One Think per Thread Sharing Arc View/Map With 16-Call Local Terrain Cap", ValueText = "Zero copy of 65,536-cell map · 16 terrain reads/think · Per-class line_to & slots caps from ThinkJob::profile", Detail = "ThinkContext holds cloned Arc handles to the arena's view and terrain map on the worker thread—avoiding terrain copies while independently tracking draws, line_to calls, and up to 16 charged local public-terrain reads per think." });
             return plan;
         }
+
+        public static DraftHoldingsRulesPlan BuildDraftHoldingsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DraftHoldingsRulesPlan
+            {
+                SelectionModesCount = 2,
+                MinimumAuthoredCoreClass = 1,
+                ExcludesMarkedDerivativesViaOriginalAccess = true,
+                CheckoutRevalidatesExactSavedPinUnderOwner = true,
+                DiagnosticAccessCheckedSeparatelyFromFrozenSeal = true,
+                Status = "draft_mind_holdings_checkout_rules_ready",
+                StatusLabel = "Follow vs Exact Pin · Class I-III · Marked Derivatives Blocked · Immutable Custody",
+                AdvisoryNote = "Saved draft mind holdings resolve Follow or exact Pin selections strictly under the authenticated owner, revalidating current ABI, Class I-III, source integrity, and original-access rights at checkout while checking diagnostic access separately from frozen seals.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new DraftHoldingsRuleRow { Id = "two_saved_selection_modes_follow_or_pin_scoped_to_authenticated_actor", Label = "2 Selection Modes (Follow vs Exact Pin) Scoped Strictly to Authenticated Actor", ValueText = "Follow stable mind ID or exact Pin (character, mind, revision, digest) · Display name cosmetic after resolve", Detail = "Character-owned saved minds resolve through SavedChoice strictly from the authenticated actor rather than any arbitrary owner in a request, binding either a Follow reference or an immutable Pin while rejecting cross-character or cross-mind pins." });
+            plan.Rules.Add(new DraftHoldingsRuleRow { Id = "checkout_revalidates_exact_pin_current_abi_class_and_original_access", Label = "Checkout Revalidates Exact Pin, Current ABI, Class I-III & Original Access", ValueText = "Rejects Class 0, mismatched ABI, quarantined/removed revisions & marked derivatives · Later edits never mutate seals", Detail = "Before freezing a saved draft into custody, checkout verifies current executable ABI, core class I through III, intact source digest, and require_original_access—blocking marked derivatives from the personal draft exception while leaving already-sealed matches immutable." });
+            plan.Rules.Add(new DraftHoldingsRuleRow { Id = "current_diagnostic_access_checked_separately_from_frozen_execution_seal", Label = "Diagnostic Source Access Resolved Separately From Active Frozen Execution Custody", ValueText = "Running sealed sorties continue uninterrupted · Live diagnostics verify current parent-rights & digest", Detail = "Checking live diagnostic source access for a Draft origin verifies the current RollStore revision digest and original-access rights independently, so active captured sorties keep flying without leaking revoked derivative diagnostics." });
+            return plan;
+        }
+
+        public static MindThinkPoolRulesPlan BuildMindThinkPoolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindThinkPoolRulesPlan
+            {
+                DefaultWorkerThreadsCount = 2,
+                FifoBatchAndJobOrderPreserved = true,
+                SaturationDelaysWakeNeverChangesResult = true,
+                EscapedWorkerPanicVoidsMatchWholeBatch = true,
+                ArenaLibraryIsolatedFromPoolModule = true,
+                Status = "mind_think_pool_fifo_rules_ready",
+                StatusLabel = "Stock 2 Workers · Shared World Pool · Strict FIFO Order · Escaped Panic Voids Match",
+                AdvisoryNote = "TacSim's world-shared MindPool (stock 2 pure-std workers) executes frozen CollectedThink batches strictly FIFO and returns answers in job order so saturation only adds wait latency, while any escaped runner panic fails the batch whole and voids the match.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new MindThinkPoolRuleRow { Id = "single_world_think_pool_shared_across_matches_and_space_bubbles", Label = "One Lazily Sized World Pool (Stock 2 Workers) Shared by Matches & Space Bubbles", ValueText = "Default 2 tacsim-mind-N std threads · Sized once from store config via PoolSlot · Isolated outside arena/", Detail = "Each server initializes one pure-std MindPool (default 2 worker threads) lazily through TacsimStore::mind_pool so both ground matches and space bubbles share the configured worker count without leaking pool types into the arena library." });
+            plan.Rules.Add(new MindThinkPoolRuleRow { Id = "strict_fifo_batch_queue_preserves_deterministic_job_order_under_load", Label = "Strict FIFO Batch & Job Order — Saturation Delays Wakes Without Changing Results", ValueText = "Head batch finishes before next batch starts · Answers returned in job order · Pure frozen CollectedThink inputs", Detail = "Workers pull jobs strictly first-in first-out from the head batch and deliver answers in job order before the next pulse or snapshot encode; heavy load shows up solely as pool_wait_us latency, never as a divergent sim outcome." });
+            plan.Rules.Add(new MindThinkPoolRuleRow { Id = "escaped_worker_panic_fails_whole_batch_and_voids_match_preserving_thread", Label = "Escaped Worker Panic Fails Whole Batch & Voids Match While Keeping Thread Alive", ValueText = "Sandbox panics fault normally · Escaped runner panic returns BatchFailed (unit, think_seq) -> Void match", Detail = "While sandbox-caught panics follow the runner fault label rule, any panic escaping a runner on a worker thread is caught to preserve the worker, fails the batch whole with BatchFailed, and voids the match cleanly." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45895,6 +45939,54 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckMindsCommand = "+minds";
         public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class DraftHoldingsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DraftHoldingsRulesPlan
+    {
+        public int SelectionModesCount = 2;
+        public int MinimumAuthoredCoreClass = 1;
+        public bool ExcludesMarkedDerivativesViaOriginalAccess = true;
+        public bool CheckoutRevalidatesExactSavedPinUnderOwner = true;
+        public bool DiagnosticAccessCheckedSeparatelyFromFrozenSeal = true;
+        public List<DraftHoldingsRuleRow> Rules { get; } = new List<DraftHoldingsRuleRow>();
+        public string Status = "draft_mind_holdings_checkout_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class MindThinkPoolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindThinkPoolRulesPlan
+    {
+        public int DefaultWorkerThreadsCount = 2;
+        public bool FifoBatchAndJobOrderPreserved = true;
+        public bool SaturationDelaysWakeNeverChangesResult = true;
+        public bool EscapedWorkerPanicVoidsMatchWholeBatch = true;
+        public bool ArenaLibraryIsolatedFromPoolModule = true;
+        public List<MindThinkPoolRuleRow> Rules { get; } = new List<MindThinkPoolRuleRow>();
+        public string Status = "mind_think_pool_fifo_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
         public string CheckTvCommand = "+tv";
     }
 }

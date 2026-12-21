@@ -503,6 +503,8 @@ import {
   buildMindCanonicalCardSchemaRulesAdvisor,
   buildMindRhaiRunnerRulesAdvisor,
   buildMindThinkContextRulesAdvisor,
+  buildDraftHoldingsRulesAdvisor,
+  buildMindThinkPoolRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11767,5 +11769,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ctx.checkMindsCommand).toBe("+minds");
     expect(ctx.checkPlansCommand).toBe("+sortie/plans");
     expect(ctx.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave XB: exposes saved draft holdings (Follow/Pin, Class I-III, original access) and world mind think pool (2 workers, FIFO, panic void) rules", () => {
+    // 1. Saved Draft Mind Holdings
+    const drf = buildDraftHoldingsRulesAdvisor({});
+    expect(drf.status).toBe("draft_mind_holdings_checkout_rules_ready");
+    expect(drf.selectionModesCount).toBe(2);
+    expect(drf.minimumAuthoredCoreClass).toBe(1);
+    expect(drf.excludesMarkedDerivativesViaOriginalAccess).toBe(true);
+    expect(drf.checkoutRevalidatesExactSavedPinUnderOwner).toBe(true);
+    expect(drf.diagnosticAccessCheckedSeparatelyFromFrozenSeal).toBe(true);
+    expect(drf.rules).toHaveLength(3);
+    expect(drf.checkMindsCommand).toBe("+minds");
+    expect(drf.checkPlansCommand).toBe("+sortie/plans");
+    expect(drf.checkCoreCommand).toBe("+core");
+
+    // 2. Process-Wide FIFO Mind Think Pool
+    const pl = buildMindThinkPoolRulesAdvisor({});
+    expect(pl.status).toBe("mind_think_pool_fifo_rules_ready");
+    expect(pl.defaultWorkerThreadsCount).toBe(2);
+    expect(pl.fifoBatchAndJobOrderPreserved).toBe(true);
+    expect(pl.saturationDelaysWakeNeverChangesResult).toBe(true);
+    expect(pl.escapedWorkerPanicVoidsMatchWholeBatch).toBe(true);
+    expect(pl.arenaLibraryIsolatedFromPoolModule).toBe(true);
+    expect(pl.rules).toHaveLength(3);
+    expect(pl.checkMindsCommand).toBe("+minds");
+    expect(pl.checkCoreCommand).toBe("+core");
+    expect(pl.checkTvCommand).toBe("+tv");
   });
 });

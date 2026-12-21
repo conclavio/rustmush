@@ -578,6 +578,8 @@
     buildMindCanonicalCardSchemaRulesAdvisor,
     buildMindRhaiRunnerRulesAdvisor,
     buildMindThinkContextRulesAdvisor,
+    buildDraftHoldingsRulesAdvisor,
+    buildMindThinkPoolRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4224,6 +4226,12 @@
   );
   const liveMindThinkContextRules = $derived(
     buildMindThinkContextRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDraftHoldingsRules = $derived(
+    buildDraftHoldingsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindThinkPoolRules = $derived(
+    buildMindThinkPoolRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23303,6 +23311,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindThinkContextRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Saved Draft Mind Holdings (Follow/Pin &amp; Checkout Revalidation)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDraftHoldingsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDraftHoldingsRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDraftHoldingsRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="saved draft mind holdings follow versus exact pin class i to iii original access checkout revalidation and frozen seal custody rules">
+                  <div class="order-card-head">
+                    <strong>Saved Draft Holdings</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDraftHoldingsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDraftHoldingsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>World-Shared Mind Think Pool (Strict FIFO &amp; Panic Voiding)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindThinkPoolRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindThinkPoolRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindThinkPoolRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="world shared mind think pool stock 2 workers strict fifo batch order deterministic latency and escaped panic voiding rules">
+                  <div class="order-card-head">
+                    <strong>Mind Think Pool</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindThinkPoolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindThinkPoolRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
