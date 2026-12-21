@@ -2850,6 +2850,15 @@ namespace TacSim.UI
         private Button _simHndPlansBtn;
         public SimSeatActivationGateRulesPlan LatestSimSeatActivationGateRules { get; private set; }
         public SimControlHandoffRulesPlan LatestSimControlHandoffRules { get; private set; }
+        // Wave XX (PR 263): Route Leg Hazards & Zero-Leg Ban + Prepared Personnel Capture Facts
+        private Button _simRteChartBtn;
+        private Button _simRteShipBtn;
+        private Button _simRtePassageBtn;
+        private Button _simCapShipBtn;
+        private Button _simCapCrewBtn;
+        private Button _simCapPassageBtn;
+        public SimRouteLegHazardsRulesPlan LatestSimRouteLegHazardsRules { get; private set; }
+        public SimPersonnelCaptureRulesPlan LatestSimPersonnelCaptureRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5494,6 +5503,12 @@ namespace TacSim.UI
                 "sim_hnd_ship" => _simHndShipBtn,
                 "sim_hnd_crew" => _simHndCrewBtn,
                 "sim_hnd_plans" => _simHndPlansBtn,
+                "sim_rte_chart" => _simRteChartBtn,
+                "sim_rte_ship" => _simRteShipBtn,
+                "sim_rte_passage" => _simRtePassageBtn,
+                "sim_cap_ship" => _simCapShipBtn,
+                "sim_cap_crew" => _simCapCrewBtn,
+                "sim_cap_passage" => _simCapPassageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8765,6 +8780,14 @@ namespace TacSim.UI
             _simHndShipBtn = null;
             _simHndCrewBtn = null;
             _simHndPlansBtn = null;
+            LatestSimRouteLegHazardsRules = null;
+            LatestSimPersonnelCaptureRules = null;
+            _simRteChartBtn = null;
+            _simRteShipBtn = null;
+            _simRtePassageBtn = null;
+            _simCapShipBtn = null;
+            _simCapCrewBtn = null;
+            _simCapPassageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15563,6 +15586,14 @@ namespace TacSim.UI
             _simHndShipBtn = null;
             _simHndCrewBtn = null;
             _simHndPlansBtn = null;
+            LatestSimRouteLegHazardsRules = null;
+            LatestSimPersonnelCaptureRules = null;
+            _simRteChartBtn = null;
+            _simRteShipBtn = null;
+            _simRtePassageBtn = null;
+            _simCapShipBtn = null;
+            _simCapCrewBtn = null;
+            _simCapPassageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25317,6 +25348,36 @@ namespace TacSim.UI
                 SetRect(_simHndCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _simHndPlansBtn = CreateButton(hndcXw.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hndPlansCmdXw));
                 SetRect(_simHndPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimRouteLegHazardsRules = TacSimEconomyParsers.BuildSimRouteLegHazardsRulesAdvisor(tradeForIndustry);
+                var rteXx = LatestSimRouteLegHazardsRules;
+                var rtecXx = CreateCardRow(_industryOrderCardsRoot, "SimRouteLegHazardsRulesCard", new Color(0.22f, 0.25f, 0.27f, 0.96f), 40f);
+                var rtelXx = CreateText(rtecXx.transform, $"[ROUTE HAZARDS: {rteXx.StatusLabel}] {rteXx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rtelXx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rteChartCmdXx = rteXx.CheckChartCommand;
+                string rteShipCmdXx = rteXx.CheckShipCommand;
+                string rtePassageCmdXx = rteXx.CheckPassageCommand;
+                _simRteChartBtn = CreateButton(rtecXx.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rteChartCmdXx));
+                SetRect(_simRteChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simRteShipBtn = CreateButton(rtecXx.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rteShipCmdXx));
+                SetRect(_simRteShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simRtePassageBtn = CreateButton(rtecXx.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rtePassageCmdXx));
+                SetRect(_simRtePassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimPersonnelCaptureRules = TacSimEconomyParsers.BuildSimPersonnelCaptureRulesAdvisor(tradeForIndustry);
+                var capXx = LatestSimPersonnelCaptureRules;
+                var capcXx = CreateCardRow(_industryOrderCardsRoot, "SimPersonnelCaptureRulesCard", new Color(0.24f, 0.23f, 0.24f, 0.96f), 40f);
+                var caplXx = CreateText(capcXx.transform, $"[PERSONNEL CAPTURE: {capXx.StatusLabel}] {capXx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(caplXx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string capShipCmdXx = capXx.CheckShipCommand;
+                string capCrewCmdXx = capXx.CheckCrewCommand;
+                string capPassageCmdXx = capXx.CheckPassageCommand;
+                _simCapShipBtn = CreateButton(capcXx.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(capShipCmdXx));
+                SetRect(_simCapShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simCapCrewBtn = CreateButton(capcXx.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(capCrewCmdXx));
+                SetRect(_simCapCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simCapPassageBtn = CreateButton(capcXx.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(capPassageCmdXx));
+                SetRect(_simCapPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

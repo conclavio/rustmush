@@ -33770,6 +33770,54 @@ namespace TacSim.UI
             plan.Rules.Add(new SimControlHandoffRuleRow { Id = "hashed_npc_station_revision_and_per_channel_billet_leasing", Label = "Hashed npc_station_presence Revision & Per-Channel Billet Leasing", ValueText = "sim.npc_station.v1 hashes (actor, unit, station, epoch) · Multi-channel consoles lease each granted billet channel", Detail = "NpcStationValidator hashes actor, unit, station, and control generation into a live revision token so leaving the console invalidates pending handoffs, while multi-channel consoles lease one channel per granted billet." });
             return plan;
         }
+
+        public static SimRouteLegHazardsRulesPlan BuildSimRouteLegHazardsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimRouteLegHazardsRulesPlan
+            {
+                MaxLegsPerRoute = 32,
+                DefaultTravelSecsPerLeg = 30,
+                MaxHazardBand = 5,
+                NominalThrustPermille = 1000,
+                ZeroSecondLegRefusedNoInstantRelocation = true,
+                OverCapLegsAndHazardBandsRefusedNeverClamped = true,
+                UnbandedZeroOmitsWireFieldsForRollbackSafety = true,
+                Status = "sim_route_leg_hazards_rules_ready",
+                StatusLabel = "32-Leg Cap · 0..5 Hazard Bands · No Zero-Second Legs · Rollback-Safe Wire",
+                AdvisoryNote = "Route definitions cap at 32 legs (default 30 s, base_s >= 1 at 1,000 permille nominal thrust to ban instant relocation) and ordered hazard/interdiction bands 0..5 refused rather than clamped on load, omitting band-0 wire fields for rollback safety.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new SimRouteLegHazardsRuleRow { Id = "thirty_two_leg_route_cap_and_zero_second_instant_relocation_ban", Label = "32-Leg Route Cap & Zero-Second Instant Relocation Ban", ValueText = "MAX_LEGS = 32 · DEFAULT_TRAVEL_S = 30 s · base_s >= 1 at 1,000‰ nominal thrust (ZeroLeg refuses 0)", Detail = "Each authored RouteDef declares at most 32 legs whose unladen base_s must be at least 1 second at 1,000 permille nominal thrust—forbidding instantaneous zero-second relocation—while pure route_duration applies laden drive scaling." });
+            plan.Rules.Add(new SimRouteLegHazardsRuleRow { Id = "ordered_hazard_and_interdiction_bands_0_to_5_refused_never_clamped", Label = "Hazard & Interdiction Bands (0..5) Refused on Load, Never Clamped", ValueText = "MAX_HAZARD_BAND = 5 · Interdiction 0 means never interdicted · Values > 5 fail TryFrom load", Detail = "Corridor legs declare ordered hazard and interdiction bands from 0 through 5 (where interdiction 0 marks a never-interdicted leg), and wire deserialization refuses legs past 32 or bands past 5 rather than clamping or truncating." });
+            plan.Rules.Add(new SimRouteLegHazardsRuleRow { Id = "unbanded_zero_omits_wire_fields_for_byte_identical_pre_pass_compat", Label = "Unbanded Zero Omits Wire Fields for Pre-Pass Rollback Compatibility", ValueText = "skip_serializing_if = is_unbanded + serde(default) · Pure definition carries no wall or IC instant", Detail = "Unauthored band-0 hazard and interdiction fields omit themselves on wire serialization to remain byte-identical with older route documents, and RouteDef stores no wall-clock or IC timestamps so pack digests stay pinnable." });
+            return plan;
+        }
+
+        public static SimPersonnelCaptureRulesPlan BuildSimPersonnelCaptureRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimPersonnelCaptureRulesPlan
+            {
+                MaxCaptureActors = 256,
+                MaxCaptureCrossings = 256,
+                MaxReadDependencies = 512,
+                MaxTraversalSteps = 8192,
+                MaxCaptureFactBytes = 131072,
+                VerifiesLocationAndInverseContentsAgreement = true,
+                RejectsGoingDependenciesDuplicatePlacementsAndRetire = true,
+                Status = "sim_personnel_capture_facts_rules_ready",
+                StatusLabel = "256 Actors/Crossings · 512 Deps · 8,192 Steps · 128 KiB · Inverse Checked",
+                AdvisoryNote = "Prepared transition personnel capture overlays only admitted plan projections—capped at 256 actors, 256 crossings, 512 dependencies, 8,192 steps, and 128 KiB—verifying location/contents agreement and rejecting GOING or duplicate-placement records.",
+                CheckShipCommand = "+ship",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new SimPersonnelCaptureRuleRow { Id = "bounded_prepared_transition_facts_256_actors_crossings_512_deps", Label = "Bounded Transition Capture Caps (256 Actors/Crossings, 512 Deps, 128 KiB)", ValueText = "MAX_ACTORS = 256 · MAX_CROSSINGS = 256 · MAX_DEPENDENCIES = 512 · 8,192 steps · 128 KiB fact cap", Detail = "Prepared physical transitions capture bounded crossing facts without mutating World—capping at 256 actors, 256 crossings, 512 read dependencies, 8,192 traversal steps, and 131,072 fact bytes." });
+            plan.Rules.Add(new SimPersonnelCaptureRuleRow { Id = "before_and_after_ancestry_digests_verify_location_inverse_agreement", Label = "Before/After Ancestry Digests & Location/Inverse Consistency Checks", ValueText = "Captures before/after ancestry & capture digests · Refuses if location and holder.contents disagree", Detail = "Each CaptureFacts snapshot hashes before-ancestry, after-ancestry, and crossing state while verifying every touched object's location agrees with its holder's contents list and contains no duplicate children." });
+            plan.Rules.Add(new SimPersonnelCaptureRuleRow { Id = "refuses_going_dependencies_duplicate_placements_and_plan_retire", Label = "Refuses GOING Objects, Duplicate Placements & Placement Substitutes", ValueText = "Rejects GOING dependencies, duplicate set_placements & non-empty retire · Never substitutes placement for presence", Detail = "Capture refuses plans referencing GOING objects, duplicate placement records, or unsupported retire sets, overlaying only the admitted plan's exact projections rather than treating placement as continuous aboard evidence." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48006,5 +48054,57 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SimRouteLegHazardsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimRouteLegHazardsRulesPlan
+    {
+        public int MaxLegsPerRoute = 32;
+        public int DefaultTravelSecsPerLeg = 30;
+        public int MaxHazardBand = 5;
+        public int NominalThrustPermille = 1000;
+        public bool ZeroSecondLegRefusedNoInstantRelocation = true;
+        public bool OverCapLegsAndHazardBandsRefusedNeverClamped = true;
+        public bool UnbandedZeroOmitsWireFieldsForRollbackSafety = true;
+        public List<SimRouteLegHazardsRuleRow> Rules { get; } = new List<SimRouteLegHazardsRuleRow>();
+        public string Status = "sim_route_leg_hazards_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class SimPersonnelCaptureRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimPersonnelCaptureRulesPlan
+    {
+        public int MaxCaptureActors = 256;
+        public int MaxCaptureCrossings = 256;
+        public int MaxReadDependencies = 512;
+        public int MaxTraversalSteps = 8192;
+        public int MaxCaptureFactBytes = 131072;
+        public bool VerifiesLocationAndInverseContentsAgreement = true;
+        public bool RejectsGoingDependenciesDuplicatePlacementsAndRetire = true;
+        public List<SimPersonnelCaptureRuleRow> Rules { get; } = new List<SimPersonnelCaptureRuleRow>();
+        public string Status = "sim_personnel_capture_facts_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPassageCommand = "+passage";
     }
 }
