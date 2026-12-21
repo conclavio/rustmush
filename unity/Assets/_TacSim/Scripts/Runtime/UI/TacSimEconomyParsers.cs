@@ -36699,6 +36699,55 @@ namespace TacSim.UI
             plan.Rules.Add(new RollDependentFilingFenceRuleRow { Id = "filing_fence_rechecks_self_actor_commit_fresh_parent_and_active_grace_window", Label = "FilingFence Re-Checks Self-Actor, Commit, Fresh Parent & Active/Grace Phase", ValueText = "Self-actor & empty targets · Parent grant check_fresh · Window Active or Grace", Detail = "During owner prepare, FilingFence re-verifies action v1, commit token, self-actor principal, empty targets, live parent grant freshness, and an Active or Grace window at current world IC seconds." });
             return plan;
         }
+
+        public static PropagationPrivateAccessRulesPlan BuildPropagationPrivateAccessRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationPrivateAccessRulesPlan
+            {
+                AccessRightsCount = 2,
+                MaxPrivateGrants = 256,
+                MaxPublicCarriagePairs = 64,
+                MaxRepresentedPrincipals = 128,
+                SpeakCapability = "relay.speak",
+                PaymentClassMembershipNeverImplyUseGrant = true,
+                ChangingRepresentationNeverMutatesAcceptedTraffic = true,
+                Status = "propagation_private_access_rules_ready",
+                StatusLabel = "2 Rights · 256 Grants / 64 Public / 128 Rep · relay.speak · Positive Use Only",
+                AdvisoryNote = "Private relay access enforces positive Discover/Use grants (256 grants, 64 public carriage, 128 represented) where payment, service class, membership, and inspect never imply use, and relay.speak representation changes never alter already-accepted traffic.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new PropagationPrivateAccessRuleRow { Id = "bounded_private_relay_authority_table_caps", Label = "Bounded Private Relay Authority Table (256 Grants · 64 Public · 128 Represented)", ValueText = "2 rights (Discover, Use) · Max 256 grants · 64 public carriage · 128 represented", Detail = "Private relay topology policy validates unique (pair, principal) grant rows up to 256 entries, public carriage overrides up to 64 pairs, and active speaking representation rows up to 128 actors." });
+            plan.Rules.Add(new PropagationPrivateAccessRuleRow { Id = "payment_service_class_membership_and_inspect_never_imply_carriage_use", Label = "Payment, Service Class, Membership & Inspect Never Imply Carriage Use", ValueText = "Positive grants only · relay.discover & relay.use · Both endpoints checked", Detail = "Using a non-public relay pair requires positive Use authority on both endpoints (via live capability, operator principal, or explicit grant); payment, service class, org membership, and inspection never confer use rights." });
+            plan.Rules.Add(new PropagationPrivateAccessRuleRow { Id = "explicit_representation_snapshots_per_send_without_mutating_accepted_traffic", Label = "Explicit Representation (relay.speak) Snapshots Per Send; Existing Traffic Unchanged", ValueText = "Capability relay.speak · Checked on every send & hop · Existing traffic unchanged", Detail = "Speaking for an organization on relay links requires live relay.speak authority and snapshots into each newly submitted message; switching communication principal never alters already-accepted traffic." });
+            return plan;
+        }
+
+        public static PropagationLinkScheduleRulesPlan BuildPropagationLinkScheduleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationLinkScheduleRulesPlan
+            {
+                ManageCapability = "relay.manage",
+                MaxStandardDelaySecs = 86400,
+                MaxDeferredMinSecs = 604800,
+                MaxWindowPeriodSecs = 604800,
+                MinScheduleBytes = 128,
+                MaxScheduleBytes = 1024,
+                MaxReasonBytes = 120,
+                ScheduleRateNeverExceedsInstalledHardwareCapacity = true,
+                Status = "propagation_link_schedule_rules_ready",
+                StatusLabel = "relay.manage · 128-1,024 B (128 B Units) · 86.4K/604.8K s · CAS Revision · HW Cap",
+                AdvisoryNote = "Audited relay link schedules require relay.manage with expected_revision CAS and 1..=120-byte reasons, enforce 128-byte-aligned 128..=1,024 B payloads and 1d/7d delay bounds, and never bypass installed hardware rate capacity.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new PropagationLinkScheduleRuleRow { Id = "bounded_delay_window_and_128_byte_aligned_payload_schedule_limits", Label = "Bounded Delays, 7-Day Windows & 128-Byte-Aligned Payload Limits (128-1,024 B)", ValueText = "Standard <= 86,400 s · Deferred/Period <= 604,800 s · 128..=1,024 B in 128 B units", Detail = "Audited link schedules bound standard delay at 86,400 s (1 day), deferred delay and window period at 604,800 s (7 days), aging at 1..=86,400 s, and max payload at 128..=1,024 bytes in 128-byte units." });
+            plan.Rules.Add(new PropagationLinkScheduleRuleRow { Id = "installed_hardware_rate_cap_never_bypassed_by_schedule_or_remount", Label = "Installed Hardware Rate Cap Never Bypassed By Schedule Or Mobile Remount", ValueText = "Rate <= installed capacity · Rate & burst 1..=1,000,000 · Dormant when unmounted", Detail = "Live lookups clamp scheduled rate to installed pair hardware capacity and reject schedules exceeding physical limits, while unmounted mobile pairs keep dormant schedule policy and token balance for refit." });
+            plan.Rules.Add(new PropagationLinkScheduleRuleRow { Id = "compare_and_set_revision_guard_and_audited_reason", Label = "Compare-And-Set Revision Guard (relay.manage) & 120-Byte Audited Reason", ValueText = "Capability relay.manage · Expected revision CAS · Plain reason 1..=120 B", Detail = "Updating a link schedule requires live relay.manage authority, an exact expected_revision CAS check to stop stale writers, and a 1..=120-byte plain reason committed atomically with token balance and audit log." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -54103,6 +54152,59 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class PropagationPrivateAccessRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationPrivateAccessRulesPlan
+    {
+        public int AccessRightsCount = 2;
+        public int MaxPrivateGrants = 256;
+        public int MaxPublicCarriagePairs = 64;
+        public int MaxRepresentedPrincipals = 128;
+        public string SpeakCapability = "relay.speak";
+        public bool PaymentClassMembershipNeverImplyUseGrant = true;
+        public bool ChangingRepresentationNeverMutatesAcceptedTraffic = true;
+        public List<PropagationPrivateAccessRuleRow> Rules { get; } = new List<PropagationPrivateAccessRuleRow>();
+        public string Status = "propagation_private_access_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class PropagationLinkScheduleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationLinkScheduleRulesPlan
+    {
+        public string ManageCapability = "relay.manage";
+        public int MaxStandardDelaySecs = 86400;
+        public int MaxDeferredMinSecs = 604800;
+        public int MaxWindowPeriodSecs = 604800;
+        public int MinScheduleBytes = 128;
+        public int MaxScheduleBytes = 1024;
+        public int MaxReasonBytes = 120;
+        public bool ScheduleRateNeverExceedsInstalledHardwareCapacity = true;
+        public List<PropagationLinkScheduleRuleRow> Rules { get; } = new List<PropagationLinkScheduleRuleRow>();
+        public string Status = "propagation_link_schedule_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
         public string CheckCreditCommand = "+credit";
     }
 }

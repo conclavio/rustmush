@@ -667,6 +667,8 @@ import {
   buildHousingOfflineNoticeQueueRulesAdvisor,
   buildPropagationDomainPassesRulesAdvisor,
   buildRollDependentFilingFenceRulesAdvisor,
+  buildPropagationPrivateAccessRulesAdvisor,
+  buildPropagationLinkScheduleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14559,5 +14561,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(dpf.checkMindsCommand).toBe("+minds");
     expect(dpf.checkMarketCommand).toBe("+market");
     expect(dpf.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave AAF: exposes Private Relay Access and Audited Link Schedule CAS rules", () => {
+    // 1. Private Relay Carriage Grants & Representation Bounds
+    const acc = buildPropagationPrivateAccessRulesAdvisor({});
+    expect(acc.status).toBe("propagation_private_access_rules_ready");
+    expect(acc.accessRightsCount).toBe(2);
+    expect(acc.maxPrivateGrants).toBe(256);
+    expect(acc.maxPublicCarriagePairs).toBe(64);
+    expect(acc.maxRepresentedPrincipals).toBe(128);
+    expect(acc.speakCapability).toBe("relay.speak");
+    expect(acc.paymentClassMembershipNeverImplyUseGrant).toBe(true);
+    expect(acc.changingRepresentationNeverMutatesAcceptedTraffic).toBe(true);
+    expect(acc.rules).toHaveLength(3);
+    expect(acc.checkRelayPairCommand).toBe("+relaypair");
+    expect(acc.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(acc.checkCoopCommand).toBe("+coop");
+
+    // 2. Audited Relay Link Schedules & CAS Revisions
+    const sch = buildPropagationLinkScheduleRulesAdvisor({});
+    expect(sch.status).toBe("propagation_link_schedule_rules_ready");
+    expect(sch.manageCapability).toBe("relay.manage");
+    expect(sch.maxStandardDelaySecs).toBe(86400);
+    expect(sch.maxDeferredMinSecs).toBe(604800);
+    expect(sch.maxWindowPeriodSecs).toBe(604800);
+    expect(sch.minScheduleBytes).toBe(128);
+    expect(sch.maxScheduleBytes).toBe(1024);
+    expect(sch.maxReasonBytes).toBe(120);
+    expect(sch.scheduleRateNeverExceedsInstalledHardwareCapacity).toBe(true);
+    expect(sch.rules).toHaveLength(3);
+    expect(sch.checkRelayPairCommand).toBe("+relaypair");
+    expect(sch.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(sch.checkCreditCommand).toBe("+credit");
   });
 });

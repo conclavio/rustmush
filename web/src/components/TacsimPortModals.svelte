@@ -742,6 +742,8 @@
     buildHousingOfflineNoticeQueueRulesAdvisor,
     buildPropagationDomainPassesRulesAdvisor,
     buildRollDependentFilingFenceRulesAdvisor,
+    buildPropagationPrivateAccessRulesAdvisor,
+    buildPropagationLinkScheduleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4880,6 +4882,12 @@
   );
   const liveRollDependentFilingFenceRules = $derived(
     buildRollDependentFilingFenceRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationPrivateAccessRules = $derived(
+    buildPropagationPrivateAccessRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationLinkScheduleRules = $derived(
+    buildPropagationLinkScheduleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27895,6 +27903,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRollDependentFilingFenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Private Relay Carriage Grants &amp; Representation Bounds (256/64/128)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationPrivateAccessRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationPrivateAccessRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationPrivateAccessRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation private relay access two rights discover and use 256 grants 64 public carriage 128 represented relay speak capability payment never implies use and representation change leaves accepted traffic untouched">
+                  <div class="order-card-head">
+                    <strong>Private Relay Access</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationPrivateAccessRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationPrivateAccessRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Audited Relay Link Schedules &amp; CAS Revisions (relay.manage · HW Cap)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationLinkScheduleRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationLinkScheduleRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationLinkScheduleRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation audited link schedules relay manage capability 86400 standard delay 604800 deferred and window period 128 to 1024 bytes in 128 byte units 120 byte reason cas revision and hardware rate cap">
+                  <div class="order-card-head">
+                    <strong>Relay Link Schedules</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationLinkScheduleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationLinkScheduleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

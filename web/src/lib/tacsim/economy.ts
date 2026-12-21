@@ -64032,3 +64032,137 @@ export function buildRollDependentFilingFenceRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface PropagationPrivateAccessRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationPrivateAccessRulesPlan {
+  accessRightsCount: number;
+  maxPrivateGrants: number;
+  maxPublicCarriagePairs: number;
+  maxRepresentedPrincipals: number;
+  speakCapability: string;
+  paymentClassMembershipNeverImplyUseGrant: boolean;
+  changingRepresentationNeverMutatesAcceptedTraffic: boolean;
+  rules: PropagationPrivateAccessRuleRow[];
+  status: "propagation_private_access_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildPropagationPrivateAccessRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationPrivateAccessRulesPlan {
+  const rules: PropagationPrivateAccessRuleRow[] = [
+    {
+      id: "bounded_private_relay_authority_table_caps",
+      label: "Bounded Private Relay Authority Table (256 Grants · 64 Public · 128 Represented)",
+      valueText: "2 rights (Discover, Use) · Max 256 grants · 64 public carriage · 128 represented",
+      detail: "Private relay topology policy validates unique (pair, principal) grant rows up to 256 entries, public carriage overrides up to 64 pairs, and active speaking representation rows up to 128 actors.",
+    },
+    {
+      id: "payment_service_class_membership_and_inspect_never_imply_carriage_use",
+      label: "Payment, Service Class, Membership & Inspect Never Imply Carriage Use",
+      valueText: "Positive grants only · relay.discover & relay.use · Both endpoints checked",
+      detail: "Using a non-public relay pair requires positive Use authority on both endpoints (via live capability, operator principal, or explicit grant); payment, service class, org membership, and inspection never confer use rights.",
+    },
+    {
+      id: "explicit_representation_snapshots_per_send_without_mutating_accepted_traffic",
+      label: "Explicit Representation (relay.speak) Snapshots Per Send; Existing Traffic Unchanged",
+      valueText: "Capability relay.speak · Checked on every send & hop · Existing traffic unchanged",
+      detail: "Speaking for an organization on relay links requires live relay.speak authority and snapshots into each newly submitted message; switching communication principal never alters already-accepted traffic.",
+    },
+  ];
+  return {
+    accessRightsCount: 2,
+    maxPrivateGrants: 256,
+    maxPublicCarriagePairs: 64,
+    maxRepresentedPrincipals: 128,
+    speakCapability: "relay.speak",
+    paymentClassMembershipNeverImplyUseGrant: true,
+    changingRepresentationNeverMutatesAcceptedTraffic: true,
+    rules,
+    status: "propagation_private_access_rules_ready",
+    statusLabel: "2 Rights · 256 Grants / 64 Public / 128 Rep · relay.speak · Positive Use Only",
+    advisoryNote:
+      "Private relay access enforces positive Discover/Use grants (256 grants, 64 public carriage, 128 represented) where payment, service class, membership, and inspect never imply use, and relay.speak representation changes never alter already-accepted traffic.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface PropagationLinkScheduleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationLinkScheduleRulesPlan {
+  manageCapability: string;
+  maxStandardDelaySecs: number;
+  maxDeferredMinSecs: number;
+  maxWindowPeriodSecs: number;
+  minScheduleBytes: number;
+  maxScheduleBytes: number;
+  maxReasonBytes: number;
+  scheduleRateNeverExceedsInstalledHardwareCapacity: boolean;
+  rules: PropagationLinkScheduleRuleRow[];
+  status: "propagation_link_schedule_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildPropagationLinkScheduleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationLinkScheduleRulesPlan {
+  const rules: PropagationLinkScheduleRuleRow[] = [
+    {
+      id: "bounded_delay_window_and_128_byte_aligned_payload_schedule_limits",
+      label: "Bounded Delays, 7-Day Windows & 128-Byte-Aligned Payload Limits (128-1,024 B)",
+      valueText: "Standard <= 86,400 s · Deferred/Period <= 604,800 s · 128..=1,024 B in 128 B units",
+      detail: "Audited link schedules bound standard delay at 86,400 s (1 day), deferred delay and window period at 604,800 s (7 days), aging at 1..=86,400 s, and max payload at 128..=1,024 bytes in 128-byte units.",
+    },
+    {
+      id: "installed_hardware_rate_cap_never_bypassed_by_schedule_or_remount",
+      label: "Installed Hardware Rate Cap Never Bypassed By Schedule Or Mobile Remount",
+      valueText: "Rate <= installed capacity · Rate & burst 1..=1,000,000 · Dormant when unmounted",
+      detail: "Live lookups clamp scheduled rate to installed pair hardware capacity and reject schedules exceeding physical limits, while unmounted mobile pairs keep dormant schedule policy and token balance for refit.",
+    },
+    {
+      id: "compare_and_set_revision_guard_and_audited_reason",
+      label: "Compare-And-Set Revision Guard (relay.manage) & 120-Byte Audited Reason",
+      valueText: "Capability relay.manage · Expected revision CAS · Plain reason 1..=120 B",
+      detail: "Updating a link schedule requires live relay.manage authority, an exact expected_revision CAS check to stop stale writers, and a 1..=120-byte plain reason committed atomically with token balance and audit log.",
+    },
+  ];
+  return {
+    manageCapability: "relay.manage",
+    maxStandardDelaySecs: 86400,
+    maxDeferredMinSecs: 604800,
+    maxWindowPeriodSecs: 604800,
+    minScheduleBytes: 128,
+    maxScheduleBytes: 1024,
+    maxReasonBytes: 120,
+    scheduleRateNeverExceedsInstalledHardwareCapacity: true,
+    rules,
+    status: "propagation_link_schedule_rules_ready",
+    statusLabel: "relay.manage · 128-1,024 B (128 B Units) · 86.4K/604.8K s · CAS Revision · HW Cap",
+    advisoryNote:
+      "Audited relay link schedules require relay.manage with expected_revision CAS and 1..=120-byte reasons, enforce 128-byte-aligned 128..=1,024 B payloads and 1d/7d delay bounds, and never bypass installed hardware rate capacity.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkCreditCommand: "+credit",
+  };
+}
