@@ -580,6 +580,23 @@ fn room_of(row: &HullRow, id: &str) -> ObjId {
     ObjId(row.rooms[&cid(id)])
 }
 
+fn pool(tw: &mut TestWorld, vault: VaultId, good: &str) -> u64 {
+    let families = tw
+        .world()
+        .module_state::<InventoryHandles>()
+        .expect("inventory handles")
+        .0
+        .clone();
+    let key = mush_inventory::pool_key(EndpointRef(vault), &cid(good)).expect("a pool key");
+    tw.engine()
+        .action_state()
+        .get(&families.pools, &key)
+        .expect("pool read")
+        .map_or(0, |scalar| {
+            u64::try_from(scalar.current()).expect("a non-negative pool")
+        })
+}
+
 /// Seed `qty` of `good` into `vault`'s pool through `lot` (additive).
 fn seed_pool(rig: &mut Rig, vault: VaultId, good: &str, qty: u64, lot: LotId) {
     let endpoint = EndpointRef(vault);
@@ -1724,9 +1741,9 @@ fn rounds_g2_a_refit_keeps_her_magazines_and_refuses_a_hull_that_needs_repair() 
     );
 }
 
-/// **The refit refuses** (A5): away from the desk, with cargo, with provisions, with a rig
+/// **The refit checks** (A5): refuses away from the desk, with cargo, with a rig
 /// in the bay and under way — each with its exact line, and nothing written (the unit
-/// unchanged).
+/// unchanged) — while permitting provisions and propellant to stay aboard across a refit.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_from_the_desk() {
@@ -1748,15 +1765,27 @@ fn sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_f
         "{out}"
     );
     assert_eq!(unit_id(&rig.tw, ObjId(row_b.hull)), DRAY);
-    // Provisions.
+    // Provisions (and propellant) stay aboard across the refit: both Dray and Dray-P share
+    // the exact same tank and crew-stores compartments.
     let (c, row_c) = chartered(&mut rig, "Cal", 3, "Cold Moth");
-    load(&mut rig, &row_c, 0, 0, 4, 9_300);
+    load(&mut rig, &row_c, 0, 12, 4, 9_300);
     let out = refit(&mut rig, c, "prospector");
     assert!(
-        out.contains(&REFIT_HOLD.replace("{name}", "Cold Moth")),
-        "{out}"
+        out.contains("as a Dray-P"),
+        "provisions and propellant must stay aboard during refit: {out}"
+    );
+    assert_eq!(unit_id(&rig.tw, ObjId(row_c.hull)), DRAY_P);
+    let hold_c = hold_vault(&rig.tw, &row_c);
+    assert_eq!(pool(&mut rig.tw, hold_c, "propellant"), 12);
+    assert_eq!(pool(&mut rig.tw, hold_c, "provisions"), 4);
+    let out_back = refit(&mut rig, c, "standard");
+    assert!(
+        out_back.contains("as a standard Dray"),
+        "refit back to standard must also preserve propellant and provisions: {out_back}"
     );
     assert_eq!(unit_id(&rig.tw, ObjId(row_c.hull)), DRAY);
+    assert_eq!(pool(&mut rig.tw, hold_c, "propellant"), 12);
+    assert_eq!(pool(&mut rig.tw, hold_c, "provisions"), 4);
     // A rig in the bay.
     let (d, row_d) = prospector(&mut rig, "Dee", 4, "Dry Moth");
     lease_one(&mut rig, d);

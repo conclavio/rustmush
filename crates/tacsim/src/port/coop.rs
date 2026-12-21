@@ -71,7 +71,7 @@ pub const COOP_HELP: &str = "+coop  --  The Belt Carriers' Cooperative's First C
      the hull in your name.\n+coop/release  at the desk with your Dray docked at Ceres and her \
      cargo hold empty: hand the charter back; the stake stays yours.\n+coop/refit \
      prospector|standard  at the Registry & Co-op desk with your Dray docked at Ceres, her hold \
-     empty but for her tank and her bay empty: the Co-op's yard refits her as a Dray-P, a two-rig \
+     empty but for her tank and stores and her bay empty: the Co-op's yard refits her as a Dray-P, a two-rig \
      vehicle bay and an 86 t hold that takes bulk and ore, or back to a standard Dray.";
 
 /// The prefix of every enrolment document (`tacsim:coop:{account}`).

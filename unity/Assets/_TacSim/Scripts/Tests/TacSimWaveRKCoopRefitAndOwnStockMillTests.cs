@@ -45,7 +45,7 @@ namespace TacSim.Tests
             Assert.IsTrue(refit.CarriesExistingMagazines);
             Assert.IsTrue(refit.RefusesDamagedHull);
             Assert.IsTrue(refit.RefusesCoredHull);
-            Assert.IsTrue(refit.ProvisionsBlockRefit);
+            Assert.IsFalse(refit.ProvisionsBlockRefit);
             Assert.AreEqual(3, refit.Gates.Count);
             Assert.AreEqual("+coop", refit.CheckCoopCommand);
             Assert.AreEqual("+ship", refit.CheckShipCommand);

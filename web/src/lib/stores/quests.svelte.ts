@@ -7,13 +7,18 @@ import type { RoomView } from "../proto";
 
 export const QUESTS_FEED = "tacsim.quests";
 
-export type QuestMarkerKind = "turn_in" | "available" | "in_progress";
+export type QuestMarkerKind =
+  | "turn_in"
+  | "available"
+  | "in_progress"
+  | "passenger"
+  | "crew_hire";
 
 export interface NpcQuestMarker {
   npcId: string;
   npcName: string;
   marker: QuestMarkerKind;
-  symbol: "!" | "?";
+  symbol: "!" | "?" | "$" | "#";
   questKey: string;
   questTitle: string;
   category: string;
@@ -138,7 +143,7 @@ export function evaluateRefitHoldReadiness(
     cargoKg,
     provisionsCrewDays,
     propellantTonnes,
-    ready: cargoEmpty && provisionsEmpty,
+    ready: cargoEmpty,
   };
 }
 
@@ -354,9 +359,7 @@ export function formatQuestHoldReadinessSummary(
     const cargoText = refit.cargoEmpty
       ? "✓ Cargo empty"
       : `✗ Cargo ${(refit.cargoKg / 1000).toFixed(1)}t`;
-    const storesText = refit.provisionsEmpty
-      ? "✓ Stores empty"
-      : `✗ Stores ${refit.provisionsCrewDays}d`;
+    const storesText = `Stores ${refit.provisionsCrewDays}d OK`;
     return {
       kind: "refit",
       tag: refit.ready ? "[READY]" : "[REFIT CHECK]",
@@ -614,9 +617,8 @@ export function needsOriginPortProcurement(
 
 /**
  * When the tracked active quest is Step 5 (`+coop/refit prospector`) and live stowage still
- * carries cargo or crew provisions, return the Ceres station room where the pilot should sell
- * off those items (`room.c07_exchange` for cargo, `room.c08_chandlery` for provisions) so
- * station wayfinding never leaves them stranded at Registry while refit is blocked.
+ * carries cargo, return `room.c07_exchange` so station wayfinding guides the pilot to sell off
+ * cargo before refitting (provisions and propellant may stay aboard).
  */
 export function resolveRefitHoldClearRoom(
   active: readonly ActiveQuestView[],
@@ -639,7 +641,6 @@ export function resolveRefitHoldClearRoom(
   const refit = evaluateRefitHoldReadiness(stowage);
   if (!refit || refit.ready) return null;
   if (!refit.cargoEmpty) return "room.c07_exchange";
-  if (!refit.provisionsEmpty) return "room.c08_chandlery";
   return null;
 }
 
@@ -1878,10 +1879,23 @@ export function parseQuestMarkers(raw: unknown): NpcQuestMarker[] {
     const npcName = asStr(o["npc_name"]);
     const markerRaw = asStr(o["marker"]);
     if (!npcId || !npcName) continue;
-    if (markerRaw !== "turn_in" && markerRaw !== "available" && markerRaw !== "in_progress") {
+    if (
+      markerRaw !== "turn_in" &&
+      markerRaw !== "available" &&
+      markerRaw !== "in_progress" &&
+      markerRaw !== "passenger" &&
+      markerRaw !== "crew_hire"
+    ) {
       continue;
     }
-    const symbol: "!" | "?" = markerRaw === "available" ? "!" : "?";
+    const symbol: "!" | "?" | "$" | "#" =
+      markerRaw === "available"
+        ? "!"
+        : markerRaw === "passenger"
+          ? "$"
+          : markerRaw === "crew_hire"
+            ? "#"
+            : "?";
     out.push({
       npcId,
       npcName,
@@ -1900,6 +1914,8 @@ const MARKER_PRIORITY: Record<QuestMarkerKind, number> = {
   turn_in: 0,
   available: 1,
   in_progress: 2,
+  passenger: 3,
+  crew_hire: 4,
 };
 
 function isGuidedMarker(m: NpcQuestMarker): boolean {

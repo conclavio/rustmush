@@ -1400,6 +1400,7 @@ namespace TacSim.Core
             if (!plotted) return;
 
             if (Audio != null) Audio.PlayUiClick();
+            Hud?.Minimap?.SnapToActiveStationFloor();
             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
             string tag = isQuestObjective
                 ? "<color=#FFDD44>[QUEST WAYFINDER]</color>"
@@ -1420,6 +1421,7 @@ namespace TacSim.Core
             if (!plotted) return;
 
             if (Audio != null) Audio.PlayUiClick();
+            Hud?.Minimap?.SnapToActiveStationFloor();
             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
             Hud?.AppendLogLine($"<color=#66EEFF>[WAYFINDER]</color> Ship deck trail active to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).");
 
@@ -1432,6 +1434,7 @@ namespace TacSim.Core
             if (Wayfinder == null || !Wayfinder.HasActiveRoute) return;
             if (Wayfinder.Scope == WayfinderScope.Station && StationWorld != null)
             {
+                Hud?.Minimap?.SnapToActiveStationFloor();
                 var path = StationWorld.FindExitPath(StationWorld.ActiveRoomEntryId, Wayfinder.TargetId);
                 if (path != null && path.Count > 0)
                 {
@@ -2468,9 +2471,11 @@ namespace TacSim.Core
                     int holdCap = TradeState != null ? Mathf.Max(1, TradeState.HoldMassLimitTonnes) : 100;
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
-                    string baseTitle = !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : (aboard ? "ABOARD HULL" : "PILOT");
-                    string title = shipWrecked ? $"{baseTitle} [WRECK]" : baseTitle;
                     bool showVoyage = aboard && TradeState != null && TradeState.HasActiveVoyage;
+                    string baseTitle = !string.IsNullOrEmpty(_currentHullBadge)
+                        ? TacSimHudController.NormalizeHullBadgeForVoyage(_currentHullBadge, showVoyage)
+                        : (aboard ? "ABOARD HULL" : "PILOT");
+                    string title = shipWrecked ? $"{baseTitle} [WRECK]" : baseTitle;
                     if (aboard)
                     {
                         ShipInterior?.ApplyVoyageTransitToHolotank(
@@ -2550,14 +2555,29 @@ namespace TacSim.Core
                         hasVoyage ? TradeState.GetVoyageProgress01() : 0f);
                     if (hasVoyage && SpaceStage != null)
                         SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
-                    string orbBaseTitle = !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : "HELM ACTIVE";
+                    string orbBaseTitle = !string.IsNullOrEmpty(_currentHullBadge)
+                        ? TacSimHudController.NormalizeHullBadgeForVoyage(_currentHullBadge, hasVoyage)
+                        : "HELM ACTIVE";
+                    float displayDriveFrac = throttleFrac;
+                    string displayDriveLabel = $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%";
+                    if (hasVoyage && !ownSpaceWrecked && !ownSpaceDocking && throttleFrac <= 0.001f)
+                    {
+                        SpaceFlightController.ComputeFlipBurnTelemetry(
+                            TradeState.IsVoyageDeparting,
+                            TradeState.GetVoyageProgress01(),
+                            out var hudBurnPhase,
+                            out _,
+                            out float hudPlumeMul);
+                        displayDriveFrac = Mathf.Clamp01(hudPlumeMul);
+                        displayDriveLabel = SpaceFlightController.FormatOrbitalBurnPhaseTag(hudBurnPhase);
+                    }
                     Hud.UnitFrames.UpdatePlayerFrame(
                         ownSpaceWrecked ? "WRECK" : (ownSpaceDocking ? "DOCK" : "ORB"),
                         ownSpaceWrecked ? new Color(0.66f, 0.14f, 0.12f, 0.96f) : new Color(0.18f, 0.34f, 0.64f, 0.96f),
                         ownSpaceWrecked ? $"{orbBaseTitle} [WRECK]" : orbBaseTitle,
                         orbSub,
-                        ownSpaceWrecked ? 0f : throttleFrac,
-                        ownSpaceWrecked ? "DRIVE OFFLINE" : (ownSpaceDocking ? "RCS DOCKING" : $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%"),
+                        ownSpaceWrecked ? 0f : displayDriveFrac,
+                        ownSpaceWrecked ? "DRIVE OFFLINE" : (ownSpaceDocking ? "RCS DOCKING" : displayDriveLabel),
                         ownSpaceWrecked ? new Color(0.76f, 0.18f, 0.16f, 0.95f) : new Color(0.92f, 0.48f, 0.16f, 0.95f),
                         tank / (float)tankCap,
                         $"REACTION {tank}/{tankCap} t",
@@ -4383,11 +4403,10 @@ namespace TacSim.Core
         {
             if (refit.Ready)
             {
-                return $"<color=#55EE99><b>[READY TO REFIT]</b> Cargo: 0t [OK]  |  Stores: 0d [OK]  |  Tank: {refit.PropellantTonnes}t OK</color>";
+                return $"<color=#55EE99><b>[READY TO REFIT]</b> Cargo: 0t [OK]  |  Stores: {refit.ProvisionsDays}d OK  |  Tank: {refit.PropellantTonnes}t OK</color>";
             }
             string cargoStatus = refit.CargoEmpty ? "0t [OK]" : $"{refit.CargoTonnes}t [CLEAR]";
-            string storesStatus = refit.ProvisionsEmpty ? "0d [OK]" : $"{refit.ProvisionsDays}d [CLEAR]";
-            return $"<color=#FFCC44><b>[CLEAR HOLD FIRST]</b> Cargo: {cargoStatus}  |  Stores: {storesStatus}  |  Tank: {refit.PropellantTonnes}t OK</color>";
+            return $"<color=#FFCC44><b>[CLEAR HOLD FIRST]</b> Cargo: {cargoStatus}  |  Stores: {refit.ProvisionsDays}d OK  |  Tank: {refit.PropellantTonnes}t OK</color>";
         }
 
         public static string FormatCoopReadyTurnInBannerMarkup(MushActiveQuest active, bool needsRigRecovery = false)

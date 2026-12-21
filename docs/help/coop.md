@@ -69,12 +69,13 @@ lease again once title has passed.
 
 `+coop/refit prospector` at the Registry & Co-op desk, with your Dray docked at
 Ceres Freeport, on your charter or your own title, her hold empty but for her
-tank, and nothing filed or at the counter: the Co-op's yard refits her as a
-Dray-P. She keeps her name, her mark, her ownership and any charter; she gains a
-two-rig vehicle bay aft of the hold, and her hold drops to 86 t and 103.2 m³,
-which takes bulk and ore. Provisions count as cargo here: draw the locker down
-first. `+coop/refit standard` seals the bay and gives her back her 100 t and
-120 m³, once the bay is empty. `help ships` says what the bay is for.
+tank and stores, and nothing filed or at the counter: the Co-op's yard refits
+her as a Dray-P. She keeps her name, her mark, her ownership and any charter;
+she gains a two-rig vehicle bay aft of the hold, and her hold drops to 86 t and
+103.2 m³, which takes bulk and ore. Reaction mass in her tank and provisions in
+her stores locker stay aboard through the refit. `+coop/refit standard` seals
+the bay and gives her back her 100 t and 120 m³, once the bay is empty.
+`help ships` says what the bay is for.
 
 ## Handing the hull back
 

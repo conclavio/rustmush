@@ -133,7 +133,7 @@ pub struct QuestStowageReadiness {
     pub gauge_kind: &'static str, // "propellant" | "provisions" | "cargo"
 }
 
-/// Live Step 5 Dray-P refit empty-hold readiness (cargo & crew stores must be empty; propellant tank may remain).
+/// Live Step 5 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores may remain).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestRefitHoldReadiness {
     pub cargo_empty: bool,
@@ -1971,11 +1971,15 @@ impl PortWalkState {
     /// guided tour preferred at equal urgency) matching the currently selected NPC in the Talk drawer.
     #[must_use]
     pub fn selected_npc_quest_marker(&self) -> Option<&QuestMarker> {
+        let is_quest = |m: &&QuestMarker| {
+            matches!(m.marker.as_str(), "turn_in" | "available" | "in_progress")
+        };
         let sel = self.selected_npc_name.trim();
         if !sel.is_empty() {
             if let Some(m) = self
                 .quest_markers
                 .iter()
+                .filter(is_quest)
                 .filter(|m| m.npc_name.trim().eq_ignore_ascii_case(sel))
                 .min_by_key(|m| super::quests::marker_sort_key(m))
             {
@@ -1985,14 +1989,17 @@ impl PortWalkState {
             return self
                 .quest_markers
                 .iter()
+                .filter(is_quest)
                 .filter(|m| {
                     let n = m.npc_name.trim().to_ascii_lowercase();
                     !n.is_empty() && (n.contains(&sel_low) || sel_low.contains(&n))
                 })
                 .min_by_key(|m| super::quests::marker_sort_key(m));
         }
-        if self.quest_markers.len() == 1 {
-            return self.quest_markers.first();
+        let mut quest_only = self.quest_markers.iter().filter(is_quest);
+        let first = quest_only.next();
+        if quest_only.next().is_none() {
+            return first;
         }
         None
     }
@@ -2258,7 +2265,7 @@ impl PortWalkState {
         })
     }
 
-    /// Evaluate Step 5 Dray-P refit empty-hold readiness (cargo & crew stores must be empty; propellant tank OK).
+    /// Evaluate Step 5 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores stay OK).
     #[must_use]
     pub fn quest_refit_hold_readiness(&self) -> Option<QuestRefitHoldReadiness> {
         if !self.stowage_loaded {
@@ -2280,12 +2287,12 @@ impl PortWalkState {
             cargo_kg,
             provisions_days,
             propellant_tonnes,
-            ready: cargo_empty && provisions_empty,
+            ready: cargo_empty,
         })
     }
 
-    /// True when Step 5 Dray-P refit requires clearing the hold and `bid` buys a stowed cargo
-    /// commodity or leftover provisions that must be unloaded before `+coop/refit prospector`.
+    /// True when Step 5 Dray-P refit requires clearing cargo and `bid` buys a stowed cargo
+    /// commodity that must be unloaded before `+coop/refit prospector`.
     #[must_use]
     pub fn is_refit_clear_bid(&self, bid: &BidRow) -> bool {
         let Some(refit) = self.quest_refit_hold_readiness() else {
@@ -2296,9 +2303,6 @@ impl PortWalkState {
         }
         let gid = super::quests::normalize_good_slug(&bid.good_id);
         let gname = super::quests::normalize_good_slug(&bid.good_name);
-        if !refit.provisions_empty && (gid == "provisions" || gname == "provisions") {
-            return true;
-        }
         if !refit.cargo_empty {
             return self.cargo_lots.iter().any(|l| {
                 if l.quantity <= 0 {
@@ -5501,7 +5505,7 @@ impl PortWalkState {
                 let (quest_marker, quest_gold) = match qm {
                     Some(m) => (
                         Value::String(m.symbol.clone()),
-                        Value::Bool(m.marker != "in_progress"),
+                        Value::Bool(matches!(m.marker.as_str(), "turn_in" | "available")),
                     ),
                     None => (Value::Null, Value::Bool(false)),
                 };
@@ -6056,11 +6060,13 @@ impl PortWalkState {
                         && (it.label.starts_with("[!]") || it.label.starts_with("[Q]"));
                     let is_in_progress =
                         !is_recover_rig && it.label.starts_with("[?]") && !is_turn_in;
+                    let is_passenger = !is_recover_rig && it.label.starts_with("[$]");
+                    let is_crew_hire = !is_recover_rig && it.label.starts_with("[#]");
                     let style = if is_recover_rig {
                         Style::default()
                             .fg(Color::LightRed)
                             .add_modifier(Modifier::BOLD)
-                    } else if is_turn_in {
+                    } else if is_turn_in || is_passenger {
                         Style::default()
                             .fg(Color::Green)
                             .add_modifier(Modifier::BOLD)
@@ -6068,7 +6074,7 @@ impl PortWalkState {
                         Style::default()
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD)
-                    } else if is_in_progress {
+                    } else if is_in_progress || is_crew_hire {
                         Style::default()
                             .fg(Color::Cyan)
                             .add_modifier(Modifier::BOLD)
@@ -7078,15 +7084,9 @@ impl PortWalkState {
         let preset = self.active_trade_qty_setting();
         let (from_v, to_v, good, qty, locked) = if !self.locker_pane_right {
             let items = self.filtered_hold_items();
-            let Some((item, is_supply)) = items.get(self.cursor_row) else {
+            let Some((item, _is_supply)) = items.get(self.cursor_row) else {
                 return;
             };
-            if *is_supply {
-                self.push_drawer_log(
-                    "[Locker] Tank and provisions supplies stay aboard ship.".to_string(),
-                );
-                return;
-            }
             let move_qty = if preset == 0 {
                 item.qty
             } else {
@@ -8731,16 +8731,9 @@ impl PortWalkState {
                         )
                     } else {
                         let cargo_t = format!("{:.1}t", (refit.cargo_kg as f64) / 1000.0);
-                        let rem = match (refit.cargo_empty, refit.provisions_empty) {
-                            (false, false) => {
-                                format!("Cargo {cargo_t} & Stores {}d", refit.provisions_days)
-                            }
-                            (false, true) => format!("Cargo {cargo_t}"),
-                            _ => format!("Stores {}d", refit.provisions_days),
-                        };
                         (
                             format!(
-                                "[QUEST] [REFIT PREP] Empty hold: {rem} (g:Bids | propellant OK){step_suffix}"
+                                "[QUEST] [REFIT PREP] Empty hold: Cargo {cargo_t} (g:Bids | tank & stores OK){step_suffix}"
                             ),
                             Color::Yellow,
                         )
@@ -9251,7 +9244,7 @@ impl PortWalkState {
                     let (banner, banner_col) = match refit_opt {
                         Some(ref r) if !r.ready => (
                             format!(
-                                "[CLEAR HOLD FIRST] Empty cargo/stores before refit (press p: Exchange SELL){step_suffix}"
+                                "[CLEAR HOLD FIRST] Empty cargo before refit (press p: Exchange SELL){step_suffix}"
                             ),
                             Color::LightYellow,
                         ),
@@ -9276,26 +9269,17 @@ impl PortWalkState {
                         let (msg, col) = if refit.ready {
                             (
                                 format!(
-                                    "[READY] Hold empty | Stores empty | Tank {}t OK",
-                                    refit.propellant_tonnes
+                                    "[READY] Hold empty | Stores {}d OK | Tank {}t OK",
+                                    refit.provisions_days, refit.propellant_tonnes
                                 ),
                                 Color::Green,
                             )
                         } else {
-                            let cargo_txt = if refit.cargo_empty {
-                                "OK".to_string()
-                            } else {
-                                format!("{}t", (refit.cargo_kg + 999) / 1000)
-                            };
-                            let stores_txt = if refit.provisions_empty {
-                                "OK".to_string()
-                            } else {
-                                format!("{}d", refit.provisions_days)
-                            };
+                            let cargo_txt = format!("{}t", (refit.cargo_kg + 999) / 1000);
                             (
                                 format!(
-                                    "[CLEAR HOLD] Cargo: {cargo_txt} | Stores: {stores_txt} (Tank {}t OK)",
-                                    refit.propellant_tonnes
+                                    "[CLEAR HOLD] Cargo: {cargo_txt} (Stores {}d & Tank {}t OK)",
+                                    refit.provisions_days, refit.propellant_tonnes
                                 ),
                                 Color::LightYellow,
                             )
@@ -9707,26 +9691,17 @@ impl PortWalkState {
                         let (msg, col) = if refit.ready {
                             (
                                 format!(
-                                    "[READY] Hold empty | Stores empty | Tank {}t OK",
-                                    refit.propellant_tonnes
+                                    "[READY] Hold empty | Stores {}d OK | Tank {}t OK",
+                                    refit.provisions_days, refit.propellant_tonnes
                                 ),
                                 Color::Green,
                             )
                         } else {
-                            let cargo_txt = if refit.cargo_empty {
-                                "OK".to_string()
-                            } else {
-                                format!("{}t", (refit.cargo_kg + 999) / 1000)
-                            };
-                            let stores_txt = if refit.provisions_empty {
-                                "OK".to_string()
-                            } else {
-                                format!("{}d", refit.provisions_days)
-                            };
+                            let cargo_txt = format!("{}t", (refit.cargo_kg + 999) / 1000);
                             (
                                 format!(
-                                    "[CLEAR HOLD] Cargo: {cargo_txt} | Stores: {stores_txt} (Tank {}t OK)",
-                                    refit.propellant_tonnes
+                                    "[CLEAR HOLD] Cargo: {cargo_txt} (Stores {}d & Tank {}t OK)",
+                                    refit.provisions_days, refit.propellant_tonnes
                                 ),
                                 Color::LightYellow,
                             )
@@ -13671,7 +13646,7 @@ mod tests {
             "expected [CLEAR HOLD FIRST] banner in Co-op drawer: {blocked_txt}"
         );
         assert!(
-            blocked_txt.contains("[CLEAR HOLD] Cargo: 2t | Stores: 4d (Tank 12t OK)"),
+            blocked_txt.contains("[CLEAR HOLD] Cargo: 2t (Stores 4d & Tank 12t OK)"),
             "expected blocked refit hold line: {blocked_txt}"
         );
 
@@ -13707,9 +13682,8 @@ mod tests {
         assert_eq!(st.trade_subtab, 1);
         assert!(p_ind_blocked.commands.iter().any(|c| c == "+market/list"));
 
-        // Clearing cargo + provisions makes refit READY even with 12t propellant in tank
+        // Clearing cargo makes refit READY even with 4d provisions and 12t propellant aboard
         st.stowage.cargo_kg = 0;
-        st.stowage.stores_days = 0;
         st.open_drawer(PortDrawerKind::Coop, &[], &mut queries, now);
         let ready = st.quest_refit_hold_readiness().expect("refit ready");
         assert!(ready.ready);
@@ -13719,7 +13693,7 @@ mod tests {
             "expected [READY TO REFIT] banner in Co-op drawer: {ready_txt}"
         );
         assert!(
-            ready_txt.contains("[READY] Hold empty | Stores empty | Tank 12t OK"),
+            ready_txt.contains("[READY] Hold empty | Stores 4d OK | Tank 12t OK"),
             "expected ready refit hold line: {ready_txt}"
         );
         let p_coop_ready = st.handle_key(Key::Char('p'), false, false, &[], now);
@@ -13904,7 +13878,7 @@ mod tests {
             "expected refit banner in Works drawer: {rendered}"
         );
         assert!(
-            rendered.contains("[READY] Hold empty | Stores empty | Tank 10t OK"),
+            rendered.contains("[READY] Hold empty | Stores 0d OK | Tank 10t OK"),
             "expected ready refit hold line in Works drawer: {rendered}"
         );
 
@@ -15418,18 +15392,18 @@ mod tests {
 
         let blocked_txt = render_trade(&mut st);
         assert!(
-            blocked_txt.contains("[REFIT PREP] Empty hold: Cargo 2.0t & Stores 8d (g:Bids | propellant OK) [Step 5/7]"),
+            blocked_txt.contains("[REFIT PREP] Empty hold: Cargo 2.0t (g:Bids | tank & stores OK) [Step 5/7]"),
             "expected Step 5 refit prep banner:\n{blocked_txt}"
         );
 
-        // `g` switches to Bids subtab and jumps cursor onto the first refit-clearing bid (#902 Provisions)
+        // `g` switches to Bids subtab and jumps cursor onto the first refit-clearing cargo bid (#903 Metals; provisions stay aboard)
         let _ = st.handle_drawer_key(Key::Char('g'), &[], Instant::now());
         assert_eq!(st.trade_subtab, 1);
-        assert_eq!(st.cursor_row, 1);
+        assert_eq!(st.cursor_row, 2);
         let bids_txt = render_trade(&mut st);
         assert!(
-            bids_txt.contains("[CLEAR] #902"),
-            "expected [CLEAR] tag on Provisions bid:\n{bids_txt}"
+            !bids_txt.contains("[CLEAR] #902"),
+            "Provisions bid must not get [CLEAR] tag (stores stay aboard):\n{bids_txt}"
         );
         assert!(
             bids_txt.contains("[CLEAR] #903"),
@@ -15440,9 +15414,8 @@ mod tests {
             "unrelated Silicates bid must not get [CLEAR] tag:\n{bids_txt}"
         );
 
-        // Clear cargo & provisions (propellant remains) -> banner flips to [REFIT HOLD CLEAR] and `c` jumps to Co-op Desk
+        // Clear cargo (provisions & propellant remain) -> banner flips to [REFIT HOLD CLEAR] and `c` jumps to Co-op Desk
         st.stowage.cargo_kg = 0;
-        st.stowage.stores_days = 0;
         st.cargo_lots.clear();
         let clear_txt = render_trade(&mut st);
         assert!(
@@ -15453,6 +15426,47 @@ mod tests {
         );
         let _ = st.handle_drawer_key(Key::Char('c'), &[], Instant::now());
         assert_eq!(st.drawer, Some(PortDrawerKind::Coop));
+    }
+
+    #[test]
+    fn locker_transfer_allows_supplies_on_owned_hull_and_refuses_chartered_hold() {
+        let mut st = PortWalkState::new();
+        st.drawer = Some(PortDrawerKind::Trade);
+        st.trade_subtab = 2;
+        st.hold_vault_id = Some(41);
+        st.hold_charter_locked = false;
+        st.supply_details.push(crate::tui::trade_desk::StowageItemDetail {
+            good: "tacsim:provisions".into(),
+            label: "Voyage Provisions".into(),
+            category: "ship_supply".into(),
+            unit: "d".into(),
+            stowage: "stow.provisions".into(),
+            qty: 12,
+            ..Default::default()
+        });
+        st.locker = Some(crate::tui::trade_desk::LockerState {
+            open: true,
+            venue: "ceres".into(),
+            vault_id: Some(77),
+            ..Default::default()
+        });
+        st.cursor_row = 0;
+
+        // Owned hull: moving provisions from Ship Hold -> Port Locker emits @inv/move.
+        let out = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        assert_eq!(out.commands, vec!["@inv/move 41/provisions:5=77"]);
+
+        // Chartered hull: hold-to-locker transfer refuses cleanly.
+        st.hold_charter_locked = true;
+        let blocked = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        assert!(blocked.commands.is_empty());
+        assert!(
+            st.drawer_log
+                .iter()
+                .any(|l| l.contains("Charter-locked hold cargo cannot be transferred")),
+            "expected charter-lock refusal in log: {:?}",
+            st.drawer_log
+        );
     }
 
     #[test]
@@ -17290,7 +17304,7 @@ mod tests {
                 "ship": {
                     "hull_id": "#99",
                     "stowage": {
-                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "cargo_kg": 4_000, "cargo_limit_kg": 100_000,
                         "tank_kg": 12_000, "tank_limit_kg": 80_000,
                         "stores_days": 10, "stores_limit_days": 120,
                         "items": []
@@ -17306,7 +17320,7 @@ mod tests {
         let out_clear = st.handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_clear.commands, vec!["+ship/leave"]);
 
-        // 2. Empty hold while still aboard ship -> [Q] f:Step Ashore to Refit (+ship/leave) (never runs +coop/refit aboard)
+        // 2. Cargo empty (provisions & propellant may stay aboard) while still aboard ship -> [Q] f:Step Ashore to Refit (+ship/leave)
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true,
@@ -17317,7 +17331,7 @@ mod tests {
                     "stowage": {
                         "cargo_kg": 0, "cargo_limit_kg": 100_000,
                         "tank_kg": 12_000, "tank_limit_kg": 80_000,
-                        "stores_days": 0, "stores_limit_days": 120,
+                        "stores_days": 10, "stores_limit_days": 120,
                         "items": []
                     }
                 }

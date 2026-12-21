@@ -2551,7 +2551,6 @@
   const refitClearSlugs = $derived.by((): Set<string> => {
     const out = new Set<string>();
     if (!refitHoldReadiness || refitHoldReadiness.ready) return out;
-    if (!refitHoldReadiness.provisionsEmpty) out.add("provisions");
     if (!refitHoldReadiness.cargoEmpty && st?.cargoLines) {
       for (const line of st.cargoLines) {
         if (line.qty <= 0) continue;
@@ -2575,9 +2574,6 @@
         return [];
       }
       const heldBySlug = new Map<string, number>();
-      if (!refitHoldReadiness.provisionsEmpty && st.provisionsCrewDays > 0) {
-        heldBySlug.set("provisions", st.provisionsCrewDays);
-      }
       for (const line of st.cargoLines ?? []) {
         if (line.qty <= 0) continue;
         const g = normalizeGoodSlug(line.good);
@@ -4366,16 +4362,12 @@
                 {#if refitHoldReadiness.ready}
                   <strong>[REFIT HOLD CLEAR]</strong>
                   <span class="muted">
-                    — Cargo &amp; Stores empty (propellant OK) · Ready for +coop/refit prospector at Registry &amp; Co-op Desk
+                    — Cargo empty (tank &amp; stores OK) · Ready for +coop/refit prospector at Registry &amp; Co-op Desk
                   </span>
                 {:else}
                   <strong>[REFIT PREP] EMPTY HOLD BEFORE REFIT</strong>
                   <span class="muted">
-                    — {!refitHoldReadiness.cargoEmpty && !refitHoldReadiness.provisionsEmpty
-                      ? `Cargo ${(refitHoldReadiness.cargoKg / 1000).toFixed(1)}t & Stores ${refitHoldReadiness.provisionsCrewDays}d`
-                      : !refitHoldReadiness.cargoEmpty
-                        ? `Cargo ${(refitHoldReadiness.cargoKg / 1000).toFixed(1)}t`
-                        : `Stores ${refitHoldReadiness.provisionsCrewDays}d`} remaining (propellant OK) · Sell stowed lots below before +coop/refit prospector
+                    — Cargo {(refitHoldReadiness.cargoKg / 1000).toFixed(1)}t remaining (tank &amp; stores OK) · Sell stowed lots below before +coop/refit prospector
                   </span>
                 {/if}
               </div>
@@ -8043,11 +8035,7 @@
                       ? "✓ Cargo empty"
                       : `✗ Cargo ${(refitHoldReadiness.cargoKg / 1000).toFixed(1)} t`}
                   </span>
-                  <span class:ok={refitHoldReadiness.provisionsEmpty}>
-                    {refitHoldReadiness.provisionsEmpty
-                      ? "✓ Stores empty"
-                      : `✗ Stores ${refitHoldReadiness.provisionsCrewDays} d`}
-                  </span>
+                  <span class="muted">Stores {refitHoldReadiness.provisionsCrewDays} d OK</span>
                   <span class="muted">Propellant {refitHoldReadiness.propellantTonnes} t OK</span>
                 </div>
               {/if}
@@ -22077,11 +22065,7 @@
                   ? "✓ Cargo empty"
                   : `✗ Cargo ${(refitHoldReadiness.cargoKg / 1000).toFixed(1)} t`}
               </span>
-              <span class:ok={refitHoldReadiness.provisionsEmpty}>
-                {refitHoldReadiness.provisionsEmpty
-                  ? "✓ Stores empty"
-                  : `✗ Stores ${refitHoldReadiness.provisionsCrewDays} d`}
-              </span>
+              <span class="muted">Stores {refitHoldReadiness.provisionsCrewDays} d OK</span>
               <span class="muted">Propellant {refitHoldReadiness.propellantTonnes} t OK</span>
             </div>
           {/if}
@@ -24520,12 +24504,12 @@
           {@const lkVal = evaluatePortLockerValuation(lk, trade)}
           {@const lkQ = lockerSearchQuery.trim().toLowerCase()}
           {@const filteredHoldItems = lkQ
-            ? st.cargoLines.filter(
+            ? allStowedItems.filter(
                 (item) =>
                   item.label.toLowerCase().includes(lkQ) ||
                   item.good.toLowerCase().includes(lkQ),
               )
-            : st.cargoLines}
+            : allStowedItems}
           {@const filteredLockerItems = lk
             ? lkQ
               ? lk.items.filter(
@@ -24535,7 +24519,12 @@
                 )
               : lk.items
             : []}
-          {@const lkBulk = planPortLockerBulkMoves(st, lk, filteredHoldItems, filteredLockerItems)}
+          {@const lkBulk = planPortLockerBulkMoves(
+            st,
+            lk,
+            filteredHoldItems.filter((item) => !item.isSupply),
+            filteredLockerItems,
+          )}
           <section class="locker-transfer-deck" aria-label="ship hold and port locker transfer">
             <div class="locker-head">
               <div class="locker-head-meta">
@@ -24656,7 +24645,7 @@
                   {#if filteredHoldItems.length === 0}
                     <p class="muted sailing-empty-hint">{lkQ ? "No matching hold lots." : "Cargo hold is empty."}</p>
                   {:else}
-                    {#each filteredHoldItems as item (`lk-hold-${item.good}`)}
+                    {#each filteredHoldItems as item (`lk-hold-${item.isSupply ? "s" : "c"}-${item.good}`)}
                       {@const moveQty = lockerTransferQty === "all" ? item.qty : Math.min(item.qty, lockerTransferQty)}
                       {@const moveCmd = formatVaultMoveCommand(st.vaultId, lk.vaultId, item.good, moveQty)}
                       <div class="locker-row">

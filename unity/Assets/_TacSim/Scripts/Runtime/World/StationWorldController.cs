@@ -1862,6 +1862,19 @@ namespace TacSim.World
             wi.promptSubtitle = subtitle;
             wi.commandOrKey = cmd;
             wi.maxInteractDistance = 4.2f;
+            if (!string.IsNullOrEmpty(roomId) &&
+                _roomCounters.TryGetValue(roomId, out var cf) &&
+                Pack != null && Pack.Rooms.TryGetValue(roomId, out var room))
+            {
+                float elev = Pack.GetFloorElevationY(room.FloorIndex);
+                float sideSign = room.Center2D.y > cf.CenterAtlasY + 0.25f ? 1f : -1f;
+                float ringAtlasY = Mathf.Clamp(
+                    cf.CenterAtlasY + sideSign * (cf.HalfDepthY + 0.72f),
+                    room.MinY + 0.9f,
+                    room.MaxY - 0.9f);
+                wi.hasCustomTargetRingWorldPos = true;
+                wi.customTargetRingWorldPos = AtlasToUnity(cf.CenterAtlasX, elev, ringAtlasY);
+            }
             wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
         }
 
@@ -2459,6 +2472,16 @@ namespace TacSim.World
                             tmp.text = "!";
                             tmp.color = new Color(1.0f, 0.47f, 0.40f, 1f);
                         }
+                        else if (string.Equals(marker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
+                        {
+                            tmp.text = "$";
+                            tmp.color = new Color(0.28f, 0.96f, 0.56f, 1f);
+                        }
+                        else if (string.Equals(marker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase))
+                        {
+                            tmp.text = "#";
+                            tmp.color = new Color(0.32f, 0.88f, 1.0f, 1f);
+                        }
                         else
                         {
                             bool isGold = string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase) ||
@@ -2477,6 +2500,20 @@ namespace TacSim.World
                         {
                             wi.promptTitle = $"[!] {safeActorName} — Recover Rig First{stepSuffix}";
                             wi.promptSubtitle = $"Stow mined ore (+tv/1 recover go) before turning in{moreSuffix}";
+                        }
+                        else if (string.Equals(marker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
+                        {
+                            wi.promptTitle = $"[$] {safeActorName} — Seeking Passage";
+                            wi.promptSubtitle = !string.IsNullOrEmpty(marker.QuestTitle)
+                                ? MushProtocol.EscapeUnityRichText(marker.QuestTitle)
+                                : "Wants to pay for passage — talk to negotiate";
+                        }
+                        else if (string.Equals(marker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase))
+                        {
+                            wi.promptTitle = $"[#] {safeActorName} — Crew for Hire";
+                            wi.promptSubtitle = !string.IsNullOrEmpty(marker.QuestTitle)
+                                ? MushProtocol.EscapeUnityRichText(marker.QuestTitle)
+                                : "Available for crew hire (+sortie/crew)";
                         }
                         else
                         {

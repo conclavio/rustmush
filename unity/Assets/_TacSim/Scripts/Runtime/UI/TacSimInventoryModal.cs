@@ -1085,9 +1085,10 @@ namespace TacSim.UI
                 long remLockerVolL = _trade.PortLockerVolumeLimitL > 0 ? Math.Max(0L, _trade.PortLockerVolumeLimitL - _trade.PortLockerVolumeL) : long.MaxValue;
                 int stowFitTonnes = 0;
 
-                for (int i = 0; i < _trade.CargoLots.Count; i++)
+                int totalHoldLots = _trade.CargoLots.Count + _trade.SupplyLots.Count;
+                for (int i = 0; i < totalHoldLots; i++)
                 {
-                    var lot = _trade.CargoLots[i];
+                    var lot = i < _trade.CargoLots.Count ? _trade.CargoLots[i] : _trade.SupplyLots[i - _trade.CargoLots.Count];
                     if (!string.IsNullOrEmpty(q) &&
                         (lot.Label == null || lot.Label.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) &&
                         (lot.GoodId == null || lot.GoodId.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0))

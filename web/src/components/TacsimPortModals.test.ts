@@ -1083,12 +1083,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const refitBanner = screen.getByRole("status", { name: "active quest refit hold clearing" });
     expect(refitBanner.textContent).toContain("Step 5/7");
     expect(refitBanner.textContent).toContain("[REFIT PREP] EMPTY HOLD BEFORE REFIT");
-    expect(refitBanner.textContent).toContain("Cargo 2.0t & Stores 8d");
-    expect(screen.getAllByText("[REFIT CLEAR]").length).toBe(2);
+    expect(refitBanner.textContent).toContain("Cargo 2.0t");
+    expect(screen.getAllByText("[REFIT CLEAR]").length).toBe(1);
     expect(screen.queryByRole("button", { name: /Co-op Desk \(\+coop\/refit\)/i })).toBeNull();
     rBlocked.unmount();
 
-    // 2. Cargo & Provisions cleared (propellant stays in tank) -> [REFIT HOLD CLEAR] + 1-click Co-op Desk handoff
+    // 2. Cargo cleared (provisions & propellant stay aboard) -> [REFIT HOLD CLEAR] + 1-click Co-op Desk handoff
     const clearApp = makeApp(quests, "trade", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -1096,7 +1096,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       cargoMaxL: 120_000,
       propellantKg: 15_000,
       propellantMaxKg: 80_000,
-      provisionsCrewDays: 0,
+      provisionsCrewDays: 8,
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     });
@@ -2658,18 +2658,18 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       ],
     });
 
-    // 1. With 10d provisions still stowed -> [REFIT CHECK] + Clear Hold at Exchange button opens Exchange
+    // 1. With 2t cargo still stowed -> [REFIT CHECK] + Clear Hold at Exchange button opens Exchange
     const onCmd = vi.fn();
     const blockedApp = makeApp(quests, "rig", {
-      cargoKg: 0,
+      cargoKg: 2000,
       cargoMaxKg: 100_000,
-      cargoL: 0,
+      cargoL: 1000,
       cargoMaxL: 120_000,
       propellantKg: 12_000,
       propellantMaxKg: 80_000,
       provisionsCrewDays: 10,
       provisionsMaxCrewDays: 120,
-      cargoLines: [],
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2 }],
     });
     (blockedApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
     (blockedApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
@@ -2682,12 +2682,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r1 = render(TacsimPortModals, { props: { app: blockedApp, onCmd } });
     const status1 = screen.getByRole("status", { name: "npc quest status" });
     expect(status1.textContent).toContain("[REFIT CHECK]");
-    expect(status1.textContent).toContain("Stores 10d");
+    expect(status1.textContent).toContain("Stores 10d OK");
     await fireEvent.click(screen.getByRole("button", { name: "Clear Hold at Exchange" }));
     expect(blockedApp.tacsim.activeModal).toBe("trade");
     r1.unmount();
 
-    // 2. Once cargo & stores are empty -> [READY] + Refit Dray-P (+coop/refit prospector) submits command
+    // 2. Once cargo is empty (provisions & tank stay aboard) -> [READY] + Refit Dray-P (+coop/refit prospector) submits command
     const readyApp = makeApp(quests, "rig", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -2695,7 +2695,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       cargoMaxL: 120_000,
       propellantKg: 12_000,
       propellantMaxKg: 80_000,
-      provisionsCrewDays: 0,
+      provisionsCrewDays: 10,
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     });
@@ -2710,7 +2710,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r2 = render(TacsimPortModals, { props: { app: readyApp, onCmd } });
     const status2 = screen.getByRole("status", { name: "npc quest status" });
     expect(status2.textContent).toContain("[READY]");
-    expect(status2.textContent).toContain("Stores empty");
+    expect(status2.textContent).toContain("Stores 10d OK");
     await fireEvent.click(
       screen.getByRole("button", { name: "Refit Dray-P (+coop/refit prospector)" }),
     );

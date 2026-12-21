@@ -3,7 +3,7 @@
     "id": "tacsim.quests.guided_onboarding",
     "version": 3,
     "kind": "campaign_seed",
-    "digest": "fe3e91c48ccf75a8d3cd1deb9fed0712a2b019379edd9a535401df939471af50",
+    "digest": "4dd7cc6f88ffd2c0bfb70949828237f7233548aa356b8395cb9dceaf069be5cc",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 4 }
@@ -222,7 +222,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 5/7 + Surface operations introduction (+10 trust, +5 disposition with Rosalind Qureshi-Mbeki)",
         "title": "Refit the Dray for Surface Mining",
-        "introduction": "Freight pays the bills, but the Belt's real wealth sits in the rock below. The Co-op yard can re-dress your standard Dray in place as a Dray-P prospector with a two-rig surface vehicle bay. Clear your cargo and provisions hold (propellant may stay in the tank), run +coop/refit prospector here at the Registry & Co-op Desk, then introduce yourself to Rosalind Qureshi-Mbeki in the Exchange Hall.",
+        "introduction": "Freight pays the bills, but the Belt's real wealth sits in the rock below. The Co-op yard can re-dress your standard Dray in place as a Dray-P prospector with a two-rig surface vehicle bay. Clear your cargo hold (propellant in the tank and provisions in the stores locker may stay aboard), run +coop/refit prospector here at the Registry & Co-op Desk, then introduce yourself to Rosalind Qureshi-Mbeki in the Exchange Hall.",
         "destination": "ceres",
         "checkpoints": [
           {
@@ -230,7 +230,7 @@
             "title": "Refit your Dray into a Dray-P prospector",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c05_registry",
-            "instructions": "With your Dray docked at Ceres and its cargo/provisions hold empty (propellant may remain in the tank), stand at the Registry & Co-op Desk (room.c05_registry) and run +coop/refit prospector. Verify with +quest/check Rosalind, then meet Rosalind Qureshi-Mbeki in the Exchange Hall (room.c07_exchange) and turn in with +quest/finish Rosalind.",
+            "instructions": "With your Dray docked at Ceres and its cargo hold empty (propellant in the tank and provisions in the stores locker may remain aboard), stand at the Registry & Co-op Desk (room.c05_registry) and run +coop/refit prospector. Verify with +quest/check Rosalind, then meet Rosalind Qureshi-Mbeki in the Exchange Hall (room.c07_exchange) and turn in with +quest/finish Rosalind.",
             "objective": {
               "kind": "ship_refit",
               "unit": "tacsim.unit.dray_p"

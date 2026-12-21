@@ -182,5 +182,51 @@ fn offers(
     Ok(result)
 }
 
+/// Concise summary when `npc` stands in `room` with an active port crew-hiring standing offer
+/// (`#` overhead marker).
+#[must_use]
+pub(crate) fn available_hire_summary(world: &World, room: ObjId, npc: ObjId) -> Option<String> {
+    if world
+        .module_state::<crate::TacsimStore>()
+        .is_none_or(|s| !s.enabled())
+    {
+        return None;
+    }
+    if present(world, npc, ObjKind::Npc) != Some(room) {
+        return None;
+    }
+    let attr = world.get(npc)?.attrs.get(OFFER_ATTR)?;
+    if attr.owner != GOD {
+        return None;
+    }
+    let value = attr.as_json()?;
+    if mush_core::canonical_json_bytes_with_limit(value, 2048).is_err() {
+        return None;
+    }
+    let terms = serde_json::from_value::<HireTerms>(value.clone()).ok()?;
+    terms.digest().ok()?;
+    if crate::field::npc_exit_of(world, npc).is_some() {
+        return None;
+    }
+    let ports = crate::port::market::ports(world);
+    let in_port_room = ports.iter().any(|(_, port, _)| {
+        port.venue == terms.port
+            && crate::port::ship::is_hangar_port(port)
+            && world
+                .module_state::<mush_atlas::AtlasState>()
+                .is_some_and(|atlas| {
+                    atlas
+                        .records
+                        .roomgeo
+                        .get(&room)
+                        .is_some_and(|geo| geo.key.pack == port.area)
+                })
+    });
+    if !in_port_room {
+        return None;
+    }
+    Some(format!("Available for crew ({})", describe_terms(&terms)))
+}
+
 #[cfg(test)]
 mod tests;

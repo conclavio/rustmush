@@ -1049,7 +1049,10 @@ namespace TacSim.UI
                     pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                 }
-                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s{burnTag}{torpCue}{nearestFoeCue}{heatTag}{dvTag}{emconTag}";
+                string speedTxt = (_space.ShipSpeedMps <= 0.5f && _space.IsInOrbitalCruiseMode)
+                    ? SpaceFlightController.FormatOrbitalBurnPhaseTag(_space.CurrentOrbitalBurnPhase)
+                    : $"{_space.ShipSpeedMps:0} m/s";
+                status = $"HDG {hdg:000}° · {speedTxt}{burnTag}{torpCue}{nearestFoeCue}{heatTag}{dvTag}{emconTag}";
             }
 
             _spaceReticleStatusText.text = status;

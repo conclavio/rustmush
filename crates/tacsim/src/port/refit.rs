@@ -13,7 +13,8 @@
 //!
 //! The checks run in order and nothing is written on a refusal: the word, the
 //! charter or title, the refit offered, the berth, nothing in flight, the hold empty but
-//! for her tank (provisions refuse: lead ruling 8), the bay empty, not already
+//! for her tank and stores (non-consumable cargo refuses; consumables stay aboard if they
+//! fit the target fit's compartments), the bay empty, not already
 //! that unit, no open bay order and nothing to repair (48e review rounds:G1, G2: the re-dress
 //! writes the unit fresh from its design, so a damaged hull is sent to the bay's quote rather
 //! than mended for free), at the desk, and the binding and its bay laid up.
@@ -28,7 +29,6 @@ use mush_core::{CanonicalId, CmdError, Ctx, ObjId, World};
 use mush_inventory::record::EndpointRef;
 use mush_tactics::UnitMutationOp;
 
-use crate::definitions::Consumable;
 use crate::port::bay_work::magazines;
 use crate::port::capacity::{format_m3, format_tonnes};
 use crate::port::coop::{COUNTERSIGN, name_of, office_of, port_name, programme_port, say};
@@ -45,9 +45,9 @@ pub const REFIT_NOT_OFFERED: &str = "The Co-op's yard does not refit Drays on th
 pub const REFIT_UNDER_WAY: &str = "The {name} is under way; the Co-op refits her docked at {port}.";
 /// Docked elsewhere, or anywhere else: `{name}`, `{port}`.
 pub const REFIT_NOT_HERE: &str = "The Co-op refits the {name} docked at {port}.";
-/// Cargo or provisions aboard: `{name}`.
+/// Cargo aboard (or consumables that would not fit the target fit): `{name}`.
 pub const REFIT_HOLD: &str =
-    "The {name}'s hold must be empty but for her tank before the yard refits her.";
+    "The {name}'s hold must be empty but for her tank and stores before the yard refits her.";
 /// A hold pool that would not read: `{name}`.
 pub const REFIT_HOLD_DARK: &str = "The {name}'s hold cannot be read right now; nothing changes.";
 /// A rig in the bay: `{n}`, `{name}`.
@@ -185,21 +185,40 @@ fn plan_refit(ctx: &Ctx<'_>) -> Result<RefitPlan, String> {
     if let Some((_, line)) = crate::port::buyout::in_flight_on(w, hull, actor, vault, &name) {
         return Err(line);
     }
-    // 6. The hold: every good but the propellant reads 0 (provisions refuse, lead
-    // ruling 8).
+    // 6. The hold: every non-consumable cargo good reads 0; propellant in the tank and
+    // provisions in the stores locker stay aboard so long as they fit the target fit's
+    // stowage compartments.
     let store = w
         .module_state::<TacsimStore>()
         .ok_or_else(|| crate::port::coop::NOT_OPEN_HERE.to_owned())?;
     let goods = store.goods().ok_or_else(|| refused(REFIT_HOLD_DARK))?;
+    let target_stowage = store
+        .definitions()
+        .specs
+        .get(&target)
+        .and_then(|spec| spec.logistics.as_ref())
+        .map(|logistics| &logistics.stowage);
     let hold = EndpointRef(vault);
-    for good in goods
-        .goods
-        .iter()
-        .filter(|good| good.consumable != Some(Consumable::Propellant))
-    {
+    for good in &goods.goods {
         match crate::port_tick::read_held(ctx, hold, &good.id) {
             Ok(0) => {}
-            Ok(_) => return Err(refused(REFIT_HOLD)),
+            Ok(_) if good.consumable.is_none() => return Err(refused(REFIT_HOLD)),
+            Ok(qty) => {
+                if let Some(stowage) = target_stowage {
+                    let fits = stowage.values().any(|comp| {
+                        comp.accepts.contains(&good.stowage)
+                            && comp.limits.iter().all(|(measure, limit)| {
+                                good.per_unit(measure)
+                                    .unwrap_or(0)
+                                    .saturating_mul(qty)
+                                    <= *limit
+                            })
+                    });
+                    if !fits {
+                        return Err(refused(REFIT_HOLD));
+                    }
+                }
+            }
             Err(error) => {
                 tracing::warn!(hull = hull.0, good = %good.id, ?error, "tacsim: +coop/refit could not read the hold");
                 return Err(refused(REFIT_HOLD_DARK));

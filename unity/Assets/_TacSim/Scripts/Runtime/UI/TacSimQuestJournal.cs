@@ -179,7 +179,7 @@ namespace TacSim.UI
             CargoTonnes = Mathf.Max(0, cargoTonnes);
             ProvisionsDays = Mathf.Max(0, provisionsDays);
             PropellantTonnes = Mathf.Max(0, propellantTonnes);
-            Ready = cargoEmpty && provisionsEmpty;
+            Ready = cargoEmpty;
         }
     }
 
@@ -484,6 +484,7 @@ namespace TacSim.UI
         private readonly HashSet<string> _seenRecoverRigKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenReadyKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenCheckpointKeys = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _autoCheckedCheckpointTokens = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenCompletedKeys = new HashSet<string>(StringComparer.Ordinal);
 
         public string LastCompletedNextStepHint { get; private set; } = string.Empty;
@@ -613,9 +614,7 @@ namespace TacSim.UI
                 distinctKeys.Add(distinctKey);
                 if (m.QuestCount > maxReportedCount) maxReportedCount = m.QuestCount;
 
-                int rank = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)
-                    ? 0
-                    : (string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase) ? 1 : 2);
+                int rank = MarkerUrgencyRank(m);
                 int guidedRank = (GuidedStepNumber(m.QuestKey) > 0 ||
                                   string.Equals(m.Category, "guided", StringComparison.OrdinalIgnoreCase))
                     ? 0
@@ -994,11 +993,10 @@ namespace TacSim.UI
                     }
                 }
                 bool cargoEmpty = _boundTradeState.HoldMassTonnes <= 0 && !hasCargoLots;
-                bool storesEmpty = _boundTradeState.StoresCrewDays <= 0;
                 int tankT = Mathf.Max(0, _boundTradeState.TankTonnes);
-                ready = cargoEmpty && storesEmpty;
+                ready = cargoEmpty;
                 string cargoTxt = cargoEmpty ? "Cargo empty" : $"Cargo {_boundTradeState.HoldMassTonnes}t";
-                string storesTxt = storesEmpty ? "Stores empty" : $"Stores {_boundTradeState.StoresCrewDays}d";
+                string storesTxt = $"Stores {_boundTradeState.StoresCrewDays}d OK";
                 string tag = ready ? "[READY]" : "[REFIT CHECK]";
                 summary = $"{tag} {cargoTxt} | {storesTxt} | Tank {tankT}t OK";
                 return true;
@@ -1131,6 +1129,23 @@ namespace TacSim.UI
 
             int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
             int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
+            if (_boundTradeState.HasActiveVoyage)
+            {
+                string activeDest = _boundTradeState.VoyageDestination ?? string.Empty;
+                bool headingToQuestDest =
+                    string.IsNullOrEmpty(activeDest) ||
+                    (!string.IsNullOrEmpty(destPortId) && activeDest.IndexOf(destPortId, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    destLabel.IndexOf(activeDest, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    activeDest.IndexOf(destLabel, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (headingToQuestDest)
+                {
+                    ready = true;
+                    string liveEta = _boundTradeState.FormatCompactVoyageEta(Time.unscaledTime);
+                    int pct = Mathf.Clamp(Mathf.RoundToInt(_boundTradeState.GetVoyageProgress01() * 100f), 0, 100);
+                    summary = $"[IN TRANSIT] → {destLabel} ({pct}%) · {liveEta} | Fuel {fuelT}t | Provisions {provD}d";
+                    return true;
+                }
+            }
             var chartRoute = !string.IsNullOrEmpty(destPortId)
                 ? _boundSolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destPortId)
                 : null;
@@ -1324,8 +1339,7 @@ namespace TacSim.UI
                         }
                     }
                 }
-                bool provEmpty = _boundTradeState.StoresCrewDays <= 0;
-                if (cargoEmpty && provEmpty)
+                if (cargoEmpty)
                 {
                     badge = "[HOLD CLEAR]";
                     colorHex = "#55EE99";
@@ -1857,7 +1871,9 @@ namespace TacSim.UI
                         for (int cIdx = 0; cIdx < a.Checkpoints.Count; cIdx++)
                         {
                             var cp = a.Checkpoints[cIdx];
-                            if (!cp.Checked && !cp.LiveReady) continue;
+                            // Only announce OBJECTIVE COMPLETE once the checkpoint is actually recorded
+                            // on the server (`Checked`), not for transient room-presence `LiveReady` toggles.
+                            if (!cp.Checked) continue;
                             string cpId = string.IsNullOrEmpty(cp.Id) ? cp.Title : cp.Id;
                             string cpKey = $"{a.Key}:{cpId}";
                             if (!_seenCheckpointKeys.Contains(cpKey))
@@ -1930,7 +1946,7 @@ namespace TacSim.UI
                     for (int cIdx = 0; cIdx < a.Checkpoints.Count; cIdx++)
                     {
                         var cp = a.Checkpoints[cIdx];
-                        if (!cp.Checked && !cp.LiveReady) continue;
+                        if (!cp.Checked) continue;
                         string cpId = string.IsNullOrEmpty(cp.Id) ? cp.Title : cp.Id;
                         _seenCheckpointKeys.Add($"{a.Key}:{cpId}");
                     }
@@ -1996,6 +2012,35 @@ namespace TacSim.UI
                 {
                     _pendingAutoFinishQuestKey = string.Empty;
                     _pendingAutoFinishStepsRemaining = 0;
+                }
+            }
+
+            // Automatically record intermediate room checkpoints when the player reaches the
+            // checkpoint room (`CanCheckNow && !TurnInHere`), so multi-NPC visits like
+            // "People who keep the port moving" commit each contact on arrival instead of
+            // toggling back and forth when walking away.
+            if (string.IsNullOrEmpty(chainedAutoCmd))
+            {
+                for (int i = 0; i < panel.Active.Count; i++)
+                {
+                    var a = panel.Active[i];
+                    if (a == null || !a.CanCheckNow || a.TurnInHere || a.CanFinishNow || string.IsNullOrEmpty(a.CheckCmd))
+                        continue;
+                    int checkedCount = 0;
+                    if (a.Checkpoints != null)
+                    {
+                        for (int cIdx = 0; cIdx < a.Checkpoints.Count; cIdx++)
+                        {
+                            if (a.Checkpoints[cIdx] != null && a.Checkpoints[cIdx].Checked)
+                                checkedCount++;
+                        }
+                    }
+                    string autoToken = $"{a.Key}|{checkedCount}|{a.CheckCmd}";
+                    if (_autoCheckedCheckpointTokens.Add(autoToken))
+                    {
+                        chainedAutoCmd = a.CheckCmd;
+                        break;
+                    }
                 }
             }
 
@@ -2587,11 +2632,6 @@ namespace TacSim.UI
                 roomEntry = "room.c07_exchange";
                 return true;
             }
-            if (_boundTradeState.StoresCrewDays > 0)
-            {
-                roomEntry = "room.c08_chandlery";
-                return true;
-            }
             return false;
         }
 
@@ -2923,7 +2963,8 @@ namespace TacSim.UI
             if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return false;
             for (int i = 0; i < LatestPanel.RoomMarkers.Count; i++)
             {
-                if (LatestPanel.RoomMarkers[i].NpcId == npcId) return true;
+                if (LatestPanel.RoomMarkers[i].NpcId == npcId && LatestPanel.RoomMarkers[i].IsQuestMarker)
+                    return true;
             }
             for (int i = 0; i < LatestPanel.Available.Count; i++)
             {
@@ -3120,6 +3161,7 @@ namespace TacSim.UI
             _seenRecoverRigKeys.Clear();
             _seenReadyKeys.Clear();
             _seenCheckpointKeys.Clear();
+            _autoCheckedCheckpointTokens.Clear();
             _seenCompletedKeys.Clear();
             LastCompletedNextStepHint = string.Empty;
             LastMilestoneStep = 0;
@@ -3591,7 +3633,8 @@ namespace TacSim.UI
                                 : "RECOVER RIG [!]";
                         }
                         else if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
-                        else if (active.CanCheckNow) _trackerActionLbl.text = "VERIFY & TURN IN";
+                        else if (active.CanCheckNow)
+                            _trackerActionLbl.text = active.TurnInHere ? "VERIFY & TURN IN" : "VERIFY OBJECTIVE";
                         else if (!string.IsNullOrEmpty(activeRouteCmd))
                             _trackerActionLbl.text = FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops);
                         else if (!string.IsNullOrEmpty(active.NextRoomEntry)) _trackerActionLbl.text = "WAYFINDER";
@@ -4068,10 +4111,13 @@ namespace TacSim.UI
 
         private static int MarkerUrgencyRank(MushNpcQuestMarker m)
         {
-            if (m == null) return 3;
+            if (m == null) return 5;
             if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)) return 0;
             if (string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase)) return 1;
-            return 2;
+            if (string.Equals(m.Marker, "in_progress", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (string.Equals(m.Marker, "passenger", StringComparison.OrdinalIgnoreCase)) return 3;
+            if (string.Equals(m.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase)) return 4;
+            return 5;
         }
 
         private static bool IsGuidedMarker(MushNpcQuestMarker m)
@@ -4249,7 +4295,7 @@ namespace TacSim.UI
                         }
                     }
                 }
-                if (!cargoEmpty || _boundTradeState.StoresCrewDays > 0)
+                if (!cargoEmpty)
                 {
                     label = "Clear Hold (+market/list)";
                     command = "+market/list";

@@ -559,6 +559,12 @@ namespace TacSim.Space
         public event Action<string> OnStationClearedLineOfSight;
 
         private Transform _ceresBody;
+        private Vector3 _originBodyBaseScale = Vector3.one * 150f;
+        private Transform _destinationBody;
+        private MeshRenderer _destinationBodyRenderer;
+        private string _lastDestBodyTintKey = string.Empty;
+        private GameObject _starfieldRoot;
+        private GameObject _sunVisualRoot;
         private Transform _mainDrivePlume;
         private Transform _particlePlumeInstance;
         private Transform _contactsContainer;
@@ -569,6 +575,13 @@ namespace TacSim.Space
         private Transform _transitDestBeacon;
         private TextMeshPro _transitDestBeaconText;
         private readonly List<Transform> _sceneryRocks = new List<Transform>();
+        private readonly List<Transform> _transitDustStreaks = new List<Transform>();
+        public int StarfieldStarCount { get; private set; }
+        public bool HasSunVisual => _sunVisualRoot != null && _sunVisualRoot.activeSelf;
+        public int ActiveTransitDustStreakCount { get; private set; }
+        public Vector3 OriginBodyStageOffset => _ceresBody != null ? (_ceresBody.position - OrbitalStageOrigin) : Vector3.zero;
+        public Vector3 DestinationBodyStageOffset => _destinationBody != null ? (_destinationBody.position - OrbitalStageOrigin) : Vector3.zero;
+        public bool DestinationBodyVisible => _destinationBody != null && _destinationBody.gameObject.activeSelf;
         private float _departureElapsedSec;
         private float _cruisePulseClock;
         private float _transitProgress01;
@@ -991,6 +1004,15 @@ namespace TacSim.Space
             _knownRockIds.Clear();
             _collectorDrones.Clear();
             _sceneryRocks.Clear();
+            _transitDustStreaks.Clear();
+            _ceresBody = null;
+            _destinationBody = null;
+            _destinationBodyRenderer = null;
+            _lastDestBodyTintKey = string.Empty;
+            _starfieldRoot = null;
+            _sunVisualRoot = null;
+            StarfieldStarCount = 0;
+            ActiveTransitDustStreakCount = 0;
             _departureStationAnchor = null;
             _departureStationRing = null;
             _approachStationAnchor = null;
@@ -1044,29 +1066,40 @@ namespace TacSim.Space
             transform.position = OrbitalStageOrigin;
 
             // 1. Player's Orbital Ship Hull + Main Fusion Plume
+            // Always use a unit-scale pivot as PlayerShipTransform so child VFX (drive plume, particles)
+            // never inherit non-unit prefab fit scales from imported FBX hulls.
             Material hullMat = UrpMaterialFactory.GetOpaque("SpaceDrayHull", new Color(0.50f, 0.48f, 0.44f), 0.42f, 0.6f);
             Material trimMat = UrpMaterialFactory.GetOpaque("SpaceDrayTrim", new Color(0.24f, 0.28f, 0.34f), 0.5f, 0.7f);
 
+            var shipPivotGo = new GameObject("PlayerOrbitalShip");
+            shipPivotGo.transform.SetParent(transform, false);
+            shipPivotGo.transform.position = OrbitalStageOrigin;
+            shipPivotGo.transform.rotation = Quaternion.identity;
+            shipPivotGo.transform.localScale = Vector3.one;
+            PlayerShipTransform = shipPivotGo.transform;
+
             if (Catalog != null && Catalog.drayExteriorHullPrefab != null)
             {
-                var inst = PrefabFittingHelper.SpawnCentered(Catalog.drayExteriorHullPrefab, transform, "PlayerOrbitalShip", OrbitalStageOrigin, Quaternion.identity, 26f, keepColliders: false);
-                SealExteriorHullBayDoors(inst);
-                PlayerShipTransform = inst != null ? inst.transform : StationWorldController.BuildSculptedDrayExterior(transform, OrbitalStageOrigin, hullMat, trimMat, "PlayerOrbitalShip").transform;
+                var inst = PrefabFittingHelper.SpawnCentered(Catalog.drayExteriorHullPrefab, PlayerShipTransform, "PlayerOrbitalHullMesh", OrbitalStageOrigin, Quaternion.identity, 26f, keepColliders: false);
+                if (inst != null)
+                    SealExteriorHullBayDoors(inst);
+                else
+                    StationWorldController.BuildSculptedDrayExterior(PlayerShipTransform, OrbitalStageOrigin, hullMat, trimMat, "PlayerOrbitalHullMesh");
             }
             else
             {
-                PlayerShipTransform = StationWorldController.BuildSculptedDrayExterior(transform, OrbitalStageOrigin, hullMat, trimMat, "PlayerOrbitalShip").transform;
+                StationWorldController.BuildSculptedDrayExterior(PlayerShipTransform, OrbitalStageOrigin, hullMat, trimMat, "PlayerOrbitalHullMesh");
             }
 
             var plumeGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             plumeGo.name = "FusionDrivePlume";
             plumeGo.transform.SetParent(PlayerShipTransform, false);
-            plumeGo.transform.position = OrbitalStageOrigin + new Vector3(0f, 0f, -13.5f);
-            plumeGo.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            plumeGo.transform.localScale = new Vector3(2.0f, 4.2f, 2.0f);
+            plumeGo.transform.localPosition = new Vector3(0f, 0f, -13.5f);
+            plumeGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            plumeGo.transform.localScale = new Vector3(1.6f, 3.6f, 1.6f);
             var pCol = plumeGo.GetComponent<Collider>();
             if (pCol != null) { if (Application.isPlaying) Destroy(pCol); else DestroyImmediate(pCol); }
-            plumeGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit("DrivePlume", new Color(0.35f, 0.78f, 1.0f, 0.75f));
+            plumeGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit("DrivePlume", new Color(0.35f, 0.78f, 1.0f, 0.62f));
             _mainDrivePlume = plumeGo.transform;
             _mainDrivePlume.gameObject.SetActive(false);
 
@@ -1078,11 +1111,8 @@ namespace TacSim.Space
                 _particlePlumeInstance.gameObject.SetActive(false);
             }
 
-            // 2. Distant Planet Backdrop & Sunlight
-            var sunGo = new GameObject("SolarLight");
-            sunGo.transform.SetParent(transform, false);
-            sunGo.transform.position = OrbitalStageOrigin + new Vector3(200f, 120f, -180f);
-            sunGo.transform.rotation = Quaternion.Euler(22f, -42f, 0f);
+            // 2. Distant Planet Backdrop, Starfield Dome & Visible Sun
+            BuildOrbitalStarfieldAndSun();
 
             Material ceresUrpMat = (Catalog != null && Catalog.ceresSurfaceTex != null)
                 ? UrpMaterialFactory.CreateTexturedLit("CeresRegolithTex", Catalog.ceresSurfaceTex, smoothness: 0.08f, metallic: 0.02f)
@@ -1119,6 +1149,20 @@ namespace TacSim.Space
                 ceres.GetComponent<MeshRenderer>().sharedMaterial = ceresUrpMat;
                 _ceresBody = ceres.transform;
             }
+            _originBodyBaseScale = _ceresBody != null ? _ceresBody.localScale : Vector3.one * 150f;
+
+            var destGlobe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            destGlobe.name = "DestinationBodyGlobe";
+            destGlobe.transform.SetParent(transform, true);
+            destGlobe.transform.position = OrbitalStageOrigin + new Vector3(320f, 75f, 1550f);
+            destGlobe.transform.localScale = Vector3.one * 32f;
+            var dc = destGlobe.GetComponent<Collider>();
+            if (dc != null) { if (Application.isPlaying) Destroy(dc); else DestroyImmediate(dc); }
+            _destinationBodyRenderer = destGlobe.GetComponent<MeshRenderer>();
+            if (_destinationBodyRenderer != null)
+                _destinationBodyRenderer.sharedMaterial = UrpMaterialFactory.GetOpaque("DestBodyDefault", new Color(0.62f, 0.44f, 0.34f), 0.10f, 0.04f);
+            _destinationBody = destGlobe.transform;
+            _destinationBody.gameObject.SetActive(false);
 
             // Authoritative contacts & cluster rocks container (starts empty until server telemetry arrives!)
             _contactsContainer = new GameObject("OrbitalContacts").transform;
@@ -1181,6 +1225,7 @@ namespace TacSim.Space
             }
 
             BuildDepartureStationAndTransitBeacon();
+            BuildTransitDustStreaks();
 
             var beamGo = new GameObject("OrbitalBeamVfx");
             beamGo.transform.SetParent(transform, false);
@@ -1436,7 +1481,226 @@ namespace TacSim.Space
                     _transitDestBeaconText.text = MushProtocolLiteEscape($"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}");
                 _transitDestBeacon.gameObject.SetActive(true);
             }
+            SyncTransitCelestialBodies();
             UpdateDrivePlume();
+        }
+
+        private void BuildOrbitalStarfieldAndSun()
+        {
+            var sunGo = new GameObject("SolarLight");
+            sunGo.transform.SetParent(transform, false);
+            sunGo.transform.position = OrbitalStageOrigin + new Vector3(920f, 380f, -860f);
+            sunGo.transform.rotation = Quaternion.Euler(22f, -42f, 0f);
+            _sunVisualRoot = sunGo;
+
+            var sunCore = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            sunCore.name = "SolarCoreDisc";
+            sunCore.transform.SetParent(sunGo.transform, false);
+            sunCore.transform.localPosition = Vector3.zero;
+            sunCore.transform.localScale = Vector3.one * 54f;
+            var sc = sunCore.GetComponent<Collider>();
+            if (sc != null) { if (Application.isPlaying) Destroy(sc); else DestroyImmediate(sc); }
+            sunCore.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetEmissive(
+                "OrbitalSunCore",
+                new Color(1.0f, 0.96f, 0.86f),
+                new Color(1.0f, 0.94f, 0.78f) * 3.4f);
+
+            var sunHalo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            sunHalo.name = "SolarCoronaHalo";
+            sunHalo.transform.SetParent(sunGo.transform, false);
+            sunHalo.transform.localPosition = Vector3.zero;
+            sunHalo.transform.localScale = Vector3.one * 116f;
+            var hc = sunHalo.GetComponent<Collider>();
+            if (hc != null) { if (Application.isPlaying) Destroy(hc); else DestroyImmediate(hc); }
+            sunHalo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
+                "OrbitalSunHalo",
+                new Color(1.0f, 0.84f, 0.50f, 0.22f));
+
+            // Procedural 3D starfield dome (3 batched emissive star buckets = 3 draw calls, crisp pinpoints in URP)
+            var starRoot = new GameObject("OrbitalStarfieldDome");
+            starRoot.transform.SetParent(transform, false);
+            starRoot.transform.position = OrbitalStageOrigin;
+            _starfieldRoot = starRoot;
+
+            const int totalStars = 240;
+            StarfieldStarCount = totalStars;
+            var bucketVerts = new[] { new List<Vector3>(600), new List<Vector3>(600), new List<Vector3>(600) };
+            var bucketTris = new[] { new List<int>(1200), new List<int>(1200), new List<int>(1200) };
+            var rng = new System.Random(240107);
+            for (int i = 0; i < totalStars; i++)
+            {
+                double u = rng.NextDouble() * 2.0 - 1.0;
+                double theta = rng.NextDouble() * Math.PI * 2.0;
+                double s = Math.Sqrt(Math.Max(0.0, 1.0 - u * u));
+                Vector3 dir = new Vector3((float)(s * Math.Cos(theta)), (float)u, (float)(s * Math.Sin(theta)));
+                float dist = 1650f + (float)rng.NextDouble() * 750f;
+                Vector3 center = dir * dist;
+                float radius = (i % 9 == 0) ? 5.2f : ((i % 3 == 0) ? 3.4f : 2.1f);
+
+                int bucket = i % 3;
+                var verts = bucketVerts[bucket];
+                var tris = bucketTris[bucket];
+                int baseIdx = verts.Count;
+                // Octahedron star gem: always visible from any viewing angle without per-frame billboarding
+                verts.Add(center + Vector3.up * radius);
+                verts.Add(center + Vector3.down * radius);
+                verts.Add(center + Vector3.right * radius);
+                verts.Add(center + Vector3.left * radius);
+                verts.Add(center + Vector3.forward * radius);
+                verts.Add(center + Vector3.back * radius);
+
+                // Top 4 faces + bottom 4 faces
+                int[] oct =
+                {
+                    0, 4, 2,  0, 2, 5,  0, 5, 3,  0, 3, 4,
+                    1, 2, 4,  1, 5, 2,  1, 3, 5,  1, 4, 3
+                };
+                for (int t = 0; t < oct.Length; t++)
+                    tris.Add(baseIdx + oct[t]);
+            }
+
+            Material[] bucketMats =
+            {
+                UrpMaterialFactory.GetEmissive("StarWhiteBlue", new Color(0.88f, 0.94f, 1.0f), new Color(0.86f, 0.94f, 1.0f) * 2.6f),
+                UrpMaterialFactory.GetEmissive("StarWarmGold", new Color(1.0f, 0.92f, 0.78f), new Color(1.0f, 0.90f, 0.72f) * 2.3f),
+                UrpMaterialFactory.GetEmissive("StarPaleCyan", new Color(0.76f, 0.88f, 1.0f), new Color(0.72f, 0.86f, 1.0f) * 1.9f)
+            };
+            for (int b = 0; b < 3; b++)
+            {
+                var go = new GameObject($"StarfieldLayer_{b}");
+                go.transform.SetParent(starRoot.transform, false);
+                var mf = go.AddComponent<MeshFilter>();
+                var mesh = new Mesh { name = $"OrbitalStarsMesh_{b}" };
+                mesh.SetVertices(bucketVerts[b]);
+                mesh.SetTriangles(bucketTris[b], 0);
+                mesh.RecalculateBounds();
+                mf.sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = bucketMats[b];
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+        }
+
+        private void BuildTransitDustStreaks()
+        {
+            var dustRoot = new GameObject("OrbitalTransitDustStreaks");
+            dustRoot.transform.SetParent(transform, false);
+            dustRoot.transform.position = OrbitalStageOrigin;
+            Material streakMat = UrpMaterialFactory.GetHologramUnlit("TransitDustStreakMat", new Color(0.72f, 0.90f, 1.0f, 0.28f));
+
+            var rng = new System.Random(88421);
+            const int streakCount = 36;
+            for (int i = 0; i < streakCount; i++)
+            {
+                var sGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                sGo.name = $"TransitDust_{i}";
+                sGo.transform.SetParent(dustRoot.transform, false);
+                var col = sGo.GetComponent<Collider>();
+                if (col != null) { if (Application.isPlaying) Destroy(col); else DestroyImmediate(col); }
+                var mr = sGo.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = streakMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+
+                float ang = (float)(rng.NextDouble() * Math.PI * 2.0);
+                float rad = 22f + (float)rng.NextDouble() * 88f;
+                float z = -180f + (float)rng.NextDouble() * 380f;
+                float len = 6.5f + (float)rng.NextDouble() * 8.5f;
+                sGo.transform.localPosition = new Vector3(Mathf.Cos(ang) * rad, Mathf.Sin(ang) * rad * 0.65f, z);
+                sGo.transform.localScale = new Vector3(0.11f, 0.11f, len);
+                sGo.SetActive(false);
+                _transitDustStreaks.Add(sGo.transform);
+            }
+            ActiveTransitDustStreakCount = 0;
+        }
+
+        private void SyncTransitCelestialBodies()
+        {
+            bool inTransit = IsInOrbitalCruiseMode || IsDepartureSequenceActive;
+            if (!inTransit)
+            {
+                if (_ceresBody != null)
+                {
+                    _ceresBody.gameObject.SetActive(true);
+                    _ceresBody.position = OrbitalStageOrigin + new Vector3(160f, -55f, 340f);
+                    _ceresBody.localScale = _originBodyBaseScale;
+                }
+                if (_destinationBody != null)
+                    _destinationBody.gameObject.SetActive(false);
+                for (int i = 0; i < _transitDustStreaks.Count; i++)
+                {
+                    if (_transitDustStreaks[i] != null && _transitDustStreaks[i].gameObject.activeSelf)
+                        _transitDustStreaks[i].gameObject.SetActive(false);
+                }
+                ActiveTransitDustStreakCount = 0;
+                return;
+            }
+
+            float p = Mathf.Clamp01(_transitProgress01);
+            if (_ceresBody != null)
+            {
+                bool showOrigin = p < 0.68f;
+                _ceresBody.gameObject.SetActive(showOrigin);
+                if (showOrigin)
+                {
+                    float departT = Mathf.Clamp01(p / 0.68f);
+                    _ceresBody.position = OrbitalStageOrigin + new Vector3(
+                        Mathf.Lerp(-135f, -420f, departT),
+                        Mathf.Lerp(-38f, -105f, departT),
+                        Mathf.Lerp(-230f, -1480f, departT));
+                    _ceresBody.localScale = _originBodyBaseScale * Mathf.Lerp(0.95f, 0.16f, departT);
+                }
+            }
+
+            if (_destinationBody != null)
+            {
+                _destinationBody.gameObject.SetActive(true);
+                float approachEase = p * p * 0.60f + p * 0.40f;
+                _destinationBody.position = OrbitalStageOrigin + new Vector3(
+                    Mathf.Lerp(320f, 155f, p),
+                    Mathf.Lerp(78f, -38f, p),
+                    Mathf.Lerp(1580f, 330f, p));
+                _destinationBody.localScale = Vector3.one * Mathf.Lerp(26f, 146f, approachEase);
+
+                string tintKey = (TransitDestinationLabel ?? string.Empty).Trim().ToLowerInvariant();
+                if (_destinationBodyRenderer != null && !string.Equals(_lastDestBodyTintKey, tintKey, StringComparison.Ordinal))
+                {
+                    _lastDestBodyTintKey = tintKey;
+                    Color bodyCol = new Color(0.56f, 0.50f, 0.44f);
+                    if (tintKey.Contains("stickney") || tintKey.Contains("mars") || tintKey.Contains("phobos") || tintKey.Contains("tharsis"))
+                        bodyCol = new Color(0.72f, 0.36f, 0.24f);
+                    else if (tintKey.Contains("europa") || tintKey.Contains("ganymede") || tintKey.Contains("callisto") || tintKey.Contains("enceladus"))
+                        bodyCol = new Color(0.64f, 0.76f, 0.86f);
+                    else if (tintKey.Contains("vesta") || tintKey.Contains("pallas") || tintKey.Contains("hygiea"))
+                        bodyCol = new Color(0.60f, 0.56f, 0.46f);
+                    else if (tintKey.Contains("luna") || tintKey.Contains("tycho") || tintKey.Contains("ceres"))
+                        bodyCol = new Color(0.50f, 0.50f, 0.52f);
+                    else if (tintKey.Contains("earth") || tintKey.Contains("l1") || tintKey.Contains("l4") || tintKey.Contains("l5"))
+                        bodyCol = new Color(0.30f, 0.54f, 0.78f);
+                    _destinationBodyRenderer.sharedMaterial = UrpMaterialFactory.GetOpaque($"DestBody_{tintKey}", bodyCol, 0.12f, 0.04f);
+                }
+            }
+        }
+
+        private void StepTransitDustStreaks(float dt, float speedMul)
+        {
+            int active = 0;
+            float baseSpeed = 88f * Mathf.Clamp(speedMul, 0.15f, 1.8f);
+            for (int i = 0; i < _transitDustStreaks.Count; i++)
+            {
+                var st = _transitDustStreaks[i];
+                if (st == null) continue;
+                if (!st.gameObject.activeSelf)
+                    st.gameObject.SetActive(true);
+                Vector3 lp = st.localPosition;
+                lp.z -= dt * baseSpeed * (0.75f + (i % 5) * 0.18f);
+                if (lp.z < -180f)
+                    lp.z = 200f;
+                st.localPosition = lp;
+                active++;
+            }
+            ActiveTransitDustStreakCount = active;
         }
 
         public void SetOrbitalTransitCruise(bool underWay, string destinationPort, float progress01)
@@ -1459,6 +1723,7 @@ namespace TacSim.Space
                     PlayerShipTransform.position = OrbitalStageOrigin;
                     PlayerShipTransform.rotation = Quaternion.identity;
                 }
+                SyncTransitCelestialBodies();
                 UpdateDrivePlume();
                 return;
             }
@@ -1490,6 +1755,7 @@ namespace TacSim.Space
                 }
                 _transitDestBeacon.gameObject.SetActive(showBeacon);
             }
+            SyncTransitCelestialBodies();
             UpdateDrivePlume();
         }
 
@@ -1559,6 +1825,8 @@ namespace TacSim.Space
                     if (depAllowPlume)
                         _particlePlumeInstance.localScale = Vector3.one * (1.15f + p * 0.35f);
                 }
+                SyncTransitCelestialBodies();
+                StepTransitDustStreaks(dt, 0.55f + p * 0.75f);
 
                 if (DeparturePhaseProgress01 >= 1f)
                 {
@@ -1614,12 +1882,17 @@ namespace TacSim.Space
                         _particlePlumeInstance.localScale = Vector3.one * (0.82f * plumeScaleMul);
                 }
                 float rockSpeedMul = approaching ? 0.35f : 1.0f;
+                SyncTransitCelestialBodies();
+                float dustSpeedMul = phase == OrbitalBurnPhase.FlipTurnover
+                    ? 0.45f
+                    : (approaching ? 0.35f : 1.15f);
+                StepTransitDustStreaks(dt, dustSpeedMul);
                 for (int i = 0; i < _sceneryRocks.Count; i++)
                 {
                     var rk = _sceneryRocks[i];
                     if (rk == null) continue;
                     Vector3 pos = rk.position;
-                    pos.z -= dt * (9.5f + (i % 3) * 3.5f) * rockSpeedMul;
+                    pos.z -= dt * (18f + (i % 3) * 6.5f) * rockSpeedMul;
                     if (pos.z < OrbitalStageOrigin.z - 220f)
                         pos.z = OrbitalStageOrigin.z + 240f;
                     rk.position = pos;
@@ -4222,8 +4495,10 @@ namespace TacSim.Space
 
         private void Update()
         {
-            if (_ceresBody != null)
+            if (_ceresBody != null && _ceresBody.gameObject.activeSelf)
                 _ceresBody.Rotate(Vector3.up, Time.deltaTime * 1.4f, UnityEngine.Space.World);
+            if (_destinationBody != null && _destinationBody.gameObject.activeSelf)
+                _destinationBody.Rotate(Vector3.up, Time.deltaTime * 1.1f, UnityEngine.Space.World);
 
             StepDepartureAndCruise(Time.deltaTime);
             UpdateOrbitalMiningAndWeaponAnimations();
