@@ -35285,6 +35285,52 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyUnitAuthorityFactsRuleRow { Id = "equipment_lease_recomputes_consent_hash_and_keeps_four_axes_independent", Label = "Equipment Lease Re-Verifies Consent Hash & Keeps 4 Axes Strictly Independent", ValueText = "4 independent axes (assignment, custody, ownership, collateral) · Live Active contract + Lease encumbrance", Detail = "Assignment, custody, object ownership, and generic collateral grant zero operational capability; equipment leases succeed only with an Active org-issued contract whose recomputed consent_hash, tenant party, and Lease encumbrance all match." });
             return plan;
         }
+
+        public static EconomyDeclaredCadenceRulesPlan BuildEconomyDeclaredCadenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyDeclaredCadenceRulesPlan
+            {
+                ClockIdPrefix = "cadence.",
+                ClockFailureModesCount = 3,
+                RuntimeCreatedCadencesStayLegacy = true,
+                GenerationCheckedNeverRevision = true,
+                BootAdoptionNeverSilentlyRewritesRunningClock = true,
+                MissingClockReturnsUnavailableNeverZero = true,
+                Status = "economy_declared_cadence_rules_ready",
+                StatusLabel = "cadence.<name> Registry · Generation Fence · Zero-Rewrite Boot · Legacy Fallback",
+                AdvisoryNote = "Declared economy cadences register kernel ClockProviders at composition under cadence.<name>, fence exact generation (never revision), return Unavailable rather than zero when absent, adopt persisted clocks without rewriting them, and undeclare removed stanzas cleanly.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new EconomyDeclaredCadenceRuleRow { Id = "composition_registered_cadence_clocks_fence_generation_never_revision", Label = "Declared Cadence Clocks Register at Composition & Fence Generation Only", ValueText = "Registered under economy/cadence.<name> · Checks generation (never revision) · 3 failure modes", Detail = "Cadences declared in config register kernel ClockProviders at composition under cadence.<name> and validate exact generation (never staleness revision), returning Unavailable rather than fabricating zero when missing." });
+            plan.Rules.Add(new EconomyDeclaredCadenceRuleRow { Id = "boot_adoption_preserves_running_clock_and_escalates_config_drift_once", Label = "Boot Adoption Preserves Live Clocks & Escalates Config Drift Once", ValueText = "Stamps existing cadence declared without rewriting period/source · Pages once via EscalationSubject", Detail = "On world load, matching persisted cadences are stamped declared with all live parameters untouched so configuration never silently rewrites a running clock; mismatched period or source triggers one escalation for review." });
+            plan.Rules.Add(new EconomyDeclaredCadenceRuleRow { Id = "removed_stanzas_undeclare_to_legacy_and_runtime_cadences_never_register", Label = "Removed Stanzas Revert to Legacy Stamp; Runtime Cadences Stay Legacy", ValueText = "Removed config stanza restores legacy label (clock intact) · Runtime cadences never register late", Detail = "Because the kernel clock registry freezes at composition, cadences created at runtime stay legacy adapters, and removing a config stanza reverts its record label to legacy without disturbing its ticks." });
+            return plan;
+        }
+
+        public static EconomyMindHolderScopeRulesPlan BuildEconomyMindHolderScopeRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyMindHolderScopeRulesPlan
+            {
+                HolderArmsCount = 2,
+                OrgActorCapability = "roll.holder.org",
+                KeyPrefixWidthDigits = 20,
+                CharacterSerializesAsBareNumberZeroMigration = true,
+                OrganizationHolderRequiresNonZeroActingCharacter = true,
+                PayerScopeMatchesPersonalUnscopedOrOrgActiveTreasury = true,
+                Status = "economy_mind_holder_scope_rules_ready",
+                StatusLabel = "2 Arms (Char/Org) · Zero-Migration Wire · 20-Digit Disjoint Keys · Active Treasury Scope",
+                AdvisoryNote = "Mind license holders support both Character (bare number wire, unscoped personal payer) and Organization (roll.holder.org grant, nonzero acting character, own Active scope treasury payer) with disjoint 20-digit owner-index prefixes.",
+                CheckMindsCommand = "+minds",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyMindHolderScopeRuleRow { Id = "dual_arm_holder_supports_character_and_organization_with_zero_byte_migration", Label = "Dual-Arm Mind License Holder Adds Organizations With Zero Wire Migration", ValueText = "2 arms (Character bare number, Organization { org, acting }) · Non-zero acting char · roll.holder.org", Detail = "Mind licenses can be held by a Character (serialized as a bare integer for zero-migration byte compatibility) or an Organization naming its acting character (nonzero), authorized live by roll.holder.org." });
+            plan.Rules.Add(new EconomyMindHolderScopeRuleRow { Id = "disjoint_20_digit_holder_key_prefixes_prevent_character_and_org_index_collisions", Label = "Disjoint 20-Digit Holder Index Prefixes Prevent Character/Org Collisions", ValueText = "Character {:020} (all digits) vs Organization org/{:020} · Mirrored by kernel owner_index", Detail = "Holder-keyed indices group each principal's rows contiguously using 20-digit zero-padded keys for characters and org/-prefixed 20-digit keys for organizations, matching kernel owner_index byte for byte." });
+            plan.Rules.Add(new EconomyMindHolderScopeRuleRow { Id = "strict_payer_scope_fits_enforces_personal_unscoped_vs_org_active_treasury", Label = "Payer Scope Rule Separates Personal Accounts From Active Org Treasuries", ValueText = "Character pays unscoped account only · Organization pays own Active scope treasury only", Detail = "payer_scope_fits enforces strict funding hygiene: personal character buyers must pay from an unscoped personal account, while organization buyers must pay from an account bound to one of their own Active scopes." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51156,5 +51202,55 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckBayCommand = "+bay ship";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyDeclaredCadenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyDeclaredCadenceRulesPlan
+    {
+        public string ClockIdPrefix = "cadence.";
+        public int ClockFailureModesCount = 3;
+        public bool RuntimeCreatedCadencesStayLegacy = true;
+        public bool GenerationCheckedNeverRevision = true;
+        public bool BootAdoptionNeverSilentlyRewritesRunningClock = true;
+        public bool MissingClockReturnsUnavailableNeverZero = true;
+        public List<EconomyDeclaredCadenceRuleRow> Rules { get; } = new List<EconomyDeclaredCadenceRuleRow>();
+        public string Status = "economy_declared_cadence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class EconomyMindHolderScopeRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyMindHolderScopeRulesPlan
+    {
+        public int HolderArmsCount = 2;
+        public string OrgActorCapability = "roll.holder.org";
+        public int KeyPrefixWidthDigits = 20;
+        public bool CharacterSerializesAsBareNumberZeroMigration = true;
+        public bool OrganizationHolderRequiresNonZeroActingCharacter = true;
+        public bool PayerScopeMatchesPersonalUnscopedOrOrgActiveTreasury = true;
+        public List<EconomyMindHolderScopeRuleRow> Rules { get; } = new List<EconomyMindHolderScopeRuleRow>();
+        public string Status = "economy_mind_holder_scope_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
     }
 }

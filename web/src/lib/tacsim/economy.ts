@@ -60124,3 +60124,131 @@ export function buildEconomyUnitAuthorityFactsRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface EconomyDeclaredCadenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyDeclaredCadenceRulesPlan {
+  clockIdPrefix: string;
+  clockFailureModesCount: number;
+  runtimeCreatedCadencesStayLegacy: boolean;
+  generationCheckedNeverRevision: boolean;
+  bootAdoptionNeverSilentlyRewritesRunningClock: boolean;
+  missingClockReturnsUnavailableNeverZero: boolean;
+  rules: EconomyDeclaredCadenceRuleRow[];
+  status: "economy_declared_cadence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildEconomyDeclaredCadenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyDeclaredCadenceRulesPlan {
+  const rules: EconomyDeclaredCadenceRuleRow[] = [
+    {
+      id: "composition_registered_cadence_clocks_fence_generation_never_revision",
+      label: "Declared Cadence Clocks Register at Composition & Fence Generation Only",
+      valueText: "Registered under economy/cadence.<name> · Checks generation (never revision) · 3 failure modes",
+      detail: "Cadences declared in config register kernel ClockProviders at composition under cadence.<name> and validate exact generation (never staleness revision), returning Unavailable rather than fabricating zero when missing.",
+    },
+    {
+      id: "boot_adoption_preserves_running_clock_and_escalates_config_drift_once",
+      label: "Boot Adoption Preserves Live Clocks & Escalates Config Drift Once",
+      valueText: "Stamps existing cadence declared without rewriting period/source · Pages once via EscalationSubject",
+      detail: "On world load, matching persisted cadences are stamped declared with all live parameters untouched so configuration never silently rewrites a running clock; mismatched period or source triggers one escalation for review.",
+    },
+    {
+      id: "removed_stanzas_undeclare_to_legacy_and_runtime_cadences_never_register",
+      label: "Removed Stanzas Revert to Legacy Stamp; Runtime Cadences Stay Legacy",
+      valueText: "Removed config stanza restores legacy label (clock intact) · Runtime cadences never register late",
+      detail: "Because the kernel clock registry freezes at composition, cadences created at runtime stay legacy adapters, and removing a config stanza reverts its record label to legacy without disturbing its ticks.",
+    },
+  ];
+  return {
+    clockIdPrefix: "cadence.",
+    clockFailureModesCount: 3,
+    runtimeCreatedCadencesStayLegacy: true,
+    generationCheckedNeverRevision: true,
+    bootAdoptionNeverSilentlyRewritesRunningClock: true,
+    missingClockReturnsUnavailableNeverZero: true,
+    rules,
+    status: "economy_declared_cadence_rules_ready",
+    statusLabel: "cadence.<name> Registry · Generation Fence · Zero-Rewrite Boot · Legacy Fallback",
+    advisoryNote:
+      "Declared economy cadences register kernel ClockProviders at composition under cadence.<name>, fence exact generation (never revision), return Unavailable rather than zero when absent, adopt persisted clocks without rewriting them, and undeclare removed stanzas cleanly.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface EconomyMindHolderScopeRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyMindHolderScopeRulesPlan {
+  holderArmsCount: number;
+  orgActorCapability: string;
+  keyPrefixWidthDigits: number;
+  characterSerializesAsBareNumberZeroMigration: boolean;
+  organizationHolderRequiresNonZeroActingCharacter: boolean;
+  payerScopeMatchesPersonalUnscopedOrOrgActiveTreasury: boolean;
+  rules: EconomyMindHolderScopeRuleRow[];
+  status: "economy_mind_holder_scope_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildEconomyMindHolderScopeRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyMindHolderScopeRulesPlan {
+  const rules: EconomyMindHolderScopeRuleRow[] = [
+    {
+      id: "dual_arm_holder_supports_character_and_organization_with_zero_byte_migration",
+      label: "Dual-Arm Mind License Holder Adds Organizations With Zero Wire Migration",
+      valueText: "2 arms (Character bare number, Organization { org, acting }) · Non-zero acting char · roll.holder.org",
+      detail: "Mind licenses can be held by a Character (serialized as a bare integer for zero-migration byte compatibility) or an Organization naming its acting character (nonzero), authorized live by roll.holder.org.",
+    },
+    {
+      id: "disjoint_20_digit_holder_key_prefixes_prevent_character_and_org_index_collisions",
+      label: "Disjoint 20-Digit Holder Index Prefixes Prevent Character/Org Collisions",
+      valueText: "Character {:020} (all digits) vs Organization org/{:020} · Mirrored by kernel owner_index",
+      detail: "Holder-keyed indices group each principal's rows contiguously using 20-digit zero-padded keys for characters and org/-prefixed 20-digit keys for organizations, matching kernel owner_index byte for byte.",
+    },
+    {
+      id: "strict_payer_scope_fits_enforces_personal_unscoped_vs_org_active_treasury",
+      label: "Payer Scope Rule Separates Personal Accounts From Active Org Treasuries",
+      valueText: "Character pays unscoped account only · Organization pays own Active scope treasury only",
+      detail: "payer_scope_fits enforces strict funding hygiene: personal character buyers must pay from an unscoped personal account, while organization buyers must pay from an account bound to one of their own Active scopes.",
+    },
+  ];
+  return {
+    holderArmsCount: 2,
+    orgActorCapability: "roll.holder.org",
+    keyPrefixWidthDigits: 20,
+    characterSerializesAsBareNumberZeroMigration: true,
+    organizationHolderRequiresNonZeroActingCharacter: true,
+    payerScopeMatchesPersonalUnscopedOrOrgActiveTreasury: true,
+    rules,
+    status: "economy_mind_holder_scope_rules_ready",
+    statusLabel: "2 Arms (Char/Org) · Zero-Migration Wire · 20-Digit Disjoint Keys · Active Treasury Scope",
+    advisoryNote:
+      "Mind license holders support both Character (bare number wire, unscoped personal payer) and Organization (roll.holder.org grant, nonzero acting character, own Active scope treasury payer) with disjoint 20-digit owner-index prefixes.",
+    checkMindsCommand: "+minds",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+  };
+}

@@ -607,6 +607,8 @@ import {
   buildEconomyManagedOriginalPurchaseRulesAdvisor,
   buildMarketPersonalSellerStandingRulesAdvisor,
   buildEconomyUnitAuthorityFactsRulesAdvisor,
+  buildEconomyDeclaredCadenceRulesAdvisor,
+  buildEconomyMindHolderScopeRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13565,5 +13567,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(uau.checkShipCommand).toBe("+ship");
     expect(uau.checkBayCommand).toBe("+bay ship");
     expect(uau.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave ZB: exposes Declared Cadence Clocks and Dual-Arm Mind License Holder/Treasury Payer Scope rules", () => {
+    // 1. Declared Cadence Clocks, Generation Fencing & Boot Reconciliation
+    const dcl = buildEconomyDeclaredCadenceRulesAdvisor({});
+    expect(dcl.status).toBe("economy_declared_cadence_rules_ready");
+    expect(dcl.clockIdPrefix).toBe("cadence.");
+    expect(dcl.clockFailureModesCount).toBe(3);
+    expect(dcl.runtimeCreatedCadencesStayLegacy).toBe(true);
+    expect(dcl.generationCheckedNeverRevision).toBe(true);
+    expect(dcl.bootAdoptionNeverSilentlyRewritesRunningClock).toBe(true);
+    expect(dcl.missingClockReturnsUnavailableNeverZero).toBe(true);
+    expect(dcl.rules).toHaveLength(3);
+    expect(dcl.checkCreditCommand).toBe("+credit");
+    expect(dcl.checkCoopCommand).toBe("+coop");
+    expect(dcl.checkMarketCommand).toBe("+market");
+
+    // 2. Dual-Arm Mind License Holder & Organization Treasury Payer Scope
+    const hld = buildEconomyMindHolderScopeRulesAdvisor({});
+    expect(hld.status).toBe("economy_mind_holder_scope_rules_ready");
+    expect(hld.holderArmsCount).toBe(2);
+    expect(hld.orgActorCapability).toBe("roll.holder.org");
+    expect(hld.keyPrefixWidthDigits).toBe(20);
+    expect(hld.characterSerializesAsBareNumberZeroMigration).toBe(true);
+    expect(hld.organizationHolderRequiresNonZeroActingCharacter).toBe(true);
+    expect(hld.payerScopeMatchesPersonalUnscopedOrOrgActiveTreasury).toBe(true);
+    expect(hld.rules).toHaveLength(3);
+    expect(hld.checkMindsCommand).toBe("+minds");
+    expect(hld.checkCoopCommand).toBe("+coop");
+    expect(hld.checkCreditCommand).toBe("+credit");
   });
 });

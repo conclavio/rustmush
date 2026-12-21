@@ -682,6 +682,8 @@
     buildEconomyManagedOriginalPurchaseRulesAdvisor,
     buildMarketPersonalSellerStandingRulesAdvisor,
     buildEconomyUnitAuthorityFactsRulesAdvisor,
+    buildEconomyDeclaredCadenceRulesAdvisor,
+    buildEconomyMindHolderScopeRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4640,6 +4642,12 @@
   );
   const liveEconomyUnitAuthorityFactsRules = $derived(
     buildEconomyUnitAuthorityFactsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyDeclaredCadenceRules = $derived(
+    buildEconomyDeclaredCadenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyMindHolderScopeRules = $derived(
+    buildEconomyMindHolderScopeRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26215,6 +26223,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyUnitAuthorityFactsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Declared Cadence Clocks, Generation Fencing &amp; Boot Reconciliation</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyDeclaredCadenceRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyDeclaredCadenceRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyDeclaredCadenceRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="declared cadence clocks registered at composition generation fence zero rewrite boot adoption and legacy undeclare fallback">
+                  <div class="order-card-head">
+                    <strong>Declared Cadence Clocks</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyDeclaredCadenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyDeclaredCadenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Dual-Arm Mind License Holder &amp; Active Org Treasury Payer Scope</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyMindHolderScopeRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyMindHolderScopeRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyMindHolderScopeRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="dual arm mind license holder character bare wire organization roll holder org grant 20 digit disjoint key prefixes and active treasury payer scope">
+                  <div class="order-card-head">
+                    <strong>Mind Holder &amp; Payer Scope</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyMindHolderScopeRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyMindHolderScopeRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
