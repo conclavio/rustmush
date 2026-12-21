@@ -2049,10 +2049,13 @@ function collectEffectiveGoodsForMatrix(
  * `charter_corridor`, `field_ops`) into a single executive scorecard and Markdown
  * release dossier.
  */
-export function auditWorkspaceCatalogExecutiveMatrix(
+function evaluateExecutiveMatrixInternal(
   stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
   catalog: CatalogData | null = null,
-): WorkspaceCatalogExecutiveMatrixReport {
+): {
+  report: WorkspaceCatalogExecutiveMatrixReport;
+  codesByDomain: Map<ExecutiveMatrixDomainId, Set<string>>;
+} {
   const validFiles = stagedFiles.filter((f) => Boolean(f) && f.currentDoc !== undefined && f.currentDoc !== null);
   const packInputs = validFiles.map((f) => ({ packId: f.id, doc: f.currentDoc }));
 
@@ -2066,6 +2069,7 @@ export function auditWorkspaceCatalogExecutiveMatrix(
 
   const domains: ExecutiveDomainScoreRow[] = [];
   const allBlockers: ExecutiveBlockerRow[] = [];
+  const codesByDomain = new Map<ExecutiveMatrixDomainId, Set<string>>();
 
   const pushDomain = (
     domainId: ExecutiveMatrixDomainId,
@@ -2097,7 +2101,9 @@ export function auditWorkspaceCatalogExecutiveMatrix(
       status,
       summary,
     });
+    const codeSet = codesByDomain.get(domainId) ?? new Set<string>();
     for (const f of findings) {
+      if (f.code) codeSet.add(f.code);
       allBlockers.push({
         domainId,
         domainLabel: label,
@@ -2107,6 +2113,7 @@ export function auditWorkspaceCatalogExecutiveMatrix(
         message: f.message,
       });
     }
+    codesByDomain.set(domainId, codeSet);
   };
 
   // 1. Ground Weapons Arsenal
@@ -2549,7 +2556,7 @@ export function auditWorkspaceCatalogExecutiveMatrix(
     }
   }
 
-  return {
+  const report: WorkspaceCatalogExecutiveMatrixReport = {
     totalSupportedDomains: EXECUTIVE_MATRIX_TOTAL_DOMAINS,
     totalStagedFiles: validFiles.length,
     evaluatedDomainCount,
@@ -2570,5 +2577,391 @@ export function auditWorkspaceCatalogExecutiveMatrix(
     manualActionCount,
     summary,
     markdownDossier: mdLines.join("\n"),
+  };
+  return { report, codesByDomain };
+}
+
+export function auditWorkspaceCatalogExecutiveMatrix(
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
+  catalog: CatalogData | null = null,
+): WorkspaceCatalogExecutiveMatrixReport {
+  return evaluateExecutiveMatrixInternal(stagedFiles, catalog).report;
+}
+
+// ---------------------------------------------------------------------------
+// Baseline-vs-Staged Cross-Domain Executive Matrix Regression Gate
+// (Engine #162 — Content Studio PR 280)
+// ---------------------------------------------------------------------------
+
+export interface WorkspaceExecutiveDeltaFileInput {
+  id: string;
+  repoPath: string;
+  baselineDoc: JsonValue | null;
+  currentDoc: JsonValue;
+}
+
+export type ExecutiveMatrixDeltaTrend =
+  | "regressed"
+  | "improved"
+  | "unchanged"
+  | "new"
+  | "removed";
+
+export type ExecutiveMatrixGateVerdict =
+  | "PASS_IMPROVED"
+  | "PASS_NEUTRAL"
+  | "WARN_NEW_FINDINGS"
+  | "FAIL_REGRESSION"
+  | "NO_COMPARISON";
+
+export interface ExecutiveMatrixDomainDeltaRow {
+  domainId: ExecutiveMatrixDomainId;
+  label: string;
+  hadBaseline: boolean;
+  baselineScore: number;
+  currentScore: number;
+  scoreDelta: number;
+  baselineGrade: WorkspaceQualityGrade;
+  currentGrade: WorkspaceQualityGrade;
+  baselineErrors: number;
+  currentErrors: number;
+  errorDelta: number;
+  baselineWarnings: number;
+  currentWarnings: number;
+  warningDelta: number;
+  baselineStatus: ExecutiveDomainStatus | "none";
+  currentStatus: ExecutiveDomainStatus | "none";
+  trend: ExecutiveMatrixDeltaTrend;
+  newlyIntroducedCodes: string[];
+  resolvedCodes: string[];
+}
+
+export interface WorkspaceExecutiveMatrixDeltaReport {
+  hasBaselineDomains: boolean;
+  baselineEvaluatedDomains: number;
+  currentEvaluatedDomains: number;
+  baselineExecutiveScore: number;
+  currentExecutiveScore: number;
+  executiveScoreDelta: number;
+  baselineVerdict: ExecutiveReleaseVerdict;
+  currentVerdict: ExecutiveReleaseVerdict;
+  regressedDomainCount: number;
+  improvedDomainCount: number;
+  unchangedDomainCount: number;
+  newDomainCount: number;
+  removedDomainCount: number;
+  netErrorDelta: number;
+  netWarningDelta: number;
+  newDomainErrorCount: number;
+  newlyIntroducedCodeCount: number;
+  resolvedCodeCount: number;
+  hasRegressions: boolean;
+  regressedDomainIds: ExecutiveMatrixDomainId[];
+  improvedDomainIds: ExecutiveMatrixDomainId[];
+  gateVerdict: ExecutiveMatrixGateVerdict;
+  rows: ExecutiveMatrixDomainDeltaRow[];
+  summary: string;
+  markdownDeltaReport: string;
+}
+
+function executiveDeltaTrendRank(trend: ExecutiveMatrixDeltaTrend): number {
+  if (trend === "regressed") return 0;
+  if (trend === "new") return 1;
+  if (trend === "removed") return 2;
+  if (trend === "improved") return 3;
+  return 4;
+}
+
+function executiveDeltaTrendLabel(trend: ExecutiveMatrixDeltaTrend): string {
+  if (trend === "regressed") return "Regressed";
+  if (trend === "improved") return "Improved";
+  if (trend === "new") return "New";
+  if (trend === "removed") return "Removed";
+  return "Unchanged";
+}
+
+function executiveGateVerdictLabel(verdict: ExecutiveMatrixGateVerdict): string {
+  if (verdict === "PASS_IMPROVED") return "Pass (Improved)";
+  if (verdict === "PASS_NEUTRAL") return "Pass (Neutral)";
+  if (verdict === "WARN_NEW_FINDINGS") return "Warn (New Findings)";
+  if (verdict === "FAIL_REGRESSION") return "Fail (Regression)";
+  return "No Comparison";
+}
+
+/**
+ * Evaluates the 15-domain Executive Catalog Matrix on both the workspace baseline
+ * documents and current staged documents to detect cross-pack ripple regressions,
+ * score/error deltas, and newly introduced or resolved cross-domain finding codes.
+ */
+export function auditWorkspaceExecutiveMatrixDelta(
+  stagedFiles: ReadonlyArray<WorkspaceExecutiveDeltaFileInput>,
+  catalog: CatalogData | null = null,
+): WorkspaceExecutiveMatrixDeltaReport {
+  const baselineInputs: WorkspaceQualityFileInput[] = [];
+  const currentInputs: WorkspaceQualityFileInput[] = [];
+
+  for (const f of stagedFiles) {
+    if (!f) continue;
+    if (f.baselineDoc !== null && f.baselineDoc !== undefined) {
+      baselineInputs.push({
+        id: f.id,
+        repoPath: f.repoPath,
+        currentDoc: f.baselineDoc,
+      });
+    }
+    if (f.currentDoc !== null && f.currentDoc !== undefined) {
+      currentInputs.push({
+        id: f.id,
+        repoPath: f.repoPath,
+        currentDoc: f.currentDoc,
+      });
+    }
+  }
+
+  const baseEval = evaluateExecutiveMatrixInternal(baselineInputs, catalog);
+  const curEval = evaluateExecutiveMatrixInternal(currentInputs, catalog);
+  const baseRep = baseEval.report;
+  const curRep = curEval.report;
+
+  const baseDomainById = new Map<ExecutiveMatrixDomainId, ExecutiveDomainScoreRow>();
+  for (const d of baseRep.domains) baseDomainById.set(d.domainId, d);
+  const curDomainById = new Map<ExecutiveMatrixDomainId, ExecutiveDomainScoreRow>();
+  for (const d of curRep.domains) curDomainById.set(d.domainId, d);
+
+  const allDomainIds = new Set<ExecutiveMatrixDomainId>([
+    ...baseDomainById.keys(),
+    ...curDomainById.keys(),
+  ]);
+
+  const rows: ExecutiveMatrixDomainDeltaRow[] = [];
+  let regressedDomainCount = 0;
+  let improvedDomainCount = 0;
+  let unchangedDomainCount = 0;
+  let newDomainCount = 0;
+  let removedDomainCount = 0;
+  let netErrorDelta = 0;
+  let netWarningDelta = 0;
+  let newDomainErrorCount = 0;
+  let newlyIntroducedCodeCount = 0;
+  let resolvedCodeCount = 0;
+  const regressedDomainIds: ExecutiveMatrixDomainId[] = [];
+  const improvedDomainIds: ExecutiveMatrixDomainId[] = [];
+
+  for (const domainId of Array.from(allDomainIds).sort(cmpOrdinal)) {
+    const bRow = baseDomainById.get(domainId) ?? null;
+    const cRow = curDomainById.get(domainId) ?? null;
+    const bCodes = baseEval.codesByDomain.get(domainId) ?? new Set<string>();
+    const cCodes = curEval.codesByDomain.get(domainId) ?? new Set<string>();
+
+    const newlyIntroducedCodes = Array.from(cCodes)
+      .filter((c) => !bCodes.has(c))
+      .sort(cmpOrdinal);
+    const resolvedCodes = Array.from(bCodes)
+      .filter((c) => !cCodes.has(c))
+      .sort(cmpOrdinal);
+
+    if (!bRow && cRow) {
+      newDomainCount += 1;
+      newDomainErrorCount += cRow.errorCount;
+      newlyIntroducedCodeCount += newlyIntroducedCodes.length;
+      rows.push({
+        domainId,
+        label: cRow.label,
+        hadBaseline: false,
+        baselineScore: 0,
+        currentScore: cRow.score,
+        scoreDelta: 0,
+        baselineGrade: "F",
+        currentGrade: cRow.grade,
+        baselineErrors: 0,
+        currentErrors: cRow.errorCount,
+        errorDelta: cRow.errorCount,
+        baselineWarnings: 0,
+        currentWarnings: cRow.warningCount,
+        warningDelta: cRow.warningCount,
+        baselineStatus: "none",
+        currentStatus: cRow.status,
+        trend: "new",
+        newlyIntroducedCodes,
+        resolvedCodes: [],
+      });
+      continue;
+    }
+
+    if (bRow && !cRow) {
+      removedDomainCount += 1;
+      rows.push({
+        domainId,
+        label: bRow.label,
+        hadBaseline: true,
+        baselineScore: bRow.score,
+        currentScore: 0,
+        scoreDelta: -bRow.score,
+        baselineGrade: bRow.grade,
+        currentGrade: "F",
+        baselineErrors: bRow.errorCount,
+        currentErrors: 0,
+        errorDelta: -bRow.errorCount,
+        baselineWarnings: bRow.warningCount,
+        currentWarnings: 0,
+        warningDelta: -bRow.warningCount,
+        baselineStatus: bRow.status,
+        currentStatus: "none",
+        trend: "removed",
+        newlyIntroducedCodes: [],
+        resolvedCodes,
+      });
+      continue;
+    }
+
+    if (bRow && cRow) {
+      const scoreDelta = cRow.score - bRow.score;
+      const errorDelta = cRow.errorCount - bRow.errorCount;
+      const warningDelta = cRow.warningCount - bRow.warningCount;
+      const statusWorse = executiveStatusRank(cRow.status) < executiveStatusRank(bRow.status);
+      const statusBetter = executiveStatusRank(cRow.status) > executiveStatusRank(bRow.status);
+
+      const regressed = scoreDelta < 0 || errorDelta > 0 || statusWorse;
+      const improved =
+        !regressed && (scoreDelta > 0 || errorDelta < 0 || warningDelta < 0 || statusBetter);
+      const trend: ExecutiveMatrixDeltaTrend = regressed
+        ? "regressed"
+        : improved
+          ? "improved"
+          : "unchanged";
+
+      if (trend === "regressed") {
+        regressedDomainCount += 1;
+        regressedDomainIds.push(domainId);
+      } else if (trend === "improved") {
+        improvedDomainCount += 1;
+        improvedDomainIds.push(domainId);
+      } else {
+        unchangedDomainCount += 1;
+      }
+
+      netErrorDelta += errorDelta;
+      netWarningDelta += warningDelta;
+      newlyIntroducedCodeCount += newlyIntroducedCodes.length;
+      resolvedCodeCount += resolvedCodes.length;
+
+      rows.push({
+        domainId,
+        label: cRow.label,
+        hadBaseline: true,
+        baselineScore: bRow.score,
+        currentScore: cRow.score,
+        scoreDelta,
+        baselineGrade: bRow.grade,
+        currentGrade: cRow.grade,
+        baselineErrors: bRow.errorCount,
+        currentErrors: cRow.errorCount,
+        errorDelta,
+        baselineWarnings: bRow.warningCount,
+        currentWarnings: cRow.warningCount,
+        warningDelta,
+        baselineStatus: bRow.status,
+        currentStatus: cRow.status,
+        trend,
+        newlyIntroducedCodes,
+        resolvedCodes,
+      });
+    }
+  }
+
+  regressedDomainIds.sort(cmpOrdinal);
+  improvedDomainIds.sort(cmpOrdinal);
+  rows.sort(
+    (a, b) =>
+      executiveDeltaTrendRank(a.trend) - executiveDeltaTrendRank(b.trend) ||
+      a.scoreDelta - b.scoreDelta ||
+      b.errorDelta - a.errorDelta ||
+      cmpOrdinal(a.domainId, b.domainId),
+  );
+
+  const hasBaselineDomains = baseRep.evaluatedDomainCount > 0;
+  const baselineEvaluatedDomains = baseRep.evaluatedDomainCount;
+  const currentEvaluatedDomains = curRep.evaluatedDomainCount;
+  const executiveScoreDelta =
+    hasBaselineDomains && currentEvaluatedDomains > 0
+      ? curRep.executiveScore - baseRep.executiveScore
+      : 0;
+
+  const hasRegressions = regressedDomainCount > 0 || netErrorDelta > 0;
+
+  const gateVerdict: ExecutiveMatrixGateVerdict =
+    !hasBaselineDomains && currentEvaluatedDomains === 0
+      ? "NO_COMPARISON"
+      : hasRegressions || newDomainErrorCount > 0
+        ? "FAIL_REGRESSION"
+        : newlyIntroducedCodeCount > 0 || netWarningDelta > 0
+          ? "WARN_NEW_FINDINGS"
+          : improvedDomainCount > 0 || executiveScoreDelta > 0 || resolvedCodeCount > 0
+            ? "PASS_IMPROVED"
+            : "PASS_NEUTRAL";
+
+  const gLabel = executiveGateVerdictLabel(gateVerdict);
+  const summary =
+    gateVerdict === "NO_COMPARISON"
+      ? "Cross-Domain Matrix Gate: No matrix domains to compare across baseline and staged workspace."
+      : `Cross-Domain Matrix Gate [${gLabel}]: ${baseRep.grade} (${baseRep.executiveScore}%) -> ${curRep.grade} (${curRep.executiveScore}%, ${formatSignedInt(executiveScoreDelta)}) · ${regressedDomainCount} regressed, ${improvedDomainCount} improved, ${newDomainCount} new · net ${formatSignedInt(netErrorDelta)}e/${formatSignedInt(netWarningDelta)}w.`;
+
+  const mdLines: string[] = [
+    "## Cross-Domain Executive Matrix Regression Gate",
+    "",
+    `- **Gate Verdict:** ${gLabel}`,
+    `- **Executive Score:** Grade ${baseRep.grade} (${baseRep.executiveScore}%) -> Grade ${curRep.grade} (${curRep.executiveScore}%, ${formatSignedInt(executiveScoreDelta)}) across ${currentEvaluatedDomains}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} domain(s)`,
+    `- **Domain Trends:** ${regressedDomainCount} regressed, ${improvedDomainCount} improved, ${unchangedDomainCount} unchanged, ${newDomainCount} new, ${removedDomainCount} removed`,
+    `- **Net Cross-Pack Delta:** ${formatSignedInt(netErrorDelta)} error(s), ${formatSignedInt(netWarningDelta)} warning(s) · ${newlyIntroducedCodeCount} newly introduced code(s), ${resolvedCodeCount} resolved`,
+  ];
+
+  if (rows.length > 0) {
+    mdLines.push(
+      "",
+      "| Domain | Baseline -> Staged | Score Delta | Issues Delta | Trend | Findings Shift |",
+      "| --- | --- | --- | --- | --- | --- |",
+    );
+    for (const r of rows) {
+      const transition = !r.hadBaseline
+        ? `New -> ${r.currentGrade} (${r.currentScore}%)`
+        : r.currentStatus === "none"
+          ? `${r.baselineGrade} (${r.baselineScore}%) -> Removed`
+          : `${r.baselineGrade} (${r.baselineScore}%) -> ${r.currentGrade} (${r.currentScore}%)`;
+      const shifts: string[] = [];
+      for (const c of r.newlyIntroducedCodes) shifts.push(`+${c}`);
+      for (const c of r.resolvedCodes) shifts.push(`-${c}`);
+      const shiftCell = shifts.length > 0 ? shifts.join(", ") : "None";
+      mdLines.push(
+        `| ${r.label} | ${transition} | ${formatSignedInt(r.scoreDelta)} | ${formatSignedInt(r.errorDelta)}e/${formatSignedInt(r.warningDelta)}w | ${executiveDeltaTrendLabel(r.trend)} | ${shiftCell} |`,
+      );
+    }
+  }
+
+  return {
+    hasBaselineDomains,
+    baselineEvaluatedDomains,
+    currentEvaluatedDomains,
+    baselineExecutiveScore: baseRep.executiveScore,
+    currentExecutiveScore: curRep.executiveScore,
+    executiveScoreDelta,
+    baselineVerdict: baseRep.verdict,
+    currentVerdict: curRep.verdict,
+    regressedDomainCount,
+    improvedDomainCount,
+    unchangedDomainCount,
+    newDomainCount,
+    removedDomainCount,
+    netErrorDelta,
+    netWarningDelta,
+    newDomainErrorCount,
+    newlyIntroducedCodeCount,
+    resolvedCodeCount,
+    hasRegressions,
+    regressedDomainIds,
+    improvedDomainIds,
+    gateVerdict,
+    rows,
+    summary,
+    markdownDeltaReport: mdLines.join("\n"),
   };
 }

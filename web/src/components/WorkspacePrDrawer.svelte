@@ -48,6 +48,7 @@
     analyzeWorkspaceQualityDelta,
     analyzeWorkspaceQualityRollup,
     auditWorkspaceCatalogExecutiveMatrix,
+    auditWorkspaceExecutiveMatrixDelta,
     buildPrQualitySectionMarkdown,
     healWorkspaceStagedPacks,
     runWorkspaceReleasePipeline,
@@ -140,6 +141,7 @@
   const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
   const crossPackAudit = $derived(auditWorkspaceCrossPackRefs(stagedFiles, catalog));
   const executiveCatalogMatrix = $derived(auditWorkspaceCatalogExecutiveMatrix(stagedFiles, catalog));
+  const executiveMatrixDelta = $derived(auditWorkspaceExecutiveMatrixDelta(stagedFiles, catalog));
   let executiveDossierCopyNote = $state<string>("");
 
   async function copyExecutiveDossierMarkdown(): Promise<void> {
@@ -154,6 +156,20 @@
       }
     }
     executiveDossierCopyNote = "Generated Executive Dossier (.md)";
+  }
+
+  async function copyExecutiveDeltaMarkdown(): Promise<void> {
+    if (executiveMatrixDelta.gateVerdict === "NO_COMPARISON") return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(executiveMatrixDelta.markdownDeltaReport);
+        executiveDossierCopyNote = "Copied Executive Delta (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    executiveDossierCopyNote = "Generated Executive Delta (.md)";
   }
 
   function applyCrossPackRefSync(): void {
@@ -977,6 +993,33 @@
           </span>
         {/each}
       </div>
+      {#if executiveMatrixDelta.gateVerdict !== "NO_COMPARISON"}
+        <div class="ws-toolbar" data-testid="executive-matrix-delta-bar">
+          <span>{executiveMatrixDelta.summary}</span>
+          <div class="ws-actions">
+            <button
+              type="button"
+              class="mini-auto-btn"
+              data-testid="copy-executive-delta-md-btn"
+              onclick={() => void copyExecutiveDeltaMarkdown()}
+            >
+              Copy Executive Delta (.md)
+            </button>
+            <button
+              type="button"
+              class="mini-auto-btn"
+              data-testid="append-executive-delta-btn"
+              onclick={() => {
+                const md = executiveMatrixDelta.markdownDeltaReport;
+                prBody = prBody ? `${prBody}\n\n${md}` : md;
+                localNotice = "Appended Cross-Domain Executive Matrix Regression Gate to PR description.";
+              }}
+            >
+              Append Delta to PR Body
+            </button>
+          </div>
+        </div>
+      {/if}
       {#if executiveCatalogMatrix.remediationPlan.length > 0}
         <div class="batch-preview-list" data-testid="executive-remediation-plan">
           <div class="ws-toolbar">

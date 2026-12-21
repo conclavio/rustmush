@@ -12871,6 +12871,114 @@ namespace TacSim.Tests
                     ecmSec["expectedNoMatrix"],
                     TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmEmpty, null));
             }
+
+            // Baseline-vs-Staged Cross-Domain Executive Matrix Regression Gate (engine #162)
+            {
+                var emdSec = fx["workspaceExecutiveMatrixDelta"];
+                var balWep = fx["catalogWeaponArsenalMatrix"]["balancedArsenal"].AsArray();
+                var degWep = fx["catalogWeaponArsenalMatrix"]["degradedArsenal"].AsArray();
+                var hSen = fx["catalogSensorEwSuiteMatrix"]["shippedTriadPacks"].AsArray();
+                var pSen = fx["catalogSensorEwSuiteMatrix"]["partialSightOnlyPacks"].AsArray();
+
+                void AssertEmdStrList(JsonNode arrNode, List<string> actList)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertEmdReport(
+                    JsonNode expEmd,
+                    TacSimWorkspaceQualityRollupModel.StudioWorkspaceExecutiveMatrixDeltaReport actEmd)
+                {
+                    Assert.AreEqual(expEmd.Bool("hasBaselineDomains", false), actEmd.HasBaselineDomains);
+                    Assert.AreEqual(expEmd.Int("baselineEvaluatedDomains", -1), actEmd.BaselineEvaluatedDomains);
+                    Assert.AreEqual(expEmd.Int("currentEvaluatedDomains", -1), actEmd.CurrentEvaluatedDomains);
+                    Assert.AreEqual(expEmd.Int("baselineExecutiveScore", -1), actEmd.BaselineExecutiveScore);
+                    Assert.AreEqual(expEmd.Int("currentExecutiveScore", -1), actEmd.CurrentExecutiveScore);
+                    Assert.AreEqual(expEmd.Int("executiveScoreDelta", -999), actEmd.ExecutiveScoreDelta);
+                    Assert.AreEqual(expEmd.Str("baselineVerdict", ""), actEmd.BaselineVerdict);
+                    Assert.AreEqual(expEmd.Str("currentVerdict", ""), actEmd.CurrentVerdict);
+                    Assert.AreEqual(expEmd.Int("regressedDomainCount", -1), actEmd.RegressedDomainCount);
+                    Assert.AreEqual(expEmd.Int("improvedDomainCount", -1), actEmd.ImprovedDomainCount);
+                    Assert.AreEqual(expEmd.Int("unchangedDomainCount", -1), actEmd.UnchangedDomainCount);
+                    Assert.AreEqual(expEmd.Int("newDomainCount", -1), actEmd.NewDomainCount);
+                    Assert.AreEqual(expEmd.Int("removedDomainCount", -1), actEmd.RemovedDomainCount);
+                    Assert.AreEqual(expEmd.Int("netErrorDelta", -999), actEmd.NetErrorDelta);
+                    Assert.AreEqual(expEmd.Int("netWarningDelta", -999), actEmd.NetWarningDelta);
+                    Assert.AreEqual(expEmd.Int("newDomainErrorCount", -1), actEmd.NewDomainErrorCount);
+                    Assert.AreEqual(expEmd.Int("newlyIntroducedCodeCount", -1), actEmd.NewlyIntroducedCodeCount);
+                    Assert.AreEqual(expEmd.Int("resolvedCodeCount", -1), actEmd.ResolvedCodeCount);
+                    Assert.AreEqual(expEmd.Bool("hasRegressions", false), actEmd.HasRegressions);
+                    AssertEmdStrList(expEmd["regressedDomainIds"], actEmd.RegressedDomainIds);
+                    AssertEmdStrList(expEmd["improvedDomainIds"], actEmd.ImprovedDomainIds);
+                    Assert.AreEqual(expEmd.Str("gateVerdict", ""), actEmd.GateVerdict);
+                    Assert.AreEqual(expEmd.Str("summary", ""), actEmd.Summary);
+                    Assert.AreEqual(expEmd.Str("markdownDeltaReport", ""), actEmd.MarkdownDeltaReport);
+
+                    var expRows = expEmd["rows"].AsArray();
+                    Assert.AreEqual(expRows.Count, actEmd.Rows.Count);
+                    for (int ri = 0; ri < expRows.Count; ri++)
+                    {
+                        var er = expRows[ri];
+                        var ar = actEmd.Rows[ri];
+                        Assert.AreEqual(er.Str("domainId", ""), ar.DomainId);
+                        Assert.AreEqual(er.Str("label", ""), ar.Label);
+                        Assert.AreEqual(er.Bool("hadBaseline", false), ar.HadBaseline);
+                        Assert.AreEqual(er.Int("baselineScore", -1), ar.BaselineScore);
+                        Assert.AreEqual(er.Int("currentScore", -1), ar.CurrentScore);
+                        Assert.AreEqual(er.Int("scoreDelta", -999), ar.ScoreDelta);
+                        Assert.AreEqual(er.Str("baselineGrade", ""), ar.BaselineGrade);
+                        Assert.AreEqual(er.Str("currentGrade", ""), ar.CurrentGrade);
+                        Assert.AreEqual(er.Int("baselineErrors", -1), ar.BaselineErrors);
+                        Assert.AreEqual(er.Int("currentErrors", -1), ar.CurrentErrors);
+                        Assert.AreEqual(er.Int("errorDelta", -999), ar.ErrorDelta);
+                        Assert.AreEqual(er.Int("baselineWarnings", -1), ar.BaselineWarnings);
+                        Assert.AreEqual(er.Int("currentWarnings", -1), ar.CurrentWarnings);
+                        Assert.AreEqual(er.Int("warningDelta", -999), ar.WarningDelta);
+                        Assert.AreEqual(er.Str("baselineStatus", ""), ar.BaselineStatus);
+                        Assert.AreEqual(er.Str("currentStatus", ""), ar.CurrentStatus);
+                        Assert.AreEqual(er.Str("trend", ""), ar.Trend);
+                        AssertEmdStrList(er["newlyIntroducedCodes"], ar.NewlyIntroducedCodes);
+                        AssertEmdStrList(er["resolvedCodes"], ar.ResolvedCodes);
+                    }
+                }
+
+                var emdReg = new List<StagedContentFile>();
+                for (int wi = 0; wi < balWep.Count; wi++)
+                    emdReg.Add(new StagedContentFile { Id = balWep[wi].Str("packId", ""), RepoPath = "", BaselinePrettyJson = balWep[wi]["doc"].ToJson(), CurrentDoc = wi == 0 ? degWep[0]["doc"] : balWep[wi]["doc"] });
+                for (int si = 0; si < hSen.Count; si++)
+                    emdReg.Add(new StagedContentFile { Id = hSen[si].Str("packId", ""), RepoPath = "", BaselinePrettyJson = hSen[si]["doc"].ToJson(), CurrentDoc = hSen[si]["doc"] });
+
+                var emdImp = new List<StagedContentFile>();
+                for (int wi = 0; wi < balWep.Count; wi++)
+                    emdImp.Add(new StagedContentFile { Id = balWep[wi].Str("packId", ""), RepoPath = "", BaselinePrettyJson = (wi == 0 ? degWep[0]["doc"] : balWep[wi]["doc"]).ToJson(), CurrentDoc = balWep[wi]["doc"] });
+                for (int si = 0; si < hSen.Count; si++)
+                    emdImp.Add(new StagedContentFile { Id = hSen[si].Str("packId", ""), RepoPath = "", BaselinePrettyJson = hSen[si]["doc"].ToJson(), CurrentDoc = hSen[si]["doc"] });
+
+                var emdWarn = new List<StagedContentFile>();
+                for (int wi = 0; wi < balWep.Count; wi++)
+                    emdWarn.Add(new StagedContentFile { Id = balWep[wi].Str("packId", ""), RepoPath = "", BaselinePrettyJson = balWep[wi]["doc"].ToJson(), CurrentDoc = balWep[wi]["doc"] });
+                for (int si = 0; si < pSen.Count; si++)
+                    emdWarn.Add(new StagedContentFile { Id = pSen[si].Str("packId", ""), RepoPath = "", BaselinePrettyJson = null, CurrentDoc = pSen[si]["doc"] });
+
+                var emdNeu = new List<StagedContentFile>();
+                for (int wi = 0; wi < balWep.Count; wi++)
+                    emdNeu.Add(new StagedContentFile { Id = balWep[wi].Str("packId", ""), RepoPath = "", BaselinePrettyJson = balWep[wi]["doc"].ToJson(), CurrentDoc = balWep[wi]["doc"] });
+                for (int si = 0; si < hSen.Count; si++)
+                    emdNeu.Add(new StagedContentFile { Id = hSen[si].Str("packId", ""), RepoPath = "", BaselinePrettyJson = hSen[si]["doc"].ToJson(), CurrentDoc = hSen[si]["doc"] });
+
+                var emdNoCmp = new List<StagedContentFile>();
+                var ncArr = emdSec["noComparison"].AsArray();
+                for (int ni = 0; ni < ncArr.Count; ni++)
+                    emdNoCmp.Add(new StagedContentFile { Id = ncArr[ni].Str("id", ""), RepoPath = ncArr[ni].Str("repoPath", ""), BaselinePrettyJson = ncArr[ni]["baselineDoc"].ToJson(), CurrentDoc = ncArr[ni]["currentDoc"] });
+
+                AssertEmdReport(emdSec["expectedRippleRegression"], TacSimWorkspaceQualityRollupModel.AuditWorkspaceExecutiveMatrixDelta(emdReg, null));
+                AssertEmdReport(emdSec["expectedHealingImprovement"], TacSimWorkspaceQualityRollupModel.AuditWorkspaceExecutiveMatrixDelta(emdImp, null));
+                AssertEmdReport(emdSec["expectedWarnNewFindings"], TacSimWorkspaceQualityRollupModel.AuditWorkspaceExecutiveMatrixDelta(emdWarn, null));
+                AssertEmdReport(emdSec["expectedNeutralUnchanged"], TacSimWorkspaceQualityRollupModel.AuditWorkspaceExecutiveMatrixDelta(emdNeu, null));
+                AssertEmdReport(emdSec["expectedNoComparison"], TacSimWorkspaceQualityRollupModel.AuditWorkspaceExecutiveMatrixDelta(emdNoCmp, null));
+            }
         }
     }
 }

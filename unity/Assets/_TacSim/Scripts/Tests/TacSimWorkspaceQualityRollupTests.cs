@@ -379,5 +379,54 @@ namespace TacSim.Tests
             Assert.AreEqual("NO_MATRIX_DOMAINS", empty.Verdict);
             Assert.AreEqual("F", empty.Grade);
         }
+
+        [Test]
+        public void AuditWorkspaceExecutiveMatrixDelta_DetectsRegressionsAndExportsModalGateMarkdown()
+        {
+            var modal = new TacSimContentStudioModal();
+            var batteryDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.battery_mk1"",
+                ""label"": ""Mk1 rig battery"",
+                ""role"": { ""battery"": { ""capacity_cu"": 100000, ""bay_recharge_cu_per_ic_hour"": 50000, ""drive_cu_per_nominal_cell"": 15, ""reserve_permille"": 50 } },
+                ""note"": ""Standard Mk1 rig battery.""
+            }");
+            var goodDrillDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.drill_core_mk1"",
+                ""label"": ""Mk1 core drill"",
+                ""role"": { ""drill"": { ""cycle_s"": 1800, ""rock_factor"": 2, ""energy_cu"": 2000, ""yield_t"": { ""lean"": 1, ""fair"": 2, ""rich"": 3 } } },
+                ""note"": ""Standard Mk1 core drill.""
+            }");
+            var badDrillDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.drill_core_mk1"",
+                ""label"": """",
+                ""role"": { ""drill"": { ""cycle_s"": 0, ""rock_factor"": 0, ""energy_cu"": 999999, ""yield_t"": { ""lean"": 0, ""fair"": 0, ""rich"": 0 } } }
+            }");
+            var scannerDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.scanner_mk1"",
+                ""label"": ""Mk1 survey mast"",
+                ""role"": { ""scanner"": { ""scan_s"": 600, ""scan_radius_cells"": 48, ""mast_cm"": 250, ""scan_cu"": 1000, ""sound_s"": 1200, ""sound_radius_cells"": 16, ""quiet_radius_cells"": 8, ""sound_cu"": 2000 } },
+                ""note"": ""Standard Mk1 survey mast.""
+            }");
+
+            modal.Workspace.StageEdit("tacsim.tool.battery_mk1", "tools/battery_mk1.json", batteryDoc, batteryDoc);
+            modal.Workspace.StageEdit("tacsim.tool.drill_core_mk1", "tools/drill_core_mk1.json", goodDrillDoc, badDrillDoc);
+            modal.Workspace.StageEdit("tacsim.tool.scanner_mk1", "tools/scanner_mk1.json", scannerDoc, scannerDoc);
+
+            var delta = modal.AuditWorkspaceExecutiveMatrixDelta();
+            Assert.AreEqual("FAIL_REGRESSION", delta.GateVerdict);
+            Assert.IsTrue(delta.HasRegressions);
+            Assert.AreEqual(1, delta.RegressedDomainCount);
+            Assert.AreEqual("field_ops", delta.RegressedDomainIds[0]);
+            Assert.AreSame(delta, modal.LastWorkspaceExecutiveDelta);
+            StringAssert.Contains("Cross-Domain Matrix Gate [Fail (Regression)]", modal.StatusMessage);
+
+            string md = modal.ExportWorkspaceExecutiveDeltaMarkdown();
+            StringAssert.Contains("## Cross-Domain Executive Matrix Regression Gate", md);
+            StringAssert.Contains("Surface Mining & Field-Ops Suite", md);
+        }
     }
 }

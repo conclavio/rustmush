@@ -6,10 +6,12 @@ import {
   analyzeWorkspaceQualityDelta,
   analyzeWorkspaceQualityRollup,
   auditWorkspaceCatalogExecutiveMatrix,
+  auditWorkspaceExecutiveMatrixDelta,
   buildPrQualitySectionMarkdown,
   detectWorkspacePackDomain,
   healWorkspaceStagedPacks,
   runWorkspaceReleasePipeline,
+  type WorkspaceExecutiveDeltaFileInput,
   type WorkspaceQualityFileInput,
 } from "./workspace-quality-rollup";
 import type { StagedWorkspaceFile } from "./workspace-pr";
@@ -463,5 +465,58 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(emptyRep.remediationPlan).toEqual([]);
     expect(emptyRep.verdict).toBe("NO_MATRIX_DOMAINS");
     expect(emptyRep.grade).toBe("F");
+  });
+
+  it("catches cross-pack ripple regressions in economy_supply and relay_hardware when removing goods from market/goods.json (Engine #162)", () => {
+    const root = resolve(process.cwd(), "../crates/tacsim/content");
+    const goodsDoc = JSON.parse(readFileSync(resolve(root, "market/goods.json"), "utf8")) as {
+      goods: Array<{ id: string }>;
+    };
+    const prunedGoodsDoc: JsonValue = {
+      ...goodsDoc,
+      goods: goodsDoc.goods.filter(
+        (g) => g.id !== "metals" && g.id !== "instrument_boards",
+      ),
+    } as unknown as JsonValue;
+
+    const load = (rel: string): JsonValue =>
+      JSON.parse(readFileSync(resolve(root, rel), "utf8")) as JsonValue;
+
+    const staged: WorkspaceExecutiveDeltaFileInput[] = [
+      {
+        id: "tacsim.market.goods",
+        repoPath: "market/goods.json",
+        baselineDoc: goodsDoc as unknown as JsonValue,
+        currentDoc: prunedGoodsDoc,
+      },
+      {
+        id: "tacsim.industry.recipes",
+        repoPath: "industry/recipes-v2.json",
+        baselineDoc: load("industry/recipes-v2.json"),
+        currentDoc: load("industry/recipes-v2.json"),
+      },
+      {
+        id: "tacsim.hardware.governed",
+        repoPath: "hardware/governed_hardware.json",
+        baselineDoc: load("hardware/governed_hardware.json"),
+        currentDoc: load("hardware/governed_hardware.json"),
+      },
+      {
+        id: "tacsim.relay.service",
+        repoPath: "relays/service-v1.json",
+        baselineDoc: load("relays/service-v1.json"),
+        currentDoc: load("relays/service-v1.json"),
+      },
+    ];
+
+    const delta = auditWorkspaceExecutiveMatrixDelta(staged, null);
+    expect(delta.gateVerdict).toBe("FAIL_REGRESSION");
+    expect(delta.hasRegressions).toBe(true);
+    expect(delta.regressedDomainIds).toContain("economy_supply");
+    expect(delta.regressedDomainIds).toContain("relay_hardware");
+    expect(delta.markdownDeltaReport).toContain("## Cross-Domain Executive Matrix Regression Gate");
+    const econRow = delta.rows.find((r) => r.domainId === "economy_supply");
+    expect(econRow?.trend).toBe("regressed");
+    expect(econRow?.newlyIntroducedCodes.length).toBeGreaterThan(0);
   });
 });
