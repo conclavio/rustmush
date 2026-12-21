@@ -355,6 +355,8 @@ import {
   buildPilotMindViewParityRulesAdvisor,
   buildIsidisStockpileArmRulesAdvisor,
   buildIsidisConcessionFrontsRulesAdvisor,
+  buildHouseMindAttestationRulesAdvisor,
+  buildIcCorridorReturnRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9383,5 +9385,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cnc.checkChartCommand).toBe("+chart");
     expect(cnc.checkMarketCommand).toBe("+market");
     expect(cnc.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave UF: computes unattended House mind attestation rules and IC corridor return anti-skip rules", () => {
+    // 1. Unattended House Mind Attestation Tick & Unattestable Lapse
+    const att = buildHouseMindAttestationRulesAdvisor({});
+    expect(att.status).toBe("house_mind_attestation_rules_ready");
+    expect(att.attestationTickSeconds).toBe(5);
+    expect(att.maxReadsPerFire).toBe(4);
+    expect(att.maxAttestTriesPerGeneration).toBe(3);
+    expect(att.unattestableAndRevokedNeverSubmitted).toBe(true);
+    expect(att.zeroDurableMemoryCuratorRaceSafe).toBe(true);
+    expect(att.rules).toHaveLength(3);
+    expect(att.checkMindsCommand).toBe("+minds");
+    expect(att.checkCoreCommand).toBe("+core");
+    expect(att.checkMarketCommand).toBe("+market");
+
+    // 2. IC/OOC Corridor Return Rule & Anti-Passage-Skip Stamp
+    const ret = buildIcCorridorReturnRulesAdvisor({});
+    expect(ret.status).toBe("ic_corridor_return_rules_ready");
+    expect(ret.corridorPortsCount).toBe(6);
+    expect(ret.footRoutePortsCount).toBe(1);
+    expect(ret.unregisteredMarkersPreventSetForgery).toBe(true);
+    expect(ret.blocksGlobalLimboExitsAndPassageSkip).toBe(true);
+    expect(ret.oocRefusedInPodRunningFieldShipOrCustody).toBe(true);
+    expect(ret.rules).toHaveLength(3);
+    expect(ret.checkChartCommand).toBe("+chart");
+    expect(ret.checkShipCommand).toBe("+ship");
+    expect(ret.checkPassageCommand).toBe("+passage");
   });
 });

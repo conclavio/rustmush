@@ -43618,3 +43618,127 @@ export function buildIsidisConcessionFrontsRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface HouseMindAttestationRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HouseMindAttestationRulesPlan {
+  attestationTickSeconds: number;
+  maxReadsPerFire: number;
+  maxAttestTriesPerGeneration: number;
+  unattestableAndRevokedNeverSubmitted: boolean;
+  zeroDurableMemoryCuratorRaceSafe: boolean;
+  rules: HouseMindAttestationRuleRow[];
+  status: "house_mind_attestation_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildHouseMindAttestationRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HouseMindAttestationRulesPlan {
+  const rules: HouseMindAttestationRuleRow[] = [
+    {
+      id: "five_second_bounded_house_attestation_tick",
+      label: "5 s Coarse Attestation Tick — Max 4 Cursor Reads & 1 Queue Per House Per Fire",
+      valueText: "5 s period · MAX_READS_PER_FIRE = 4 · MAX_ATTEST_TRIES = 3 · free roll.holder.org grant",
+      detail: "The 5-second tacsim.house_attestation tick resumes a bounded cursor of up to 4 HouseAttestationDue reads per fire, queuing at most 1 due attestation per House via its agent's free roll.holder.org grant and giving up after 3 failed tries until restart (staff log only, zero player notice).",
+    },
+    {
+      id: "unattestable_and_revoked_generations_lapse_naturally",
+      label: "Unattestable (Ungoverned Seal Mark) & Revoked Generations Never Submitted",
+      valueText: "Ungoverned mark inside term -> Unattestable lapse · revoked refused · 365-day renewal cycle",
+      detail: "Any House mind generation marked Unattestable by an ungoverned seal during its term—or already revoked—is skipped and allowed to lapse naturally, turning lawful House owner licenses into a 365-day unattended renewal cycle.",
+    },
+    {
+      id: "stateless_generation_record_and_human_curator_race_safety",
+      label: "Zero Durable Tick Memory & Race-Free Coexistence with Human Curators",
+      valueText: "Next generation's existence is sole durable truth · duplicate curator/tick attest refused cleanly",
+      detail: "The tick persists zero state of its own—re-deriving due rows from the next generation's existence across restarts—so a human curator and the tick can never double-attest the same generation.",
+    },
+  ];
+  return {
+    attestationTickSeconds: 5,
+    maxReadsPerFire: 4,
+    maxAttestTriesPerGeneration: 3,
+    unattestableAndRevokedNeverSubmitted: true,
+    zeroDurableMemoryCuratorRaceSafe: true,
+    rules,
+    status: "house_mind_attestation_rules_ready",
+    statusLabel: "5 s Tick · 4 Reads/Fire · Max 3 Tries · Unattestable Lapses · Curator Race-Safe",
+    advisoryNote:
+      "Unattended House mind license renewal runs every 5 seconds (max 4 due-cursor reads and 1 queued attestation per House per fire, max 3 retries) via free roll.holder.org grants, letting Unattestable or revoked generations lapse while staying stateless and race-free with human curators.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface IcCorridorReturnRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IcCorridorReturnRulesPlan {
+  corridorPortsCount: number;
+  footRoutePortsCount: number;
+  unregisteredMarkersPreventSetForgery: boolean;
+  blocksGlobalLimboExitsAndPassageSkip: boolean;
+  oocRefusedInPodRunningFieldShipOrCustody: boolean;
+  rules: IcCorridorReturnRuleRow[];
+  status: "ic_corridor_return_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildIcCorridorReturnRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IcCorridorReturnRulesPlan {
+  const rules: IcCorridorReturnRuleRow[] = [
+    {
+      id: "six_corridor_ports_only_ceres_has_limbo_foot_route",
+      label: "6 IC Corridor Ports — Only Ceres Freeport Has a Foot Route From Limbo",
+      valueText: "1 foot-route port (Ceres) · 5 ship-only ports (Stickney, Luna, Deimos, Titan, Isidis)",
+      detail: "Across the 6 IC corridor ports, only Ceres Freeport connects by foot from Limbo; Stickney Yards, Aitken Highport, Voltaire Anchorage, Ligeia Terminal, and Isidis Concession are ship-only and refuse Ceres door re-entry when stamped elsewhere.",
+    },
+    {
+      id: "unregistered_last_port_and_ooc_room_markers_close_passage_skips",
+      label: "Unregistered Anti-Forgery Port & Room Stamps Close OOC Passage Skips",
+      valueText: "tacsim.last_port.<port> & tacsim.ooc_room.<room> · unforgeable via @set · global Limbo exits vetoed",
+      detail: "Stepping out of any IC port stamps unregistered object markers (unforgeable by @set) recording both the last port and exact atlas room entry, while IcDoorHook vetoes global Limbo exits from port rooms and blocks passage-skip re-entry with zero staff exemption.",
+    },
+    {
+      id: "ooc_refused_in_pods_running_fields_ships_and_custody",
+      label: "+ooc & +ic Round-Trip Exact Room — Refused in Pods, Fields, Ships & Custody",
+      valueText: "+ooc -> Limbo (saves room), +ic -> exact saved room · refused in pod, field, ship under way, or custody",
+      detail: "Using +ooc from a station room steps out to Limbo and returns via +ic to that exact saved room, but +ooc refuses whenever inside a simulator pod, a running field, aboard a hull or carrier under way, in transit, or held in custody.",
+    },
+  ];
+  return {
+    corridorPortsCount: 6,
+    footRoutePortsCount: 1,
+    unregisteredMarkersPreventSetForgery: true,
+    blocksGlobalLimboExitsAndPassageSkip: true,
+    oocRefusedInPodRunningFieldShipOrCustody: true,
+    rules,
+    status: "ic_corridor_return_rules_ready",
+    statusLabel: "6 IC Ports (1 Foot: Ceres, 5 Ship-Only) · Unforgeable Stamp · Zero Passage Skip · Safe +ooc/+ic",
+    advisoryNote:
+      "The IC corridor enforces 1 foot-route port (Ceres) and 5 ship-only ports (Stickney, Luna, Deimos, Titan, Isidis) using unforgeable last-port and exact-room markers that block OOC passage skips and global Limbo exits while refusing +ooc inside pods, running fields, ships, or custody.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkPassageCommand: "+passage",
+  };
+}
