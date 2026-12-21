@@ -62,4 +62,74 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
     expect(after.grade).toBe("A");
     expect(after.readyForRelease).toBe(true);
   });
+
+  it("renders Space Ordnance Matrix bar across active space_fit + staged space_mount pack and copies Markdown (PR 270)", async () => {
+    const mountsDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.space_mounts", version: 1, kind: "rules_definition", requires: [] },
+      entries: {
+        "tacsim.space_mount.turret_laser": {
+          kind: "space_mount",
+          def: {
+            label: "Dual-mode turret laser",
+            family: {
+              laser: {
+                base_damage: 30,
+                falloff_half_m: 25000,
+                max_range_m: 150000,
+                defence_range_m: 45000,
+                heat_per_shot_permille: 140,
+                modes: { offence: { cycle_ms: 5000 }, defence: { cycle_ms: 4000 } },
+              },
+            },
+          },
+        },
+        "tacsim.space_mount.rotary_pd": {
+          kind: "space_mount",
+          def: {
+            label: "Point-defense rotary",
+            family: {
+              point_defence: {
+                envelope_m: 4000,
+                burst_rounds: 50,
+                cycle_ms: 500,
+                damage_per_burst: 50,
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const stagedFiles = [
+      {
+        id: "tacsim.pack.space_mounts",
+        repoPath: "space/mounts.json",
+        baselineDoc: mountsDoc,
+        currentDoc: mountsDoc,
+        checked: true,
+        digest: "m1",
+        refusals: [],
+        cascade: false,
+        latchedVersion: 1,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(CatalogStudio, {
+      props: {
+        documentJson: SPACE_FIT_DOC,
+        catalog: null,
+        stagedFiles,
+        onChange: vi.fn(),
+      },
+    });
+
+    const bar = getByTestId("catalog-space-ordnance-bar");
+    expect(bar.textContent).toContain("Space Ordnance Matrix:");
+    expect(bar.textContent).toContain("1 fit(s) × 2 mount(s)");
+    expect(bar.textContent).toContain("3/3 slots linked");
+
+    await fireEvent.click(getByTestId("copy-space-ordnance-md-btn"));
+    expect(getByTestId("space-ordnance-copy-note").textContent).toMatch(/Space Ordnance Matrix \(\.md\)/);
+  });
 });

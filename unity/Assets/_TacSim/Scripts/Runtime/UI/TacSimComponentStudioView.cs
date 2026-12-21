@@ -64,6 +64,7 @@ namespace TacSim.UI
         public int ShipyardHeavySlipways { get; private set; } = 1;
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
         public TacSimSpaceFitAuditModel.StudioSpaceFitPackReadinessReport LastSpaceFitPackReadiness { get; private set; }
+        public TacSimSpaceFitAuditModel.StudioCatalogSpaceOrdnanceSuiteReport LastCatalogSpaceOrdnanceSuite { get; private set; }
         public TacSimSpaceFitAuditModel.StudioSalvoInterceptionReport LastSalvoInterception { get; private set; }
         public int SalvoSimIncomingCount { get; private set; } = 2;
         public bool SalvoSimUseDecoy { get; private set; }
@@ -634,9 +635,18 @@ namespace TacSim.UI
                 LastSpaceMountBallistics = mb;
                 var mp = TacSimSpaceMountBallisticsModel.AnalyzePackReadiness(_doc);
                 LastSpaceMountPackReadiness = mp;
+                string activeMountPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_space_mounts") : "active_space_mounts";
+                LastCatalogSpaceOrdnanceSuite = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(new[]
+                {
+                    new TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput
+                    {
+                        PackId = string.IsNullOrEmpty(activeMountPackId) ? "active_space_mounts" : activeMountPackId,
+                        Doc = _doc,
+                    },
+                });
                 _telemetryText.text =
                     $"{ms.Headline}  |  Sustained: {mb.SustainedDpm} dmg/min  |  Max: {mb.MaxRangeKm:0.#} km  |  Ordnance Readiness: Grade {mp.Grade} ({mp.ReadinessScore}%) ({mp.FamilyCoveragePct}% fam)\n" +
-                    $"{ms.Secondary}";
+                    $"{ms.Secondary}\n{LastCatalogSpaceOrdnanceSuite.Summary}";
                 _chartTitleText.text = $"SPACE MOUNT ENVELOPE: {ms.FamilyKind}";
                 for (int i = 0; i < mb.Envelope.Count && bars.Count < MaxBars; i++)
                 {
@@ -660,11 +670,20 @@ namespace TacSim.UI
                 LastSpaceFitAudit = fitAudit;
                 var packReadiness = TacSimSpaceFitAuditModel.AnalyzePackReadiness(_doc, _catalog?.Units);
                 LastSpaceFitPackReadiness = packReadiness;
+                string activeFitPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_space_fits") : "active_space_fits";
+                LastCatalogSpaceOrdnanceSuite = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(new[]
+                {
+                    new TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput
+                    {
+                        PackId = string.IsNullOrEmpty(activeFitPackId) ? "active_space_fits" : activeFitPackId,
+                        Doc = _doc,
+                    },
+                });
                 var salvoSim = TacSimSpaceFitAuditModel.SimulateSalvoInterception(def, SalvoSimIncomingCount, SalvoSimUseDecoy);
                 LastSalvoInterception = salvoSim;
                 _telemetryText.text =
                     $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}  |  Fleet Readiness: Grade {packReadiness.Grade} ({packReadiness.ReadinessScore}%) ({packReadiness.FleetCoveragePct}% cov)\n" +
-                    $"Screen: {fitAudit.ScreenRating} ({fitAudit.ScreenCapacity:0.#} torp/salvo)  |  RCS Damp: {fitAudit.TransDampPct}%/{fitAudit.AttitudeDampPct}%/{fitAudit.RollDampPct}%  |  Readiness {fitAudit.ReadinessScore}%  |  Salvo ({salvoSim.IncomingTorpedoes}t): {salvoSim.Leakers} leaker(s) ({salvoSim.Verdict})";
+                    $"Screen: {fitAudit.ScreenRating} ({fitAudit.ScreenCapacity:0.#} torp/salvo)  |  RCS Damp: {fitAudit.TransDampPct}%/{fitAudit.AttitudeDampPct}%/{fitAudit.RollDampPct}%  |  Readiness {fitAudit.ReadinessScore}%  |  Salvo ({salvoSim.IncomingTorpedoes}t): {salvoSim.Leakers} leaker(s) ({salvoSim.Verdict})\n{LastCatalogSpaceOrdnanceSuite.Summary}";
                 _chartTitleText.text = "SPACE FIT HARDPOINT LOADOUT";
                 if (mounts != null)
                 {

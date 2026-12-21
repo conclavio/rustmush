@@ -11840,6 +11840,120 @@ namespace TacSim.Tests
                     ufmSec["expectedSingleGround"],
                     TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(ParseUfmPacks(ufmSec["singleGroundOnly"]), "inner_corridor"));
             }
+
+            // Multi-Pack Space Ship-Fit & Mount Cross-Pack Ordnance Compatibility Matrix (engine #152)
+            {
+                var sosSec = fx["catalogSpaceOrdnanceSuiteMatrix"];
+                List<TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput> ParseSosPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertSosStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertSosReport(JsonNode expSos, TacSimSpaceFitAuditModel.StudioCatalogSpaceOrdnanceSuiteReport actSos)
+                {
+                    Assert.AreEqual(expSos.Int("totalPacks", -1), actSos.TotalPacks);
+                    Assert.AreEqual(expSos.Int("fitPackCount", -1), actSos.FitPackCount);
+                    Assert.AreEqual(expSos.Int("mountPackCount", -1), actSos.MountPackCount);
+                    Assert.AreEqual(expSos.Int("readyPackCount", -1), actSos.ReadyPackCount);
+                    Assert.AreEqual(expSos.Int("blockedPackCount", -1), actSos.BlockedPackCount);
+                    Assert.AreEqual(expSos.Int("totalFits", -1), actSos.TotalFits);
+                    Assert.AreEqual(expSos.Int("warshipFitCount", -1), actSos.WarshipFitCount);
+                    Assert.AreEqual(expSos.Int("haulerFitCount", -1), actSos.HaulerFitCount);
+                    Assert.AreEqual(expSos.Int("unscreenedFitCount", -1), actSos.UnscreenedFitCount);
+                    Assert.AreEqual(expSos.Int("totalMounts", -1), actSos.TotalMounts);
+                    Assert.AreEqual(expSos.Int("usedMountCount", -1), actSos.UsedMountCount);
+                    Assert.AreEqual(expSos.Int("unusedMountCount", -1), actSos.UnusedMountCount);
+                    AssertSosStringList(expSos["coveredFamilies"], actSos.CoveredFamilies);
+                    AssertSosStringList(expSos["missingFamilies"], actSos.MissingFamilies);
+                    Assert.AreEqual(expSos.Int("totalSlotCount", -1), actSos.TotalSlotCount);
+                    Assert.AreEqual(expSos.Int("resolvedSlotCount", -1), actSos.ResolvedSlotCount);
+                    Assert.AreEqual(expSos.Int("unresolvedSlotCount", -1), actSos.UnresolvedSlotCount);
+                    Assert.AreEqual(expSos.Int("errorCount", -1), actSos.ErrorCount);
+                    Assert.AreEqual(expSos.Int("warningCount", -1), actSos.WarningCount);
+                    Assert.AreEqual(expSos.Int("suiteScore", -1), actSos.SuiteScore);
+                    Assert.AreEqual(expSos.Str("grade", ""), actSos.Grade);
+                    Assert.AreEqual(expSos.Str("summary", ""), actSos.Summary);
+                    Assert.AreEqual(expSos.Str("markdownReport", ""), actSos.MarkdownReport);
+
+                    var expFits = expSos["fits"].AsArray();
+                    Assert.AreEqual(expFits.Count, actSos.Fits.Count);
+                    for (int fi = 0; fi < expFits.Count; fi++)
+                    {
+                        var ef = expFits[fi];
+                        var af = actSos.Fits[fi];
+                        Assert.AreEqual(ef.Str("packId", ""), af.PackId);
+                        Assert.AreEqual(ef.Str("fitId", ""), af.FitId);
+                        Assert.AreEqual(ef.Str("label", ""), af.Label);
+                        Assert.AreEqual(ef.Str("unitId", ""), af.UnitId);
+                        Assert.AreEqual(ef.Str("screenRating", ""), af.ScreenRating);
+                        Assert.AreEqual(ef.Double("screenCapacity", -1), af.ScreenCapacity, 1e-6);
+                        Assert.AreEqual(ef.Bool("rcsBalanced", false), af.RcsBalanced);
+                        Assert.AreEqual(ef.Int("mountCount", -1), af.MountCount);
+                        Assert.AreEqual(ef.Int("resolvedMountCount", -1), af.ResolvedMountCount);
+                        Assert.AreEqual(ef.Int("unresolvedMountCount", -1), af.UnresolvedMountCount);
+                        Assert.AreEqual(ef.Int("combinedSustainedDpm", -1), af.CombinedSustainedDpm);
+                        Assert.AreEqual(ef.Int("fitReadinessScore", -1), af.FitReadinessScore);
+                        Assert.AreEqual(ef.Int("packReadinessScore", -1), af.PackReadinessScore);
+                        Assert.AreEqual(ef.Bool("packReady", false), af.PackReady);
+                    }
+
+                    var expMounts = expSos["mounts"].AsArray();
+                    Assert.AreEqual(expMounts.Count, actSos.Mounts.Count);
+                    for (int mi = 0; mi < expMounts.Count; mi++)
+                    {
+                        var em = expMounts[mi];
+                        var am = actSos.Mounts[mi];
+                        Assert.AreEqual(em.Str("packId", ""), am.PackId);
+                        Assert.AreEqual(em.Str("mountId", ""), am.MountId);
+                        Assert.AreEqual(em.Str("label", ""), am.Label);
+                        Assert.AreEqual(em.Str("familyKind", ""), am.FamilyKind);
+                        Assert.AreEqual(em.Int("sustainedDpm", -1), am.SustainedDpm);
+                        Assert.AreEqual(em.Double("maxRangeKm", -1), am.MaxRangeKm, 1e-6);
+                        Assert.AreEqual(em.Int("fittedSlotCount", -1), am.FittedSlotCount);
+                        Assert.AreEqual(em.Int("errorCount", -1), am.ErrorCount);
+                        Assert.AreEqual(em.Int("warnCount", -1), am.WarnCount);
+                        Assert.AreEqual(em.Int("packReadinessScore", -1), am.PackReadinessScore);
+                        Assert.AreEqual(em.Bool("packReady", false), am.PackReady);
+                    }
+
+                    var expFinds = expSos["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actSos.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actSos.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actSos.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actSos.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actSos.Findings[fi].Message);
+                    }
+                }
+
+                AssertSosReport(
+                    sosSec["expectedShipped"],
+                    TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(ParseSosPacks(sosSec["shippedSpaceOrdnance"])));
+                AssertSosReport(
+                    sosSec["expectedDegraded"],
+                    TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(ParseSosPacks(sosSec["degradedSpaceOrdnance"])));
+                AssertSosReport(
+                    sosSec["expectedFitsOnly"],
+                    TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(ParseSosPacks(sosSec["fitsOnlyHalf"])));
+            }
         }
     }
 }

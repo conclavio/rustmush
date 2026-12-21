@@ -1,6 +1,11 @@
 // Space Fit Torpedo Salvo Screen, Magazine Endurance & 6-DOF RCS Damping Auditor
 // for `space/fits.json` (Doc 49 unit CC.8, Content Studio PR 44).
 import type { JsonValue } from "../proto";
+import {
+  analyzeSpaceMountBallistics,
+  analyzeSpaceMountPackReadiness,
+  type SpaceMountBallisticsFamily,
+} from "./space-mount-ballistics";
 
 export type SalvoScreenRating = "warship" | "hauler" | "unscreened";
 
@@ -1286,5 +1291,642 @@ export function healSpaceFitPack(
     gradeBefore: before.grade,
     gradeAfter: after.grade,
     summary,
+  };
+}
+
+// =========================================================================
+// Multi-Pack Space Ship-Fit & Mount Cross-Pack Ordnance Compatibility Matrix
+// (PR 270 / Engine #152)
+// =========================================================================
+
+export type SpaceOrdnanceSuiteFindingCode =
+  | "EMPTY_SPACE_ORDNANCE_SUITE"
+  | "SPACE_FIT_PACK_NOT_READY"
+  | "SPACE_MOUNT_PACK_NOT_READY"
+  | "DUPLICATE_SPACE_FIT_ID"
+  | "DUPLICATE_SPACE_MOUNT_ID"
+  | "UNKNOWN_MOUNT_REFERENCE"
+  | "MOUNT_MODE_FAMILY_MISMATCH"
+  | "MISSING_FIT_OR_MOUNT_HALF"
+  | "MISSING_SPACE_FAMILY"
+  | "UNUSED_SPACE_MOUNT";
+
+export interface SpaceOrdnanceCatalogPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface SpaceOrdnanceSuiteFinding {
+  severity: "error" | "warning";
+  code: SpaceOrdnanceSuiteFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface SpaceFitOrdnanceRow {
+  packId: string;
+  fitId: string;
+  label: string;
+  unitId: string;
+  screenRating: SalvoScreenRating;
+  screenCapacity: number;
+  rcsBalanced: boolean;
+  mountCount: number;
+  resolvedMountCount: number;
+  unresolvedMountCount: number;
+  combinedSustainedDpm: number;
+  fitReadinessScore: number;
+  packReadinessScore: number;
+  packReady: boolean;
+}
+
+export interface SpaceMountUsageRow {
+  packId: string;
+  mountId: string;
+  label: string;
+  familyKind: SpaceMountBallisticsFamily;
+  sustainedDpm: number;
+  maxRangeKm: number;
+  fittedSlotCount: number;
+  errorCount: number;
+  warnCount: number;
+  packReadinessScore: number;
+  packReady: boolean;
+}
+
+export interface CatalogSpaceOrdnanceSuiteReport {
+  totalPacks: number;
+  fitPackCount: number;
+  mountPackCount: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  totalFits: number;
+  warshipFitCount: number;
+  haulerFitCount: number;
+  unscreenedFitCount: number;
+  totalMounts: number;
+  usedMountCount: number;
+  unusedMountCount: number;
+  coveredFamilies: SpaceMountBallisticsFamily[];
+  missingFamilies: SpaceMountBallisticsFamily[];
+  totalSlotCount: number;
+  resolvedSlotCount: number;
+  unresolvedSlotCount: number;
+  errorCount: number;
+  warningCount: number;
+  suiteScore: number;
+  grade: SpaceFitReadinessGrade;
+  fits: SpaceFitOrdnanceRow[];
+  mounts: SpaceMountUsageRow[];
+  findings: SpaceOrdnanceSuiteFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const CANONICAL_ORDNANCE_FAMILIES: readonly SpaceMountBallisticsFamily[] = [
+  "tubes",
+  "laser",
+  "spinal",
+  "point_defence",
+];
+
+function cmpOrdinalSpace(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function round1AwaySpace(val: number): number {
+  const scaled = val * 10;
+  const r = scaled >= 0 ? Math.floor(scaled + 0.5) : -Math.floor(-scaled + 0.5);
+  return r / 10;
+}
+
+function ordnanceSuiteGradeForScore(score: number): SpaceFitReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+/** Returns true if `doc` contains at least one `kind: "space_fit"` rules entry. */
+export function isSpaceFitPackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+  const entries = (doc as Record<string, unknown>).entries;
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return false;
+  for (const val of Object.values(entries as Record<string, unknown>)) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+    const rec = val as Record<string, unknown>;
+    if (rec.kind === "space_fit" && rec.def && typeof rec.def === "object" && !Array.isArray(rec.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Returns true if `doc` contains at least one `kind: "space_mount"` rules entry. */
+export function isSpaceMountPackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+  const entries = (doc as Record<string, unknown>).entries;
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return false;
+  for (const val of Object.values(entries as Record<string, unknown>)) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+    const rec = val as Record<string, unknown>;
+    if (rec.kind === "space_mount" && rec.def && typeof rec.def === "object" && !Array.isArray(rec.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Cross-audits a multi-pack space ordnance catalog (`space/fits.json` × `space/mounts.json`),
+ * verifying mount-ID resolution, weapon-family slot compatibility (laser dual-mode vs ammo
+ * magazines), 4-family coverage, unused mounts, salvo screen ratings, and pack readiness.
+ */
+export function auditCatalogSpaceOrdnanceSuite(
+  inputs: readonly SpaceOrdnanceCatalogPackInput[],
+): CatalogSpaceOrdnanceSuiteReport {
+  interface PackStatus {
+    packId: string;
+    kind: "fit" | "mount";
+    readinessScore: number;
+    grade: SpaceFitReadinessGrade;
+    ready: boolean;
+    errorCount: number;
+    warningCount: number;
+  }
+
+  const mountPackStatuses: PackStatus[] = [];
+  const fitPackStatuses: PackStatus[] = [];
+  const mountIdOwners = new Map<string, string[]>();
+  const fitIdOwners = new Map<string, string[]>();
+  const mountDefById = new Map<string, { familyKind: SpaceMountBallisticsFamily; sustainedDpm: number }>();
+  const mountUsageCount = new Map<string, number>();
+  const mountRows: SpaceMountUsageRow[] = [];
+  const fitRows: SpaceFitOrdnanceRow[] = [];
+  const crossFitFindingsByFit = new Map<string, SpaceOrdnanceSuiteFinding[]>();
+  const distinctPackKeys = new Set<string>();
+  const readyPackKeys = new Set<string>();
+  const blockedPackKeys = new Set<string>();
+
+  interface ValidPackInput {
+    packId: string;
+    doc: JsonValue;
+    hasFits: boolean;
+    hasMounts: boolean;
+  }
+  const validPacks: ValidPackInput[] = [];
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (!input || !input.doc) continue;
+    const hasFits = isSpaceFitPackDoc(input.doc);
+    const hasMounts = isSpaceMountPackDoc(input.doc);
+    if (!hasFits && !hasMounts) continue;
+    const root = asRecord(input.doc);
+    const manifest = asRecord(root.manifest);
+    const manifestId = typeof manifest.id === "string" ? manifest.id.trim() : "";
+    const trimmedPackId = (input.packId ?? "").trim();
+    const packId = trimmedPackId || manifestId || `space_${i + 1}`;
+    validPacks.push({ packId, doc: input.doc, hasFits, hasMounts });
+    distinctPackKeys.add(`${i}:${packId}`);
+  }
+
+  // Pass 1: collect all space_mount entries
+  for (let idx = 0; idx < validPacks.length; idx++) {
+    const vp = validPacks[idx]!;
+    if (!vp.hasMounts) continue;
+    const mPack = analyzeSpaceMountPackReadiness(vp.doc);
+    mountPackStatuses.push({
+      packId: vp.packId,
+      kind: "mount",
+      readinessScore: mPack.readinessScore,
+      grade: mPack.grade,
+      ready: mPack.readyForRelease,
+      errorCount: mPack.totalErrors,
+      warningCount: mPack.totalWarnings,
+    });
+    if (!mPack.readyForRelease) blockedPackKeys.add(`${idx}:${vp.packId}`);
+
+    const entries = asRecord(asRecord(vp.doc).entries);
+    const mIds = Object.keys(entries)
+      .filter((k) => {
+        const rec = asRecord(entries[k]);
+        return rec.kind === "space_mount" && rec.def && typeof rec.def === "object" && !Array.isArray(rec.def);
+      })
+      .sort(cmpOrdinalSpace);
+
+    for (const mid of mIds) {
+      const def = asRecord(entries[mid]).def as JsonValue;
+      const defObj = asRecord(def);
+      const bal = analyzeSpaceMountBallistics(def);
+      const rawLabel = typeof defObj.label === "string" ? defObj.label.trim() : "";
+      const label = rawLabel || mid;
+
+      const owners = mountIdOwners.get(mid) ?? [];
+      owners.push(vp.packId);
+      mountIdOwners.set(mid, owners);
+
+      if (!mountDefById.has(mid)) {
+        mountDefById.set(mid, { familyKind: bal.familyKind, sustainedDpm: bal.sustainedDpm });
+      }
+
+      mountRows.push({
+        packId: vp.packId,
+        mountId: mid,
+        label,
+        familyKind: bal.familyKind,
+        sustainedDpm: bal.sustainedDpm,
+        maxRangeKm: round1AwaySpace(bal.maxRangeKm),
+        fittedSlotCount: 0,
+        errorCount: bal.errorCount,
+        warnCount: bal.warnCount,
+        packReadinessScore: mPack.readinessScore,
+        packReady: mPack.readyForRelease,
+      });
+    }
+  }
+
+  const liveMountIds = Array.from(mountDefById.keys()).sort(cmpOrdinalSpace);
+  const hasMountCatalog = mountRows.length > 0;
+
+  let totalSlotCount = 0;
+  let resolvedSlotCount = 0;
+  let unresolvedSlotCount = 0;
+
+  // Pass 2: collect all space_fit entries and cross-check against live mounts
+  for (let idx = 0; idx < validPacks.length; idx++) {
+    const vp = validPacks[idx]!;
+    if (!vp.hasFits) continue;
+    const fPack = analyzeSpaceFitPackReadiness(vp.doc, [], liveMountIds);
+    fitPackStatuses.push({
+      packId: vp.packId,
+      kind: "fit",
+      readinessScore: fPack.readinessScore,
+      grade: fPack.grade,
+      ready: fPack.readyForRelease,
+      errorCount: fPack.totalErrors,
+      warningCount: fPack.totalWarnings,
+    });
+    if (!fPack.readyForRelease) blockedPackKeys.add(`${idx}:${vp.packId}`);
+
+    const entries = asRecord(asRecord(vp.doc).entries);
+    const fIds = Object.keys(entries)
+      .filter((k) => {
+        const rec = asRecord(entries[k]);
+        return rec.kind === "space_fit" && rec.def && typeof rec.def === "object" && !Array.isArray(rec.def);
+      })
+      .sort(cmpOrdinalSpace);
+
+    for (const fid of fIds) {
+      const def = asRecord(entries[fid]).def as JsonValue;
+      const defObj = asRecord(def);
+      const fitAudit = analyzeSpaceFit(def);
+      const rawLabel = typeof defObj.label === "string" ? defObj.label.trim() : "";
+      const label = rawLabel || fid;
+      const unitId = typeof defObj.unit === "string" ? defObj.unit.trim() : "";
+
+      const owners = fitIdOwners.get(fid) ?? [];
+      owners.push(vp.packId);
+      fitIdOwners.set(fid, owners);
+
+      const slots = Array.isArray(defObj.mounts) ? defObj.mounts : [];
+      let fitResolved = 0;
+      let fitUnresolved = 0;
+      let combinedSustainedDpm = 0;
+      const slotFindings: SpaceOrdnanceSuiteFinding[] = [];
+
+      for (const rawSlot of slots) {
+        const slot = asRecord(rawSlot);
+        const slotId = typeof slot.id === "string" && slot.id.trim() ? slot.id.trim() : "slot";
+        const mountRef = typeof slot.mount === "string" ? slot.mount.trim() : "";
+        totalSlotCount += 1;
+
+        if (!hasMountCatalog) continue;
+
+        const mInfo = mountDefById.get(mountRef);
+        if (!mInfo) {
+          fitUnresolved += 1;
+          unresolvedSlotCount += 1;
+          slotFindings.push({
+            severity: "error",
+            code: "UNKNOWN_MOUNT_REFERENCE",
+            targetId: fid,
+            message: `Fit '${fid}' slot '${slotId}' references unknown space mount '${mountRef || "(empty)"}'.`,
+          });
+          continue;
+        }
+
+        fitResolved += 1;
+        resolvedSlotCount += 1;
+        mountUsageCount.set(mountRef, (mountUsageCount.get(mountRef) ?? 0) + 1);
+        combinedSustainedDpm += mInfo.sustainedDpm;
+
+        const hasMag = typeof slot.magazine === "number" && Number.isFinite(slot.magazine) && slot.magazine > 0;
+        const hasModes =
+          (Array.isArray(slot.modes) && slot.modes.length > 0) ||
+          (typeof slot.mode === "string" && slot.mode.trim().length > 0);
+
+        if (mInfo.familyKind === "laser") {
+          if (hasMag) {
+            slotFindings.push({
+              severity: "error",
+              code: "MOUNT_MODE_FAMILY_MISMATCH",
+              targetId: fid,
+              message: `Fit '${fid}' slot '${slotId}' assigns an ammo magazine to laser mount '${mountRef}'.`,
+            });
+          }
+        } else if (
+          mInfo.familyKind === "tubes" ||
+          mInfo.familyKind === "spinal" ||
+          mInfo.familyKind === "point_defence"
+        ) {
+          if (hasModes) {
+            slotFindings.push({
+              severity: "error",
+              code: "MOUNT_MODE_FAMILY_MISMATCH",
+              targetId: fid,
+              message: `Fit '${fid}' slot '${slotId}' declares laser posture modes on '${mInfo.familyKind}' mount '${mountRef}'.`,
+            });
+          } else if (!hasMag) {
+            slotFindings.push({
+              severity: "error",
+              code: "MOUNT_MODE_FAMILY_MISMATCH",
+              targetId: fid,
+              message: `Fit '${fid}' slot '${slotId}' omits a positive magazine for '${mInfo.familyKind}' mount '${mountRef}'.`,
+            });
+          }
+        }
+      }
+
+      if (slotFindings.length > 0) {
+        const prev = crossFitFindingsByFit.get(fid) ?? [];
+        prev.push(...slotFindings);
+        crossFitFindingsByFit.set(fid, prev);
+      }
+
+      fitRows.push({
+        packId: vp.packId,
+        fitId: fid,
+        label,
+        unitId,
+        screenRating: fitAudit.screenRating,
+        screenCapacity: round1AwaySpace(fitAudit.screenCapacity),
+        rcsBalanced: fitAudit.rcsBalanced,
+        mountCount: slots.length,
+        resolvedMountCount: fitResolved,
+        unresolvedMountCount: fitUnresolved,
+        combinedSustainedDpm,
+        fitReadinessScore: fitAudit.readinessScore,
+        packReadinessScore: fPack.readinessScore,
+        packReady: fPack.readyForRelease,
+      });
+    }
+  }
+
+  // Finalize ready pack counts
+  for (const pk of distinctPackKeys) {
+    if (!blockedPackKeys.has(pk)) readyPackKeys.add(pk);
+  }
+
+  // Populate mount fittedSlotCount
+  for (const mr of mountRows) {
+    mr.fittedSlotCount = mountUsageCount.get(mr.mountId) ?? 0;
+  }
+
+  // Sort weakest-first deterministically
+  fitRows.sort(
+    (a, b) =>
+      b.unresolvedMountCount - a.unresolvedMountCount ||
+      (a.packReady ? 1 : 0) - (b.packReady ? 1 : 0) ||
+      a.fitReadinessScore - b.fitReadinessScore ||
+      cmpOrdinalSpace(a.fitId, b.fitId) ||
+      cmpOrdinalSpace(a.packId, b.packId),
+  );
+
+  mountRows.sort(
+    (a, b) =>
+      b.errorCount - a.errorCount ||
+      b.warnCount - a.warnCount ||
+      a.fittedSlotCount - b.fittedSlotCount ||
+      cmpOrdinalSpace(a.mountId, b.mountId) ||
+      cmpOrdinalSpace(a.packId, b.packId),
+  );
+
+  fitPackStatuses.sort(
+    (a, b) => a.readinessScore - b.readinessScore || cmpOrdinalSpace(a.packId, b.packId),
+  );
+  mountPackStatuses.sort(
+    (a, b) => a.readinessScore - b.readinessScore || cmpOrdinalSpace(a.packId, b.packId),
+  );
+
+  const totalPacks = distinctPackKeys.size;
+  const fitPackCount = fitPackStatuses.length;
+  const mountPackCount = mountPackStatuses.length;
+  const readyPackCount = readyPackKeys.size;
+  const blockedPackCount = totalPacks - readyPackCount;
+  const totalFits = fitRows.length;
+  const warshipFitCount = fitRows.filter((f) => f.screenRating === "warship").length;
+  const haulerFitCount = fitRows.filter((f) => f.screenRating === "hauler").length;
+  const unscreenedFitCount = fitRows.filter((f) => f.screenRating === "unscreened").length;
+  const totalMounts = mountRows.length;
+  const usedMountCount = mountRows.filter((m) => m.fittedSlotCount > 0).length;
+  const unusedMountCount = totalMounts - usedMountCount;
+
+  const familySet = new Set<SpaceMountBallisticsFamily>(mountRows.map((m) => m.familyKind));
+  const coveredFamilies = CANONICAL_ORDNANCE_FAMILIES.filter((f) => familySet.has(f));
+  const missingFamilies = CANONICAL_ORDNANCE_FAMILIES.filter((f) => !familySet.has(f));
+
+  const findings: SpaceOrdnanceSuiteFinding[] = [];
+  if (totalFits === 0 && totalMounts === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_SPACE_ORDNANCE_SUITE",
+      targetId: "suite",
+      message: "No valid space_fit or space_mount packs were supplied to audit.",
+    });
+  } else {
+    for (const fp of fitPackStatuses) {
+      if (!fp.ready) {
+        findings.push({
+          severity: "error",
+          code: "SPACE_FIT_PACK_NOT_READY",
+          targetId: fp.packId,
+          message: `Space fit pack '${fp.packId}' is not release-ready (Grade ${fp.grade} ${fp.readinessScore}%, ${fp.errorCount}e/${fp.warningCount}w).`,
+        });
+      }
+    }
+    for (const mp of mountPackStatuses) {
+      if (!mp.ready) {
+        findings.push({
+          severity: "error",
+          code: "SPACE_MOUNT_PACK_NOT_READY",
+          targetId: mp.packId,
+          message: `Space mount pack '${mp.packId}' is not release-ready (Grade ${mp.grade} ${mp.readinessScore}%, ${mp.errorCount}e/${mp.warningCount}w).`,
+        });
+      }
+    }
+
+    const sortedFitIds = Array.from(fitIdOwners.keys()).sort(cmpOrdinalSpace);
+    for (const fid of sortedFitIds) {
+      const owners = fitIdOwners.get(fid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalSpace);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_SPACE_FIT_ID",
+          targetId: fid,
+          message: `Duplicate space_fit '${fid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    const sortedMountIds = Array.from(mountIdOwners.keys()).sort(cmpOrdinalSpace);
+    for (const mid of sortedMountIds) {
+      const owners = mountIdOwners.get(mid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalSpace);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_SPACE_MOUNT_ID",
+          targetId: mid,
+          message: `Duplicate space_mount '${mid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    const emittedFitCross = new Set<string>();
+    for (const fr of fitRows) {
+      if (emittedFitCross.has(fr.fitId)) continue;
+      emittedFitCross.add(fr.fitId);
+      const cf = crossFitFindingsByFit.get(fr.fitId);
+      if (cf) findings.push(...cf);
+    }
+
+    if (totalFits > 0 && totalMounts === 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_FIT_OR_MOUNT_HALF",
+        targetId: "mounts",
+        message: "Space fit packs were supplied without any space_mount catalog; stage mounts.json to cross-verify weapon slots.",
+      });
+    } else if (totalMounts > 0 && totalFits === 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_FIT_OR_MOUNT_HALF",
+        targetId: "fits",
+        message: "Space mount packs were supplied without any space_fit catalog; stage fits.json to verify hull adoption.",
+      });
+    }
+
+    if (totalMounts > 0) {
+      for (const mf of missingFamilies) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_SPACE_FAMILY",
+          targetId: mf,
+          message: `Space mount catalog has zero '${mf}' entries across the 4 Doc 49 weapon families.`,
+        });
+      }
+    }
+
+    if (totalFits > 0 && totalMounts > 0) {
+      const emittedUnused = new Set<string>();
+      for (const mr of mountRows) {
+        if (mr.fittedSlotCount === 0 && !emittedUnused.has(mr.mountId)) {
+          emittedUnused.add(mr.mountId);
+          findings.push({
+            severity: "warning",
+            code: "UNUSED_SPACE_MOUNT",
+            targetId: mr.mountId,
+            message: `Space mount '${mr.mountId}' (${mr.familyKind}) is not fitted on any ship fit in the catalog.`,
+          });
+        }
+      }
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const suiteScore =
+    totalFits === 0 && totalMounts === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 15 - warningCount * 6));
+  const grade = ordnanceSuiteGradeForScore(suiteScore);
+
+  const summary = `Space Ordnance Matrix Grade ${grade} (${suiteScore}%) · ${totalFits} fit(s) (${warshipFitCount} warship / ${haulerFitCount} hauler) × ${totalMounts} mount(s) (${coveredFamilies.length}/4 families) · ${resolvedSlotCount}/${totalSlotCount} slots linked · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready · ${fitPackCount} fit pack(s) / ${mountPackCount} mount pack(s))`,
+    `- **Ship Fits:** ${totalFits} fit(s) (${warshipFitCount} warship / ${haulerFitCount} hauler / ${unscreenedFitCount} unscreened) · ${resolvedSlotCount}/${totalSlotCount} mount slot(s) linked (${unresolvedSlotCount} unresolved)`,
+    `- **Space Mounts:** ${totalMounts} mount(s) (${usedMountCount} fitted / ${unusedMountCount} unused) · Families ${coveredFamilies.length}/4 (${coveredFamilies.length > 0 ? coveredFamilies.join(", ") : "none"})`,
+  ];
+
+  if (fitRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Ship Fits (Weakest First)",
+      "",
+      "| Fit | Hull | Screen | Slots Linked | Sustained dmg/min | Fit Score |",
+      "| :--- | :--- | :---: | :---: | :---: | :---: |",
+    );
+    for (const fr of fitRows) {
+      mdLines.push(
+        `| \`${fr.fitId}\` (${fr.label}) | \`${fr.unitId || "-"}\` | ${fr.screenRating} (${fr.screenCapacity.toFixed(1)}) | ${fr.resolvedMountCount}/${fr.mountCount} | ${fr.combinedSustainedDpm} | ${fr.fitReadinessScore}% |`,
+      );
+    }
+  }
+
+  if (mountRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Space Mounts & Hull Adoption",
+      "",
+      "| Mount | Family | Sustained dmg/min | Max Range | Fitted Slots | Pack Score |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const mr of mountRows) {
+      mdLines.push(
+        `| \`${mr.mountId}\` (${mr.label}) | ${mr.familyKind} | ${mr.sustainedDpm} | ${mr.maxRangeKm.toFixed(1)} km | ${mr.fittedSlotCount} | ${mr.packReadinessScore}% |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalPacks,
+    fitPackCount,
+    mountPackCount,
+    readyPackCount,
+    blockedPackCount,
+    totalFits,
+    warshipFitCount,
+    haulerFitCount,
+    unscreenedFitCount,
+    totalMounts,
+    usedMountCount,
+    unusedMountCount,
+    coveredFamilies,
+    missingFamilies,
+    totalSlotCount,
+    resolvedSlotCount,
+    unresolvedSlotCount,
+    errorCount,
+    warningCount,
+    suiteScore,
+    grade,
+    fits: fitRows,
+    mounts: mountRows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
   };
 }
