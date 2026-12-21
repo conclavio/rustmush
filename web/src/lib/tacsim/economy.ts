@@ -51792,3 +51792,131 @@ export function buildMatchFiledExecutableRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave WQ (PR 230): Onboard Engineering Ship Sim Bay + Match Record Lifecycle & Disjoint Persistence ──
+
+export interface OnboardShipSimBayRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OnboardShipSimBayRulesPlan {
+  commercialMaxPods: number;
+  navalMaxPods: number;
+  maxEntriesPerDrillLeaderboard: number;
+  maxLocalShipHistoryEntries: number;
+  nominalBeltDelayIcSecs: number;
+  ephemeralVirtualUnitsNeverRiskIcCustody: boolean;
+  rules: OnboardShipSimBayRuleRow[];
+  status: "onboard_ship_sim_bay_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkPlansCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildOnboardShipSimBayRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OnboardShipSimBayRulesPlan {
+  const rules: OnboardShipSimBayRuleRow[] = [
+    {
+      id: "hull_isolated_engineering_sim_pods_by_ship_class",
+      label: "Hull-Isolated Engineering Sim Rigs — 2 Pods (3v3) Commercial, 4 Pods (4v4) Naval",
+      valueText: "Commercial haulers (dray, dray_p): 2 pods / 3v3 · Naval hulls (corvette, halcyon, raider_heavy): 4 pods / 4v4",
+      detail: "Each starship mounts an independent simulator rig inside Engineering so solo pilots or crewmates physically aboard the same vessel can run combat drills and custom sparring matches while under way across interplanetary transits.",
+    },
+    {
+      id: "async_sim_tournaments_leaderboard_and_light_delay_telemetry",
+      label: "Co-op Async Sim Tournaments — Top 20 Ranks/Drill, 10 Local Runs & 222 s Belt Delay",
+      valueText: "tacsim:sim_tournament:v1 · Max 20 ranks/drill · 10 local bay history rows · 222 IC s nominal belt light delay",
+      detail: "Standardized deterministic drills with fixed seeds and opponents score authoritatively from final match outcomes and ledger digests, posting via store-and-forward light-delay telemetry (222 IC s nominal belt delay) to a 20-entry per-drill leaderboard while retaining 10 local bay runs.",
+    },
+    {
+      id: "ephemeral_virtual_units_and_disjoint_match_ids_zero_ic_risk",
+      label: "High-Bit Virtual Units & Disjoint Match IDs — Zero DB Bloat or IC Custody Risk",
+      valueText: "Virtual unit high bit 0x8000_0000 · Match IDs from 1<<48 · Built in RAM from UnitSpec catalog",
+      detail: "Onboard sim units live strictly in RAM under high-bit virtual IDs and disjoint match IDs starting at 1<<48, avoiding per-ship database object proliferation and guaranteeing onboard drills never risk real IC hull or vehicle custody.",
+    },
+  ];
+  return {
+    commercialMaxPods: 2,
+    navalMaxPods: 4,
+    maxEntriesPerDrillLeaderboard: 20,
+    maxLocalShipHistoryEntries: 10,
+    nominalBeltDelayIcSecs: 222,
+    ephemeralVirtualUnitsNeverRiskIcCustody: true,
+    rules,
+    status: "onboard_ship_sim_bay_rules_ready",
+    statusLabel: "2–4 Pods/Hull · 20 Drill Ranks · 10 Local History · 222 s Light Delay · Zero IC Custody Risk",
+    advisoryNote:
+      "Every vessel mounts a hull-isolated Engineering simulator bay (2 pods / 3v3 on commercial haulers, 4 pods / 4v4 on naval hulls) supporting solo and same-ship crew drills, Co-op Async Tournaments (top 20 per drill, 10 local runs, 222 IC s nominal light delay), and RAM-only virtual units with zero IC custody risk.",
+    checkShipCommand: "+ship",
+    checkPlansCommand: "+sortie/plans",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface MatchRecordLifecycleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MatchRecordLifecycleRulesPlan {
+  lifecycleStatesCount: number;
+  terminalStatesCount: number;
+  runningDocumentsCount: number;
+  disjointKeyParsersCount: number;
+  bootOnlyReadableStrictUnknownKeyRefusal: boolean;
+  rules: MatchRecordLifecycleRuleRow[];
+  status: "match_record_lifecycle_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+  checkQuestCommand: string;
+}
+
+export function buildMatchRecordLifecycleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MatchRecordLifecycleRulesPlan {
+  const rules: MatchRecordLifecycleRuleRow[] = [
+    {
+      id: "eight_lifecycle_states_boarding_checkout_and_idempotent_stopping",
+      label: "8 Lifecycle States (3 Terminal) — Boarding Check-Out & Idempotent Stopping",
+      valueText: "Idle -> Selection -> Boarding -> Running -> Stopping -> Ended | Aborted | Void · Units live in Running/Stopping",
+      detail: "Only the Boarding-to-Running transition checks out match units; Stopping records an in-flight stop request so repeat aborts stay idempotent while units remain checked out, and three terminal states (Ended, Aborted, Void) reset cleanly back to Idle.",
+    },
+    {
+      id: "two_private_running_documents_written_and_deleted_atomically",
+      label: "2 Private Running Documents (Snapshot + Live Record) Deleted With Final Result",
+      valueText: "tacsim:snapshot:<n> (no match key) + tacsim:live:<n> (debrief/replay folds) · Deleted on every end or void",
+      detail: "While a match runs, the arena writer lane persists two private documents—an arena snapshot and a world live record—in lockstep batches, deleting both in the same action as the final result on every conclusion or void.",
+    },
+    {
+      id: "four_disjoint_key_parsers_boot_only_read_and_strict_schema",
+      label: "4 Pairwise Disjoint Key Spaces, Boot-Only Visibility & Strict Unknown-Key Refusal",
+      valueText: "Disjoint match, replay, snapshot & live keys · Boot-only observer privacy · Rejects unknown LIVE_FORMAT keys",
+      detail: "Four pairwise disjoint key parsers separate match results, replays, snapshots, and live records under strict boot-only observer privacy; every persisted struct rejects unknown keys so a newer format is never half-read on reload.",
+    },
+  ];
+  return {
+    lifecycleStatesCount: 8,
+    terminalStatesCount: 3,
+    runningDocumentsCount: 2,
+    disjointKeyParsersCount: 4,
+    bootOnlyReadableStrictUnknownKeyRefusal: true,
+    rules,
+    status: "match_record_lifecycle_rules_ready",
+    statusLabel: "8 Lifecycle States (3 Terminal) · 2 Running Docs · 4 Disjoint Keys · Boot-Only Private · Strict Schema",
+    advisoryNote:
+      "Match persistence follows an 8-state lifecycle (Boarding-only check-out, idempotent Stopping, 3 terminal states) backed by 2 private boot-only running documents (snapshot and live record) deleted atomically with the final result across 4 disjoint key spaces with strict unknown-key refusal.",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+    checkQuestCommand: "+quest",
+  };
+}

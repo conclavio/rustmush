@@ -2553,6 +2553,15 @@ namespace TacSim.UI
         private Button _mtcFldMarketBtn;
         public ArenaNativeStockMindRulesPlan LatestArenaNativeStockMindRules { get; private set; }
         public MatchFiledExecutableRulesPlan LatestMatchFiledExecutableRules { get; private set; }
+        // Wave WQ (PR 230): Onboard Engineering Ship Sim Bay + Match Record Lifecycle & Disjoint Persistence
+        private Button _mtcShpShipBtn;
+        private Button _mtcShpPlansBtn;
+        private Button _mtcShpCoopBtn;
+        private Button _mtcRecPlansBtn;
+        private Button _mtcRecShipBtn;
+        private Button _mtcRecQuestBtn;
+        public OnboardShipSimBayRulesPlan LatestOnboardShipSimBayRules { get; private set; }
+        public MatchRecordLifecycleRulesPlan LatestMatchRecordLifecycleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4999,6 +5008,12 @@ namespace TacSim.UI
                 "mtc_fld_minds" => _mtcFldMindsBtn,
                 "mtc_fld_core" => _mtcFldCoreBtn,
                 "mtc_fld_market" => _mtcFldMarketBtn,
+                "mtc_shp_ship" => _mtcShpShipBtn,
+                "mtc_shp_plans" => _mtcShpPlansBtn,
+                "mtc_shp_coop" => _mtcShpCoopBtn,
+                "mtc_rec_plans" => _mtcRecPlansBtn,
+                "mtc_rec_ship" => _mtcRecShipBtn,
+                "mtc_rec_quest" => _mtcRecQuestBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8006,6 +8021,14 @@ namespace TacSim.UI
             _mtcFldMindsBtn = null;
             _mtcFldCoreBtn = null;
             _mtcFldMarketBtn = null;
+            LatestOnboardShipSimBayRules = null;
+            LatestMatchRecordLifecycleRules = null;
+            _mtcShpShipBtn = null;
+            _mtcShpPlansBtn = null;
+            _mtcShpCoopBtn = null;
+            _mtcRecPlansBtn = null;
+            _mtcRecShipBtn = null;
+            _mtcRecQuestBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14540,6 +14563,14 @@ namespace TacSim.UI
             _mtcFldMindsBtn = null;
             _mtcFldCoreBtn = null;
             _mtcFldMarketBtn = null;
+            LatestOnboardShipSimBayRules = null;
+            LatestMatchRecordLifecycleRules = null;
+            _mtcShpShipBtn = null;
+            _mtcShpPlansBtn = null;
+            _mtcShpCoopBtn = null;
+            _mtcRecPlansBtn = null;
+            _mtcRecShipBtn = null;
+            _mtcRecQuestBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23285,6 +23316,37 @@ namespace TacSim.UI
                 SetRect(_mtcFldCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mtcFldMarketBtn = CreateButton(fldcWp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fldMarketCmdWp));
                 SetRect(_mtcFldMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WQ (PR 230): Onboard Engineering Ship Sim Bay + Match Record Lifecycle & Disjoint Persistence
+                LatestOnboardShipSimBayRules = TacSimEconomyParsers.BuildOnboardShipSimBayRulesAdvisor(tradeForIndustry);
+                var shpWq = LatestOnboardShipSimBayRules;
+                var shpcWq = CreateCardRow(_industryOrderCardsRoot, "OnboardShipSimBayCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var shplWq = CreateText(shpcWq.transform, $"[SHIP SIM BAY: {shpWq.StatusLabel}] {shpWq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(shplWq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string shpShipCmdWq = shpWq.CheckShipCommand;
+                string shpPlansCmdWq = shpWq.CheckPlansCommand;
+                string shpCoopCmdWq = shpWq.CheckCoopCommand;
+                _mtcShpShipBtn = CreateButton(shpcWq.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(shpShipCmdWq));
+                SetRect(_mtcShpShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mtcShpPlansBtn = CreateButton(shpcWq.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shpPlansCmdWq));
+                SetRect(_mtcShpPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mtcShpCoopBtn = CreateButton(shpcWq.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shpCoopCmdWq));
+                SetRect(_mtcShpCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMatchRecordLifecycleRules = TacSimEconomyParsers.BuildMatchRecordLifecycleRulesAdvisor(tradeForIndustry);
+                var recWq = LatestMatchRecordLifecycleRules;
+                var reccWq = CreateCardRow(_industryOrderCardsRoot, "MatchRecordLifecycleCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var reclWq = CreateText(reccWq.transform, $"[MATCH LIFECYCLE: {recWq.StatusLabel}] {recWq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(reclWq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string recPlansCmdWq = recWq.CheckPlansCommand;
+                string recShipCmdWq = recWq.CheckShipCommand;
+                string recQuestCmdWq = recWq.CheckQuestCommand;
+                _mtcRecPlansBtn = CreateButton(reccWq.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(recPlansCmdWq));
+                SetRect(_mtcRecPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mtcRecShipBtn = CreateButton(reccWq.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recShipCmdWq));
+                SetRect(_mtcRecShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mtcRecQuestBtn = CreateButton(reccWq.transform, "QUEST", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recQuestCmdWq));
+                SetRect(_mtcRecQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -32272,6 +32272,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MatchFiledExecutableRuleRow { Id = "execution_source_hidden_from_public_listings_and_sealed_paid_acl", Label = "Execution Source Never Enters Public Listings & Sealed Paid Holdings Deny Source Read", ValueText = "source_for_execution() is internal runner install only · Sealed paid holding never grants source display ACL", Detail = "Immutable mind source never enters public listings or serialized projections; internal runner installation is strictly separate from authoring read permissions, so a sealed paid holding can execute on a hull without ever exposing its source text." });
             return plan;
         }
+
+        public static OnboardShipSimBayRulesPlan BuildOnboardShipSimBayRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OnboardShipSimBayRulesPlan
+            {
+                CommercialMaxPods = 2,
+                NavalMaxPods = 4,
+                MaxEntriesPerDrillLeaderboard = 20,
+                MaxLocalShipHistoryEntries = 10,
+                NominalBeltDelayIcSecs = 222,
+                EphemeralVirtualUnitsNeverRiskIcCustody = true,
+                Status = "onboard_ship_sim_bay_rules_ready",
+                StatusLabel = "2–4 Pods/Hull · 20 Drill Ranks · 10 Local History · 222 s Light Delay · Zero IC Custody Risk",
+                AdvisoryNote = "Every vessel mounts a hull-isolated Engineering simulator bay (2 pods / 3v3 on commercial haulers, 4 pods / 4v4 on naval hulls) supporting solo and same-ship crew drills, Co-op Async Tournaments (top 20 per drill, 10 local runs, 222 IC s nominal light delay), and RAM-only virtual units with zero IC custody risk.",
+                CheckShipCommand = "+ship",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new OnboardShipSimBayRuleRow { Id = "hull_isolated_engineering_sim_pods_by_ship_class", Label = "Hull-Isolated Engineering Sim Rigs — 2 Pods (3v3) Commercial, 4 Pods (4v4) Naval", ValueText = "Commercial haulers (dray, dray_p): 2 pods / 3v3 · Naval hulls (corvette, halcyon, raider_heavy): 4 pods / 4v4", Detail = "Each starship mounts an independent simulator rig inside Engineering so solo pilots or crewmates physically aboard the same vessel can run combat drills and custom sparring matches while under way across interplanetary transits." });
+            plan.Rules.Add(new OnboardShipSimBayRuleRow { Id = "async_sim_tournaments_leaderboard_and_light_delay_telemetry", Label = "Co-op Async Sim Tournaments — Top 20 Ranks/Drill, 10 Local Runs & 222 s Belt Delay", ValueText = "tacsim:sim_tournament:v1 · Max 20 ranks/drill · 10 local bay history rows · 222 IC s nominal belt light delay", Detail = "Standardized deterministic drills with fixed seeds and opponents score authoritatively from final match outcomes and ledger digests, posting via store-and-forward light-delay telemetry (222 IC s nominal belt delay) to a 20-entry per-drill leaderboard while retaining 10 local bay runs." });
+            plan.Rules.Add(new OnboardShipSimBayRuleRow { Id = "ephemeral_virtual_units_and_disjoint_match_ids_zero_ic_risk", Label = "High-Bit Virtual Units & Disjoint Match IDs — Zero DB Bloat or IC Custody Risk", ValueText = "Virtual unit high bit 0x8000_0000 · Match IDs from 1<<48 · Built in RAM from UnitSpec catalog", Detail = "Onboard sim units live strictly in RAM under high-bit virtual IDs and disjoint match IDs starting at 1<<48, avoiding per-ship database object proliferation and guaranteeing onboard drills never risk real IC hull or vehicle custody." });
+            return plan;
+        }
+
+        public static MatchRecordLifecycleRulesPlan BuildMatchRecordLifecycleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MatchRecordLifecycleRulesPlan
+            {
+                LifecycleStatesCount = 8,
+                TerminalStatesCount = 3,
+                RunningDocumentsCount = 2,
+                DisjointKeyParsersCount = 4,
+                BootOnlyReadableStrictUnknownKeyRefusal = true,
+                Status = "match_record_lifecycle_rules_ready",
+                StatusLabel = "8 Lifecycle States (3 Terminal) · 2 Running Docs · 4 Disjoint Keys · Boot-Only Private · Strict Schema",
+                AdvisoryNote = "Match persistence follows an 8-state lifecycle (Boarding-only check-out, idempotent Stopping, 3 terminal states) backed by 2 private boot-only running documents (snapshot and live record) deleted atomically with the final result across 4 disjoint key spaces with strict unknown-key refusal.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship",
+                CheckQuestCommand = "+quest"
+            };
+            plan.Rules.Add(new MatchRecordLifecycleRuleRow { Id = "eight_lifecycle_states_boarding_checkout_and_idempotent_stopping", Label = "8 Lifecycle States (3 Terminal) — Boarding Check-Out & Idempotent Stopping", ValueText = "Idle -> Selection -> Boarding -> Running -> Stopping -> Ended | Aborted | Void · Units live in Running/Stopping", Detail = "Only the Boarding-to-Running transition checks out match units; Stopping records an in-flight stop request so repeat aborts stay idempotent while units remain checked out, and three terminal states (Ended, Aborted, Void) reset cleanly back to Idle." });
+            plan.Rules.Add(new MatchRecordLifecycleRuleRow { Id = "two_private_running_documents_written_and_deleted_atomically", Label = "2 Private Running Documents (Snapshot + Live Record) Deleted With Final Result", ValueText = "tacsim:snapshot:<n> (no match key) + tacsim:live:<n> (debrief/replay folds) · Deleted on every end or void", Detail = "While a match runs, the arena writer lane persists two private documents—an arena snapshot and a world live record—in lockstep batches, deleting both in the same action as the final result on every conclusion or void." });
+            plan.Rules.Add(new MatchRecordLifecycleRuleRow { Id = "four_disjoint_key_parsers_boot_only_read_and_strict_schema", Label = "4 Pairwise Disjoint Key Spaces, Boot-Only Visibility & Strict Unknown-Key Refusal", ValueText = "Disjoint match, replay, snapshot & live keys · Boot-only observer privacy · Rejects unknown LIVE_FORMAT keys", Detail = "Four pairwise disjoint key parsers separate match results, replays, snapshots, and live records under strict boot-only observer privacy; every persisted struct rejects unknown keys so a newer format is never half-read on reload." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44878,5 +44923,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class OnboardShipSimBayRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OnboardShipSimBayRulesPlan
+    {
+        public int CommercialMaxPods = 2;
+        public int NavalMaxPods = 4;
+        public int MaxEntriesPerDrillLeaderboard = 20;
+        public int MaxLocalShipHistoryEntries = 10;
+        public int NominalBeltDelayIcSecs = 222;
+        public bool EphemeralVirtualUnitsNeverRiskIcCustody = true;
+        public List<OnboardShipSimBayRuleRow> Rules { get; } = new List<OnboardShipSimBayRuleRow>();
+        public string Status = "onboard_ship_sim_bay_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class MatchRecordLifecycleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MatchRecordLifecycleRulesPlan
+    {
+        public int LifecycleStatesCount = 8;
+        public int TerminalStatesCount = 3;
+        public int RunningDocumentsCount = 2;
+        public int DisjointKeyParsersCount = 4;
+        public bool BootOnlyReadableStrictUnknownKeyRefusal = true;
+        public List<MatchRecordLifecycleRuleRow> Rules { get; } = new List<MatchRecordLifecycleRuleRow>();
+        public string Status = "match_record_lifecycle_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+        public string CheckQuestCommand = "+quest";
     }
 }
