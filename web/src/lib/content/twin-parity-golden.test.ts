@@ -275,6 +275,7 @@ import {
   buildNewCorridorDraft,
   buildNewEncounterDraft,
   buildNewQuestPackDraft,
+  buildNewRegionBiomeDraft,
   buildNewStationDraft,
   previewWizardDraftQuality,
   type ArenaArchetype,
@@ -282,6 +283,7 @@ import {
   type CorridorArchetype,
   type EncounterArchetype,
   type QuestPackArchetype,
+  type RegionBiomeArchetype,
 } from "./studio-wizards";
 import { resolveInworldEditContext } from "./inworld-shortcuts";
 import {
@@ -10966,6 +10968,64 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const gedSec = FIXTURE.goodsEconomyDensityBenchmark;
       expect(benchmarkGoodsEconomyDensity(gedSec.diverseDoc)).toEqual(gedSec.expectedDiverse);
       expect(benchmarkGoodsEconomyDensity(gedSec.narrowDoc)).toEqual(gedSec.expectedNarrow);
+    }
+
+    // Visual Region Biome & Locality Creation Wizard (engine #139)
+    {
+      const rbwSec = FIXTURE.regionBiomeCreationWizard;
+      for (const tc of rbwSec.cases as Array<{
+        slug: string;
+        label: string;
+        archetype: RegionBiomeArchetype;
+        body: string;
+        groundResolutionCm: number;
+        expected: {
+          packId: string;
+          repoPath: string;
+          summary: string;
+          regionCount: number;
+          localityCount: number;
+          totalAreaKm2: number;
+          bannedTermCount: number;
+          has2350ThemeGuardrails: boolean;
+          readinessScore: number;
+          grade: string;
+          readyForRelease: boolean;
+          errorCount: number;
+          warningCount: number;
+          previewGrade: string;
+          previewScore: number;
+          readyToStage: boolean;
+        };
+      }>) {
+        const draft = buildNewRegionBiomeDraft({
+          slug: tc.slug,
+          label: tc.label,
+          archetype: tc.archetype,
+          body: tc.body,
+          groundResolutionCm: tc.groundResolutionCm,
+        });
+        expect(draft.primary.id).toBe(tc.expected.packId);
+        expect(draft.primary.repoPath).toBe(tc.expected.repoPath);
+        expect(draft.summary).toBe(tc.expected.summary);
+
+        const ready = analyzeRegionBiomeReadiness(draft.primary.doc);
+        expect(ready.regionCount).toBe(tc.expected.regionCount);
+        expect(ready.localityCount).toBe(tc.expected.localityCount);
+        expect(ready.totalAreaKm2).toBe(tc.expected.totalAreaKm2);
+        expect(ready.bannedTermCount).toBe(tc.expected.bannedTermCount);
+        expect(ready.has2350ThemeGuardrails).toBe(tc.expected.has2350ThemeGuardrails);
+        expect(ready.readinessScore).toBe(tc.expected.readinessScore);
+        expect(ready.grade).toBe(tc.expected.grade);
+        expect(ready.readyForRelease).toBe(tc.expected.readyForRelease);
+        expect(ready.errorCount).toBe(tc.expected.errorCount);
+        expect(ready.warningCount).toBe(tc.expected.warningCount);
+
+        const prev = previewWizardDraftQuality(draft, null);
+        expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
+        expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
+        expect(prev.readyToStage).toBe(tc.expected.readyToStage);
+      }
     }
   });
 });

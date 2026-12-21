@@ -418,5 +418,33 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
             }
         }
+
+        [Test]
+        public void BuildNewRegionBiomeDraft_AllArchetypesScoreGradeA100AcrossRegionReadinessAndPreview()
+        {
+            string[] archetypes = { "regolith_crater_basin", "orbital_belt_cluster", "canyon_ice_shelf" };
+            for (int i = 0; i < archetypes.Length; i++)
+            {
+                string arch = archetypes[i];
+                var draft = TacSimContentWizardModel.BuildNewRegionBiomeDraft("zone_" + arch, "Zone " + arch, arch);
+                Assert.AreEqual("region.zone_" + arch, draft.Primary.Id);
+                Assert.AreEqual("atlas/region.zone_" + arch + ".json", draft.Primary.RepoPath);
+                Assert.AreEqual(ContentStudioTab.Stations, draft.Primary.Tab);
+
+                var ready = TacSimRegionBiomeAuditModel.AnalyzeReadiness(draft.Primary.Doc);
+                Assert.IsTrue(ready.ReadyForRelease);
+                Assert.AreEqual("A", ready.Grade);
+                Assert.AreEqual(100, ready.ReadinessScore);
+                Assert.AreEqual(0, ready.ErrorCount);
+                Assert.AreEqual(0, ready.WarningCount);
+                Assert.AreEqual(2, ready.LocalityCount);
+                Assert.IsTrue(ready.Has2350ThemeGuardrails);
+
+                var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
+                Assert.IsTrue(prev.ReadyToStage);
+                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.AreEqual(100, prev.Rollup.OverallScore);
+            }
+        }
     }
 }

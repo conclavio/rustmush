@@ -7,6 +7,7 @@ import {
   buildNewEncounterDraft,
   buildNewLookDraft,
   buildNewQuestPackDraft,
+  buildNewRegionBiomeDraft,
   buildNewStationDraft,
   buildNewUnitDraft,
   previewWizardDraftQuality,
@@ -17,10 +18,12 @@ import {
   type CorridorArchetype,
   type EncounterArchetype,
   type QuestPackArchetype,
+  type RegionBiomeArchetype,
   type StationArchetype,
   type UnitArchetype,
 } from "./studio-wizards";
 import { analyzeCastPackReleaseGate } from "./cast-pack-audit";
+import { analyzeRegionBiomeReadiness } from "./region-biome-audit";
 import { analyzeArenaReadiness } from "./arena-route-audit";
 import {
   analyzeEncounterSuiteReadiness,
@@ -505,6 +508,38 @@ describe("studio-wizards", () => {
       expect(gate.warningCount).toBe(0);
       expect(gate.npcCount).toBe(3);
       expect(gate.lorePoolCount).toBe(1);
+
+      const preview = previewWizardDraftQuality(draft, null);
+      expect(preview.readyToStage).toBe(true);
+      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.rollup.overallScore).toBe(100);
+    }
+  });
+
+  it("generates standalone Region Biome + Locality packs scoring Grade A 100% across Region Biome Readiness and pre-stage gates (PR 257)", () => {
+    const archetypes: RegionBiomeArchetype[] = [
+      "regolith_crater_basin",
+      "orbital_belt_cluster",
+      "canyon_ice_shelf",
+    ];
+    for (const archetype of archetypes) {
+      const draft = buildNewRegionBiomeDraft({
+        slug: `zone_${archetype}`,
+        label: `Zone ${archetype}`,
+        archetype,
+      });
+      expect(draft.primary.id).toBe(`region.zone_${archetype}`);
+      expect(draft.primary.repoPath).toBe(`atlas/region.zone_${archetype}.json`);
+      expect(draft.primary.tab).toBe("stations");
+
+      const ready = analyzeRegionBiomeReadiness(draft.primary.doc);
+      expect(ready.readyForRelease).toBe(true);
+      expect(ready.grade).toBe("A");
+      expect(ready.readinessScore).toBe(100);
+      expect(ready.errorCount).toBe(0);
+      expect(ready.warningCount).toBe(0);
+      expect(ready.localityCount).toBe(2);
+      expect(ready.has2350ThemeGuardrails).toBe(true);
 
       const preview = previewWizardDraftQuality(draft, null);
       expect(preview.readyToStage).toBe(true);

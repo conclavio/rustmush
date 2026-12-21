@@ -10714,6 +10714,43 @@ namespace TacSim.Tests
                 AssertGedReport(gedSec["expectedDiverse"], TacSimGoodsAuditModel.BenchmarkEconomyDensity(gedSec["diverseDoc"]));
                 AssertGedReport(gedSec["expectedNarrow"], TacSimGoodsAuditModel.BenchmarkEconomyDensity(gedSec["narrowDoc"]));
             }
+
+            // Visual Region Biome & Locality Creation Wizard (engine #139)
+            {
+                var rbwSec = fx["regionBiomeCreationWizard"];
+                var rbwCases = rbwSec["cases"].AsArray();
+                for (int ci = 0; ci < rbwCases.Count; ci++)
+                {
+                    var tc = rbwCases[ci];
+                    var exp = tc["expected"];
+                    var draft = TacSimContentWizardModel.BuildNewRegionBiomeDraft(
+                        tc.Str("slug", ""),
+                        tc.Str("label", ""),
+                        tc.Str("archetype", "regolith_crater_basin"),
+                        tc.Str("body", ""),
+                        tc.Int("groundResolutionCm", 1000));
+                    Assert.AreEqual(exp.Str("packId", ""), draft.Primary.Id);
+                    Assert.AreEqual(exp.Str("repoPath", ""), draft.Primary.RepoPath);
+                    Assert.AreEqual(exp.Str("summary", ""), draft.Summary);
+
+                    var ready = TacSimRegionBiomeAuditModel.AnalyzeReadiness(draft.Primary.Doc);
+                    Assert.AreEqual(exp.Int("regionCount", -1), ready.RegionCount);
+                    Assert.AreEqual(exp.Int("localityCount", -1), ready.LocalityCount);
+                    Assert.AreEqual(exp.Double("totalAreaKm2", -1), ready.TotalAreaKm2, 1e-6);
+                    Assert.AreEqual(exp.Int("bannedTermCount", -1), ready.BannedTermCount);
+                    Assert.AreEqual(exp.Bool("has2350ThemeGuardrails", false), ready.Has2350ThemeGuardrails);
+                    Assert.AreEqual(exp.Int("readinessScore", -1), ready.ReadinessScore);
+                    Assert.AreEqual(exp.Str("grade", ""), ready.Grade);
+                    Assert.AreEqual(exp.Bool("readyForRelease", false), ready.ReadyForRelease);
+                    Assert.AreEqual(exp.Int("errorCount", -1), ready.ErrorCount);
+                    Assert.AreEqual(exp.Int("warningCount", -1), ready.WarningCount);
+
+                    var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
+                    Assert.AreEqual(exp.Str("previewGrade", ""), prev.Rollup.OverallGrade);
+                    Assert.AreEqual(exp.Int("previewScore", -1), prev.Rollup.OverallScore);
+                    Assert.AreEqual(exp.Bool("readyToStage", false), prev.ReadyToStage);
+                }
+            }
         }
     }
 }

@@ -888,6 +888,21 @@ namespace TacSim.UI
                 secondaryRoom));
         }
 
+        public void CreateNewRegionBiomeFromWizard(
+            string slug = "vesta_basin",
+            string label = "Vesta Basin",
+            string archetype = "regolith_crater_basin",
+            string body = null,
+            int? groundResolutionCm = null)
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewRegionBiomeDraft(
+                slug,
+                label,
+                archetype,
+                body,
+                groundResolutionCm));
+        }
+
         public void CreateNewLookFromWizard(
             string slug = "vanguard_tank",
             string label = "Vanguard Tank",

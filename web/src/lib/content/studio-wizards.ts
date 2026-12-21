@@ -19,6 +19,10 @@ import {
   type UnitLookModel,
 } from "./look-editor";
 import {
+  CANONICAL_2350_BANNED_TERMS,
+  CANONICAL_2350_POV_RULES,
+} from "./region-biome-audit";
+import {
   applySpriteSheetToDoc,
   buildStarterSpriteSheet,
   syncSpriteMuzzlesToUnits,
@@ -44,6 +48,7 @@ export type QuestPackArchetype = "station_onboarding" | "trade_delivery" | "bran
 export type ArenaArchetype = "crossroads_skirmish" | "twin_ridge_assault" | "proving_duel_ground";
 export type EncounterArchetype = "frontier_skirmish" | "convoy_interdiction" | "heavy_raider_gauntlet";
 export type CastPackArchetype = "station_operations" | "trade_consortium" | "frontier_garrison";
+export type RegionBiomeArchetype = "regolith_crater_basin" | "orbital_belt_cluster" | "canyon_ice_shelf";
 
 export interface WizardGeneratedFile {
   id: string;
@@ -2506,6 +2511,220 @@ export function buildNewCastPackDraft(opts: {
     },
     companions: [],
     summary: `Generated ${arch} cast pack ${label} (${repoPath}, ${members.length} cast members, 1 lore pool).`,
+  };
+}
+
+/**
+ * Generate a standalone Region Biome & Locality pack (`atlas/region.<slug>.json`)
+ * with valid extent geometry, surface relief metadata, canonical TacSim 2350 theme
+ * prose guardrails, and 2 in-bounds localities scoring Grade A 100% across Region
+ * Biome Readiness and pre-stage workspace quality gates.
+ */
+export function buildNewRegionBiomeDraft(opts: {
+  slug: string;
+  label: string;
+  archetype: RegionBiomeArchetype;
+  body?: string;
+  groundResolutionCm?: number;
+}): WizardResult {
+  const slug = sanitizeSlug(opts.slug, "vesta_basin");
+  const label = opts.label.trim() || "Vesta Basin";
+  const arch: RegionBiomeArchetype =
+    opts.archetype === "orbital_belt_cluster" || opts.archetype === "canyon_ice_shelf"
+      ? opts.archetype
+      : "regolith_crater_basin";
+  const defaultBody =
+    arch === "orbital_belt_cluster"
+      ? "ceres"
+      : arch === "canyon_ice_shelf"
+        ? "europa"
+        : "vesta";
+  const body = opts.body?.trim() || defaultBody;
+  const groundResolutionCm =
+    opts.groundResolutionCm !== undefined && Number.isFinite(opts.groundResolutionCm)
+      ? Math.max(50, Math.min(10000, Math.round(opts.groundResolutionCm)))
+      : 1000;
+
+  const packId = `region.${slug}`;
+  const repoPath = `atlas/region.${slug}.json`;
+
+  const isOrbital = arch === "orbital_belt_cluster";
+  const isIce = arch === "canyon_ice_shelf";
+  const regionKind = isOrbital ? "orbital" : "surface";
+  const extent: [[number, number], [number, number]] = isOrbital
+    ? [
+        [0, 0],
+        [400, 400],
+      ]
+    : isIce
+      ? [
+          [0, 0],
+          [1000, 600],
+        ]
+      : [
+          [0, 0],
+          [800, 800],
+        ];
+  const areaKm2 = isOrbital ? 0.16 : isIce ? 0.6 : 0.64;
+
+  const background = isOrbital
+    ? {
+        surface: "rock",
+        mix: ["carbonaceous_chondrite", "iron_nickel"],
+        relief_cm: 90,
+        relief_period_cm: 1000,
+        seed: 2352,
+      }
+    : isIce
+      ? {
+          surface: "ice",
+          mix: ["frost_crust", "fractured_ridge"],
+          relief_cm: 240,
+          relief_period_cm: 1500,
+          seed: 2353,
+        }
+      : {
+          surface: "regolith",
+          mix: ["basalt_scree", "impact_dust"],
+          relief_cm: 180,
+          relief_period_cm: 1200,
+          seed: 2351,
+        };
+
+  const localities: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    footprint: Array<[number, number]>;
+  }> = isOrbital
+    ? [
+        {
+          id: `locality.${slug}_anchor`,
+          name: `${label} Orbital Anchor`,
+          kind: "port",
+          footprint: [
+            [40, 40],
+            [180, 40],
+            [180, 180],
+            [40, 180],
+          ],
+        },
+        {
+          id: `locality.${slug}_relay`,
+          name: `${label} Comms Relay`,
+          kind: "relay",
+          footprint: [
+            [220, 200],
+            [360, 200],
+            [360, 340],
+            [220, 340],
+          ],
+        },
+      ]
+    : isIce
+      ? [
+          {
+            id: `locality.${slug}_depot`,
+            name: `${label} Melt Depot`,
+            kind: "depot",
+            footprint: [
+              [100, 100],
+              [380, 100],
+              [380, 320],
+              [100, 320],
+            ],
+          },
+          {
+            id: `locality.${slug}_outpost`,
+            name: `${label} Ridge Outpost`,
+            kind: "outpost",
+            footprint: [
+              [560, 240],
+              [880, 240],
+              [880, 500],
+              [560, 500],
+            ],
+          },
+        ]
+      : [
+          {
+            id: `locality.${slug}_pad`,
+            name: `${label} Landing Pad`,
+            kind: "port",
+            footprint: [
+              [80, 80],
+              [280, 80],
+              [280, 260],
+              [80, 260],
+            ],
+          },
+          {
+            id: `locality.${slug}_dig`,
+            name: `${label} Ore Rim`,
+            kind: "extraction",
+            footprint: [
+              [420, 380],
+              [720, 380],
+              [720, 680],
+              [420, 680],
+            ],
+          },
+        ];
+
+  const entries: Record<string, JsonValue> = {
+    [packId]: {
+      kind: "region",
+      def: {
+        name: label,
+        kind: regionKind,
+        body,
+        extent,
+        datum_m: 0,
+        ground_resolution_cm: groundResolutionCm,
+        background,
+        theme: {
+          name: "TacSim 2350",
+          banned: [...CANONICAL_2350_BANNED_TERMS],
+          desc_length: "medium",
+          pov_rules: CANONICAL_2350_POV_RULES,
+        },
+      },
+    },
+  };
+
+  for (const loc of localities) {
+    entries[loc.id] = {
+      kind: "locality",
+      def: {
+        name: loc.name,
+        kind: loc.kind,
+        region: packId,
+        footprint: loc.footprint,
+      },
+    };
+  }
+
+  const doc: JsonValue = {
+    manifest: {
+      id: packId,
+      version: 1,
+      kind: "atlas_region",
+      digest: "0".repeat(64),
+      requires: [],
+    },
+    entries,
+  };
+
+  return {
+    primary: {
+      id: packId,
+      repoPath,
+      tab: "stations",
+      doc,
+      registrationSnippet: newPackRegistrationSnippet(packId, repoPath),
+    },
+    companions: [],
+    summary: `Generated ${arch} region biome ${label} (${repoPath}, ${localities.length} localities, ${areaKm2} km2).`,
   };
 }
 
