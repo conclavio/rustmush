@@ -548,7 +548,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       cargoKg: 2000,
       propellantKg: 2000,
       provisionsCrewDays: 10,
-      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2 }],
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2, unit: "t", massKg: 2000 }],
     };
     render(QuestTrackerPanel, { props: { app, onCmd: vi.fn() } });
     const blockedStrip = screen.getByLabelText("Tracked quest hold readiness");

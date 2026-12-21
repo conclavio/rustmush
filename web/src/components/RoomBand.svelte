@@ -249,7 +249,7 @@
           if (qm.marker === "passenger") {
             addressNpcInComposer(qm.npcName);
           } else if (qm.marker === "crew_hire") {
-            app.send("+sortie/crew");
+            onCmd("+sortie/crew");
           } else {
             app.quests?.openNpcDialog(qm.npcId);
           }

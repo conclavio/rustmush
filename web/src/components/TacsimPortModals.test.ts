@@ -2669,7 +2669,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       propellantMaxKg: 80_000,
       provisionsCrewDays: 10,
       provisionsMaxCrewDays: 120,
-      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2 }],
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2, unit: "t", massKg: 2000 }],
     });
     (blockedApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
     (blockedApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
@@ -4264,7 +4264,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const deck2 = screen.getByLabelText("ship hold and port locker transfer");
     await fireEvent.click(within(deck2).getByRole("button", { name: "5" }));
     const storeFiveBtns = within(deck2).getAllByRole("button", { name: "Store 5 →" });
-    await fireEvent.click(storeFiveBtns[0]);
+    await fireEvent.click(storeFiveBtns[0]!);
     expect(onCmd).toHaveBeenCalledWith("@inv/move 401/metals:5=502");
     r2.unmount();
   });
