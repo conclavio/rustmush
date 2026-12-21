@@ -54324,3 +54324,131 @@ export function buildTacticsComponentRefitRulesAdvisor(
     checkWorksCommand: "+works",
   };
 }
+
+export interface InventoryLotHoldRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryLotHoldRulesPlan {
+  maxHolderBytes: number;
+  holdFormatVersion: number;
+  maxHoldersPerLot: number;
+  indivisiblePartsRefuseSplitMergeDissolve: boolean;
+  onlyHolderMayReleaseRelocateOrConsume: boolean;
+  ordinaryLotVerbsRefuseHeldLots: boolean;
+  rules: InventoryLotHoldRuleRow[];
+  status: "inventory_indivisible_lot_hold_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildInventoryLotHoldRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryLotHoldRulesPlan {
+  const rules: InventoryLotHoldRuleRow[] = [
+    {
+      id: "indivisible_part_lots_keep_identity_and_refuse_split_merge_dissolve",
+      label: "Indivisible Part Lots Keep Single-Lot Identity Until Fit or Scrap",
+      valueText: "IndivisibleGoods seam (class: part) · split, merge, and dissolve refuse with Indivisible",
+      detail: "Indivisible goods such as ship parts stay one identified lot from creation until fitted or scrapped; splitting, merging, or dissolving an indivisible lot is refused across every inventory path.",
+    },
+    {
+      id: "lot_keyed_single_holder_custody_lock_with_96_byte_ascii_holder",
+      label: "Single-Holder Custody Lock Keyed by Lot ID (1..96 ASCII Bytes)",
+      valueText: "Format v1 · At most 1 holder per lot · Holder text 1..96 ASCII bytes (market listing or bay order)",
+      detail: "Lot holds are keyed strictly by LotId with a format-1 holder identifier of 1 to 96 ASCII bytes so at most one market listing or bay refit order can hold a lot at any time.",
+    },
+    {
+      id: "holder_exclusive_relocate_consume_and_ordinary_verb_refusal",
+      label: "Holder-Exclusive Release, Relocate & Consume; Ordinary Verbs Refuse",
+      valueText: "relocate_held keeps same LotId to buyer · consume_held fits part · Ordinary verbs return ExactInput",
+      detail: "Only the active holder may release a hold, transfer the exact lot ID to a buyer via relocate_held, or fit it via consume_held; ordinary lot verbs reject any held lot with ExactInput.",
+    },
+  ];
+  return {
+    maxHolderBytes: 96,
+    holdFormatVersion: 1,
+    maxHoldersPerLot: 1,
+    indivisiblePartsRefuseSplitMergeDissolve: true,
+    onlyHolderMayReleaseRelocateOrConsume: true,
+    ordinaryLotVerbsRefuseHeldLots: true,
+    rules,
+    status: "inventory_indivisible_lot_hold_rules_ready",
+    statusLabel: "Indivisible Part Identity · 1 Holder/Lot · 96-Byte Holder Key · Ordinary Verbs Locked",
+    advisoryNote:
+      "Indivisible part lots refuse split, merge, and dissolve throughout their lifetime, while lot-keyed custody holds (format v1, 1..96 ASCII bytes) guarantee at most one active holder—market listing or bay refit order—can release, relocate_held, or consume_held the lot.",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface InventorySalvageRecoveryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventorySalvageRecoveryRulesPlan {
+  maxSalvageWrecks: number;
+  maxSalvageEndpointsPerWreck: number;
+  maxSalvageSitesPerOffer: number;
+  separateFromFiveInventoryVerbs: boolean;
+  relocatesExistingLotNeverMints: boolean;
+  movesCustodyOnlyNotTitleAndUniformRefusal: boolean;
+  rules: InventorySalvageRecoveryRuleRow[];
+  status: "inventory_wreck_salvage_recovery_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildInventorySalvageRecoveryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventorySalvageRecoveryRulesPlan {
+  const rules: InventorySalvageRecoveryRuleRow[] = [
+    {
+      id: "separate_inv_salvage_action_and_bounded_wreck_endpoint_site_caps",
+      label: "Dedicated inv_salvage Action & Bounded Wreck/Endpoint/Site Caps",
+      valueText: "Action inv_salvage · Up to 32 wrecks · 16 endpoints/wreck (refuses, never truncates) · 64 sites/offer",
+      detail: "Wreck recovery runs as a dedicated inv_salvage action separate from the five inventory verbs so reserved market holds remain locked, refusing endpoint lists over 16 rather than silently truncating stock.",
+    },
+    {
+      id: "checked_relocate_preserves_provenance_and_never_mints_new_lots",
+      label: "Relocates Original Stranded Lot Intact Without Minting",
+      valueText: "checked_relocate keeps id, commodity, quantity, grade, lineage & depth · Updates endpoint & revision only",
+      detail: "Recovery never mints new commodities; it calls checked_relocate so the salvaged lot keeps its exact original ID, commodity, quantity, grade, lineage, and depth while updating only its endpoint and revision.",
+    },
+    {
+      id: "custody_only_transfer_fail_closed_source_and_uniform_refusal",
+      label: "Custody-Only Gate, Fail-Closed Source & Existence-Hiding Refusal",
+      valueText: "Moves matter via may_take_from_vault only (never title) · Uniform 'There is no such wreck.' refusal",
+      detail: "Salvage moves custody under the vault take gate without transferring legal title, fails closed when SalvageSource is unwired, and answers every unauthorized or missing target with the same 'There is no such wreck.' line.",
+    },
+  ];
+  return {
+    maxSalvageWrecks: 32,
+    maxSalvageEndpointsPerWreck: 16,
+    maxSalvageSitesPerOffer: 64,
+    separateFromFiveInventoryVerbs: true,
+    relocatesExistingLotNeverMints: true,
+    movesCustodyOnlyNotTitleAndUniformRefusal: true,
+    rules,
+    status: "inventory_wreck_salvage_recovery_rules_ready",
+    statusLabel: "32 Wrecks · 16 Endpoints/Wreck · 64 Sites/Offer · Provenance-Preserving Relocate",
+    advisoryNote:
+      "Stranded wreck salvage runs via inv_salvage (capped at 32 wrecks, 16 endpoints/wreck without truncation, and 64 offer sites), relocating original lots via checked_relocate without minting or transferring title while returning a uniform 'There is no such wreck.' refusal.",
+    checkSalvageCommand: "+salvage",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}

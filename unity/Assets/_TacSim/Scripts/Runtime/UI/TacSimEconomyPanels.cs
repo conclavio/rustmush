@@ -2733,6 +2733,15 @@ namespace TacSim.UI
         private Button _tacRftWorksBtn;
         public IndustryFacilityCostRulesPlan LatestIndustryFacilityCostRules { get; private set; }
         public TacticsComponentRefitRulesPlan LatestTacticsComponentRefitRules { get; private set; }
+        // Wave XK (PR 250): Indivisible Part Lot Holds + Stranded Wreck Lot Salvage Recovery
+        private Button _invHldBayBtn;
+        private Button _invHldMarketBtn;
+        private Button _invHldShipBtn;
+        private Button _invSlvSalvageBtn;
+        private Button _invSlvShipBtn;
+        private Button _invSlvChartBtn;
+        public InventoryLotHoldRulesPlan LatestInventoryLotHoldRules { get; private set; }
+        public InventorySalvageRecoveryRulesPlan LatestInventorySalvageRecoveryRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5299,6 +5308,12 @@ namespace TacSim.UI
                 "tac_rft_bay" => _tacRftBayBtn,
                 "tac_rft_quote" => _tacRftQuoteBtn,
                 "tac_rft_works" => _tacRftWorksBtn,
+                "inv_hld_bay" => _invHldBayBtn,
+                "inv_hld_market" => _invHldMarketBtn,
+                "inv_hld_ship" => _invHldShipBtn,
+                "inv_slv_salvage" => _invSlvSalvageBtn,
+                "inv_slv_ship" => _invSlvShipBtn,
+                "inv_slv_chart" => _invSlvChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8466,6 +8481,14 @@ namespace TacSim.UI
             _tacRftBayBtn = null;
             _tacRftQuoteBtn = null;
             _tacRftWorksBtn = null;
+            LatestInventoryLotHoldRules = null;
+            LatestInventorySalvageRecoveryRules = null;
+            _invHldBayBtn = null;
+            _invHldMarketBtn = null;
+            _invHldShipBtn = null;
+            _invSlvSalvageBtn = null;
+            _invSlvShipBtn = null;
+            _invSlvChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15160,6 +15183,14 @@ namespace TacSim.UI
             _tacRftBayBtn = null;
             _tacRftQuoteBtn = null;
             _tacRftWorksBtn = null;
+            LatestInventoryLotHoldRules = null;
+            LatestInventorySalvageRecoveryRules = null;
+            _invHldBayBtn = null;
+            _invHldMarketBtn = null;
+            _invHldShipBtn = null;
+            _invSlvSalvageBtn = null;
+            _invSlvShipBtn = null;
+            _invSlvChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24524,6 +24555,36 @@ namespace TacSim.UI
                 SetRect(_tacRftQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _tacRftWorksBtn = CreateButton(rftcXj.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rftWorksCmdXj));
                 SetRect(_tacRftWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestInventoryLotHoldRules = TacSimEconomyParsers.BuildInventoryLotHoldRulesAdvisor(tradeForIndustry);
+                var hldXk = LatestInventoryLotHoldRules;
+                var hldcXk = CreateCardRow(_industryOrderCardsRoot, "InventoryLotHoldRulesCard", new Color(0.22f, 0.24f, 0.27f, 0.96f), 40f);
+                var hldlXk = CreateText(hldcXk.transform, $"[LOT HOLDS: {hldXk.StatusLabel}] {hldXk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hldlXk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hldBayCmdXk = hldXk.CheckBayCommand;
+                string hldMarketCmdXk = hldXk.CheckMarketCommand;
+                string hldShipCmdXk = hldXk.CheckShipCommand;
+                _invHldBayBtn = CreateButton(hldcXk.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hldBayCmdXk));
+                SetRect(_invHldBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _invHldMarketBtn = CreateButton(hldcXk.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hldMarketCmdXk));
+                SetRect(_invHldMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _invHldShipBtn = CreateButton(hldcXk.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hldShipCmdXk));
+                SetRect(_invHldShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestInventorySalvageRecoveryRules = TacSimEconomyParsers.BuildInventorySalvageRecoveryRulesAdvisor(tradeForIndustry);
+                var slvXk = LatestInventorySalvageRecoveryRules;
+                var slvcXk = CreateCardRow(_industryOrderCardsRoot, "InventorySalvageRecoveryRulesCard", new Color(0.25f, 0.23f, 0.22f, 0.96f), 40f);
+                var slvlXk = CreateText(slvcXk.transform, $"[WRECK SALVAGE: {slvXk.StatusLabel}] {slvXk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(slvlXk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string slvSalvageCmdXk = slvXk.CheckSalvageCommand;
+                string slvShipCmdXk = slvXk.CheckShipCommand;
+                string slvChartCmdXk = slvXk.CheckChartCommand;
+                _invSlvSalvageBtn = CreateButton(slvcXk.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(slvSalvageCmdXk));
+                SetRect(_invSlvSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _invSlvShipBtn = CreateButton(slvcXk.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(slvShipCmdXk));
+                SetRect(_invSlvShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _invSlvChartBtn = CreateButton(slvcXk.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(slvChartCmdXk));
+                SetRect(_invSlvChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
