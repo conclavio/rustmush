@@ -409,6 +409,8 @@ import {
   buildFreeportProspectingLicenseRulesAdvisor,
   buildHouseProcurementTickRulesAdvisor,
   buildSquadDeliberationBoundaryRulesAdvisor,
+  buildPortTypedFamiliesRulesAdvisor,
+  buildNpcDailyConsumptionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10213,5 +10215,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(dlb.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(dlb.checkSortieCrewCommand).toBe("+sortie/crew");
     expect(dlb.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave VG: computes port typed families rules and NPC daily consumption/export faucet rules", () => {
+    // 1. 9 Unconditional Port Typed Families & Frozen Passage Tickets
+    const fam = buildPortTypedFamiliesRulesAdvisor({});
+    expect(fam.status).toBe("port_typed_families_rules_ready");
+    expect(fam.productionFamiliesCount).toBe(9);
+    expect(fam.maxManifestGoods).toBe(16);
+    expect(fam.maxTicketOccupants).toBe(16);
+    expect(fam.defaultFullThrottlePermille).toBe(1000);
+    expect(fam.stockIssueMaxBytes).toBe(1024);
+    expect(fam.keyDerivedFromValueAndRecheckedFailClosed).toBe(true);
+    expect(fam.rules).toHaveLength(3);
+    expect(fam.checkShipCommand).toBe("+ship");
+    expect(fam.checkChartCommand).toBe("+chart");
+    expect(fam.checkMarketCommand).toBe("+market");
+
+    // 2. NPC Daily Storefront Consumption & tacsim.export Faucet Reimbursement
+    const csm = buildNpcDailyConsumptionRulesAdvisor({});
+    expect(csm.status).toBe("npc_daily_consumption_rules_ready");
+    expect(csm.consumeActionId).toBe("tacsim_port_consume");
+    expect(csm.consumeFamilyId).toBe("tacsim.port_consume");
+    expect(csm.maxRecentAuditActs).toBe(16);
+    expect(csm.exportFaucetAccountId).toBe("tacsim.export");
+    expect(csm.shrinksOwnStandingAskBeforeConsume).toBe(true);
+    expect(csm.durableDayAndOrdinalReplayGuard).toBe(true);
+    expect(csm.rules).toHaveLength(3);
+    expect(csm.checkMarketCommand).toBe("+market");
+    expect(csm.checkWorksCommand).toBe("+works");
+    expect(csm.checkCoopCommand).toBe("+coop");
   });
 });

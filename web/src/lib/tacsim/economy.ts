@@ -47006,3 +47006,131 @@ export function buildSquadDeliberationBoundaryRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+export interface PortTypedFamiliesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortTypedFamiliesRulesPlan {
+  productionFamiliesCount: number;
+  maxManifestGoods: number;
+  maxTicketOccupants: number;
+  defaultFullThrottlePermille: number;
+  stockIssueMaxBytes: number;
+  keyDerivedFromValueAndRecheckedFailClosed: boolean;
+  rules: PortTypedFamiliesRuleRow[];
+  status: "port_typed_families_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildPortTypedFamiliesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortTypedFamiliesRulesPlan {
+  const rules: PortTypedFamiliesRuleRow[] = [
+    {
+      id: "nine_unconditional_production_state_families",
+      label: "9 Unconditionally Registered Port & Surface State Families",
+      valueText: "port_stock · ticket · excursion · chart · pockets · claims · relay_fabrications · port_mill · dispatch",
+      detail: "All 9 typed production families register unconditionally regardless of feature flags so hydrating records across cuts never depends on flags, with strict deny_unknown_fields validation on every record.",
+    },
+    {
+      id: "key_derived_from_value_and_fail_closed_reader_verification",
+      label: "Key-Derived-From-Value Writes & Fail-Closed Reader Identity Check",
+      valueText: "Writers derive key from value (<= 1,024 B input) · readers re-verify key == id or fail closed",
+      detail: "Because value validators cannot inspect storage keys, every writer derives the canonical key from the record value (1,024-byte hash cap) and every reader re-verifies the derived identity against its key, treating mismatches as unreadable (fail closed).",
+    },
+    {
+      id: "frozen_passage_ticket_manifest_occupant_and_ascent_invariants",
+      label: "Frozen Passage Ticket Invariants (<= 16 Goods, 1–16 Occupants, Contiguous Legs)",
+      valueText: "<=16 goods · 1–16 occupants (pilot floor 1) · contiguous legs · frozen ascent_mps & landed_crew_days",
+      detail: "Departure tickets freeze the complete PassagePlan (route, drive law, sky revision, contiguous positive-duration legs, site ascent m/s, 1,000‰ default throttle, and landed_crew_days <= crew_days) across up to 16 manifest goods and 1–16 occupants.",
+    },
+  ];
+  return {
+    productionFamiliesCount: 9,
+    maxManifestGoods: 16,
+    maxTicketOccupants: 16,
+    defaultFullThrottlePermille: 1000,
+    stockIssueMaxBytes: 1024,
+    keyDerivedFromValueAndRecheckedFailClosed: true,
+    rules,
+    status: "port_typed_families_rules_ready",
+    statusLabel: "9 Unconditional Typed Families · <=16 Goods / 16 Occupants · Key-From-Value Fail-Closed · Frozen Plans",
+    advisoryNote:
+      "TacSim unconditionally registers 9 typed state families (port_stock, ticket, excursion, chart, pockets, claims, relay_fabrications, port_mill, dispatch) with strict deny_unknown_fields validators and fail-closed key-from-value re-checks: departure tickets freeze contiguous passage plans (<=16 manifest goods, 1–16 occupants, 1,000‰ default throttle, frozen site ascent m/s and landed crew-days).",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface NpcDailyConsumptionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface NpcDailyConsumptionRulesPlan {
+  consumeActionId: string;
+  consumeFamilyId: string;
+  maxRecentAuditActs: number;
+  exportFaucetAccountId: string;
+  shrinksOwnStandingAskBeforeConsume: boolean;
+  durableDayAndOrdinalReplayGuard: boolean;
+  rules: NpcDailyConsumptionRuleRow[];
+  status: "npc_daily_consumption_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkWorksCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildNpcDailyConsumptionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): NpcDailyConsumptionRulesPlan {
+  const rules: NpcDailyConsumptionRuleRow[] = [
+    {
+      id: "once_per_ic_day_storefront_debit_and_sixteen_act_ledger",
+      label: "Once-Per-IC-Day Storefront Debit & 16-Act Durable ConsumeLedger",
+      valueText: "Action tacsim_port_consume -> family tacsim.port_consume · <= 16 audit acts · census consumed term",
+      detail: "Once each IC day per authored consume row, the port stock clerk atomically debits up to per_ic_day units from the house's storefront and advances its durable tacsim.port_consume ledger (keeping a 16-act ordered audit tail read by the matter census).",
+    },
+    {
+      id: "shrink_own_standing_ask_before_consuming_asked_goods",
+      label: "Shrink Standing Ask First for Own-Asked Goods — Zero False Drift Alerts",
+      valueText: "Lowers house standing ask first, consumes on next fire · drift check counts drawn units",
+      detail: "When a house consumes a good it also lists for sale (such as Habitat Board provisions), the clerk shrinks the standing ask first and consumes the drawn units on a later fire while drift checks count drawn units cleanly so no false alert fires.",
+    },
+    {
+      id: "export_faucet_reimbursement_and_restart_safe_day_ordinal_guard",
+      label: "tacsim.export Faucet Reimbursement & Restart-Safe Day/Ordinal Replay Guard",
+      valueText: "Paid from tacsim.export up to export_major_per_ic_day · durable day + ordinal block double-consume",
+      detail: "Money enters the lane strictly as goods are consumed via tacsim.export reimbursement (capped at export_major_per_ic_day) so house treasuries stay steady for player bids, while durable IC day and monotonic ordinal counters prevent double consumption across restarts.",
+    },
+  ];
+  return {
+    consumeActionId: "tacsim_port_consume",
+    consumeFamilyId: "tacsim.port_consume",
+    maxRecentAuditActs: 16,
+    exportFaucetAccountId: "tacsim.export",
+    shrinksOwnStandingAskBeforeConsume: true,
+    durableDayAndOrdinalReplayGuard: true,
+    rules,
+    status: "npc_daily_consumption_rules_ready",
+    statusLabel: "tacsim_port_consume · 1x/IC Day · 16-Act Audit Tail · Ask-Shrink First · tacsim.export Faucet",
+    advisoryNote:
+      "Port houses with authored consume rows (e.g. Syrtis Bonded alloys/boards, Selk Townships, Lunar Habitat provisions) run tacsim_port_consume once per IC day—shrinking their own standing ask first when consuming an asked good, advancing durable 16-act ConsumeLedger records for the matter census, and reimbursing from tacsim.export strictly as goods are used up.",
+    checkMarketCommand: "+market",
+    checkWorksCommand: "+works",
+    checkCoopCommand: "+coop",
+  };
+}

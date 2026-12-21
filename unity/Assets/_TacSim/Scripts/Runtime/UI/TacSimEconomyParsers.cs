@@ -30547,6 +30547,52 @@ namespace TacSim.UI
             plan.Rules.Add(new SquadDeliberationBoundaryRuleRow { Id = "zero_idle_reflex_doctrine_fallback_on_any_provider_failure", Label = "Zero-Idle Reflex Doctrine Fallback on Disabled LLM, Budget, Breaker, or Malformed Reply", ValueText = "Single repair turn · any refusal/timeout/breaker -> no order -> reflex doctrine keeps fighting", Detail = "Deliberation reuses the single structured protocol with one schema repair turn; disabled LLM config, missing routes, budget trips, open circuit breakers, or twice-malformed replies emit no order so the squad fights on through reflex doctrine rather than idling." });
             return plan;
         }
+
+        public static PortTypedFamiliesRulesPlan BuildPortTypedFamiliesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortTypedFamiliesRulesPlan
+            {
+                ProductionFamiliesCount = 9,
+                MaxManifestGoods = 16,
+                MaxTicketOccupants = 16,
+                DefaultFullThrottlePermille = 1000,
+                StockIssueMaxBytes = 1024,
+                KeyDerivedFromValueAndRecheckedFailClosed = true,
+                Status = "port_typed_families_rules_ready",
+                StatusLabel = "9 Unconditional Typed Families · <=16 Goods / 16 Occupants · Key-From-Value Fail-Closed · Frozen Plans",
+                AdvisoryNote = "TacSim unconditionally registers 9 typed state families (port_stock, ticket, excursion, chart, pockets, claims, relay_fabrications, port_mill, dispatch) with strict deny_unknown_fields validators and fail-closed key-from-value re-checks: departure tickets freeze contiguous passage plans (<=16 manifest goods, 1–16 occupants, 1,000‰ default throttle, frozen site ascent m/s and landed crew-days).",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new PortTypedFamiliesRuleRow { Id = "nine_unconditional_production_state_families", Label = "9 Unconditionally Registered Port & Surface State Families", ValueText = "port_stock · ticket · excursion · chart · pockets · claims · relay_fabrications · port_mill · dispatch", Detail = "All 9 typed production families register unconditionally regardless of feature flags so hydrating records across cuts never depends on flags, with strict deny_unknown_fields validation on every record." });
+            plan.Rules.Add(new PortTypedFamiliesRuleRow { Id = "key_derived_from_value_and_fail_closed_reader_verification", Label = "Key-Derived-From-Value Writes & Fail-Closed Reader Identity Check", ValueText = "Writers derive key from value (<= 1,024 B input) · readers re-verify key == id or fail closed", Detail = "Because value validators cannot inspect storage keys, every writer derives the canonical key from the record value (1,024-byte hash cap) and every reader re-verifies the derived identity against its key, treating mismatches as unreadable (fail closed)." });
+            plan.Rules.Add(new PortTypedFamiliesRuleRow { Id = "frozen_passage_ticket_manifest_occupant_and_ascent_invariants", Label = "Frozen Passage Ticket Invariants (<= 16 Goods, 1–16 Occupants, Contiguous Legs)", ValueText = "<=16 goods · 1–16 occupants (pilot floor 1) · contiguous legs · frozen ascent_mps & landed_crew_days", Detail = "Departure tickets freeze the complete PassagePlan (route, drive law, sky revision, contiguous positive-duration legs, site ascent m/s, 1,000‰ default throttle, and landed_crew_days <= crew_days) across up to 16 manifest goods and 1–16 occupants." });
+            return plan;
+        }
+
+        public static NpcDailyConsumptionRulesPlan BuildNpcDailyConsumptionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new NpcDailyConsumptionRulesPlan
+            {
+                ConsumeActionId = "tacsim_port_consume",
+                ConsumeFamilyId = "tacsim.port_consume",
+                MaxRecentAuditActs = 16,
+                ExportFaucetAccountId = "tacsim.export",
+                ShrinksOwnStandingAskBeforeConsume = true,
+                DurableDayAndOrdinalReplayGuard = true,
+                Status = "npc_daily_consumption_rules_ready",
+                StatusLabel = "tacsim_port_consume · 1x/IC Day · 16-Act Audit Tail · Ask-Shrink First · tacsim.export Faucet",
+                AdvisoryNote = "Port houses with authored consume rows (e.g. Syrtis Bonded alloys/boards, Selk Townships, Lunar Habitat provisions) run tacsim_port_consume once per IC day—shrinking their own standing ask first when consuming an asked good, advancing durable 16-act ConsumeLedger records for the matter census, and reimbursing from tacsim.export strictly as goods are used up.",
+                CheckMarketCommand = "+market",
+                CheckWorksCommand = "+works",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new NpcDailyConsumptionRuleRow { Id = "once_per_ic_day_storefront_debit_and_sixteen_act_ledger", Label = "Once-Per-IC-Day Storefront Debit & 16-Act Durable ConsumeLedger", ValueText = "Action tacsim_port_consume -> family tacsim.port_consume · <= 16 audit acts · census consumed term", Detail = "Once each IC day per authored consume row, the port stock clerk atomically debits up to per_ic_day units from the house's storefront and advances its durable tacsim.port_consume ledger (keeping a 16-act ordered audit tail read by the matter census)." });
+            plan.Rules.Add(new NpcDailyConsumptionRuleRow { Id = "shrink_own_standing_ask_before_consuming_asked_goods", Label = "Shrink Standing Ask First for Own-Asked Goods — Zero False Drift Alerts", ValueText = "Lowers house standing ask first, consumes on next fire · drift check counts drawn units", Detail = "When a house consumes a good it also lists for sale (such as Habitat Board provisions), the clerk shrinks the standing ask first and consumes the drawn units on a later fire while drift checks count drawn units cleanly so no false alert fires." });
+            plan.Rules.Add(new NpcDailyConsumptionRuleRow { Id = "export_faucet_reimbursement_and_restart_safe_day_ordinal_guard", Label = "tacsim.export Faucet Reimbursement & Restart-Safe Day/Ordinal Replay Guard", ValueText = "Paid from tacsim.export up to export_major_per_ic_day · durable day + ordinal block double-consume", Detail = "Money enters the lane strictly as goods are consumed via tacsim.export reimbursement (capped at export_major_per_ic_day) so house treasuries stay steady for player bids, while durable IC day and monotonic ordinal counters prevent double consumption across restarts." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41284,5 +41330,55 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class PortTypedFamiliesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortTypedFamiliesRulesPlan
+    {
+        public int ProductionFamiliesCount = 9;
+        public int MaxManifestGoods = 16;
+        public int MaxTicketOccupants = 16;
+        public int DefaultFullThrottlePermille = 1000;
+        public int StockIssueMaxBytes = 1024;
+        public bool KeyDerivedFromValueAndRecheckedFailClosed = true;
+        public List<PortTypedFamiliesRuleRow> Rules { get; } = new List<PortTypedFamiliesRuleRow>();
+        public string Status = "port_typed_families_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class NpcDailyConsumptionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class NpcDailyConsumptionRulesPlan
+    {
+        public string ConsumeActionId = "tacsim_port_consume";
+        public string ConsumeFamilyId = "tacsim.port_consume";
+        public int MaxRecentAuditActs = 16;
+        public string ExportFaucetAccountId = "tacsim.export";
+        public bool ShrinksOwnStandingAskBeforeConsume = true;
+        public bool DurableDayAndOrdinalReplayGuard = true;
+        public List<NpcDailyConsumptionRuleRow> Rules { get; } = new List<NpcDailyConsumptionRuleRow>();
+        public string Status = "npc_daily_consumption_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckWorksCommand = "+works";
+        public string CheckCoopCommand = "+coop";
     }
 }
