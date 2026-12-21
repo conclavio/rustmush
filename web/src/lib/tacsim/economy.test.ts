@@ -591,6 +591,8 @@ import {
   buildIndustryWorkOrderMoneyHoldRulesAdvisor,
   buildEconomyLedgerAccountRecordRulesAdvisor,
   buildMarketServiceBoardRulesAdvisor,
+  buildEconomyManagedEntitlementRulesAdvisor,
+  buildEconomyManagedCoverageRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13272,5 +13274,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(srv.checkMarketCommand).toBe("+market");
     expect(srv.checkPassageCommand).toBe("+passage");
     expect(srv.checkQuestCommand).toBe("+quest");
+  });
+
+  it("Wave YT: exposes Closed Six-Recipient Entitlement Economics and Native Hull Coverage Owner rules", () => {
+    // 1. Closed Six-Recipient Entitlement Economics
+    const ent = buildEconomyManagedEntitlementRulesAdvisor({});
+    expect(ent.status).toBe("economy_managed_entitlement_rules_ready");
+    expect(ent.namespace).toBe("market.mind.entitlement.v1");
+    expect(ent.maxPayouts).toBe(6);
+    expect(ent.maxParentCuts).toBe(3);
+    expect(ent.maxParentPermille).toBe(300);
+    expect(ent.requestsCarryFactsNotAuthority).toBe(true);
+    expect(ent.privateOutputWrapperPreventsCrossFlowMisuse).toBe(true);
+    expect(ent.rules).toHaveLength(3);
+    expect(ent.checkMindsCommand).toBe("+minds");
+    expect(ent.checkMarketCommand).toBe("+market");
+    expect(ent.checkCreditCommand).toBe("+credit");
+
+    // 2. Native Hull Coverage Owner & Payload Bounds
+    const cov = buildEconomyManagedCoverageRulesAdvisor({});
+    expect(cov.status).toBe("economy_managed_coverage_rules_ready");
+    expect(cov.namespace).toBe("tacsim.coverage.v1");
+    expect(cov.coverageActionsCount).toBe(3);
+    expect(cov.maxSubjectBytes).toBe(8192);
+    expect(cov.maxDecisionBytes).toBe(4096);
+    expect(cov.maxContractBytes).toBe(16384);
+    expect(cov.maxTitleBytes).toBe(8192);
+    expect(cov.maxCorrelationBytes).toBe(32768);
+    expect(cov.maxHistoryBytes).toBe(65536);
+    expect(cov.exactTacsimActionVersionPinningRequired).toBe(true);
+    expect(cov.requestsAndReceiptsSupplyNoStandaloneAuthority).toBe(true);
+    expect(cov.rules).toHaveLength(3);
+    expect(cov.checkShipCommand).toBe("+ship");
+    expect(cov.checkCreditCommand).toBe("+credit");
+    expect(cov.checkYardCommand).toBe("+yard");
   });
 });

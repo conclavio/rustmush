@@ -666,6 +666,8 @@
     buildIndustryWorkOrderMoneyHoldRulesAdvisor,
     buildEconomyLedgerAccountRecordRulesAdvisor,
     buildMarketServiceBoardRulesAdvisor,
+    buildEconomyManagedEntitlementRulesAdvisor,
+    buildEconomyManagedCoverageRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4576,6 +4578,12 @@
   );
   const liveMarketServiceBoardRules = $derived(
     buildMarketServiceBoardRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyManagedEntitlementRules = $derived(
+    buildEconomyManagedEntitlementRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyManagedCoverageRules = $derived(
+    buildEconomyManagedCoverageRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25767,6 +25775,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketServiceBoardRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Closed Six-Recipient Entitlement Economics (Max 6 Payouts · 3 Parent Cuts / 30%)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyManagedEntitlementRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedEntitlementRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedEntitlementRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="closed six recipient mind entitlement economics max 6 payouts max 3 parent cuts 300 permille cap fact only requests and private typed output wrappers">
+                  <div class="order-card-head">
+                    <strong>Entitlement Economics</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyManagedEntitlementRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedEntitlementRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Native Hull Coverage Owner &amp; Canonical Payload Caps (3 Actions · 8K–64K)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyManagedCoverageRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedCoverageRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedCoverageRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="native hull coverage owner 3 pinned tacsim v1 actions bind claim release 8k subject title 4k decision 16k contract 32k correlation 64k history and paired producer host proof">
+                  <div class="order-card-head">
+                    <strong>Hull Coverage Owner</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyManagedCoverageRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedCoverageRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
