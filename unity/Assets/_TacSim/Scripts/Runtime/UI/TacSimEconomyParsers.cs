@@ -32625,6 +32625,52 @@ namespace TacSim.UI
             plan.Rules.Add(new MindSealLicenseStateRuleRow { Id = "origin_fallback_maps_doctrine_draft_and_filed_without_term", Label = "Origin-Only Arena Fallback Maps Doctrine, Draft & Filed (Active) Without Holding Term", ValueText = "Doctrine -> doctrine · Draft -> draft · Filed -> active (when arena carries certificate without live term)", Detail = "Where the arena holds a seal's origin without a live commercial term (such as OOC simulator runs or origin-only inspection), origin_state maps Doctrine to doctrine, Draft to draft, and Filed to active consistently with Registry inspection records." });
             return plan;
         }
+
+        public static MindDoctrineTeachingLibraryRulesPlan BuildMindDoctrineTeachingLibraryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindDoctrineTeachingLibraryRulesPlan
+            {
+                PublicPresetPagesCount = 6,
+                MaxSelectorBytes = 32,
+                MaxPageBytes = 4096,
+                ZeroWorldActorOrAuthorityInput = true,
+                PureTeachingReadNeverMutatesChoice = true,
+                Status = "mind_doctrine_teaching_library_rules_ready",
+                StatusLabel = "6 Free Preset Pages · 32-Byte Selector · 4 KiB Cap · Armed Example [inert] · Zero Mutation",
+                AdvisoryNote = "Stickney's Standard Doctrine teaching library serves 6 free public preset pages (Line, Sentry, Sniper, Skirmisher, Hunter, Rearguard) bounded to 32-byte selectors and 4,096-byte outputs from active server ReflexConfig alone, marking unflown stored fields [inert] without ever modifying selections, drafts, or sorties.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new MindDoctrineTeachingLibraryRuleRow { Id = "six_free_public_preset_pages_with_32_byte_selector_and_4_kib_bound", Label = "6 Free Public Preset Pages — 32-Byte ASCII Selector & 4 KiB Output Bound", ValueText = "6 presets (Line, Sentry, Sniper, Skirmisher, Hunter, Rearguard) · 32-byte alpha/space selector · 4,096-byte page cap", Detail = "Stickney's Standard Doctrine teaching library exposes 6 free public pages over the stock preset constructors, strictly bounding selector tokens to 32 ASCII alphabetic/space bytes and rendered pages to 4,096 bytes." });
+            plan.Rules.Add(new MindDoctrineTeachingLibraryRuleRow { Id = "live_server_config_armed_example_rewriting_m2_to_inert", Label = "Renders Live Server Config as Armed Example — Rewrites Inert Stored Fields Clearly", ValueText = "Zero World, actor, library, source-store, or authority input · Marks unflown stored fields [inert]", Detail = "Every page reads only the active server's ReflexConfig to show an armed example card—rewriting internal M2 markers to [inert] so pilots see which stored parameters Standard Doctrine does not fly and which fire terms go inert on unarmed hulls." });
+            plan.Rules.Add(new MindDoctrineTeachingLibraryRuleRow { Id = "pure_teaching_read_never_mutates_choice_draft_or_running_sortie", Label = "Pure Teaching Read Never Modifies Lobby Selection, Draft, or Running Sortie", ValueText = "Read-only public lesson · Never edits player choice, workshop draft, or sealed cockpit card", Detail = "Reading a teaching page never touches a pilot's lobby selection, workshop draft, or live sealed sortie; inspecting an actual deployed seal happens separately inside the cockpit." });
+            return plan;
+        }
+
+        public static MindMetadataSandboxRulesPlan BuildMindMetadataSandboxRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindMetadataSandboxRulesPlan
+            {
+                MaxMetadataOps = 2000,
+                MaxMetadataBytes = 65536,
+                MaxMetadataNodes = 4096,
+                MaxMetadataErrBytes = 256,
+                MaxSourceBytes = 32768,
+                StripsStatementsAndOtherFunctions = true,
+                ExternalEnvelopeStaysAuthoritative = true,
+                Status = "mind_metadata_sandbox_rules_ready",
+                StatusLabel = "2,000 Ops · 64 KiB · 4,096 Nodes · Statements Cleared · External Envelope Authoritative",
+                AdvisoryNote = "Optional mind metadata validates literal const headers and zero-argument fn card() inside a disposable 2,000-op / 64 KiB / 4,096-node sandbox after clearing top-level statements and stripping helper functions, keeping the external saved envelope authoritative across current and retained Registry ABIs.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new MindMetadataSandboxRuleRow { Id = "strict_disposable_sandbox_bounds_for_optional_metadata_checks", Label = "Disposable Metadata Engine Bounded to 2,000 Ops, 64 KiB, 4,096 Nodes & 32 KiB Source", ValueText = "2,000 ops · 65,536 bytes · 4,096 nodes · 256-byte error cap · 32,768-byte source ceiling (zero bytes forbidden)", Detail = "Optional author metadata checks run inside a single-use pure-data Rhai engine capped at 2,000 operations, 64 KiB, 4,096 nodes, and 256-byte sanitized error text over sources up to 32 KiB with zero bytes rejected." });
+            plan.Rules.Add(new MindMetadataSandboxRuleRow { Id = "clears_top_level_statements_and_strips_helpers_before_evaluating_card", Label = "Clears Top-Level Statements & Strips Every Helper Before Evaluating Zero-Arg card()", ValueText = "Literal-only single const header · Zero top-level execution · Only fn card() retained for evaluation", Detail = "Before invoking optional zero-argument fn card(), the validator clears all top-level statements and strips every other script function—guaranteeing infinite loops, station calls, and helper calls can never execute while enforcing a single literal const header." });
+            plan.Rules.Add(new MindMetadataSandboxRuleRow { Id = "external_envelope_stays_authoritative_with_single_pass_retained_abi_check", Label = "External Envelope Remains Authoritative — Single-Pass Retained ABI Validation", ValueText = "Metadata never grants license or authority · Covers all retained Registry ABIs & optional think(view, card) check", Detail = "A revision's external saved envelope always remains authoritative; metadata is a checked declaration rather than a license or authority grant, and retained archival reads validate historical Registry ABIs and optional fn think(view, card) in one pass." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45616,5 +45662,55 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class MindDoctrineTeachingLibraryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindDoctrineTeachingLibraryRulesPlan
+    {
+        public int PublicPresetPagesCount = 6;
+        public int MaxSelectorBytes = 32;
+        public int MaxPageBytes = 4096;
+        public bool ZeroWorldActorOrAuthorityInput = true;
+        public bool PureTeachingReadNeverMutatesChoice = true;
+        public List<MindDoctrineTeachingLibraryRuleRow> Rules { get; } = new List<MindDoctrineTeachingLibraryRuleRow>();
+        public string Status = "mind_doctrine_teaching_library_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class MindMetadataSandboxRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindMetadataSandboxRulesPlan
+    {
+        public int MaxMetadataOps = 2000;
+        public int MaxMetadataBytes = 65536;
+        public int MaxMetadataNodes = 4096;
+        public int MaxMetadataErrBytes = 256;
+        public int MaxSourceBytes = 32768;
+        public bool StripsStatementsAndOtherFunctions = true;
+        public bool ExternalEnvelopeStaysAuthoritative = true;
+        public List<MindMetadataSandboxRuleRow> Rules { get; } = new List<MindMetadataSandboxRuleRow>();
+        public string Status = "mind_metadata_sandbox_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

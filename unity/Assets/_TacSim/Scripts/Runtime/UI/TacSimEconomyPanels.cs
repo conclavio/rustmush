@@ -2625,6 +2625,15 @@ namespace TacSim.UI
         private Button _mndLicCoreBtn;
         public MindEarnedContactsRingRulesPlan LatestMindEarnedContactsRingRules { get; private set; }
         public MindSealLicenseStateRulesPlan LatestMindSealLicenseStateRules { get; private set; }
+        // Wave WY (PR 238): Stickney Standard Doctrine Teaching Library + Disposable Mind Metadata Sandbox
+        private Button _mndDocMindsBtn;
+        private Button _mndDocPlansBtn;
+        private Button _mndDocTvBtn;
+        private Button _mndMtdMindsBtn;
+        private Button _mndMtdCoreBtn;
+        private Button _mndMtdPlansBtn;
+        public MindDoctrineTeachingLibraryRulesPlan LatestMindDoctrineTeachingLibraryRules { get; private set; }
+        public MindMetadataSandboxRulesPlan LatestMindMetadataSandboxRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5119,6 +5128,12 @@ namespace TacSim.UI
                 "mnd_lic_minds" => _mndLicMindsBtn,
                 "mnd_lic_market" => _mndLicMarketBtn,
                 "mnd_lic_core" => _mndLicCoreBtn,
+                "mnd_doc_minds" => _mndDocMindsBtn,
+                "mnd_doc_plans" => _mndDocPlansBtn,
+                "mnd_doc_tv" => _mndDocTvBtn,
+                "mnd_mtd_minds" => _mndMtdMindsBtn,
+                "mnd_mtd_core" => _mndMtdCoreBtn,
+                "mnd_mtd_plans" => _mndMtdPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8190,6 +8205,14 @@ namespace TacSim.UI
             _mndLicMindsBtn = null;
             _mndLicMarketBtn = null;
             _mndLicCoreBtn = null;
+            LatestMindDoctrineTeachingLibraryRules = null;
+            LatestMindMetadataSandboxRules = null;
+            _mndDocMindsBtn = null;
+            _mndDocPlansBtn = null;
+            _mndDocTvBtn = null;
+            _mndMtdMindsBtn = null;
+            _mndMtdCoreBtn = null;
+            _mndMtdPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14788,6 +14811,14 @@ namespace TacSim.UI
             _mndLicMindsBtn = null;
             _mndLicMarketBtn = null;
             _mndLicCoreBtn = null;
+            LatestMindDoctrineTeachingLibraryRules = null;
+            LatestMindMetadataSandboxRules = null;
+            _mndDocMindsBtn = null;
+            _mndDocPlansBtn = null;
+            _mndDocTvBtn = null;
+            _mndMtdMindsBtn = null;
+            _mndMtdCoreBtn = null;
+            _mndMtdPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23781,6 +23812,37 @@ namespace TacSim.UI
                 SetRect(_mndLicMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndLicCoreBtn = CreateButton(liccWx.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(licCoreCmdWx));
                 SetRect(_mndLicCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WY (PR 238): Stickney Standard Doctrine Teaching Library + Disposable Mind Metadata Sandbox
+                LatestMindDoctrineTeachingLibraryRules = TacSimEconomyParsers.BuildMindDoctrineTeachingLibraryRulesAdvisor(tradeForIndustry);
+                var docWy = LatestMindDoctrineTeachingLibraryRules;
+                var doccWy = CreateCardRow(_industryOrderCardsRoot, "MindDoctrineTeachingLibraryCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var doclWy = CreateText(doccWy.transform, $"[DOCTRINE LIBRARY: {docWy.StatusLabel}] {docWy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(doclWy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string docMindsCmdWy = docWy.CheckMindsCommand;
+                string docPlansCmdWy = docWy.CheckPlansCommand;
+                string docTvCmdWy = docWy.CheckTvCommand;
+                _mndDocMindsBtn = CreateButton(doccWy.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(docMindsCmdWy));
+                SetRect(_mndDocMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndDocPlansBtn = CreateButton(doccWy.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(docPlansCmdWy));
+                SetRect(_mndDocPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndDocTvBtn = CreateButton(doccWy.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(docTvCmdWy));
+                SetRect(_mndDocTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindMetadataSandboxRules = TacSimEconomyParsers.BuildMindMetadataSandboxRulesAdvisor(tradeForIndustry);
+                var mtdWy = LatestMindMetadataSandboxRules;
+                var mtdcWy = CreateCardRow(_industryOrderCardsRoot, "MindMetadataSandboxCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var mtdlWy = CreateText(mtdcWy.transform, $"[METADATA SANDBOX: {mtdWy.StatusLabel}] {mtdWy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mtdlWy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mtdMindsCmdWy = mtdWy.CheckMindsCommand;
+                string mtdCoreCmdWy = mtdWy.CheckCoreCommand;
+                string mtdPlansCmdWy = mtdWy.CheckPlansCommand;
+                _mndMtdMindsBtn = CreateButton(mtdcWy.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mtdMindsCmdWy));
+                SetRect(_mndMtdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndMtdCoreBtn = CreateButton(mtdcWy.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mtdCoreCmdWy));
+                SetRect(_mndMtdCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndMtdPlansBtn = CreateButton(mtdcWy.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mtdPlansCmdWy));
+                SetRect(_mndMtdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

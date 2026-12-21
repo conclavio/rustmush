@@ -572,6 +572,8 @@
     buildMindSourceNormalizationRulesAdvisor,
     buildMindEarnedContactsRingRulesAdvisor,
     buildMindSealLicenseStateRulesAdvisor,
+    buildMindDoctrineTeachingLibraryRulesAdvisor,
+    buildMindMetadataSandboxRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4200,6 +4202,12 @@
   );
   const liveMindSealLicenseStateRules = $derived(
     buildMindSealLicenseStateRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindDoctrineTeachingLibraryRules = $derived(
+    buildMindDoctrineTeachingLibraryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindMetadataSandboxRules = $derived(
+    buildMindMetadataSandboxRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23135,6 +23143,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindSealLicenseStateRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Standard Doctrine Teaching Library (6 Free Public Preset Pages)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindDoctrineTeachingLibraryRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindDoctrineTeachingLibraryRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindDoctrineTeachingLibraryRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="stickney standard doctrine teaching library 6 free public preset pages 32 byte selector 4 kib bound inert field labels and pure read rules">
+                  <div class="order-card-head">
+                    <strong>Doctrine Teaching Library</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindDoctrineTeachingLibraryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindDoctrineTeachingLibraryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Disposable Mind Metadata Sandbox (Const Header &amp; Zero-Arg Card Check)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindMetadataSandboxRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindMetadataSandboxRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindMetadataSandboxRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="disposable mind metadata sandbox 2000 ops 64 kib 4096 nodes cleared statements stripped helpers and authoritative external envelope rules">
+                  <div class="order-card-head">
+                    <strong>Metadata Sandbox</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindMetadataSandboxRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindMetadataSandboxRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
