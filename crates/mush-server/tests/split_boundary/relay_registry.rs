@@ -5910,6 +5910,128 @@ async fn pb_one_unit_private_hardware_serializes_and_revocation_discards_partial
     assert!(rerouted.path().is_empty());
     assert!(!rig.run(bob, "+orders").contains(&"p".repeat(300)));
 }
+/// The `port.network` frame's relay section, pulled as `actor` pulls it.
+fn network_relays(rig: &Rig, actor: mush_core::ObjId) -> serde_json::Value {
+    let handler = rig
+        .tw
+        .registry()
+        .query_handler("port.network")
+        .expect("port.network is registered");
+    match handler
+        .1
+        .query(rig.tw.world(), actor, &serde_json::json!({}))
+        .expect("the frame builds")
+    {
+        mush_proto::OutputEvent::Panel { data, .. } => data["relays"].clone(),
+        other => panic!("expected a panel frame, got {other:?}"),
+    }
+}
+fn install_registry(rig: &mut Rig, mut registry: RelayRegistry) {
+    registry.revision += 1;
+    let mut out = mush_core::Outbox::new();
+    let engine = rig.tw.engine_mut();
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: GOD,
+        switches: Default::default(),
+        args: Default::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some("content".into()),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    mush_sim::relay::install(&mut ctx, registry).unwrap();
+}
+fn network_pair(relays: &serde_json::Value, id: &str) -> Option<serde_json::Value> {
+    relays["pairs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == id)
+        .cloned()
+}
+/// B-522: a right to use a private link is not a right to know of it.
+#[tokio::test]
+async fn port_network_does_not_name_a_link_its_user_may_not_know_of() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(GOD, &format!("+relay/access independent/{bob}=use"));
+    assert_eq!(
+        rig.run(bob, "+relay/schedule independent"),
+        rig.run(bob, "+relay/schedule missing")
+    );
+    let seen = network_relays(&rig, bob);
+    assert!(!seen.to_string().contains("independent"), "{seen}");
+
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/{bob}=discover,use"),
+    );
+    let seen = network_relays(&rig, bob);
+    assert_eq!(seen["private_grants"][0]["pair"], "independent", "{seen}");
+    assert!(network_pair(&seen, "independent").is_some(), "{seen}");
+}
+/// B-522: a grant outlives its link, and a removed link is not listed.
+#[tokio::test]
+async fn port_network_does_not_list_a_grant_for_a_removed_link() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/{bob}=discover,use"),
+    );
+    let mut registry = rig.registry();
+    let gone = registry.pairs.remove(&cid("independent")).unwrap();
+    for half in &gone.halves {
+        registry.nodes.remove(&half.node);
+    }
+    install_registry(&mut rig, registry);
+    let grants = &rig.pb_state().access.grants;
+    assert!(grants.iter().any(|g| g.pair == cid("independent")));
+    let seen = network_relays(&rig, bob);
+    assert!(!seen.to_string().contains("independent"), "{seen}");
+}
+/// B-523: the state of a link is on the `+relay` board. What is wrong, at which
+/// end and in which room is for staff and holders of relay.inspect.
+#[tokio::test]
+async fn port_network_shows_link_hardware_only_to_an_inspector() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(GOD, &format!("+relay/access independent/{bob}=discover"));
+    rig.run(GOD, "@relay/power luna_ceres.luna=off");
+    let seen = network_relays(&rig, bob);
+    let link = network_pair(&seen, "luna_ceres").unwrap();
+    assert_ne!(link["state"], "live", "{link}");
+    for withheld in [
+        "class_policy",
+        "is_public",
+        "capacity_units_per_ic_second",
+        "endpoints",
+    ] {
+        assert!(link[withheld].is_null(), "{withheld}: {link}");
+    }
+    assert!(seen["registry_revision"].is_null(), "{seen}");
+
+    let staff = network_relays(&rig, GOD);
+    assert!(staff["registry_revision"].is_u64(), "{staff}");
+    let link = network_pair(&staff, "luna_ceres").unwrap();
+    let ends = link["endpoints"].as_array().unwrap();
+    assert_eq!(ends.len(), 2);
+    assert!(ends.iter().any(|end| end["powered"] == false), "{link}");
+
+    // The capability opens its own operator's links and no others.
+    let org = rig.registry().operator;
+    rig.run(GOD, &format!("@org/grant {bob}={org} relay.inspect"));
+    let seen = network_relays(&rig, bob);
+    let link = network_pair(&seen, "luna_ceres").unwrap();
+    assert!(link["endpoints"][0]["powered"].is_boolean(), "{link}");
+    let other = network_pair(&seen, "independent").unwrap();
+    assert!(other["endpoints"].is_null(), "{other}");
+    assert!(seen["registry_revision"].is_null(), "{seen}");
+}
 #[tokio::test]
 async fn pb_corrupt_policy_and_serialization_refuse_boot_without_resetting_spend() {
     let mut rig = Rig::new(true).await;

@@ -102,6 +102,7 @@ pub use reputation::{
     standing_causes, standing_receipt, void_standing, voidable_causes,
 };
 pub use sim::{Clock, ClockId, Front, FrontId, MAX_CLOCK_CAUSES, SimState};
+pub use stance_commands::{side_listed, side_name};
 pub use standing::FactionStandingProvider;
 
 use data::{persist_control, persist_del, persist_faction, persist_region};

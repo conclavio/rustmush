@@ -9,17 +9,25 @@
 //! stances, and light-speed-safe envelope status without regex-scraping
 //! `+relay`, `+faction`, `+territory`, or `+order`.
 //!
-//! Strict privacy & causality invariants enforced unconditionally:
-//! - Private relay pairs are filtered through `mush_propagation::access::discoverable`;
-//!   undiscoverable private links are completely omitted (existence-hiding).
+//! **What a player reads here is never more than `+orders`, `+relay`,
+//! `+faction` and `+territory` show them.** Where a command already decides who
+//! may see a fact, the feed calls that rule. A withheld field is `null`:
+//! - Relay links are filtered through `mush_propagation::access::discoverable`,
+//!   and so are the actor's own carriage grants. A link's hardware, class policy
+//!   and capacity go only to staff and to holders of `relay.inspect` on it, and
+//!   the registry revision only to staff: it moves when a hidden link is added.
 //! - Private carriage grants include ONLY grants naming the actor's own
 //!   personal or active represented principals.
-//! - Envelopes enforce light-speed causality: recipients NEVER see `Queued` or
-//!   `Transmitted` envelopes before delivery; issuers NEVER see `Delivered`
-//!   before the `Acknowledged` envelope arrives (projected as `"transmitted"`).
+//! - Envelopes are orders and reports. Mail, channel and field traffic is left
+//!   out, because a channel line is one envelope for each listener.
+//! - A sender's row is `mush_propagation::sender_view`, the projection `+orders`
+//!   prints. A recipient never sees an envelope before it arrives. Either party is
+//!   named only when `mush_propagation::attribution` names them to the actor.
 //! - Hidden factions, covert control records, and covert structural edges are
-//!   strictly filtered through `FactionState::faction_listed` and
-//!   `FactionState::visibility_passes`.
+//!   filtered through `FactionState::faction_listed` and
+//!   `FactionState::visibility_passes`, stances through
+//!   `mush_faction::side_listed`. The backing organization, the strength of a hold
+//!   and the visibility labels go only to staff.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -30,12 +38,14 @@ use std::sync::Arc;
 use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, ObjId, QueryHandler, Role, World, perm};
 use mush_faction::{
-    ControlRecord, Faction, FactionMembership, FactionState, Region, Stance, StanceRow, StanceSide,
-    public_standing,
+    ControlRecord, Faction, FactionMembership, FactionState, Region, Stance, StanceRow,
+    public_standing, side_listed, side_name,
 };
 use mush_org::{OrgId, OrgStore};
+use mush_propagation::record::DispatchKind;
 use mush_propagation::{
-    Envelope, EnvelopeState, PropagationStore, access, routing, schedule, service,
+    Envelope, EnvelopeState, PropagationStore, access, attribution, routing, schedule, sender_view,
+    service,
 };
 use mush_proto::{OutputEvent, PanelFrameKind, RichText};
 use mush_sim::relay::{ClassPolicy, LinkState, RelayPair, RelayRegistry};
@@ -44,7 +54,7 @@ use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 use crate::client_sync::{check_keyframe_size, decode_closed_params, resolve_actor_venue};
-use crate::port::coop::{name_of, port_name};
+use crate::port::coop::port_name;
 use crate::port::market::port_of_venue;
 use crate::store::TacsimStore;
 
@@ -144,20 +154,12 @@ fn org_name(w: &World, id: OrgId) -> String {
         .map_or_else(|| format!("org:{}", id.0), |o| o.name.to_string())
 }
 
-fn build_relay_pair_json(
-    w: &World,
-    actor: ObjId,
-    registry: &RelayRegistry,
-    service_state: Option<&service::State>,
-    rep: Option<mush_core::RelayRepresentation>,
-    pair_id: &CanonicalId,
-    pair: &RelayPair,
-) -> Value {
-    let now_ic = w.world_ic_now().at;
-    let (sched_rev, sched) =
-        schedule::current(service_state, pair_id, pair.capacity_units_per_ic_second);
-    let endpoints: Vec<Value> = pair
-        .halves
+/// The two ends of a link with their condition, for an inspector only: `+relay`
+/// tells everyone else the state of the link and nothing about either end. That
+/// covers a hidden operator too: both ends have one operator, and the right to
+/// inspect is a grant or a role in that same organization.
+fn build_endpoints_json(w: &World, registry: &RelayRegistry, pair: &RelayPair) -> Vec<Value> {
+    pair.halves
         .iter()
         .map(|half| {
             let node = registry.nodes.get(&half.node);
@@ -175,16 +177,39 @@ fn build_relay_pair_json(
                 "destroyed": half.destroyed,
             })
         })
-        .collect();
+        .collect()
+}
+
+fn service_state(w: &World) -> Option<&service::State> {
+    w.module_state::<PropagationStore>()?
+        .relay_transport()
+        .service
+        .as_ref()
+}
+
+fn build_relay_pair_json(
+    w: &World,
+    actor: ObjId,
+    is_staff: bool,
+    registry: &RelayRegistry,
+    rep: Option<mush_core::RelayRepresentation>,
+    pair_id: &CanonicalId,
+    pair: &RelayPair,
+) -> Value {
+    let now_ic = w.world_ic_now().at;
+    let service_state = service_state(w);
+    let (sched_rev, sched) =
+        schedule::current(service_state, pair_id, pair.capacity_units_per_ic_second);
+    let inspects = is_staff || access::may_inspect(w, actor, pair_id);
 
     json!({
         "id": pair_id.as_str(),
         "state": link_state_label(pair.state()),
-        "class_policy": class_policy_label(pair.class_policy),
-        "is_public": access::public(w, pair_id),
+        "class_policy": inspects.then(|| class_policy_label(pair.class_policy)),
+        "is_public": inspects.then(|| access::public(w, pair_id)),
         "can_use": access::can_use(w, pair_id, actor, rep),
-        "capacity_units_per_ic_second": pair.capacity_units_per_ic_second,
-        "endpoints": endpoints,
+        "capacity_units_per_ic_second": inspects.then_some(pair.capacity_units_per_ic_second),
+        "endpoints": inspects.then(|| build_endpoints_json(w, registry, pair)),
         "schedule": {
             "revision": sched_rev,
             "standard_delay_s": sched.standard_delay_s,
@@ -200,15 +225,12 @@ fn build_relay_pair_json(
     })
 }
 
-fn build_relays_section(w: &World, actor: ObjId) -> Value {
+fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> Value {
     let rep = access::selected(w, actor).ok().flatten();
-    let prop_store = w.module_state::<PropagationStore>();
-    let service_state = prop_store.and_then(|s| s.relay_transport().service.as_ref());
 
     let mut pairs_json = Vec::new();
-    let mut revision = 0_u64;
-    if let Some(registry) = routing::registry(w) {
-        revision = registry.revision;
+    let registry = routing::registry(w);
+    if let Some(registry) = registry {
         for (pair_id, pair) in &registry.pairs {
             // Existence-hiding: private relay links that `actor` cannot discover
             // are strictly omitted.
@@ -216,13 +238,7 @@ fn build_relays_section(w: &World, actor: ObjId) -> Value {
                 continue;
             }
             pairs_json.push(build_relay_pair_json(
-                w,
-                actor,
-                registry,
-                service_state,
-                rep,
-                pair_id,
-                pair,
+                w, actor, is_staff, registry, rep, pair_id, pair,
             ));
         }
     }
@@ -231,9 +247,17 @@ fn build_relays_section(w: &World, actor: ObjId) -> Value {
     let actor_principals = access::principals(w, actor, rep)
         .unwrap_or_else(|| vec![service::Principal::Object(actor)]);
     let mut grants_json = Vec::new();
-    if let Some(st) = service_state {
+    if let Some(st) = service_state(w) {
         for g in &st.access.grants {
             if !actor_principals.contains(&g.principal) {
+                continue;
+            }
+            // A right to use a link is not a right to know of it (B-522). The
+            // registry check comes first because a leftover discover grant for a
+            // removed link would still pass `discoverable`.
+            if registry.is_none_or(|r| !r.pairs.contains_key(&g.pair))
+                || !access::discoverable(w, actor, &g.pair)
+            {
                 continue;
             }
             let rights: Vec<&str> = g.rights.iter().copied().map(access_right_label).collect();
@@ -258,40 +282,66 @@ fn build_relays_section(w: &World, actor: ObjId) -> Value {
     });
 
     json!({
-        "registry_revision": revision,
+        "registry_revision": registry.filter(|_| is_staff).map(|r| r.revision),
         "representation": rep_json,
         "pairs": pairs_json,
         "private_grants": grants_json,
     })
 }
 
+/// One party of an envelope as `actor` may know them: both halves or neither.
+fn party_as_seen(w: &World, actor: ObjId, party: ObjId) -> (Option<String>, Option<String>) {
+    match attribution(w, actor, party) {
+        Some(name) => (Some(party.to_string()), Some(name)),
+        None => (None, None),
+    }
+}
+
 /// Project one envelope for `actor` while strictly honoring light-speed causality.
 ///
 /// - Recipients never see `Queued` or `Transmitted` envelopes before delivery.
-/// - Issuers see `Delivered` as `"transmitted"` until `Acknowledged` arrives.
+/// - Senders get [`sender_view`], which `+orders` prints as well.
 fn project_envelope_for_actor(
     w: &World,
+    store: &PropagationStore,
     actor: ObjId,
     env: &Envelope,
     include_terminal: bool,
 ) -> Option<Value> {
-    let is_issuer = env.issuer() == actor;
-    let is_recipient = env.recipient() == actor;
-    if !is_issuer && !is_recipient {
+    // Mail, channel and field traffic belongs to other surfaces, and `+orders`
+    // skips it by this same test: a channel line is one envelope for each
+    // listener, so its rows would name who can hear the channel.
+    if env.dispatch_ref().is_some() {
         return None;
     }
+    let kind = match env.kind() {
+        DispatchKind::Order => "order",
+        DispatchKind::Report => "report",
+        // An acknowledgement shows as the state of the order it answers.
+        DispatchKind::Acknowledgement
+        | DispatchKind::Mail
+        | DispatchKind::Channel
+        | DispatchKind::Detachment
+        | DispatchKind::DetachmentReply => return None,
+    };
 
-    let state = env.state();
-    // Exclude internal ACK transport envelopes from issuer-side outbound lists;
-    // recipients only see delivered envelopes.
-    if env.ack_of().is_some() {
-        return None;
-    }
-
-    let (direction, visible_state, is_terminal) = if is_recipient && !is_issuer {
-        match state {
-            EnvelopeState::Delivered => ("incoming", "delivered", false),
-            EnvelopeState::Acknowledged => ("incoming", "acknowledged", true),
+    let (direction, visible_state, advanced_at, is_terminal) = if env.issuer() == actor {
+        let view = sender_view(store, env, &w.world_ic_now());
+        let label = match view.state {
+            EnvelopeState::Queued => "queued",
+            EnvelopeState::Acknowledged => "acknowledged",
+            EnvelopeState::Expired => "expired",
+            EnvelopeState::Transmitted | EnvelopeState::Delivered | EnvelopeState::Superseded => {
+                "transmitted"
+            }
+        };
+        ("outgoing", label, view.since_ic, view.state.is_terminal())
+    } else if env.recipient() == actor {
+        match env.state() {
+            EnvelopeState::Delivered => ("incoming", "delivered", Some(env.advanced().at), false),
+            // The stored time is when the acknowledgement reached the sender,
+            // which is as far away as the order was. `+orders` prints no time.
+            EnvelopeState::Acknowledged => ("incoming", "acknowledged", None, true),
             // Causality gate: recipient cannot learn of in-flight, queued, or
             // expired/superseded envelopes before delivery.
             EnvelopeState::Queued
@@ -300,52 +350,46 @@ fn project_envelope_for_actor(
             | EnvelopeState::Superseded => return None,
         }
     } else {
-        match state {
-            EnvelopeState::Queued => ("outgoing", "queued", false),
-            // Causality gate (Q4A): issuer sees `transmitted` until ACK arrives.
-            EnvelopeState::Transmitted | EnvelopeState::Delivered => {
-                ("outgoing", "transmitted", false)
-            }
-            EnvelopeState::Acknowledged => ("outgoing", "acknowledged", true),
-            EnvelopeState::Expired => ("outgoing", "expired", true),
-            EnvelopeState::Superseded => ("outgoing", "superseded", true),
-        }
+        return None;
     };
 
     if is_terminal && !include_terminal {
         return None;
     }
 
+    let (issuer_id, issuer_name) = party_as_seen(w, actor, env.issuer());
+    let (recipient_id, recipient_name) = party_as_seen(w, actor, env.recipient());
     Some(json!({
         "id": env.id(),
+        "kind": kind,
         "direction": direction,
         "state": visible_state,
-        "issuer_id": env.issuer().to_string(),
-        "issuer_name": name_of(w, env.issuer()),
-        "recipient_id": env.recipient().to_string(),
-        "recipient_name": name_of(w, env.recipient()),
+        "issuer_id": issuer_id,
+        "issuer_name": issuer_name,
+        "recipient_id": recipient_id,
+        "recipient_name": recipient_name,
         "revision": env.revision(),
         "issued_at": env.issued().at,
-        "advanced_at": env.advanced().at,
+        "advanced_at": advanced_at,
         "is_terminal": is_terminal,
     }))
 }
 
-fn build_envelopes_json(w: &World, actor: ObjId, include_terminal: bool) -> Vec<Value> {
+/// The newest [`MAX_ENVELOPES`] rows, and how many older ones were left out.
+fn build_envelopes_json(w: &World, actor: ObjId, include_terminal: bool) -> (Vec<Value>, usize) {
     let Some(prop) = w.module_state::<PropagationStore>() else {
-        return Vec::new();
+        return (Vec::new(), 0);
     };
     let mut rows: Vec<(u64, Value)> = prop
         .envelopes()
         .filter_map(|env| {
-            project_envelope_for_actor(w, actor, env, include_terminal).map(|v| (env.id(), v))
+            project_envelope_for_actor(w, prop, actor, env, include_terminal).map(|v| (env.id(), v))
         })
         .collect();
     rows.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
-    rows.into_iter()
-        .take(MAX_ENVELOPES)
-        .map(|(_, v)| v)
-        .collect()
+    let omitted = rows.len().saturating_sub(MAX_ENVELOPES);
+    rows.truncate(MAX_ENVELOPES);
+    (rows.into_iter().map(|(_, v)| v).collect(), omitted)
 }
 
 fn build_faction_json(
@@ -381,7 +425,7 @@ fn build_faction_json(
                 "kind": e.kind.label(),
                 "to_faction_id": e.to.0,
                 "to_faction_name": target_name,
-                "visibility": e.visibility.label(),
+                "visibility": is_staff.then(|| e.visibility.label()),
             })
         })
         .collect();
@@ -391,7 +435,8 @@ fn build_faction_json(
         "name": f.name.as_str(),
         "aliases": f.aliases.iter().map(SmolStr::as_str).collect::<Vec<_>>(),
         "charter": f.charter.as_str(),
-        "org_id": f.org.map(|o| o.0),
+        // `+faction` never says that a faction has a backer (B-524).
+        "org_id": f.org.filter(|_| is_staff).map(|o| o.0),
         "is_member": state.is_member(actor, f.id),
         "standing": standing,
         "edges": edges,
@@ -445,9 +490,10 @@ fn build_control_json(
         "faction_id": holder.id.0,
         "faction_name": holder.name.as_str(),
         "kind": rec.kind.label(),
-        "strength": rec.strength,
-        "visibility": rec.visibility.label(),
-        "since_ic": rec.since_ic,
+        // `+territory` prints the holder, the kind, the date and the contests.
+        "strength": is_staff.then_some(rec.strength),
+        "visibility": is_staff.then(|| rec.visibility.label()),
+        "since_ic": is_staff.then_some(rec.since_ic),
         "since_date": rec.since_date(),
         "contested_by": contested_by,
     }))
@@ -469,33 +515,6 @@ fn build_region_json(state: &FactionState, actor: ObjId, is_staff: bool, region:
     })
 }
 
-fn side_visible_and_label(
-    w: &World,
-    state: &FactionState,
-    actor: ObjId,
-    is_staff: bool,
-    side: StanceSide,
-) -> Option<(String, String)> {
-    match side {
-        StanceSide::Faction(fid) => {
-            let f = state.factions.get(&fid)?;
-            state
-                .faction_listed(actor, is_staff, f)
-                .then(|| (side.key_word(), f.name.to_string()))
-        }
-        StanceSide::Org(oid) => {
-            let org_store = w.module_state::<OrgStore>()?;
-            let orgs = org_store.state();
-            let org = orgs.org(oid)?;
-            let is_member = orgs.membership(oid, actor).is_some();
-            if org.hidden && !is_staff && !is_member {
-                return None;
-            }
-            Some((side.key_word(), org.name.to_string()))
-        }
-    }
-}
-
 fn build_stance_json(
     w: &World,
     state: &FactionState,
@@ -503,16 +522,18 @@ fn build_stance_json(
     is_staff: bool,
     row: &StanceRow,
 ) -> Option<Value> {
-    let (from_key, from_name) = side_visible_and_label(w, state, actor, is_staff, row.from)?;
-    let (to_key, to_name) = side_visible_and_label(w, state, actor, is_staff, row.to)?;
+    if !side_listed(w, actor, is_staff, row.from) || !side_listed(w, actor, is_staff, row.to) {
+        return None;
+    }
     Some(json!({
-        "from": from_key,
-        "from_name": from_name,
-        "to": to_key,
-        "to_name": to_name,
+        "from": row.from.key_word(),
+        "from_name": side_name(w, row.from),
+        "to": row.to.key_word(),
+        "to_name": side_name(w, row.to),
         "stance": stance_label(row.stance),
         "mutual_allied": state.mutually_allied(row.from, row.to),
-        "at": row.at,
+        // `+faction` lists a stance without its date.
+        "at": is_staff.then_some(row.at),
     }))
 }
 
@@ -541,9 +562,9 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
         .and_then(|v| port_of_venue(w, v))
         .map(|(def, _)| port_name(def));
 
-    let relays_json = build_relays_section(w, actor);
+    let relays_json = build_relays_section(w, actor, is_staff);
     let include_terminal = params.include_terminal_envelopes.unwrap_or(false);
-    let envelopes_json = build_envelopes_json(w, actor, include_terminal);
+    let (envelopes_json, envelopes_omitted) = build_envelopes_json(w, actor, include_terminal);
 
     let (factions_json, my_memberships_json, regions_json, stances_json) =
         if let Some(fstate) = w.module_state::<FactionState>() {
@@ -591,6 +612,7 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
         "now_utc": now_utc,
         "relays": relays_json,
         "envelopes": envelopes_json,
+        "envelopes_omitted": envelopes_omitted,
         "factions": factions_json,
         "my_memberships": my_memberships_json,
         "regions": regions_json,
@@ -603,7 +625,8 @@ mod tests {
     use super::*;
     use mush_core::{Flags, ObjKind};
     use mush_faction::{
-        ControlKind, EdgeKind, FactionEdge, FactionId, FactionModule, RegionId, Visibility,
+        ControlKind, EdgeKind, FactionEdge, FactionId, FactionModule, RegionId, StanceSide,
+        Visibility,
     };
     use mush_propagation::PropagationModule;
     use mush_sim::relay::{RelayHalf, RelayNode};
@@ -619,6 +642,7 @@ mod tests {
         mush_testkit::TestWorld::with_modules(vec![
             Box::new(mush_org::OrgModule::new()),
             Box::new(FactionModule::new()),
+            Box::new(mush_sim::SimulationModule::new()),
             Box::new(PropagationModule::new()),
             Box::new(crate::TacsimRuleset::with_config(cfg)),
         ])
@@ -907,11 +931,22 @@ mod tests {
         // Neither pair is discoverable when no registry or grant authorizes the actor.
         check!(!access::discoverable(w, alice, &priv_id));
         if let Some(pub_pair) = reg.pairs.get(&pub_id) {
-            let projected = build_relay_pair_json(w, alice, &reg, None, None, &pub_id, pub_pair);
-            check_eq!(projected["id"], json!("public_trunk"));
-            check_eq!(projected["state"], json!("live"));
-            check_eq!(projected["class_policy"], json!("exchange"));
-            check_eq!(projected["endpoints"].as_array().map(Vec::len), Some(2));
+            let staff = build_relay_pair_json(w, alice, true, &reg, None, &pub_id, pub_pair);
+            check_eq!(staff["id"], json!("public_trunk"));
+            check_eq!(staff["state"], json!("live"));
+            check_eq!(staff["class_policy"], json!("exchange"));
+            check_eq!(staff["endpoints"].as_array().map(Vec::len), Some(2));
+            // A player reads the state, as `+relay` prints it, and no hardware.
+            let player = build_relay_pair_json(w, alice, false, &reg, None, &pub_id, pub_pair);
+            check_eq!(player["state"], json!("live"));
+            for withheld in [
+                "class_policy",
+                "is_public",
+                "capacity_units_per_ic_second",
+                "endpoints",
+            ] {
+                check!(player[withheld].is_null(), "{withheld}: {player}");
+            }
         }
         Ok(())
     }
@@ -959,6 +994,347 @@ mod tests {
         check_eq!(alice_envs.len(), 2);
         check_eq!(alice_envs[0]["state"], json!("transmitted"));
         check_eq!(alice_envs[1]["state"], json!("transmitted"));
+        Ok(())
+    }
+
+    /// `who`'s envelope rows, finished ones included when `all`.
+    fn rows(tw: &mut mush_testkit::TestWorld, who: ObjId, all: bool) -> Vec<Value> {
+        let params = PortNetworkParams {
+            include_terminal_envelopes: Some(all),
+            ..Default::default()
+        };
+        let frame = build_port_network_frame(&tw.engine().world, who, &params);
+        frame["envelopes"].as_array().cloned().unwrap_or_default()
+    }
+
+    fn put(tw: &mut mush_testkit::TestWorld, envelope: Envelope) -> TestResult {
+        tw.world_mut()
+            .module_state_mut::<PropagationStore>()
+            .ok_or("propagation is composed")?
+            .put_envelope(envelope)?;
+        Ok(())
+    }
+
+    /// B-482: whatever becomes of an order at the far end, the sender's whole row
+    /// stays as it was, and it stays in the default list.
+    #[test]
+    fn a_senders_row_does_not_change_until_an_acknowledgement_or_the_time_limit() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let sent = tw.engine().world.world_ic_now();
+        let mut later = sent.clone();
+        later.at += 500;
+        let flying = Envelope::issue(1, alice, bob, "Hold".to_owned(), 1, sent.clone())?
+            .in_state(EnvelopeState::Transmitted, sent.clone());
+        put(&mut tw, flying.clone())?;
+        let before = rows(&mut tw, alice, false);
+        check_eq!(before.len(), 1);
+        check_eq!(before[0]["state"], json!("transmitted"));
+        check!(before[0]["advanced_at"].is_null(), "{before:?}");
+
+        for (what, fate) in [
+            ("a relay hop", flying.relayed(ObjId(1), later.clone())?),
+            (
+                "the arrival",
+                flying.in_state(EnvelopeState::Delivered, later.clone()),
+            ),
+            (
+                "a supersession",
+                flying.in_state(EnvelopeState::Superseded, later.clone()),
+            ),
+            (
+                "an early expiry",
+                flying.in_state(EnvelopeState::Expired, later.clone()),
+            ),
+        ] {
+            put(&mut tw, fate)?;
+            check_eq!(rows(&mut tw, alice, false), before, "{what} shows");
+            check_eq!(rows(&mut tw, alice, true), before, "{what} shows");
+        }
+
+        // Past the time limit the row is finished, dated by the limit itself and
+        // not by the moment the order really ended.
+        let ttl = mush_propagation::ENVELOPE_TTL_SECS;
+        let old = mush_core::ClockStamp {
+            at: sent.at - ttl,
+            ..sent.clone()
+        };
+        put(
+            &mut tw,
+            Envelope::issue(1, alice, bob, "Hold".to_owned(), 1, old)?
+                .in_state(EnvelopeState::Superseded, sent.clone()),
+        )?;
+        check!(rows(&mut tw, alice, false).is_empty());
+        let finished = rows(&mut tw, alice, true);
+        check_eq!(finished[0]["state"], json!("expired"));
+        check_eq!(finished[0]["advanced_at"], json!(sent.at));
+        check_eq!(finished[0]["is_terminal"], json!(true));
+        Ok(())
+    }
+
+    /// B-482: a newer order does not take back an acknowledgement the sender has
+    /// already received. The recipient is not told when it arrived there.
+    #[test]
+    fn an_acknowledged_order_stays_acknowledged_when_a_newer_one_replaces_it() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let sent = tw.engine().world.world_ic_now();
+        let at = |plus: i64| mush_core::ClockStamp {
+            at: sent.at + plus,
+            ..sent.clone()
+        };
+        let order = Envelope::issue(1, alice, bob, "Hold".to_owned(), 1, sent.clone())?;
+        put(
+            &mut tw,
+            Envelope::acknowledge(2, &order, at(300))?.in_state(EnvelopeState::Delivered, at(600)),
+        )?;
+        put(
+            &mut tw,
+            order.in_state(EnvelopeState::Acknowledged, at(600)),
+        )?;
+        let before = rows(&mut tw, alice, true);
+        check_eq!(before.len(), 1);
+        check_eq!(before[0]["state"], json!("acknowledged"));
+        check_eq!(before[0]["advanced_at"], json!(sent.at + 600));
+        let received = rows(&mut tw, bob, true);
+        check_eq!(received[0]["state"], json!("acknowledged"));
+        check!(received[0]["advanced_at"].is_null(), "{received:?}");
+
+        put(&mut tw, order.in_state(EnvelopeState::Superseded, at(900)))?;
+        check_eq!(rows(&mut tw, alice, true), before);
+        Ok(())
+    }
+
+    /// B-483 and B-515: a channel line is one envelope for each listener. None is
+    /// listed, none pushes an order off the list, and a cut list says so.
+    #[test]
+    fn mail_and_channel_copies_are_not_orders() -> TestResult {
+        use mush_propagation::dispatch::DispatchRef;
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let sent = tw.engine().world.world_ic_now();
+        for id in 1..=2 {
+            put(
+                &mut tw,
+                Envelope::issue(id, alice, bob, "Hold".to_owned(), 1, sent.clone())?,
+            )?;
+        }
+        for id in 3..=50 {
+            let (kind, key) = if id % 2 == 0 {
+                (DispatchKind::Channel, format!("comsys:{id}"))
+            } else {
+                (DispatchKind::Mail, format!("mail:{id}"))
+            };
+            let copy = DispatchRef {
+                version: 1,
+                key,
+                bytes: 10,
+                origin: None,
+                fallback: None,
+            };
+            put(
+                &mut tw,
+                Envelope::dispatch(id, alice, bob, kind, copy, sent.clone())?
+                    .in_state(EnvelopeState::Delivered, sent.clone()),
+            )?;
+        }
+        let sender = rows(&mut tw, alice, true);
+        let ids: Vec<&Value> = sender.iter().map(|row| &row["id"]).collect();
+        check_eq!(ids, [&json!(2), &json!(1)]);
+        check_eq!(sender[0]["kind"], json!("order"));
+        check!(rows(&mut tw, bob, true).is_empty());
+
+        for id in 51..=90 {
+            put(
+                &mut tw,
+                Envelope::issue(id, alice, bob, "Hold".to_owned(), 1, sent.clone())?,
+            )?;
+        }
+        let frame =
+            build_port_network_frame(&tw.engine().world, alice, &PortNetworkParams::default());
+        check_eq!(frame["envelopes"].as_array().map(Vec::len), Some(32));
+        check_eq!(frame["envelopes"][0]["id"], json!(90));
+        check_eq!(frame["envelopes_omitted"], json!(10));
+        Ok(())
+    }
+
+    /// B-517: the feed names a sender exactly when `+orders` does.
+    #[test]
+    fn a_sender_the_recipient_cannot_address_is_not_named() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let deck = tw
+            .world_mut()
+            .create(ObjKind::Room, "Deck", ObjId(1), None)?;
+        let hold = tw
+            .world_mut()
+            .create(ObjKind::Room, "Hold", ObjId(1), None)?;
+        for who in [alice, bob] {
+            tw.run(ObjId(1), &format!("@teleport {who}={deck}"));
+        }
+        let sent = tw.engine().world.world_ic_now();
+        put(
+            &mut tw,
+            Envelope::issue(1, alice, bob, "Hold".to_owned(), 1, sent.clone())?
+                .in_state(EnvelopeState::Delivered, sent),
+        )?;
+        let near = rows(&mut tw, bob, false);
+        check_eq!(near[0]["issuer_name"], json!("Alice"));
+        check_eq!(near[0]["issuer_id"], json!(alice.to_string()));
+
+        tw.run(ObjId(1), &format!("@teleport {alice}={hold}"));
+        let events = tw.run(bob, "+orders");
+        let printed = tw.seen_by(&events, bob).join("\n");
+        check!(printed.contains("an unidentified sender"), "{printed}");
+        let apart = rows(&mut tw, bob, false);
+        check_eq!(apart.len(), 1);
+        check!(apart[0]["issuer_name"].is_null(), "{apart:?}");
+        check!(apart[0]["issuer_id"].is_null(), "{apart:?}");
+        check_eq!(apart[0]["recipient_name"], json!("Bob"));
+        // The far end is no better known to the sender.
+        let sender = rows(&mut tw, alice, false);
+        check!(sender[0]["recipient_name"].is_null(), "{sender:?}");
+        check!(sender[0]["recipient_id"].is_null(), "{sender:?}");
+        Ok(())
+    }
+
+    /// B-524: what only `@faction/show` prints goes only to staff.
+    #[test]
+    fn the_backer_of_a_faction_and_the_strength_of_a_hold_are_for_staff() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let state = tw
+            .world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?;
+        let mut guild = Faction::new(FactionId(1), "Freeport Guild");
+        guild.org = Some(OrgId(77));
+        state.factions.insert(FactionId(1), guild);
+        state.regions.insert(
+            RegionId(10),
+            Region {
+                id: RegionId(10),
+                name: SmolStr::new("Ceres Docks"),
+                note: String::new(),
+                zones: Vec::new(),
+                atlas: None,
+            },
+        );
+        state.control.insert(
+            RegionId(10),
+            vec![ControlRecord {
+                region: RegionId(10),
+                faction: FactionId(1),
+                kind: ControlKind::DeFacto,
+                strength: 4,
+                contested_by: Vec::new(),
+                visibility: Visibility::Public,
+                since_ic: 1_000,
+            }],
+        );
+        let w = &tw.engine().world;
+        let player = build_port_network_frame(w, alice, &PortNetworkParams::default());
+        let hold = &player["regions"][0]["control"][0];
+        check_eq!(hold["faction_name"], json!("Freeport Guild"));
+        check!(hold["since_date"].is_string(), "{hold}");
+        for withheld in ["strength", "visibility", "since_ic"] {
+            check!(hold[withheld].is_null(), "{withheld}: {hold}");
+        }
+        check!(player["factions"][0]["org_id"].is_null(), "{player}");
+
+        let staff = build_port_network_frame(w, ObjId(1), &PortNetworkParams::default());
+        check_eq!(staff["factions"][0]["org_id"], json!(77));
+        check_eq!(staff["regions"][0]["control"][0]["strength"], json!(4));
+        Ok(())
+    }
+
+    /// B-550: a suspended member keeps the record and loses the sight of it.
+    #[test]
+    fn a_suspended_member_does_not_see_a_hidden_organizations_stances() -> TestResult {
+        use mush_org::{MembershipStatus, OrgAction, OrgMembership, OrgMutationOp};
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let god = ObjId(1);
+        tw.run(god, "@org/create SecretSyndicate");
+        tw.run(god, "@org/status SecretSyndicate=active hidden=yes");
+        let org = tw
+            .engine()
+            .world
+            .module_state::<OrgStore>()
+            .and_then(|s| s.state().orgs().find(|o| o.name == "SecretSyndicate"))
+            .filter(|o| o.hidden)
+            .ok_or("a hidden organization")?
+            .id;
+        let state = tw
+            .world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?;
+        state
+            .factions
+            .insert(FactionId(1), Faction::new(FactionId(1), "Freeport Guild"));
+        let (from, to) = (StanceSide::Org(org), StanceSide::Faction(FactionId(1)));
+        state.stances.insert(
+            (from, to),
+            StanceRow {
+                from,
+                to,
+                stance: Stance::Hostile,
+                declared_by: god,
+                at: 500,
+            },
+        );
+        for (status, revision, seen) in [
+            (MembershipStatus::Active, 1, 1),
+            (MembershipStatus::Suspended, 2, 0),
+        ] {
+            let plan = mush_org::OrgMutationPlan::of(vec![OrgMutationOp::PutMembership {
+                membership: OrgMembership {
+                    org,
+                    member: alice,
+                    status,
+                    titles: Vec::new(),
+                    roles: std::collections::BTreeSet::new(),
+                    visibility: mush_org::Visibility::MembersKnow,
+                    since: 1_000,
+                    revision,
+                },
+            }]);
+            let mut out = mush_core::Outbox::new();
+            let engine = tw.engine_mut();
+            let mut ctx = mush_core::Ctx {
+                w: &mut engine.world,
+                actor: god,
+                switches: Default::default(),
+                args: Default::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some("org".into()),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            mush_org::submit(
+                &mut ctx,
+                &plan,
+                OrgAction {
+                    action: SmolStr::new_static("test.member"),
+                    org: Some(org),
+                    detail: json!({}),
+                },
+            )?;
+            let frame =
+                build_port_network_frame(&tw.engine().world, alice, &PortNetworkParams::default());
+            check_eq!(
+                frame["stances"].as_array().map(Vec::len),
+                Some(seen),
+                "{status:?}: {}",
+                frame["stances"]
+            );
+            // `+faction` lists a stance without the date it was declared.
+            check!(frame["stances"][0]["at"].is_null(), "{}", frame["stances"]);
+        }
         Ok(())
     }
 }
