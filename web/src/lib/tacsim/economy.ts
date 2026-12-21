@@ -60796,3 +60796,129 @@ export function buildEconomyEventObserverRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface EconomyJournalFoldRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyJournalFoldRulesPlan {
+  titleChangingEffectKindsCount: number;
+  boxedBootAuditFamiliesCount: number;
+  bootAndLiveStoreShareOneFoldFunction: boolean;
+  writeTimeShadowDriftCheckedBeforeCheckpoint: boolean;
+  oldCheckpointsOmitSparseProofsRequiringFullReplayForCommerce: boolean;
+  rules: EconomyJournalFoldRuleRow[];
+  status: "economy_journal_fold_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyJournalFoldRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyJournalFoldRulesPlan {
+  const rules: EconomyJournalFoldRuleRow[] = [
+    {
+      id: "single_fold_entry_function_shared_by_boot_replay_and_live_store",
+      label: "One Shared FoldState::fold_entry Function Drives Both Boot Replay & Live Shadow",
+      valueText: "Boot & live store cannot disagree · Checkpoint body seeds FoldState · Only tail folded on boot",
+      detail: "Balances, holds, titles, reservations, custody marks, consumed approvals, reversals, and allocator high-water marks derive from one FoldState::fold_entry function shared by boot and the live store's write-time drift shadow.",
+    },
+    {
+      id: "bounded_title_lineage_delta_on_created_and_title_transferred",
+      label: "Bounded TitleLineageDelta Tracks Created & TitleTransferred Under Exact Sequence",
+      valueText: "2 title-changing AssetEffectKind arms (Created, TitleTransferred) · Matches before applying sparse delta",
+      detail: "Prepared participant legs compute exact bounded TitleLineageDelta patches across Created and TitleTransferred effects, matching journal sequence and effect index against FoldState before applying.",
+    },
+    {
+      id: "boxed_boot_audit_families_and_sparse_checkpoint_commerce_replay_gate",
+      label: "Boxed Boot-Frame Audits (2) & Full-Replay Gate For Omitted Sparse Commerce Proofs",
+      valueText: "CharterTransfer & BayReceipt audits boxed for stack cap · Missing sparse proofs require full replay for commerce",
+      detail: "Large charter-transfer and bay-refit receipt audits are boxed so FoldState stays inside the boot-frame stack limit, while older checkpoints omitting sparse filing or purchase proofs stay readable outside commerce until a full replay opens them.",
+    },
+  ];
+  return {
+    titleChangingEffectKindsCount: 2,
+    boxedBootAuditFamiliesCount: 2,
+    bootAndLiveStoreShareOneFoldFunction: true,
+    writeTimeShadowDriftCheckedBeforeCheckpoint: true,
+    oldCheckpointsOmitSparseProofsRequiringFullReplayForCommerce: true,
+    rules,
+    status: "economy_journal_fold_rules_ready",
+    statusLabel: "Single Boot/Live Fold · 2 Title-Lineage Effects · 2 Boxed Audits · Replay Gate",
+    advisoryNote:
+      "Economy derives balances, holds, titles, and allocator marks through one shared FoldState::fold_entry function for both boot and live write-time shadow drift checks, bounding TitleLineageDelta to Created/TitleTransferred and gating commerce on full replay when sparse proofs are omitted.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface EconomyBootReplayRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyBootReplayRulesPlan {
+  bootExtraReconciliationPassesCount: number;
+  laggingProjectionSilentlyReDerivedToJournalHead: boolean;
+  driftAheadOrConservationBreakLatchesDurableFreeze: boolean;
+  missingAssetDocRebuildsFrozenUnjournaledDocNotLoaded: boolean;
+  custodyNoneWarnsNeverFreezesSomeFalseFreezes: boolean;
+  metaPersistedEveryBootForDurableFreezeAndAllocatorFloors: boolean;
+  rules: EconomyBootReplayRuleRow[];
+  status: "economy_boot_replay_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildEconomyBootReplayRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyBootReplayRulesPlan {
+  const rules: EconomyBootReplayRuleRow[] = [
+    {
+      id: "directional_boot_reconciliation_heals_lag_and_freezes_drift_or_ahead",
+      label: "Directional Journal Reconciliation Heals Lagging Docs & Freezes Drift/Ahead State",
+      valueText: "Journal is sole authority · Lagging projection heals to head · Drift, ahead tail, or conservation break freezes",
+      detail: "Boot replays the authoritative journal directionally: projections merely lagging behind the journal heal silently, whereas disagreement at a claimed sequence, a projection ahead of the journal, or a conservation break latches a freeze with zero spending authority.",
+    },
+    {
+      id: "four_boot_reconciliation_passes_asset_vault_liveness_and_custody",
+      label: "4 Extra Boot Passes: Asset Projections, Vaults, Liveness & Custody Audit",
+      valueText: "Missing asset doc rebuilds frozen · Unjournaled doc ignored · Custody None warns only, Some(false) freezes",
+      detail: "Four post-replay passes protect titles and containers: missing journaled asset docs rebuild frozen (while unjournaled docs are ignored), invalid vaults freeze rather than delete, destroyed principals freeze titles, and custody Some(false) freezes while boot-order None only warns.",
+    },
+    {
+      id: "durable_freeze_latch_and_allocator_floors_persisted_every_boot",
+      label: "Durable Freeze Latch & Allocator Floors Persisted At End Of Every Boot",
+      valueText: "Stored freeze OR-ed with new faults · Allocators floored past journal & approval/obligation/contract keys",
+      detail: "Because healing drift on boot would otherwise make the next reboot look clean, stored meta.frozen ORs with new boot faults and persists every boot alongside monotonic allocator floors so only staff unfreeze clears the latch.",
+    },
+  ];
+  return {
+    bootExtraReconciliationPassesCount: 4,
+    laggingProjectionSilentlyReDerivedToJournalHead: true,
+    driftAheadOrConservationBreakLatchesDurableFreeze: true,
+    missingAssetDocRebuildsFrozenUnjournaledDocNotLoaded: true,
+    custodyNoneWarnsNeverFreezesSomeFalseFreezes: true,
+    metaPersistedEveryBootForDurableFreezeAndAllocatorFloors: true,
+    rules,
+    status: "economy_boot_replay_rules_ready",
+    statusLabel: "Directional Replay · 4 Passes (Asset/Vault/Live/Custody) · Durable Freeze & Floors",
+    advisoryNote:
+      "Economy boot replays the journal directionally—silently healing lagging projections while freezing drift, ahead tails, or conservation breaks—runs 4 extra reconciliation passes (assets, vaults, liveness, custody), and persists durable freeze and allocator floors every boot.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}

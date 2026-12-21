@@ -35531,6 +35531,51 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyEventObserverRuleRow { Id = "depth_cap_four_drop_guard_unwind_safety_and_level2_deduped_page", Label = "Depth Cap 4, Panic-Safe DropGuard & Level-2 Deduped DroppedPage Escalation", ValueText = "Max re-entrancy depth 4 · Thread-local DepthGuard unwinds on panic · Deduped DroppedPage subject", Detail = "A thread-local DepthGuard restores the counter even across observer panics, while chains reaching depth 4 drop safely and open one deduped level-2 escalation (using DroppedPage rather than Economy so freeze pages are never masked)." });
             return plan;
         }
+
+        public static EconomyJournalFoldRulesPlan BuildEconomyJournalFoldRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyJournalFoldRulesPlan
+            {
+                TitleChangingEffectKindsCount = 2,
+                BoxedBootAuditFamiliesCount = 2,
+                BootAndLiveStoreShareOneFoldFunction = true,
+                WriteTimeShadowDriftCheckedBeforeCheckpoint = true,
+                OldCheckpointsOmitSparseProofsRequiringFullReplayForCommerce = true,
+                Status = "economy_journal_fold_rules_ready",
+                StatusLabel = "Single Boot/Live Fold · 2 Title-Lineage Effects · 2 Boxed Audits · Replay Gate",
+                AdvisoryNote = "Economy derives balances, holds, titles, and allocator marks through one shared FoldState::fold_entry function for both boot and live write-time shadow drift checks, bounding TitleLineageDelta to Created/TitleTransferred and gating commerce on full replay when sparse proofs are omitted.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyJournalFoldRuleRow { Id = "single_fold_entry_function_shared_by_boot_replay_and_live_store", Label = "One Shared FoldState::fold_entry Function Drives Both Boot Replay & Live Shadow", ValueText = "Boot & live store cannot disagree · Checkpoint body seeds FoldState · Only tail folded on boot", Detail = "Balances, holds, titles, reservations, custody marks, consumed approvals, reversals, and allocator high-water marks derive from one FoldState::fold_entry function shared by boot and the live store's write-time drift shadow." });
+            plan.Rules.Add(new EconomyJournalFoldRuleRow { Id = "bounded_title_lineage_delta_on_created_and_title_transferred", Label = "Bounded TitleLineageDelta Tracks Created & TitleTransferred Under Exact Sequence", ValueText = "2 title-changing AssetEffectKind arms (Created, TitleTransferred) · Matches before applying sparse delta", Detail = "Prepared participant legs compute exact bounded TitleLineageDelta patches across Created and TitleTransferred effects, matching journal sequence and effect index against FoldState before applying." });
+            plan.Rules.Add(new EconomyJournalFoldRuleRow { Id = "boxed_boot_audit_families_and_sparse_checkpoint_commerce_replay_gate", Label = "Boxed Boot-Frame Audits (2) & Full-Replay Gate For Omitted Sparse Commerce Proofs", ValueText = "CharterTransfer & BayReceipt audits boxed for stack cap · Missing sparse proofs require full replay for commerce", Detail = "Large charter-transfer and bay-refit receipt audits are boxed so FoldState stays inside the boot-frame stack limit, while older checkpoints omitting sparse filing or purchase proofs stay readable outside commerce until a full replay opens them." });
+            return plan;
+        }
+
+        public static EconomyBootReplayRulesPlan BuildEconomyBootReplayRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyBootReplayRulesPlan
+            {
+                BootExtraReconciliationPassesCount = 4,
+                LaggingProjectionSilentlyReDerivedToJournalHead = true,
+                DriftAheadOrConservationBreakLatchesDurableFreeze = true,
+                MissingAssetDocRebuildsFrozenUnjournaledDocNotLoaded = true,
+                CustodyNoneWarnsNeverFreezesSomeFalseFreezes = true,
+                MetaPersistedEveryBootForDurableFreezeAndAllocatorFloors = true,
+                Status = "economy_boot_replay_rules_ready",
+                StatusLabel = "Directional Replay · 4 Passes (Asset/Vault/Live/Custody) · Durable Freeze & Floors",
+                AdvisoryNote = "Economy boot replays the journal directionally—silently healing lagging projections while freezing drift, ahead tails, or conservation breaks—runs 4 extra reconciliation passes (assets, vaults, liveness, custody), and persists durable freeze and allocator floors every boot.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new EconomyBootReplayRuleRow { Id = "directional_boot_reconciliation_heals_lag_and_freezes_drift_or_ahead", Label = "Directional Journal Reconciliation Heals Lagging Docs & Freezes Drift/Ahead State", ValueText = "Journal is sole authority · Lagging projection heals to head · Drift, ahead tail, or conservation break freezes", Detail = "Boot replays the authoritative journal directionally: projections merely lagging behind the journal heal silently, whereas disagreement at a claimed sequence, a projection ahead of the journal, or a conservation break latches a freeze with zero spending authority." });
+            plan.Rules.Add(new EconomyBootReplayRuleRow { Id = "four_boot_reconciliation_passes_asset_vault_liveness_and_custody", Label = "4 Extra Boot Passes: Asset Projections, Vaults, Liveness & Custody Audit", ValueText = "Missing asset doc rebuilds frozen · Unjournaled doc ignored · Custody None warns only, Some(false) freezes", Detail = "Four post-replay passes protect titles and containers: missing journaled asset docs rebuild frozen (while unjournaled docs are ignored), invalid vaults freeze rather than delete, destroyed principals freeze titles, and custody Some(false) freezes while boot-order None only warns." });
+            plan.Rules.Add(new EconomyBootReplayRuleRow { Id = "durable_freeze_latch_and_allocator_floors_persisted_every_boot", Label = "Durable Freeze Latch & Allocator Floors Persisted At End Of Every Boot", ValueText = "Stored freeze OR-ed with new faults · Allocators floored past journal & approval/obligation/contract keys", Detail = "Because healing drift on boot would otherwise make the next reboot look clean, stored meta.frozen ORs with new boot faults and persists every boot alongside monotonic allocator floors so only staff unfreeze clears the latch." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51668,5 +51713,54 @@ namespace TacSim.UI
         public string CheckCreditCommand = "+credit";
         public string CheckMarketCommand = "+market";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyJournalFoldRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyJournalFoldRulesPlan
+    {
+        public int TitleChangingEffectKindsCount = 2;
+        public int BoxedBootAuditFamiliesCount = 2;
+        public bool BootAndLiveStoreShareOneFoldFunction = true;
+        public bool WriteTimeShadowDriftCheckedBeforeCheckpoint = true;
+        public bool OldCheckpointsOmitSparseProofsRequiringFullReplayForCommerce = true;
+        public List<EconomyJournalFoldRuleRow> Rules { get; } = new List<EconomyJournalFoldRuleRow>();
+        public string Status = "economy_journal_fold_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyBootReplayRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyBootReplayRulesPlan
+    {
+        public int BootExtraReconciliationPassesCount = 4;
+        public bool LaggingProjectionSilentlyReDerivedToJournalHead = true;
+        public bool DriftAheadOrConservationBreakLatchesDurableFreeze = true;
+        public bool MissingAssetDocRebuildsFrozenUnjournaledDocNotLoaded = true;
+        public bool CustodyNoneWarnsNeverFreezesSomeFalseFreezes = true;
+        public bool MetaPersistedEveryBootForDurableFreezeAndAllocatorFloors = true;
+        public List<EconomyBootReplayRuleRow> Rules { get; } = new List<EconomyBootReplayRuleRow>();
+        public string Status = "economy_boot_replay_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
     }
 }
