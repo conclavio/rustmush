@@ -457,6 +457,8 @@ import {
   buildHullBayRecordAuthorityRulesAdvisor,
   buildStrategicRelayRadioMetricRulesAdvisor,
   buildLunaStarRelayContentRulesAdvisor,
+  buildPilotSheetSchemaRulesAdvisor,
+  buildDiceExpressionRollRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11045,5 +11047,42 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cnt.checkRelayPairCommand).toBe("+relaypair");
     expect(cnt.checkRelayStockCommand).toBe("+relaypair/stock");
     expect(cnt.checkRelayFleetCommand).toBe("+relayfleet");
+  });
+
+  it("Wave WE: exposes pilot sheet schema (tacsim v1, 3 sections / 8 fields, zero vitals) and dice-expression roll (strict limits, turn-gated, shared RNG) rules", () => {
+    // 1. Pilot Sheet Schema
+    const sch = buildPilotSheetSchemaRulesAdvisor({});
+    expect(sch.status).toBe("pilot_sheet_schema_rules_ready");
+    expect(sch.rulesetId).toBe("tacsim");
+    expect(sch.schemaVersion).toBe(1);
+    expect(sch.sectionsCount).toBe(3);
+    expect(sch.fieldsCount).toBe(8);
+    expect(sch.ratingsCount).toBe(3);
+    expect(sch.ratingMin).toBe(1);
+    expect(sch.ratingMax).toBe(5);
+    expect(sch.nameMaxLen).toBe(64);
+    expect(sch.callsignMaxLen).toBe(24);
+    expect(sch.conceptMaxLen).toBe(120);
+    expect(sch.reputationMin).toBe(-5);
+    expect(sch.reputationMax).toBe(5);
+    expect(sch.standingFieldsStaffOnly).toBe(true);
+    expect(sch.zeroVitalsOrHealthTrack).toBe(true);
+    expect(sch.rules).toHaveLength(3);
+    expect(sch.checkShipCommand).toBe("+ship");
+    expect(sch.checkQuestCommand).toBe("+quest");
+    expect(sch.checkCreditCommand).toBe("+credit");
+
+    // 2. Generic Dice-Expression Roll Evaluator
+    const rol = buildDiceExpressionRollRulesAdvisor({});
+    expect(rol.status).toBe("dice_expression_roll_rules_ready");
+    expect(rol.turnGatedInTimestopScenes).toBe(true);
+    expect(rol.refusesOversizedRatherThanSilentCap).toBe(true);
+    expect(rol.droppedDiceShownInParentheses).toBe(true);
+    expect(rol.sharesSeededStreamWithNpcChecks).toBe(true);
+    expect(rol.tacticalCombatNeverTouchesDice).toBe(true);
+    expect(rol.rules).toHaveLength(3);
+    expect(rol.checkQuestCommand).toBe("+quest");
+    expect(rol.checkShipCommand).toBe("+ship");
+    expect(rol.checkCrewCommand).toBe("+sortie/crew");
   });
 });

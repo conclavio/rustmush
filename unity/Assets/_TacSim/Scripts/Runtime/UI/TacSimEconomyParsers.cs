@@ -31715,6 +31715,59 @@ namespace TacSim.UI
             plan.Rules.Add(new LunaStarRelayContentRuleRow { Id = "narrow_v1_migration_and_2312_common_carrier_charter", Label = "Narrow v1->v2+ Migration & 2312 Settlement Common-Carrier Charter", ValueText = "Exact v1 slice or complete v2+ only · Preserves private pairs & loss · Independent sanctions survive cure", Detail = "Migration recognizes only the exact historical v1 slice or complete v2+ topology—refusing partial or conflicting public expansions while preserving private pairs and physical loss—under the 2312 Settlement charter where independent sanctions survive an arrears cure." });
             return plan;
         }
+
+        public static PilotSheetSchemaRulesPlan BuildPilotSheetSchemaRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PilotSheetSchemaRulesPlan
+            {
+                RulesetId = "tacsim",
+                SchemaVersion = 1,
+                SectionsCount = 3,
+                FieldsCount = 8,
+                RatingsCount = 3,
+                RatingMin = 1,
+                RatingMax = 5,
+                NameMaxLen = 64,
+                CallsignMaxLen = 24,
+                ConceptMaxLen = 120,
+                ReputationMin = -5,
+                ReputationMax = 5,
+                StandingFieldsStaffOnly = true,
+                ZeroVitalsOrHealthTrack = true,
+                Status = "pilot_sheet_schema_rules_ready",
+                StatusLabel = "tacsim v1 · 3 Sections / 8 Fields · 3 Ratings (1–5) · Staff Standing (-5..+5) · Zero Vitals",
+                AdvisoryNote = "The tacsim v1 pilot sheet defines 3 sections and 8 fields: identity (name <= 64, callsign <= 24, concept <= 120), 3 pilot ratings (gunnery, piloting, sensors, dots 1–5 defaulting to 1), and staff-only standing (certifications map + reputation -5..+5), with zero health tracks or vitals.",
+                CheckShipCommand = "+ship",
+                CheckQuestCommand = "+quest",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new PilotSheetSchemaRuleRow { Id = "three_sections_eight_fields_identity_ratings_standing", Label = "Three Sections, Eight Fields (Identity, Ratings 1–5 & Staff-Only Standing)", ValueText = "tacsim v1 · identity (name<=64, callsign<=24, concept<=120) · ratings (3x 1–5) · standing (2 staff-only)", Detail = "The entire 2350 pilot sheet consists of three sections and eight fields: identity text fields (name up to 64, callsign up to 24, concept up to 120 chars), three 1–5 dot pilot ratings (gunnery, piloting, sensors), and staff-only standing fields (certifications map up to 32 chars and reputation from -5 to +5)." });
+            plan.Rules.Add(new PilotSheetSchemaRuleRow { Id = "default_stock_ratings_at_one_and_staff_only_standing", Label = "Every Rating Defaults to 1; Standing Fields Strictly Staff-Only", ValueText = "gunnery/piloting/sensors default 1 · reputation defaults 0 (-5..+5) · players cannot self-grant standing", Detail = "Every pilot rating defaults to 1 dot so even a character without chargen answers the stock rating of 1 during combat resolution, while certifications and Concordat reputation are strictly staff-only and never part of chargen budgets." });
+            plan.Rules.Add(new PilotSheetSchemaRuleRow { Id = "zero_vitals_health_tracks_money_or_xp_on_sheet", Label = "Zero Vitals, Health Tracks, Money, or XP — Single-Authority Separation", ValueText = "No register_vitals · No health track (M32 cells own hull truth) · Money lives on economy ledger", Detail = "The sheet deliberately omits health tracks, vitals feeds, money, and XP so M32 TacticalUnit cells remain the sole damage authority and economy ledgers remain the sole money authority." });
+            return plan;
+        }
+
+        public static DiceExpressionRollRulesPlan BuildDiceExpressionRollRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DiceExpressionRollRulesPlan
+            {
+                TurnGatedInTimestopScenes = true,
+                RefusesOversizedRatherThanSilentCap = true,
+                DroppedDiceShownInParentheses = true,
+                SharesSeededStreamWithNpcChecks = true,
+                TacticalCombatNeverTouchesDice = true,
+                Status = "dice_expression_roll_rules_ready",
+                StatusLabel = "Plain Expressions (2d6 / 4d6kh3) · Strict Limit Refusal · Turn-Gated · Shared Seeded RNG",
+                AdvisoryNote = "The generic roll evaluator runs standard expressions (2d6, 3d6+2, 4d6kh3 with dropped dice in parentheses), strictly refuses oversized expressions before evaluation, gates rolls to active turns in timestop scenes, shares the seeded RNG with NPC checks, and stays completely separate from keyed-hash combat draws.",
+                CheckQuestCommand = "+quest",
+                CheckShipCommand = "+ship",
+                CheckCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new DiceExpressionRollRuleRow { Id = "generic_dice_expression_only_no_legacy_pools", Label = "Generic Dice Expressions Only (2d6, 3d6+2, 4d6kh3) — Tactical Combat Uses Keyed Hash", ValueText = "Plain dice expressions · Dropped dice in (x) · Zero legacy pools, wound penalties, or combat dice", Detail = "The generic roll verb evaluates standard expressions (such as 2d6, 3d6+2, or 4d6kh3 with dropped dice rendered in parentheses) and carries no legacy pools, specialties, or wound penalties; tactical combat resolves via keyed-hash hit curves and never touches dice." });
+            plan.Rules.Add(new DiceExpressionRollRuleRow { Id = "strict_pre_eval_limits_refuse_oversized_expressions", Label = "Strict Pre-Eval Limit Check Refuses Oversized Expressions Explicitly", ValueText = "RollLimits checked before eval · Oversized rolls (e.g. 9999d6) refused, never silently truncated", Detail = "Dice expression limits are verified strictly before evaluation so oversized requests are rejected with an explicit one-line error instead of silently returning a truncated roll." });
+            plan.Rules.Add(new DiceExpressionRollRuleRow { Id = "turn_gated_in_scenes_and_shared_seeded_rng_stream", Label = "Turn-Gated Inside Timestop Scenes & Shared Seeded RNG With NPC Checks", ValueText = "SceneClass::Turn gated · Broadcasts roll narration to room · Same seeded RNG as NPC check(rating)", Detail = "Inside a turn-based scene, rolling is gated to the roller's turn and emitted as room narration (falling back to actor notice if unlocated), drawing from the exact same seeded PilotSheetState RNG stream as NPC skill checks." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43716,5 +43769,62 @@ namespace TacSim.UI
         public string CheckRelayPairCommand = "+relaypair";
         public string CheckRelayStockCommand = "+relaypair/stock";
         public string CheckRelayFleetCommand = "+relayfleet";
+    }
+
+    public sealed class PilotSheetSchemaRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PilotSheetSchemaRulesPlan
+    {
+        public string RulesetId = "tacsim";
+        public int SchemaVersion = 1;
+        public int SectionsCount = 3;
+        public int FieldsCount = 8;
+        public int RatingsCount = 3;
+        public int RatingMin = 1;
+        public int RatingMax = 5;
+        public int NameMaxLen = 64;
+        public int CallsignMaxLen = 24;
+        public int ConceptMaxLen = 120;
+        public int ReputationMin = -5;
+        public int ReputationMax = 5;
+        public bool StandingFieldsStaffOnly = true;
+        public bool ZeroVitalsOrHealthTrack = true;
+        public List<PilotSheetSchemaRuleRow> Rules { get; } = new List<PilotSheetSchemaRuleRow>();
+        public string Status = "pilot_sheet_schema_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckQuestCommand = "+quest";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class DiceExpressionRollRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DiceExpressionRollRulesPlan
+    {
+        public bool TurnGatedInTimestopScenes = true;
+        public bool RefusesOversizedRatherThanSilentCap = true;
+        public bool DroppedDiceShownInParentheses = true;
+        public bool SharesSeededStreamWithNpcChecks = true;
+        public bool TacticalCombatNeverTouchesDice = true;
+        public List<DiceExpressionRollRuleRow> Rules { get; } = new List<DiceExpressionRollRuleRow>();
+        public string Status = "dice_expression_roll_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckQuestCommand = "+quest";
+        public string CheckShipCommand = "+ship";
+        public string CheckCrewCommand = "+sortie/crew";
     }
 }

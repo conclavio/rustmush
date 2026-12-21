@@ -532,6 +532,8 @@
     buildHullBayRecordAuthorityRulesAdvisor,
     buildStrategicRelayRadioMetricRulesAdvisor,
     buildLunaStarRelayContentRulesAdvisor,
+    buildPilotSheetSchemaRulesAdvisor,
+    buildDiceExpressionRollRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4040,6 +4042,12 @@
   );
   const liveLunaStarRelayContentRules = $derived(
     buildLunaStarRelayContentRulesAdvisor(app.tacsim.trade),
+  );
+  const livePilotSheetSchemaRules = $derived(
+    buildPilotSheetSchemaRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDiceExpressionRollRules = $derived(
+    buildDiceExpressionRollRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22015,6 +22023,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveLunaStarRelayContentRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Pilot Sheet Schema (tacsim v1 · 3 Sections / 8 Fields · Zero Vitals)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePilotSheetSchemaRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePilotSheetSchemaRules.checkQuestCommand)}>
+                      Quests
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePilotSheetSchemaRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="pilot sheet schema tacsim v1 3 sections 8 fields 3 ratings 1 to 5 staff only standing and zero vitals health track rules">
+                  <div class="order-card-head">
+                    <strong>Pilot Sheet Schema</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePilotSheetSchemaRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePilotSheetSchemaRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Dice-Expression Roll Evaluator &amp; Strict Pre-Eval Limit Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDiceExpressionRollRules.checkQuestCommand)}>
+                      Quests
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDiceExpressionRollRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDiceExpressionRollRules.checkCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="generic dice expression roll evaluator strict pre eval limit refusal dropped dice formatting turn gating and shared seeded rng rules">
+                  <div class="order-card-head">
+                    <strong>Dice Roll Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDiceExpressionRollRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDiceExpressionRollRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

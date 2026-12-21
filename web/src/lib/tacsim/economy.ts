@@ -50236,3 +50236,145 @@ export function buildLunaStarRelayContentRulesAdvisor(
     checkRelayFleetCommand: "+relayfleet",
   };
 }
+
+export interface PilotSheetSchemaRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PilotSheetSchemaRulesPlan {
+  rulesetId: string;
+  schemaVersion: number;
+  sectionsCount: number;
+  fieldsCount: number;
+  ratingsCount: number;
+  ratingMin: number;
+  ratingMax: number;
+  nameMaxLen: number;
+  callsignMaxLen: number;
+  conceptMaxLen: number;
+  reputationMin: number;
+  reputationMax: number;
+  standingFieldsStaffOnly: boolean;
+  zeroVitalsOrHealthTrack: boolean;
+  rules: PilotSheetSchemaRuleRow[];
+  status: "pilot_sheet_schema_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkQuestCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildPilotSheetSchemaRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PilotSheetSchemaRulesPlan {
+  const rules: PilotSheetSchemaRuleRow[] = [
+    {
+      id: "three_sections_eight_fields_identity_ratings_standing",
+      label: "Three Sections, Eight Fields (Identity, Ratings 1–5 & Staff-Only Standing)",
+      valueText: "tacsim v1 · identity (name<=64, callsign<=24, concept<=120) · ratings (3x 1–5) · standing (2 staff-only)",
+      detail: "The entire 2350 pilot sheet consists of three sections and eight fields: identity text fields (name up to 64, callsign up to 24, concept up to 120 chars), three 1–5 dot pilot ratings (gunnery, piloting, sensors), and staff-only standing fields (certifications map up to 32 chars and reputation from -5 to +5).",
+    },
+    {
+      id: "default_stock_ratings_at_one_and_staff_only_standing",
+      label: "Every Rating Defaults to 1; Standing Fields Strictly Staff-Only",
+      valueText: "gunnery/piloting/sensors default 1 · reputation defaults 0 (-5..+5) · players cannot self-grant standing",
+      detail: "Every pilot rating defaults to 1 dot so even a character without chargen answers the stock rating of 1 during combat resolution, while certifications and Concordat reputation are strictly staff-only and never part of chargen budgets.",
+    },
+    {
+      id: "zero_vitals_health_tracks_money_or_xp_on_sheet",
+      label: "Zero Vitals, Health Tracks, Money, or XP — Single-Authority Separation",
+      valueText: "No register_vitals · No health track (M32 cells own hull truth) · Money lives on economy ledger",
+      detail: "The sheet deliberately omits health tracks, vitals feeds, money, and XP so M32 TacticalUnit cells remain the sole damage authority and economy ledgers remain the sole money authority.",
+    },
+  ];
+  return {
+    rulesetId: "tacsim",
+    schemaVersion: 1,
+    sectionsCount: 3,
+    fieldsCount: 8,
+    ratingsCount: 3,
+    ratingMin: 1,
+    ratingMax: 5,
+    nameMaxLen: 64,
+    callsignMaxLen: 24,
+    conceptMaxLen: 120,
+    reputationMin: -5,
+    reputationMax: 5,
+    standingFieldsStaffOnly: true,
+    zeroVitalsOrHealthTrack: true,
+    rules,
+    status: "pilot_sheet_schema_rules_ready",
+    statusLabel: "tacsim v1 · 3 Sections / 8 Fields · 3 Ratings (1–5) · Staff Standing (-5..+5) · Zero Vitals",
+    advisoryNote:
+      "The tacsim v1 pilot sheet defines 3 sections and 8 fields: identity (name <= 64, callsign <= 24, concept <= 120), 3 pilot ratings (gunnery, piloting, sensors, dots 1–5 defaulting to 1), and staff-only standing (certifications map + reputation -5..+5), with zero health tracks or vitals.",
+    checkShipCommand: "+ship",
+    checkQuestCommand: "+quest",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface DiceExpressionRollRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface DiceExpressionRollRulesPlan {
+  turnGatedInTimestopScenes: boolean;
+  refusesOversizedRatherThanSilentCap: boolean;
+  droppedDiceShownInParentheses: boolean;
+  sharesSeededStreamWithNpcChecks: boolean;
+  tacticalCombatNeverTouchesDice: boolean;
+  rules: DiceExpressionRollRuleRow[];
+  status: "dice_expression_roll_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkQuestCommand: string;
+  checkShipCommand: string;
+  checkCrewCommand: string;
+}
+
+export function buildDiceExpressionRollRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): DiceExpressionRollRulesPlan {
+  const rules: DiceExpressionRollRuleRow[] = [
+    {
+      id: "generic_dice_expression_only_no_legacy_pools",
+      label: "Generic Dice Expressions Only (2d6, 3d6+2, 4d6kh3) — Tactical Combat Uses Keyed Hash",
+      valueText: "Plain dice expressions · Dropped dice in (x) · Zero legacy pools, wound penalties, or combat dice",
+      detail: "The generic roll verb evaluates standard expressions (such as 2d6, 3d6+2, or 4d6kh3 with dropped dice rendered in parentheses) and carries no legacy pools, specialties, or wound penalties; tactical combat resolves via keyed-hash hit curves and never touches dice.",
+    },
+    {
+      id: "strict_pre_eval_limits_refuse_oversized_expressions",
+      label: "Strict Pre-Eval Limit Check Refuses Oversized Expressions Explicitly",
+      valueText: "RollLimits checked before eval · Oversized rolls (e.g. 9999d6) refused, never silently truncated",
+      detail: "Dice expression limits are verified strictly before evaluation so oversized requests are rejected with an explicit one-line error instead of silently returning a truncated roll.",
+    },
+    {
+      id: "turn_gated_in_scenes_and_shared_seeded_rng_stream",
+      label: "Turn-Gated Inside Timestop Scenes & Shared Seeded RNG With NPC Checks",
+      valueText: "SceneClass::Turn gated · Broadcasts roll narration to room · Same seeded RNG as NPC check(rating)",
+      detail: "Inside a turn-based scene, rolling is gated to the roller's turn and emitted as room narration (falling back to actor notice if unlocated), drawing from the exact same seeded PilotSheetState RNG stream as NPC skill checks.",
+    },
+  ];
+  return {
+    turnGatedInTimestopScenes: true,
+    refusesOversizedRatherThanSilentCap: true,
+    droppedDiceShownInParentheses: true,
+    sharesSeededStreamWithNpcChecks: true,
+    tacticalCombatNeverTouchesDice: true,
+    rules,
+    status: "dice_expression_roll_rules_ready",
+    statusLabel: "Plain Expressions (2d6 / 4d6kh3) · Strict Limit Refusal · Turn-Gated · Shared Seeded RNG",
+    advisoryNote:
+      "The generic roll evaluator runs standard expressions (2d6, 3d6+2, 4d6kh3 with dropped dice in parentheses), strictly refuses oversized expressions before evaluation, gates rolls to active turns in timestop scenes, shares the seeded RNG with NPC checks, and stays completely separate from keyed-hash combat draws.",
+    checkQuestCommand: "+quest",
+    checkShipCommand: "+ship",
+    checkCrewCommand: "+sortie/crew",
+  };
+}
