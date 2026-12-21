@@ -2598,6 +2598,15 @@ namespace TacSim.UI
         private Button _prtSrvChartBtn;
         public MindNativeKernelWrappersRulesPlan LatestMindNativeKernelWrappersRules { get; private set; }
         public SurveyStandingReceiptsRulesPlan LatestSurveyStandingReceiptsRules { get; private set; }
+        // Wave WV (PR 235): Pure Surface Mining Yield & Pace + Public Desk Affiliations
+        private Button _srfMinTvBtn;
+        private Button _srfMinChartBtn;
+        private Button _srfMinSurveyBtn;
+        private Button _prtRelCoopBtn;
+        private Button _prtRelSurveyBtn;
+        private Button _prtRelMarketBtn;
+        public SurfaceMineYieldPaceRulesPlan LatestSurfaceMineYieldPaceRules { get; private set; }
+        public PortPublicDeskAffiliationsRulesPlan LatestPortPublicDeskAffiliationsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5074,6 +5083,12 @@ namespace TacSim.UI
                 "prt_srv_survey" => _prtSrvSurveyBtn,
                 "prt_srv_coop" => _prtSrvCoopBtn,
                 "prt_srv_chart" => _prtSrvChartBtn,
+                "srf_min_tv" => _srfMinTvBtn,
+                "srf_min_chart" => _srfMinChartBtn,
+                "srf_min_survey" => _srfMinSurveyBtn,
+                "prt_rel_coop" => _prtRelCoopBtn,
+                "prt_rel_survey" => _prtRelSurveyBtn,
+                "prt_rel_market" => _prtRelMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8121,6 +8136,14 @@ namespace TacSim.UI
             _prtSrvSurveyBtn = null;
             _prtSrvCoopBtn = null;
             _prtSrvChartBtn = null;
+            LatestSurfaceMineYieldPaceRules = null;
+            LatestPortPublicDeskAffiliationsRules = null;
+            _srfMinTvBtn = null;
+            _srfMinChartBtn = null;
+            _srfMinSurveyBtn = null;
+            _prtRelCoopBtn = null;
+            _prtRelSurveyBtn = null;
+            _prtRelMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14695,6 +14718,14 @@ namespace TacSim.UI
             _prtSrvSurveyBtn = null;
             _prtSrvCoopBtn = null;
             _prtSrvChartBtn = null;
+            LatestSurfaceMineYieldPaceRules = null;
+            LatestPortPublicDeskAffiliationsRules = null;
+            _srfMinTvBtn = null;
+            _srfMinChartBtn = null;
+            _srfMinSurveyBtn = null;
+            _prtRelCoopBtn = null;
+            _prtRelSurveyBtn = null;
+            _prtRelMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23595,6 +23626,37 @@ namespace TacSim.UI
                 SetRect(_prtSrvCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtSrvChartBtn = CreateButton(srvcWu.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srvChartCmdWu));
                 SetRect(_prtSrvChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WV (PR 235): Pure Surface Mining Yield & Pace + Public Desk Affiliations
+                LatestSurfaceMineYieldPaceRules = TacSimEconomyParsers.BuildSurfaceMineYieldPaceRulesAdvisor(tradeForIndustry);
+                var minWv = LatestSurfaceMineYieldPaceRules;
+                var mincWv = CreateCardRow(_industryOrderCardsRoot, "SurfaceMineYieldPaceCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var minlWv = CreateText(mincWv.transform, $"[MINE YIELDS: {minWv.StatusLabel}] {minWv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(minlWv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string minTvCmdWv = minWv.CheckTvCommand;
+                string minChartCmdWv = minWv.CheckGroundChartCommand;
+                string minSurveyCmdWv = minWv.CheckSurveyCommand;
+                _srfMinTvBtn = CreateButton(mincWv.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(minTvCmdWv));
+                SetRect(_srfMinTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _srfMinChartBtn = CreateButton(mincWv.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(minChartCmdWv));
+                SetRect(_srfMinChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _srfMinSurveyBtn = CreateButton(mincWv.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(minSurveyCmdWv));
+                SetRect(_srfMinSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortPublicDeskAffiliationsRules = TacSimEconomyParsers.BuildPortPublicDeskAffiliationsRulesAdvisor(tradeForIndustry);
+                var relWv = LatestPortPublicDeskAffiliationsRules;
+                var relcWv = CreateCardRow(_industryOrderCardsRoot, "PortPublicDeskAffiliationsCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var rellWv = CreateText(relcWv.transform, $"[PUBLIC DESKS: {relWv.StatusLabel}] {relWv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rellWv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string relCoopCmdWv = relWv.CheckCoopCommand;
+                string relSurveyCmdWv = relWv.CheckSurveyCommand;
+                string relMarketCmdWv = relWv.CheckMarketCommand;
+                _prtRelCoopBtn = CreateButton(relcWv.transform, "CO-OP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(relCoopCmdWv));
+                SetRect(_prtRelCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtRelSurveyBtn = CreateButton(relcWv.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(relSurveyCmdWv));
+                SetRect(_prtRelSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtRelMarketBtn = CreateButton(relcWv.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(relMarketCmdWv));
+                SetRect(_prtRelMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

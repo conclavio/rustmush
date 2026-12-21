@@ -491,6 +491,8 @@ import {
   buildPortHouseConsumeSinkRulesAdvisor,
   buildMindNativeKernelWrappersRulesAdvisor,
   buildSurveyStandingReceiptsRulesAdvisor,
+  buildSurfaceMineYieldPaceRulesAdvisor,
+  buildPortPublicDeskAffiliationsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11586,5 +11588,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(srv.checkSurveyCommand).toBe("+survey");
     expect(srv.checkCoopCommand).toBe("+coop");
     expect(srv.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave WV: exposes pure surface mining yields (3 t blind room, 24 t cap, 8-step end) and public desk affiliations (2 desks, content-latch, one-time marker) rules", () => {
+    // 1. Pure Surface Mining Yield & Pace
+    const min = buildSurfaceMineYieldPaceRulesAdvisor({});
+    expect(min.status).toBe("surface_mine_yield_pace_rules_ready");
+    expect(min.mk1BlindRoomTonnes).toBe(3);
+    expect(min.maxPocketTonnes).toBe(24);
+    expect(min.boundStopCausesCount).toBe(4);
+    expect(min.runEndPrecedenceLevelsCount).toBe(8);
+    expect(min.terrainSetsPacePocketSetsTonnes).toBe(true);
+    expect(min.rules).toHaveLength(3);
+    expect(min.checkTvCommand).toBe("+tv");
+    expect(min.checkGroundChartCommand).toBe("+chart/ground");
+    expect(min.checkSurveyCommand).toBe("+survey");
+
+    // 2. Public Desk Affiliations
+    const rel = buildPortPublicDeskAffiliationsRulesAdvisor({});
+    expect(rel.status).toBe("port_public_desk_affiliations_rules_ready");
+    expect(rel.authoredCeresDesksCount).toBe(2);
+    expect(rel.boundByContentLatchNotName).toBe(true);
+    expect(rel.oneTimeMarkerSurvivesStaffEdits).toBe(true);
+    expect(rel.independentOfIntelAndMembership).toBe(true);
+    expect(rel.rules).toHaveLength(3);
+    expect(rel.checkCoopCommand).toBe("+coop");
+    expect(rel.checkSurveyCommand).toBe("+survey");
+    expect(rel.checkMarketCommand).toBe("+market");
   });
 });
