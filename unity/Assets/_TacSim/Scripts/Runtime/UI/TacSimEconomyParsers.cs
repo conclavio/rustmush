@@ -33108,6 +33108,57 @@ namespace TacSim.UI
             plan.Rules.Add(new MarketPriceHistoryRuleRow { Id = "wire_validation_enforces_strictly_rising_periods_and_positive_bounded_points", Label = "Strict Decode Invariants Enforce Rising Periods, Positive Prices & Factor Bounds", ValueText = "Rejects >24 periods, duplicate/non-rising periods, non-positive prices, or out-of-band factors on load", Detail = "SeriesWire validation rejects malformed history documents carrying more than 24 periods, non-monotonic period numbers, zero/negative prices, or factors outside the 500–2,000 permille band." });
             return plan;
         }
+
+        public static IndustryFacilityCostRulesPlan BuildIndustryFacilityCostRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryFacilityCostRulesPlan
+            {
+                MinorPerCredit = 100,
+                SecsPerWorkUnit = 3600,
+                WorkUnitsPerDay = 24,
+                DaysPerYear = 365,
+                MaxCapitalMajor = 10000000000L,
+                MaxLifetimeYears = 200,
+                MaxStaff = 10000,
+                MaxWageMajor = 100000,
+                MaxMarginPermille = 5000,
+                BillsByWorkUnitNeverWholeSlotDay = true,
+                MillsExcludedFromCostModel = true,
+                Status = "industry_facility_cost_model_rules_ready",
+                StatusLabel = "3,600 IC s Work Unit · 24 Slot-Hr/Day · Whole-Credit Margin Floor · Up to 5x Margin",
+                AdvisoryNote = "Facility pricing converts capital write-off, annual upkeep permille, and daily payroll into integer centicredit slot-hours billed strictly per IC-hour work unit (never whole slot-days), enforcing a zero-margin whole-credit fee floor while keeping ratio-margin house mills outside the cost model.",
+                CheckWorksCommand = "+works",
+                CheckYardCommand = "+yard",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new IndustryFacilityCostRuleRow { Id = "integer_daily_cost_and_per_work_unit_slot_hour_billing", Label = "Integer Daily Cost & Slot-Hour Billing Per IC Hour Work Unit", ValueText = "100 minor/cr · 3,600 IC s/work unit · 24 work units/day · 365 days/year · Billed per work unit, never whole slot-day", Detail = "Facility cost turns capital write-off, annual upkeep permille, and staff payroll into integer centicredit daily cost divided across slots and 24 IC hours per day, billing strictly per IC-hour work unit rather than whole slot-days." });
+            plan.Rules.Add(new IndustryFacilityCostRuleRow { Id = "whole_credit_fee_floor_at_zero_margin_and_authored_bounds", Label = "Whole-Credit Fee Floor at Zero Margin & Authored Parameter Bounds", ValueText = "Capital 1..10B cr · Lifetime 1..200 yr · Upkeep 0..1,000‰ · Staff 0..10k · Wage 0..100k cr · Margin 0..5,000‰ (5x)", Detail = "Fees multiply work units by exact fractional slot-hours and operator margin (up to 5,000 permille) before rounding up to whole credits; the zero-margin floor is enforced as the minimum operator price." });
+            plan.Rules.Add(new IndustryFacilityCostRuleRow { Id = "house_mills_outside_slot_hour_cost_model_via_ratio_margin", Label = "House Mills Sit Outside Slot-Hour Costing via Ratio Margin", ValueText = "Exact (num, den) slot-hour fractions multiply before dividing · Mill rows carry no slot-hour cost", Detail = "Each capital term rounds up to centicredits using multiply-before-divide integer fractions, while house mills stay outside the facility cost model because their margin comes directly from their conversion ratio." });
+            return plan;
+        }
+
+        public static TacticsComponentRefitRulesPlan BuildTacticsComponentRefitRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsComponentRefitRulesPlan
+            {
+                MaxRefitRoots = 64,
+                MaxComponentsOutPerRefit = 1,
+                MaxComponentsInPerRefit = 1,
+                MaxMountsPerRefit = 1,
+                SeparateParticipantFromCoreReplacement = true,
+                PolicyCannotSupplyWritableUnitImage = true,
+                Status = "tactics_component_refit_participant_rules_ready",
+                StatusLabel = "64-Root Policy Cap · 1 Out / 1 In Single Mount · Opaque RefitPatch · Revision Fenced",
+                AdvisoryNote = "Tactics prepared refit registers as component_refit (leaving core-exchange component_replacement untouched), moving at most one component out and one in on one mount across up to 64 registered hull roots with optimistic revision fencing and an opaque Tactics-built RefitPatch.",
+                CheckBayCommand = "+bay ship",
+                CheckQuoteCommand = "+bay/quote ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new TacticsComponentRefitRuleRow { Id = "frozen_policy_cap_of_64_roots_and_single_mount_component_delta", Label = "Frozen Policy Cap of 64 Registered Hull Roots & Single-Mount Delta", ValueText = "Up to 64 roots · At most 1 component out and 1 in on 1 mount · Separate variant IDs", Detail = "Prepared refit transitions a hull definition across up to 64 registered roots within a frozen refit policy, moving at most one component out and one component in on a single mount under their respective variant IDs." });
+            plan.Rules.Add(new TacticsComponentRefitRuleRow { Id = "isolated_component_refit_participant_preserves_core_exchange", Label = "Isolated component_refit Participant Preserves Kernel Core Exchange", ValueText = "Participant component_refit leaves component_replacement untouched · Optimistic revision & physical fences", Detail = "Registering under participant ID component_refit keeps the kernel's core-exchange pairing (component_replacement) untouched while enforcing optimistic hull revision matching and physical exclusion fences." });
+            plan.Rules.Add(new TacticsComponentRefitRuleRow { Id = "tactics_owned_structural_validation_and_opaque_refit_patch", Label = "Tactics-Owned Structural Validation & Opaque RefitPatch Boundary", ValueText = "RefitChoice crosses boundary only · RefitPatch opaque to policy · RefitJournal drives custody", Detail = "Policies authorize only a RefitChoice naming target root, removed ID, and installed component; Tactics validates the full structural refit and emits an opaque RefitPatch plus read-only RefitJournal for custody publication." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46626,5 +46677,60 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckVendorsCommand = "+market/vendors";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class IndustryFacilityCostRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryFacilityCostRulesPlan
+    {
+        public int MinorPerCredit = 100;
+        public int SecsPerWorkUnit = 3600;
+        public int WorkUnitsPerDay = 24;
+        public int DaysPerYear = 365;
+        public long MaxCapitalMajor = 10000000000L;
+        public int MaxLifetimeYears = 200;
+        public int MaxStaff = 10000;
+        public int MaxWageMajor = 100000;
+        public int MaxMarginPermille = 5000;
+        public bool BillsByWorkUnitNeverWholeSlotDay = true;
+        public bool MillsExcludedFromCostModel = true;
+        public List<IndustryFacilityCostRuleRow> Rules { get; } = new List<IndustryFacilityCostRuleRow>();
+        public string Status = "industry_facility_cost_model_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckYardCommand = "+yard";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class TacticsComponentRefitRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsComponentRefitRulesPlan
+    {
+        public int MaxRefitRoots = 64;
+        public int MaxComponentsOutPerRefit = 1;
+        public int MaxComponentsInPerRefit = 1;
+        public int MaxMountsPerRefit = 1;
+        public bool SeparateParticipantFromCoreReplacement = true;
+        public bool PolicyCannotSupplyWritableUnitImage = true;
+        public List<TacticsComponentRefitRuleRow> Rules { get; } = new List<TacticsComponentRefitRuleRow>();
+        public string Status = "tactics_component_refit_participant_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckQuoteCommand = "+bay/quote ship";
+        public string CheckWorksCommand = "+works";
     }
 }

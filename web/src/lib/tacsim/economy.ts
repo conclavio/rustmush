@@ -54186,3 +54186,141 @@ export function buildMarketPriceHistoryRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface IndustryFacilityCostRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryFacilityCostRulesPlan {
+  minorPerCredit: number;
+  secsPerWorkUnit: number;
+  workUnitsPerDay: number;
+  daysPerYear: number;
+  maxCapitalMajor: number;
+  maxLifetimeYears: number;
+  maxStaff: number;
+  maxWageMajor: number;
+  maxMarginPermille: number;
+  billsByWorkUnitNeverWholeSlotDay: boolean;
+  millsExcludedFromCostModel: boolean;
+  rules: IndustryFacilityCostRuleRow[];
+  status: "industry_facility_cost_model_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkYardCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildIndustryFacilityCostRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryFacilityCostRulesPlan {
+  const rules: IndustryFacilityCostRuleRow[] = [
+    {
+      id: "integer_daily_cost_and_per_work_unit_slot_hour_billing",
+      label: "Integer Daily Cost & Slot-Hour Billing Per IC Hour Work Unit",
+      valueText: "100 minor/cr · 3,600 IC s/work unit · 24 work units/day · 365 days/year · Billed per work unit, never whole slot-day",
+      detail: "Facility cost turns capital write-off, annual upkeep permille, and staff payroll into integer centicredit daily cost divided across slots and 24 IC hours per day, billing strictly per IC-hour work unit rather than whole slot-days.",
+    },
+    {
+      id: "whole_credit_fee_floor_at_zero_margin_and_authored_bounds",
+      label: "Whole-Credit Fee Floor at Zero Margin & Authored Parameter Bounds",
+      valueText: "Capital 1..10B cr · Lifetime 1..200 yr · Upkeep 0..1,000‰ · Staff 0..10k · Wage 0..100k cr · Margin 0..5,000‰ (5x)",
+      detail: "Fees multiply work units by exact fractional slot-hours and operator margin (up to 5,000 permille) before rounding up to whole credits; the zero-margin floor is enforced as the minimum operator price.",
+    },
+    {
+      id: "house_mills_outside_slot_hour_cost_model_via_ratio_margin",
+      label: "House Mills Sit Outside Slot-Hour Costing via Ratio Margin",
+      valueText: "Exact (num, den) slot-hour fractions multiply before dividing · Mill rows carry no slot-hour cost",
+      detail: "Each capital term rounds up to centicredits using multiply-before-divide integer fractions, while house mills stay outside the facility cost model because their margin comes directly from their conversion ratio.",
+    },
+  ];
+  return {
+    minorPerCredit: 100,
+    secsPerWorkUnit: 3600,
+    workUnitsPerDay: 24,
+    daysPerYear: 365,
+    maxCapitalMajor: 10000000000,
+    maxLifetimeYears: 200,
+    maxStaff: 10000,
+    maxWageMajor: 100000,
+    maxMarginPermille: 5000,
+    billsByWorkUnitNeverWholeSlotDay: true,
+    millsExcludedFromCostModel: true,
+    rules,
+    status: "industry_facility_cost_model_rules_ready",
+    statusLabel: "3,600 IC s Work Unit · 24 Slot-Hr/Day · Whole-Credit Margin Floor · Up to 5x Margin",
+    advisoryNote:
+      "Facility pricing converts capital write-off, annual upkeep permille, and daily payroll into integer centicredit slot-hours billed strictly per IC-hour work unit (never whole slot-days), enforcing a zero-margin whole-credit fee floor while keeping ratio-margin house mills outside the cost model.",
+    checkWorksCommand: "+works",
+    checkYardCommand: "+yard",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface TacticsComponentRefitRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsComponentRefitRulesPlan {
+  maxRefitRoots: number;
+  maxComponentsOutPerRefit: number;
+  maxComponentsInPerRefit: number;
+  maxMountsPerRefit: number;
+  separateParticipantFromCoreReplacement: boolean;
+  policyCannotSupplyWritableUnitImage: boolean;
+  rules: TacticsComponentRefitRuleRow[];
+  status: "tactics_component_refit_participant_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkQuoteCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildTacticsComponentRefitRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsComponentRefitRulesPlan {
+  const rules: TacticsComponentRefitRuleRow[] = [
+    {
+      id: "frozen_policy_cap_of_64_roots_and_single_mount_component_delta",
+      label: "Frozen Policy Cap of 64 Registered Hull Roots & Single-Mount Delta",
+      valueText: "Up to 64 roots · At most 1 component out and 1 in on 1 mount · Separate variant IDs",
+      detail: "Prepared refit transitions a hull definition across up to 64 registered roots within a frozen refit policy, moving at most one component out and one component in on a single mount under their respective variant IDs.",
+    },
+    {
+      id: "isolated_component_refit_participant_preserves_core_exchange",
+      label: "Isolated component_refit Participant Preserves Kernel Core Exchange",
+      valueText: "Participant component_refit leaves component_replacement untouched · Optimistic revision & physical fences",
+      detail: "Registering under participant ID component_refit keeps the kernel's core-exchange pairing (component_replacement) untouched while enforcing optimistic hull revision matching and physical exclusion fences.",
+    },
+    {
+      id: "tactics_owned_structural_validation_and_opaque_refit_patch",
+      label: "Tactics-Owned Structural Validation & Opaque RefitPatch Boundary",
+      valueText: "RefitChoice crosses boundary only · RefitPatch opaque to policy · RefitJournal drives custody",
+      detail: "Policies authorize only a RefitChoice naming target root, removed ID, and installed component; Tactics validates the full structural refit and emits an opaque RefitPatch plus read-only RefitJournal for custody publication.",
+    },
+  ];
+  return {
+    maxRefitRoots: 64,
+    maxComponentsOutPerRefit: 1,
+    maxComponentsInPerRefit: 1,
+    maxMountsPerRefit: 1,
+    separateParticipantFromCoreReplacement: true,
+    policyCannotSupplyWritableUnitImage: true,
+    rules,
+    status: "tactics_component_refit_participant_rules_ready",
+    statusLabel: "64-Root Policy Cap · 1 Out / 1 In Single Mount · Opaque RefitPatch · Revision Fenced",
+    advisoryNote:
+      "Tactics prepared refit registers as component_refit (leaving core-exchange component_replacement untouched), moving at most one component out and one in on one mount across up to 64 registered hull roots with optimistic revision fencing and an opaque Tactics-built RefitPatch.",
+    checkBayCommand: "+bay ship",
+    checkQuoteCommand: "+bay/quote ship",
+    checkWorksCommand: "+works",
+  };
+}
