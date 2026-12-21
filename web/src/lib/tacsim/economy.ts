@@ -60530,3 +60530,137 @@ export function buildIndustryPreparedProviderRulesAdvisor(
     checkYardCommand: "+yard",
   };
 }
+
+export interface InventoryCoreInputCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryCoreInputCustodyRulesPlan {
+  pinnedIndustryActionsCount: number;
+  maxOperations: number;
+  maxOperationBytes: number;
+  maxEnvelopeBytes: number;
+  errorVariantsCount: number;
+  stackedLotHoldLayersCount: number;
+  inventoryProvesQuantityIdentityHistoryNotCertOrPayment: boolean;
+  ordinaryQuantityDelegatesNeverAcquireCoreInputs: boolean;
+  rules: InventoryCoreInputCustodyRuleRow[];
+  status: "inventory_core_input_custody_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkWorksCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildInventoryCoreInputCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryCoreInputCustodyRulesPlan {
+  const rules: InventoryCoreInputCustodyRuleRow[] = [
+    {
+      id: "trusted_composition_pins_three_v1_core_integration_industry_actions",
+      label: "Trusted Composition Pins 3 v1 Industry Core-Integration Actions",
+      valueText: "3 actions (accept, complete, cancel core_integration v1) · No command or row mints handles",
+      detail: "CoreInputBinding locks exact v1 industry action references for accept_core_integration, complete_core_integration, and cancel_core_integration so neither commands nor durable rows can mint a registered input handle.",
+    },
+    {
+      id: "bounded_core_input_operations_envelopes_and_four_error_classes",
+      label: "8,192 Operation Cap, 12 KiB Op / 16 KiB Envelope & 4 Error Classes",
+      valueText: "Max 8,192 ops · 12,288B operation · 16,384B envelope · 4 errors (Integrity, Unavailable, Reserved, Capacity)",
+      detail: "Canonical encoding enforces strict size and count ceilings (8,192 operations, 12 KiB per operation, 16 KiB envelope) and maps failures deterministically across Integrity, Unavailable, Reserved, and Capacity.",
+    },
+    {
+      id: "three_stacked_lot_hold_layers_and_strict_proof_boundary",
+      label: "3 Stacked Lot-Hold Layers & Strict Quantity-Only Proof Boundary",
+      valueText: "core_inputs + bay_parts + lot_holds · Ordinary delegates never get core_inputs · Cert/pay stays outside",
+      detail: "Every lot check walks all 3 stacked hold layers (core_inputs, bay_parts, lot_holds) with ExactInput refusal; ordinary quantity delegates never acquire core_inputs, and inventory proofs never substitute for industry certification or economy payment.",
+    },
+  ];
+  return {
+    pinnedIndustryActionsCount: 3,
+    maxOperations: 8192,
+    maxOperationBytes: 12288,
+    maxEnvelopeBytes: 16384,
+    errorVariantsCount: 4,
+    stackedLotHoldLayersCount: 3,
+    inventoryProvesQuantityIdentityHistoryNotCertOrPayment: true,
+    ordinaryQuantityDelegatesNeverAcquireCoreInputs: true,
+    rules,
+    status: "inventory_core_input_custody_rules_ready",
+    statusLabel: "3 v1 Core Actions · 8,192 Ops (12 KiB/16 KiB) · 3 Stacked Hold Layers",
+    advisoryNote:
+      "Exact core-integration physical inputs pin 3 v1 industry actions under 8,192 ops (12 KiB op, 16 KiB envelope) and 3 stacked hold layers (core_inputs, bay_parts, lot_holds), proving quantity and history only without substituting for certification or payment.",
+    checkCoreCommand: "+core",
+    checkWorksCommand: "+works",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface EconomyIdempotencyBloomRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyIdempotencyBloomRulesPlan {
+  bitsPerKey: number;
+  hashesPerLookup: number;
+  firstSliceCapacity: number;
+  bloomFormat: number;
+  negativeGuaranteesKeyNeverPosted: boolean;
+  slicesDoubleWithoutRebuildOrDeletion: boolean;
+  deterministicCrossMachineDoubleHashing: boolean;
+  rules: EconomyIdempotencyBloomRuleRow[];
+  status: "economy_idempotency_bloom_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyIdempotencyBloomRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyIdempotencyBloomRulesPlan {
+  const rules: EconomyIdempotencyBloomRuleRow[] = [
+    {
+      id: "certain_negative_fast_path_with_ten_thousandth_false_positive_rate",
+      label: "Certain-Negative Fast Path & ~1-in-10,000 Disk-Fallback Rate",
+      valueText: "Negative = key never posted (proceed at once) · Positive = check RAM window or disk idem:{h}",
+      detail: "Every economy idempotency key is indexed in a scalable Bloom filter so definite negatives skip slow disk lookups immediately while rare positives (~1e-4 at design load) fall back to the window or durable idem:{h} proof.",
+    },
+    {
+      id: "doubling_slices_from_65536_never_resized_or_deleted",
+      label: "Doubling Slices From 65,536 Keys (20 Bits/Key · 14 Hashes · Format 1)",
+      valueText: "First slice 65,536 keys · 20 bits/key · 14 hashes · Append-only doubling · Never forgets keys",
+      detail: "Each filled slice opens a new slice of double capacity at 20 bits per key and 14 hashes (format 1), never rebuilding, resizing, or deleting old slices so posted idempotency keys are never forgotten (~2.5 MB RAM per million keys).",
+    },
+    {
+      id: "deterministic_sha256_double_hashing_and_bounded_word_patches",
+      label: "Deterministic Cross-Machine Double Hashing & Bounded Word Patches",
+      valueText: "Deterministic SHA-256 halves (h1 + i*h2) mod m · At most 14 patched words · Full-replay rebuildable",
+      detail: "Kirsch-Mitzenmacher double hashing derives two 64-bit halves from namespaced SHA-256 digests identically across machines and boots, preparing bounded word patches (at most 14 u64 words) that ride in checkpoint parts and rebuild cleanly on full replay.",
+    },
+  ];
+  return {
+    bitsPerKey: 20,
+    hashesPerLookup: 14,
+    firstSliceCapacity: 65536,
+    bloomFormat: 1,
+    negativeGuaranteesKeyNeverPosted: true,
+    slicesDoubleWithoutRebuildOrDeletion: true,
+    deterministicCrossMachineDoubleHashing: true,
+    rules,
+    status: "economy_idempotency_bloom_rules_ready",
+    statusLabel: "Format 1 · 65,536 First Slice · 20 Bits/Key · 14 Hashes · Never Forgets",
+    advisoryNote:
+      "Economy's scalable idempotency Bloom filter (format 1, 65,536-key initial doubling slices, 20 bits/key, 14 deterministic SHA-256 double hashes) lets certain negatives skip disk lookup at ~1e-4 false positives while never deleting or forgetting posted keys.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
