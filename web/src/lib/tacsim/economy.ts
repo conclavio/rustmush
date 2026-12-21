@@ -56846,3 +56846,129 @@ export function buildSimPhysicalTransitionsRulesAdvisor(
     checkCrewCommand: "+sortie/crew",
   };
 }
+
+export interface SimStationTopologyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimStationTopologyRulesPlan {
+  maxSeatsPerUnit: number;
+  maxGrantedChannels: number;
+  minGrantedChannels: number;
+  declareStationIdempotentNoEpochBumpWhenUnchanged: boolean;
+  cleanFocusSwitchFiresImmediateDeterministicFallback: boolean;
+  unknownUnitAndUnheldStationRefusalByteIdentical: boolean;
+  rules: SimStationTopologyRuleRow[];
+  status: "sim_station_topology_fallback_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCrewCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSimStationTopologyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimStationTopologyRulesPlan {
+  const rules: SimStationTopologyRuleRow[] = [
+    {
+      id: "unit_station_topology_caps_64_seats_1_to_32_channels_and_idempotent_redeclare",
+      label: "Up to 64 Stations/Unit, 1..32 Channels & Idempotent Redeclare",
+      valueText: "Max 64 stations/unit · 1..32 granted channels · Unchanged redeclare skips epoch bump",
+      detail: "Each controlled unit carries up to 64 stations granting 1 to 32 channels with non-empty role labels; redeclaring an identical station is idempotent without bumping control generation, while any change or vacate bumps generation and refreshes crew grants.",
+    },
+    {
+      id: "fixed_epoch_handoff_binding_and_immediate_deterministic_station_fallback",
+      label: "Fixed-Epoch Handoff Binding & Immediate Deterministic Fallback",
+      valueText: "Control-gen pinned as fixed parameter · Clean focus switch fires fallback immediately",
+      detail: "Station handoffs pin the requester's control generation so any intervening focus change invalidates the in-flight request, while releasing a station on a clean focus switch fires the declared fallback controller immediately with a deterministic key.",
+    },
+    {
+      id: "byte_identical_no_such_station_refusal_hides_unheld_and_unknown_topology",
+      label: "Byte-Identical Refusal Hides Unheld & Unviewable Stations",
+      valueText: "Unknown unit and unheld station collapse to identical refusal · Zero existence leak",
+      detail: "Non-holders receive the exact same refusal whether a unit is invisible or a station is simply unheld, preventing actors without authority from probing unit or station topology.",
+    },
+  ];
+  return {
+    maxSeatsPerUnit: 64,
+    maxGrantedChannels: 32,
+    minGrantedChannels: 1,
+    declareStationIdempotentNoEpochBumpWhenUnchanged: true,
+    cleanFocusSwitchFiresImmediateDeterministicFallback: true,
+    unknownUnitAndUnheldStationRefusalByteIdentical: true,
+    rules,
+    status: "sim_station_topology_fallback_rules_ready",
+    statusLabel: "Max 64 Stations · 1..32 Channels · Epoch-Pinned Handoff · Immediate Fallback",
+    advisoryNote:
+      "Units declare up to 64 stations granting 1 to 32 channels (idempotent when unchanged, epoch-bumping on edit or vacate), pin control generation on handoffs, fire declared fallbacks immediately on clean focus switch, and return byte-identical refusals for unknown or unheld stations.",
+    checkShipCommand: "+ship",
+    checkCrewCommand: "+sortie/crew",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface SimDeployedCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimDeployedCustodyRulesPlan {
+  custodyOwnersCount: number;
+  icFieldMatchIdSentinel: number;
+  ramProjectionRebuiltAtBootFromUnitRecords: boolean;
+  listingExclusionSilentNeverLeaksOmittedUnits: boolean;
+  icFieldsNeverVoidedToCheckoutSnapshot: boolean;
+  rules: SimDeployedCustodyRuleRow[];
+  status: "sim_deployed_custody_exclusion_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildSimDeployedCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimDeployedCustodyRulesPlan {
+  const rules: SimDeployedCustodyRuleRow[] = [
+    {
+      id: "single_boot_rebuilt_deployed_projection_gates_all_world_mutations",
+      label: "Boot-Rebuilt Custody Index Gates Every World Mutation",
+      valueText: "Durable unit markers -> boot-rebuilt memory index · Single shared admission helper",
+      detail: "While an arena or field owns a unit's pose and condition cells, a single boot-rebuilt memory index backed by durable unit markers refuses ordinary placements, mutations, behavior detaches, destruction, and seat revocations.",
+    },
+    {
+      id: "two_independent_custody_owners_match_vs_ic_sortie_zero_match_sentinel",
+      label: "2 Independent Custody Owners (Match vs In-Character Field/Sortie)",
+      valueText: "Match custody (match_id) vs IC custody (sortie / match_id=0) · IC fields never voided",
+      detail: "Arena matches and in-character sorties are independent custody owners: in-character fields carry match_id 0 so they never borrow a match number, and boot recovery never voids live fields back to check-out snapshots.",
+    },
+    {
+      id: "world_side_listing_exclusion_omits_deployed_units_silently",
+      label: "Silent World-Side Listing Exclusion Prevents Leakage",
+      valueText: "Admission refuses with owner name · Listings omit deployed units silently",
+      detail: "Admission gates name the match or field holding a unit when refusing a write, whereas world listing sites silently omit custodied units so listings never leak hidden operational status.",
+    },
+  ];
+  return {
+    custodyOwnersCount: 2,
+    icFieldMatchIdSentinel: 0,
+    ramProjectionRebuiltAtBootFromUnitRecords: true,
+    listingExclusionSilentNeverLeaksOmittedUnits: true,
+    icFieldsNeverVoidedToCheckoutSnapshot: true,
+    rules,
+    status: "sim_deployed_custody_exclusion_rules_ready",
+    statusLabel: "2 Custody Owners (Match vs IC) · Boot-Rebuilt Index · Silent Listing Exclusion",
+    advisoryNote:
+      "A single boot-rebuilt custody index separates Match and In-Character custody owners (IC fields use match_id 0 and are never voided on restart), blocking ordinary world mutations through one shared helper while silently omitting deployed units from listings.",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}

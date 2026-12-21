@@ -559,6 +559,8 @@ import {
   buildSimIcExclusionRulesAdvisor,
   buildSimDomainPromotionRulesAdvisor,
   buildSimPhysicalTransitionsRulesAdvisor,
+  buildSimStationTopologyRulesAdvisor,
+  buildSimDeployedCustodyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12694,5 +12696,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(phy.checkShipCommand).toBe("+ship");
     expect(phy.checkTvCommand).toBe("+tv");
     expect(phy.checkCrewCommand).toBe("+sortie/crew");
+  });
+
+  it("Wave YD: exposes station control-lease topology & fallback (64 seats, 1..32 channels, byte-identical refusal) and deployed custody exclusion (2 owners, silent listings) rules", () => {
+    // 1. Station Control-Lease Topology & Immediate Fallback
+    const stn = buildSimStationTopologyRulesAdvisor({});
+    expect(stn.status).toBe("sim_station_topology_fallback_rules_ready");
+    expect(stn.maxSeatsPerUnit).toBe(64);
+    expect(stn.maxGrantedChannels).toBe(32);
+    expect(stn.minGrantedChannels).toBe(1);
+    expect(stn.declareStationIdempotentNoEpochBumpWhenUnchanged).toBe(true);
+    expect(stn.cleanFocusSwitchFiresImmediateDeterministicFallback).toBe(true);
+    expect(stn.unknownUnitAndUnheldStationRefusalByteIdentical).toBe(true);
+    expect(stn.rules).toHaveLength(3);
+    expect(stn.checkShipCommand).toBe("+ship");
+    expect(stn.checkCrewCommand).toBe("+sortie/crew");
+    expect(stn.checkTvCommand).toBe("+tv");
+
+    // 2. Simulation Custody Index & World-Side Exclusion
+    const dep = buildSimDeployedCustodyRulesAdvisor({});
+    expect(dep.status).toBe("sim_deployed_custody_exclusion_rules_ready");
+    expect(dep.custodyOwnersCount).toBe(2);
+    expect(dep.icFieldMatchIdSentinel).toBe(0);
+    expect(dep.ramProjectionRebuiltAtBootFromUnitRecords).toBe(true);
+    expect(dep.listingExclusionSilentNeverLeaksOmittedUnits).toBe(true);
+    expect(dep.icFieldsNeverVoidedToCheckoutSnapshot).toBe(true);
+    expect(dep.rules).toHaveLength(3);
+    expect(dep.checkTvCommand).toBe("+tv");
+    expect(dep.checkPlansCommand).toBe("+sortie/plans");
+    expect(dep.checkShipCommand).toBe("+ship");
   });
 });

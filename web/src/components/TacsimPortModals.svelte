@@ -634,6 +634,8 @@
     buildSimIcExclusionRulesAdvisor,
     buildSimDomainPromotionRulesAdvisor,
     buildSimPhysicalTransitionsRulesAdvisor,
+    buildSimStationTopologyRulesAdvisor,
+    buildSimDeployedCustodyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4448,6 +4450,12 @@
   );
   const liveSimPhysicalTransitionsRules = $derived(
     buildSimPhysicalTransitionsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimStationTopologyRules = $derived(
+    buildSimStationTopologyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimDeployedCustodyRules = $derived(
+    buildSimDeployedCustodyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24871,6 +24879,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimPhysicalTransitionsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Station Control-Lease Topology &amp; Immediate Fallback (64 Seats · 1..32 Channels)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimStationTopologyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimStationTopologyRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimStationTopologyRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sim station control lease topology max 64 stations 1 to 32 channels idempotent redeclare epoch pinned handoff immediate fallback and byte identical refusal rules">
+                  <div class="order-card-head">
+                    <strong>Station Topology</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimStationTopologyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimStationTopologyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Simulation Custody Index &amp; World-Side Exclusion (Match vs IC)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimDeployedCustodyRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimDeployedCustodyRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimDeployedCustodyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="simulation deployed custody index boot rebuilt projection match vs in character field owners zero match id sentinel and silent listing exclusion rules">
+                  <div class="order-card-head">
+                    <strong>Deployed Custody</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimDeployedCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimDeployedCustodyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

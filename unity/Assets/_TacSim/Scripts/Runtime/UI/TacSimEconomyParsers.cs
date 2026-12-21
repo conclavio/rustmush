@@ -34078,6 +34078,51 @@ namespace TacSim.UI
             plan.Rules.Add(new SimPhysicalTransitionsRuleRow { Id = "same_commit_crossing_captures_and_refusal_of_carrier_quarantine_station_hosts", Label = "Same-Commit Personnel Crossings & Lifecycle/Control-Gen Refusals", ValueText = "World-IC crossing receipts paired atomically · Carrier/quarantine/retire/station hosts refused", Detail = "Version-2 preparation pairs structural receipts with bounded world-IC personnel crossing captures in one commit while refusing carrier moves, quarantine, retire, and station or focus hosts that require dedicated lifecycle or control-generation refresh owners." });
             return plan;
         }
+
+        public static SimStationTopologyRulesPlan BuildSimStationTopologyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimStationTopologyRulesPlan
+            {
+                MaxSeatsPerUnit = 64,
+                MaxGrantedChannels = 32,
+                MinGrantedChannels = 1,
+                DeclareStationIdempotentNoEpochBumpWhenUnchanged = true,
+                CleanFocusSwitchFiresImmediateDeterministicFallback = true,
+                UnknownUnitAndUnheldStationRefusalByteIdentical = true,
+                Status = "sim_station_topology_fallback_rules_ready",
+                StatusLabel = "Max 64 Stations · 1..32 Channels · Epoch-Pinned Handoff · Immediate Fallback",
+                AdvisoryNote = "Units declare up to 64 stations granting 1 to 32 channels (idempotent when unchanged, epoch-bumping on edit or vacate), pin control generation on handoffs, fire declared fallbacks immediately on clean focus switch, and return byte-identical refusals for unknown or unheld stations.",
+                CheckShipCommand = "+ship",
+                CheckCrewCommand = "+sortie/crew",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new SimStationTopologyRuleRow { Id = "unit_station_topology_caps_64_seats_1_to_32_channels_and_idempotent_redeclare", Label = "Up to 64 Stations/Unit, 1..32 Channels & Idempotent Redeclare", ValueText = "Max 64 stations/unit · 1..32 granted channels · Unchanged redeclare skips epoch bump", Detail = "Each controlled unit carries up to 64 stations granting 1 to 32 channels with non-empty role labels; redeclaring an identical station is idempotent without bumping control generation, while any change or vacate bumps generation and refreshes crew grants." });
+            plan.Rules.Add(new SimStationTopologyRuleRow { Id = "fixed_epoch_handoff_binding_and_immediate_deterministic_station_fallback", Label = "Fixed-Epoch Handoff Binding & Immediate Deterministic Fallback", ValueText = "Control-gen pinned as fixed parameter · Clean focus switch fires fallback immediately", Detail = "Station handoffs pin the requester's control generation so any intervening focus change invalidates the in-flight request, while releasing a station on a clean focus switch fires the declared fallback controller immediately with a deterministic key." });
+            plan.Rules.Add(new SimStationTopologyRuleRow { Id = "byte_identical_no_such_station_refusal_hides_unheld_and_unknown_topology", Label = "Byte-Identical Refusal Hides Unheld & Unviewable Stations", ValueText = "Unknown unit and unheld station collapse to identical refusal · Zero existence leak", Detail = "Non-holders receive the exact same refusal whether a unit is invisible or a station is simply unheld, preventing actors without authority from probing unit or station topology." });
+            return plan;
+        }
+
+        public static SimDeployedCustodyRulesPlan BuildSimDeployedCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimDeployedCustodyRulesPlan
+            {
+                CustodyOwnersCount = 2,
+                IcFieldMatchIdSentinel = 0,
+                RamProjectionRebuiltAtBootFromUnitRecords = true,
+                ListingExclusionSilentNeverLeaksOmittedUnits = true,
+                IcFieldsNeverVoidedToCheckoutSnapshot = true,
+                Status = "sim_deployed_custody_exclusion_rules_ready",
+                StatusLabel = "2 Custody Owners (Match vs IC) · Boot-Rebuilt Index · Silent Listing Exclusion",
+                AdvisoryNote = "A single boot-rebuilt custody index separates Match and In-Character custody owners (IC fields use match_id 0 and are never voided on restart), blocking ordinary world mutations through one shared helper while silently omitting deployed units from listings.",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new SimDeployedCustodyRuleRow { Id = "single_boot_rebuilt_deployed_projection_gates_all_world_mutations", Label = "Boot-Rebuilt Custody Index Gates Every World Mutation", ValueText = "Durable unit markers -> boot-rebuilt memory index · Single shared admission helper", Detail = "While an arena or field owns a unit's pose and condition cells, a single boot-rebuilt memory index backed by durable unit markers refuses ordinary placements, mutations, behavior detaches, destruction, and seat revocations." });
+            plan.Rules.Add(new SimDeployedCustodyRuleRow { Id = "two_independent_custody_owners_match_vs_ic_sortie_zero_match_sentinel", Label = "2 Independent Custody Owners (Match vs In-Character Field/Sortie)", ValueText = "Match custody (match_id) vs IC custody (sortie / match_id=0) · IC fields never voided", Detail = "Arena matches and in-character sorties are independent custody owners: in-character fields carry match_id 0 so they never borrow a match number, and boot recovery never voids live fields back to check-out snapshots." });
+            plan.Rules.Add(new SimDeployedCustodyRuleRow { Id = "world_side_listing_exclusion_omits_deployed_units_silently", Label = "Silent World-Side Listing Exclusion Prevents Leakage", ValueText = "Admission refuses with owner name · Listings omit deployed units silently", Detail = "Admission gates name the match or field holding a unit when refusing a write, whereas world listing sites silently omit custodied units so listings never leak hidden operational status." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48646,5 +48691,54 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckTvCommand = "+tv";
         public string CheckCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class SimStationTopologyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimStationTopologyRulesPlan
+    {
+        public int MaxSeatsPerUnit = 64;
+        public int MaxGrantedChannels = 32;
+        public int MinGrantedChannels = 1;
+        public bool DeclareStationIdempotentNoEpochBumpWhenUnchanged = true;
+        public bool CleanFocusSwitchFiresImmediateDeterministicFallback = true;
+        public bool UnknownUnitAndUnheldStationRefusalByteIdentical = true;
+        public List<SimStationTopologyRuleRow> Rules { get; } = new List<SimStationTopologyRuleRow>();
+        public string Status = "sim_station_topology_fallback_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class SimDeployedCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimDeployedCustodyRulesPlan
+    {
+        public int CustodyOwnersCount = 2;
+        public int IcFieldMatchIdSentinel = 0;
+        public bool RamProjectionRebuiltAtBootFromUnitRecords = true;
+        public bool ListingExclusionSilentNeverLeaksOmittedUnits = true;
+        public bool IcFieldsNeverVoidedToCheckoutSnapshot = true;
+        public List<SimDeployedCustodyRuleRow> Rules { get; } = new List<SimDeployedCustodyRuleRow>();
+        public string Status = "sim_deployed_custody_exclusion_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
     }
 }
