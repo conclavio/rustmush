@@ -32581,6 +32581,50 @@ namespace TacSim.UI
             plan.Rules.Add(new MindSourceNormalizationRuleRow { Id = "linear_lexical_boundary_scanner_defers_syntax_errors_to_compiler", Label = "Linear Lexical Boundary Scanner Defers Malformed Syntax to Rhai Compiler", ValueText = "Consumes raw hash runs once (linear time) · Preserves unfinished syntax for exact compiler diagnostics", Detail = "The normalizer acts strictly as a linear-time lexical boundary scanner—consuming raw-string hash runs once to prevent quadratic rescanning—while leaving malformed or unfinished syntax intact for the Rhai compiler's real diagnostics." });
             return plan;
         }
+
+        public static MindEarnedContactsRingRulesPlan BuildMindEarnedContactsRingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindEarnedContactsRingRulesPlan
+            {
+                MaxEarnedHullsPerAuthor = 256,
+                RecordFormatVersion = 1,
+                OocSimModesWriteNothing = true,
+                MeshAndDetectedBlipEarnNothing = true,
+                OwnerCheckedIndexLookup = true,
+                Status = "mind_earned_contacts_ring_rules_ready",
+                StatusLabel = "256 Hulls/Author Ring · IC Own-Sensor Classified Only · Zero OOC/Mesh/Blip · tacsim:earned:<author>",
+                AdvisoryNote = "Author earned-contacts rings persist up to 256 deduplicated hulls per character at tacsim:earned:<author> (format v1) strictly from IC field own-sensor Classified draws—excluding OOC simulator matches, shared mesh tracks, and bare Detected blips under owner-checked lookups.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new MindEarnedContactsRingRuleRow { Id = "two_hundred_fifty_six_hull_lru_ring_persisted_per_author", Label = "256-Hull Per-Author Ring Persisted at tacsim:earned:<author> (Format v1)", ValueText = "Max 256 hulls/author · Repeats promote to newest end · Oldest evicted · Key-author identity verified on boot", Detail = "Each author retains a deduplicated ring of up to 256 earned hulls persisted at tacsim:earned:<author> in lockstep with field log chunks, promoting repeat encounters to the newest end and skipping corrupted or mismatched boot records cleanly." });
+            plan.Rules.Add(new MindEarnedContactsRingRuleRow { Id = "ic_field_own_sensor_classifications_only_zero_ooc_mesh_or_blip", Label = "IC Field Own-Sensor Classifications Only — Zero OOC Sim, Mesh, or Bare Blip Credit", ValueText = "Requires own-sensor Classified draw · OOC skirmish/hold/range write nothing · Mesh & Detected earn nothing", Detail = "Quirk claims rely strictly on IC testimony earned in the field by a unit's own sensors (Classified lines carrying a classify draw, credited to the admission pilot or party leader)—never OOC simulator matches, shared mesh tracks, or bare Detected blips." });
+            plan.Rules.Add(new MindEarnedContactsRingRuleRow { Id = "owner_checked_ram_mirror_lookup_isolated_per_character", Label = "Owner-Checked RAM Mirror Lookup Isolated Strictly per Character", ValueText = "Verifies Tacsim module ownership before returning true · Absent index returns false · Zero cross-author leak", Detail = "Queries check that the Tacsim module owns the live EarnedContacts index before confirming a hull, isolating every author's ring cleanly and returning false whenever no index is composed." });
+            return plan;
+        }
+
+        public static MindSealLicenseStateRulesPlan BuildMindSealLicenseStateRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindSealLicenseStateRulesPlan
+            {
+                OverrideFlagsCount = 3,
+                TermPhasesCount = 4,
+                TruthTableRowsCount = 32,
+                StateNeverMutatesMindSealDigest = true,
+                OriginFallbackMapsDoctrineDraftFiled = true,
+                Status = "mind_seal_license_state_rules_ready",
+                StatusLabel = "Recalled > Revoked > Pending > Phase · 32-Row Truth Table · Never Shifts Seal Digest · 3 Origin Defaults",
+                AdvisoryNote = "Seal license state resolves over a 32-row precedence table (recalled > revoked > pending > 4 term phases) as a derived presentation parameter that never shifts MindSeal digests, with origin-only arena fallbacks mapping Doctrine, Draft, and Filed cleanly.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindSealLicenseStateRuleRow { Id = "strict_precedence_recalled_over_revoked_over_pending_over_phase", Label = "Strict 32-Row Precedence — Recalled > Revoked > Pending > 4 Term Phases", ValueText = "3 override flags (recalled, revoked, pending) × 4 phases (NotEffective, Active, Grace, Lapsed) = 32 exact rows", Detail = "A filed mind license's effective state resolves deterministically across 32 flag-and-phase combinations: recalled overrides everything, then revoked, then pending transfer or not-yet-effective term, and finally Active, Grace, or Lapsed." });
+            plan.Rules.Add(new MindSealLicenseStateRuleRow { Id = "derived_parameter_never_mutates_immutable_mind_seal_digest", Label = "Derived Display Parameter Never Mutates MindSeal Digest, Open Epochs, or Audits", ValueText = "State lives on holding, never on MindSeal · seal_digest stays immutable as license terms transition", Detail = "Because license status belongs to the commercial holding rather than the sealed artifact, status is derived as a presentation parameter beside the license label—never shifting seal_digest, open claim epochs, or audit checks." });
+            plan.Rules.Add(new MindSealLicenseStateRuleRow { Id = "origin_fallback_maps_doctrine_draft_and_filed_without_term", Label = "Origin-Only Arena Fallback Maps Doctrine, Draft & Filed (Active) Without Holding Term", ValueText = "Doctrine -> doctrine · Draft -> draft · Filed -> active (when arena carries certificate without live term)", Detail = "Where the arena holds a seal's origin without a live commercial term (such as OOC simulator runs or origin-only inspection), origin_state maps Doctrine to doctrine, Draft to draft, and Filed to active consistently with Registry inspection records." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45523,6 +45567,54 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckMindsCommand = "+minds";
         public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class MindEarnedContactsRingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindEarnedContactsRingRulesPlan
+    {
+        public int MaxEarnedHullsPerAuthor = 256;
+        public int RecordFormatVersion = 1;
+        public bool OocSimModesWriteNothing = true;
+        public bool MeshAndDetectedBlipEarnNothing = true;
+        public bool OwnerCheckedIndexLookup = true;
+        public List<MindEarnedContactsRingRuleRow> Rules { get; } = new List<MindEarnedContactsRingRuleRow>();
+        public string Status = "mind_earned_contacts_ring_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class MindSealLicenseStateRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindSealLicenseStateRulesPlan
+    {
+        public int OverrideFlagsCount = 3;
+        public int TermPhasesCount = 4;
+        public int TruthTableRowsCount = 32;
+        public bool StateNeverMutatesMindSealDigest = true;
+        public bool OriginFallbackMapsDoctrineDraftFiled = true;
+        public List<MindSealLicenseStateRuleRow> Rules { get; } = new List<MindSealLicenseStateRuleRow>();
+        public string Status = "mind_seal_license_state_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
         public string CheckCoreCommand = "+core";
     }
 }
