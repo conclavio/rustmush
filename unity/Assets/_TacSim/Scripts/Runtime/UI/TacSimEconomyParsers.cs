@@ -31668,6 +31668,53 @@ namespace TacSim.UI
             plan.Rules.Add(new HullBayRecordAuthorityRuleRow { Id = "sub_ton_bale_1000_kg_unit_revision_and_field_pause_guards", Label = "1,000 kg/t Sub-Ton Bale Travels With Hull; Unit Revision & Field Pause Pinned", ValueText = "Bale (alloys_kg + fittings_kg, 1,000 kg/t) rides hull · Pinned unit_revision & fee terms · IC clock pauses in field", Detail = "An opened sub-ton bale (1,000 kg per metric ton of structural alloys and industrial fittings) rides the hull between workshop and carrier bay so repairs never round matter away; active orders pin unit_revision and fee contract consent terms, pausing remaining IC seconds while a carrier's site hosts a live field." });
             return plan;
         }
+
+        public static StrategicRelayRadioMetricRulesPlan BuildStrategicRelayRadioMetricRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new StrategicRelayRadioMetricRulesPlan
+            {
+                MaxStrategicPorts = 32,
+                MaxStrategicHulls = 64,
+                ReadOnlySnapshotCreatesNoShipCoordinate = true,
+                OversizedMapsRefuseCleanlyWithoutSilentDrop = true,
+                MobileCoverageRequiresCommissionedCapitalSocket = true,
+                Status = "strategic_relay_radio_metric_rules_ready",
+                StatusLabel = "<= 32 Ports / <= 64 Hulls · Read-Only Frozen-Leg Metric · Commissioned Capital Socket Only",
+                AdvisoryNote = "Strategic radio distance reads at most 32 ports and 64 hulls through an immutable projection over stationary Atlas bodies and frozen ticketed legs (never inventing ship coordinates or silently omitting oversized maps), restricting mobile hull coverage strictly to active commissioned capital sockets.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new StrategicRelayRadioMetricRuleRow { Id = "bounded_32_ports_and_64_hulls_refuse_without_silent_omission", Label = "Bounded Strategic Table (<= 32 Ports & <= 64 Hulls; Oversized Refuses Cleanly)", ValueText = "MAX_STRATEGIC_PORTS = 32 · MAX_STRATEGIC_HULLS = 64 · Zero silent tail omission", Detail = "Strategic radio snapshots bound records read at 32 port maps and 64 hulls—refusing the metric rather than silently dropping the last port or hull—while resolving stationary rooms through fixed Atlas Surface or Orbital region lookups instead of global scans." });
+            plan.Rules.Add(new StrategicRelayRadioMetricRuleRow { Id = "read_only_projection_and_frozen_leg_offset_km", Label = "Read-Only Projection Over Stationary Bodies & Frozen Ticketed Journeys", ValueText = "Immutable hook view · Creates no ship coordinate · Underway leg offset rounded up to km", Detail = "Propagation owns scheduling and receives only TacSim's read-only metric projection (never a state-family handle or write delegation over tickets): docked hulls resolve to their domain's body while underway hulls measure rounded-up km distance to the nearer end of their active frozen leg." });
+            plan.Rules.Add(new StrategicRelayRadioMetricRuleRow { Id = "commissioned_capital_socket_only_mobile_coverage", Label = "Mobile Relay Coverage Requires an Active Commissioned Capital Socket", ValueText = "Unsupported hull station gains zero room coverage · Active capital socket covers hull + near radius", Detail = "An arbitrary station mounted inside an unsupported hull never gains fixed-room coverage; only an active commissioned capital relay socket covers its own host hull and endpoints within its near-distance radius." });
+            return plan;
+        }
+
+        public static LunaStarRelayContentRulesPlan BuildLunaStarRelayContentRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new LunaStarRelayContentRulesPlan
+            {
+                RegionPacksCount = 2,
+                StationNeighborhoodPacksCount = 4,
+                GeographyPacksCount = 6,
+                MaxOperatorNameBytes = 80,
+                MaxNodeLabelBytes = 128,
+                MaxPairCapacityPerIcSecond = 1000000,
+                NarrowV1MigrationPreservesPrivateExtrasAndLoss = true,
+                IndependentSanctionsSurviveArrearsCure = true,
+                Status = "luna_star_relay_content_rules_ready",
+                StatusLabel = "6 Geography Packs (2 Reg / 4 Stations) · <= 1M u/IC s · Narrow v1->v2+ Migration · Sanctions Survive Cure",
+                AdvisoryNote = "The Luna star bundles 6 geography packs (2 regions, 4 station neighborhoods) with strict operator (80 B), node label (128 B), and pair capacity (1–1,000,000 u/IC s) bounds; v1-to-v2+ migration refuses partial public expansion, preserves private pairs and loss, and keeps independent sanctions active after an arrears cure.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayStockCommand = "+relaypair/stock",
+                CheckRelayFleetCommand = "+relayfleet"
+            };
+            plan.Rules.Add(new LunaStarRelayContentRuleRow { Id = "bundled_six_geography_packs_and_luna_ceres_network", Label = "Six Bundled Geography Packs (2 Regions + 4 Station Neighborhoods) + Network", ValueText = "2 regions (Kirkwood, Mercury) · 4 neighborhoods (Malapert, Phobos, Kirkwood, Mercury) · luna_ceres", Detail = "The Luna star ships six checked Atlas geography packs—two relay compound regions and four station neighborhoods—alongside the checked luna_ceres relay network pack whose topology the simulation owner retains." });
+            plan.Rules.Add(new LunaStarRelayContentRuleRow { Id = "strict_operator_node_and_pair_capacity_bounds", Label = "Strict Topology Bounds (Operator <= 80 B · Label <= 128 B · 1–1,000,000 u/IC s)", ValueText = "operator <= 80 B · node label <= 128 B · capacity 1..=1,000,000/IC s · distinct endpoints & unique halves", Detail = "Every network pack enforces non-empty operator names up to 80 bytes, node labels up to 128 bytes, duplicate-free coverage including the node's own place room, positive pair throughput up to 1,000,000 units per IC second, distinct pair endpoints, and globally unique half IDs." });
+            plan.Rules.Add(new LunaStarRelayContentRuleRow { Id = "narrow_v1_migration_and_2312_common_carrier_charter", Label = "Narrow v1->v2+ Migration & 2312 Settlement Common-Carrier Charter", ValueText = "Exact v1 slice or complete v2+ only · Preserves private pairs & loss · Independent sanctions survive cure", Detail = "Migration recognizes only the exact historical v1 slice or complete v2+ topology—refusing partial or conflicting public expansions while preserving private pairs and physical loss—under the 2312 Settlement charter where independent sanctions survive an arrears cure." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43618,5 +43665,56 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckBayQuoteCommand = "+bay/quote ship";
         public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class StrategicRelayRadioMetricRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StrategicRelayRadioMetricRulesPlan
+    {
+        public int MaxStrategicPorts = 32;
+        public int MaxStrategicHulls = 64;
+        public bool ReadOnlySnapshotCreatesNoShipCoordinate = true;
+        public bool OversizedMapsRefuseCleanlyWithoutSilentDrop = true;
+        public bool MobileCoverageRequiresCommissionedCapitalSocket = true;
+        public List<StrategicRelayRadioMetricRuleRow> Rules { get; } = new List<StrategicRelayRadioMetricRuleRow>();
+        public string Status = "strategic_relay_radio_metric_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class LunaStarRelayContentRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class LunaStarRelayContentRulesPlan
+    {
+        public int RegionPacksCount = 2;
+        public int StationNeighborhoodPacksCount = 4;
+        public int GeographyPacksCount = 6;
+        public int MaxOperatorNameBytes = 80;
+        public int MaxNodeLabelBytes = 128;
+        public int MaxPairCapacityPerIcSecond = 1000000;
+        public bool NarrowV1MigrationPreservesPrivateExtrasAndLoss = true;
+        public bool IndependentSanctionsSurviveArrearsCure = true;
+        public List<LunaStarRelayContentRuleRow> Rules { get; } = new List<LunaStarRelayContentRuleRow>();
+        public string Status = "luna_star_relay_content_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayStockCommand = "+relaypair/stock";
+        public string CheckRelayFleetCommand = "+relayfleet";
     }
 }

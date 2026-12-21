@@ -50106,3 +50106,133 @@ export function buildHullBayRecordAuthorityRulesAdvisor(
     checkSalvageCommand: "+salvage",
   };
 }
+
+export interface StrategicRelayRadioMetricRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface StrategicRelayRadioMetricRulesPlan {
+  maxStrategicPorts: number;
+  maxStrategicHulls: number;
+  readOnlySnapshotCreatesNoShipCoordinate: boolean;
+  oversizedMapsRefuseCleanlyWithoutSilentDrop: boolean;
+  mobileCoverageRequiresCommissionedCapitalSocket: boolean;
+  rules: StrategicRelayRadioMetricRuleRow[];
+  status: "strategic_relay_radio_metric_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildStrategicRelayRadioMetricRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): StrategicRelayRadioMetricRulesPlan {
+  const rules: StrategicRelayRadioMetricRuleRow[] = [
+    {
+      id: "bounded_32_ports_and_64_hulls_refuse_without_silent_omission",
+      label: "Bounded Strategic Table (<= 32 Ports & <= 64 Hulls; Oversized Refuses Cleanly)",
+      valueText: "MAX_STRATEGIC_PORTS = 32 · MAX_STRATEGIC_HULLS = 64 · Zero silent tail omission",
+      detail: "Strategic radio snapshots bound records read at 32 port maps and 64 hulls—refusing the metric rather than silently dropping the last port or hull—while resolving stationary rooms through fixed Atlas Surface or Orbital region lookups instead of global scans.",
+    },
+    {
+      id: "read_only_projection_and_frozen_leg_offset_km",
+      label: "Read-Only Projection Over Stationary Bodies & Frozen Ticketed Journeys",
+      valueText: "Immutable hook view · Creates no ship coordinate · Underway leg offset rounded up to km",
+      detail: "Propagation owns scheduling and receives only TacSim's read-only metric projection (never a state-family handle or write delegation over tickets): docked hulls resolve to their domain's body while underway hulls measure rounded-up km distance to the nearer end of their active frozen leg.",
+    },
+    {
+      id: "commissioned_capital_socket_only_mobile_coverage",
+      label: "Mobile Relay Coverage Requires an Active Commissioned Capital Socket",
+      valueText: "Unsupported hull station gains zero room coverage · Active capital socket covers hull + near radius",
+      detail: "An arbitrary station mounted inside an unsupported hull never gains fixed-room coverage; only an active commissioned capital relay socket covers its own host hull and endpoints within its near-distance radius.",
+    },
+  ];
+  return {
+    maxStrategicPorts: 32,
+    maxStrategicHulls: 64,
+    readOnlySnapshotCreatesNoShipCoordinate: true,
+    oversizedMapsRefuseCleanlyWithoutSilentDrop: true,
+    mobileCoverageRequiresCommissionedCapitalSocket: true,
+    rules,
+    status: "strategic_relay_radio_metric_rules_ready",
+    statusLabel: "<= 32 Ports / <= 64 Hulls · Read-Only Frozen-Leg Metric · Commissioned Capital Socket Only",
+    advisoryNote:
+      "Strategic radio distance reads at most 32 ports and 64 hulls through an immutable projection over stationary Atlas bodies and frozen ticketed legs (never inventing ship coordinates or silently omitting oversized maps), restricting mobile hull coverage strictly to active commissioned capital sockets.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface LunaStarRelayContentRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface LunaStarRelayContentRulesPlan {
+  regionPacksCount: number;
+  stationNeighborhoodPacksCount: number;
+  geographyPacksCount: number;
+  maxOperatorNameBytes: number;
+  maxNodeLabelBytes: number;
+  maxPairCapacityPerIcSecond: number;
+  narrowV1MigrationPreservesPrivateExtrasAndLoss: boolean;
+  independentSanctionsSurviveArrearsCure: boolean;
+  rules: LunaStarRelayContentRuleRow[];
+  status: "luna_star_relay_content_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayStockCommand: string;
+  checkRelayFleetCommand: string;
+}
+
+export function buildLunaStarRelayContentRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): LunaStarRelayContentRulesPlan {
+  const rules: LunaStarRelayContentRuleRow[] = [
+    {
+      id: "bundled_six_geography_packs_and_luna_ceres_network",
+      label: "Six Bundled Geography Packs (2 Regions + 4 Station Neighborhoods) + Network",
+      valueText: "2 regions (Kirkwood, Mercury) · 4 neighborhoods (Malapert, Phobos, Kirkwood, Mercury) · luna_ceres",
+      detail: "The Luna star ships six checked Atlas geography packs—two relay compound regions and four station neighborhoods—alongside the checked luna_ceres relay network pack whose topology the simulation owner retains.",
+    },
+    {
+      id: "strict_operator_node_and_pair_capacity_bounds",
+      label: "Strict Topology Bounds (Operator <= 80 B · Label <= 128 B · 1–1,000,000 u/IC s)",
+      valueText: "operator <= 80 B · node label <= 128 B · capacity 1..=1,000,000/IC s · distinct endpoints & unique halves",
+      detail: "Every network pack enforces non-empty operator names up to 80 bytes, node labels up to 128 bytes, duplicate-free coverage including the node's own place room, positive pair throughput up to 1,000,000 units per IC second, distinct pair endpoints, and globally unique half IDs.",
+    },
+    {
+      id: "narrow_v1_migration_and_2312_common_carrier_charter",
+      label: "Narrow v1->v2+ Migration & 2312 Settlement Common-Carrier Charter",
+      valueText: "Exact v1 slice or complete v2+ only · Preserves private pairs & loss · Independent sanctions survive cure",
+      detail: "Migration recognizes only the exact historical v1 slice or complete v2+ topology—refusing partial or conflicting public expansions while preserving private pairs and physical loss—under the 2312 Settlement charter where independent sanctions survive an arrears cure.",
+    },
+  ];
+  return {
+    regionPacksCount: 2,
+    stationNeighborhoodPacksCount: 4,
+    geographyPacksCount: 6,
+    maxOperatorNameBytes: 80,
+    maxNodeLabelBytes: 128,
+    maxPairCapacityPerIcSecond: 1000000,
+    narrowV1MigrationPreservesPrivateExtrasAndLoss: true,
+    independentSanctionsSurviveArrearsCure: true,
+    rules,
+    status: "luna_star_relay_content_rules_ready",
+    statusLabel: "6 Geography Packs (2 Reg / 4 Stations) · <= 1M u/IC s · Narrow v1->v2+ Migration · Sanctions Survive Cure",
+    advisoryNote:
+      "The Luna star bundles 6 geography packs (2 regions, 4 station neighborhoods) with strict operator (80 B), node label (128 B), and pair capacity (1–1,000,000 u/IC s) bounds; v1-to-v2+ migration refuses partial public expansion, preserves private pairs and loss, and keeps independent sanctions active after an arrears cure.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayFleetCommand: "+relayfleet",
+  };
+}

@@ -2436,6 +2436,15 @@ namespace TacSim.UI
         private Button _bayHulSalvageBtn;
         public BayFacilityJobClassesRulesPlan LatestBayFacilityJobClassesRules { get; private set; }
         public HullBayRecordAuthorityRulesPlan LatestHullBayRecordAuthorityRules { get; private set; }
+        // Wave WD (PR 217): Strategic Relay Radio Metric + Luna Star Relay Content Pack
+        private Button _rlyMetPairBtn;
+        private Button _rlyMetFleetBtn;
+        private Button _rlyMetChartBtn;
+        private Button _rlyCntPairBtn;
+        private Button _rlyCntStockBtn;
+        private Button _rlyCntFleetBtn;
+        public StrategicRelayRadioMetricRulesPlan LatestStrategicRelayRadioMetricRules { get; private set; }
+        public LunaStarRelayContentRulesPlan LatestLunaStarRelayContentRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4804,6 +4813,12 @@ namespace TacSim.UI
                 "bay_hul_bay" => _bayHulBayBtn,
                 "bay_hul_quote" => _bayHulQuoteBtn,
                 "bay_hul_salvage" => _bayHulSalvageBtn,
+                "rly_met_pair" => _rlyMetPairBtn,
+                "rly_met_fleet" => _rlyMetFleetBtn,
+                "rly_met_chart" => _rlyMetChartBtn,
+                "rly_cnt_pair" => _rlyCntPairBtn,
+                "rly_cnt_stock" => _rlyCntStockBtn,
+                "rly_cnt_fleet" => _rlyCntFleetBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7707,6 +7722,14 @@ namespace TacSim.UI
             _bayHulBayBtn = null;
             _bayHulQuoteBtn = null;
             _bayHulSalvageBtn = null;
+            LatestStrategicRelayRadioMetricRules = null;
+            LatestLunaStarRelayContentRules = null;
+            _rlyMetPairBtn = null;
+            _rlyMetFleetBtn = null;
+            _rlyMetChartBtn = null;
+            _rlyCntPairBtn = null;
+            _rlyCntStockBtn = null;
+            _rlyCntFleetBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14137,6 +14160,14 @@ namespace TacSim.UI
             _bayHulBayBtn = null;
             _bayHulQuoteBtn = null;
             _bayHulSalvageBtn = null;
+            LatestStrategicRelayRadioMetricRules = null;
+            LatestLunaStarRelayContentRules = null;
+            _rlyMetPairBtn = null;
+            _rlyMetFleetBtn = null;
+            _rlyMetChartBtn = null;
+            _rlyCntPairBtn = null;
+            _rlyCntStockBtn = null;
+            _rlyCntFleetBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22479,6 +22510,37 @@ namespace TacSim.UI
                 SetRect(_bayHulQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _bayHulSalvageBtn = CreateButton(hulcWc.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hulSalvageCmdWc));
                 SetRect(_bayHulSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WD (PR 217): Strategic Relay Radio Metric + Luna Star Relay Content Pack
+                LatestStrategicRelayRadioMetricRules = TacSimEconomyParsers.BuildStrategicRelayRadioMetricRulesAdvisor(tradeForIndustry);
+                var metWd = LatestStrategicRelayRadioMetricRules;
+                var metcWd = CreateCardRow(_industryOrderCardsRoot, "StrategicRelayRadioMetricCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var metlWd = CreateText(metcWd.transform, $"[RADIO METRIC: {metWd.StatusLabel}] {metWd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(metlWd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string metPairCmdWd = metWd.CheckRelayPairCommand;
+                string metFleetCmdWd = metWd.CheckRelayFleetCommand;
+                string metChartCmdWd = metWd.CheckChartCommand;
+                _rlyMetPairBtn = CreateButton(metcWd.transform, "PAIRS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(metPairCmdWd));
+                SetRect(_rlyMetPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rlyMetFleetBtn = CreateButton(metcWd.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(metFleetCmdWd));
+                SetRect(_rlyMetFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rlyMetChartBtn = CreateButton(metcWd.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(metChartCmdWd));
+                SetRect(_rlyMetChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestLunaStarRelayContentRules = TacSimEconomyParsers.BuildLunaStarRelayContentRulesAdvisor(tradeForIndustry);
+                var cntWd = LatestLunaStarRelayContentRules;
+                var cntcWd = CreateCardRow(_industryOrderCardsRoot, "LunaStarRelayContentCard", new Color(0.24f, 0.20f, 0.28f, 0.96f), 40f);
+                var cntlWd = CreateText(cntcWd.transform, $"[LUNA STAR: {cntWd.StatusLabel}] {cntWd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cntlWd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cntPairCmdWd = cntWd.CheckRelayPairCommand;
+                string cntStockCmdWd = cntWd.CheckRelayStockCommand;
+                string cntFleetCmdWd = cntWd.CheckRelayFleetCommand;
+                _rlyCntPairBtn = CreateButton(cntcWd.transform, "PAIRS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cntPairCmdWd));
+                SetRect(_rlyCntPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rlyCntStockBtn = CreateButton(cntcWd.transform, "STOCK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntStockCmdWd));
+                SetRect(_rlyCntStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rlyCntFleetBtn = CreateButton(cntcWd.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntFleetCmdWd));
+                SetRect(_rlyCntFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
