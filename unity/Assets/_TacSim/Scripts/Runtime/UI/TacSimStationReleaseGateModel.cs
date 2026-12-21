@@ -1086,5 +1086,574 @@ namespace TacSim.UI
                 Summary = $"Healed station \"{reportAfter.StationName}\" ({totalActions} action(s): {string.Join(", ", parts)}) — Grade {reportBefore.Grade} ({reportBefore.ReadinessScore}%) -> Grade {reportAfter.Grade} ({reportAfter.ReadinessScore}%).",
             };
         }
+
+        // =========================================================================
+        // Multi-Pack Station Portfolio & Cast Room-Placement Cross-Catalog Matrix
+        // (PR 273 / Engine #155)
+        // =========================================================================
+
+        public sealed class StudioStationPortfolioPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioStationPortfolioFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioStationPortfolioRow
+        {
+            public string PackId = string.Empty;
+            public string StationPackId = string.Empty;
+            public string StationName = string.Empty;
+            public int RoomCount;
+            public int ExitCount;
+            public bool IsMajorHub;
+            public int PlacedNpcCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+            public int AutoFixableCount;
+        }
+
+        public sealed class StudioCastPortfolioRow
+        {
+            public string PackId = string.Empty;
+            public int NpcCount;
+            public int PlacedNpcCount;
+            public int OrphanNpcCount;
+            public readonly List<string> TargetStationPackIds = new List<string>();
+        }
+
+        public sealed class StudioCatalogStationPortfolioMatrixReport
+        {
+            public int TotalPacks;
+            public int StationPackCount;
+            public int CastPackCount;
+            public int ReadyStationCount;
+            public int BlockedStationCount;
+            public int MajorHubCount;
+            public int PopulatedHubCount;
+            public int OutpostCount;
+            public int TotalRooms;
+            public int TotalExits;
+            public int AverageStationScore;
+            public int TotalNpcs;
+            public int PlacedNpcCount;
+            public int OrphanNpcCount;
+            public int ErrorCount;
+            public int WarningCount;
+            public int PortfolioScore;
+            public string Grade = "F";
+            public readonly List<StudioStationPortfolioRow> Stations = new List<StudioStationPortfolioRow>();
+            public readonly List<StudioCastPortfolioRow> Casts = new List<StudioCastPortfolioRow>();
+            public readonly List<StudioStationPortfolioFinding> Findings = new List<StudioStationPortfolioFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private const int MajorStationRoomThreshold = 5;
+
+        private sealed class ValidStationCastPackInput
+        {
+            public string PackId = string.Empty;
+            public string ManifestId = string.Empty;
+            public JsonNode Doc;
+            public bool HasRooms;
+            public bool HasNpcs;
+        }
+
+        private static int RoundIntAwayStation(double val)
+        {
+            return val >= 0.0 ? (int)Math.Floor(val + 0.5) : -(int)Math.Floor(-val + 0.5);
+        }
+
+        public static bool IsStationPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            var dict = entries.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var rec = kv.Value;
+                if (rec != null && rec.IsObject &&
+                    string.Equals(rec.Str("kind", string.Empty), "room", StringComparison.Ordinal) &&
+                    rec["def"] != null && rec["def"].IsObject)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static bool IsCastPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            var dict = entries.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var rec = kv.Value;
+                if (rec != null && rec.IsObject &&
+                    string.Equals(rec.Str("kind", string.Empty), "npc", StringComparison.Ordinal) &&
+                    rec["def"] != null && rec["def"].IsObject)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static StudioCatalogStationPortfolioMatrixReport AuditCatalogStationPortfolioMatrix(
+            IReadOnlyList<StudioStationPortfolioPackInput> inputs,
+            ContentStudioCatalog catalog = null)
+        {
+            var rep = new StudioCatalogStationPortfolioMatrixReport();
+            var validPacks = new List<ValidStationCastPackInput>();
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || input.Doc == null) continue;
+                    bool hasRooms = IsStationPackDoc(input.Doc);
+                    bool hasNpcs = IsCastPackDoc(input.Doc);
+                    if (!hasRooms && !hasNpcs) continue;
+                    var manifest = input.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : (hasRooms ? $"station_{i + 1}" : $"cast_{i + 1}"));
+                    validPacks.Add(new ValidStationCastPackInput
+                    {
+                        PackId = packId,
+                        ManifestId = manifestId,
+                        Doc = input.Doc,
+                        HasRooms = hasRooms,
+                        HasNpcs = hasNpcs,
+                    });
+                }
+            }
+
+            var stationIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var roomsByStationPack = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var npcCountByStationPack = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            // Pass 1: station packs
+            for (int pi = 0; pi < validPacks.Count; pi++)
+            {
+                var vp = validPacks[pi];
+                if (!vp.HasRooms) continue;
+                string stationPackKey = !string.IsNullOrEmpty(vp.ManifestId) ? vp.ManifestId : vp.PackId;
+
+                if (!stationIdOwners.TryGetValue(stationPackKey, out var owners))
+                {
+                    owners = new List<string>();
+                    stationIdOwners[stationPackKey] = owners;
+                }
+                owners.Add(vp.PackId);
+
+                if (!roomsByStationPack.TryGetValue(stationPackKey, out var roomSet))
+                {
+                    roomSet = new HashSet<string>(StringComparer.Ordinal);
+                    roomsByStationPack[stationPackKey] = roomSet;
+                }
+                var entriesDict = vp.Doc["entries"].AsObject();
+                if (entriesDict != null)
+                {
+                    foreach (var kv in entriesDict)
+                    {
+                        if (kv.Value != null && kv.Value.IsObject &&
+                            string.Equals(kv.Value.Str("kind", string.Empty), "room", StringComparison.Ordinal) &&
+                            kv.Value["def"] != null && kv.Value["def"].IsObject)
+                        {
+                            roomSet.Add(kv.Key);
+                        }
+                    }
+                }
+
+                var gate = AnalyzeReleaseGate(vp.Doc, catalog);
+                rep.Stations.Add(new StudioStationPortfolioRow
+                {
+                    PackId = vp.PackId,
+                    StationPackId = stationPackKey,
+                    StationName = !string.IsNullOrEmpty(gate.StationName) ? gate.StationName : stationPackKey,
+                    RoomCount = gate.RoomCount,
+                    ExitCount = gate.ExitCount,
+                    IsMajorHub = gate.RoomCount >= MajorStationRoomThreshold,
+                    PlacedNpcCount = 0,
+                    ReadinessScore = gate.ReadinessScore,
+                    Grade = gate.Grade,
+                    ReadyForRelease = gate.ReadyForRelease,
+                    ErrorCount = gate.ErrorCount,
+                    WarningCount = gate.WarningCount,
+                    AutoFixableCount = gate.AutoFixableCount,
+                });
+            }
+
+            bool hasStations = rep.Stations.Count > 0;
+            var npcIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var crossNpcFindings = new List<StudioStationPortfolioFinding>();
+            int totalNpcs = 0;
+            int placedNpcCount = 0;
+            int orphanNpcCount = 0;
+
+            // Pass 2: cast packs & cross-pack room resolution
+            for (int pi = 0; pi < validPacks.Count; pi++)
+            {
+                var vp = validPacks[pi];
+                if (!vp.HasNpcs) continue;
+                var entriesDict = vp.Doc["entries"].AsObject();
+                var npcIds = new List<string>();
+                if (entriesDict != null)
+                {
+                    foreach (var kv in entriesDict)
+                    {
+                        if (kv.Value != null && kv.Value.IsObject &&
+                            string.Equals(kv.Value.Str("kind", string.Empty), "npc", StringComparison.Ordinal) &&
+                            kv.Value["def"] != null && kv.Value["def"].IsObject)
+                        {
+                            npcIds.Add(kv.Key);
+                        }
+                    }
+                }
+                npcIds.Sort(StringComparer.Ordinal);
+
+                int packPlaced = 0;
+                int packOrphan = 0;
+                var targetStationSet = new HashSet<string>(StringComparer.Ordinal);
+
+                for (int ni = 0; ni < npcIds.Count; ni++)
+                {
+                    string nid = npcIds[ni];
+                    totalNpcs++;
+                    var def = entriesDict[nid]["def"];
+
+                    if (!npcIdOwners.TryGetValue(nid, out var owners))
+                    {
+                        owners = new List<string>();
+                        npcIdOwners[nid] = owners;
+                    }
+                    owners.Add(vp.PackId);
+
+                    string roomPack = def.Str("room_pack", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(roomPack))
+                        roomPack = def.Str("station_pack", string.Empty).Trim();
+                    string roomId = def.Str("room", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(roomId))
+                        roomId = def.Str("start_room", string.Empty).Trim();
+
+                    if (!string.IsNullOrEmpty(roomPack)) targetStationSet.Add(roomPack);
+
+                    if (!hasStations) continue;
+
+                    if (string.IsNullOrEmpty(roomPack) || !roomsByStationPack.TryGetValue(roomPack, out var stationRooms))
+                    {
+                        packOrphan++;
+                        orphanNpcCount++;
+                        crossNpcFindings.Add(new StudioStationPortfolioFinding
+                        {
+                            Severity = "error",
+                            Code = "ORPHAN_NPC_STATION_PACK",
+                            TargetId = nid,
+                            Message = $"Cast entry '{nid}' in '{vp.PackId}' targets unknown station pack '{(!string.IsNullOrEmpty(roomPack) ? roomPack : "(empty)")}'.",
+                        });
+                    }
+                    else if (string.IsNullOrEmpty(roomId) || !stationRooms.Contains(roomId))
+                    {
+                        packOrphan++;
+                        orphanNpcCount++;
+                        crossNpcFindings.Add(new StudioStationPortfolioFinding
+                        {
+                            Severity = "error",
+                            Code = "ORPHAN_NPC_ROOM_ID",
+                            TargetId = nid,
+                            Message = $"Cast entry '{nid}' in '{vp.PackId}' targets missing room '{(!string.IsNullOrEmpty(roomId) ? roomId : "(empty)")}' in '{roomPack}'.",
+                        });
+                    }
+                    else
+                    {
+                        packPlaced++;
+                        placedNpcCount++;
+                        npcCountByStationPack[roomPack] = (npcCountByStationPack.TryGetValue(roomPack, out int cur) ? cur : 0) + 1;
+                    }
+                }
+
+                var castRow = new StudioCastPortfolioRow
+                {
+                    PackId = vp.PackId,
+                    NpcCount = npcIds.Count,
+                    PlacedNpcCount = packPlaced,
+                    OrphanNpcCount = packOrphan,
+                };
+                castRow.TargetStationPackIds.AddRange(targetStationSet);
+                castRow.TargetStationPackIds.Sort(StringComparer.Ordinal);
+                rep.Casts.Add(castRow);
+            }
+
+            for (int i = 0; i < rep.Stations.Count; i++)
+            {
+                rep.Stations[i].PlacedNpcCount = npcCountByStationPack.TryGetValue(rep.Stations[i].StationPackId, out int cnt) ? cnt : 0;
+            }
+
+            // Sort weakest-first deterministically
+            rep.Stations.Sort((a, b) =>
+            {
+                int c = (a.ReadyForRelease ? 1 : 0).CompareTo(b.ReadyForRelease ? 1 : 0);
+                if (c != 0) return c;
+                c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.StationPackId, b.StationPackId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            rep.Casts.Sort((a, b) =>
+            {
+                int c = b.OrphanNpcCount.CompareTo(a.OrphanNpcCount);
+                if (c != 0) return c;
+                c = a.NpcCount.CompareTo(b.NpcCount);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            int totalPacks = validPacks.Count;
+            int stationPackCount = rep.Stations.Count;
+            int castPackCount = rep.Casts.Count;
+            int readyStationCount = 0;
+            int majorHubCount = 0;
+            int populatedHubCount = 0;
+            int totalRooms = 0;
+            int totalExits = 0;
+            int sumStationScore = 0;
+
+            for (int i = 0; i < rep.Stations.Count; i++)
+            {
+                var sr = rep.Stations[i];
+                if (sr.ReadyForRelease) readyStationCount++;
+                if (sr.IsMajorHub)
+                {
+                    majorHubCount++;
+                    if (sr.PlacedNpcCount > 0) populatedHubCount++;
+                }
+                totalRooms += sr.RoomCount;
+                totalExits += sr.ExitCount;
+                sumStationScore += sr.ReadinessScore;
+            }
+
+            int blockedStationCount = stationPackCount - readyStationCount;
+            int outpostCount = stationPackCount - majorHubCount;
+            int averageStationScore = stationPackCount > 0 ? RoundIntAwayStation((double)sumStationScore / stationPackCount) : 0;
+
+            if (totalPacks == 0)
+            {
+                rep.Findings.Add(new StudioStationPortfolioFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_STATION_PORTFOLIO",
+                    TargetId = "portfolio",
+                    Message = "No valid station neighborhood or cast packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < rep.Stations.Count; i++)
+                {
+                    var sr = rep.Stations[i];
+                    if (!sr.ReadyForRelease)
+                    {
+                        rep.Findings.Add(new StudioStationPortfolioFinding
+                        {
+                            Severity = "error",
+                            Code = "STATION_PACK_NOT_READY",
+                            TargetId = sr.StationPackId,
+                            Message = $"Station '{sr.StationPackId}' ({sr.StationName}) is not release-ready (Grade {sr.Grade} {sr.ReadinessScore}%, {sr.ErrorCount}e/{sr.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedStIds = new List<string>(stationIdOwners.Keys);
+                sortedStIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedStIds.Count; i++)
+                {
+                    string sid = sortedStIds[i];
+                    var owners = stationIdOwners[sid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioStationPortfolioFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_STATION_PACK_ID",
+                            TargetId = sid,
+                            Message = $"Duplicate station pack ID '{sid}' declared across files: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedNpcIds = new List<string>(npcIdOwners.Keys);
+                sortedNpcIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedNpcIds.Count; i++)
+                {
+                    string nid = sortedNpcIds[i];
+                    var owners = npcIdOwners[nid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioStationPortfolioFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_NPC_ID",
+                            TargetId = nid,
+                            Message = $"Duplicate cast entry '{nid}' declared across cast packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                crossNpcFindings.Sort((a, b) =>
+                {
+                    int c = string.CompareOrdinal(a.Code, b.Code);
+                    if (c != 0) return c;
+                    c = string.CompareOrdinal(a.TargetId, b.TargetId);
+                    if (c != 0) return c;
+                    return string.CompareOrdinal(a.Message, b.Message);
+                });
+                rep.Findings.AddRange(crossNpcFindings);
+
+                if (stationPackCount > 0 && castPackCount > 0)
+                {
+                    for (int i = 0; i < rep.Stations.Count; i++)
+                    {
+                        var sr = rep.Stations[i];
+                        if (sr.IsMajorHub && sr.PlacedNpcCount == 0)
+                        {
+                            rep.Findings.Add(new StudioStationPortfolioFinding
+                            {
+                                Severity = "warning",
+                                Code = "UNPOPULATED_MAJOR_STATION",
+                                TargetId = sr.StationPackId,
+                                Message = $"Major hub '{sr.StationPackId}' ({sr.RoomCount} rooms) has zero placed cast entries.",
+                            });
+                        }
+                    }
+                }
+
+                if (stationPackCount > 0 && castPackCount == 0)
+                {
+                    rep.Findings.Add(new StudioStationPortfolioFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_STATION_OR_CAST_HALF",
+                        TargetId = "casts",
+                        Message = "Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement.",
+                    });
+                }
+                else if (castPackCount > 0 && stationPackCount == 0)
+                {
+                    rep.Findings.Add(new StudioStationPortfolioFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_STATION_OR_CAST_HALF",
+                        TargetId = "stations",
+                        Message = "Cast packs supplied without any station packs; stage atlas/neighborhood.*.json to verify room targets.",
+                    });
+                }
+            }
+
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (string.Equals(rep.Findings[i].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            int baseScore = stationPackCount > 0 ? averageStationScore : 100;
+            int portfolioScore = totalPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, baseScore - errorCount * 15 - warningCount * 5));
+            string grade = GradeForScore(portfolioScore);
+
+            rep.TotalPacks = totalPacks;
+            rep.StationPackCount = stationPackCount;
+            rep.CastPackCount = castPackCount;
+            rep.ReadyStationCount = readyStationCount;
+            rep.BlockedStationCount = blockedStationCount;
+            rep.MajorHubCount = majorHubCount;
+            rep.PopulatedHubCount = populatedHubCount;
+            rep.OutpostCount = outpostCount;
+            rep.TotalRooms = totalRooms;
+            rep.TotalExits = totalExits;
+            rep.AverageStationScore = averageStationScore;
+            rep.TotalNpcs = totalNpcs;
+            rep.PlacedNpcCount = placedNpcCount;
+            rep.OrphanNpcCount = orphanNpcCount;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.PortfolioScore = portfolioScore;
+            rep.Grade = grade;
+            rep.Summary = $"Station Portfolio Grade {grade} ({portfolioScore}%) · {readyStationCount}/{stationPackCount} stations ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed · {errorCount}e/{warningCount}w";
+
+            var md = new StringBuilder();
+            md.Append("## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n");
+            md.Append($"- **Score:** Grade {grade} ({portfolioScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Stations:** {stationPackCount} pack(s) ({readyStationCount}/{stationPackCount} release-ready · {majorHubCount} major hubs [{populatedHubCount} populated] / {outpostCount} outposts · {totalRooms} rooms · {totalExits} exits · avg {averageStationScore}%)\n");
+            md.Append($"- **Cast Roster:** {totalNpcs} character(s) across {castPackCount} pack(s) ({placedNpcCount}/{totalNpcs} placed · {orphanNpcCount} orphan(s))");
+
+            if (rep.Stations.Count > 0)
+            {
+                md.Append("\n\n### Station Neighborhoods (Weakest First)\n\n");
+                md.Append("| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |\n");
+                md.Append("| :--- | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Stations.Count; i++)
+                {
+                    var sr = rep.Stations[i];
+                    md.Append($"\n| `{sr.StationPackId}` ({sr.StationName}) | {(sr.IsMajorHub ? "hub" : "outpost")} | {sr.RoomCount} / {sr.ExitCount} | {sr.PlacedNpcCount} | {sr.Grade} ({sr.ReadinessScore}%) | {(sr.ReadyForRelease ? "ready" : "blocked")} |");
+                }
+            }
+
+            if (rep.Casts.Count > 0)
+            {
+                md.Append("\n\n### Cast Packs & Room Placement\n\n");
+                md.Append("| Cast Pack | Characters | Placed | Orphans | Target Stations |\n");
+                md.Append("| :--- | :---: | :---: | :---: | :--- |");
+                for (int i = 0; i < rep.Casts.Count; i++)
+                {
+                    var cr = rep.Casts[i];
+                    string targets = cr.TargetStationPackIds.Count > 0 ? string.Join(", ", cr.TargetStationPackIds) : "-";
+                    md.Append($"\n| `{cr.PackId}` | {cr.NpcCount} | {cr.PlacedNpcCount} | {cr.OrphanNpcCount} | {targets} |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
+        }
     }
 }

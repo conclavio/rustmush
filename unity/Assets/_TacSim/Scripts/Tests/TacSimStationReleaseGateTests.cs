@@ -191,6 +191,16 @@ namespace TacSim.Tests
                 Assert.IsTrue(view.LastReleaseGateReport.ReadyForRelease);
                 Assert.AreEqual("A", view.LastReleaseGateReport.Grade);
                 Assert.AreEqual(0, view.LastReleaseGateReport.ErrorCount);
+                Assert.IsNotNull(view.LastCatalogStationPortfolio);
+                Assert.AreEqual(1, view.LastCatalogStationPortfolio.StationPackCount);
+                Assert.AreEqual(1, view.LastCatalogStationPortfolio.ReadyStationCount);
+
+                var emptyPort = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(
+                    new System.Collections.Generic.List<TacSimStationReleaseGateModel.StudioStationPortfolioPackInput>(), null);
+                Assert.AreEqual(0, emptyPort.PortfolioScore);
+                Assert.AreEqual("F", emptyPort.Grade);
+                Assert.AreEqual(1, emptyPort.Findings.Count);
+                Assert.AreEqual("EMPTY_STATION_PORTFOLIO", emptyPort.Findings[0].Code);
             }
             finally
             {

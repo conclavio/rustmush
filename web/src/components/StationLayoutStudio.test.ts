@@ -941,4 +941,71 @@ describe("StationLayoutStudio component", () => {
     expect(atmosBar.textContent).toContain("Top: neighborhood.ceres_freeport");
     expect(atmosBar.textContent).toContain("Needs polish: neighborhood.empty_depot");
   });
+
+  it("renders Multi-Pack Station Portfolio bar across active station + staged cast pack and copies Markdown (PR 273)", async () => {
+    const { healStationReleaseGateFull } = await import("$lib/content/station-release-gate");
+    const rawStDoc: JsonValue = {
+      manifest: { id: "neighborhood.test_pad", kind: "atlas_neighborhood", version: 1, requires: [] },
+      entries: {
+        "room.berth_1": {
+          kind: "room",
+          def: {
+            name: "Berth One",
+            desc: "A quiet docking apron beneath pressurized bulkheads and gantry cranes.",
+            deck: 1,
+            rect: [0, 0, 20, 20],
+            exits: [],
+            details: [{ keys: ["gantry"], text: "Heavy overhead rails span the bay." }],
+          },
+        },
+      },
+    };
+    const stDoc = healStationReleaseGateFull(rawStDoc, null).doc;
+    const castDoc: JsonValue = {
+      manifest: { id: "tacsim.cast.test_pad", kind: "campaign_seed", version: 1, requires: [] },
+      entries: {
+        "npc.harbor_boss": {
+          kind: "npc",
+          def: {
+            name: "Harbor Boss",
+            room_pack: "neighborhood.test_pad",
+            room: "room.berth_1",
+          },
+        },
+      },
+    };
+
+    const stagedFiles = [
+      {
+        id: "tacsim.cast.test_pad",
+        repoPath: "cast/test_pad.json",
+        baselineDoc: castDoc,
+        currentDoc: castDoc,
+        checked: true,
+        digest: "c1",
+        refusals: [],
+        cascade: false,
+        latchedVersion: 1,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(StationLayoutStudio, {
+      props: {
+        documentJson: stDoc,
+        catalog: null,
+        stagedFiles,
+        rpc: null,
+        onChange: vi.fn(),
+      },
+    });
+
+    const bar = getByTestId("catalog-station-portfolio-bar");
+    expect(bar.textContent).toContain("Station Portfolio Matrix:");
+    expect(bar.textContent).toContain("1/1 stations");
+    expect(bar.textContent).toContain("1/1 cast placed");
+
+    await fireEvent.click(getByTestId("copy-station-portfolio-md-btn"));
+    expect(getByTestId("station-portfolio-copy-note").textContent).toMatch(/Station Portfolio \(\.md\)/);
+  });
 });

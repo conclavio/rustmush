@@ -5,7 +5,11 @@ import type { JsonValue } from "../proto";
 import type { CatalogData, PortCatalogEntry } from "./store";
 import {
   analyzeStationReleaseGate,
+  auditCatalogStationPortfolioMatrix,
   healStationReleaseGateFull,
+  isCastPackDoc,
+  isStationPackDoc,
+  type StationPortfolioPackInput,
 } from "./station-release-gate";
 
 function makeCatalog(ports: PortCatalogEntry[] = []): CatalogData {
@@ -306,5 +310,49 @@ describe("station-release-gate", () => {
       const second = healStationReleaseGateFull(healed.doc, catalog);
       expect(second.healed, `${file} idempotent`).toBe(false);
     }
+  });
+
+  it("cross-audits all 17 shipped station neighborhoods + 6 cast packs with 100% room placement (PR 273)", () => {
+    const atlasDir = resolve(process.cwd(), "../crates/tacsim/content/atlas");
+    const castDir = resolve(process.cwd(), "../crates/tacsim/content/cast");
+    const stFiles = readdirSync(atlasDir)
+      .filter((f) => f.startsWith("neighborhood.") && f.endsWith(".json"))
+      .sort();
+    const castFiles = readdirSync(castDir)
+      .filter((f) => f.endsWith(".json"))
+      .sort();
+
+    const inputs: StationPortfolioPackInput[] = [
+      ...stFiles.map((f) => {
+        const doc = JSON.parse(readFileSync(resolve(atlasDir, f), "utf8")) as JsonValue;
+        expect(isStationPackDoc(doc), `${f} isStationPackDoc`).toBe(true);
+        return { packId: `atlas/${f}`, doc };
+      }),
+      ...castFiles.map((f) => {
+        const doc = JSON.parse(readFileSync(resolve(castDir, f), "utf8")) as JsonValue;
+        expect(isCastPackDoc(doc), `${f} isCastPackDoc`).toBe(true);
+        return { packId: `cast/${f}`, doc };
+      }),
+    ];
+
+    expect(isStationPackDoc(null)).toBe(false);
+    expect(isCastPackDoc(null)).toBe(false);
+
+    const rep = auditCatalogStationPortfolioMatrix(inputs, null);
+    expect(rep.stationPackCount).toBe(17);
+    expect(rep.readyStationCount).toBe(17);
+    expect(rep.blockedStationCount).toBe(0);
+    expect(rep.castPackCount).toBe(6);
+    expect(rep.majorHubCount).toBe(6);
+    expect(rep.populatedHubCount).toBe(6);
+    expect(rep.totalNpcs).toBe(54);
+    expect(rep.placedNpcCount).toBe(54);
+    expect(rep.orphanNpcCount).toBe(0);
+    expect(rep.markdownReport).toContain("## Multi-Pack Station Portfolio & Cast Placement Matrix");
+
+    const empty = auditCatalogStationPortfolioMatrix([], null);
+    expect(empty.portfolioScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_PORTFOLIO"]);
   });
 });

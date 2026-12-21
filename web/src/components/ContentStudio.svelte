@@ -1358,6 +1358,7 @@
         <StationLayoutStudio
           {documentJson}
           {catalog}
+          {stagedFiles}
           {rpc}
           onChange={applyStructuredEdit}
           onCompanionChange={stageCompanionEdit}

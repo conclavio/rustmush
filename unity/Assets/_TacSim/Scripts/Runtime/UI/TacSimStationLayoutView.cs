@@ -78,6 +78,7 @@ namespace TacSim.UI
         public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
         public TacSimStationPortBindingAuditModel.StudioStationPortAccessReadinessReport LastPortAccessReadiness { get; private set; }
         public StudioStationReleaseGateReport LastReleaseGateReport { get; private set; }
+        public TacSimStationReleaseGateModel.StudioCatalogStationPortfolioMatrixReport LastCatalogStationPortfolio { get; private set; }
         public TacSimStationAutoLayoutModel.StudioStationGeometryAuditReport LastGeometryAudit { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
         public bool WalkabilityOverlayMode { get; set; }
@@ -916,6 +917,26 @@ namespace TacSim.UI
             LastPortAccessReadiness = TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(_blueprint, _catalog);
             LastPortBindingReport = LastPortAccessReadiness.Audit;
             LastReleaseGateReport = _doc != null ? TacSimStationReleaseGateModel.AnalyzeReleaseGate(_doc, _catalog) : null;
+            if (_doc != null)
+            {
+                string activeStPackId = _doc["manifest"] != null && _doc["manifest"].IsObject
+                    ? _doc["manifest"].Str("id", "active_station")
+                    : "active_station";
+                LastCatalogStationPortfolio = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(
+                    new[]
+                    {
+                        new TacSimStationReleaseGateModel.StudioStationPortfolioPackInput
+                        {
+                            PackId = string.IsNullOrEmpty(activeStPackId) ? "active_station" : activeStPackId,
+                            Doc = _doc,
+                        },
+                    },
+                    _catalog);
+            }
+            else
+            {
+                LastCatalogStationPortfolio = null;
+            }
             if (_diagText != null)
             {
                 if (LastOccupancyReport == null) LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
@@ -931,7 +952,10 @@ namespace TacSim.UI
                 string catAtmosPart = LastCatalogAtmosphereBenchmark != null && LastCatalogAtmosphereBenchmark.TotalStations > 0
                     ? $"  |  Catalog Atmosphere {LastCatalogAtmosphereBenchmark.OverallGrade} ({LastCatalogAtmosphereBenchmark.MeanAtmosphereScore}%, {LastCatalogAtmosphereBenchmark.FlagshipCount}/{LastCatalogAtmosphereBenchmark.TotalStations} flagship)"
                     : string.Empty;
-                string walkSummary = $"{gatePart}Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}{catAtmosPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
+                string portfolioPart = LastCatalogStationPortfolio != null && LastCatalogStationPortfolio.TotalPacks > 0
+                    ? $"  |  {LastCatalogStationPortfolio.Summary}"
+                    : string.Empty;
+                string walkSummary = $"{gatePart}Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}{catAtmosPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}{portfolioPart}";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);
