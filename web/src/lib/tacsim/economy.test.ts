@@ -483,6 +483,8 @@ import {
   buildMatchFiledExecutableRulesAdvisor,
   buildOnboardShipSimBayRulesAdvisor,
   buildMatchRecordLifecycleRulesAdvisor,
+  buildMatchSelectionPinRetentionRulesAdvisor,
+  buildMatchOriginalAccessLensRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11465,5 +11467,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rec.checkPlansCommand).toBe("+sortie/plans");
     expect(rec.checkShipCommand).toBe("+ship");
     expect(rec.checkQuestCommand).toBe("+quest");
+  });
+
+  it("Wave WR: exposes lobby selection pin retention (2 choice states, slot/fill roots) and authenticated holding access lens (4 handles, zero cache) rules", () => {
+    // 1. Atomic Lobby Selection Pin Retention
+    const sel = buildMatchSelectionPinRetentionRulesAdvisor({});
+    expect(sel.status).toBe("match_selection_pin_retention_rules_ready");
+    expect(sel.activeChoiceStatesCount).toBe(2);
+    expect(sel.referenceRecordPrefixesCount).toBe(2);
+    expect(sel.followUsesOwnerRetainedHeadNoExtraRoot).toBe(true);
+    expect(sel.synchronousAtomicPublishAfterValidation).toBe(true);
+    expect(sel.dedupesSharedRevisionsAcrossHullsIncludingRom).toBe(true);
+    expect(sel.rules).toHaveLength(3);
+    expect(sel.checkMindsCommand).toBe("+minds");
+    expect(sel.checkPlansCommand).toBe("+sortie/plans");
+    expect(sel.checkShipCommand).toBe("+ship");
+
+    // 2. Authenticated Owner-Read Holding Lens
+    const org = buildMatchOriginalAccessLensRulesAdvisor({});
+    expect(org.status).toBe("match_original_access_lens_rules_ready");
+    expect(org.ownerReadSeamsCount).toBe(4);
+    expect(org.zeroWorldCacheOfCommercialAuthority).toBe(true);
+    expect(org.personalPaidAdmitsSealedPinOnly).toBe(true);
+    expect(org.detachedLegacyContextCannotAuthorizeFiled).toBe(true);
+    expect(org.checkoutBuildsFreshAccessFromCurrentRoster).toBe(true);
+    expect(org.rules).toHaveLength(3);
+    expect(org.checkMindsCommand).toBe("+minds");
+    expect(org.checkCoreCommand).toBe("+core");
+    expect(org.checkMarketCommand).toBe("+market");
   });
 });

@@ -558,6 +558,8 @@
     buildMatchFiledExecutableRulesAdvisor,
     buildOnboardShipSimBayRulesAdvisor,
     buildMatchRecordLifecycleRulesAdvisor,
+    buildMatchSelectionPinRetentionRulesAdvisor,
+    buildMatchOriginalAccessLensRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4144,6 +4146,12 @@
   );
   const liveMatchRecordLifecycleRules = $derived(
     buildMatchRecordLifecycleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMatchSelectionPinRetentionRules = $derived(
+    buildMatchSelectionPinRetentionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMatchOriginalAccessLensRules = $derived(
+    buildMatchOriginalAccessLensRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22743,6 +22751,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchRecordLifecycleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Atomic Lobby Selection Pin Retention &amp; Revision Deduplication</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMatchSelectionPinRetentionRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchSelectionPinRetentionRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchSelectionPinRetentionRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="atomic lobby selection pin retention 2 choice states slot and fill roots follow zero extra root atomic roll publish and deduplicated revisions rules">
+                  <div class="order-card-head">
+                    <strong>Lobby Pin Retention</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMatchSelectionPinRetentionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchSelectionPinRetentionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Authenticated Owner-Read Holding Lens &amp; Zero Authority Cache</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMatchOriginalAccessLensRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchOriginalAccessLensRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchOriginalAccessLensRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="authenticated owner read holding lens 4 roll handles zero world cache sealed pin only fresh checkout lens and detached legacy denied filed rules">
+                  <div class="order-card-head">
+                    <strong>Holding Access Lens</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMatchOriginalAccessLensRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchOriginalAccessLensRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -32317,6 +32317,50 @@ namespace TacSim.UI
             plan.Rules.Add(new MatchRecordLifecycleRuleRow { Id = "four_disjoint_key_parsers_boot_only_read_and_strict_schema", Label = "4 Pairwise Disjoint Key Spaces, Boot-Only Visibility & Strict Unknown-Key Refusal", ValueText = "Disjoint match, replay, snapshot & live keys · Boot-only observer privacy · Rejects unknown LIVE_FORMAT keys", Detail = "Four pairwise disjoint key parsers separate match results, replays, snapshots, and live records under strict boot-only observer privacy; every persisted struct rejects unknown keys so a newer format is never half-read on reload." });
             return plan;
         }
+
+        public static MatchSelectionPinRetentionRulesPlan BuildMatchSelectionPinRetentionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MatchSelectionPinRetentionRulesPlan
+            {
+                ActiveChoiceStatesCount = 2,
+                ReferenceRecordPrefixesCount = 2,
+                FollowUsesOwnerRetainedHeadNoExtraRoot = true,
+                SynchronousAtomicPublishAfterValidation = true,
+                DedupesSharedRevisionsAcrossHullsIncludingRom = true,
+                Status = "match_selection_pin_retention_rules_ready",
+                StatusLabel = "2 Choice States · slot/ + fill/ Pins · Follow Needs Zero Extra Root · Atomic Roll Publish · Deduped Revisions",
+                AdvisoryNote = "Lobby mind pin retention publishes slot/<pilot> and fill/<team> selection roots strictly during Selection and Boarding (while Follow relies on the owner's saved head with zero extra root), verifies Roll persistence delegation before publishing synchronously, and deduplicates shared revisions across hulls including ROM fallbacks.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new MatchSelectionPinRetentionRuleRow { Id = "selection_and_boarding_pin_roots_with_follow_zero_extra_root", Label = "Selection & Boarding Publish slot/ and fill/ Pin Roots (Follow Adds Zero Extra Root)", ValueText = "2 choice states (Selection, Boarding) · 2 key scopes (slot/<pilot>, fill/<team>) · Follow stays owner-retained", Detail = "Volatile lobby mind pins publish Selection retention roots strictly during Selection and Boarding across slot/<pilot> and fill/<team> records while releasing stale roots automatically; Follow selections add no extra root because the saved head remains owner-retained until checkout." });
+            plan.Rules.Add(new MatchSelectionPinRetentionRuleRow { Id = "synchronous_atomic_publish_after_persist_delegation_check", Label = "Synchronous Atomic Publish After Layout Admission & Persistence Delegation Check", ValueText = "Validates Roll persistence delegation before mutating · Publishes roots & center state synchronously", Detail = "After full layout admission, prepare_reference_batch computes exact replacements and releases, verifies tacsim-to-Roll persistence delegation, and commits both retention roots and updated center state synchronously so no validation ever trails a write." });
+            plan.Rules.Add(new MatchSelectionPinRetentionRuleRow { Id = "deduplicates_exact_revisions_across_hulls_including_rom_fallback", Label = "Deduplicates Shared Revision References Across Hulls Including ROM Provenance", ValueText = "Collects effective & requested origins into a sorted set · Shared mind across hulls counts once", Detail = "Revision collection records both effective and requested provenance—preserving requested revisions even when a hull runs on ROM—and deduplicates across hulls so one revision shared by several vehicles consumes a single bounded retention target." });
+            return plan;
+        }
+
+        public static MatchOriginalAccessLensRulesPlan BuildMatchOriginalAccessLensRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MatchOriginalAccessLensRulesPlan
+            {
+                OwnerReadSeamsCount = 4,
+                ZeroWorldCacheOfCommercialAuthority = true,
+                PersonalPaidAdmitsSealedPinOnly = true,
+                DetachedLegacyContextCannotAuthorizeFiled = true,
+                CheckoutBuildsFreshAccessFromCurrentRoster = true,
+                Status = "match_original_access_lens_rules_ready",
+                StatusLabel = "4 Owner-Read Handles · Zero World Cache · Sealed Pin Only · Fresh Checkout Lens · Legacy Cannot Authorize Filed",
+                AdvisoryNote = "Authenticated OOC holding verification wires four Tacsim-scoped Roll owner-read handles with zero World authority cache, restricts personal-paid admission to the current original Sealed Pin without exposing source or installing IC claims, builds a fresh checkout lens from the live roster, and denies filed authorization on detached legacy contexts.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new MatchOriginalAccessLensRuleRow { Id = "four_authenticated_owner_read_handles_zero_world_cache", Label = "4 Authenticated Roll Owner-Read Handles — Zero World Cache of Commercial Authority", ValueText = "OriginalOwner, PersonalFiled, Entitlement & House readers · Tacsim namespace only · Live HookReadContext", Detail = "Commercial holding verification registers four typed Roll owner-read handles strictly under the Tacsim namespace and stores zero cached projections on World—every check borrows the dispatch's live immutable HookReadContext." });
+            plan.Rules.Add(new MatchOriginalAccessLensRuleRow { Id = "personal_paid_sealed_pin_only_never_installs_ic_claim_or_source", Label = "Personal-Paid Admits Original Sealed Pin Only — Never Installs IC Claim or Exposes Source", ValueText = "Sealed Pin product only · Zero IC claim installation · Source text never exposed through holding reads", Detail = "Explicit personal-paid OOC composition admits only the current original Sealed Pin product; neither original nor personal-paid holding lenses ever install an IC claim or expose authored mind source." });
+            plan.Rules.Add(new MatchOriginalAccessLensRuleRow { Id = "fresh_checkout_lens_and_detached_legacy_cannot_authorize_filed", Label = "Fresh Checkout Lens From Live Roster & Detached Legacy Context Cannot Authorize Filed", ValueText = "Checkout builds fresh HoldingAccess from current slots/leads · Legacy World-only helper has actor = None", Detail = "Final checkout creates a fresh authenticated HoldingAccess lens and derives subjects strictly from the live slot and lead roster, while legacy detached World-only diagnostic helpers hold no actor and can never authorize a filed choice." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44972,5 +45016,53 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckShipCommand = "+ship";
         public string CheckQuestCommand = "+quest";
+    }
+
+    public sealed class MatchSelectionPinRetentionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MatchSelectionPinRetentionRulesPlan
+    {
+        public int ActiveChoiceStatesCount = 2;
+        public int ReferenceRecordPrefixesCount = 2;
+        public bool FollowUsesOwnerRetainedHeadNoExtraRoot = true;
+        public bool SynchronousAtomicPublishAfterValidation = true;
+        public bool DedupesSharedRevisionsAcrossHullsIncludingRom = true;
+        public List<MatchSelectionPinRetentionRuleRow> Rules { get; } = new List<MatchSelectionPinRetentionRuleRow>();
+        public string Status = "match_selection_pin_retention_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class MatchOriginalAccessLensRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MatchOriginalAccessLensRulesPlan
+    {
+        public int OwnerReadSeamsCount = 4;
+        public bool ZeroWorldCacheOfCommercialAuthority = true;
+        public bool PersonalPaidAdmitsSealedPinOnly = true;
+        public bool DetachedLegacyContextCannotAuthorizeFiled = true;
+        public bool CheckoutBuildsFreshAccessFromCurrentRoster = true;
+        public List<MatchOriginalAccessLensRuleRow> Rules { get; } = new List<MatchOriginalAccessLensRuleRow>();
+        public string Status = "match_original_access_lens_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckMarketCommand = "+market";
     }
 }

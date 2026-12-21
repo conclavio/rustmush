@@ -2562,6 +2562,15 @@ namespace TacSim.UI
         private Button _mtcRecQuestBtn;
         public OnboardShipSimBayRulesPlan LatestOnboardShipSimBayRules { get; private set; }
         public MatchRecordLifecycleRulesPlan LatestMatchRecordLifecycleRules { get; private set; }
+        // Wave WR (PR 231): Atomic Lobby Selection Pin Retention + Authenticated Original Access Lens
+        private Button _mtcSelMindsBtn;
+        private Button _mtcSelPlansBtn;
+        private Button _mtcSelShipBtn;
+        private Button _mtcOrgMindsBtn;
+        private Button _mtcOrgCoreBtn;
+        private Button _mtcOrgMarketBtn;
+        public MatchSelectionPinRetentionRulesPlan LatestMatchSelectionPinRetentionRules { get; private set; }
+        public MatchOriginalAccessLensRulesPlan LatestMatchOriginalAccessLensRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5014,6 +5023,12 @@ namespace TacSim.UI
                 "mtc_rec_plans" => _mtcRecPlansBtn,
                 "mtc_rec_ship" => _mtcRecShipBtn,
                 "mtc_rec_quest" => _mtcRecQuestBtn,
+                "mtc_sel_minds" => _mtcSelMindsBtn,
+                "mtc_sel_plans" => _mtcSelPlansBtn,
+                "mtc_sel_ship" => _mtcSelShipBtn,
+                "mtc_org_minds" => _mtcOrgMindsBtn,
+                "mtc_org_core" => _mtcOrgCoreBtn,
+                "mtc_org_market" => _mtcOrgMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8029,6 +8044,14 @@ namespace TacSim.UI
             _mtcRecPlansBtn = null;
             _mtcRecShipBtn = null;
             _mtcRecQuestBtn = null;
+            LatestMatchSelectionPinRetentionRules = null;
+            LatestMatchOriginalAccessLensRules = null;
+            _mtcSelMindsBtn = null;
+            _mtcSelPlansBtn = null;
+            _mtcSelShipBtn = null;
+            _mtcOrgMindsBtn = null;
+            _mtcOrgCoreBtn = null;
+            _mtcOrgMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14571,6 +14594,14 @@ namespace TacSim.UI
             _mtcRecPlansBtn = null;
             _mtcRecShipBtn = null;
             _mtcRecQuestBtn = null;
+            LatestMatchSelectionPinRetentionRules = null;
+            LatestMatchOriginalAccessLensRules = null;
+            _mtcSelMindsBtn = null;
+            _mtcSelPlansBtn = null;
+            _mtcSelShipBtn = null;
+            _mtcOrgMindsBtn = null;
+            _mtcOrgCoreBtn = null;
+            _mtcOrgMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23347,6 +23378,37 @@ namespace TacSim.UI
                 SetRect(_mtcRecShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mtcRecQuestBtn = CreateButton(reccWq.transform, "QUEST", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recQuestCmdWq));
                 SetRect(_mtcRecQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WR (PR 231): Atomic Lobby Selection Pin Retention + Authenticated Original Access Lens
+                LatestMatchSelectionPinRetentionRules = TacSimEconomyParsers.BuildMatchSelectionPinRetentionRulesAdvisor(tradeForIndustry);
+                var selWr = LatestMatchSelectionPinRetentionRules;
+                var selcWr = CreateCardRow(_industryOrderCardsRoot, "MatchSelectionPinRetentionCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var sellWr = CreateText(selcWr.transform, $"[LOBBY PINS: {selWr.StatusLabel}] {selWr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sellWr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string selMindsCmdWr = selWr.CheckMindsCommand;
+                string selPlansCmdWr = selWr.CheckPlansCommand;
+                string selShipCmdWr = selWr.CheckShipCommand;
+                _mtcSelMindsBtn = CreateButton(selcWr.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(selMindsCmdWr));
+                SetRect(_mtcSelMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mtcSelPlansBtn = CreateButton(selcWr.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(selPlansCmdWr));
+                SetRect(_mtcSelPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mtcSelShipBtn = CreateButton(selcWr.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(selShipCmdWr));
+                SetRect(_mtcSelShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMatchOriginalAccessLensRules = TacSimEconomyParsers.BuildMatchOriginalAccessLensRulesAdvisor(tradeForIndustry);
+                var orgWr = LatestMatchOriginalAccessLensRules;
+                var orgcWr = CreateCardRow(_industryOrderCardsRoot, "MatchOriginalAccessLensCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var orglWr = CreateText(orgcWr.transform, $"[HOLDING LENS: {orgWr.StatusLabel}] {orgWr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(orglWr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string orgMindsCmdWr = orgWr.CheckMindsCommand;
+                string orgCoreCmdWr = orgWr.CheckCoreCommand;
+                string orgMarketCmdWr = orgWr.CheckMarketCommand;
+                _mtcOrgMindsBtn = CreateButton(orgcWr.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(orgMindsCmdWr));
+                SetRect(_mtcOrgMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mtcOrgCoreBtn = CreateButton(orgcWr.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(orgCoreCmdWr));
+                SetRect(_mtcOrgCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mtcOrgMarketBtn = CreateButton(orgcWr.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(orgMarketCmdWr));
+                SetRect(_mtcOrgMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
