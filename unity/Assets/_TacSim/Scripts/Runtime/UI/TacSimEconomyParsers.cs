@@ -32450,6 +32450,50 @@ namespace TacSim.UI
             plan.Rules.Add(new PortHouseConsumeSinkRuleRow { Id = "durable_ic_day_and_ordinal_replay_guards_survive_restarts", Label = "Durable IC-Day & Ordinal Replay Guards Prevent Double Burn Across Restarts", ValueText = "Ledger day + ordinal committed inside act bundle · RAM pass-over avoids repeat submits within same IC day", Detail = "Because both the IC day guard and act ordinal commit atomically inside the consumption bundle—and drawn units are read from durable state on every tick—server restarts can never double-consume a day's stock or shrink an ask twice." });
             return plan;
         }
+
+        public static MindNativeKernelWrappersRulesPlan BuildMindNativeKernelWrappersRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindNativeKernelWrappersRulesPlan
+            {
+                FullTurnMillidegrees = 360000,
+                FreeIntegerHelpersCount = 6,
+                SingleNativeFunctionNoSecondBody = true,
+                FlatCostContactLookupAndTrackedPickers = true,
+                HoldHelpersExposeZeroCaptureState = true,
+                Status = "mind_native_kernel_wrappers_rules_ready",
+                StatusLabel = "Single Native Function (No 2nd Body) · 360,000 mdeg Turn · 6 Free Int Helpers · Zero Capture Leak",
+                AdvisoryNote = "Every scripted mind kernel is a thin wrapper over NativeStockMind's single native Rust helper—never a second body—providing flat-cost contact lookups, tracked motor pickers, six free integer geometry helpers modulo 360,000 millidegrees, and public Hold checks that leak zero capture state.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new MindNativeKernelWrappersRuleRow { Id = "single_shared_native_function_zero_second_implementation", Label = "Single Shared Native Function per Kernel — Zero Duplicate Script-Side Body", ValueText = "Every Rhai kernel wraps T1's exact Rust helper · Gate A parity · One fix updates native & scripted", Detail = "Each registered combat kernel converts arguments, charges its declared fee, and delegates directly to the single native function called by NativeStockMind—preventing divergent duplicate bodies and keeping fixes synchronized across native and scripted minds." });
+            plan.Rules.Add(new MindNativeKernelWrappersRuleRow { Id = "flat_cost_contact_lookup_tracked_pickers_and_six_free_int_helpers", Label = "Flat-Cost Contact Lookup, 6 Free Integer Math Helpers & 360,000 mdeg Turn Modulo", ValueText = "6 free helpers (sin_m/cos_m/bearing_to/range_to/arc/stand_off_want) · 360,000 mdeg full turn · Tracked pickers", Detail = "Scripts look up contacts in flat cost via contact() rather than scanning contact arrays, compute fixed-point geometry through six free integer helpers reduced modulo 360,000 millidegrees, and invoke motor pickers over the public map as tracked hulls." });
+            plan.Rules.Add(new MindNativeKernelWrappersRuleRow { Id = "hold_helpers_zero_capture_leak_and_trailing_dynamic_optionals", Label = "Public Hold Geometry (Zero Capture Leak) & Trailing Optional Args for Fast Dispatch", ValueText = "hold_arrived/contains/advance charge FEE_READ · Zero capture progress leaked · Trailing Dynamic optionals", Detail = "Hold objective helpers read only public objective geometry and own-hull position for FEE_READ without ever exposing capture state; required integer arguments enforce strict types while trailing Dynamic optionals keep wildcard dispatch short." });
+            return plan;
+        }
+
+        public static SurveyStandingReceiptsRulesPlan BuildSurveyStandingReceiptsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurveyStandingReceiptsRulesPlan
+            {
+                TermsDigestHexLength = 64,
+                RepresentativeTrustBonus = 10,
+                RepresentativeDispositionBonus = 5,
+                DurableReceiptsRequiredExcludesCancellations = true,
+                RequiresActivePublicOrganizationAndSingleFaction = true,
+                Status = "survey_standing_receipts_rules_ready",
+                StatusLabel = "64-Hex Terms Digest · +10 Trust / +5 Disp Rep · Excludes Cancellations · Active Public Org Only",
+                AdvisoryNote = "Survey standing changes require durable completed-work and settlement receipts (excluding cancellations and surviving reboots without RAM tails), anchor terms via a 64-hex domain-separated digest against active public organizations, and award +10 trust and +5 disposition from the original public survey representative while assigned.",
+                CheckSurveyCommand = "+survey",
+                CheckCoopCommand = "+coop",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new SurveyStandingReceiptsRuleRow { Id = "durable_work_and_settlement_receipts_exclude_cancellations", Label = "Durable Work & Settlement Receipts Prove Standing — Cancellations Excluded", ValueText = "Checks completed work, consent, both acceptances & permanent settlement key · Zero RAM-tail dependency", Detail = "Because settled contract status alone includes cancellations, survey standing verifies completed work, original consent, mutual acceptance, and the permanent index's exact settlement key—surviving reboots and journal rotation without transient event tails." });
+            plan.Rules.Add(new SurveyStandingReceiptsRuleRow { Id = "sixty_four_hex_domain_separated_terms_digest_and_public_org_gate", Label = "64-Hex Domain-Separated Terms Digest & Active Public Organization Gate", ValueText = "SHA-256 tacsim.survey_standing.v1 (64 hex chars) · Rejects hidden/inactive orgs or ambiguous factions", Detail = "Standing terms hash beneficiary, delta, representative, and secondary effects into a fixed-width 64-hex SHA-256 digest riding inside the economy's accepted fact reference, while refusing hidden or inactive organizations and hidden or duplicate factions." });
+            plan.Rules.Add(new SurveyStandingReceiptsRuleRow { Id = "assigned_public_survey_representative_gains_trust_and_disposition", Label = "Original Public Survey Representative Gains +10 Trust & +5 Disposition When Paid", ValueText = "+10 trust & +5 disposition on paid completion · Applies only while the original representative remains assigned", Detail = "Upon paid completion of a commissioned survey, the original assigned public survey representative awards +10 trust and +5 disposition toward the surveyor—only if that representative remains assigned when settlement completes." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45250,5 +45294,53 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckVendorsCommand = "+market/vendors";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class MindNativeKernelWrappersRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindNativeKernelWrappersRulesPlan
+    {
+        public int FullTurnMillidegrees = 360000;
+        public int FreeIntegerHelpersCount = 6;
+        public bool SingleNativeFunctionNoSecondBody = true;
+        public bool FlatCostContactLookupAndTrackedPickers = true;
+        public bool HoldHelpersExposeZeroCaptureState = true;
+        public List<MindNativeKernelWrappersRuleRow> Rules { get; } = new List<MindNativeKernelWrappersRuleRow>();
+        public string Status = "mind_native_kernel_wrappers_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class SurveyStandingReceiptsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurveyStandingReceiptsRulesPlan
+    {
+        public int TermsDigestHexLength = 64;
+        public int RepresentativeTrustBonus = 10;
+        public int RepresentativeDispositionBonus = 5;
+        public bool DurableReceiptsRequiredExcludesCancellations = true;
+        public bool RequiresActivePublicOrganizationAndSingleFaction = true;
+        public List<SurveyStandingReceiptsRuleRow> Rules { get; } = new List<SurveyStandingReceiptsRuleRow>();
+        public string Status = "survey_standing_receipts_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckCoopCommand = "+coop";
+        public string CheckChartCommand = "+chart";
     }
 }

@@ -489,6 +489,8 @@ import {
   buildMatchLobbyClassCapsRulesAdvisor,
   buildPortDesignBillRulesAdvisor,
   buildPortHouseConsumeSinkRulesAdvisor,
+  buildMindNativeKernelWrappersRulesAdvisor,
+  buildSurveyStandingReceiptsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11556,5 +11558,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cns.checkMarketCommand).toBe("+market");
     expect(cns.checkVendorsCommand).toBe("+market/vendors");
     expect(cns.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave WU: exposes thin native mind kernel wrappers (360,000 mdeg, 6 free helpers) and paid survey standing receipts (64-hex digest, +10/+5 rep) rules", () => {
+    // 1. Thin Native Mind Kernel Wrappers
+    const krn = buildMindNativeKernelWrappersRulesAdvisor({});
+    expect(krn.status).toBe("mind_native_kernel_wrappers_rules_ready");
+    expect(krn.fullTurnMillidegrees).toBe(360000);
+    expect(krn.freeIntegerHelpersCount).toBe(6);
+    expect(krn.singleNativeFunctionNoSecondBody).toBe(true);
+    expect(krn.flatCostContactLookupAndTrackedPickers).toBe(true);
+    expect(krn.holdHelpersExposeZeroCaptureState).toBe(true);
+    expect(krn.rules).toHaveLength(3);
+    expect(krn.checkMindsCommand).toBe("+minds");
+    expect(krn.checkPlansCommand).toBe("+sortie/plans");
+    expect(krn.checkTvCommand).toBe("+tv");
+
+    // 2. Paid Survey Standing Receipts
+    const srv = buildSurveyStandingReceiptsRulesAdvisor({});
+    expect(srv.status).toBe("survey_standing_receipts_rules_ready");
+    expect(srv.termsDigestHexLength).toBe(64);
+    expect(srv.representativeTrustBonus).toBe(10);
+    expect(srv.representativeDispositionBonus).toBe(5);
+    expect(srv.durableReceiptsRequiredExcludesCancellations).toBe(true);
+    expect(srv.requiresActivePublicOrganizationAndSingleFaction).toBe(true);
+    expect(srv.rules).toHaveLength(3);
+    expect(srv.checkSurveyCommand).toBe("+survey");
+    expect(srv.checkCoopCommand).toBe("+coop");
+    expect(srv.checkChartCommand).toBe("+chart");
   });
 });
