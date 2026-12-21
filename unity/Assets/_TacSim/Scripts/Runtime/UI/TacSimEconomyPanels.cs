@@ -2896,6 +2896,12 @@ namespace TacSim.UI
         private Button _simDepTvBtn;
         private Button _simDepPlansBtn;
         private Button _simDepShipBtn;
+        private Button _ecnAttCreditBtn;
+        private Button _ecnAttMarketBtn;
+        private Button _ecnAttCoopBtn;
+        private Button _ecnAopMarketBtn;
+        private Button _ecnAopCreditBtn;
+        private Button _ecnAopShipBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -2908,6 +2914,8 @@ namespace TacSim.UI
         public SimPhysicalTransitionsRulesPlan LatestSimPhysicalTransitionsRules { get; private set; }
         public SimStationTopologyRulesPlan LatestSimStationTopologyRules { get; private set; }
         public SimDeployedCustodyRulesPlan LatestSimDeployedCustodyRules { get; private set; }
+        public EconomyCanonAttestationRulesPlan LatestEconomyCanonAttestationRules { get; private set; }
+        public EconomyAssetOpOrdinalsRulesPlan LatestEconomyAssetOpOrdinalsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5594,6 +5602,12 @@ namespace TacSim.UI
                 "sim_dep_tv" => _simDepTvBtn,
                 "sim_dep_plans" => _simDepPlansBtn,
                 "sim_dep_ship" => _simDepShipBtn,
+                "ecn_att_credit" => _ecnAttCreditBtn,
+                "ecn_att_market" => _ecnAttMarketBtn,
+                "ecn_att_coop" => _ecnAttCoopBtn,
+                "ecn_aop_market" => _ecnAopMarketBtn,
+                "ecn_aop_credit" => _ecnAopCreditBtn,
+                "ecn_aop_ship" => _ecnAopShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8921,6 +8935,14 @@ namespace TacSim.UI
             _simDepTvBtn = null;
             _simDepPlansBtn = null;
             _simDepShipBtn = null;
+            LatestEconomyCanonAttestationRules = null;
+            LatestEconomyAssetOpOrdinalsRules = null;
+            _ecnAttCreditBtn = null;
+            _ecnAttMarketBtn = null;
+            _ecnAttCoopBtn = null;
+            _ecnAopMarketBtn = null;
+            _ecnAopCreditBtn = null;
+            _ecnAopShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15775,6 +15797,14 @@ namespace TacSim.UI
             _simDepTvBtn = null;
             _simDepPlansBtn = null;
             _simDepShipBtn = null;
+            LatestEconomyCanonAttestationRules = null;
+            LatestEconomyAssetOpOrdinalsRules = null;
+            _ecnAttCreditBtn = null;
+            _ecnAttMarketBtn = null;
+            _ecnAttCoopBtn = null;
+            _ecnAopMarketBtn = null;
+            _ecnAopCreditBtn = null;
+            _ecnAopShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25739,6 +25769,36 @@ namespace TacSim.UI
                 SetRect(_simDepPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _simDepShipBtn = CreateButton(depcYd.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(depShipCmdYd));
                 SetRect(_simDepShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyCanonAttestationRules = TacSimEconomyParsers.BuildEconomyCanonAttestationRulesAdvisor(tradeForIndustry);
+                var attYe = LatestEconomyCanonAttestationRules;
+                var attcYe = CreateCardRow(_industryOrderCardsRoot, "EconomyCanonAttestationRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var attlYe = CreateText(attcYe.transform, $"[ATTESTATION: {attYe.StatusLabel}] {attYe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(attlYe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string attCreditCmdYe = attYe.CheckCreditCommand;
+                string attMarketCmdYe = attYe.CheckMarketCommand;
+                string attCoopCmdYe = attYe.CheckCoopCommand;
+                _ecnAttCreditBtn = CreateButton(attcYe.transform, "CREDIT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(attCreditCmdYe));
+                SetRect(_ecnAttCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecnAttMarketBtn = CreateButton(attcYe.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(attMarketCmdYe));
+                SetRect(_ecnAttMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecnAttCoopBtn = CreateButton(attcYe.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(attCoopCmdYe));
+                SetRect(_ecnAttCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyAssetOpOrdinalsRules = TacSimEconomyParsers.BuildEconomyAssetOpOrdinalsRulesAdvisor(tradeForIndustry);
+                var aopYe = LatestEconomyAssetOpOrdinalsRules;
+                var aopcYe = CreateCardRow(_industryOrderCardsRoot, "EconomyAssetOpOrdinalsRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var aoplYe = CreateText(aopcYe.transform, $"[ASSETOPS: {aopYe.StatusLabel}] {aopYe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(aoplYe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string aopMarketCmdYe = aopYe.CheckMarketCommand;
+                string aopCreditCmdYe = aopYe.CheckCreditCommand;
+                string aopShipCmdYe = aopYe.CheckShipCommand;
+                _ecnAopMarketBtn = CreateButton(aopcYe.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(aopMarketCmdYe));
+                SetRect(_ecnAopMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecnAopCreditBtn = CreateButton(aopcYe.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(aopCreditCmdYe));
+                SetRect(_ecnAopCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecnAopShipBtn = CreateButton(aopcYe.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(aopShipCmdYe));
+                SetRect(_ecnAopShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

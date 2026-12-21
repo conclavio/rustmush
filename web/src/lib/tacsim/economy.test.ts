@@ -561,6 +561,8 @@ import {
   buildSimPhysicalTransitionsRulesAdvisor,
   buildSimStationTopologyRulesAdvisor,
   buildSimDeployedCustodyRulesAdvisor,
+  buildEconomyCanonAttestationRulesAdvisor,
+  buildEconomyAssetOpOrdinalsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12725,5 +12727,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(dep.checkTvCommand).toBe("+tv");
     expect(dep.checkPlansCommand).toBe("+sortie/plans");
     expect(dep.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave YE: exposes canon attestation observer (8 sync settlements, 64 tail, exact source+kind+party) and 11 frozen AssetOp ordinals (0..10, 4 axes, revisions off hash) rules", () => {
+    // 1. Canon Attestation Observer & Bounded Recovery Rescan
+    const att = buildEconomyCanonAttestationRulesAdvisor({});
+    expect(att.status).toBe("economy_canon_attestation_observer_rules_ready");
+    expect(att.maxObserverSettlementsPerEvent).toBe(8);
+    expect(att.canonRamTailDepth).toBe(64);
+    expect(att.rescanTriggerKindsCount).toBe(2);
+    expect(att.requiresRegisteredOutcomeKindExactSourceAndPartyIntersection).toBe(true);
+    expect(att.proseAloneCannotReleaseEscrow).toBe(true);
+    expect(att.reentrancyLatchPreventsDuplicateRescanWalks).toBe(true);
+    expect(att.rules).toHaveLength(3);
+    expect(att.checkCreditCommand).toBe("+credit");
+    expect(att.checkMarketCommand).toBe("+market");
+    expect(att.checkCoopCommand).toBe("+coop");
+
+    // 2. Economy Plan Revisions & AssetOp Canonical Ordinals
+    const aop = buildEconomyAssetOpOrdinalsRulesAdvisor({});
+    expect(aop.status).toBe("economy_asset_op_ordinals_rules_ready");
+    expect(aop.assetOpVariantsCount).toBe(11);
+    expect(aop.highestAssetOpOrdinal).toBe(10);
+    expect(aop.independentAssetAxesCount).toBe(4);
+    expect(aop.revisionGuardsExcludedFromPlanHashSoApprovalsSurvive).toBe(true);
+    expect(aop.ordinalsNeverRenumberedToPreservePlanHashes).toBe(true);
+    expect(aop.abandonRetainsTitleOwnerForProvenanceWithoutMovingCustody).toBe(true);
+    expect(aop.rules).toHaveLength(3);
+    expect(aop.checkMarketCommand).toBe("+market");
+    expect(aop.checkCreditCommand).toBe("+credit");
+    expect(aop.checkShipCommand).toBe("+ship");
   });
 });

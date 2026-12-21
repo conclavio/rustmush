@@ -56972,3 +56972,131 @@ export function buildSimDeployedCustodyRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface EconomyCanonAttestationRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyCanonAttestationRulesPlan {
+  maxObserverSettlementsPerEvent: number;
+  canonRamTailDepth: number;
+  rescanTriggerKindsCount: number;
+  requiresRegisteredOutcomeKindExactSourceAndPartyIntersection: boolean;
+  proseAloneCannotReleaseEscrow: boolean;
+  reentrancyLatchPreventsDuplicateRescanWalks: boolean;
+  rules: EconomyCanonAttestationRuleRow[];
+  status: "economy_canon_attestation_observer_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyCanonAttestationRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyCanonAttestationRulesPlan {
+  const rules: EconomyCanonAttestationRuleRow[] = [
+    {
+      id: "registered_outcome_kind_exact_opaque_source_and_party_intersection",
+      label: "Registered Outcome Kind, Exact Opaque Source & Party Intersection",
+      valueText: "Declared outcome kind + exact source + party match · Prose alone never releases escrow",
+      detail: "Canon attestation conditions require a composition-registered outcome kind, an exact opaque source string frozen at offer, and party intersection — unsealed prose or generic lifecycle events can never release contract escrow.",
+    },
+    {
+      id: "max_8_sync_settlements_per_event_persists_attestation_and_defers_overflow",
+      label: "Max 8 Sync Settlements/Event — Evidence Always Persisted Durably",
+      valueText: "Max 8 observer settlements/event · Overflow stays attested for next sweep · Infallible batch",
+      detail: "Inside canon's synchronous write batch, at most 8 contracts settle immediately while additional matching contracts still persist durable attestations for the next economy sweep, with zero panics or errors that could roll back canon.",
+    },
+    {
+      id: "64_deep_tail_plus_durable_recovery_rescan_with_reentrancy_and_generation_gate",
+      label: "64-Deep Memory Tail, Durable Rescan, Re-Entrancy Latch & Generation Gate",
+      valueText: "64-record memory tail · 2 triggers (Activation, Recovery) · Re-entrancy latch & timestamp gate",
+      detail: "Missed canon edges recover across a 64-entry memory tail plus a durable read seam on Activation or Recovery (boot/unfreeze), guarded by a single re-entrancy latch and a timestamp generation check so pre-amendment seals never re-attach.",
+    },
+  ];
+  return {
+    maxObserverSettlementsPerEvent: 8,
+    canonRamTailDepth: 64,
+    rescanTriggerKindsCount: 2,
+    requiresRegisteredOutcomeKindExactSourceAndPartyIntersection: true,
+    proseAloneCannotReleaseEscrow: true,
+    reentrancyLatchPreventsDuplicateRescanWalks: true,
+    rules,
+    status: "economy_canon_attestation_observer_rules_ready",
+    statusLabel: "Max 8 Sync Settlements · 64 Tail + Durable Rescan · Exact Kind+Source+Party Gate",
+    advisoryNote:
+      "The infallible canon attestation observer settles up to 8 contracts per event (persisting overflow attestations for sweep), recovers missed edges via a 64-entry memory tail and durable rescan with re-entrancy and generation gates, and blocks escrow release without a registered outcome kind, exact source, and party match.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface EconomyAssetOpOrdinalsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyAssetOpOrdinalsRulesPlan {
+  assetOpVariantsCount: number;
+  highestAssetOpOrdinal: number;
+  independentAssetAxesCount: number;
+  revisionGuardsExcludedFromPlanHashSoApprovalsSurvive: boolean;
+  ordinalsNeverRenumberedToPreservePlanHashes: boolean;
+  abandonRetainsTitleOwnerForProvenanceWithoutMovingCustody: boolean;
+  rules: EconomyAssetOpOrdinalsRuleRow[];
+  status: "economy_asset_op_ordinals_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildEconomyAssetOpOrdinalsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyAssetOpOrdinalsRulesPlan {
+  const rules: EconomyAssetOpOrdinalsRuleRow[] = [
+    {
+      id: "eleven_frozen_asset_op_ordinals_0_to_10_preserve_plan_hash_total_order",
+      label: "11 Frozen AssetOp Ordinals (0..10) Preserve Plan-Hash Total Order",
+      valueText: "Release(0) -> Title(1) -> Transfer(2) -> ... -> ReportStolen(8) -> SetCatalog(9) -> Abandon(10)",
+      detail: "All 11 asset operations carry immutable canonical ordinals 0 through 10 defining both plan-hash ordering and apply sequence (releases first, title changes next, relationships, write-off and abandon last) and are never renumbered.",
+    },
+    {
+      id: "four_independent_axes_and_optimistic_revisions_excluded_from_plan_hash",
+      label: "4 Independent Asset Axes & Revision Guards Outside Plan Hash",
+      valueText: "4 axes (title, custody, operation, maintenance) · Account/Asset/Hold revisions off hash",
+      detail: "Title, custody, operation, and maintenance never cross-mutate each other, while optimistic revision guards on accounts, assets, and holds refuse stale writes yet stay outside the plan hash so pending approvals survive benign revision bumps.",
+    },
+    {
+      id: "report_stolen_set_catalog_and_abandon_provenance_invariants",
+      label: "Stolen Claims, Catalog Re-Tagging & Provenance-Retaining Abandonment",
+      valueText: "Transfer needs both sides · ReportStolen flags Disputed · SetCatalog lapses quotes · Abandon keeps owner",
+      detail: "Title transfers require authority on both sides, stolen reports mark assets Disputed without moving title, catalog updates bump asset revision to lapse stale quotes deterministically, and abandonment keeps the last title owner for provenance without touching custody.",
+    },
+  ];
+  return {
+    assetOpVariantsCount: 11,
+    highestAssetOpOrdinal: 10,
+    independentAssetAxesCount: 4,
+    revisionGuardsExcludedFromPlanHashSoApprovalsSurvive: true,
+    ordinalsNeverRenumberedToPreservePlanHashes: true,
+    abandonRetainsTitleOwnerForProvenanceWithoutMovingCustody: true,
+    rules,
+    status: "economy_asset_op_ordinals_rules_ready",
+    statusLabel: "11 Frozen Ordinals (0..10) · 4 Independent Axes · Revision Guards Off Hash",
+    advisoryNote:
+      "Economy plans enforce 11 frozen AssetOp ordinals (0..10, never renumbered) across 4 independent axes (title, custody, operation, maintenance), exclude optimistic revision guards from plan hashes so approvals authorize intent, lapse quotes on catalog updates, and retain provenance on abandonment.",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+  };
+}
