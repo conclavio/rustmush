@@ -734,6 +734,8 @@
     buildRollClosedServiceGuardsRulesAdvisor,
     buildRollRegistryInspectionCapabilitiesRulesAdvisor,
     buildRollDependentParentRightsRulesAdvisor,
+    buildOrgMutationPlanRulesAdvisor,
+    buildOrgBootPolarityRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4848,6 +4850,12 @@
   );
   const liveRollDependentParentRightsRules = $derived(
     buildRollDependentParentRightsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOrgMutationPlanRules = $derived(
+    buildOrgMutationPlanRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOrgBootPolarityRules = $derived(
+    buildOrgBootPolarityRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27671,6 +27679,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRollDependentParentRightsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Org Atomic Mutation Plan &amp; Optimistic Revision Guard (14 Ops · 6 Guards)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrgMutationPlanRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgMutationPlanRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgMutationPlanRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="org atomic mutation plan fourteen closed ops six entity expected revision guards 4096 byte charter cas clone validate then apply and root scope never retires">
+                  <div class="order-card-head">
+                    <strong>Org Mutation Plan</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOrgMutationPlanRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgMutationPlanRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Org Boot Effect-Based Polarity &amp; Dead-Object Scrub (2 Containers · 5 Leaves)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrgBootPolarityRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgBootPolarityRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgBootPolarityRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="org boot effect based polarity two fail boot containers five scrubbed leaves dead grantor delegation drop policy rule stripping and monotonic allocator floor">
+                  <div class="order-card-head">
+                    <strong>Org Boot Polarity</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOrgBootPolarityRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgBootPolarityRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

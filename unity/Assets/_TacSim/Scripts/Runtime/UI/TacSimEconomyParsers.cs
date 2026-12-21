@@ -36515,6 +36515,51 @@ namespace TacSim.UI
             plan.Rules.Add(new RollDependentParentRightsRuleRow { Id = "filing_during_parent_grace_preserves_real_dates_without_active_fabrication", Label = "Issuing During Parent Grace Preserves Real Origin & Never Fabricates Active Term", ValueText = "Parent Grace -> child born in Grace · Refuses zero remaining grace · Pure policy data", Detail = "Issuing a dependent window during parent Grace retains the parent's real eligibility start and term end at actual issue time, refusing zero-remaining-grace windows and never manufacturing an Active interval." });
             return plan;
         }
+
+        public static OrgMutationPlanRulesPlan BuildOrgMutationPlanRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OrgMutationPlanRulesPlan
+            {
+                MutationOpsCount = 14,
+                EntityKeyKindsCount = 6,
+                OrgErrorKindsCount = 7,
+                MaxCharterBytes = 4096,
+                AtomicCloneValidateThenApplyRefuseNotClamp = true,
+                RootScopeCannotBeRetiredEver = true,
+                Status = "org_mutation_plan_rules_ready",
+                StatusLabel = "14 Ops · 6 Revision Guards · 4,096 B Charter CAS · Atomic Clone Apply · Root Never Retires",
+                AdvisoryNote = "Org mutation plans validate 14 closed ops atomically against a clone (refuse-not-clamp) with 6 ExpectedRevision staleness targets, 4,096-byte charter CAS, strict delegation narrowing, and unretirable root scopes.",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new OrgMutationPlanRuleRow { Id = "fourteen_op_atomic_clone_validate_then_apply_refuse_not_clamp", Label = "14-Op Atomic Clone-Validate-Apply Plan With Zero Partial Mutation", ValueText = "14 OrgMutationOp arms · Refuse-not-clamp · Caller pre-allocates IDs", Detail = "Every OrgMutationPlan validates all 14 closed op variants against a state clone and either commits whole or refuses whole with zero mutation, never minting IDs inside apply." });
+            plan.Rules.Add(new OrgMutationPlanRuleRow { Id = "six_entity_expected_revision_staleness_guard_and_charter_cas", Label = "Six-Entity ExpectedRevision Staleness Guard & 4,096-Byte Charter CAS", ValueText = "6 EntityKey targets (Org, Scope, Role, Grant, Policy, Membership) · Charter <= 4,096 B", Detail = "Optimistic ExpectedRevision guards check pre-image revisions across 6 entity types before any op executes, while ReviseCharter checks an expected old value and bounds charters at 4,096 bytes." });
+            plan.Rules.Add(new OrgMutationPlanRuleRow { Id = "root_scope_permanently_live_and_non_root_retirement_preserves_records", Label = "Root Scope Never Retires; Non-Root Retirement Preserves Historical IDs", ValueText = "RetireScope refuses root · Non-root keeps IDs · 7 OrgError arms including DelegationWiden", Detail = "Retiring a non-root scope ends new bindings and authority without deleting historical records, root scopes can never be retired, and any delegation failing to strictly narrow its source returns DelegationWiden." });
+            return plan;
+        }
+
+        public static OrgBootPolarityRulesPlan BuildOrgBootPolarityRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OrgBootPolarityRulesPlan
+            {
+                ContainerPrefixesCount = 2,
+                LeafPrefixesCount = 5,
+                CorruptContainerFailsBootNeverOrphansLeaves = true,
+                DeadGrantorDropsDelegationOnBoot = true,
+                AllocatorFlooredPastMaxParsedIncludingOrphans = true,
+                Status = "org_boot_polarity_rules_ready",
+                StatusLabel = "2 Fail-Boot Containers · 5 Scrubbed Leaves · Dead-Grantor Drop · Monotonic Floor",
+                AdvisoryNote = "Org boot enforces effect-based polarity: corrupt org/scope containers fail boot rather than destructively purging leaves, dead grantors drop delegations on load, and allocators floor past every parsed ID including dropped orphans.",
+                CheckCoopCommand = "+coop",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new OrgBootPolarityRuleRow { Id = "container_vs_leaf_effect_based_polarity_prevents_destructive_orphan_purges", Label = "Container Vs Leaf Boot Polarity Stops Corrupt Orgs From Purging Leaves", ValueText = "2 containers (org:, scope:) fail boot · 5 leaves (role, grant, delegation, policy, member) scrub", Detail = "Corrupt org or scope container records fail boot outright so a damaged container never classifies valid memberships, grants, and policies as orphans to delete, while corrupt or orphaned leaf records drop loudly." });
+            plan.Rules.Add(new OrgBootPolarityRuleRow { Id = "boot_liveness_scrub_kills_dead_grantor_delegations_and_strips_dead_policy_rules", Label = "Boot Liveness Scrub Kills Dead-Grantor Delegations & Strips Dead Policy Rules", ValueText = "Non-GOING check on grantees, grantors, policy owners & subject rules", Detail = "Boot reconciles against live non-GOING objects so grants to dead grantees, delegations whose grantor died, and dead-owned policies drop cleanly while policy rules naming dead subjects strip and re-persist." });
+            plan.Rules.Add(new OrgBootPolarityRuleRow { Id = "monotonic_allocator_floor_counts_kept_and_dropped_parsed_ids", Label = "Monotonic Allocator Floor Covers All Parsed IDs Including Dropped Orphans", ValueText = "Floored at max parsed ID + 1 · Audit ledger rehydrated from KV chunks", Detail = "After restoring the audit ledger from KV chunks, every org entity allocator floors at one past the maximum parsed ID across both kept and dropped records so purged IDs are never re-minted." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53720,5 +53765,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class OrgMutationPlanRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OrgMutationPlanRulesPlan
+    {
+        public int MutationOpsCount = 14;
+        public int EntityKeyKindsCount = 6;
+        public int OrgErrorKindsCount = 7;
+        public int MaxCharterBytes = 4096;
+        public bool AtomicCloneValidateThenApplyRefuseNotClamp = true;
+        public bool RootScopeCannotBeRetiredEver = true;
+        public List<OrgMutationPlanRuleRow> Rules { get; } = new List<OrgMutationPlanRuleRow>();
+        public string Status = "org_mutation_plan_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class OrgBootPolarityRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OrgBootPolarityRulesPlan
+    {
+        public int ContainerPrefixesCount = 2;
+        public int LeafPrefixesCount = 5;
+        public bool CorruptContainerFailsBootNeverOrphansLeaves = true;
+        public bool DeadGrantorDropsDelegationOnBoot = true;
+        public bool AllocatorFlooredPastMaxParsedIncludingOrphans = true;
+        public List<OrgBootPolarityRuleRow> Rules { get; } = new List<OrgBootPolarityRuleRow>();
+        public string Status = "org_boot_polarity_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

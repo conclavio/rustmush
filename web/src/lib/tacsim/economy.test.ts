@@ -659,6 +659,8 @@ import {
   buildRollClosedServiceGuardsRulesAdvisor,
   buildRollRegistryInspectionCapabilitiesRulesAdvisor,
   buildRollDependentParentRightsRulesAdvisor,
+  buildOrgMutationPlanRulesAdvisor,
+  buildOrgBootPolarityRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14431,5 +14433,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rgt.checkMindsCommand).toBe("+minds");
     expect(rgt.checkMarketCommand).toBe("+market");
     expect(rgt.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave AAB: exposes Org Atomic Mutation Plan and Org Boot Polarity rules", () => {
+    // 1. Org Atomic Mutation Plan & Optimistic Revision Guard
+    const pln = buildOrgMutationPlanRulesAdvisor({});
+    expect(pln.status).toBe("org_mutation_plan_rules_ready");
+    expect(pln.mutationOpsCount).toBe(14);
+    expect(pln.entityKeyKindsCount).toBe(6);
+    expect(pln.orgErrorKindsCount).toBe(7);
+    expect(pln.maxCharterBytes).toBe(4096);
+    expect(pln.atomicCloneValidateThenApplyRefuseNotClamp).toBe(true);
+    expect(pln.rootScopeCannotBeRetiredEver).toBe(true);
+    expect(pln.rules).toHaveLength(3);
+    expect(pln.checkCoopCommand).toBe("+coop");
+    expect(pln.checkCreditCommand).toBe("+credit");
+    expect(pln.checkMarketCommand).toBe("+market");
+
+    // 2. Org Boot Effect-Based Polarity & Dead-Object Scrub
+    const bot = buildOrgBootPolarityRulesAdvisor({});
+    expect(bot.status).toBe("org_boot_polarity_rules_ready");
+    expect(bot.containerPrefixesCount).toBe(2);
+    expect(bot.leafPrefixesCount).toBe(5);
+    expect(bot.corruptContainerFailsBootNeverOrphansLeaves).toBe(true);
+    expect(bot.deadGrantorDropsDelegationOnBoot).toBe(true);
+    expect(bot.allocatorFlooredPastMaxParsedIncludingOrphans).toBe(true);
+    expect(bot.rules).toHaveLength(3);
+    expect(bot.checkCoopCommand).toBe("+coop");
+    expect(bot.checkCrewCommand).toBe("+sortie/crew");
+    expect(bot.checkPlansCommand).toBe("+sortie/plans");
   });
 });
