@@ -665,6 +665,8 @@ import {
   buildCampaignOperationsTickRulesAdvisor,
   buildCampaignDefenderNoticeRulesAdvisor,
   buildHousingOfflineNoticeQueueRulesAdvisor,
+  buildPropagationDomainPassesRulesAdvisor,
+  buildRollDependentFilingFenceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14526,5 +14528,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hnt.checkCreditCommand).toBe("+credit");
     expect(hnt.checkCoopCommand).toBe("+coop");
     expect(hnt.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave AAE: exposes Propagation Domain Passes and Private Dependent Filing Fence rules", () => {
+    // 1. Propagation Domain Detection & Delivery Pass Bounds
+    const pas = buildPropagationDomainPassesRulesAdvisor({});
+    expect(pas.status).toBe("propagation_domain_passes_rules_ready");
+    expect(pas.maxEnvelopesPerPass).toBe(64);
+    expect(pas.maxObserversPerPass).toBe(32);
+    expect(pas.maxSubjectsPerObserver).toBe(32);
+    expect(pas.maxDetectionVisits).toBe(1024);
+    expect(pas.maxReapPerPass).toBe(64);
+    expect(pas.refreshAfterSecs).toBe(10);
+    expect(pas.defaultSignature).toBe(12);
+    expect(pas.excludesArenaCustodyUnitsAndPayloadFromReports).toBe(true);
+    expect(pas.rules).toHaveLength(3);
+    expect(pas.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(pas.checkRelayPairCommand).toBe("+relaypair");
+    expect(pas.checkChartCommand).toBe("+chart");
+
+    // 2. Private Dependent Mind Filing & Saved-Parent Fence
+    const dpf = buildRollDependentFilingFenceRulesAdvisor({});
+    expect(dpf.status).toBe("roll_dependent_filing_fence_rules_ready");
+    expect(dpf.actionId).toBe("dependent_initial_filing");
+    expect(dpf.ownerReadId).toBe("dependent_filing_parent");
+    expect(dpf.permittedFormsCount).toBe(2);
+    expect(dpf.salesEnabledOnPrivateFiling).toBe(false);
+    expect(dpf.fenceRequiresActiveOrGraceWindowAndFreshParentGrant).toBe(true);
+    expect(dpf.rules).toHaveLength(3);
+    expect(dpf.checkMindsCommand).toBe("+minds");
+    expect(dpf.checkMarketCommand).toBe("+market");
+    expect(dpf.checkCreditCommand).toBe("+credit");
   });
 });

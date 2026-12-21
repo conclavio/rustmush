@@ -740,6 +740,8 @@
     buildCampaignOperationsTickRulesAdvisor,
     buildCampaignDefenderNoticeRulesAdvisor,
     buildHousingOfflineNoticeQueueRulesAdvisor,
+    buildPropagationDomainPassesRulesAdvisor,
+    buildRollDependentFilingFenceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4872,6 +4874,12 @@
   );
   const liveHousingOfflineNoticeQueueRules = $derived(
     buildHousingOfflineNoticeQueueRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationDomainPassesRules = $derived(
+    buildPropagationDomainPassesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollDependentFilingFenceRules = $derived(
+    buildRollDependentFilingFenceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27839,6 +27847,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingOfflineNoticeQueueRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Propagation Domain Detection &amp; Delivery Pass Bounds (64 Env · 1,024 Visits)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationDomainPassesRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationDomainPassesRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationDomainPassesRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation domain detection and delivery passes max 64 envelopes 32 observers 32 subjects 1024 visits 64 reaps 10 second refresh arena custody excluded and payload free delivery reports">
+                  <div class="order-card-head">
+                    <strong>Domain Detection &amp; Delivery</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationDomainPassesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationDomainPassesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Private Dependent Mind Filing &amp; Saved-Parent Fence (dependent_initial_filing)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollDependentFilingFenceRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollDependentFilingFenceRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollDependentFilingFenceRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll private dependent initial filing owner read dependent filing parent open and open resale forms sales disabled manifest parity and filing fence checking active or grace window and fresh parent grant">
+                  <div class="order-card-head">
+                    <strong>Dependent Filing Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollDependentFilingFenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollDependentFilingFenceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

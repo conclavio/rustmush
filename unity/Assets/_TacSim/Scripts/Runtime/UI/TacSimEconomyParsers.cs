@@ -36652,6 +36652,53 @@ namespace TacSim.UI
             plan.Rules.Add(new HousingOfflineNoticeQueueRuleRow { Id = "connected_hook_drains_notices_once_and_deletes_kv_document", Label = "Reconnect Hook Renders Queued Notices Once & Deletes Document Cleanly", ValueText = "Delivered once on Connected · Deletes KV doc · Zero empty husk retention", Detail = "When a tenant reconnects, housing renders every queued notice once with a count header and deletes the KV document completely so characters with no pending notices leave zero empty store husks." });
             return plan;
         }
+
+        public static PropagationDomainPassesRulesPlan BuildPropagationDomainPassesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationDomainPassesRulesPlan
+            {
+                MaxEnvelopesPerPass = 64,
+                MaxObserversPerPass = 32,
+                MaxSubjectsPerObserver = 32,
+                MaxDetectionVisits = 1024,
+                MaxReapPerPass = 64,
+                RefreshAfterSecs = 10,
+                DefaultSignature = 12,
+                ExcludesArenaCustodyUnitsAndPayloadFromReports = true,
+                Status = "propagation_domain_passes_rules_ready",
+                StatusLabel = "64 Env / 1,024 Visits / 64 Reap · 10 s Refresh · Arena Excluded · Payload-Free Reports",
+                AdvisoryNote = "Domain-scoped propagation passes bound delivery at 64 envelopes and detection at 32x32 (1,024) visits with durable resume cursors, exclude arena-held units from world sightings, refresh at 10 IC seconds, and omit payloads from reports.",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckRelayPairCommand = "+relaypair",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new PropagationDomainPassesRuleRow { Id = "bounded_domain_detection_and_delivery_passes_with_durable_cursors", Label = "Bounded Domain Passes (64 Envelopes · 1,024 Detection Visits · 64 Reaps)", ValueText = "Max 64 envelopes · 32x32 = 1,024 detection visits · Max 64 reaped/kind · Durable cursor", Detail = "Pure domain-scoped detection and delivery passes enforce strict visit and reaper ceilings, resuming from durable cursors so the 33rd unit is never permanently hidden and paging rather than logging on bound hits." });
+            plan.Rules.Add(new PropagationDomainPassesRuleRow { Id = "arena_held_units_excluded_from_world_sightings_and_sharing", Label = "Arena-Held Units Excluded From World Sightings, Refreshes, Losses & Shares", ValueText = "Checks held_by_an_arena on every path · Zero duplicate world shadow contacts", Detail = "While an arena holds tactical custody over a unit, that unit is excluded as observer, subject, refresh/loss platform, or share endpoint so the world book never mints a second picture of an arena-owned pose." });
+            plan.Rules.Add(new PropagationDomainPassesRuleRow { Id = "refresh_vs_loss_bands_and_payload_free_delivery_reports", Label = "10 s Refresh Band, Default Signature 12 & Payload-Free Delivery Reports", ValueText = "Refresh 10 s · Signature 12 · clock_generation loss · Reports carry IDs/counts only", Detail = "Sightings refresh at 10 IC seconds below contact TTL, retire under clock_generation if stranded across clock rate changes, and DeliveryReport records IDs and counts only so payloads never leak into staff or tick logs." });
+            return plan;
+        }
+
+        public static RollDependentFilingFenceRulesPlan BuildRollDependentFilingFenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollDependentFilingFenceRulesPlan
+            {
+                ActionId = "dependent_initial_filing",
+                OwnerReadId = "dependent_filing_parent",
+                PermittedFormsCount = 2,
+                SalesEnabledOnPrivateFiling = false,
+                FenceRequiresActiveOrGraceWindowAndFreshParentGrant = true,
+                Status = "roll_dependent_filing_fence_rules_ready",
+                StatusLabel = "dependent_initial_filing · Open/OpenResale · sales: false · Active/Grace FilingFence",
+                AdvisoryNote = "Private dependent filing (dependent_initial_filing via roll-only dependent_filing_parent) accepts Open or OpenResale saved parents with sales disabled, verifying manifest digest parity, parent grant freshness, and Active/Grace window in FilingFence.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new RollDependentFilingFenceRuleRow { Id = "scoped_private_dependent_filing_keeps_registry_editing_and_sales_separate", Label = "Private Dependent Filing (dependent_initial_filing) Keeps Sales & Editing Separate", ValueText = "Action dependent_initial_filing (v1) · Owner read dependent_filing_parent · sales: false", Detail = "Private dependent filing resolves an exact saved-parent observation across Open or OpenResale parent forms while keeping sales disabled and separating Registry admission and authored editing into distinct readers." });
+            plan.Rules.Add(new RollDependentFilingFenceRuleRow { Id = "roll_only_owner_read_enforces_exact_combat_manifest_composition", Label = "Roll-Only Owner Read Enforces Exact Combat Manifest Digest Parity", ValueText = "Requester must be roll · RatingCompatibility digest == manifest digest", Detail = "Registration requires the expected rating compatibility digest to match the combat manifest exactly and refuses any requester outside the roll namespace with OwnerReadError::Authority." });
+            plan.Rules.Add(new RollDependentFilingFenceRuleRow { Id = "filing_fence_rechecks_self_actor_commit_fresh_parent_and_active_grace_window", Label = "FilingFence Re-Checks Self-Actor, Commit, Fresh Parent & Active/Grace Phase", ValueText = "Self-actor & empty targets · Parent grant check_fresh · Window Active or Grace", Detail = "During owner prepare, FilingFence re-verifies action v1, commit token, self-actor principal, empty targets, live parent grant freshness, and an Active or Grace window at current world IC seconds." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -54006,5 +54053,56 @@ namespace TacSim.UI
         public string CheckCreditCommand = "+credit";
         public string CheckCoopCommand = "+coop";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class PropagationDomainPassesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationDomainPassesRulesPlan
+    {
+        public int MaxEnvelopesPerPass = 64;
+        public int MaxObserversPerPass = 32;
+        public int MaxSubjectsPerObserver = 32;
+        public int MaxDetectionVisits = 1024;
+        public int MaxReapPerPass = 64;
+        public int RefreshAfterSecs = 10;
+        public int DefaultSignature = 12;
+        public bool ExcludesArenaCustodyUnitsAndPayloadFromReports = true;
+        public List<PropagationDomainPassesRuleRow> Rules { get; } = new List<PropagationDomainPassesRuleRow>();
+        public string Status = "propagation_domain_passes_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class RollDependentFilingFenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollDependentFilingFenceRulesPlan
+    {
+        public string ActionId = "dependent_initial_filing";
+        public string OwnerReadId = "dependent_filing_parent";
+        public int PermittedFormsCount = 2;
+        public bool SalesEnabledOnPrivateFiling = false;
+        public bool FenceRequiresActiveOrGraceWindowAndFreshParentGrant = true;
+        public List<RollDependentFilingFenceRuleRow> Rules { get; } = new List<RollDependentFilingFenceRuleRow>();
+        public string Status = "roll_dependent_filing_fence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
     }
 }
