@@ -184,6 +184,18 @@ namespace TacSim.Tests
                 view.Refresh(committed, "tacsim.tool.bad_scan", catalog);
                 Assert.IsTrue(view.LastMiningToolReadiness.ReadyForRelease);
                 Assert.IsFalse(view.TriggerHealMiningTool().Changed);
+                Assert.IsNotNull(view.LastCatalogFieldOpsSuite);
+                Assert.AreEqual(1, view.LastCatalogFieldOpsSuite.TotalFieldOpsPacks);
+                Assert.AreEqual(1, view.LastCatalogFieldOpsSuite.ToolPackCount);
+                Assert.AreEqual("scanner", view.LastCatalogFieldOpsSuite.CoveredToolRoles[0]);
+
+                var emptySuite = TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(
+                    new System.Collections.Generic.List<TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput>(), null, null);
+                Assert.AreEqual(0, emptySuite.TotalFieldOpsPacks);
+                Assert.AreEqual(0, emptySuite.SuiteScore);
+                Assert.AreEqual("F", emptySuite.Grade);
+                Assert.AreEqual(1, emptySuite.Findings.Count);
+                Assert.AreEqual("EMPTY_FIELD_OPS_SUITE", emptySuite.Findings[0].Code);
             }
             finally
             {

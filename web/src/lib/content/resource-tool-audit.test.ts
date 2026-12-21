@@ -8,12 +8,16 @@ import {
   analyzeResourceTableReadiness,
   analyzeToolSortie,
   applyOptimalMiningPreset,
+  auditCatalogFieldOpsSuite,
   auditResourceTable,
   benchmarkMiningToolMatrix,
+  classifyFieldOpsPackRole,
   healMiningTool,
   healResourceTable,
+  isFieldOpsSuitePackDoc,
   normalizeResourceCodes,
   normalizeToolSortieParams,
+  type FieldOpsSuitePackInput,
 } from "./resource-tool-audit";
 
 describe("auditResourceTable & normalizeResourceCodes", () => {
@@ -232,5 +236,57 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(healed.repairedMetadata).toBe(1);
     expect(analyzeMiningToolReadiness(healed.doc, 8).readyForRelease).toBe(true);
     expect(healMiningTool(healed.doc, 8).changed).toBe(false);
+  });
+
+  it("cross-audits all 6 real shipped field-ops packs at Grade A 100% with paired Mk1 rig endurance and guards empty suites", () => {
+    const contentRoot = path.resolve(__dirname, "../../../../crates/tacsim/content");
+    const loadDoc = (rel: string): JsonValue =>
+      JSON.parse(readFileSync(path.join(contentRoot, rel), "utf-8")) as JsonValue;
+    const goodsDoc = loadDoc("market/goods.json") as unknown as { goods: GoodCatalogEntry[] };
+    const relPaths = [
+      "tools/battery_mk1.json",
+      "tools/drill_core_mk1.json",
+      "tools/scanner_mk1.json",
+      "resources.json",
+      "market/workshop_tariff.json",
+      "industry/cab_templates.json",
+    ];
+    const inputs: FieldOpsSuitePackInput[] = relPaths.map((rel) => ({
+      packId: rel,
+      doc: loadDoc(rel),
+    }));
+
+    expect(classifyFieldOpsPackRole(inputs[0]?.doc)).toBe("mining_tool");
+    expect(classifyFieldOpsPackRole(inputs[3]?.doc)).toBe("resource_table");
+    expect(classifyFieldOpsPackRole(inputs[4]?.doc)).toBe("workshop_tariff");
+    expect(classifyFieldOpsPackRole(inputs[5]?.doc)).toBe("cab_templates");
+    expect(isFieldOpsSuitePackDoc(null)).toBe(false);
+
+    const report = auditCatalogFieldOpsSuite(inputs, goodsDoc.goods, []);
+    expect(report.totalFieldOpsPacks).toBe(6);
+    expect(report.readyPackCount).toBe(6);
+    expect(report.blockedPackCount).toBe(0);
+    expect(report.coveredToolRoles).toEqual(["battery", "drill", "scanner"]);
+    expect(report.totalResourcesDefined).toBe(10);
+    expect(report.templatedGroundUnits).toBe(9);
+    expect(report.pairedBatteryUsableCu).toBe(95000);
+    expect(report.pairedDrillCycles).toBe(47);
+    expect(report.pairedRichOrePerSortieT).toBe(141);
+    expect(report.pairedSortieHours).toBe(23.5);
+    expect(report.pairedScansPerBattery).toBe(95);
+    expect(report.pairedSoundingsPerBattery).toBe(47);
+    expect(report.workshopMaxRefitCr).toBe(800);
+    expect(report.workshopWithinBayCeiling).toBe(true);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+    expect(report.suiteScore).toBe(100);
+    expect(report.grade).toBe("A");
+    expect(report.markdownReport).toContain("## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix");
+
+    const emptyRep = auditCatalogFieldOpsSuite([], [], []);
+    expect(emptyRep.totalFieldOpsPacks).toBe(0);
+    expect(emptyRep.suiteScore).toBe(0);
+    expect(emptyRep.grade).toBe("F");
+    expect(emptyRep.findings.map((f) => f.code)).toEqual(["EMPTY_FIELD_OPS_SUITE"]);
   });
 });

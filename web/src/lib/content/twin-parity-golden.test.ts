@@ -314,6 +314,7 @@ import {
   applyOptimalMiningPreset,
   auditResourceTable,
   benchmarkMiningToolMatrix,
+  auditCatalogFieldOpsSuite,
   healMiningTool,
   healResourceTable,
   simulateMiningShift,
@@ -11405,6 +11406,20 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(auditCatalogCharterPortfolio(cpmSec.crewOnlyHalf, [])).toEqual(
         cpmSec.expectedCrewOnly,
+      );
+    }
+
+    // Multi-Pack Surface Mining Triad, Resource Table & Workshop/Cab Field-Ops Suite Matrix (engine #159)
+    {
+      const fosSec = FIXTURE.catalogFieldOpsSuiteMatrix;
+      expect(auditCatalogFieldOpsSuite(fosSec.shippedFieldOpsSuite, [], [])).toEqual(
+        fosSec.expectedShipped,
+      );
+      expect(auditCatalogFieldOpsSuite(fosSec.degradedFieldOpsSuite, [], [])).toEqual(
+        fosSec.expectedDegraded,
+      );
+      expect(auditCatalogFieldOpsSuite(fosSec.resourcesOnlyHalf, [], [])).toEqual(
+        fosSec.expectedResourcesOnly,
       );
     }
   });

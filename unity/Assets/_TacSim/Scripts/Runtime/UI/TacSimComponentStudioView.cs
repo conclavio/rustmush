@@ -97,6 +97,7 @@ namespace TacSim.UI
         public TacSimResourceToolAuditModel.StudioMiningToolReadinessReport LastMiningToolReadiness { get; private set; }
         public TacSimResourceToolAuditModel.StudioMiningShiftReport LastMiningShift { get; private set; }
         public TacSimResourceToolAuditModel.StudioMiningToolBenchmarkReport LastMiningToolBenchmark { get; private set; }
+        public TacSimResourceToolAuditModel.StudioCatalogFieldOpsSuiteReport LastCatalogFieldOpsSuite { get; private set; }
         public int MiningShiftHours { get; private set; } = 8;
         public double MiningShiftDistanceKm { get; private set; } = 2.0;
         public string MiningShiftRichness { get; private set; } = "fair";
@@ -1695,6 +1696,10 @@ namespace TacSim.UI
             var audit = readiness.Audit;
             LastWorkshopReadiness = readiness;
             LastWorkshopAudit = audit;
+            LastCatalogFieldOpsSuite = TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(new[]
+            {
+                new TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput { PackId = "workshop_tariff", Doc = _doc },
+            }, _catalog?.Goods, _catalog?.Units);
             var lanceEst = TacSimWorkshopCabAuditModel.EstimateFleetRefitBill(_doc, new TacSimWorkshopCabAuditModel.StudioFleetRefitRequest
             {
                 StructuralPoints = 150,
@@ -1732,6 +1737,10 @@ namespace TacSim.UI
             var cabAudit = cabReadiness.Audit;
             LastCabTemplatesReadiness = cabReadiness;
             LastCabTemplatesAudit = cabAudit;
+            LastCatalogFieldOpsSuite = TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(new[]
+            {
+                new TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput { PackId = "cab_templates", Doc = _doc },
+            }, _catalog?.Goods, _catalog?.Units);
             var templates = _doc["templates"].AsObject();
             if (templates == null || templates.Count == 0) return;
             JsonNode tmpl = null;
@@ -1829,6 +1838,11 @@ namespace TacSim.UI
             LastToolSortieAudit = sortie;
             LastMiningShift = shift;
             LastMiningToolBenchmark = bench;
+            string toolPackId = _doc.Str("id", "active_tool");
+            LastCatalogFieldOpsSuite = TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(new[]
+            {
+                new TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput { PackId = string.IsNullOrEmpty(toolPackId) ? "active_tool" : toolPackId, Doc = _doc },
+            }, _catalog?.Goods, _catalog?.Units);
             _headerText.text = $"Mining Tool: {_doc.Str("label", _doc.Str("id", "tool"))}  [{summary.RoleKind}]";
             string extra = sortie.RoleKind == "battery"
                 ? $"\nSortie: {sortie.RegolithRangeKm:0.#} km regolith ({sortie.OutAndBackRadiusKm:0.#} km radius) | {sortie.DrillCyclesBeforeReserve} drill cycles | {sortie.FullRechargeHours:0.#}h recharge"
@@ -1840,7 +1854,7 @@ namespace TacSim.UI
             string shiftLine = shift.Reachable
                 ? $"\nShift ({shift.ShiftHours}h @ {shift.SiteDistanceKm:0.#}km {shift.Richness}): {shift.TotalTonnes}t ({shift.TonnesPerHour:0.#} t/hr, {shift.SortiesPerShift} sorties, limit {shift.LimitingFactor}, {shift.GrossRevenueCr} cr)"
                 : $"\nShift ({shift.SiteDistanceKm:0.#}km): Out of range ({shift.TransitCu} cu > {shift.UsableCu} cu usable)";
-            string benchLine = $"\nCompliance: Grade {toolReadiness.Grade} ({toolReadiness.ReadinessScore}%) | 9-Cell Benchmark: {bench.BenchmarkScore}% ({bench.EfficiencyGrade}, Rank #{bench.CurrentRank}) | Avg {bench.AvgShiftRevenueCr} cr ({bench.AvgTonnesPerHour:0.#} t/hr, {bench.ReachableCellCount}/9 reach, bottleneck {bench.DominantBottleneck})";
+            string benchLine = $"\nCompliance: Grade {toolReadiness.Grade} ({toolReadiness.ReadinessScore}%) | 9-Cell Benchmark: {bench.BenchmarkScore}% ({bench.EfficiencyGrade}, Rank #{bench.CurrentRank}) | Avg {bench.AvgShiftRevenueCr} cr ({bench.AvgTonnesPerHour:0.#} t/hr, {bench.ReachableCellCount}/9 reach, bottleneck {bench.DominantBottleneck})\n{LastCatalogFieldOpsSuite.Summary}";
             _telemetryText.text = string.Join("\n", summary.Highlights) + extra + shiftLine + benchLine;
             _chartTitleText.text = "MINING TOOL PERFORMANCE METRICS";
             for (int i = 0; i < summary.Highlights.Count && i < MaxBars - 1; i++)
@@ -1889,10 +1903,14 @@ namespace TacSim.UI
             var resAudit = resReadiness.Audit;
             LastResourceTableReadiness = resReadiness;
             LastResourceAudit = resAudit;
+            LastCatalogFieldOpsSuite = TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(new[]
+            {
+                new TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput { PackId = "resources", Doc = _doc },
+            }, _catalog?.Goods, _catalog?.Units);
             var list = _doc["resources"].AsArray();
             int count = list != null ? list.Count : 0;
             _headerText.text = $"Mineral Resource Table ({count} definitions · {resAudit.CoveredFamilyCount} linked to goods)";
-            _telemetryText.text = $"Resource Readiness: Grade {resReadiness.Grade} ({resReadiness.ReadinessScore}%)  |  Market Coverage: {resReadiness.GoodsFamilyCoveragePct}%  |  Audit: {resReadiness.TotalErrors} errors, {resReadiness.TotalWarnings} warnings  |  Orphan families: {resAudit.OrphanFamilyCount}";
+            _telemetryText.text = $"Resource Readiness: Grade {resReadiness.Grade} ({resReadiness.ReadinessScore}%)  |  Market Coverage: {resReadiness.GoodsFamilyCoveragePct}%  |  Audit: {resReadiness.TotalErrors} errors, {resReadiness.TotalWarnings} warnings  |  Orphan families: {resAudit.OrphanFamilyCount}\n{LastCatalogFieldOpsSuite.Summary}";
             _chartTitleText.text = "RESOURCE DEFINITIONS";
             if (list != null)
             {

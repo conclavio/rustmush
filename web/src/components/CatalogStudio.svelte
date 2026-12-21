@@ -109,12 +109,15 @@
   import {
     MINING_TOOL_PRESETS,
     RESOURCE_ROW_PRESETS,
+    type FieldOpsSuitePackInput,
     analyzeMiningToolReadiness,
     analyzeResourceTableReadiness,
     applyMiningToolPreset,
     applyOptimalMiningPreset,
+    auditCatalogFieldOpsSuite,
     healMiningTool,
     healResourceTable,
+    isFieldOpsSuitePackDoc,
     normalizeResourceCodes,
     normalizeToolSortieParams,
     simulateMiningShift,
@@ -494,6 +497,42 @@
       }
     }
     relayHardwareEcoCopyNote = "Generated Ecosystem Matrix (.md)";
+  }
+
+  let fieldOpsSuiteCopyNote = $state<string>("");
+  const catalogFieldOpsSuite = $derived.by(() => {
+    const packs: FieldOpsSuitePackInput[] = [];
+    let activeId = "";
+    if (documentJson && isFieldOpsSuitePackDoc(documentJson)) {
+      const r = documentJson as Record<string, unknown>;
+      activeId = typeof r.id === "string" ? r.id.trim() : "";
+      packs.push({ packId: activeId || "active_fieldops", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || !isFieldOpsSuitePackDoc(sf.currentDoc)) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeId && sf.id === activeId) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogFieldOpsSuite(packs, goodsCatalog, unitsCatalog) : null;
+  });
+
+  async function copyFieldOpsSuiteMarkdown(): Promise<void> {
+    if (!catalogFieldOpsSuite) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogFieldOpsSuite.markdownReport);
+        fieldOpsSuiteCopyNote = "Copied Field-Ops Suite (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    fieldOpsSuiteCopyNote = "Generated Field-Ops Suite (.md)";
   }
 
   const goodsRows = $derived.by(() => {
@@ -4007,6 +4046,31 @@
           {preview.exceedsBayCeiling ? "Exceeds 1,000 cr Bay Ceiling" : "Within 1,000 cr Bay Ceiling"}
         </span>
       </div>
+      {#if catalogFieldOpsSuite && catalogFieldOpsSuite.totalFieldOpsPacks > 0}
+        <div class="readiness-strip" data-testid="catalog-field-ops-suite-bar">
+          <span>
+            Field-Ops Suite Matrix:
+            <strong>Grade {catalogFieldOpsSuite.grade} ({catalogFieldOpsSuite.suiteScore}%)</strong>
+            · {catalogFieldOpsSuite.readyPackCount}/{catalogFieldOpsSuite.totalFieldOpsPacks} packs
+            · Tools {catalogFieldOpsSuite.coveredToolRoles.length}/3
+            {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
+              · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
+            {/if}
+            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+          </span>
+          <button
+            type="button"
+            class="mini-btn"
+            data-testid="copy-field-ops-suite-md-btn"
+            onclick={copyFieldOpsSuiteMarkdown}
+          >
+            Copy Field-Ops Suite (.md)
+          </button>
+          {#if fieldOpsSuiteCopyNote}
+            <span data-testid="field-ops-suite-copy-note">{fieldOpsSuiteCopyNote}</span>
+          {/if}
+        </div>
+      {/if}
       <div class="calc-box">
         <strong>
           Refit Labor: {preview.replaceComponentCr} cr ({preview.replaceComponentHours} IC hr) · Operator Band: {preview.refitMinCr} cr ({preview.minMult}×) to {preview.refitMaxCr} cr ({preview.maxMult}×)
@@ -4238,6 +4302,31 @@
   {:else if shape === "cab_templates" && documentJson}
     {@const cabReadiness = analyzeCabTemplatesReadiness(documentJson, unitsCatalog)}
     {@const cabAudit = cabReadiness.audit}
+    {#if catalogFieldOpsSuite && catalogFieldOpsSuite.totalFieldOpsPacks > 0}
+      <div class="readiness-strip" data-testid="catalog-field-ops-suite-bar">
+        <span>
+          Field-Ops Suite Matrix:
+          <strong>Grade {catalogFieldOpsSuite.grade} ({catalogFieldOpsSuite.suiteScore}%)</strong>
+          · {catalogFieldOpsSuite.readyPackCount}/{catalogFieldOpsSuite.totalFieldOpsPacks} packs
+          · Tools {catalogFieldOpsSuite.coveredToolRoles.length}/3
+          {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
+            · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
+          {/if}
+          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+        </span>
+        <button
+          type="button"
+          class="mini-btn"
+          data-testid="copy-field-ops-suite-md-btn"
+          onclick={copyFieldOpsSuiteMarkdown}
+        >
+          Copy Field-Ops Suite (.md)
+        </button>
+        {#if fieldOpsSuiteCopyNote}
+          <span data-testid="field-ops-suite-copy-note">{fieldOpsSuiteCopyNote}</span>
+        {/if}
+      </div>
+    {/if}
     <div class="calc-box" data-testid="cab-templates-audit">
       <div class="calc-head" data-testid="cab-templates-readiness-bar">
         <span>
@@ -4440,6 +4529,31 @@
   {:else if shape === "resource_table"}
     {@const resReadiness = analyzeResourceTableReadiness(documentJson, goodsCatalog)}
     {@const resAudit = resReadiness.audit}
+    {#if catalogFieldOpsSuite && catalogFieldOpsSuite.totalFieldOpsPacks > 0}
+      <div class="readiness-strip" data-testid="catalog-field-ops-suite-bar">
+        <span>
+          Field-Ops Suite Matrix:
+          <strong>Grade {catalogFieldOpsSuite.grade} ({catalogFieldOpsSuite.suiteScore}%)</strong>
+          · {catalogFieldOpsSuite.readyPackCount}/{catalogFieldOpsSuite.totalFieldOpsPacks} packs
+          · Tools {catalogFieldOpsSuite.coveredToolRoles.length}/3
+          {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
+            · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
+          {/if}
+          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+        </span>
+        <button
+          type="button"
+          class="mini-btn"
+          data-testid="copy-field-ops-suite-md-btn"
+          onclick={copyFieldOpsSuiteMarkdown}
+        >
+          Copy Field-Ops Suite (.md)
+        </button>
+        {#if fieldOpsSuiteCopyNote}
+          <span data-testid="field-ops-suite-copy-note">{fieldOpsSuiteCopyNote}</span>
+        {/if}
+      </div>
+    {/if}
     <div class="calc-box" data-testid="resource-table-audit">
       <div class="calc-head" data-testid="resource-table-readiness-bar">
         <span>
@@ -4537,6 +4651,31 @@
         <h4>Mining Tool: {String(tool.label ?? tool.id)} (<code>{String(tool.id)}</code>)</h4>
         <span class="kind-pill accent">{toolSummary.roleKind}</span>
       </div>
+      {#if catalogFieldOpsSuite && catalogFieldOpsSuite.totalFieldOpsPacks > 0}
+        <div class="readiness-strip" data-testid="catalog-field-ops-suite-bar">
+          <span>
+            Field-Ops Suite Matrix:
+            <strong>Grade {catalogFieldOpsSuite.grade} ({catalogFieldOpsSuite.suiteScore}%)</strong>
+            · {catalogFieldOpsSuite.readyPackCount}/{catalogFieldOpsSuite.totalFieldOpsPacks} packs
+            · Tools {catalogFieldOpsSuite.coveredToolRoles.length}/3
+            {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
+              · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
+            {/if}
+            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+          </span>
+          <button
+            type="button"
+            class="mini-btn"
+            data-testid="copy-field-ops-suite-md-btn"
+            onclick={copyFieldOpsSuiteMarkdown}
+          >
+            Copy Field-Ops Suite (.md)
+          </button>
+          {#if fieldOpsSuiteCopyNote}
+            <span data-testid="field-ops-suite-copy-note">{fieldOpsSuiteCopyNote}</span>
+          {/if}
+        </div>
+      {/if}
       {#if rolePresets.length > 0}
         <div class="mind-chip-row" data-testid="mining-tool-presets" aria-label="Mining tool role presets">
           <span class="card-sub">Role Presets:</span>
