@@ -1826,6 +1826,7 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     crate::port_industry_feed::register(reg)?;
     crate::port_finance_feed::register(reg)?;
     crate::port_fleet_feed::register(reg)?;
+    crate::port_operations_feed::register(reg)?;
     Ok(())
 }
 
