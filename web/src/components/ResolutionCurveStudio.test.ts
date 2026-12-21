@@ -10,6 +10,8 @@ import {
   normalizePowerPlant,
   normalizeResolutionCurve,
 } from "../lib/content/ballistics-power-studio";
+import type { JsonValue } from "../lib/proto";
+import type { StagedWorkspaceFile } from "../lib/content/workspace-pr";
 import ResolutionAmmoCorePlantStudio from "./ResolutionAmmoCorePlantStudio.svelte";
 
 function loadShippedJson(relPath: string): Record<string, unknown> {
@@ -109,5 +111,46 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
 
     const direct = normalizePowerPlant(brokenPlant);
     expect(direct.fixedCount).toBeGreaterThanOrEqual(3);
+  });
+
+  it("renders multi-pack ground support suite matrix with cross-pack weapon linkage and copies Markdown", async () => {
+    const ammoRaw = loadShippedJson("ammunition/he_105.json");
+    const ammoDoc = ammoRaw as JsonValue;
+    const weaponDoc = loadShippedJson("weapons/cannon_105.json") as JsonValue;
+    const ammoEntry = (ammoRaw.entries as Record<string, Record<string, unknown>>)[
+      "tacsim.ammunition.he_105"
+    ];
+    const ammoDef = (ammoEntry?.def ?? {}) as Record<string, unknown>;
+    const stagedFiles: StagedWorkspaceFile[] = [
+      {
+        id: "tacsim.pack.cannon_105",
+        repoPath: "weapons/cannon_105.json",
+        baselineDoc: null,
+        currentDoc: weaponDoc,
+        checked: true,
+        digest: "abc123",
+        refusals: [],
+        cascade: false,
+        latchedVersion: 1,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(ResolutionAmmoCorePlantStudio, {
+      props: {
+        kind: "ammunition",
+        def: ammoDef,
+        documentJson: ammoDoc,
+        stagedFiles,
+        onPatch: () => {},
+      },
+    });
+
+    const bar = getByTestId("catalog-ballistics-power-suite-bar");
+    expect(bar.textContent).toContain("Ground Support Matrix");
+    expect(bar.textContent).toContain("Weapons linked: 1/1");
+
+    await fireEvent.click(getByTestId("copy-ballistics-power-suite-md-btn"));
+    expect(getByTestId("ballistics-power-suite-copy-note").textContent).toContain("Support Matrix (.md)");
   });
 });

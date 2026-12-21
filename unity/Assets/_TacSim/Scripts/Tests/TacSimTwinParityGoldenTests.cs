@@ -12269,6 +12269,98 @@ namespace TacSim.Tests
                     stpmSec["expectedStationsOnly"],
                     TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(ParseStpmPacks(stpmSec["stationsOnlyHalf"]), null));
             }
+
+            // Multi-Pack Ground Ballistics, Ammunition, Compute Core & Power Plant Support Suite Matrix (engine #156)
+            {
+                var bpsSec = fx["catalogBallisticsPowerSuiteMatrix"];
+                List<TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput> ParseBpsPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertBpsStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertBpsReport(JsonNode expBps, TacSimBallisticsPowerModel.StudioCatalogBallisticsPowerSuiteReport actBps)
+                {
+                    Assert.AreEqual(expBps.Int("totalSupportPacks", -1), actBps.TotalSupportPacks);
+                    Assert.AreEqual(expBps.Int("readyPackCount", -1), actBps.ReadyPackCount);
+                    Assert.AreEqual(expBps.Int("blockedPackCount", -1), actBps.BlockedPackCount);
+                    Assert.AreEqual(expBps.Int("resolutionCount", -1), actBps.ResolutionCount);
+                    Assert.AreEqual(expBps.Int("ammunitionCount", -1), actBps.AmmunitionCount);
+                    Assert.AreEqual(expBps.Int("coreCount", -1), actBps.CoreCount);
+                    Assert.AreEqual(expBps.Int("plantCount", -1), actBps.PlantCount);
+                    Assert.AreEqual(expBps.Int("totalSupportEntries", -1), actBps.TotalSupportEntries);
+                    AssertBpsStringList(expBps["coveredPenetrationClasses"], actBps.CoveredPenetrationClasses);
+                    AssertBpsStringList(expBps["missingPenetrationClasses"], actBps.MissingPenetrationClasses);
+                    AssertBpsStringList(expBps["coveredCoreClasses"], actBps.CoveredCoreClasses);
+                    AssertBpsStringList(expBps["missingCoreClasses"], actBps.MissingCoreClasses);
+                    Assert.AreEqual(expBps.Bool("hasGovernedCore", false), actBps.HasGovernedCore);
+                    Assert.AreEqual(expBps.Bool("hasUngovernedCore", false), actBps.HasUngovernedCore);
+                    AssertBpsStringList(expBps["coveredPlantTiers"], actBps.CoveredPlantTiers);
+                    AssertBpsStringList(expBps["missingPlantTiers"], actBps.MissingPlantTiers);
+                    Assert.AreEqual(expBps.Int("totalWeaponsChecked", -1), actBps.TotalWeaponsChecked);
+                    Assert.AreEqual(expBps.Int("linkedWeaponAmmoCount", -1), actBps.LinkedWeaponAmmoCount);
+                    Assert.AreEqual(expBps.Int("unresolvedWeaponAmmoCount", -1), actBps.UnresolvedWeaponAmmoCount);
+                    AssertBpsStringList(expBps["unusedAmmoIds"], actBps.UnusedAmmoIds);
+                    Assert.AreEqual(expBps.Int("errorCount", -1), actBps.ErrorCount);
+                    Assert.AreEqual(expBps.Int("warningCount", -1), actBps.WarningCount);
+                    Assert.AreEqual(expBps.Int("suiteScore", -1), actBps.SuiteScore);
+                    Assert.AreEqual(expBps.Str("grade", ""), actBps.Grade);
+                    Assert.AreEqual(expBps.Str("summary", ""), actBps.Summary);
+                    Assert.AreEqual(expBps.Str("markdownReport", ""), actBps.MarkdownReport);
+
+                    var expPacks = expBps["packs"].AsArray();
+                    Assert.AreEqual(expPacks.Count, actBps.Packs.Count);
+                    for (int pi = 0; pi < expPacks.Count; pi++)
+                    {
+                        var ep = expPacks[pi];
+                        var ap = actBps.Packs[pi];
+                        Assert.AreEqual(ep.Str("packId", ""), ap.PackId);
+                        Assert.AreEqual(ep.Int("resolutionCount", -1), ap.ResolutionCount);
+                        Assert.AreEqual(ep.Int("ammunitionCount", -1), ap.AmmunitionCount);
+                        Assert.AreEqual(ep.Int("coreCount", -1), ap.CoreCount);
+                        Assert.AreEqual(ep.Int("plantCount", -1), ap.PlantCount);
+                        Assert.AreEqual(ep.Int("entryCount", -1), ap.EntryCount);
+                        Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
+                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
+                        Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
+                        Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
+                        Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
+                    }
+
+                    var expFinds = expBps["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actBps.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actBps.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actBps.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actBps.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actBps.Findings[fi].Message);
+                    }
+                }
+
+                AssertBpsReport(
+                    bpsSec["expectedShipped"],
+                    TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(ParseBpsPacks(bpsSec["shippedSupportAndWeapons"])));
+                AssertBpsReport(
+                    bpsSec["expectedDegraded"],
+                    TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(ParseBpsPacks(bpsSec["degradedSupportSuite"])));
+            }
         }
     }
 }

@@ -21,6 +21,7 @@ import {
   analyzeComputeCore,
   analyzePowerPlant,
   analyzeResolution,
+  auditCatalogBallisticsPowerSuite,
   buildAmmunitionPresetPatch,
   buildComputeCorePresetPatch,
   buildPowerPlantPresetPatch,
@@ -11363,6 +11364,17 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(auditCatalogStationPortfolioMatrix(spmSec.stationsOnlyHalf, null)).toEqual(
         spmSec.expectedStationsOnly,
+      );
+    }
+
+    // Multi-Pack Ground Ballistics, Ammunition, Compute Core & Power Plant Support Suite Matrix (engine #156)
+    {
+      const bpsSec = FIXTURE.catalogBallisticsPowerSuiteMatrix;
+      expect(auditCatalogBallisticsPowerSuite(bpsSec.shippedSupportAndWeapons)).toEqual(
+        bpsSec.expectedShipped,
+      );
+      expect(auditCatalogBallisticsPowerSuite(bpsSec.degradedSupportSuite)).toEqual(
+        bpsSec.expectedDegraded,
       );
     }
   });

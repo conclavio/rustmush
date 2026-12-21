@@ -121,6 +121,7 @@ namespace TacSim.UI
         public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
         public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
         public TacSimBallisticsPowerModel.StudioBallisticsPowerPackReadinessReport LastBallisticsPowerReadiness { get; private set; }
+        public TacSimBallisticsPowerModel.StudioCatalogBallisticsPowerSuiteReport LastCatalogBallisticsPowerSuite { get; private set; }
         public StudioArenaReport LastArenaReport { get; private set; }
         public StudioArenaRouteAuditReport LastArenaRouteAudit { get; private set; }
         public StudioArenaMatchFairnessReport LastArenaMatchFairness { get; private set; }
@@ -797,10 +798,15 @@ namespace TacSim.UI
                 var bpReady = TacSimBallisticsPowerModel.AnalyzePackReadiness(_doc);
                 LastResolutionAnalysis = res;
                 LastBallisticsPowerReadiness = bpReady;
+                string bpPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_support") : "active_support";
+                LastCatalogBallisticsPowerSuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[]
+                {
+                    new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = string.IsNullOrEmpty(bpPackId) ? "active_support" : bpPackId, Doc = _doc },
+                });
                 var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(res);
                 var probe = refs[1];
                 var longShot = refs[2];
-                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank: {probe.HitChancePct:0.#}%  |  2 km Tank: {longShot.HitChancePct:0.#}%  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)";
+                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank: {probe.HitChancePct:0.#}%  |  2 km Tank: {longShot.HitChancePct:0.#}%  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)\n{LastCatalogBallisticsPowerSuite.Summary}";
                 _chartTitleText.text = "DIRECT-FIRE HIT-PROBABILITY CURVE KNOTS";
                 for (int i = 0; i < res.Knots.Count && bars.Count < MaxBars; i++)
                 {
@@ -816,8 +822,13 @@ namespace TacSim.UI
                 var bpReady = TacSimBallisticsPowerModel.AnalyzePackReadiness(_doc);
                 LastAmmunitionAnalysis = am;
                 LastBallisticsPowerReadiness = bpReady;
+                string bpPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_support") : "active_support";
+                LastCatalogBallisticsPowerSuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[]
+                {
+                    new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = string.IsNullOrEmpty(bpPackId) ? "active_support" : bpPackId, Doc = _doc },
+                });
                 string beamTag = am.IsBeam ? $"  |  Beam 1/5th Armor: {am.EffectiveArmorDamage} dmg" : string.Empty;
-                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass}){beamTag}  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)";
+                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass}){beamTag}  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)\n{LastCatalogBallisticsPowerSuite.Summary}";
                 _chartTitleText.text = "KERNEL KILL-SHOT ARMOR PENETRATION MATRIX";
                 for (int i = 0; i < am.KillMatrix.Count && bars.Count < MaxBars; i++)
                 {
@@ -840,7 +851,12 @@ namespace TacSim.UI
                 var bpReady = TacSimBallisticsPowerModel.AnalyzePackReadiness(_doc);
                 LastComputeCoreAnalysis = core;
                 LastBallisticsPowerReadiness = bpReady;
-                _telemetryText.text = $"Class {core.CoreClass} ({(core.Governed ? "Governed" : "Ungoverned")})  |  {core.OpsPerThink} ops / {core.ThinkIntervalS:0.##}s  |  {core.ContactRows} contacts ({core.OddsRows} odds)  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredCoreClasses.Count}/3 classes)";
+                string bpPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_support") : "active_support";
+                LastCatalogBallisticsPowerSuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[]
+                {
+                    new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = string.IsNullOrEmpty(bpPackId) ? "active_support" : bpPackId, Doc = _doc },
+                });
+                _telemetryText.text = $"Class {core.CoreClass} ({(core.Governed ? "Governed" : "Ungoverned")})  |  {core.OpsPerThink} ops / {core.ThinkIntervalS:0.##}s  |  {core.ContactRows} contacts ({core.OddsRows} odds)  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredCoreClasses.Count}/3 classes)\n{LastCatalogBallisticsPowerSuite.Summary}";
                 _chartTitleText.text = "COMPUTE CORE CLASS CAPABILITIES";
                 bars.Add(("Ops/Think", core.OpsPerThink / 4500f, $"{core.OpsPerThink} ops", new Color(0.24f, 0.74f, 0.42f)));
                 bars.Add(("Rule Slots", core.ConditionSlots / 6f, $"{core.ConditionSlots} slots", new Color(0.28f, 0.62f, 0.94f)));
@@ -854,7 +870,12 @@ namespace TacSim.UI
                 var bpReady = TacSimBallisticsPowerModel.AnalyzePackReadiness(_doc);
                 LastPowerPlantAnalysis = pl;
                 LastBallisticsPowerReadiness = bpReady;
-                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  Fits: {pl.FittingHullCount}/{pl.HullFits.Count} hulls  |  States: {string.Join(" -> ", pl.States)}  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredPlantTiers.Count}/6 tiers)";
+                string bpPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_support") : "active_support";
+                LastCatalogBallisticsPowerSuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[]
+                {
+                    new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = string.IsNullOrEmpty(bpPackId) ? "active_support" : bpPackId, Doc = _doc },
+                });
+                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  Fits: {pl.FittingHullCount}/{pl.HullFits.Count} hulls  |  States: {string.Join(" -> ", pl.States)}  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredPlantTiers.Count}/6 tiers)\n{LastCatalogBallisticsPowerSuite.Summary}";
                 _chartTitleText.text = "POWER PLANT MASS & HULL BUDGET FIT";
                 bars.Add(("Dry Mass", (float)Math.Min(1.0, pl.MassKg / 60000.0), $"{pl.MassTons:0.##} t ({pl.SizeTier})", new Color(0.32f, 0.68f, 0.88f)));
                 for (int i = 0; i < pl.HullFits.Count && bars.Count < MaxBars; i++)

@@ -8,8 +8,11 @@ import {
   analyzeComputeCore,
   analyzePowerPlant,
   analyzeResolution,
+  auditCatalogBallisticsPowerSuite,
   evaluateResolutionShot,
   healBallisticsPowerPack,
+  isBallisticsPowerPackDoc,
+  type BallisticsPowerCatalogPackInput,
 } from "./ballistics-power-studio";
 
 describe("ballistics-power-studio", () => {
@@ -124,5 +127,60 @@ describe("ballistics-power-studio", () => {
     expect(emptyHeal.afterReadiness.grade).toBe("A");
     expect(emptyHeal.afterReadiness.readyForRelease).toBe(true);
     expect(healBallisticsPowerPack(emptyHeal.doc).changed).toBe(false);
+  });
+
+  it("audits all 13 shipped ground support and weapon packs at Grade A 100% and guards empty suites", () => {
+    const shippedPaths = [
+      "resolution.json",
+      "ammunition/ap_30.json",
+      "ammunition/ball_762.json",
+      "ammunition/he_105.json",
+      "ammunition/laser_charge.json",
+      "ammunition/missile_round.json",
+      "cores/cores.json",
+      "plants/plants.json",
+      "weapons/autocannon_30.json",
+      "weapons/cannon_105.json",
+      "weapons/laser_mk1.json",
+      "weapons/mg_coax.json",
+      "weapons/missile_lr.json",
+    ];
+    const inputs: BallisticsPowerCatalogPackInput[] = shippedPaths.map((rel) => {
+      const full = path.resolve(process.cwd(), "..", "crates", "tacsim", "content", rel);
+      return { packId: rel, doc: JSON.parse(readFileSync(full, "utf8")) as JsonValue };
+    });
+
+    expect(isBallisticsPowerPackDoc(inputs[0]?.doc)).toBe(true);
+    expect(isBallisticsPowerPackDoc(inputs[8]?.doc)).toBe(false);
+    expect(isBallisticsPowerPackDoc(null)).toBe(false);
+
+    const report = auditCatalogBallisticsPowerSuite(inputs);
+    expect(report.totalSupportPacks).toBe(8);
+    expect(report.readyPackCount).toBe(8);
+    expect(report.blockedPackCount).toBe(0);
+    expect(report.resolutionCount).toBe(1);
+    expect(report.ammunitionCount).toBe(5);
+    expect(report.coreCount).toBe(6);
+    expect(report.plantCount).toBe(6);
+    expect(report.coveredPenetrationClasses).toEqual(["ap", "ball", "beam", "he", "shaped"]);
+    expect(report.coveredCoreClasses).toEqual(["I", "II", "III"]);
+    expect(report.hasGovernedCore).toBe(true);
+    expect(report.hasUngovernedCore).toBe(true);
+    expect(report.coveredPlantTiers).toHaveLength(6);
+    expect(report.totalWeaponsChecked).toBe(5);
+    expect(report.linkedWeaponAmmoCount).toBe(5);
+    expect(report.unresolvedWeaponAmmoCount).toBe(0);
+    expect(report.unusedAmmoIds).toEqual([]);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+    expect(report.suiteScore).toBe(100);
+    expect(report.grade).toBe("A");
+    expect(report.markdownReport).toContain("## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix");
+
+    const emptyReport = auditCatalogBallisticsPowerSuite([]);
+    expect(emptyReport.totalSupportPacks).toBe(0);
+    expect(emptyReport.suiteScore).toBe(0);
+    expect(emptyReport.grade).toBe("F");
+    expect(emptyReport.findings.map((f) => f.code)).toEqual(["EMPTY_SUPPORT_SUITE"]);
   });
 });

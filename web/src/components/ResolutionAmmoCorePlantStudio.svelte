@@ -2,6 +2,7 @@
   // Visual Direct-Fire Resolution Curve, Ammunition Breach Matrix, Compute Core
   // Capabilities, and Power Plant Lifecycle editors (Content Studio PR 25).
   import type { JsonValue } from "$lib/proto";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     AMMUNITION_PRESETS,
     COMPUTE_CORE_PRESETS,
@@ -12,6 +13,7 @@
     analyzeComputeCore,
     analyzePowerPlant,
     analyzeResolution,
+    auditCatalogBallisticsPowerSuite,
     buildAmmunitionPresetPatch,
     buildComputeCorePresetPatch,
     buildPowerPlantPresetPatch,
@@ -19,24 +21,29 @@
     evaluateReferenceEngagements,
     evaluateResolutionShot,
     healBallisticsPowerPack,
+    isBallisticsPowerPackDoc,
     normalizePowerPlant,
     normalizeResolutionCurve,
     type AmmunitionPresetId,
+    type BallisticsPowerCatalogPackInput,
     type ComputeCorePresetId,
     type PowerPlantPresetId,
     type ResolutionCurvePresetId,
   } from "$lib/content/ballistics-power-studio";
+  import { isGroundWeaponPackDoc } from "$lib/content/ground-weapon-audit";
 
   let {
     kind,
     def,
     documentJson = null,
+    stagedFiles = [],
     onPatch,
     onChangeDoc,
   }: {
     kind: string;
     def: Record<string, unknown>;
     documentJson?: JsonValue | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     onPatch: (patch: Record<string, unknown>) => void;
     onChangeDoc?: (next: JsonValue) => void;
   } = $props();
@@ -56,6 +63,45 @@
   const packReadiness = $derived(
     documentJson ? analyzeBallisticsPowerPackReadiness(documentJson) : null,
   );
+  let supportSuiteCopyNote = $state<string>("");
+  const catalogSupportSuite = $derived.by(() => {
+    const packs: BallisticsPowerCatalogPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && (isBallisticsPowerPackDoc(documentJson) || isGroundWeaponPackDoc(documentJson))) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_support", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || (!isBallisticsPowerPackDoc(sf.currentDoc) && !isGroundWeaponPackDoc(sf.currentDoc))) {
+        continue;
+      }
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogBallisticsPowerSuite(packs) : null;
+  });
+
+  async function copySupportSuiteMarkdown(): Promise<void> {
+    if (!catalogSupportSuite) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogSupportSuite.markdownReport);
+        supportSuiteCopyNote = "Copied Support Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    supportSuiteCopyNote = "Generated Support Matrix (.md)";
+  }
 
   function handleHealPack(): void {
     if (!documentJson || !onChangeDoc) return;
@@ -163,6 +209,37 @@
           >
             Heal Pack ({packReadiness.autoFixableCount})
           </button>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if catalogSupportSuite && catalogSupportSuite.totalSupportPacks > 0}
+  <div class="bp-card" data-testid="catalog-ballistics-power-suite-bar">
+    <div class="bp-head">
+      <strong>
+        Ground Support Matrix: Grade {catalogSupportSuite.grade} ({catalogSupportSuite.suiteScore}%)
+      </strong>
+      <div class="bp-pills">
+        <span class="bp-pill">
+          {catalogSupportSuite.readyPackCount}/{catalogSupportSuite.totalSupportPacks} packs · {catalogSupportSuite.ammunitionCount} ammo ({catalogSupportSuite.coveredPenetrationClasses.length}/5 pen) · {catalogSupportSuite.coreCount} core ({catalogSupportSuite.coveredCoreClasses.length}/3) · {catalogSupportSuite.plantCount} plant ({catalogSupportSuite.coveredPlantTiers.length}/6)
+        </span>
+        {#if catalogSupportSuite.totalWeaponsChecked > 0}
+          <span class="bp-pill">
+            Weapons linked: {catalogSupportSuite.linkedWeaponAmmoCount}/{catalogSupportSuite.totalWeaponsChecked}
+          </span>
+        {/if}
+        <button
+          type="button"
+          class="bp-fix-btn"
+          data-testid="copy-ballistics-power-suite-md-btn"
+          onclick={copySupportSuiteMarkdown}
+        >
+          Copy Support Matrix (.md)
+        </button>
+        {#if supportSuiteCopyNote}
+          <span data-testid="ballistics-power-suite-copy-note">{supportSuiteCopyNote}</span>
         {/if}
       </div>
     </div>

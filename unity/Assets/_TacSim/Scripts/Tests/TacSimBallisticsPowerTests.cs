@@ -174,16 +174,35 @@ namespace TacSim.Tests
                 view.Refresh(committed, "tacsim.core.doctrine", ContentStudioCatalog.Empty());
                 Assert.AreEqual(100, view.LastBallisticsPowerReadiness.ReadinessScore);
                 Assert.IsFalse(TacSimBallisticsPowerModel.HealPack(committed).Changed);
+                Assert.IsNotNull(view.LastCatalogBallisticsPowerSuite);
+                Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.TotalSupportPacks);
+                Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.ReadyPackCount);
+                Assert.AreEqual(4, view.LastCatalogBallisticsPowerSuite.CoreCount);
+                Assert.AreEqual(3, view.LastCatalogBallisticsPowerSuite.CoveredCoreClasses.Count);
+                Assert.IsTrue(view.LastCatalogBallisticsPowerSuite.HasGovernedCore);
+                Assert.IsTrue(view.LastCatalogBallisticsPowerSuite.HasUngovernedCore);
+                Assert.AreEqual("A", view.LastCatalogBallisticsPowerSuite.Grade);
 
                 // Empty pack synthesizes stock direct-fire resolution cleanly
                 var emptyDoc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.empty"", ""version"": 1, ""kind"": ""rules_definition"" },
                     ""entries"": {}
                 }");
+                Assert.IsFalse(TacSimBallisticsPowerModel.IsBallisticsPowerPackDoc(emptyDoc));
                 var emptyHeal = TacSimBallisticsPowerModel.HealPack(emptyDoc);
                 Assert.IsTrue(emptyHeal.Changed);
+                Assert.IsTrue(TacSimBallisticsPowerModel.IsBallisticsPowerPackDoc(emptyHeal.Doc));
                 Assert.AreEqual(100, emptyHeal.AfterReadiness.ReadinessScore);
                 Assert.IsFalse(TacSimBallisticsPowerModel.HealPack(emptyHeal.Doc).Changed);
+
+                // Empty multi-pack suite guard
+                var emptySuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(
+                    new System.Collections.Generic.List<TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput>());
+                Assert.AreEqual(0, emptySuite.TotalSupportPacks);
+                Assert.AreEqual(0, emptySuite.SuiteScore);
+                Assert.AreEqual("F", emptySuite.Grade);
+                Assert.AreEqual(1, emptySuite.Findings.Count);
+                Assert.AreEqual("EMPTY_SUPPORT_SUITE", emptySuite.Findings[0].Code);
             }
             finally
             {
