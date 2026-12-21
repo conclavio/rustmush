@@ -32137,6 +32137,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MindMeteredStockHelpersRuleRow { Id = "nonempty_rules_override_auto_arming_within_single_caller_budget", Label = "Memoized stock::rules() Auto-Arming Handoff Inside Caller Budget", ValueText = "Volatile impure sampler charges once · Nonempty rules own auto-fire · Same op budget, authority & 16-intent cap", Detail = "Calling stock::rules() samples once per think without constant folding so a nonempty frozen authored program takes over automatic firing policy, while every helper operation stays inside the caller's single op budget, station authority, and intent limit." });
             return plan;
         }
+
+        public static MindSealedRunnerInstallRulesPlan BuildMindSealedRunnerInstallRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindSealedRunnerInstallRulesPlan
+            {
+                SealEnginesCount = 3,
+                InstallErrorKindsCount = 2,
+                SharedCompilationBySourceSha256 = true,
+                AllOrNothingNeverSwapsMind = true,
+                SingleHullInstallPreservesPeers = true,
+                Status = "mind_sealed_runner_install_rules_ready",
+                StatusLabel = "3 Seal Engines · Shared SHA-256 Compile · All-or-Nothing Open · Never Swaps Mind · Single-Hull Join",
+                AdvisoryNote = "Sealed runner installation distinguishes three seal engines (reflex, native, scripted), compiling each distinct scripted source SHA-256 once into a shared runner on both fresh check-out and snapshot resume. Any missing source or compile error fails closed all-or-nothing in unit-ID order without ever swapping minds, and mid-field joins install only the arriving hull.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindSealedRunnerInstallRuleRow { Id = "three_seal_engines_and_shared_sha256_compilation", Label = "3 Seal Engines (reflex, native, scripted) & Shared Compilation per Source Digest", ValueText = "reflex & native use arena fallback · scripted compiles once per source SHA-256 and shares Arc runner", Detail = "Each hull carries a seal naming reflex, native, or scripted execution; native and reflex run on the arena fallback while scripted seals compile once per distinct source SHA-256 under the sandbox (Digest, abi) cache key so hulls sharing a mind share one compiled runner." });
+            plan.Rules.Add(new MindSealedRunnerInstallRuleRow { Id = "all_or_nothing_install_never_silently_swaps_sealed_mind", Label = "All-or-Nothing Installation — Missing Source or Compile Error Refuses Match Open", ValueText = "2 refusal kinds (NoSource, Compile) in unit-ID order · Leaves arena.runners untouched · Never swaps mind", Detail = "Installing runners on both fresh check-out and snapshot resume is strictly all-or-nothing: any missing retained source or compile failure aborts in unit-ID order leaving arena.runners unchanged, never silently substituting another mind." });
+            plan.Rules.Add(new MindSealedRunnerInstallRuleRow { Id = "single_hull_mid_field_install_preserves_existing_runners", Label = "Single-Hull Mid-Field Install & Resume Re-Derivation Leave Peer Hulls Untouched", ValueText = "install_sealed_runner touches only the joining hull · Snapshots re-derive runners cleanly from seals", Detail = "A hull joining an active IC field installs only its own scripted runner without re-compiling or disturbing peers, and decoded snapshots always start with empty runners re-derived directly from each hull's persisted seal." });
+            return plan;
+        }
+
+        public static ArenaStateHashFoldRulesPlan BuildArenaStateHashFoldRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaStateHashFoldRulesPlan
+            {
+                HashVersion = 2,
+                FoldWordBytes = 8,
+                CrossTempoTestRatesCount = 3,
+                QuantizedIntegersOnlyNoFloatOrWallTime = true,
+                FieldWalkReplacesJsonForNoticesAndIntents = true,
+                Fnv1aPreservedForRngAndDesignators = true,
+                Status = "arena_state_hash_fold_rules_ready",
+                StatusLabel = "Hash v2 (8 B Word Fold) · 3 Cross-Tempo Rates (5s/1s/500ms) · Quantized Ints Only · FNV-1a Kept for RNG",
+                AdvisoryNote = "Per-substep State Hash v2 folds quantized integer arena state in unit-ID order using an 8-byte word golden-ratio mix with splitmix64 finalization and zero-JSON serde field walks, proving identical replay across 5,000, 1,000, and 500 ms tempos while keeping FNV-1a untouched for RNG and designators.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new ArenaStateHashFoldRuleRow { Id = "cross_tempo_substep_hash_identity_across_three_rates", Label = "Per-Substep State Hash Enforces Identical Replay Across 5,000 / 1,000 / 500 ms", ValueText = "3 cross-tempo proof rates (5s, 1s, 500ms) · Quantized integers in unit-ID order · Zero floats or wall time", Detail = "Every arena substep records a deterministic hash over quantized integer state in unit-ID order—excluding pointers, hash-map seeds, wall clocks, and floats—so replaying identical inputs at 5,000, 1,000, and 500 ms catches any divergence at the exact substep." });
+            plan.Rules.Add(new ArenaStateHashFoldRuleRow { Id = "hash_v2_eight_byte_word_fold_and_splitmix64_finalizer", Label = "Hash v2 8-Byte Word Fold With Length-Tagged Tail & Splitmix64 Finalizer", ValueText = "8-byte little-endian words · Golden-ratio odd multiplier · Length in top 4 bits · Splitmix64 finalizer", Detail = "State Hash v2 folds 8-byte little-endian words using a golden-ratio bijective mix and length-tagged short messages finished with splitmix64, replacing slow byte-at-a-time FNV-1a while pinning every constant independently of the compiler toolchain." });
+            plan.Rules.Add(new ArenaStateHashFoldRuleRow { Id = "serde_field_walk_without_json_and_fnv1a_pinned_for_rng", Label = "Field-by-Field Serde Walk (Zero JSON) While FNV-1a Stays Pinned for RNG", ValueText = "fold_value walks pending notices & intents directly · fnv1a64_update preserved for RNG & designators", Detail = "Pending notices and intents fold via a direct serde declaration-order field walk with zero JSON text allocation, while byte-wise FNV-1a remains dedicated to keyed-hash RNG draws and designator books so no random draw ever shifts." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44596,5 +44641,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class MindSealedRunnerInstallRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindSealedRunnerInstallRulesPlan
+    {
+        public int SealEnginesCount = 3;
+        public int InstallErrorKindsCount = 2;
+        public bool SharedCompilationBySourceSha256 = true;
+        public bool AllOrNothingNeverSwapsMind = true;
+        public bool SingleHullInstallPreservesPeers = true;
+        public List<MindSealedRunnerInstallRuleRow> Rules { get; } = new List<MindSealedRunnerInstallRuleRow>();
+        public string Status = "mind_sealed_runner_install_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class ArenaStateHashFoldRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaStateHashFoldRulesPlan
+    {
+        public int HashVersion = 2;
+        public int FoldWordBytes = 8;
+        public int CrossTempoTestRatesCount = 3;
+        public bool QuantizedIntegersOnlyNoFloatOrWallTime = true;
+        public bool FieldWalkReplacesJsonForNoticesAndIntents = true;
+        public bool Fnv1aPreservedForRngAndDesignators = true;
+        public List<ArenaStateHashFoldRuleRow> Rules { get; } = new List<ArenaStateHashFoldRuleRow>();
+        public string Status = "arena_state_hash_fold_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+        public string CheckMindsCommand = "+minds";
     }
 }

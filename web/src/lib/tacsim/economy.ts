@@ -51408,3 +51408,131 @@ export function buildMindMeteredStockHelpersRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+// ── Wave WN (PR 227): Sealed Mind Runner Installation + Deterministic State Hash v2 Fold ──
+
+export interface MindSealedRunnerInstallRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindSealedRunnerInstallRulesPlan {
+  sealEnginesCount: number;
+  installErrorKindsCount: number;
+  sharedCompilationBySourceSha256: boolean;
+  allOrNothingNeverSwapsMind: boolean;
+  singleHullInstallPreservesPeers: boolean;
+  rules: MindSealedRunnerInstallRuleRow[];
+  status: "mind_sealed_runner_install_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindSealedRunnerInstallRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindSealedRunnerInstallRulesPlan {
+  const rules: MindSealedRunnerInstallRuleRow[] = [
+    {
+      id: "three_seal_engines_and_shared_sha256_compilation",
+      label: "3 Seal Engines (reflex, native, scripted) & Shared Compilation per Source Digest",
+      valueText: "reflex & native use arena fallback · scripted compiles once per source SHA-256 and shares Arc runner",
+      detail: "Each hull carries a seal naming reflex, native, or scripted execution; native and reflex run on the arena fallback while scripted seals compile once per distinct source SHA-256 under the sandbox (Digest, abi) cache key so hulls sharing a mind share one compiled runner.",
+    },
+    {
+      id: "all_or_nothing_install_never_silently_swaps_sealed_mind",
+      label: "All-or-Nothing Installation — Missing Source or Compile Error Refuses Match Open",
+      valueText: "2 refusal kinds (NoSource, Compile) in unit-ID order · Leaves arena.runners untouched · Never swaps mind",
+      detail: "Installing runners on both fresh check-out and snapshot resume is strictly all-or-nothing: any missing retained source or compile failure aborts in unit-ID order leaving arena.runners unchanged, never silently substituting another mind.",
+    },
+    {
+      id: "single_hull_mid_field_install_preserves_existing_runners",
+      label: "Single-Hull Mid-Field Install & Resume Re-Derivation Leave Peer Hulls Untouched",
+      valueText: "install_sealed_runner touches only the joining hull · Snapshots re-derive runners cleanly from seals",
+      detail: "A hull joining an active IC field installs only its own scripted runner without re-compiling or disturbing peers, and decoded snapshots always start with empty runners re-derived directly from each hull's persisted seal.",
+    },
+  ];
+  return {
+    sealEnginesCount: 3,
+    installErrorKindsCount: 2,
+    sharedCompilationBySourceSha256: true,
+    allOrNothingNeverSwapsMind: true,
+    singleHullInstallPreservesPeers: true,
+    rules,
+    status: "mind_sealed_runner_install_rules_ready",
+    statusLabel: "3 Seal Engines · Shared SHA-256 Compile · All-or-Nothing Open · Never Swaps Mind · Single-Hull Join",
+    advisoryNote:
+      "Sealed runner installation distinguishes three seal engines (reflex, native, scripted), compiling each distinct scripted source SHA-256 once into a shared runner on both fresh check-out and snapshot resume. Any missing source or compile error fails closed all-or-nothing in unit-ID order without ever swapping minds, and mid-field joins install only the arriving hull.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface ArenaStateHashFoldRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaStateHashFoldRulesPlan {
+  hashVersion: number;
+  foldWordBytes: number;
+  crossTempoTestRatesCount: number;
+  quantizedIntegersOnlyNoFloatOrWallTime: boolean;
+  fieldWalkReplacesJsonForNoticesAndIntents: boolean;
+  fnv1aPreservedForRngAndDesignators: boolean;
+  rules: ArenaStateHashFoldRuleRow[];
+  status: "arena_state_hash_fold_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildArenaStateHashFoldRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaStateHashFoldRulesPlan {
+  const rules: ArenaStateHashFoldRuleRow[] = [
+    {
+      id: "cross_tempo_substep_hash_identity_across_three_rates",
+      label: "Per-Substep State Hash Enforces Identical Replay Across 5,000 / 1,000 / 500 ms",
+      valueText: "3 cross-tempo proof rates (5s, 1s, 500ms) · Quantized integers in unit-ID order · Zero floats or wall time",
+      detail: "Every arena substep records a deterministic hash over quantized integer state in unit-ID order—excluding pointers, hash-map seeds, wall clocks, and floats—so replaying identical inputs at 5,000, 1,000, and 500 ms catches any divergence at the exact substep.",
+    },
+    {
+      id: "hash_v2_eight_byte_word_fold_and_splitmix64_finalizer",
+      label: "Hash v2 8-Byte Word Fold With Length-Tagged Tail & Splitmix64 Finalizer",
+      valueText: "8-byte little-endian words · Golden-ratio odd multiplier · Length in top 4 bits · Splitmix64 finalizer",
+      detail: "State Hash v2 folds 8-byte little-endian words using a golden-ratio bijective mix and length-tagged short messages finished with splitmix64, replacing slow byte-at-a-time FNV-1a while pinning every constant independently of the compiler toolchain.",
+    },
+    {
+      id: "serde_field_walk_without_json_and_fnv1a_pinned_for_rng",
+      label: "Field-by-Field Serde Walk (Zero JSON) While FNV-1a Stays Pinned for RNG",
+      valueText: "fold_value walks pending notices & intents directly · fnv1a64_update preserved for RNG & designators",
+      detail: "Pending notices and intents fold via a direct serde declaration-order field walk with zero JSON text allocation, while byte-wise FNV-1a remains dedicated to keyed-hash RNG draws and designator books so no random draw ever shifts.",
+    },
+  ];
+  return {
+    hashVersion: 2,
+    foldWordBytes: 8,
+    crossTempoTestRatesCount: 3,
+    quantizedIntegersOnlyNoFloatOrWallTime: true,
+    fieldWalkReplacesJsonForNoticesAndIntents: true,
+    fnv1aPreservedForRngAndDesignators: true,
+    rules,
+    status: "arena_state_hash_fold_rules_ready",
+    statusLabel: "Hash v2 (8 B Word Fold) · 3 Cross-Tempo Rates (5s/1s/500ms) · Quantized Ints Only · FNV-1a Kept for RNG",
+    advisoryNote:
+      "Per-substep State Hash v2 folds quantized integer arena state in unit-ID order using an 8-byte word golden-ratio mix with splitmix64 finalization and zero-JSON serde field walks, proving identical replay across 5,000, 1,000, and 500 ms tempos while keeping FNV-1a untouched for RNG and designators.",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+    checkMindsCommand: "+minds",
+  };
+}

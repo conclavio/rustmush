@@ -2526,6 +2526,15 @@ namespace TacSim.UI
         private Button _mndStkPlansBtn;
         public MindStandardStarterRulesPlan LatestMindStandardStarterRules { get; private set; }
         public MindMeteredStockHelpersRulesPlan LatestMindMeteredStockHelpersRules { get; private set; }
+        // Wave WN (PR 227): Sealed Mind Runner Installation + Deterministic State Hash v2 Fold
+        private Button _mndSldMindsBtn;
+        private Button _mndSldPlansBtn;
+        private Button _mndSldCoreBtn;
+        private Button _arnHshPlansBtn;
+        private Button _arnHshTvBtn;
+        private Button _arnHshMindsBtn;
+        public MindSealedRunnerInstallRulesPlan LatestMindSealedRunnerInstallRules { get; private set; }
+        public ArenaStateHashFoldRulesPlan LatestArenaStateHashFoldRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4954,6 +4963,12 @@ namespace TacSim.UI
                 "mnd_stk_minds" => _mndStkMindsBtn,
                 "mnd_stk_core" => _mndStkCoreBtn,
                 "mnd_stk_plans" => _mndStkPlansBtn,
+                "mnd_sld_minds" => _mndSldMindsBtn,
+                "mnd_sld_plans" => _mndSldPlansBtn,
+                "mnd_sld_core" => _mndSldCoreBtn,
+                "arn_hsh_plans" => _arnHshPlansBtn,
+                "arn_hsh_tv" => _arnHshTvBtn,
+                "arn_hsh_minds" => _arnHshMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7937,6 +7952,14 @@ namespace TacSim.UI
             _mndStkMindsBtn = null;
             _mndStkCoreBtn = null;
             _mndStkPlansBtn = null;
+            LatestMindSealedRunnerInstallRules = null;
+            LatestArenaStateHashFoldRules = null;
+            _mndSldMindsBtn = null;
+            _mndSldPlansBtn = null;
+            _mndSldCoreBtn = null;
+            _arnHshPlansBtn = null;
+            _arnHshTvBtn = null;
+            _arnHshMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14447,6 +14470,14 @@ namespace TacSim.UI
             _mndStkMindsBtn = null;
             _mndStkCoreBtn = null;
             _mndStkPlansBtn = null;
+            LatestMindSealedRunnerInstallRules = null;
+            LatestArenaStateHashFoldRules = null;
+            _mndSldMindsBtn = null;
+            _mndSldPlansBtn = null;
+            _mndSldCoreBtn = null;
+            _arnHshPlansBtn = null;
+            _arnHshTvBtn = null;
+            _arnHshMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23099,6 +23130,37 @@ namespace TacSim.UI
                 SetRect(_mndStkCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndStkPlansBtn = CreateButton(stkcWm.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stkPlansCmdWm));
                 SetRect(_mndStkPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WN (PR 227): Sealed Mind Runner Installation + Deterministic State Hash v2 Fold
+                LatestMindSealedRunnerInstallRules = TacSimEconomyParsers.BuildMindSealedRunnerInstallRulesAdvisor(tradeForIndustry);
+                var sldWn = LatestMindSealedRunnerInstallRules;
+                var sldcWn = CreateCardRow(_industryOrderCardsRoot, "MindSealedRunnerInstallCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var sldlWn = CreateText(sldcWn.transform, $"[SEALED RUNNERS: {sldWn.StatusLabel}] {sldWn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sldlWn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sldMindsCmdWn = sldWn.CheckMindsCommand;
+                string sldPlansCmdWn = sldWn.CheckPlansCommand;
+                string sldCoreCmdWn = sldWn.CheckCoreCommand;
+                _mndSldMindsBtn = CreateButton(sldcWn.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sldMindsCmdWn));
+                SetRect(_mndSldMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndSldPlansBtn = CreateButton(sldcWn.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sldPlansCmdWn));
+                SetRect(_mndSldPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndSldCoreBtn = CreateButton(sldcWn.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sldCoreCmdWn));
+                SetRect(_mndSldCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaStateHashFoldRules = TacSimEconomyParsers.BuildArenaStateHashFoldRulesAdvisor(tradeForIndustry);
+                var hshWn = LatestArenaStateHashFoldRules;
+                var hshcWn = CreateCardRow(_industryOrderCardsRoot, "ArenaStateHashFoldCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var hshlWn = CreateText(hshcWn.transform, $"[STATE HASH V2: {hshWn.StatusLabel}] {hshWn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hshlWn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hshPlansCmdWn = hshWn.CheckPlansCommand;
+                string hshTvCmdWn = hshWn.CheckTvCommand;
+                string hshMindsCmdWn = hshWn.CheckMindsCommand;
+                _arnHshPlansBtn = CreateButton(hshcWn.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hshPlansCmdWn));
+                SetRect(_arnHshPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnHshTvBtn = CreateButton(hshcWn.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hshTvCmdWn));
+                SetRect(_arnHshTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnHshMindsBtn = CreateButton(hshcWn.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hshMindsCmdWn));
+                SetRect(_arnHshMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -550,6 +550,8 @@
     buildMindTraceFeedRulesAdvisor,
     buildMindStandardStarterRulesAdvisor,
     buildMindMeteredStockHelpersRulesAdvisor,
+    buildMindSealedRunnerInstallRulesAdvisor,
+    buildArenaStateHashFoldRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4112,6 +4114,12 @@
   );
   const liveMindMeteredStockHelpersRules = $derived(
     buildMindMeteredStockHelpersRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindSealedRunnerInstallRules = $derived(
+    buildMindSealedRunnerInstallRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaStateHashFoldRules = $derived(
+    buildArenaStateHashFoldRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22519,6 +22527,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindMeteredStockHelpersRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Sealed Mind Runner Installation &amp; Shared SHA-256 Compilation</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindSealedRunnerInstallRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindSealedRunnerInstallRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindSealedRunnerInstallRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sealed mind runner installation 3 seal engines shared sha256 compilation all or nothing open never swaps mind and single hull join rules">
+                  <div class="order-card-head">
+                    <strong>Sealed Mind Runners</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindSealedRunnerInstallRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindSealedRunnerInstallRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Deterministic Substep State Hash v2 (8 B Word Fold &amp; Cross-Tempo Proof)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaStateHashFoldRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaStateHashFoldRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaStateHashFoldRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena deterministic substep state hash v2 8 byte word fold 3 cross tempo rates quantized integers only zero json field walk and fnv1a preserved for rng rules">
+                  <div class="order-card-head">
+                    <strong>State Hash v2 Fold</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaStateHashFoldRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaStateHashFoldRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
