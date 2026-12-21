@@ -49168,3 +49168,135 @@ export function buildHullMassBudgetPartitionRulesAdvisor(
     checkSalvageCommand: "+salvage",
   };
 }
+
+// ── Wave VW (PR 210 MILESTONE): Class Cab Templates + Integer Monotone Hit-Curve Resolution Table Rules ──
+
+export interface ClassCabTemplatesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ClassCabTemplatesRulesPlan {
+  cabTemplatesVersion: number;
+  knownCabTemplatesCount: number;
+  cabBerthsCount: number;
+  appliedPostBindingWithoutMovingMassBudget: boolean;
+  refusesDoubleTemplatedOrSelfAuthoredDesigns: boolean;
+  rules: ClassCabTemplatesRuleRow[];
+  status: "class_cab_templates_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkYardCommand: string;
+  checkBayShipCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildClassCabTemplatesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ClassCabTemplatesRulesPlan {
+  const rules: ClassCabTemplatesRuleRow[] = [
+    {
+      id: "two_digest_pinned_class_cab_templates_armor_and_walker",
+      label: "2 Digest-Pinned Cab Templates (Armor Cab & Walker Cab — tacsim.cab_templates.v1)",
+      valueText: "Version 1 · 2 templates (Armor & Walker) · cab console + kit locker + 1 berth + no drive",
+      detail: "Simulator combat designs receive a yard-buildable, carrier-transportable cab (1 berth, console room, kit locker stowage, no drive) from 2 digest-pinned templates under tacsim.cab_templates.v1: Armor cab for tanks/heavy/scout and Walker cab for bipeds.",
+    },
+    {
+      id: "post_binding_application_preserves_refs_and_structural_mass",
+      label: "Applied Post-Binding & Post-Mass-Budget (Zero DefinitionRef or Tow Mass Drift)",
+      valueText: "Applied after bind() & mass budget · derived_mass rounds readout tonnes while physics keeps exact kg",
+      detail: "Templates attach strictly to the catalog's stored spec after unit binding and dry-mass budgeting finish, so neither DefinitionRef nor engine mass math (towing, bay load, or repair partition) ever shifts.",
+    },
+    {
+      id: "strict_class_match_single_template_and_exclusions",
+      label: "Class-Match Fence & Exclusions (No Drone/Carrier/Target/Station/Capital Templates)",
+      valueText: "Refuses duplicate templates, class mismatch, or self-authored logistics/interior blocks",
+      detail: "Drones, carriers, targets, relay stations, and capital hulls never take cab templates; parser and catalog build refuse any design named by two templates, mismatched by unit class, or already authoring its own logistics/interior block.",
+    },
+  ];
+  return {
+    cabTemplatesVersion: 1,
+    knownCabTemplatesCount: 2,
+    cabBerthsCount: 1,
+    appliedPostBindingWithoutMovingMassBudget: true,
+    refusesDoubleTemplatedOrSelfAuthoredDesigns: true,
+    rules,
+    status: "class_cab_templates_rules_ready",
+    statusLabel: "2 Cab Templates (Armor/Walker) · 1 Berth + Locker · Post-Bind Zero Drift · Strict Class Fence",
+    advisoryNote:
+      "Digest-pinned cab templates (tacsim.cab_templates.v1: Armor cab and Walker cab, 1 berth + console + kit locker, no drive) attach post-binding without shifting DefinitionRefs or structural mass budgets, refusing duplicate, class-mismatched, or self-authored designs.",
+    checkYardCommand: "+yard",
+    checkBayShipCommand: "+bay ship",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface HitCurveResolutionTableRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HitCurveResolutionTableRulesPlan {
+  probabilityPermilleUnit: number;
+  maxHitCurvePoints: number;
+  maxHitCurveX: number;
+  maxErrorWeightPermille: number;
+  defaultBeamAttenuationPermille: number;
+  errorTermWeightsCount: number;
+  monotoneByValidationAndClampedToMinMax: boolean;
+  integerArithmeticSharedWithCockpitOdds: boolean;
+  rules: HitCurveResolutionTableRuleRow[];
+  status: "hit_curve_resolution_table_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildHitCurveResolutionTableRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HitCurveResolutionTableRulesPlan {
+  const rules: HitCurveResolutionTableRuleRow[] = [
+    {
+      id: "pure_integer_permille_hit_curve_shared_with_cockpit_weaponstatus",
+      label: "Pure Integer Permille Hit Curve (<= 32 Points, <= 1,000,000 X-Ratio)",
+      valueText: "Permille (1,000) unit · max 32 points · x = angular_size*1000/error (<= 1,000,000) · matches cockpit odds",
+      detail: "Combat hit resolution runs strictly in integer permille arithmetic across a linearly interpolated curve of up to 32 points (x ratio up to 1,000,000), guaranteeing the cockpit's weapon-status odds display renders the exact figure the combat draw tests.",
+    },
+    {
+      id: "five_additive_error_cone_weights_and_default_beam_attenuation",
+      label: "5 Additive Error-Cone Weights (<= 10,000‰) & 1,000‰ Default Beam Attenuation",
+      valueText: "shooter_speed · target_lateral_speed · gunnery · sensor_condition · beam_attenuation (default 1,000‰)",
+      detail: "Five additive permille weights (each capped at 10,000) widen or narrow band dispersion from shooter motion, target lateral speed, gunnery rating, sensor condition, and beam-only ground attenuation (defaulting to 1,000 permille and omitted when default so stock digests remain stable).",
+    },
+    {
+      id: "monotone_by_validation_and_p_min_p_max_clamping",
+      label: "Validated Strictly-Increasing X, Non-Falling P & [p_min, p_max] Clamp",
+      valueText: "Strictly increasing x · non-falling p · clamped to [p_min, p_max] · optional component_effects override",
+      detail: "Load validation enforces strictly increasing x values and non-falling p probabilities with flat end clamping into [p_min, p_max], plus an optional component_effects override table skipped on stock packs.",
+    },
+  ];
+  return {
+    probabilityPermilleUnit: 1000,
+    maxHitCurvePoints: 32,
+    maxHitCurveX: 1000000,
+    maxErrorWeightPermille: 10000,
+    defaultBeamAttenuationPermille: 1000,
+    errorTermWeightsCount: 5,
+    monotoneByValidationAndClampedToMinMax: true,
+    integerArithmeticSharedWithCockpitOdds: true,
+    rules,
+    status: "hit_curve_resolution_table_rules_ready",
+    statusLabel: "32-Point Integer Permille Curve · 5 Error Weights (<= 10,000‰) · Monotone Validated · [p_min, p_max] Clamp",
+    advisoryNote:
+      "Authored hit resolution uses pure integer permille interpolation over up to 32 validated monotone points (x <= 1,000,000, clamped to [p_min, p_max]) and 5 additive error weights (including 1,000‰ default beam attenuation), matching cockpit weapon odds identically.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkWorksCommand: "+works",
+  };
+}

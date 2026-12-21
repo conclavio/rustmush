@@ -441,6 +441,8 @@ import {
   buildHullLogisticsInteriorBoundsRulesAdvisor,
   buildAuthoredUnitSpecSchemasRulesAdvisor,
   buildHullMassBudgetPartitionRulesAdvisor,
+  buildClassCabTemplatesRulesAdvisor,
+  buildHitCurveResolutionTableRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10770,5 +10772,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mss.checkYardCommand).toBe("+yard");
     expect(mss.checkWorksCommand).toBe("+works");
     expect(mss.checkSalvageCommand).toBe("+salvage");
+  });
+
+  it("Wave VW: exposes class cab templates (Armor/Walker post-bind) and integer monotone hit-curve resolution table rules", () => {
+    // 1. Class Cab Templates
+    const tpl = buildClassCabTemplatesRulesAdvisor({});
+    expect(tpl.status).toBe("class_cab_templates_rules_ready");
+    expect(tpl.cabTemplatesVersion).toBe(1);
+    expect(tpl.knownCabTemplatesCount).toBe(2);
+    expect(tpl.cabBerthsCount).toBe(1);
+    expect(tpl.appliedPostBindingWithoutMovingMassBudget).toBe(true);
+    expect(tpl.refusesDoubleTemplatedOrSelfAuthoredDesigns).toBe(true);
+    expect(tpl.rules).toHaveLength(3);
+    expect(tpl.checkYardCommand).toBe("+yard");
+    expect(tpl.checkBayShipCommand).toBe("+bay ship");
+    expect(tpl.checkShipCommand).toBe("+ship");
+
+    // 2. Integer Monotone Hit-Curve Resolution Table
+    const rsl = buildHitCurveResolutionTableRulesAdvisor({});
+    expect(rsl.status).toBe("hit_curve_resolution_table_rules_ready");
+    expect(rsl.probabilityPermilleUnit).toBe(1000);
+    expect(rsl.maxHitCurvePoints).toBe(32);
+    expect(rsl.maxHitCurveX).toBe(1000000);
+    expect(rsl.maxErrorWeightPermille).toBe(10000);
+    expect(rsl.defaultBeamAttenuationPermille).toBe(1000);
+    expect(rsl.errorTermWeightsCount).toBe(5);
+    expect(rsl.monotoneByValidationAndClampedToMinMax).toBe(true);
+    expect(rsl.integerArithmeticSharedWithCockpitOdds).toBe(true);
+    expect(rsl.rules).toHaveLength(3);
+    expect(rsl.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(rsl.checkMindsCommand).toBe("+minds");
+    expect(rsl.checkWorksCommand).toBe("+works");
   });
 });
