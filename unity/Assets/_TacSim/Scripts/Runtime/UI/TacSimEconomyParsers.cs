@@ -34880,6 +34880,56 @@ namespace TacSim.UI
             plan.Rules.Add(new MarketServiceBoardRuleRow { Id = "durable_withdrawn_hold_authorizations_prevent_crash_stranded_lot_holds", Label = "Durable Withdrawn-Hold Authorizations Prevent Stranded Lot Holds", ValueText = "Persisted before lot release lands · Pruned only once sweep confirms HoldStanding::Gone", Detail = "Deleting a hold-backed listing persists a durable withdrawn-hold authorization before the lot release commits so reboots or delayed refusals can never strand an exact-lot hold, pruning only once the sweep observes it gone." });
             return plan;
         }
+
+        public static EconomyManagedEntitlementRulesPlan BuildEconomyManagedEntitlementRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyManagedEntitlementRulesPlan
+            {
+                Namespace = "market.mind.entitlement.v1",
+                MaxPayouts = 6,
+                MaxParentCuts = 3,
+                MaxParentPermille = 300,
+                RequestsCarryFactsNotAuthority = true,
+                PrivateOutputWrapperPreventsCrossFlowMisuse = true,
+                Status = "economy_managed_entitlement_rules_ready",
+                StatusLabel = "Max 6 Payouts · Max 3 Parent Cuts (300 Permille) · Fact-Only Requests · Typed Wrappers",
+                AdvisoryNote = "Mind entitlement economics split proceeds across at most 6 recipients with up to 3 parent royalty cuts capped at 300 permille (30%) under market.mind.entitlement.v1; requests carry facts only for a granted Economy owner and wrap receipts in private output types.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyManagedEntitlementRuleRow { Id = "closed_six_recipient_payout_split_caps_parent_royalties_at_3_and_300_permille", Label = "Closed 6-Recipient Payout Split Caps Parent Royalties at 3 Cuts / 30%", ValueText = "Max 6 payouts · Max 3 parent royalty cuts · Max 300 permille (30%) parent share · market.mind.entitlement.v1", Detail = "Mind entitlement purchases split proceeds across at most 6 recipients under market.mind.entitlement.v1, bounding upstream parent royalty cuts to at most 3 cuts and 300 permille (30%) of gross proceeds." });
+            plan.Rules.Add(new EconomyManagedEntitlementRuleRow { Id = "requests_carry_facts_only_and_require_granted_economy_owner_participant", Label = "Entitlement Requests Carry Facts Only; Granted Economy Owner Prepares", ValueText = "Registers zero actions & publishes zero entitlements · Explicit Economy owner grant required", Detail = "Entitlement funding and terminal requests carry structural facts with no standalone authority, registering no action and publishing no entitlement until an explicitly granted Economy owner participant prepares the ledger images." });
+            plan.Rules.Add(new EconomyManagedEntitlementRuleRow { Id = "private_funding_and_terminal_wrappers_prevent_purchase_flow_confusion", Label = "Private Funding & Terminal Wrappers Prevent Cross-Flow Substitution", ValueText = "Typed EntitlementFundingOutput & EntitlementTerminalOutput · Bound to CommitToken, HoldId & journal_seq", Detail = "Private newtype wrappers around real funding and terminal outputs prevent an original-purchase consumer from accidentally accepting an entitlement receipt, binding every outcome to its commit token, hold, contract, and journal sequence." });
+            return plan;
+        }
+
+        public static EconomyManagedCoverageRulesPlan BuildEconomyManagedCoverageRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyManagedCoverageRulesPlan
+            {
+                Namespace = "tacsim.coverage.v1",
+                CoverageActionsCount = 3,
+                MaxSubjectBytes = 8192,
+                MaxDecisionBytes = 4096,
+                MaxContractBytes = 16384,
+                MaxTitleBytes = 8192,
+                MaxCorrelationBytes = 32768,
+                MaxHistoryBytes = 65536,
+                ExactTacsimActionVersionPinningRequired = true,
+                RequestsAndReceiptsSupplyNoStandaloneAuthority = true,
+                Status = "economy_managed_coverage_rules_ready",
+                StatusLabel = "3 Pinned Actions (Bind/Claim/Release) · 8K/16K/32K/64K Caps · Paired Host Proof",
+                AdvisoryNote = "Native hull coverage pins 3 version-1 TacSim actions (bind, claim, release) under tacsim.coverage.v1 with strict canonical limits (8 KiB subject/title, 4 KiB decision, 16 KiB contract, 32 KiB correlation, 64 KiB history) and requires paired producer host proof.",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit",
+                CheckYardCommand = "+yard"
+            };
+            plan.Rules.Add(new EconomyManagedCoverageRuleRow { Id = "three_pinned_v1_tacsim_coverage_actions_govern_bind_claim_and_release", Label = "3 Version-Pinned TacSim Actions Govern Hull Coverage Bind, Claim & Release", ValueText = "bind_hull_coverage, claim_hull_coverage, release_hull_coverage (v1) · Namespace tacsim.coverage.v1", Detail = "Native hull coverage binds exclusively to three version-1 TacSim actions (bind, claim, release) under tacsim.coverage.v1 so stale or mismatched action definitions refuse before touching funds or coverage state." });
+            plan.Rules.Add(new EconomyManagedCoverageRuleRow { Id = "bounded_canonical_payload_ceilings_cap_subjects_contracts_and_history", Label = "Canonical Payload Ceilings Cap Subjects, Contracts, Correlations & History", ValueText = "8 KiB subject/title · 4 KiB decision · 16 KiB contract · 32 KiB correlation · 64 KiB history", Detail = "Coverage encoding enforces strict byte ceilings across every persisted artifact: 8,192B subject and title, 4,096B decision, 16,384B contract, 32,768B correlation, and 65,536B retained history." });
+            plan.Rules.Add(new EconomyManagedCoverageRuleRow { Id = "paired_producer_owns_host_proof_while_decoded_receipts_grant_no_authority", Label = "Paired Producer Owns Host Proof; Decoded Receipts Grant Zero Authority", ValueText = "Requests & decoded receipts carry zero authority · Changed terms or evidence refuse cleanly", Detail = "Explicit composition binds the coverage owner to its paired producer for publication, host proof, and retained roots; presenting requests or decoded receipts alone grants no authority and refuses if evidence changes." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50314,5 +50364,59 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckPassageCommand = "+passage";
         public string CheckQuestCommand = "+quest";
+    }
+
+    public sealed class EconomyManagedEntitlementRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyManagedEntitlementRulesPlan
+    {
+        public string Namespace = "market.mind.entitlement.v1";
+        public int MaxPayouts = 6;
+        public int MaxParentCuts = 3;
+        public int MaxParentPermille = 300;
+        public bool RequestsCarryFactsNotAuthority = true;
+        public bool PrivateOutputWrapperPreventsCrossFlowMisuse = true;
+        public List<EconomyManagedEntitlementRuleRow> Rules { get; } = new List<EconomyManagedEntitlementRuleRow>();
+        public string Status = "economy_managed_entitlement_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class EconomyManagedCoverageRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyManagedCoverageRulesPlan
+    {
+        public string Namespace = "tacsim.coverage.v1";
+        public int CoverageActionsCount = 3;
+        public int MaxSubjectBytes = 8192;
+        public int MaxDecisionBytes = 4096;
+        public int MaxContractBytes = 16384;
+        public int MaxTitleBytes = 8192;
+        public int MaxCorrelationBytes = 32768;
+        public int MaxHistoryBytes = 65536;
+        public bool ExactTacsimActionVersionPinningRequired = true;
+        public bool RequestsAndReceiptsSupplyNoStandaloneAuthority = true;
+        public List<EconomyManagedCoverageRuleRow> Rules { get; } = new List<EconomyManagedCoverageRuleRow>();
+        public string Status = "economy_managed_coverage_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
+        public string CheckYardCommand = "+yard";
     }
 }

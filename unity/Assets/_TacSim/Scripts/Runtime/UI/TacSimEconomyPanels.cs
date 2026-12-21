@@ -2986,6 +2986,12 @@ namespace TacSim.UI
         private Button _mktSrvMarketBtn;
         private Button _mktSrvPassageBtn;
         private Button _mktSrvQuestBtn;
+        private Button _ecoEntMindsBtn;
+        private Button _ecoEntMarketBtn;
+        private Button _ecoEntCreditBtn;
+        private Button _ecoCovShipBtn;
+        private Button _ecoCovCreditBtn;
+        private Button _ecoCovYardBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3028,6 +3034,8 @@ namespace TacSim.UI
         public IndustryWorkOrderMoneyHoldRulesPlan LatestIndustryWorkOrderMoneyHoldRules { get; private set; }
         public EconomyLedgerAccountRecordRulesPlan LatestEconomyLedgerAccountRecordRules { get; private set; }
         public MarketServiceBoardRulesPlan LatestMarketServiceBoardRules { get; private set; }
+        public EconomyManagedEntitlementRulesPlan LatestEconomyManagedEntitlementRules { get; private set; }
+        public EconomyManagedCoverageRulesPlan LatestEconomyManagedCoverageRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5804,6 +5812,12 @@ namespace TacSim.UI
                 "mkt_srv_market" => _mktSrvMarketBtn,
                 "mkt_srv_passage" => _mktSrvPassageBtn,
                 "mkt_srv_quest" => _mktSrvQuestBtn,
+                "eco_ent_minds" => _ecoEntMindsBtn,
+                "eco_ent_market" => _ecoEntMarketBtn,
+                "eco_ent_credit" => _ecoEntCreditBtn,
+                "eco_cov_ship" => _ecoCovShipBtn,
+                "eco_cov_credit" => _ecoCovCreditBtn,
+                "eco_cov_yard" => _ecoCovYardBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9251,6 +9265,14 @@ namespace TacSim.UI
             _mktSrvMarketBtn = null;
             _mktSrvPassageBtn = null;
             _mktSrvQuestBtn = null;
+            LatestEconomyManagedEntitlementRules = null;
+            LatestEconomyManagedCoverageRules = null;
+            _ecoEntMindsBtn = null;
+            _ecoEntMarketBtn = null;
+            _ecoEntCreditBtn = null;
+            _ecoCovShipBtn = null;
+            _ecoCovCreditBtn = null;
+            _ecoCovYardBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16225,6 +16247,14 @@ namespace TacSim.UI
             _mktSrvMarketBtn = null;
             _mktSrvPassageBtn = null;
             _mktSrvQuestBtn = null;
+            LatestEconomyManagedEntitlementRules = null;
+            LatestEconomyManagedCoverageRules = null;
+            _ecoEntMindsBtn = null;
+            _ecoEntMarketBtn = null;
+            _ecoEntCreditBtn = null;
+            _ecoCovShipBtn = null;
+            _ecoCovCreditBtn = null;
+            _ecoCovYardBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -26639,6 +26669,36 @@ namespace TacSim.UI
                 SetRect(_mktSrvPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mktSrvQuestBtn = CreateButton(srvcYs.transform, "QUESTS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srvQuestCmdYs));
                 SetRect(_mktSrvQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyManagedEntitlementRules = TacSimEconomyParsers.BuildEconomyManagedEntitlementRulesAdvisor(tradeForIndustry);
+                var entYt = LatestEconomyManagedEntitlementRules;
+                var entcYt = CreateCardRow(_industryOrderCardsRoot, "EconomyManagedEntitlementRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var entlYt = CreateText(entcYt.transform, $"[ENTITLE: {entYt.StatusLabel}] {entYt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(entlYt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string entMindsCmdYt = entYt.CheckMindsCommand;
+                string entMarketCmdYt = entYt.CheckMarketCommand;
+                string entCreditCmdYt = entYt.CheckCreditCommand;
+                _ecoEntMindsBtn = CreateButton(entcYt.transform, "MINDS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(entMindsCmdYt));
+                SetRect(_ecoEntMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecoEntMarketBtn = CreateButton(entcYt.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(entMarketCmdYt));
+                SetRect(_ecoEntMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecoEntCreditBtn = CreateButton(entcYt.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(entCreditCmdYt));
+                SetRect(_ecoEntCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyManagedCoverageRules = TacSimEconomyParsers.BuildEconomyManagedCoverageRulesAdvisor(tradeForIndustry);
+                var covYt = LatestEconomyManagedCoverageRules;
+                var covcYt = CreateCardRow(_industryOrderCardsRoot, "EconomyManagedCoverageRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var covlYt = CreateText(covcYt.transform, $"[COVERAGE: {covYt.StatusLabel}] {covYt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(covlYt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string covShipCmdYt = covYt.CheckShipCommand;
+                string covCreditCmdYt = covYt.CheckCreditCommand;
+                string covYardCmdYt = covYt.CheckYardCommand;
+                _ecoCovShipBtn = CreateButton(covcYt.transform, "SHIP", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(covShipCmdYt));
+                SetRect(_ecoCovShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecoCovCreditBtn = CreateButton(covcYt.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(covCreditCmdYt));
+                SetRect(_ecoCovCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecoCovYardBtn = CreateButton(covcYt.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(covYardCmdYt));
+                SetRect(_ecoCovYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
