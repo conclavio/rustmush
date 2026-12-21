@@ -2328,6 +2328,15 @@ namespace TacSim.UI
         private Button _defSnsWorksBtn;
         public GroundWeaponCycleBoundsRulesPlan LatestGroundWeaponCycleBoundsRules { get; private set; }
         public SensorEwSignatureBoundsRulesPlan LatestSensorEwSignatureBoundsRules { get; private set; }
+        // Wave VR (PR 205 MILESTONE): Ammunition Damage Bounds + Surface Rig Tool Specs
+        private Button _defAmmWorksBtn;
+        private Button _defAmmMarketBtn;
+        private Button _defAmmPlansBtn;
+        private Button _defTolTvBtn;
+        private Button _defTolChartBtn;
+        private Button _defTolSurveyBtn;
+        public AmmunitionDamageBoundsRulesPlan LatestAmmunitionDamageBoundsRules { get; private set; }
+        public SurfaceRigToolSpecsRulesPlan LatestSurfaceRigToolSpecsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4624,6 +4633,12 @@ namespace TacSim.UI
                 "def_sns_plans" => _defSnsPlansBtn,
                 "def_sns_minds" => _defSnsMindsBtn,
                 "def_sns_works" => _defSnsWorksBtn,
+                "def_amm_works" => _defAmmWorksBtn,
+                "def_amm_market" => _defAmmMarketBtn,
+                "def_amm_plans" => _defAmmPlansBtn,
+                "def_tol_tv" => _defTolTvBtn,
+                "def_tol_chart" => _defTolChartBtn,
+                "def_tol_survey" => _defTolSurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7431,6 +7446,14 @@ namespace TacSim.UI
             _defSnsPlansBtn = null;
             _defSnsMindsBtn = null;
             _defSnsWorksBtn = null;
+            LatestAmmunitionDamageBoundsRules = null;
+            LatestSurfaceRigToolSpecsRules = null;
+            _defAmmWorksBtn = null;
+            _defAmmMarketBtn = null;
+            _defAmmPlansBtn = null;
+            _defTolTvBtn = null;
+            _defTolChartBtn = null;
+            _defTolSurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13765,6 +13788,14 @@ namespace TacSim.UI
             _defSnsPlansBtn = null;
             _defSnsMindsBtn = null;
             _defSnsWorksBtn = null;
+            LatestAmmunitionDamageBoundsRules = null;
+            LatestSurfaceRigToolSpecsRules = null;
+            _defAmmWorksBtn = null;
+            _defAmmMarketBtn = null;
+            _defAmmPlansBtn = null;
+            _defTolTvBtn = null;
+            _defTolChartBtn = null;
+            _defTolSurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21735,6 +21766,37 @@ namespace TacSim.UI
                 SetRect(_defSnsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _defSnsWorksBtn = CreateButton(snscVq.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(snsWorksCmdVq));
                 SetRect(_defSnsWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VR (PR 205 MILESTONE): Ammunition Damage Bounds + Surface Rig Tool Specs
+                LatestAmmunitionDamageBoundsRules = TacSimEconomyParsers.BuildAmmunitionDamageBoundsRulesAdvisor(tradeForIndustry);
+                var ammVr = LatestAmmunitionDamageBoundsRules;
+                var ammcVr = CreateCardRow(_industryOrderCardsRoot, "AmmunitionDamageBoundsCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var ammlVr = CreateText(ammcVr.transform, $"[AMMO BOUNDS: {ammVr.StatusLabel}] {ammVr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ammlVr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ammWorksCmdVr = ammVr.CheckWorksCommand;
+                string ammMarketCmdVr = ammVr.CheckMarketCommand;
+                string ammPlansCmdVr = ammVr.CheckSortiePlansCommand;
+                _defAmmWorksBtn = CreateButton(ammcVr.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ammWorksCmdVr));
+                SetRect(_defAmmWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defAmmMarketBtn = CreateButton(ammcVr.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ammMarketCmdVr));
+                SetRect(_defAmmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defAmmPlansBtn = CreateButton(ammcVr.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ammPlansCmdVr));
+                SetRect(_defAmmPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSurfaceRigToolSpecsRules = TacSimEconomyParsers.BuildSurfaceRigToolSpecsRulesAdvisor(tradeForIndustry);
+                var tolVr = LatestSurfaceRigToolSpecsRules;
+                var tolcVr = CreateCardRow(_industryOrderCardsRoot, "SurfaceRigToolSpecsCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var tollVr = CreateText(tolcVr.transform, $"[RIG TOOLS: {tolVr.StatusLabel}] {tolVr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(tollVr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string tolTvCmdVr = tolVr.CheckTvCommand;
+                string tolChartCmdVr = tolVr.CheckGroundChartCommand;
+                string tolSurveyCmdVr = tolVr.CheckSurveyCommand;
+                _defTolTvBtn = CreateButton(tolcVr.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(tolTvCmdVr));
+                SetRect(_defTolTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defTolChartBtn = CreateButton(tolcVr.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tolChartCmdVr));
+                SetRect(_defTolChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defTolSurveyBtn = CreateButton(tolcVr.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tolSurveyCmdVr));
+                SetRect(_defTolSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

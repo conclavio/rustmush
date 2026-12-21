@@ -31075,6 +31075,56 @@ namespace TacSim.UI
             plan.Rules.Add(new SensorEwSignatureBoundsRuleRow { Id = "mandatory_jamming_and_emission_hooks_with_attenuation_budget", Label = "Mandatory Jamming & ECCM Emission Hooks (256-Cell Bubble, 100 Attenuation Cap)", ValueText = "jamming & emission must be present (null if unused) · max 256-cell bubble · max 100 opacity (shipped pod 25)", Detail = "Both jamming (JammingDef pod, up to 256-cell bubble and 100 attenuation cost; shipped pod costs 25) and emission (EccmDef filter buying back jammer attenuation) must be explicitly present in every sensor document—even when null—so omitted fields fail decode cleanly." });
             return plan;
         }
+
+        public static AmmunitionDamageBoundsRulesPlan BuildAmmunitionDamageBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AmmunitionDamageBoundsRulesPlan
+            {
+                MinDamage = 1,
+                MaxDamage = 100000,
+                MinCountPerLoad = 1,
+                MaxCountPerLoad = 100000,
+                FixedDamageZeroWoundRoll = true,
+                CheckedStrictlyAtLoadBeforeFirstShot = true,
+                CarriesPenetrationClassCanonicalId = true,
+                Status = "ammunition_damage_bounds_rules_ready",
+                StatusLabel = "1–100k Fixed Damage (No Wound Roll) · 1–100k Rounds/Load · Checked at Load · Penetration Hook",
+                AdvisoryNote = "Authored ammunition families declare one fixed deterministic damage (1–100,000, rolling to hit only and never to wound) and count_per_load (1–100,000 sizing the component ammo cell), strictly checked at load alongside a canonical penetration_class hook.",
+                CheckWorksCommand = "+works",
+                CheckMarketCommand = "+market",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new AmmunitionDamageBoundsRuleRow { Id = "fixed_deterministic_damage_no_wound_roll_and_100k_cap", Label = "Fixed Deterministic Damage (1–100,000) & Zero Wound Roll", ValueText = "1..=100,000 fixed damage/round · roll to hit only, never to wound · overflow-safe armor math", Detail = "Every ammunition family declares one fixed integer damage between 1 and 100,000—stock combat rolls to hit and never rolls damage—so armor and internal overflow arithmetic stays strictly bounded inside the damage model." });
+            plan.Rules.Add(new AmmunitionDamageBoundsRuleRow { Id = "count_per_load_sizes_firing_component_ammo_cell", Label = "Magazine Load Sizing (1–100,000 Rounds per Load) Checked at Pack Load", ValueText = "count_per_load 1..=100,000 · sizes firing component ammo cell · checked on load before first shot", Detail = "Each ammunition entry sets count_per_load (1 to 100,000 rounds) to size the firing component's ammo cell, validating all integer bounds and deny_unknown_fields at pack load rather than waiting for the first shot." });
+            plan.Rules.Add(new AmmunitionDamageBoundsRuleRow { Id = "penetration_class_forward_hook_and_digest_clean_empty_note", Label = "Carried penetration_class Hook & Digest-Clean Optional Notes", ValueText = "penetration_class CanonicalId carried for sabot/laser extensions · empty notes omitted from digest", Detail = "Ammunition definitions carry a canonical penetration_class identifier for future sabot and beam extensions while skipping empty prose notes during serialization so silent entries cost zero digest bytes." });
+            return plan;
+        }
+
+        public static SurfaceRigToolSpecsRulesPlan BuildSurfaceRigToolSpecsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceRigToolSpecsRulesPlan
+            {
+                CompiledToolRolesCount = 3,
+                WattHoursPerChargeUnit = 4,
+                MaxToolCu = 1000000,
+                MaxToolSeconds = 86400,
+                MaxRockFactor = 10,
+                MaxDrillYieldTonnes = 24,
+                MaxRadiusCellsPerAxis = 128,
+                MaxMastHeightCm = 10000,
+                MaxBatteryReservePermille = 999,
+                Status = "surface_rig_tool_specs_rules_ready",
+                StatusLabel = "3 Rig Tools (Drill/Mast/Battery) · 4 Wh/cu · Rock 1–10 · 1–24 t Yield · 128-Cell Reach · 1–999‰ Reserve",
+                AdvisoryNote = "Compiled surface rig tools (tacsim.tools.v1: Core Drill, Survey Mast, Rig Battery) bound energy at 1,000,000 cu (4 Wh/cu), cycles at 86,400 s, drills at rock factor 1–10 and monotonic 1–24 t richness yields, masts at 128 cells/axis and 100 m height, and home-drive battery reserves at 1–999 permille.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SurfaceRigToolSpecsRuleRow { Id = "three_compiled_in_rig_tools_pinned_under_tools_v1", Label = "3 Compiled-In Rig Instruments (Core Drill, Survey Mast, Battery) — tacsim.tools.v1", ValueText = "3 roles (Drill, Scanner, Battery) · 1 cu = 4 Wh · per-axis square radius (2r+1) · max 1,000,000 cu", Detail = "Terrain vehicles mount 3 compiled-in, digest-pinned instruments under tacsim.tools.v1 (Mk1 core drill, Mk1 survey mast, Mk1 rig battery) measuring energy in charge units (1 cu = 4 watt-hours, cap 1,000,000 cu) and reach as (2r + 1)-cell squares per axis." });
+            plan.Rules.Add(new SurfaceRigToolSpecsRuleRow { Id = "core_drill_rock_factor_and_ordered_richness_yield_bounds", Label = "Core Drill Bounds (Rock Factor 1–10, Cycle <= 1 Day & Ordered 1–24 t Yield)", ValueText = "cycle_s 1..=86,400 · rock_factor 1..=10 · 1 <= lean <= fair <= rich <= 24 t/cycle", Detail = "Core drills validate cycle duration up to 86,400 s (1 day), rock factor 1 to 10, and monotonically ordered whole-tonne richness yields from 1 up to 24 tonnes per cycle (barren pockets yield nothing)." });
+            plan.Rules.Add(new SurfaceRigToolSpecsRuleRow { Id = "survey_mast_reach_height_and_battery_reserve_home_floor", Label = "Survey Mast (128-Cell Reach, 100 m Mast) & Battery Home-Drive Reserve (1–999 Permille)", ValueText = "Max 128 cells/axis (half site) · max 10,000 cm (100 m) mast · battery reserve 1..=999 permille", Detail = "Survey masts cap wide scan, active sound, and fine quiet radii at 128 cells per axis (half a 256-cell site) and mast height at 10,000 cm (100 m), while rig batteries hold a validated 1–999 permille reserve floor to drive home plus hourly bay umbilical recharge rates." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42384,5 +42434,59 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
         public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class AmmunitionDamageBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AmmunitionDamageBoundsRulesPlan
+    {
+        public int MinDamage = 1;
+        public int MaxDamage = 100000;
+        public int MinCountPerLoad = 1;
+        public int MaxCountPerLoad = 100000;
+        public bool FixedDamageZeroWoundRoll = true;
+        public bool CheckedStrictlyAtLoadBeforeFirstShot = true;
+        public bool CarriesPenetrationClassCanonicalId = true;
+        public List<AmmunitionDamageBoundsRuleRow> Rules { get; } = new List<AmmunitionDamageBoundsRuleRow>();
+        public string Status = "ammunition_damage_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckMarketCommand = "+market";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SurfaceRigToolSpecsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfaceRigToolSpecsRulesPlan
+    {
+        public int CompiledToolRolesCount = 3;
+        public int WattHoursPerChargeUnit = 4;
+        public int MaxToolCu = 1000000;
+        public int MaxToolSeconds = 86400;
+        public int MaxRockFactor = 10;
+        public int MaxDrillYieldTonnes = 24;
+        public int MaxRadiusCellsPerAxis = 128;
+        public int MaxMastHeightCm = 10000;
+        public int MaxBatteryReservePermille = 999;
+        public List<SurfaceRigToolSpecsRuleRow> Rules { get; } = new List<SurfaceRigToolSpecsRuleRow>();
+        public string Status = "surface_rig_tool_specs_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
     }
 }

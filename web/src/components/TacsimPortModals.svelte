@@ -506,6 +506,8 @@
     buildCopratesVenueAdmissionRulesAdvisor,
     buildGroundWeaponCycleBoundsRulesAdvisor,
     buildSensorEwSignatureBoundsRulesAdvisor,
+    buildAmmunitionDamageBoundsRulesAdvisor,
+    buildSurfaceRigToolSpecsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3936,6 +3938,12 @@
   );
   const liveSensorEwSignatureBoundsRules = $derived(
     buildSensorEwSignatureBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAmmunitionDamageBoundsRules = $derived(
+    buildAmmunitionDamageBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceRigToolSpecsRules = $derived(
+    buildSurfaceRigToolSpecsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21287,6 +21295,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSensorEwSignatureBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ammunition Fixed Damage (1–100k) &amp; Magazine Load Sizing</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAmmunitionDamageBoundsRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAmmunitionDamageBoundsRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAmmunitionDamageBoundsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ammunition damage bounds 1 to 100000 fixed damage zero wound roll count per load sizing checked at load and penetration class hook rules">
+                  <div class="order-card-head">
+                    <strong>Ammunition Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAmmunitionDamageBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAmmunitionDamageBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Rig Tool Specs (Core Drill, Survey Mast &amp; Battery)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRigToolSpecsRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRigToolSpecsRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRigToolSpecsRules.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface rig tool specs core drill survey mast and rig battery 4 wh per cu rock factor 1 to 10 1 to 24 t yield 128 cell reach and battery reserve rules">
+                  <div class="order-card-head">
+                    <strong>Surface Rig Tools</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceRigToolSpecsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceRigToolSpecsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
