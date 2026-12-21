@@ -355,4 +355,57 @@ describe("Station Layout & Storefront Editor model", () => {
     expect(codes.has("missing_room_surface")).toBe(true);
     expect(codes.has("non_touching_missing_portal_distance")).toBe(true);
   });
+
+  // 53a, B-014: the vendor cards show four fields of a bid, and the shipped bids carry more.
+  it("changes only the edited figure of a shipped vendor, whichever vendor it is", () => {
+    const contentDir = path.resolve(process.cwd(), "../crates/tacsim/content");
+    const read = (rel: string): JsonValue =>
+      JSON.parse(fs.readFileSync(path.join(contentDir, rel), "utf8")) as JsonValue;
+    type Row = Record<string, unknown>;
+    type Vendor = { stock?: Row[]; asks?: Row[]; bids?: Row[] };
+    type Lane = { entries: Record<string, { kind: string; def: { area: string; vendors?: Vendor[] } }> };
+
+    let vendors = 0;
+    let refreshed = 0;
+    for (const file of fs.readdirSync(path.join(contentDir, "lane"))) {
+      const lane = read(`lane/${file}`);
+      for (const [portId, entry] of Object.entries((lane as unknown as Lane).entries)) {
+        const authored = entry.kind === "port" ? (entry.def.vendors ?? []) : [];
+        if (authored.length === 0) continue;
+        const blueprint = extractStationBlueprint(read(`atlas/${entry.def.area}.json`))!;
+        const overlays = buildStationOverlays(blueprint, null, null, lane);
+        expect(overlays.portId).toBe(portId);
+        for (const v of overlays.vendors) {
+          vendors += 1;
+          const at = `${file} ${portId} ${v.org}`;
+          const save = (patch: Partial<typeof v>): JsonValue =>
+            upsertStationStorefrontInLaneDoc(lane, portId, v.index, { ...v, ...patch });
+          const expected = (list: "stock" | "asks" | "bids", key: string): JsonValue => {
+            const copy = JSON.parse(JSON.stringify(lane)) as Lane;
+            const row = copy.entries[portId]!.def.vendors![v.index]![list]![0]!;
+            row[key] = (row[key] as number) + 1;
+            return copy as unknown as JsonValue;
+          };
+
+          expect(save({}), `${at}: saved as it was`).toEqual(lane);
+          if (v.stock.length > 0) {
+            const stock = v.stock.map((s, i) => (i === 0 ? { ...s, qty: s.qty + 1 } : s));
+            expect(save({ stock }), `${at}: stock`).toEqual(expected("stock", "qty"));
+          }
+          if (v.asks.length > 0) {
+            const asks = v.asks.map((a, i) => (i === 0 ? { ...a, priceMajor: a.priceMajor + 1 } : a));
+            expect(save({ asks }), `${at}: ask`).toEqual(expected("asks", "price_major"));
+          }
+          if (v.bids.length > 0) {
+            const bids = v.bids.map((b, i) => (i === 0 ? { ...b, priceMajor: b.priceMajor + 1 } : b));
+            expect(save({ bids }), `${at}: bid`).toEqual(expected("bids", "price_major"));
+          }
+          refreshed += (authored[v.index]!.bids ?? []).filter((b) => "refresh" in b).length;
+        }
+      }
+    }
+    expect(vendors).toBeGreaterThan(0);
+    // Without a bid that carries a refresh this test would show nothing.
+    expect(refreshed).toBeGreaterThan(0);
+  });
 });
