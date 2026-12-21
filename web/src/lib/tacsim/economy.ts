@@ -52676,3 +52676,129 @@ export function buildMindSourceNormalizationRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave WX (PR 237): Author Earned-Contacts Sensor Ring + Seal License State Precedence ──
+
+export interface MindEarnedContactsRingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindEarnedContactsRingRulesPlan {
+  maxEarnedHullsPerAuthor: number;
+  recordFormatVersion: number;
+  oocSimModesWriteNothing: boolean;
+  meshAndDetectedBlipEarnNothing: boolean;
+  ownerCheckedIndexLookup: boolean;
+  rules: MindEarnedContactsRingRuleRow[];
+  status: "mind_earned_contacts_ring_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildMindEarnedContactsRingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindEarnedContactsRingRulesPlan {
+  const rules: MindEarnedContactsRingRuleRow[] = [
+    {
+      id: "two_hundred_fifty_six_hull_lru_ring_persisted_per_author",
+      label: "256-Hull Per-Author Ring Persisted at tacsim:earned:<author> (Format v1)",
+      valueText: "Max 256 hulls/author · Repeats promote to newest end · Oldest evicted · Key-author identity verified on boot",
+      detail: "Each author retains a deduplicated ring of up to 256 earned hulls persisted at tacsim:earned:<author> in lockstep with field log chunks, promoting repeat encounters to the newest end and skipping corrupted or mismatched boot records cleanly.",
+    },
+    {
+      id: "ic_field_own_sensor_classifications_only_zero_ooc_mesh_or_blip",
+      label: "IC Field Own-Sensor Classifications Only — Zero OOC Sim, Mesh, or Bare Blip Credit",
+      valueText: "Requires own-sensor Classified draw · OOC skirmish/hold/range write nothing · Mesh & Detected earn nothing",
+      detail: "Quirk claims rely strictly on IC testimony earned in the field by a unit's own sensors (Classified lines carrying a classify draw, credited to the admission pilot or party leader)—never OOC simulator matches, shared mesh tracks, or bare Detected blips.",
+    },
+    {
+      id: "owner_checked_ram_mirror_lookup_isolated_per_character",
+      label: "Owner-Checked RAM Mirror Lookup Isolated Strictly per Character",
+      valueText: "Verifies Tacsim module ownership before returning true · Absent index returns false · Zero cross-author leak",
+      detail: "Queries check that the Tacsim module owns the live EarnedContacts index before confirming a hull, isolating every author's ring cleanly and returning false whenever no index is composed.",
+    },
+  ];
+  return {
+    maxEarnedHullsPerAuthor: 256,
+    recordFormatVersion: 1,
+    oocSimModesWriteNothing: true,
+    meshAndDetectedBlipEarnNothing: true,
+    ownerCheckedIndexLookup: true,
+    rules,
+    status: "mind_earned_contacts_ring_rules_ready",
+    statusLabel: "256 Hulls/Author Ring · IC Own-Sensor Classified Only · Zero OOC/Mesh/Blip · tacsim:earned:<author>",
+    advisoryNote:
+      "Author earned-contacts rings persist up to 256 deduplicated hulls per character at tacsim:earned:<author> (format v1) strictly from IC field own-sensor Classified draws—excluding OOC simulator matches, shared mesh tracks, and bare Detected blips under owner-checked lookups.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface MindSealLicenseStateRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindSealLicenseStateRulesPlan {
+  overrideFlagsCount: number;
+  termPhasesCount: number;
+  truthTableRowsCount: number;
+  stateNeverMutatesMindSealDigest: boolean;
+  originFallbackMapsDoctrineDraftFiled: boolean;
+  rules: MindSealLicenseStateRuleRow[];
+  status: "mind_seal_license_state_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindSealLicenseStateRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindSealLicenseStateRulesPlan {
+  const rules: MindSealLicenseStateRuleRow[] = [
+    {
+      id: "strict_precedence_recalled_over_revoked_over_pending_over_phase",
+      label: "Strict 32-Row Precedence — Recalled > Revoked > Pending > 4 Term Phases",
+      valueText: "3 override flags (recalled, revoked, pending) × 4 phases (NotEffective, Active, Grace, Lapsed) = 32 exact rows",
+      detail: "A filed mind license's effective state resolves deterministically across 32 flag-and-phase combinations: recalled overrides everything, then revoked, then pending transfer or not-yet-effective term, and finally Active, Grace, or Lapsed.",
+    },
+    {
+      id: "derived_parameter_never_mutates_immutable_mind_seal_digest",
+      label: "Derived Display Parameter Never Mutates MindSeal Digest, Open Epochs, or Audits",
+      valueText: "State lives on holding, never on MindSeal · seal_digest stays immutable as license terms transition",
+      detail: "Because license status belongs to the commercial holding rather than the sealed artifact, status is derived as a presentation parameter beside the license label—never shifting seal_digest, open claim epochs, or audit checks.",
+    },
+    {
+      id: "origin_fallback_maps_doctrine_draft_and_filed_without_term",
+      label: "Origin-Only Arena Fallback Maps Doctrine, Draft & Filed (Active) Without Holding Term",
+      valueText: "Doctrine -> doctrine · Draft -> draft · Filed -> active (when arena carries certificate without live term)",
+      detail: "Where the arena holds a seal's origin without a live commercial term (such as OOC simulator runs or origin-only inspection), origin_state maps Doctrine to doctrine, Draft to draft, and Filed to active consistently with Registry inspection records.",
+    },
+  ];
+  return {
+    overrideFlagsCount: 3,
+    termPhasesCount: 4,
+    truthTableRowsCount: 32,
+    stateNeverMutatesMindSealDigest: true,
+    originFallbackMapsDoctrineDraftFiled: true,
+    rules,
+    status: "mind_seal_license_state_rules_ready",
+    statusLabel: "Recalled > Revoked > Pending > Phase · 32-Row Truth Table · Never Shifts Seal Digest · 3 Origin Defaults",
+    advisoryNote:
+      "Seal license state resolves over a 32-row precedence table (recalled > revoked > pending > 4 term phases) as a derived presentation parameter that never shifts MindSeal digests, with origin-only arena fallbacks mapping Doctrine, Draft, and Filed cleanly.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCoreCommand: "+core",
+  };
+}

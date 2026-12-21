@@ -495,6 +495,8 @@ import {
   buildPortPublicDeskAffiliationsRulesAdvisor,
   buildCoreDieCertificateProvenanceRulesAdvisor,
   buildMindSourceNormalizationRulesAdvisor,
+  buildMindEarnedContactsRingRulesAdvisor,
+  buildMindSealLicenseStateRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11645,5 +11647,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(nrm.checkMindsCommand).toBe("+minds");
     expect(nrm.checkPlansCommand).toBe("+sortie/plans");
     expect(nrm.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave WX: exposes earned-contacts ring (256 hulls, IC own-sensor only) and seal license state (32-row precedence, digest invariance) rules", () => {
+    // 1. Author Earned-Contacts Sensor Ring
+    const ern = buildMindEarnedContactsRingRulesAdvisor({});
+    expect(ern.status).toBe("mind_earned_contacts_ring_rules_ready");
+    expect(ern.maxEarnedHullsPerAuthor).toBe(256);
+    expect(ern.recordFormatVersion).toBe(1);
+    expect(ern.oocSimModesWriteNothing).toBe(true);
+    expect(ern.meshAndDetectedBlipEarnNothing).toBe(true);
+    expect(ern.ownerCheckedIndexLookup).toBe(true);
+    expect(ern.rules).toHaveLength(3);
+    expect(ern.checkMindsCommand).toBe("+minds");
+    expect(ern.checkPlansCommand).toBe("+sortie/plans");
+    expect(ern.checkTvCommand).toBe("+tv");
+
+    // 2. Seal License State Precedence
+    const lic = buildMindSealLicenseStateRulesAdvisor({});
+    expect(lic.status).toBe("mind_seal_license_state_rules_ready");
+    expect(lic.overrideFlagsCount).toBe(3);
+    expect(lic.termPhasesCount).toBe(4);
+    expect(lic.truthTableRowsCount).toBe(32);
+    expect(lic.stateNeverMutatesMindSealDigest).toBe(true);
+    expect(lic.originFallbackMapsDoctrineDraftFiled).toBe(true);
+    expect(lic.rules).toHaveLength(3);
+    expect(lic.checkMindsCommand).toBe("+minds");
+    expect(lic.checkMarketCommand).toBe("+market");
+    expect(lic.checkCoreCommand).toBe("+core");
   });
 });

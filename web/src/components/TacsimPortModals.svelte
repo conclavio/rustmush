@@ -570,6 +570,8 @@
     buildPortPublicDeskAffiliationsRulesAdvisor,
     buildCoreDieCertificateProvenanceRulesAdvisor,
     buildMindSourceNormalizationRulesAdvisor,
+    buildMindEarnedContactsRingRulesAdvisor,
+    buildMindSealLicenseStateRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4192,6 +4194,12 @@
   );
   const liveMindSourceNormalizationRules = $derived(
     buildMindSourceNormalizationRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindEarnedContactsRingRules = $derived(
+    buildMindEarnedContactsRingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindSealLicenseStateRules = $derived(
+    buildMindSealLicenseStateRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23079,6 +23087,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindSourceNormalizationRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Author Earned-Contacts Sensor Ring (256 Hulls, IC Own-Sensor Only)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindEarnedContactsRingRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindEarnedContactsRingRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindEarnedContactsRingRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="author earned contacts sensor ring 256 hulls ic own sensor classified only zero ooc mesh or blip and owner checked lookup rules">
+                  <div class="order-card-head">
+                    <strong>Earned Contacts Ring</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindEarnedContactsRingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindEarnedContactsRingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Seal License State Precedence (32-Row Table &amp; Digest Invariance)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindSealLicenseStateRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindSealLicenseStateRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindSealLicenseStateRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="seal license state precedence recalled over revoked over pending over 4 term phases 32 row truth table never shifts seal digest and origin fallback rules">
+                  <div class="order-card-head">
+                    <strong>Seal License State</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindSealLicenseStateRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindSealLicenseStateRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
