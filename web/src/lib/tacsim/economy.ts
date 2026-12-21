@@ -48326,3 +48326,149 @@ export function buildCopratesVenueAdmissionRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+// ── Wave VQ (PR 204): Ground Weapon Cycle & Ballistic Bounds + Sensor Sight, Thermal Signature & EW Hook Bounds Rules ──
+
+export interface GroundWeaponCycleBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface GroundWeaponCycleBoundsRulesPlan {
+  cycleFloorMs: number;
+  automaticDefenseFloorMs: number;
+  maxCycleMs: number;
+  maxRangeCm: number;
+  maxRangeBands: number;
+  maxDispersionMrad: number;
+  maxBurstRounds: number;
+  maxMuzzleSpeedCms: number;
+  maxHeatPerShot: number;
+  deliveryModesCount: number;
+  automaticDefenseGroundMountsRefusedAtLoad: boolean;
+  rules: GroundWeaponCycleBoundsRuleRow[];
+  status: "ground_weapon_cycle_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkBayShipCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildGroundWeaponCycleBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): GroundWeaponCycleBoundsRulesPlan {
+  const rules: GroundWeaponCycleBoundsRuleRow[] = [
+    {
+      id: "five_second_ground_cycle_floor_and_auto_defense_load_refusal",
+      label: "5 s Ground Fire Cycle Floor & Automatic-Defense Load Guard",
+      valueText: "5,000 ms (5 s) fire floor · 1,000 ms reserved auto-defense floor (refused on ground) · 1 hr max",
+      detail: "Every player- or mind-fired ground weapon must cycle at 5,000 ms (5 s) or slower (up to 3,600,000 ms) so every shot is deliberate against the 250 ms lattice; the 1,000 ms automatic-defense flag is currently refused at load for ground weapons since no automated ground intercept path exists.",
+    },
+    {
+      id: "hundred_km_range_eight_bands_and_ballistic_ceilings",
+      label: "100 km Max Range, 8 Range Bands & Integer Ballistic Ceilings",
+      valueText: "Max 10,000,000 cm (100 km) · 8 bands · 10,000 mrad dispersion · 1,000 burst · 100,000 heat/shot",
+      detail: "Ground weapon definitions use strictly integer units capped at 10,000,000 cm (100 km) across up to 8 nearest-first range bands, 10,000 mrad dispersion, 1,000 burst rounds, 100,000 heat per shot, and 3,000,000,000 cm/s (10% light speed) muzzle velocity.",
+    },
+    {
+      id: "two_delivery_modes_direct_flight_vs_instant_beam",
+      label: "2 Closed Delivery Modes (Direct Projectile Flight vs Instant Beam)",
+      valueText: "Direct (impact = now + range_cm*1000/muzzle_speed_cms) · Beam (instant impact, muzzle_speed_cms = 0)",
+      detail: "Delivery selects strictly between Direct projectile flight (computed deterministically in integer milliseconds from range and non-zero muzzle speed) and instant Beam hits (requiring muzzle_speed_cms equal to 0).",
+    },
+  ];
+  return {
+    cycleFloorMs: 5000,
+    automaticDefenseFloorMs: 1000,
+    maxCycleMs: 3600000,
+    maxRangeCm: 10000000,
+    maxRangeBands: 8,
+    maxDispersionMrad: 10000,
+    maxBurstRounds: 1000,
+    maxMuzzleSpeedCms: 3000000000,
+    maxHeatPerShot: 100000,
+    deliveryModesCount: 2,
+    automaticDefenseGroundMountsRefusedAtLoad: true,
+    rules,
+    status: "ground_weapon_cycle_bounds_rules_ready",
+    statusLabel: "5 s Fire Floor · 100 km Cap · 8 Bands · 1,000 Burst · Direct vs Instant Beam · Auto-Def Refused",
+    advisoryNote:
+      "Authored ground weapons enforce a 5,000 ms (5 s) firing cycle floor (refusing 1,000 ms automatic-defense ground mounts at load), cap range at 100 km across up to 8 bands (10,000 mrad dispersion, 1,000 burst, 100,000 heat, 3e9 cm/s muzzle speed), and support 2 closed deliveries: Direct projectile flight or instant zero-speed Beam.",
+    checkWorksCommand: "+works",
+    checkBayShipCommand: "+bay ship",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface SensorEwSignatureBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SensorEwSignatureBoundsRulesPlan {
+  maxRangeCells: number;
+  maxClassifyAfterMs: number;
+  maxShareRangeCells: number;
+  maxSignaturePermille: number;
+  maxJamRadiusCells: number;
+  maxAttenuationCost: number;
+  shippedJamPodAttenuationCost: number;
+  thermalSignatureStatesCount: number;
+  jammingAndEmissionHooksRequiredPresentAtDecode: boolean;
+  rules: SensorEwSignatureBoundsRuleRow[];
+  status: "sensor_ew_signature_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildSensorEwSignatureBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SensorEwSignatureBoundsRulesPlan {
+  const rules: SensorEwSignatureBoundsRuleRow[] = [
+    {
+      id: "sensor_reach_classify_comms_and_signature_ceilings",
+      label: "Sensor Reach (1,024 Cells), 10-Min Classify & 256-Cell Comms Share Caps",
+      valueText: "Max 1,024-cell radius (4 arenas) · 600,000 ms classify · 256-cell comms · max 1,000 permille sig",
+      detail: "Ground sensor rows cap candidate radius at 1,024 cells, classification delay at 600,000 ms (10 minutes), comms share radius at 256 cells (one arena side), and terrain signature factors at 1,000 permille so authored tables can attenuate but never lengthen sensor range.",
+    },
+    {
+      id: "three_state_thermal_signature_multiplied_with_terrain",
+      label: "3-State Thermal Signature (Moving Plume, Warm Idle, Cold Offline)",
+      valueText: "Moving + online = 1,000 · stopped + online = powered_permille · offline = cold_permille",
+      detail: "Thermal sights multiply a 3-state target power/motion factor (1,000 permille when moving online, powered_permille when stopped online, cold_permille when shut down) directly into the terrain SignatureRow moving/stopped factor.",
+    },
+    {
+      id: "mandatory_jamming_and_emission_hooks_with_attenuation_budget",
+      label: "Mandatory Jamming & ECCM Emission Hooks (256-Cell Bubble, 100 Attenuation Cap)",
+      valueText: "jamming & emission must be present (null if unused) · max 256-cell bubble · max 100 opacity (shipped pod 25)",
+      detail: "Both jamming (JammingDef pod, up to 256-cell bubble and 100 attenuation cost; shipped pod costs 25) and emission (EccmDef filter buying back jammer attenuation) must be explicitly present in every sensor document—even when null—so omitted fields fail decode cleanly.",
+    },
+  ];
+  return {
+    maxRangeCells: 1024,
+    maxClassifyAfterMs: 600000,
+    maxShareRangeCells: 256,
+    maxSignaturePermille: 1000,
+    maxJamRadiusCells: 256,
+    maxAttenuationCost: 100,
+    shippedJamPodAttenuationCost: 25,
+    thermalSignatureStatesCount: 3,
+    jammingAndEmissionHooksRequiredPresentAtDecode: true,
+    rules,
+    status: "sensor_ew_signature_bounds_rules_ready",
+    statusLabel: "1,024-Cell Reach · 256-Cell Share/Jam · 3-State Thermal Sig · 100 Opacity Cap (Pod 25) · Strict EW Hooks",
+    advisoryNote:
+      "Authored ground sensors cap candidate radius at 1,024 cells, classify at 600 s, comms and jam bubbles at 256 cells, signatures at 1,000 permille (multiplying 3-state thermal plumes with terrain posture), and require explicit jamming/emission EW hooks (attenuation cap 100; shipped pod 25).",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkWorksCommand: "+works",
+  };
+}

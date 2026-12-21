@@ -504,6 +504,8 @@
     buildUnderwritingProductDeclarationsRulesAdvisor,
     buildTypedMindWorkshopTransportRulesAdvisor,
     buildCopratesVenueAdmissionRulesAdvisor,
+    buildGroundWeaponCycleBoundsRulesAdvisor,
+    buildSensorEwSignatureBoundsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3928,6 +3930,12 @@
   );
   const liveCopratesVenueAdmissionRules = $derived(
     buildCopratesVenueAdmissionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveGroundWeaponCycleBoundsRules = $derived(
+    buildGroundWeaponCycleBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSensorEwSignatureBoundsRules = $derived(
+    buildSensorEwSignatureBoundsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21231,6 +21239,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCopratesVenueAdmissionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Weapon 5 s Cycle Floor, 100 km Cap &amp; Direct/Beam Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGroundWeaponCycleBoundsRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponCycleBoundsRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponCycleBoundsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground weapon cycle bounds 5 second fire floor 100 km cap 8 range bands direct projectile vs instant beam and auto defense load refusal rules">
+                  <div class="order-card-head">
+                    <strong>Ground Weapon Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGroundWeaponCycleBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundWeaponCycleBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Sensor Sight, 3-State Thermal Signature &amp; Jamming/ECCM Hook Bounds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSensorEwSignatureBoundsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEwSignatureBoundsRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEwSignatureBoundsRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sensor sight ew signature bounds 1024 cell reach 256 cell share jam 3 state thermal signature 100 opacity cap and strict ew hooks rules">
+                  <div class="order-card-head">
+                    <strong>Sensor &amp; EW Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSensorEwSignatureBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSensorEwSignatureBoundsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

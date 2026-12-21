@@ -2319,6 +2319,15 @@ namespace TacSim.UI
         private Button _lncAdmCoopBtn;
         public TypedMindWorkshopTransportRulesPlan LatestTypedMindWorkshopTransportRules { get; private set; }
         public CopratesVenueAdmissionRulesPlan LatestCopratesVenueAdmissionRules { get; private set; }
+        // Wave VQ (PR 204): Ground Weapon Cycle Bounds + Sensor Sight & EW Signature Bounds
+        private Button _defWpnWorksBtn;
+        private Button _defWpnBayBtn;
+        private Button _defWpnPlansBtn;
+        private Button _defSnsPlansBtn;
+        private Button _defSnsMindsBtn;
+        private Button _defSnsWorksBtn;
+        public GroundWeaponCycleBoundsRulesPlan LatestGroundWeaponCycleBoundsRules { get; private set; }
+        public SensorEwSignatureBoundsRulesPlan LatestSensorEwSignatureBoundsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4609,6 +4618,12 @@ namespace TacSim.UI
                 "lnc_adm_minds" => _lncAdmMindsBtn,
                 "lnc_adm_market" => _lncAdmMarketBtn,
                 "lnc_adm_coop" => _lncAdmCoopBtn,
+                "def_wpn_works" => _defWpnWorksBtn,
+                "def_wpn_bay" => _defWpnBayBtn,
+                "def_wpn_plans" => _defWpnPlansBtn,
+                "def_sns_plans" => _defSnsPlansBtn,
+                "def_sns_minds" => _defSnsMindsBtn,
+                "def_sns_works" => _defSnsWorksBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7408,6 +7423,14 @@ namespace TacSim.UI
             _lncAdmMindsBtn = null;
             _lncAdmMarketBtn = null;
             _lncAdmCoopBtn = null;
+            LatestGroundWeaponCycleBoundsRules = null;
+            LatestSensorEwSignatureBoundsRules = null;
+            _defWpnWorksBtn = null;
+            _defWpnBayBtn = null;
+            _defWpnPlansBtn = null;
+            _defSnsPlansBtn = null;
+            _defSnsMindsBtn = null;
+            _defSnsWorksBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13734,6 +13757,14 @@ namespace TacSim.UI
             _lncAdmMindsBtn = null;
             _lncAdmMarketBtn = null;
             _lncAdmCoopBtn = null;
+            LatestGroundWeaponCycleBoundsRules = null;
+            LatestSensorEwSignatureBoundsRules = null;
+            _defWpnWorksBtn = null;
+            _defWpnBayBtn = null;
+            _defWpnPlansBtn = null;
+            _defSnsPlansBtn = null;
+            _defSnsMindsBtn = null;
+            _defSnsWorksBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21673,6 +21704,37 @@ namespace TacSim.UI
                 SetRect(_lncAdmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _lncAdmCoopBtn = CreateButton(admcVp.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(admCoopCmdVp));
                 SetRect(_lncAdmCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VQ (PR 204): Ground Weapon Cycle Bounds + Sensor Sight & EW Signature Bounds
+                LatestGroundWeaponCycleBoundsRules = TacSimEconomyParsers.BuildGroundWeaponCycleBoundsRulesAdvisor(tradeForIndustry);
+                var wpnVq = LatestGroundWeaponCycleBoundsRules;
+                var wpncVq = CreateCardRow(_industryOrderCardsRoot, "GroundWeaponCycleBoundsCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var wpnlVq = CreateText(wpncVq.transform, $"[WEAPON BOUNDS: {wpnVq.StatusLabel}] {wpnVq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wpnlVq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wpnWorksCmdVq = wpnVq.CheckWorksCommand;
+                string wpnBayCmdVq = wpnVq.CheckBayShipCommand;
+                string wpnPlansCmdVq = wpnVq.CheckSortiePlansCommand;
+                _defWpnWorksBtn = CreateButton(wpncVq.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wpnWorksCmdVq));
+                SetRect(_defWpnWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defWpnBayBtn = CreateButton(wpncVq.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnBayCmdVq));
+                SetRect(_defWpnBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defWpnPlansBtn = CreateButton(wpncVq.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnPlansCmdVq));
+                SetRect(_defWpnPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSensorEwSignatureBoundsRules = TacSimEconomyParsers.BuildSensorEwSignatureBoundsRulesAdvisor(tradeForIndustry);
+                var snsVq = LatestSensorEwSignatureBoundsRules;
+                var snscVq = CreateCardRow(_industryOrderCardsRoot, "SensorEwSignatureBoundsCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var snslVq = CreateText(snscVq.transform, $"[SENSOR & EW: {snsVq.StatusLabel}] {snsVq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(snslVq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string snsPlansCmdVq = snsVq.CheckSortiePlansCommand;
+                string snsMindsCmdVq = snsVq.CheckMindsCommand;
+                string snsWorksCmdVq = snsVq.CheckWorksCommand;
+                _defSnsPlansBtn = CreateButton(snscVq.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(snsPlansCmdVq));
+                SetRect(_defSnsPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defSnsMindsBtn = CreateButton(snscVq.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(snsMindsCmdVq));
+                SetRect(_defSnsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defSnsWorksBtn = CreateButton(snscVq.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(snsWorksCmdVq));
+                SetRect(_defSnsWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
