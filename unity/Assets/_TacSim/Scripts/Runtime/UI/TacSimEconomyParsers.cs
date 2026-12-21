@@ -33627,6 +33627,54 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsSensorIngressRuleRow { Id = "live_policy_rederivation_with_durable_intent_fallback_and_load_checks", Label = "Fire-Time Policy Re-Derivation, Durable Intent Fallback & Load Guard", ValueText = "Prefers live SensorPolicy params at fire time · Armed intent stands if policy moved · Rejects mismatched keys", Detail = "At fire time SensorScheduleAdapter re-derives parameters from the live SensorPolicy (falling back to the durably armed intent under kernel revision checks), and SensorJob wire decode rejects mismatched kinds or over-cap intents on load." });
             return plan;
         }
+
+        public static TacticsUnitStatusRulesPlan BuildTacticsUnitStatusRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsUnitStatusRulesPlan
+            {
+                ComposedSourceDomainsCount = 4,
+                NeverSerializedOrPersisted = true,
+                ByteIdenticalUnknownForUnstationedAndMissingUnit = true,
+                DeployedZerosWorldFieldsAndPointsToCockpitOnly = true,
+                ContactCountReadsViewerOwnLedgerOnly = true,
+                Status = "tactics_unit_status_projection_rules_ready",
+                StatusLabel = "4-Source Read Projection · Non-Serializable · Existence Hiding · Arena Deployed Guard",
+                AdvisoryNote = "UnitStatus is a non-Serializable read-time projection over 4 live sources (UnitStore, Obj.location, viewer ContactLedgerState, and sim ChannelGrants), returning byte-identical refusal for missing or unstationed units and zeroing stale world fields while arena-deployed.",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new TacticsUnitStatusRuleRow { Id = "pure_read_time_projection_across_four_sources_never_persisted", Label = "Pure Read-Time Projection Across 4 Sources (Deliberately Non-Serializable)", ValueText = "Composes UnitStore + Obj.location + ContactLedgerState + ChannelGrant · Never stored or serialized", Detail = "UnitStatus is composed strictly on demand from unit state, placement projection, viewer contact ledger, and sim channel grants; it is deliberately non-Serializable so a cached status can never drift from live truth." });
+            plan.Rules.Add(new TacticsUnitStatusRuleRow { Id = "existence_hiding_unknown_status_and_viewer_scoped_contact_counts", Label = "Byte-Identical Existence Hiding & Viewer-Scoped Contact Counts", ValueText = "Unstationed or missing unit answers 'You have no station on that unit.' · Viewer contacts only", Detail = "A viewer without an authorized station on a unit sees the byte-identical refusal as for a nonexistent unit, and contact counts read solely from the viewer's own ledger so another station's sensor picture never leaks." });
+            plan.Rules.Add(new TacticsUnitStatusRuleRow { Id = "deployed_world_exclusion_zeros_stale_fields_and_points_to_cockpit", Label = "Arena World-Side Exclusion Answers Deployed & Zeros Stale Fields", ValueText = "Stationed viewer sees 'deployed' with 0 stale counts/location · Non-pilots see existence-hiding line", Detail = "While a simulation arena holds a unit, stationed viewers see only 'deployed' (zeroing world revision, section/component counts, and location so stale data cannot leak) while unstationed viewers read the existence-hiding line." });
+            return plan;
+        }
+
+        public static TacticsDetachmentPlanningRulesPlan BuildTacticsDetachmentPlanningRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsDetachmentPlanningRulesPlan
+            {
+                PlanningSchemaVersion = 1,
+                MaxPresetsPerBook = 8,
+                MaxDraftsPerBook = 8,
+                MaxPlanSlots = 6,
+                MaxMindProfilesPerChoice = 8,
+                MaxPlanBytes = 16384,
+                MaxPlanningBookBytes = 131072,
+                MaxWorkPointCells = 512,
+                PlansNeverReserveUnitsGrantPermissionOrAcquireStations = true,
+                Status = "tactics_detachment_planning_book_rules_ready",
+                StatusLabel = "8 Presets · 8 Drafts · 6 Slots · 512-Cell Work Point · Declarative Only",
+                AdvisoryNote = "Private detachment planning books cap at 8 presets, 8 drafts, 6 vehicle slots, 8 mind profile entries, 16 KiB/plan, 128 KiB/book, and 512-cell work-point axes; plans are purely declarative and never reserve units, grant permissions, or acquire stations.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCrewCommand = "+sortie/crew",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new TacticsDetachmentPlanningRuleRow { Id = "bounded_planning_book_8_presets_8_drafts_6_slots_and_128_kib_cap", Label = "Bounded Planning Book (8 Presets, 8 Drafts, 6 Slots, 16/128 KiB Caps)", ValueText = "Schema v1 · 8 presets + 8 drafts · Up to 6 slots · 16 KiB/plan · 128 KiB/book · 64-hex PlanHash", Detail = "Each organizer's private planning book holds up to 8 presets and 8 drafts with monotonic non-reused PlanIds, 64-hex PlanHashes, at most 6 vehicle slots, 16 KiB per plan, and 128 KiB per book." });
+            plan.Rules.Add(new TacticsDetachmentPlanningRuleRow { Id = "work_point_512_cell_bound_and_8_mind_profile_preference_cap", Label = "512-Cell Work-Point Grid Bound & 8 Opaque Mind Profile Preferences", ValueText = "Work points < 512 per axis (MAX_SITE_CELLS) · Up to 8 mind profiles (64B key / 128B value)", Detail = "Pre-flight work points bound each coordinate below 512 cells (matching the widest field site; off-site coordinates are skipped at deployment), while mind preferences store up to 8 bounded profile entries without proving live license or core usability." });
+            plan.Rules.Add(new TacticsDetachmentPlanningRuleRow { Id = "declarations_never_reserve_units_or_grant_live_seating_authority", Label = "Declarative Plans Never Reserve Units or Grant Live Seating Authority", ValueText = "PlannedController (Unassigned/Player/Npc/Automated) · Host independently proves live seats & prerequisites", Detail = "Saving a preset or declaring Ready never reserves a hull, acquires a station, grants permission, or reseals a mind; the owning host must independently prove current seating and live prerequisites at launch." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47708,5 +47756,57 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class TacticsUnitStatusRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsUnitStatusRulesPlan
+    {
+        public int ComposedSourceDomainsCount = 4;
+        public bool NeverSerializedOrPersisted = true;
+        public bool ByteIdenticalUnknownForUnstationedAndMissingUnit = true;
+        public bool DeployedZerosWorldFieldsAndPointsToCockpitOnly = true;
+        public bool ContactCountReadsViewerOwnLedgerOnly = true;
+        public List<TacticsUnitStatusRuleRow> Rules { get; } = new List<TacticsUnitStatusRuleRow>();
+        public string Status = "tactics_unit_status_projection_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart/ground";
+    }
+
+    public sealed class TacticsDetachmentPlanningRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsDetachmentPlanningRulesPlan
+    {
+        public int PlanningSchemaVersion = 1;
+        public int MaxPresetsPerBook = 8;
+        public int MaxDraftsPerBook = 8;
+        public int MaxPlanSlots = 6;
+        public int MaxMindProfilesPerChoice = 8;
+        public int MaxPlanBytes = 16384;
+        public int MaxPlanningBookBytes = 131072;
+        public int MaxWorkPointCells = 512;
+        public bool PlansNeverReserveUnitsGrantPermissionOrAcquireStations = true;
+        public List<TacticsDetachmentPlanningRuleRow> Rules { get; } = new List<TacticsDetachmentPlanningRuleRow>();
+        public string Status = "tactics_detachment_planning_book_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckTvCommand = "+tv";
     }
 }

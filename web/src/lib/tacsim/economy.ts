@@ -55620,3 +55620,135 @@ export function buildTacticsSensorIngressRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface TacticsUnitStatusRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsUnitStatusRulesPlan {
+  composedSourceDomainsCount: number;
+  neverSerializedOrPersisted: boolean;
+  byteIdenticalUnknownForUnstationedAndMissingUnit: boolean;
+  deployedZerosWorldFieldsAndPointsToCockpitOnly: boolean;
+  contactCountReadsViewerOwnLedgerOnly: boolean;
+  rules: TacticsUnitStatusRuleRow[];
+  status: "tactics_unit_status_projection_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildTacticsUnitStatusRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsUnitStatusRulesPlan {
+  const rules: TacticsUnitStatusRuleRow[] = [
+    {
+      id: "pure_read_time_projection_across_four_sources_never_persisted",
+      label: "Pure Read-Time Projection Across 4 Sources (Deliberately Non-Serializable)",
+      valueText: "Composes UnitStore + Obj.location + ContactLedgerState + ChannelGrant · Never stored or serialized",
+      detail: "UnitStatus is composed strictly on demand from unit state, placement projection, viewer contact ledger, and sim channel grants; it is deliberately non-Serializable so a cached status can never drift from live truth.",
+    },
+    {
+      id: "existence_hiding_unknown_status_and_viewer_scoped_contact_counts",
+      label: "Byte-Identical Existence Hiding & Viewer-Scoped Contact Counts",
+      valueText: "Unstationed or missing unit answers 'You have no station on that unit.' · Viewer contacts only",
+      detail: "A viewer without an authorized station on a unit sees the byte-identical refusal as for a nonexistent unit, and contact counts read solely from the viewer's own ledger so another station's sensor picture never leaks.",
+    },
+    {
+      id: "deployed_world_exclusion_zeros_stale_fields_and_points_to_cockpit",
+      label: "Arena World-Side Exclusion Answers Deployed & Zeros Stale Fields",
+      valueText: "Stationed viewer sees 'deployed' with 0 stale counts/location · Non-pilots see existence-hiding line",
+      detail: "While a simulation arena holds a unit, stationed viewers see only 'deployed' (zeroing world revision, section/component counts, and location so stale data cannot leak) while unstationed viewers read the existence-hiding line.",
+    },
+  ];
+  return {
+    composedSourceDomainsCount: 4,
+    neverSerializedOrPersisted: true,
+    byteIdenticalUnknownForUnstationedAndMissingUnit: true,
+    deployedZerosWorldFieldsAndPointsToCockpitOnly: true,
+    contactCountReadsViewerOwnLedgerOnly: true,
+    rules,
+    status: "tactics_unit_status_projection_rules_ready",
+    statusLabel: "4-Source Read Projection · Non-Serializable · Existence Hiding · Arena Deployed Guard",
+    advisoryNote:
+      "UnitStatus is a non-Serializable read-time projection over 4 live sources (UnitStore, Obj.location, viewer ContactLedgerState, and sim ChannelGrants), returning byte-identical refusal for missing or unstationed units and zeroing stale world fields while arena-deployed.",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart/ground",
+  };
+}
+
+export interface TacticsDetachmentPlanningRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsDetachmentPlanningRulesPlan {
+  planningSchemaVersion: number;
+  maxPresetsPerBook: number;
+  maxDraftsPerBook: number;
+  maxPlanSlots: number;
+  maxMindProfilesPerChoice: number;
+  maxPlanBytes: number;
+  maxPlanningBookBytes: number;
+  maxWorkPointCells: number;
+  plansNeverReserveUnitsGrantPermissionOrAcquireStations: boolean;
+  rules: TacticsDetachmentPlanningRuleRow[];
+  status: "tactics_detachment_planning_book_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCrewCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildTacticsDetachmentPlanningRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsDetachmentPlanningRulesPlan {
+  const rules: TacticsDetachmentPlanningRuleRow[] = [
+    {
+      id: "bounded_planning_book_8_presets_8_drafts_6_slots_and_128_kib_cap",
+      label: "Bounded Planning Book (8 Presets, 8 Drafts, 6 Slots, 16/128 KiB Caps)",
+      valueText: "Schema v1 · 8 presets + 8 drafts · Up to 6 slots · 16 KiB/plan · 128 KiB/book · 64-hex PlanHash",
+      detail: "Each organizer's private planning book holds up to 8 presets and 8 drafts with monotonic non-reused PlanIds, 64-hex PlanHashes, at most 6 vehicle slots, 16 KiB per plan, and 128 KiB per book.",
+    },
+    {
+      id: "work_point_512_cell_bound_and_8_mind_profile_preference_cap",
+      label: "512-Cell Work-Point Grid Bound & 8 Opaque Mind Profile Preferences",
+      valueText: "Work points < 512 per axis (MAX_SITE_CELLS) · Up to 8 mind profiles (64B key / 128B value)",
+      detail: "Pre-flight work points bound each coordinate below 512 cells (matching the widest field site; off-site coordinates are skipped at deployment), while mind preferences store up to 8 bounded profile entries without proving live license or core usability.",
+    },
+    {
+      id: "declarations_never_reserve_units_or_grant_live_seating_authority",
+      label: "Declarative Plans Never Reserve Units or Grant Live Seating Authority",
+      valueText: "PlannedController (Unassigned/Player/Npc/Automated) · Host independently proves live seats & prerequisites",
+      detail: "Saving a preset or declaring Ready never reserves a hull, acquires a station, grants permission, or reseals a mind; the owning host must independently prove current seating and live prerequisites at launch.",
+    },
+  ];
+  return {
+    planningSchemaVersion: 1,
+    maxPresetsPerBook: 8,
+    maxDraftsPerBook: 8,
+    maxPlanSlots: 6,
+    maxMindProfilesPerChoice: 8,
+    maxPlanBytes: 16384,
+    maxPlanningBookBytes: 131072,
+    maxWorkPointCells: 512,
+    plansNeverReserveUnitsGrantPermissionOrAcquireStations: true,
+    rules,
+    status: "tactics_detachment_planning_book_rules_ready",
+    statusLabel: "8 Presets · 8 Drafts · 6 Slots · 512-Cell Work Point · Declarative Only",
+    advisoryNote:
+      "Private detachment planning books cap at 8 presets, 8 drafts, 6 vehicle slots, 8 mind profile entries, 16 KiB/plan, 128 KiB/book, and 512-cell work-point axes; plans are purely declarative and never reserve units, grant permissions, or acquire stations.",
+    checkPlansCommand: "+sortie/plans",
+    checkCrewCommand: "+sortie/crew",
+    checkTvCommand: "+tv",
+  };
+}

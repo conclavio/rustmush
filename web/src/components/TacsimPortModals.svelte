@@ -616,6 +616,8 @@
     buildTacticsWorkshopContrabandRulesAdvisor,
     buildTacticsMobilityProfileRulesAdvisor,
     buildTacticsSensorIngressRulesAdvisor,
+    buildTacticsUnitStatusRulesAdvisor,
+    buildTacticsDetachmentPlanningRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4376,6 +4378,12 @@
   );
   const liveTacticsSensorIngressRules = $derived(
     buildTacticsSensorIngressRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsUnitStatusRules = $derived(
+    buildTacticsUnitStatusRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsDetachmentPlanningRules = $derived(
+    buildTacticsDetachmentPlanningRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24367,6 +24375,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsSensorIngressRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Read-Time UnitStatus Projection &amp; Arena World-Side Exclusion</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsUnitStatusRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsUnitStatusRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsUnitStatusRules.checkChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="read time unit status projection 4 live sources non serializable existence hiding refusal viewer own contacts and arena deployed exclusion rules">
+                  <div class="order-card-head">
+                    <strong>Unit Status Projection</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsUnitStatusRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsUnitStatusRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Detachment Planning Book (8 Presets · 8 Drafts · 6 Slots · 512 Cells)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsDetachmentPlanningRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsDetachmentPlanningRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsDetachmentPlanningRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="detachment planning book 8 presets 8 drafts 6 slots 16 kib plan 128 kib book 512 cell work point and declarative non reserving rules">
+                  <div class="order-card-head">
+                    <strong>Detachment Planning Book</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsDetachmentPlanningRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsDetachmentPlanningRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
