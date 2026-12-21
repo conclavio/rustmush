@@ -50512,3 +50512,137 @@ export function buildArenaBoundedAstarPathfindingRulesAdvisor(
     checkGroundChartCommand: "+chart/ground",
   };
 }
+
+export interface NpcGroundingCheckRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface NpcGroundingCheckRulesPlan {
+  abilityName: string;
+  defaultDifficulty: number;
+  maxDifficulty: number;
+  modifierBound: number;
+  capabilityTagMinDots: number;
+  ratingsCount: number;
+  engineRollsAfterModelTurnOnOwnSheetOnly: boolean;
+  conceptNeverBecomesMachineTag: boolean;
+  rules: NpcGroundingCheckRuleRow[];
+  status: "npc_grounding_check_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkQuestCommand: string;
+  checkCrewCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildNpcGroundingCheckRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): NpcGroundingCheckRulesPlan {
+  const rules: NpcGroundingCheckRuleRow[] = [
+    {
+      id: "single_check_ability_clamped_difficulty_and_modifier",
+      label: "Single NPC check Ability (<rating>d6 + Modifier · Diff 1–30 Default 7 · Mod ±10)",
+      valueText: "check(rating, difficulty=7 [1..30], modifier=0 [-10..+10]) · 3 ratings (gunnery/piloting/sensors)",
+      detail: "NPCs request exactly one sheet ability named check over gunnery, piloting, or sensors; the engine clamps difficulty to 1–30 (default 7) and situational modifiers to -10..+10, rolling <dots>d6 (defaulting to 1 dot if an NPC has no sheet).",
+    },
+    {
+      id: "engine_executes_on_world_task_after_model_turn_own_sheet_only",
+      label: "Engine Rolls on World Task Against Own Sheet — Model Never Computes Outcomes",
+      valueText: "World task rolls after model turn · Own sheet only · Emits identical room roll narration",
+      detail: "The engine resolves every check on the world task strictly against the requesting NPC's own sheet after the model's turn ends, announcing the result in the same room format as player rolls so the model never computes dice outcomes or inspects another object's sheet.",
+    },
+    {
+      id: "rating_tags_at_3_dots_concept_stays_prose_only",
+      label: "Capability Tags Require >= 3 Dots; Free-Text Concept Stays Prose-Only",
+      valueText: "rating:<name> tag emitted only at >= 3 dots · concept carried in summary/stats, never as machine tag",
+      detail: "Agent capability profiles emit machine-matched rating:<name> tags only when gunnery, piloting, or sensors reaches at least 3 dots, keeping the character's free-text concept strictly in summary and stats prose.",
+    },
+  ];
+  return {
+    abilityName: "check",
+    defaultDifficulty: 7,
+    maxDifficulty: 30,
+    modifierBound: 10,
+    capabilityTagMinDots: 3,
+    ratingsCount: 3,
+    engineRollsAfterModelTurnOnOwnSheetOnly: true,
+    conceptNeverBecomesMachineTag: true,
+    rules,
+    status: "npc_grounding_check_rules_ready",
+    statusLabel: "check (<rating>d6) · Diff 7 (1–30) · Mod ±10 · Tag >= 3 Dots · Server-Rolled Own Sheet",
+    advisoryNote:
+      "Agent grounding exposes a single server-rolled check ability across gunnery, piloting, and sensors (difficulty 1–30 default 7, modifier ±10, 1-dot green fallback), emitting rating:<name> tags only at >= 3 dots while keeping free-text concept prose-only and executing strictly on the NPC's own sheet.",
+    checkQuestCommand: "+quest",
+    checkCrewCommand: "+sortie/crew",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface ArenaShotAcceptanceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaShotAcceptanceRulesPlan {
+  refusalOrderStepsCount: number;
+  firedByOriginsCount: number;
+  defaultWeaponId: string;
+  beamFlightMs: number;
+  powerCheckedLastInRefusalOrder: boolean;
+  blockedOrFullCoverShotsAcceptedNoFreeProbe: boolean;
+  launchEyePinnedForInFlightResolution: boolean;
+  rules: ArenaShotAcceptanceRuleRow[];
+  status: "arena_shot_acceptance_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkBayCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildArenaShotAcceptanceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaShotAcceptanceRulesPlan {
+  const rules: ArenaShotAcceptanceRuleRow[] = [
+    {
+      id: "four_step_refusal_order_power_last_and_no_free_los_probe",
+      label: "Four-Step Refusal Order (No Lock -> Cycling -> Empty -> Power) & No Free LOS Probe",
+      valueText: "1: no lock · 2: cycling · 3: empty · 4: power offline (last) · Blocked/cover shots spend round & miss at impact",
+      detail: "Firing refuses strictly in order—no lock, cycling, empty magazine, then power offline last so cold pilots hear actionable lock guidance first—while never refusing for blocked terrain or full cover so pilots cannot probe line of sight for free.",
+    },
+    {
+      id: "four_fired_by_origins_mind_slot_warrant_and_default_cannon",
+      label: "Four FiredBy Origins (Seat, Machine, Mind, Cond) & Default Bare Weapon cannon",
+      valueText: "Seat / Machine / Mind{slot} / Cond{slot} · Uncited Mind shot -> Unwarranted · Bare fire defaults to cannon",
+      detail: "Every shot records its origin across Seat, Machine, Mind, or Cond; a mind's shot without a lawful cited condition slot is refused as Unwarranted, and a bare fire command selects cannon (or the first weapon in component order).",
+    },
+    {
+      id: "integer_flight_ms_beam_zero_and_pinned_launch_eye",
+      label: "Integer Flight Time (range_cm * 1000 / muzzle_speed_cms; Beam = 0 ms) & Pinned Launch Eye",
+      valueText: "Beams: muzzle_speed_cms == 0 -> 0 ms instant impact · Projectiles pin launch eye coordinates at acceptance",
+      detail: "Shot resolution runs at acceptance and pins the launch eye coordinates on the in-flight shot: beams land in 0 ms on the same substep while projectiles travel range_cm * 1000 / muzzle_speed_cms so shooter movement after firing never bends an airborne round.",
+    },
+  ];
+  return {
+    refusalOrderStepsCount: 4,
+    firedByOriginsCount: 4,
+    defaultWeaponId: "cannon",
+    beamFlightMs: 0,
+    powerCheckedLastInRefusalOrder: true,
+    blockedOrFullCoverShotsAcceptedNoFreeProbe: true,
+    launchEyePinnedForInFlightResolution: true,
+    rules,
+    status: "arena_shot_acceptance_rules_ready",
+    statusLabel: "Lock->Cycle->Empty->Power · No Free LOS Probe · 4 FiredBy Origins · Pinned Launch Eye (Beam 0 ms)",
+    advisoryNote:
+      "Arena firing checks no lock, cycling, empty, and power offline (last) without giving free LOS probes (blocked shots consume ammo and miss at impact), enforces 4 FiredBy origins with default cannon selection, and pins launch-eye coordinates across integer projectile flight times (0 ms for beams).",
+    checkPlansCommand: "+sortie/plans",
+    checkBayCommand: "+bay ship",
+    checkShipCommand: "+ship",
+  };
+}

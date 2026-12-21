@@ -536,6 +536,8 @@
     buildDiceExpressionRollRulesAdvisor,
     buildArenaSensorPerceptionRulesAdvisor,
     buildArenaBoundedAstarPathfindingRulesAdvisor,
+    buildNpcGroundingCheckRulesAdvisor,
+    buildArenaShotAcceptanceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4056,6 +4058,12 @@
   );
   const liveArenaBoundedAstarPathfindingRules = $derived(
     buildArenaBoundedAstarPathfindingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveNpcGroundingCheckRules = $derived(
+    buildNpcGroundingCheckRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaShotAcceptanceRules = $derived(
+    buildArenaShotAcceptanceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22127,6 +22135,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaBoundedAstarPathfindingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>NPC Grounding Capability Profile &amp; Server-Rolled check Ability</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveNpcGroundingCheckRules.checkQuestCommand)}>
+                      Quests
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcGroundingCheckRules.checkCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcGroundingCheckRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="npc grounding capability profile server rolled check ability difficulty 7 clamp 1 to 30 modifier plus minus 10 and 3 dot tag threshold rules">
+                  <div class="order-card-head">
+                    <strong>NPC Check Grounding</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveNpcGroundingCheckRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNpcGroundingCheckRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Shot Acceptance, Refusal Order &amp; Launch-Eye Flight Time</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaShotAcceptanceRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaShotAcceptanceRules.checkBayCommand)}>
+                      Refit Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaShotAcceptanceRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena shot acceptance refusal order lock cycle empty power last no free los probe 4 fired by origins and pinned launch eye flight time rules">
+                  <div class="order-card-head">
+                    <strong>Shot Acceptance</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaShotAcceptanceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaShotAcceptanceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
