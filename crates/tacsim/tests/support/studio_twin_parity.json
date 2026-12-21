@@ -22440,5 +22440,664 @@
       "summary": "Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w",
       "markdownReport": "## Ground Weapon Arsenal Balance & Range-Band Matrix\n\n- **Score:** Grade F (34%) — 2 error(s), 5 warning(s)\n- **Arsenal:** 2 weapon(s) across 2 pack(s) (1/2 release-ready) · avg health 82%\n- **Delivery & Thermal:** 0 direct / 2 beam · 0 thermally sustained / 2 heat-limited\n- **Range Coverage:** 1/3 (medium) · span 2000–2200 m\n- **Ammunition Lines:** 1 (tacsim.ammunition.laser_charge)\n\n### Weapon Matrix (Weakest First)\n\n| Weapon | Delivery | Bracket | Max Range | Cycle | Thermal | Ammo | Health |\n| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |\n| `tacsim.weapon.hot_beam` (Hot Beam) | beam | medium | 2000 m | 2000 ms | Heat-limited | tacsim.ammunition.laser_charge | 64% |\n| `tacsim.weapon.hot_beam` (Hot Beam) | beam | medium | 2200 m | 5000 ms | Heat-limited | tacsim.ammunition.laser_charge | 100% |\n\n### Findings\n\n- **[ERROR / WEAPON_PACK_NOT_READY]** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[ERROR / DUPLICATE_WEAPON_ID]** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[WARNING / DUPLICATE_WEAPON_LABEL]** Duplicate weapon label 'Hot Beam' shared by: tacsim.weapon.hot_beam, tacsim.weapon.hot_beam.\n- **[WARNING / MISSING_RANGE_BRACKET]** Ground weapon arsenal has zero 'close' range-bracket weapons.\n- **[WARNING / MISSING_RANGE_BRACKET]** Ground weapon arsenal has zero 'long' range-bracket weapons.\n- **[WARNING / SINGLE_DELIVERY_ARSENAL]** Ground weapon arsenal fields only 'beam' delivery mounts; add a 'direct' weapon for tactical diversity.\n- **[WARNING / NO_THERMALLY_SUSTAINABLE_WEAPON]** Every ground weapon in the arsenal is heat-limited; include at least one thermally sustainable mount."
     }
+  },
+  "catalogSensorEwSuiteMatrix": {
+    "shippedTriadPacks": [
+      {
+        "packId": "sensors/visual_mk1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.visual_mk1",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "78776cb2738a1c210cd55f9a2aba94b42eaf1754750195772eab66f58c65d32e",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.sensor.visual_mk1": {
+              "kind": "sensor",
+              "def": {
+                "label": "Mk1 visual sight",
+                "max_range_cells": 60,
+                "max_attenuation": 40,
+                "classify_after_ms": 3000,
+                "sees_wrecks": false,
+                "share_range_cells": 30,
+                "signature": [
+                  {
+                    "class": "road",
+                    "moving_permille": 1000,
+                    "stopped_permille": 1000
+                  },
+                  {
+                    "class": "ground",
+                    "moving_permille": 1000,
+                    "stopped_permille": 900
+                  },
+                  {
+                    "class": "grass",
+                    "moving_permille": 1000,
+                    "stopped_permille": 800
+                  },
+                  {
+                    "class": "rubble",
+                    "moving_permille": 950,
+                    "stopped_permille": 700
+                  },
+                  {
+                    "class": "woods_light",
+                    "moving_permille": 900,
+                    "stopped_permille": 650
+                  },
+                  {
+                    "class": "woods_heavy",
+                    "moving_permille": 800,
+                    "stopped_permille": 500
+                  }
+                ],
+                "emission": null,
+                "jamming": null,
+                "note": "max_range_cells 60, classify_after_ms 3,000 and share_range_cells 30 are 16b section 9's own constants, moved to content as that table says. max_attenuation 40 is cut C's, picked off the atlas's own opacity table rather than out of the air: light woods attenuate 25 and heavy woods 60, so 40 is the line that lets a tank see through one belt of light woods and not through a canopy. sees_wrecks false is what makes doc 16 section 3.3's 'an obstacle and a contact, never a target' start as an obstacle only. THE SIGNATURE TABLE (cut S.1) scales the reach per mille by the ground the target stands on, moving against stopped: moving on a road is 1000 and hides nothing, stopped in heavy woods is 500 and is seen at half the reach, and the rows between are that one axis -- bare ground 900, grass 800, rubble 700, light woods 650, stopped. A class the table does not name is 1000/1000, so this is the list of grounds that conceal and not a list every class must appear in; open water is deliberately absent."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "sensors/thermal_mk1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.thermal_mk1",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "921be78771d4ce4c07a6289bc448d1b39c622dc68dcadbe266aa4f405629c48b",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.sensor.thermal_mk1": {
+              "kind": "sensor",
+              "def": {
+                "label": "Mk1 thermal sight",
+                "max_range_cells": 45,
+                "max_attenuation": 30,
+                "classify_after_ms": 5000,
+                "sees_wrecks": false,
+                "share_range_cells": 30,
+                "signature": [
+                  {
+                    "class": "road",
+                    "moving_permille": 1000,
+                    "stopped_permille": 1000
+                  },
+                  {
+                    "class": "ground",
+                    "moving_permille": 1000,
+                    "stopped_permille": 980
+                  },
+                  {
+                    "class": "grass",
+                    "moving_permille": 1000,
+                    "stopped_permille": 960
+                  },
+                  {
+                    "class": "rubble",
+                    "moving_permille": 1000,
+                    "stopped_permille": 950
+                  },
+                  {
+                    "class": "woods_light",
+                    "moving_permille": 960,
+                    "stopped_permille": 920
+                  },
+                  {
+                    "class": "woods_heavy",
+                    "moving_permille": 920,
+                    "stopped_permille": 880
+                  }
+                ],
+                "emission": null,
+                "jamming": null,
+                "note": "Doc 16 section 9 item 3's sight, and every number is the same axis: it reads a plume, not a shape. max_range_cells 45 against the Mk1 visual's 60 -- a thermal channel is shorter-legged than a daylight optic. max_attenuation 30 passes one belt of light woods (the atlas prices it 25) and stops at a canopy (60), which is tighter than the eye's 40 because foliage is opaque in this band. classify_after_ms 5,000 against 3,000: a hot blob takes longer to tell apart than an outline. sees_wrecks false for a new reason -- a burnt-out hull goes cold. THE SIGNATURE TABLE is deliberately flatter than the visual sight's: the ground hides a silhouette and does very little to a heat source, so heavy woods stopped is 880 here against 500 there. What replaces it is the thermal term the mount carries (16b cut X.3): an idling tank is dim and a shut-down one is nearly dark, whatever it is standing in."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "sensors/ecm_mk1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.ecm_mk1",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "0ce4a2787d83f226b3bad46c9d09b3d960d55c78f00c79c888ac9f08d416ba22",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.sensor.ecm_mk1": {
+              "kind": "sensor",
+              "def": {
+                "label": "Mk1 jamming pod",
+                "max_range_cells": 1,
+                "max_attenuation": 0,
+                "classify_after_ms": 0,
+                "sees_wrecks": false,
+                "share_range_cells": 0,
+                "signature": [],
+                "emission": null,
+                "jamming": {
+                  "radius_cells": 6,
+                  "attenuation_cost": 25,
+                  "signature_permille": 150
+                },
+                "note": "Doc 16 section 9 item 4's pod, and the whole of it is the jamming block: this row is a jammer and not a sight, so nothing mounts it with role sensor and the arena never reads the six detection fields above. They are the schema's floor -- max_range_cells 1 because the decoder's range is 1 to 1024, the rest neutral -- and this note is the reason they are not numbers anybody tuned. radius_cells 6 is a 60 m bubble at cell_cm 1,000: a pod defends the ground around itself and has to be driven where it is wanted. attenuation_cost 25 is priced off the atlas's opacity table, where one belt of light woods attenuates 25: an eye inside the bubble keeps 15 of the Mk1 sight's 40 and stops seeing through the belt it saw through before. signature_permille 150 is doc 16 section 2 W1 -- standard ECM defeats detection at long range -- as arithmetic: the Mk1 sight's 600 m against a tank stopped on open ground falls from 540 m to 81 m, which is why a fight inside a bubble is fought at pistol range."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "sensors/eccm_mk1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.eccm_mk1",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "4bf6842ee80f746b62d669680b0e32b941ca04f8b0bae2c6a940ede26f6d3de1",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.sensor.eccm_mk1": {
+              "kind": "sensor",
+              "def": {
+                "label": "Mk1 ECCM filter",
+                "max_range_cells": 1,
+                "max_attenuation": 0,
+                "classify_after_ms": 0,
+                "sees_wrecks": false,
+                "share_range_cells": 0,
+                "signature": [],
+                "emission": {
+                  "attenuation_recovery": 25,
+                  "signature_recovery_permille": 75
+                },
+                "jamming": null,
+                "note": "Doc 16 section 9 item 5's filter, and the whole of it is the emission block: this row is a filter and not a sight, so nothing mounts it with role sensor and the arena never reads the six detection fields above. They are the schema's floor, exactly as the Mk1 pod's row leaves them. attenuation_recovery 25 is one Mk1 pod's whole cost: an eye inside one bubble keeps the whole 40 of the Mk1 sight's budget and sees through the belt of light woods it saw through before, and inside two bubbles it keeps 15. signature_recovery_permille 75 is ADDITIVE on whatever the bubbles left, which is what makes a filter worth most where the noise is worst: against the Mk1 pod's 150 it is 225, so the Mk1 sight's 540 m against a tank stopped on open ground goes from 81 m back to 121 m, and against two stacked pods' 22 it is 97. It is deliberately NOT a full recovery: a filter rated against this pod exactly would author 850, and the point of 75 is that ECCM buys back some of the range ECM took and never all of it."
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedShipped": {
+      "totalPacks": 4,
+      "readyPackCount": 4,
+      "blockedPackCount": 0,
+      "totalEntries": 4,
+      "sightCount": 2,
+      "jammerCount": 1,
+      "filterCount": 1,
+      "coveredRoles": [
+        "sight",
+        "jammer",
+        "filter"
+      ],
+      "missingRoles": [],
+      "hasFullEwTriad": true,
+      "leadSightId": "tacsim.sensor.visual_mk1",
+      "leadJammerId": "tacsim.sensor.ecm_mk1",
+      "leadFilterId": "tacsim.sensor.eccm_mk1",
+      "triadClearRangeM": 540,
+      "triadJammedOnePodRangeM": 81,
+      "triadBurnThroughOnePodRangeM": 121,
+      "triadBurnThroughTwoPodsRangeM": 52,
+      "triadRestoresLightWoods": true,
+      "filterNetRecoveryPct": 7,
+      "countermeasureBalanced": true,
+      "errorCount": 0,
+      "warningCount": 0,
+      "suiteScore": 100,
+      "grade": "A",
+      "entries": [
+        {
+          "packId": "sensors/eccm_mk1.json",
+          "entryId": "tacsim.sensor.eccm_mk1",
+          "label": "Mk1 ECCM filter",
+          "role": "filter",
+          "clearRangeM": 540,
+          "jammedOnePodRangeM": 81,
+          "burnThroughOnePodRangeM": 121,
+          "attenuationMetric": 25,
+          "signaturePermille": 75,
+          "errorCount": 0,
+          "warnCount": 0,
+          "packReadinessScore": 100,
+          "packReady": true
+        },
+        {
+          "packId": "sensors/ecm_mk1.json",
+          "entryId": "tacsim.sensor.ecm_mk1",
+          "label": "Mk1 jamming pod",
+          "role": "jammer",
+          "clearRangeM": 540,
+          "jammedOnePodRangeM": 81,
+          "burnThroughOnePodRangeM": 121,
+          "attenuationMetric": 25,
+          "signaturePermille": 150,
+          "errorCount": 0,
+          "warnCount": 0,
+          "packReadinessScore": 100,
+          "packReady": true
+        },
+        {
+          "packId": "sensors/thermal_mk1.json",
+          "entryId": "tacsim.sensor.thermal_mk1",
+          "label": "Mk1 thermal sight",
+          "role": "sight",
+          "clearRangeM": 441,
+          "jammedOnePodRangeM": 66,
+          "burnThroughOnePodRangeM": 99,
+          "attenuationMetric": 30,
+          "signaturePermille": 1000,
+          "errorCount": 0,
+          "warnCount": 0,
+          "packReadinessScore": 100,
+          "packReady": true
+        },
+        {
+          "packId": "sensors/visual_mk1.json",
+          "entryId": "tacsim.sensor.visual_mk1",
+          "label": "Mk1 visual sight",
+          "role": "sight",
+          "clearRangeM": 540,
+          "jammedOnePodRangeM": 81,
+          "burnThroughOnePodRangeM": 121,
+          "attenuationMetric": 40,
+          "signaturePermille": 1000,
+          "errorCount": 0,
+          "warnCount": 0,
+          "packReadinessScore": 100,
+          "packReady": true
+        }
+      ],
+      "findings": [],
+      "summary": "Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w",
+      "markdownReport": "## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Suite:** 4 entry(s) across 4 pack(s) (4/4 release-ready) · 2 sight / 1 jammer / 1 filter\n- **Role Coverage:** 3/3 (sight, jammer, filter) · full triad: yes\n- **Cross-Pack Triad Duel:** 540 m clear -> 81 m (1 pod) -> 121 m (1 pod + filter, +7%) · 2 pods + filter: 52 m · light woods restored: yes · balanced: yes\n\n### Sensor & Countermeasure Roster (Weakest First)\n\n| Entry | Role | Clear | 1-Pod Jammed | 1-Pod Filtered | Atten | Sig (pm) | Pack Score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.sensor.eccm_mk1` (Mk1 ECCM filter) | filter | 540 m | 81 m | 121 m | 25 | 75 | 100% |\n| `tacsim.sensor.ecm_mk1` (Mk1 jamming pod) | jammer | 540 m | 81 m | 121 m | 25 | 150 | 100% |\n| `tacsim.sensor.thermal_mk1` (Mk1 thermal sight) | sight | 441 m | 66 m | 99 m | 30 | 1000 | 100% |\n| `tacsim.sensor.visual_mk1` (Mk1 visual sight) | sight | 540 m | 81 m | 121 m | 40 | 1000 | 100% |"
+    },
+    "degradedTriadPacks": [
+      {
+        "packId": "sensors/sight_a.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.sight_a",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.sensor.shared_sight": {
+              "kind": "sensor",
+              "def": {
+                "label": "Shared Optical Sight",
+                "max_range_cells": 60,
+                "max_attenuation": 40,
+                "share_range_cells": 90,
+                "classify_after_ms": 3000,
+                "signature": [
+                  {
+                    "class": "ground",
+                    "moving_permille": 1000,
+                    "stopped_permille": 900
+                  }
+                ],
+                "emission": null,
+                "jamming": null
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "sensors/sight_b.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.sight_b",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.sensor.shared_sight": {
+              "kind": "sensor",
+              "def": {
+                "label": "Shared Optical Sight",
+                "max_range_cells": 50,
+                "max_attenuation": 35,
+                "share_range_cells": 30,
+                "classify_after_ms": 2500,
+                "signature": [
+                  {
+                    "class": "ground",
+                    "moving_permille": 1000,
+                    "stopped_permille": 850
+                  }
+                ],
+                "emission": null,
+                "jamming": null
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "sensors/weak_jammer.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.weak_jammer",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.sensor.weak_jam": {
+              "kind": "sensor",
+              "def": {
+                "label": "Weak Jammer Pod",
+                "max_range_cells": 1,
+                "max_attenuation": 0,
+                "classify_after_ms": 1000,
+                "jamming": {
+                  "radius_cells": 5,
+                  "attenuation_cost": 15,
+                  "signature_permille": 800
+                },
+                "emission": null
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "sensors/over_filter.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.over_filter",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.sensor.over_filter": {
+              "kind": "sensor",
+              "def": {
+                "label": "Over-Canceling Filter",
+                "max_range_cells": 1,
+                "max_attenuation": 0,
+                "classify_after_ms": 1000,
+                "jamming": null,
+                "emission": {
+                  "attenuation_recovery": 25,
+                  "signature_recovery_permille": 250
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "totalPacks": 4,
+      "readyPackCount": 2,
+      "blockedPackCount": 2,
+      "totalEntries": 4,
+      "sightCount": 2,
+      "jammerCount": 1,
+      "filterCount": 1,
+      "coveredRoles": [
+        "sight",
+        "jammer",
+        "filter"
+      ],
+      "missingRoles": [],
+      "hasFullEwTriad": true,
+      "leadSightId": "tacsim.sensor.shared_sight",
+      "leadJammerId": "tacsim.sensor.weak_jam",
+      "leadFilterId": "tacsim.sensor.over_filter",
+      "triadClearRangeM": 540,
+      "triadJammedOnePodRangeM": 432,
+      "triadBurnThroughOnePodRangeM": 540,
+      "triadBurnThroughTwoPodsRangeM": 480,
+      "triadRestoresLightWoods": true,
+      "filterNetRecoveryPct": 20,
+      "countermeasureBalanced": false,
+      "errorCount": 3,
+      "warningCount": 3,
+      "suiteScore": 28,
+      "grade": "F",
+      "entries": [
+        {
+          "packId": "sensors/sight_a.json",
+          "entryId": "tacsim.sensor.shared_sight",
+          "label": "Shared Optical Sight",
+          "role": "sight",
+          "clearRangeM": 540,
+          "jammedOnePodRangeM": 81,
+          "burnThroughOnePodRangeM": 121,
+          "attenuationMetric": 40,
+          "signaturePermille": 1000,
+          "errorCount": 0,
+          "warnCount": 1,
+          "packReadinessScore": 94,
+          "packReady": false
+        },
+        {
+          "packId": "sensors/weak_jammer.json",
+          "entryId": "tacsim.sensor.weak_jam",
+          "label": "Weak Jammer Pod",
+          "role": "jammer",
+          "clearRangeM": 540,
+          "jammedOnePodRangeM": 432,
+          "burnThroughOnePodRangeM": 472,
+          "attenuationMetric": 15,
+          "signaturePermille": 800,
+          "errorCount": 0,
+          "warnCount": 1,
+          "packReadinessScore": 94,
+          "packReady": false
+        },
+        {
+          "packId": "sensors/over_filter.json",
+          "entryId": "tacsim.sensor.over_filter",
+          "label": "Over-Canceling Filter",
+          "role": "filter",
+          "clearRangeM": 540,
+          "jammedOnePodRangeM": 81,
+          "burnThroughOnePodRangeM": 216,
+          "attenuationMetric": 25,
+          "signaturePermille": 250,
+          "errorCount": 0,
+          "warnCount": 0,
+          "packReadinessScore": 100,
+          "packReady": true
+        },
+        {
+          "packId": "sensors/sight_b.json",
+          "entryId": "tacsim.sensor.shared_sight",
+          "label": "Shared Optical Sight",
+          "role": "sight",
+          "clearRangeM": 425,
+          "jammedOnePodRangeM": 63,
+          "burnThroughOnePodRangeM": 95,
+          "attenuationMetric": 35,
+          "signaturePermille": 1000,
+          "errorCount": 0,
+          "warnCount": 0,
+          "packReadinessScore": 100,
+          "packReady": true
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "SENSOR_PACK_NOT_READY",
+          "targetId": "sensors/sight_a.json",
+          "message": "Sensor pack 'sensors/sight_a.json' is not release-ready (Grade A 94%, 0e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "SENSOR_PACK_NOT_READY",
+          "targetId": "sensors/weak_jammer.json",
+          "message": "Sensor pack 'sensors/weak_jammer.json' is not release-ready (Grade A 94%, 0e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_SENSOR_ID",
+          "targetId": "tacsim.sensor.shared_sight",
+          "message": "Duplicate sensor entry 'tacsim.sensor.shared_sight' declared across packs: sensors/sight_a.json, sensors/sight_b.json."
+        },
+        {
+          "severity": "warning",
+          "code": "DUPLICATE_SENSOR_LABEL",
+          "targetId": "tacsim.sensor.shared_sight",
+          "message": "Duplicate sensor label 'Shared Optical Sight' shared by: tacsim.sensor.shared_sight, tacsim.sensor.shared_sight."
+        },
+        {
+          "severity": "warning",
+          "code": "FULL_CANCEL_FILTER_SUITE",
+          "targetId": "tacsim.sensor.over_filter",
+          "message": "Lead filter 'tacsim.sensor.over_filter' fully cancels jamming (540m >= 540m clear); Doc 16 requires partial recovery only."
+        },
+        {
+          "severity": "warning",
+          "code": "WEAK_JAMMER_SUPPRESSION_SUITE",
+          "targetId": "tacsim.sensor.weak_jam",
+          "message": "Lead jammer 'tacsim.sensor.weak_jam' leaves 432m of 540m clear detection (< 30% suppression)."
+        }
+      ],
+      "summary": "Sensor EW Suite Grade F (28%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 432m -> 540m (+20%) · 3e/3w",
+      "markdownReport": "## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix\n\n- **Score:** Grade F (28%) — 3 error(s), 3 warning(s)\n- **Suite:** 4 entry(s) across 4 pack(s) (2/4 release-ready) · 2 sight / 1 jammer / 1 filter\n- **Role Coverage:** 3/3 (sight, jammer, filter) · full triad: yes\n- **Cross-Pack Triad Duel:** 540 m clear -> 432 m (1 pod) -> 540 m (1 pod + filter, +20%) · 2 pods + filter: 480 m · light woods restored: yes · balanced: no\n\n### Sensor & Countermeasure Roster (Weakest First)\n\n| Entry | Role | Clear | 1-Pod Jammed | 1-Pod Filtered | Atten | Sig (pm) | Pack Score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.sensor.shared_sight` (Shared Optical Sight) | sight | 540 m | 81 m | 121 m | 40 | 1000 | 94% |\n| `tacsim.sensor.weak_jam` (Weak Jammer Pod) | jammer | 540 m | 432 m | 472 m | 15 | 800 | 94% |\n| `tacsim.sensor.over_filter` (Over-Canceling Filter) | filter | 540 m | 81 m | 216 m | 25 | 250 | 100% |\n| `tacsim.sensor.shared_sight` (Shared Optical Sight) | sight | 425 m | 63 m | 95 m | 35 | 1000 | 100% |\n\n### Findings\n\n- **[ERROR / SENSOR_PACK_NOT_READY]** Sensor pack 'sensors/sight_a.json' is not release-ready (Grade A 94%, 0e/1w).\n- **[ERROR / SENSOR_PACK_NOT_READY]** Sensor pack 'sensors/weak_jammer.json' is not release-ready (Grade A 94%, 0e/1w).\n- **[ERROR / DUPLICATE_SENSOR_ID]** Duplicate sensor entry 'tacsim.sensor.shared_sight' declared across packs: sensors/sight_a.json, sensors/sight_b.json.\n- **[WARNING / DUPLICATE_SENSOR_LABEL]** Duplicate sensor label 'Shared Optical Sight' shared by: tacsim.sensor.shared_sight, tacsim.sensor.shared_sight.\n- **[WARNING / FULL_CANCEL_FILTER_SUITE]** Lead filter 'tacsim.sensor.over_filter' fully cancels jamming (540m >= 540m clear); Doc 16 requires partial recovery only.\n- **[WARNING / WEAK_JAMMER_SUPPRESSION_SUITE]** Lead jammer 'tacsim.sensor.weak_jam' leaves 432m of 540m clear detection (< 30% suppression)."
+    },
+    "partialSightOnlyPacks": [
+      {
+        "packId": "sensors/visual_mk1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.visual_mk1",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "78776cb2738a1c210cd55f9a2aba94b42eaf1754750195772eab66f58c65d32e",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.sensor.visual_mk1": {
+              "kind": "sensor",
+              "def": {
+                "label": "Mk1 visual sight",
+                "max_range_cells": 60,
+                "max_attenuation": 40,
+                "classify_after_ms": 3000,
+                "sees_wrecks": false,
+                "share_range_cells": 30,
+                "signature": [
+                  {
+                    "class": "road",
+                    "moving_permille": 1000,
+                    "stopped_permille": 1000
+                  },
+                  {
+                    "class": "ground",
+                    "moving_permille": 1000,
+                    "stopped_permille": 900
+                  },
+                  {
+                    "class": "grass",
+                    "moving_permille": 1000,
+                    "stopped_permille": 800
+                  },
+                  {
+                    "class": "rubble",
+                    "moving_permille": 950,
+                    "stopped_permille": 700
+                  },
+                  {
+                    "class": "woods_light",
+                    "moving_permille": 900,
+                    "stopped_permille": 650
+                  },
+                  {
+                    "class": "woods_heavy",
+                    "moving_permille": 800,
+                    "stopped_permille": 500
+                  }
+                ],
+                "emission": null,
+                "jamming": null,
+                "note": "max_range_cells 60, classify_after_ms 3,000 and share_range_cells 30 are 16b section 9's own constants, moved to content as that table says. max_attenuation 40 is cut C's, picked off the atlas's own opacity table rather than out of the air: light woods attenuate 25 and heavy woods 60, so 40 is the line that lets a tank see through one belt of light woods and not through a canopy. sees_wrecks false is what makes doc 16 section 3.3's 'an obstacle and a contact, never a target' start as an obstacle only. THE SIGNATURE TABLE (cut S.1) scales the reach per mille by the ground the target stands on, moving against stopped: moving on a road is 1000 and hides nothing, stopped in heavy woods is 500 and is seen at half the reach, and the rows between are that one axis -- bare ground 900, grass 800, rubble 700, light woods 650, stopped. A class the table does not name is 1000/1000, so this is the list of grounds that conceal and not a list every class must appear in; open water is deliberately absent."
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedPartial": {
+      "totalPacks": 1,
+      "readyPackCount": 1,
+      "blockedPackCount": 0,
+      "totalEntries": 1,
+      "sightCount": 1,
+      "jammerCount": 0,
+      "filterCount": 0,
+      "coveredRoles": [
+        "sight"
+      ],
+      "missingRoles": [
+        "jammer",
+        "filter"
+      ],
+      "hasFullEwTriad": false,
+      "leadSightId": "tacsim.sensor.visual_mk1",
+      "leadJammerId": "",
+      "leadFilterId": "",
+      "triadClearRangeM": 540,
+      "triadJammedOnePodRangeM": 81,
+      "triadBurnThroughOnePodRangeM": 121,
+      "triadBurnThroughTwoPodsRangeM": 52,
+      "triadRestoresLightWoods": true,
+      "filterNetRecoveryPct": 7,
+      "countermeasureBalanced": false,
+      "errorCount": 0,
+      "warningCount": 2,
+      "suiteScore": 88,
+      "grade": "B",
+      "entries": [
+        {
+          "packId": "sensors/visual_mk1.json",
+          "entryId": "tacsim.sensor.visual_mk1",
+          "label": "Mk1 visual sight",
+          "role": "sight",
+          "clearRangeM": 540,
+          "jammedOnePodRangeM": 81,
+          "burnThroughOnePodRangeM": 121,
+          "attenuationMetric": 40,
+          "signaturePermille": 1000,
+          "errorCount": 0,
+          "warnCount": 0,
+          "packReadinessScore": 100,
+          "packReady": true
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "MISSING_EW_ROLE",
+          "targetId": "jammer",
+          "message": "Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_EW_ROLE",
+          "targetId": "filter",
+          "message": "Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
+        }
+      ],
+      "summary": "Sensor EW Suite Grade B (88%) · 1 entry(s) in 1 pack(s) · 1 sight / 0 jammer / 0 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/2w",
+      "markdownReport": "## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix\n\n- **Score:** Grade B (88%) — 0 error(s), 2 warning(s)\n- **Suite:** 1 entry(s) across 1 pack(s) (1/1 release-ready) · 1 sight / 0 jammer / 0 filter\n- **Role Coverage:** 1/3 (sight) · full triad: no\n- **Cross-Pack Triad Duel:** 540 m clear -> 81 m (1 pod) -> 121 m (1 pod + filter, +7%) · 2 pods + filter: 52 m · light woods restored: yes · balanced: no\n\n### Sensor & Countermeasure Roster (Weakest First)\n\n| Entry | Role | Clear | 1-Pod Jammed | 1-Pod Filtered | Atten | Sig (pm) | Pack Score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.sensor.visual_mk1` (Mk1 visual sight) | sight | 540 m | 81 m | 121 m | 40 | 1000 | 100% |\n\n### Findings\n\n- **[WARNING / MISSING_EW_ROLE]** Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n- **[WARNING / MISSING_EW_ROLE]** Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
+    }
   }
 }

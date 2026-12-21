@@ -123,10 +123,13 @@
   } from "$lib/content/space-mount-ballistics";
   import {
     SENSOR_EW_PRESETS,
+    type SensorEwCatalogPackInput,
     analyzeSensorEwMatrix,
     analyzeSensorEwPackReadiness,
     applySensorEwPreset,
+    auditCatalogSensorEwSuite,
     healSensorEwPack,
+    isSensorEwPackDoc,
     normalizeSensorCounterBounds,
     simulateSensorDetectionEnvelope,
   } from "$lib/content/sensor-ew-matrix";
@@ -211,6 +214,7 @@
   let shipyardHeavySlipways = $state<number>(1);
   let hardwareFabUtilPct = $state<number>(100);
   let weaponArsenalCopyNote = $state<string>("");
+  let sensorEwSuiteCopyNote = $state<string>("");
 
   const catalogWeaponArsenal = $derived.by(() => {
     const packs: GroundWeaponCatalogPackInput[] = [];
@@ -247,6 +251,43 @@
       }
     }
     weaponArsenalCopyNote = "Generated Arsenal Matrix (.md)";
+  }
+
+  const catalogSensorEwSuite = $derived.by(() => {
+    const packs: SensorEwCatalogPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && isSensorEwPackDoc(documentJson)) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_sensors", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || !isSensorEwPackDoc(sf.currentDoc)) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogSensorEwSuite(packs) : null;
+  });
+
+  async function copySensorEwSuiteMarkdown(): Promise<void> {
+    if (!catalogSensorEwSuite) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogSensorEwSuite.markdownReport);
+        sensorEwSuiteCopyNote = "Copied EW Suite Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    sensorEwSuiteCopyNote = "Generated EW Suite Matrix (.md)";
   }
 
   function commitBoundedInt(
@@ -1357,6 +1398,27 @@
                     >
                       Heal Sensor/EW Pack ({sensorPackReadiness.autoFixableCount})
                     </button>
+                  {/if}
+                </div>
+              {/if}
+              {#if catalogSensorEwSuite}
+                <div class="calc-head" data-testid="catalog-sensor-ew-suite-bar">
+                  <span>
+                    <strong>
+                      Multi-Pack EW Suite: Grade {catalogSensorEwSuite.grade} ({catalogSensorEwSuite.suiteScore}%)
+                    </strong>
+                    · {catalogSensorEwSuite.totalEntries} entry(s) in {catalogSensorEwSuite.totalPacks} pack(s) · {catalogSensorEwSuite.sightCount} sight / {catalogSensorEwSuite.jammerCount} jammer / {catalogSensorEwSuite.filterCount} filter · Triad {catalogSensorEwSuite.triadClearRangeM}m → {catalogSensorEwSuite.triadJammedOnePodRangeM}m → {catalogSensorEwSuite.triadBurnThroughOnePodRangeM}m (+{catalogSensorEwSuite.filterNetRecoveryPct}%)
+                  </span>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="copy-sensor-ew-suite-md-btn"
+                    onclick={copySensorEwSuiteMarkdown}
+                  >
+                    Copy EW Suite Matrix (.md)
+                  </button>
+                  {#if sensorEwSuiteCopyNote}
+                    <span data-testid="sensor-ew-suite-copy-note">{sensorEwSuiteCopyNote}</span>
                   {/if}
                 </div>
               {/if}

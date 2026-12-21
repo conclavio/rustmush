@@ -1189,3 +1189,477 @@ export function healSensorEwPack(doc: JsonValue): SensorEwPackHealResult {
     summary,
   };
 }
+
+// =========================================================================
+// Multi-Pack Sensor & Electronic Warfare Suite Coverage & Countermeasure
+// Parity Matrix (PR 268 / Milestone Engine #150)
+// =========================================================================
+
+export type SensorEwSuiteFindingCode =
+  | "EMPTY_SENSOR_EW_SUITE"
+  | "SENSOR_PACK_NOT_READY"
+  | "DUPLICATE_SENSOR_ID"
+  | "DUPLICATE_SENSOR_LABEL"
+  | "MISSING_EW_ROLE"
+  | "FULL_CANCEL_FILTER_SUITE"
+  | "WEAK_JAMMER_SUPPRESSION_SUITE";
+
+export interface SensorEwCatalogPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface SensorEwSuiteFinding {
+  severity: "error" | "warning";
+  code: SensorEwSuiteFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface SensorEwCatalogRow {
+  packId: string;
+  entryId: string;
+  label: string;
+  role: SensorEwRole;
+  clearRangeM: number;
+  jammedOnePodRangeM: number;
+  burnThroughOnePodRangeM: number;
+  attenuationMetric: number;
+  signaturePermille: number;
+  errorCount: number;
+  warnCount: number;
+  packReadinessScore: number;
+  packReady: boolean;
+}
+
+export interface CatalogSensorEwSuiteReport {
+  totalPacks: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  totalEntries: number;
+  sightCount: number;
+  jammerCount: number;
+  filterCount: number;
+  coveredRoles: SensorEwRole[];
+  missingRoles: SensorEwRole[];
+  hasFullEwTriad: boolean;
+  leadSightId: string;
+  leadJammerId: string;
+  leadFilterId: string;
+  triadClearRangeM: number;
+  triadJammedOnePodRangeM: number;
+  triadBurnThroughOnePodRangeM: number;
+  triadBurnThroughTwoPodsRangeM: number;
+  triadRestoresLightWoods: boolean;
+  filterNetRecoveryPct: number;
+  countermeasureBalanced: boolean;
+  errorCount: number;
+  warningCount: number;
+  suiteScore: number;
+  grade: SensorEwReadinessGrade;
+  entries: SensorEwCatalogRow[];
+  findings: SensorEwSuiteFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const ALL_EW_ROLES: readonly SensorEwRole[] = ["sight", "jammer", "filter"];
+
+function cmpOrdinalSensor(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function roundIntAwaySensor(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function sensorSuiteGradeForScore(score: number): SensorEwReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+/** Returns true if `doc` contains at least one `kind: "sensor"` rules entry. */
+export function isSensorEwPackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+  const entries = (doc as Record<string, unknown>).entries;
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return false;
+  for (const val of Object.values(entries as Record<string, unknown>)) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+    const rec = val as Record<string, unknown>;
+    if (rec.kind === "sensor" && rec.def && typeof rec.def === "object" && !Array.isArray(rec.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Audits a multi-pack Sensor & Electronic Warfare catalog across sight, jammer,
+ * and burn-through filter pillars, computing live cross-pack Doc 16 §9 duel
+ * ranges, attenuation recovery, duplicate IDs/labels, and pack readiness.
+ */
+export function auditCatalogSensorEwSuite(
+  inputs: readonly SensorEwCatalogPackInput[],
+): CatalogSensorEwSuiteReport {
+  const rows: SensorEwCatalogRow[] = [];
+  const sensorIdOwners = new Map<string, string[]>();
+  const labelOwners = new Map<string, { display: string; ids: string[] }>();
+
+  interface PackMeta {
+    packId: string;
+    readinessScore: number;
+    grade: SensorEwReadinessGrade;
+    ready: boolean;
+    errorCount: number;
+    warningCount: number;
+  }
+  const packMetas: PackMeta[] = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (!input || !isSensorEwPackDoc(input.doc)) continue;
+
+    const root = asRecord(input.doc);
+    const entriesObj = asRecord(root.entries);
+    const manifest = asRecord(root.manifest);
+    const manifestId = typeof manifest.id === "string" ? manifest.id.trim() : "";
+    const trimmedPackId = (input.packId ?? "").trim();
+    const packId = trimmedPackId || manifestId || `sensors_${i + 1}`;
+
+    const packReadiness = analyzeSensorEwPackReadiness(input.doc);
+    packMetas.push({
+      packId,
+      readinessScore: packReadiness.readinessScore,
+      grade: packReadiness.grade,
+      ready: packReadiness.readyForRelease,
+      errorCount: packReadiness.totalErrors,
+      warningCount: packReadiness.totalWarnings,
+    });
+
+    const sensorIds = Object.keys(entriesObj)
+      .filter((eid) => {
+        const rec = asRecord(entriesObj[eid]);
+        return rec.kind === "sensor" && rec.def && typeof rec.def === "object" && !Array.isArray(rec.def);
+      })
+      .sort(cmpOrdinalSensor);
+
+    for (const eid of sensorIds) {
+      const def = asRecord(asRecord(entriesObj[eid]).def);
+      const ew = analyzeSensorEwMatrix(def as unknown as JsonValue);
+      const rawLabel = typeof def.label === "string" ? def.label.trim() : "";
+      const label = rawLabel || eid;
+
+      let attenuationMetric = 0;
+      let signaturePermille = 1000;
+      if (ew.role === "jammer") {
+        const jam = asRecord(def.jamming);
+        attenuationMetric = Math.max(
+          0,
+          Math.min(MAX_SENSOR_ATTENUATION, roundIntAwaySensor(Number(jam.attenuation_cost ?? REF_JAM_ATTENUATION))),
+        );
+        signaturePermille = Math.max(
+          0,
+          Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, roundIntAwaySensor(Number(jam.signature_permille ?? REF_JAM_SIG_PERMILLE))),
+        );
+      } else if (ew.role === "filter") {
+        const em = asRecord(def.emission);
+        attenuationMetric = Math.max(
+          0,
+          Math.min(MAX_SENSOR_ATTENUATION, roundIntAwaySensor(Number(em.attenuation_recovery ?? 0))),
+        );
+        signaturePermille = Math.max(
+          0,
+          Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, roundIntAwaySensor(Number(em.signature_recovery_permille ?? 0))),
+        );
+      } else {
+        attenuationMetric = Math.max(
+          0,
+          Math.min(MAX_SENSOR_ATTENUATION, roundIntAwaySensor(Number(def.max_attenuation ?? 0))),
+        );
+        signaturePermille = 1000;
+      }
+
+      const idBucket = sensorIdOwners.get(eid) ?? [];
+      idBucket.push(packId);
+      sensorIdOwners.set(eid, idBucket);
+
+      const lowerLabel = label.toLowerCase();
+      const lblBucket = labelOwners.get(lowerLabel) ?? { display: label, ids: [] };
+      lblBucket.ids.push(eid);
+      labelOwners.set(lowerLabel, lblBucket);
+
+      rows.push({
+        packId,
+        entryId: eid,
+        label,
+        role: ew.role,
+        clearRangeM: ew.clearRangeM,
+        jammedOnePodRangeM: ew.jammedOnePodRangeM,
+        burnThroughOnePodRangeM: ew.burnThroughOnePodRangeM,
+        attenuationMetric,
+        signaturePermille,
+        errorCount: ew.errorCount,
+        warnCount: ew.warnCount,
+        packReadinessScore: packReadiness.readinessScore,
+        packReady: packReadiness.readyForRelease,
+      });
+    }
+  }
+
+  // Sort weakest-first deterministically
+  rows.sort(
+    (a, b) =>
+      b.errorCount - a.errorCount ||
+      b.warnCount - a.warnCount ||
+      a.packReadinessScore - b.packReadinessScore ||
+      cmpOrdinalSensor(a.entryId, b.entryId) ||
+      cmpOrdinalSensor(a.packId, b.packId),
+  );
+
+  packMetas.sort(
+    (a, b) => a.readinessScore - b.readinessScore || cmpOrdinalSensor(a.packId, b.packId),
+  );
+
+  let sightCount = 0;
+  let jammerCount = 0;
+  let filterCount = 0;
+  let leadSight: SensorEwCatalogRow | null = null;
+  let leadJammer: SensorEwCatalogRow | null = null;
+  let leadFilter: SensorEwCatalogRow | null = null;
+
+  for (const r of rows) {
+    if (r.role === "sight") {
+      sightCount += 1;
+      if (
+        !leadSight ||
+        r.clearRangeM > leadSight.clearRangeM ||
+        (r.clearRangeM === leadSight.clearRangeM && cmpOrdinalSensor(r.entryId, leadSight.entryId) < 0)
+      ) {
+        leadSight = r;
+      }
+    } else if (r.role === "jammer") {
+      jammerCount += 1;
+      if (
+        !leadJammer ||
+        r.signaturePermille < leadJammer.signaturePermille ||
+        (r.signaturePermille === leadJammer.signaturePermille && r.attenuationMetric > leadJammer.attenuationMetric) ||
+        (r.signaturePermille === leadJammer.signaturePermille &&
+          r.attenuationMetric === leadJammer.attenuationMetric &&
+          cmpOrdinalSensor(r.entryId, leadJammer.entryId) < 0)
+      ) {
+        leadJammer = r;
+      }
+    } else {
+      filterCount += 1;
+      if (
+        !leadFilter ||
+        r.signaturePermille > leadFilter.signaturePermille ||
+        (r.signaturePermille === leadFilter.signaturePermille && r.attenuationMetric > leadFilter.attenuationMetric) ||
+        (r.signaturePermille === leadFilter.signaturePermille &&
+          r.attenuationMetric === leadFilter.attenuationMetric &&
+          cmpOrdinalSensor(r.entryId, leadFilter.entryId) < 0)
+      ) {
+        leadFilter = r;
+      }
+    }
+  }
+
+  const totalPacks = packMetas.length;
+  const readyPackCount = packMetas.filter((p) => p.ready).length;
+  const blockedPackCount = totalPacks - readyPackCount;
+  const totalEntries = rows.length;
+
+  const roleCounts: Record<SensorEwRole, number> = {
+    sight: sightCount,
+    jammer: jammerCount,
+    filter: filterCount,
+  };
+  const coveredRoles = ALL_EW_ROLES.filter((r) => roleCounts[r] > 0);
+  const missingRoles = ALL_EW_ROLES.filter((r) => roleCounts[r] === 0);
+  const hasFullEwTriad = sightCount > 0 && jammerCount > 0 && filterCount > 0;
+
+  const sightClearM = totalEntries === 0 ? 0 : (leadSight ? leadSight.clearRangeM : REF_SIGHT_CLEAR_GROUND_M);
+  const sightAtten = leadSight ? leadSight.attenuationMetric : REF_SIGHT_ATTENUATION;
+  const jamSigPm = leadJammer ? leadJammer.signaturePermille : REF_JAM_SIG_PERMILLE;
+  const jamAtten = leadJammer ? leadJammer.attenuationMetric : REF_JAM_ATTENUATION;
+  const filterSigRecPm = leadFilter ? leadFilter.signaturePermille : REF_FILTER_SIG_PERMILLE;
+  const filterAtten = leadFilter ? leadFilter.attenuationMetric : REF_FILTER_ATTENUATION;
+
+  const triadClearRangeM = sightClearM;
+  const triadJammedOnePodRangeM =
+    triadClearRangeM > 0 ? Math.floor((triadClearRangeM * jamSigPm) / 1000) : 0;
+  const onePodFilteredPm = Math.min(1000, jamSigPm + filterSigRecPm);
+  const triadBurnThroughOnePodRangeM =
+    triadClearRangeM > 0 ? Math.floor((triadClearRangeM * onePodFilteredPm) / 1000) : 0;
+  const twoPodJamPm = Math.floor((jamSigPm * jamSigPm) / 1000);
+  const twoPodFilteredPm = Math.min(1000, twoPodJamPm + filterSigRecPm);
+  const triadBurnThroughTwoPodsRangeM =
+    triadClearRangeM > 0 ? Math.floor((triadClearRangeM * twoPodFilteredPm) / 1000) : 0;
+  const triadRestoresLightWoods =
+    totalEntries > 0 && jammedAttenuationBudget(sightAtten, jamAtten, filterAtten) >= LIGHT_WOODS_OPACITY;
+  const filterNetRecoveryPct =
+    triadClearRangeM > 0
+      ? roundIntAwaySensor(((triadBurnThroughOnePodRangeM - triadJammedOnePodRangeM) / triadClearRangeM) * 100)
+      : 0;
+  const countermeasureBalanced =
+    hasFullEwTriad &&
+    triadClearRangeM > 0 &&
+    triadJammedOnePodRangeM <= Math.floor(triadClearRangeM * 0.7) &&
+    triadBurnThroughOnePodRangeM > triadJammedOnePodRangeM &&
+    triadBurnThroughOnePodRangeM < triadClearRangeM;
+
+  const findings: SensorEwSuiteFinding[] = [];
+  if (totalEntries === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_SENSOR_EW_SUITE",
+      targetId: "suite",
+      message: "No valid sensor or electronic-warfare packs were supplied to audit.",
+    });
+  } else {
+    for (const pm of packMetas) {
+      if (!pm.ready) {
+        findings.push({
+          severity: "error",
+          code: "SENSOR_PACK_NOT_READY",
+          targetId: pm.packId,
+          message: `Sensor pack '${pm.packId}' is not release-ready (Grade ${pm.grade} ${pm.readinessScore}%, ${pm.errorCount}e/${pm.warningCount}w).`,
+        });
+      }
+    }
+
+    const sortedIds = Array.from(sensorIdOwners.keys()).sort(cmpOrdinalSensor);
+    for (const sid of sortedIds) {
+      const owners = sensorIdOwners.get(sid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalSensor);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_SENSOR_ID",
+          targetId: sid,
+          message: `Duplicate sensor entry '${sid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    const sortedLabels = Array.from(labelOwners.keys()).sort(cmpOrdinalSensor);
+    for (const lk of sortedLabels) {
+      const bucket = labelOwners.get(lk)!;
+      if (bucket.ids.length > 1) {
+        const sortedIdsForLbl = [...bucket.ids].sort(cmpOrdinalSensor);
+        findings.push({
+          severity: "warning",
+          code: "DUPLICATE_SENSOR_LABEL",
+          targetId: sortedIdsForLbl[0] ?? lk,
+          message: `Duplicate sensor label '${bucket.display}' shared by: ${sortedIdsForLbl.join(", ")}.`,
+        });
+      }
+    }
+
+    for (const mr of missingRoles) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_EW_ROLE",
+        targetId: mr,
+        message: `Sensor suite has zero '${mr}' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.`,
+      });
+    }
+
+    if (hasFullEwTriad && triadClearRangeM > 0 && triadBurnThroughOnePodRangeM >= triadClearRangeM) {
+      findings.push({
+        severity: "warning",
+        code: "FULL_CANCEL_FILTER_SUITE",
+        targetId: leadFilter?.entryId ?? "filter",
+        message: `Lead filter '${leadFilter?.entryId ?? "filter"}' fully cancels jamming (${triadBurnThroughOnePodRangeM}m >= ${triadClearRangeM}m clear); Doc 16 requires partial recovery only.`,
+      });
+    }
+
+    if (
+      hasFullEwTriad &&
+      triadClearRangeM > 0 &&
+      triadJammedOnePodRangeM > Math.floor(triadClearRangeM * 0.7)
+    ) {
+      findings.push({
+        severity: "warning",
+        code: "WEAK_JAMMER_SUPPRESSION_SUITE",
+        targetId: leadJammer?.entryId ?? "jammer",
+        message: `Lead jammer '${leadJammer?.entryId ?? "jammer"}' leaves ${triadJammedOnePodRangeM}m of ${triadClearRangeM}m clear detection (< 30% suppression).`,
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const suiteScore =
+    totalEntries === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
+  const grade = sensorSuiteGradeForScore(suiteScore);
+
+  const summary = `Sensor EW Suite Grade ${grade} (${suiteScore}%) · ${totalEntries} entry(s) in ${totalPacks} pack(s) · ${sightCount} sight / ${jammerCount} jammer / ${filterCount} filter · Triad ${triadClearRangeM}m -> ${triadJammedOnePodRangeM}m -> ${triadBurnThroughOnePodRangeM}m (+${filterNetRecoveryPct}%) · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Suite:** ${totalEntries} entry(s) across ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready) · ${sightCount} sight / ${jammerCount} jammer / ${filterCount} filter`,
+    `- **Role Coverage:** ${coveredRoles.length}/3 (${coveredRoles.length > 0 ? coveredRoles.join(", ") : "none"}) · full triad: ${hasFullEwTriad ? "yes" : "no"}`,
+    `- **Cross-Pack Triad Duel:** ${triadClearRangeM} m clear -> ${triadJammedOnePodRangeM} m (1 pod) -> ${triadBurnThroughOnePodRangeM} m (1 pod + filter, +${filterNetRecoveryPct}%) · 2 pods + filter: ${triadBurnThroughTwoPodsRangeM} m · light woods restored: ${triadRestoresLightWoods ? "yes" : "no"} · balanced: ${countermeasureBalanced ? "yes" : "no"}`,
+  ];
+
+  if (rows.length > 0) {
+    mdLines.push(
+      "",
+      "### Sensor & Countermeasure Roster (Weakest First)",
+      "",
+      "| Entry | Role | Clear | 1-Pod Jammed | 1-Pod Filtered | Atten | Sig (pm) | Pack Score |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const r of rows) {
+      mdLines.push(
+        `| \`${r.entryId}\` (${r.label}) | ${r.role} | ${r.clearRangeM} m | ${r.jammedOnePodRangeM} m | ${r.burnThroughOnePodRangeM} m | ${r.attenuationMetric} | ${r.signaturePermille} | ${r.packReadinessScore}% |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalPacks,
+    readyPackCount,
+    blockedPackCount,
+    totalEntries,
+    sightCount,
+    jammerCount,
+    filterCount,
+    coveredRoles,
+    missingRoles,
+    hasFullEwTriad,
+    leadSightId: leadSight?.entryId ?? "",
+    leadJammerId: leadJammer?.entryId ?? "",
+    leadFilterId: leadFilter?.entryId ?? "",
+    triadClearRangeM,
+    triadJammedOnePodRangeM,
+    triadBurnThroughOnePodRangeM,
+    triadBurnThroughTwoPodsRangeM,
+    triadRestoresLightWoods,
+    filterNetRecoveryPct,
+    countermeasureBalanced,
+    errorCount,
+    warningCount,
+    suiteScore,
+    grade,
+    entries: rows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

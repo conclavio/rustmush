@@ -330,6 +330,7 @@ import {
   analyzeSensorEwMatrix,
   analyzeSensorEwPackReadiness,
   applySensorEwPreset,
+  auditCatalogSensorEwSuite,
   healSensorEwPack,
   simulateSensorDetectionEnvelope,
   type SensorEwPresetId,
@@ -11272,6 +11273,14 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const gwaSec = FIXTURE.catalogWeaponArsenalMatrix;
       expect(auditCatalogWeaponArsenal(gwaSec.balancedArsenal)).toEqual(gwaSec.expectedBalanced);
       expect(auditCatalogWeaponArsenal(gwaSec.degradedArsenal)).toEqual(gwaSec.expectedDegraded);
+    }
+
+    // Multi-Pack Sensor & Electronic Warfare Suite Coverage & Countermeasure Parity Matrix (engine #150)
+    {
+      const sewSec = FIXTURE.catalogSensorEwSuiteMatrix;
+      expect(auditCatalogSensorEwSuite(sewSec.shippedTriadPacks)).toEqual(sewSec.expectedShipped);
+      expect(auditCatalogSensorEwSuite(sewSec.degradedTriadPacks)).toEqual(sewSec.expectedDegraded);
+      expect(auditCatalogSensorEwSuite(sewSec.partialSightOnlyPacks)).toEqual(sewSec.expectedPartial);
     }
   });
 });

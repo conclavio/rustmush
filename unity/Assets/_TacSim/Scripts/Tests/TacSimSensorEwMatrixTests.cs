@@ -185,6 +185,36 @@ namespace TacSim.Tests
             Assert.IsTrue(view.LastSensorEwPackReadiness.ReadyForRelease);
             Assert.AreEqual(0, view.LastSensorEwPackReadiness.AutoFixableCount);
             Assert.IsFalse(TacSimSensorEwMatrixModel.HealPack(committed).Changed);
+
+            Assert.IsNotNull(view.LastCatalogSensorEwSuite);
+            Assert.AreEqual(1, view.LastCatalogSensorEwSuite.TotalPacks);
+            Assert.AreEqual(1, view.LastCatalogSensorEwSuite.FilterCount);
+            StringAssert.Contains("Sensor EW Suite Grade", view.TelemetryText);
+
+            var jamDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.ecm_mk1"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.sensor.ecm_mk1"": {
+                        ""kind"": ""sensor"",
+                        ""def"": {
+                            ""label"": ""Mk1 Jammer"",
+                            ""max_range_cells"": 1,
+                            ""jamming"": { ""radius_cells"": 6, ""attenuation_cost"": 25, ""signature_permille"": 150 }
+                        }
+                    }
+                }
+            }");
+            view.Refresh(jamDoc, "tacsim.sensor.ecm_mk1", new ContentStudioCatalog());
+            Assert.IsNotNull(view.LastCatalogSensorEwSuite);
+            Assert.AreEqual(1, view.LastCatalogSensorEwSuite.JammerCount);
+            StringAssert.Contains("Sensor EW Suite Grade", view.TelemetryText);
+
+            var emptySuite = TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(
+                new System.Collections.Generic.List<TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput>());
+            Assert.AreEqual(0, emptySuite.SuiteScore);
+            Assert.AreEqual("F", emptySuite.Grade);
+            Assert.AreEqual(1, emptySuite.Findings.Count);
+            Assert.AreEqual("EMPTY_SENSOR_EW_SUITE", emptySuite.Findings[0].Code);
         }
     }
 }
