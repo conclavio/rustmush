@@ -30823,6 +30823,58 @@ namespace TacSim.UI
             plan.Rules.Add(new SkyChartPanelRuleRow { Id = "sixteen_body_glyphs_shared_moon_cells_and_vantage_priority", Label = "16 Named Body Glyphs, Parent-Cell Moons & Viewer-Vantage Priority", ValueText = "16 body letters · Sun * · orbit . · route : · viewer body drawn last over neighbors", Detail = "Sixteen core lane bodies claim fixed glyphs while moons share their parent's cell without cluttering the map; nearest bodies claim cells first, except the viewer's own vantage body which always renders last so neighbors never hide your port." });
             return plan;
         }
+
+        public static FrozenQuestCatalogBoundsRulesPlan BuildFrozenQuestCatalogBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FrozenQuestCatalogBoundsRulesPlan
+            {
+                SchemaVersion = 1,
+                MaxQuests = 128,
+                MaxQuestsPerNpc = 8,
+                MaxCheckpoints = 8,
+                MaxRestarts = 32,
+                MaxRevision = 330,
+                MaxQuestCatalogBytes = 65536,
+                MaxRecordBytes = 24576,
+                ClosedObjectiveKindsCount = 12,
+                ClosedPrerequisiteVariantsCount = 3,
+                Status = "frozen_quest_catalog_bounds_rules_ready",
+                StatusLabel = "128 Quests (8/NPC) · 8 Checkpoints · 32 Restarts (Rev 330) · 64 KiB Cap · 12 Closed Objectives",
+                AdvisoryNote = "Authored quest catalogs (schema v1) cap at 128 quests (8 per NPC) and 64 KiB (24 KiB per player record), bounding each quest to 8 checkpoints, 32 restarts (max revision 330), 3 prerequisite kinds, and 12 closed objective kinds.",
+                CheckQuestCommand = "+quest",
+                CheckMarketCommand = "+market",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new FrozenQuestCatalogBoundsRuleRow { Id = "frozen_quest_catalog_capacity_and_byte_caps", Label = "Frozen Quest Catalog Bounds (128 Quests, 8/NPC & 64 KiB Catalog Cap)", ValueText = "Schema v1 · 128 quests · 8 per NPC · 64 KiB catalog · 12 KiB def · 24 KiB record · 32 KiB index", Detail = "Authored quest catalogs are strictly bounded at 128 quests total (at most 8 per NPC) and 64 KiB (65,536 bytes) serialized, with per-item caps of 2,048 bytes detail, 12 KiB definition, 24 KiB player record, and 32 KiB index." });
+            plan.Rules.Add(new FrozenQuestCatalogBoundsRuleRow { Id = "bounded_checkpoints_restarts_and_monotonic_revision_cap", Label = "8 Checkpoints, 32 Restarts & Exact 330 Max Revision Budget", ValueText = "Max 8 checkpoints · max 32 restarts · max revision (8+2)*(32+1) = 330", Detail = "Each quest allows at most 8 checkpoints and 32 restarts, deriving an exact monotonic revision ceiling of 330 so quest progress ledgers remain strictly bounded over arbitrary replay." });
+            plan.Rules.Add(new FrozenQuestCatalogBoundsRuleRow { Id = "twelve_closed_objective_kinds_and_three_prerequisites", Label = "12 Closed Objective Kinds, 3 Prerequisites & Group/Path Branching", ValueText = "12 objectives (Trade, Mine, Refit, Survey, Passage, Co-op Enrollment, etc.) · 3 prereqs · QuestChoice", Detail = "Objectives draw strictly from 12 closed kinds (Observation, Co-op Enrollment, Survey Commission, Trade, Market Purchase, Market Sale, Ship Refit, Surface Mine, Passenger, Contact, Paid Passage, Survey) with 3 closed prerequisite types (Paid Passage, Open, Completed) and structured group/path choice branching." });
+            return plan;
+        }
+
+        public static SpaceWeaponsMountsRulesPlan BuildSpaceWeaponsMountsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceWeaponsMountsRulesPlan
+            {
+                MountFamiliesCount = 4,
+                LaserModesCount = 2,
+                DefaultTorpedoMaxFlightMs = 90000,
+                DefaultTorpedoIntegrity = 100,
+                DefaultPdcCooldownMs = 500,
+                DefaultPdcDamagePerBurst = 50,
+                RunsOnOneToOneWallTime = true,
+                LaserSwitchPreservesOffenseCycleFloor = true,
+                Status = "space_weapons_mounts_rules_ready",
+                StatusLabel = "4 Space Mount Families · 1:1 Wall Time · Dual-Mode Laser Anti-Bypass · 90 s Torpedo · 500 ms PDC",
+                AdvisoryNote = "Local space bubbles run on 1:1 wall time with 4 authored mount families (torpedo tubes with 90 s flight cap & 100 integrity, dual-mode Offense/Defense lasers with diffraction falloff and persistent offense-cycle floor across switches, unguided spinal railguns, and automatic 500 ms / 50-dmg PDC rotaries).",
+                CheckShipCommand = "+ship",
+                CheckBayShipCommand = "+bay ship",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new SpaceWeaponsMountsRuleRow { Id = "four_authored_space_mount_families_on_wall_time", Label = "4 Authored Space Mount Families on 1:1 Wall Time (Never Hardcoded)", ValueText = "Torpedo tubes · dual-mode laser turrets · unguided spinal railguns · auto PDC rotaries", Detail = "All local space bubble combat steps on 1:1 wall time across 4 authored mount families loaded strictly from space_mount rows and hull space_fit: guided torpedo tubes, instant-hit laser turrets, unguided spinal railguns immune to point defense, and automatic point-defense rotaries." });
+            plan.Rules.Add(new SpaceWeaponsMountsRuleRow { Id = "dual_mode_laser_diffraction_and_anti_bypass_cycle_persistence", Label = "Dual-Mode Laser Diffraction Falloff & Anti-Bypass Mode-Switch Cycle", ValueText = "D(R) = floor(D0 * R0^2 / (R0^2 + R^2)) · offense cycle runs behind defense switch", Detail = "Laser pulses attenuate with diffraction falloff D0 * R0^2 / (R0^2 + R^2) (zero past max range) and add hull heat per shot; switching to Defense keeps the remaining offense cycle ticking behind it so toggling modes can never cheat the firing floor." });
+            plan.Rules.Add(new SpaceWeaponsMountsRuleRow { Id = "torpedo_flight_cap_pdc_defaults_and_compact_magazine_accounting", Label = "90 s Torpedo Cap, Automatic PDC Bursts (500 ms / 50 dmg) & Compact Magazines", ValueText = "90,000 ms torpedo flight · 100 integrity · 500 ms PDC burst (50 dmg) · fired_since_full tracks max", Detail = "Guided torpedoes inherit launcher velocity with a 90,000 ms (90 s) flight cap and 100 default integrity, countered by automatic PDC bursts (500 ms cooldown, 50 damage/burst) or defense-mode lasers, while fired_since_full preserves magazine_max for mind reads while keeping idle saves compact." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41860,5 +41912,61 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart";
         public string CheckShipCommand = "+ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class FrozenQuestCatalogBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FrozenQuestCatalogBoundsRulesPlan
+    {
+        public int SchemaVersion = 1;
+        public int MaxQuests = 128;
+        public int MaxQuestsPerNpc = 8;
+        public int MaxCheckpoints = 8;
+        public int MaxRestarts = 32;
+        public int MaxRevision = 330;
+        public int MaxQuestCatalogBytes = 65536;
+        public int MaxRecordBytes = 24576;
+        public int ClosedObjectiveKindsCount = 12;
+        public int ClosedPrerequisiteVariantsCount = 3;
+        public List<FrozenQuestCatalogBoundsRuleRow> Rules { get; } = new List<FrozenQuestCatalogBoundsRuleRow>();
+        public string Status = "frozen_quest_catalog_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckQuestCommand = "+quest";
+        public string CheckMarketCommand = "+market";
+        public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class SpaceWeaponsMountsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceWeaponsMountsRulesPlan
+    {
+        public int MountFamiliesCount = 4;
+        public int LaserModesCount = 2;
+        public int DefaultTorpedoMaxFlightMs = 90000;
+        public int DefaultTorpedoIntegrity = 100;
+        public int DefaultPdcCooldownMs = 500;
+        public int DefaultPdcDamagePerBurst = 50;
+        public bool RunsOnOneToOneWallTime = true;
+        public bool LaserSwitchPreservesOffenseCycleFloor = true;
+        public List<SpaceWeaponsMountsRuleRow> Rules { get; } = new List<SpaceWeaponsMountsRuleRow>();
+        public string Status = "space_weapons_mounts_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckBayShipCommand = "+bay ship";
+        public string CheckMindsCommand = "+minds";
     }
 }

@@ -2283,6 +2283,15 @@ namespace TacSim.UI
         private Button _skyChtMarketBtn;
         public TrialPhysicalMeterRulesPlan LatestTrialPhysicalMeterRules { get; private set; }
         public SkyChartPanelRulesPlan LatestSkyChartPanelRules { get; private set; }
+        // Wave VM (PR 200 MILESTONE): Frozen Quest Catalog Bounds + 1:1 Wall-Time Space Combat Mounts
+        private Button _qstMdlQuestBtn;
+        private Button _qstMdlMarketBtn;
+        private Button _qstMdlPassageBtn;
+        private Button _spcWpnShipBtn;
+        private Button _spcWpnBayBtn;
+        private Button _spcWpnMindsBtn;
+        public FrozenQuestCatalogBoundsRulesPlan LatestFrozenQuestCatalogBoundsRules { get; private set; }
+        public SpaceWeaponsMountsRulesPlan LatestSpaceWeaponsMountsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4549,6 +4558,12 @@ namespace TacSim.UI
                 "sky_cht_chart" => _skyChtChartBtn,
                 "sky_cht_ship" => _skyChtShipBtn,
                 "sky_cht_market" => _skyChtMarketBtn,
+                "qst_mdl_quest" => _qstMdlQuestBtn,
+                "qst_mdl_market" => _qstMdlMarketBtn,
+                "qst_mdl_passage" => _qstMdlPassageBtn,
+                "spc_wpn_ship" => _spcWpnShipBtn,
+                "spc_wpn_bay" => _spcWpnBayBtn,
+                "spc_wpn_minds" => _spcWpnMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7316,6 +7331,14 @@ namespace TacSim.UI
             _skyChtChartBtn = null;
             _skyChtShipBtn = null;
             _skyChtMarketBtn = null;
+            LatestFrozenQuestCatalogBoundsRules = null;
+            LatestSpaceWeaponsMountsRules = null;
+            _qstMdlQuestBtn = null;
+            _qstMdlMarketBtn = null;
+            _qstMdlPassageBtn = null;
+            _spcWpnShipBtn = null;
+            _spcWpnBayBtn = null;
+            _spcWpnMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13610,6 +13633,14 @@ namespace TacSim.UI
             _skyChtChartBtn = null;
             _skyChtShipBtn = null;
             _skyChtMarketBtn = null;
+            LatestFrozenQuestCatalogBoundsRules = null;
+            LatestSpaceWeaponsMountsRules = null;
+            _qstMdlQuestBtn = null;
+            _qstMdlMarketBtn = null;
+            _qstMdlPassageBtn = null;
+            _spcWpnShipBtn = null;
+            _spcWpnBayBtn = null;
+            _spcWpnMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21425,6 +21456,37 @@ namespace TacSim.UI
                 SetRect(_skyChtShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _skyChtMarketBtn = CreateButton(skycVl.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(skyMarketCmdVl));
                 SetRect(_skyChtMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VM (PR 200 MILESTONE): Frozen Quest Catalog Bounds + 1:1 Wall-Time Space Combat Mounts
+                LatestFrozenQuestCatalogBoundsRules = TacSimEconomyParsers.BuildFrozenQuestCatalogBoundsRulesAdvisor(tradeForIndustry);
+                var qstVm = LatestFrozenQuestCatalogBoundsRules;
+                var qstcVm = CreateCardRow(_industryOrderCardsRoot, "FrozenQuestCatalogBoundsCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var qstlVm = CreateText(qstcVm.transform, $"[QUEST CATALOG: {qstVm.StatusLabel}] {qstVm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(qstlVm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string qstQuestCmdVm = qstVm.CheckQuestCommand;
+                string qstMarketCmdVm = qstVm.CheckMarketCommand;
+                string qstPassageCmdVm = qstVm.CheckPassageCommand;
+                _qstMdlQuestBtn = CreateButton(qstcVm.transform, "QUEST", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(qstQuestCmdVm));
+                SetRect(_qstMdlQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _qstMdlMarketBtn = CreateButton(qstcVm.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qstMarketCmdVm));
+                SetRect(_qstMdlMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _qstMdlPassageBtn = CreateButton(qstcVm.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qstPassageCmdVm));
+                SetRect(_qstMdlPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSpaceWeaponsMountsRules = TacSimEconomyParsers.BuildSpaceWeaponsMountsRulesAdvisor(tradeForIndustry);
+                var wpnVm = LatestSpaceWeaponsMountsRules;
+                var wpncVm = CreateCardRow(_industryOrderCardsRoot, "SpaceWeaponsMountsCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var wpnlVm = CreateText(wpncVm.transform, $"[SPACE MOUNTS: {wpnVm.StatusLabel}] {wpnVm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wpnlVm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wpnShipCmdVm = wpnVm.CheckShipCommand;
+                string wpnBayCmdVm = wpnVm.CheckBayShipCommand;
+                string wpnMindsCmdVm = wpnVm.CheckMindsCommand;
+                _spcWpnShipBtn = CreateButton(wpncVm.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wpnShipCmdVm));
+                SetRect(_spcWpnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spcWpnBayBtn = CreateButton(wpncVm.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnBayCmdVm));
+                SetRect(_spcWpnBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spcWpnMindsBtn = CreateButton(wpncVm.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnMindsCmdVm));
+                SetRect(_spcWpnMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -421,6 +421,8 @@ import {
   buildSquadOrderSemanticsRulesAdvisor,
   buildTrialPhysicalMeterRulesAdvisor,
   buildSkyChartPanelRulesAdvisor,
+  buildFrozenQuestCatalogBoundsRulesAdvisor,
+  buildSpaceWeaponsMountsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10405,5 +10407,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sky.checkChartCommand).toBe("+chart");
     expect(sky.checkShipCommand).toBe("+ship");
     expect(sky.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave VM: exposes frozen quest catalog bounds (128 quests, 8 checkpoints, 32 restarts, 12 objectives) and 1:1 wall-time space weapons mounts rules", () => {
+    // 1. Frozen Authored Quest Catalog Bounds
+    const qst = buildFrozenQuestCatalogBoundsRulesAdvisor({});
+    expect(qst.status).toBe("frozen_quest_catalog_bounds_rules_ready");
+    expect(qst.schemaVersion).toBe(1);
+    expect(qst.maxQuests).toBe(128);
+    expect(qst.maxQuestsPerNpc).toBe(8);
+    expect(qst.maxCheckpoints).toBe(8);
+    expect(qst.maxRestarts).toBe(32);
+    expect(qst.maxRevision).toBe(330);
+    expect(qst.maxQuestCatalogBytes).toBe(65536);
+    expect(qst.maxRecordBytes).toBe(24576);
+    expect(qst.closedObjectiveKindsCount).toBe(12);
+    expect(qst.closedPrerequisiteVariantsCount).toBe(3);
+    expect(qst.rules).toHaveLength(3);
+    expect(qst.checkQuestCommand).toBe("+quest");
+    expect(qst.checkMarketCommand).toBe("+market");
+    expect(qst.checkPassageCommand).toBe("+passage");
+
+    // 2. 1:1 Wall-Time Space Combat Mounts
+    const wpn = buildSpaceWeaponsMountsRulesAdvisor({});
+    expect(wpn.status).toBe("space_weapons_mounts_rules_ready");
+    expect(wpn.mountFamiliesCount).toBe(4);
+    expect(wpn.laserModesCount).toBe(2);
+    expect(wpn.defaultTorpedoMaxFlightMs).toBe(90000);
+    expect(wpn.defaultTorpedoIntegrity).toBe(100);
+    expect(wpn.defaultPdcCooldownMs).toBe(500);
+    expect(wpn.defaultPdcDamagePerBurst).toBe(50);
+    expect(wpn.runsOnOneToOneWallTime).toBe(true);
+    expect(wpn.laserSwitchPreservesOffenseCycleFloor).toBe(true);
+    expect(wpn.rules).toHaveLength(3);
+    expect(wpn.checkShipCommand).toBe("+ship");
+    expect(wpn.checkBayShipCommand).toBe("+bay ship");
+    expect(wpn.checkMindsCommand).toBe("+minds");
   });
 });
