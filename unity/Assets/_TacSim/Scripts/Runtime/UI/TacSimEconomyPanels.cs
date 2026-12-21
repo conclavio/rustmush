@@ -2607,6 +2607,15 @@ namespace TacSim.UI
         private Button _prtRelMarketBtn;
         public SurfaceMineYieldPaceRulesPlan LatestSurfaceMineYieldPaceRules { get; private set; }
         public PortPublicDeskAffiliationsRulesPlan LatestPortPublicDeskAffiliationsRules { get; private set; }
+        // Wave WW (PR 236): Core Die-Certificate Provenance + Lexical Mind Source Identity Normalization
+        private Button _mndPrvCoreBtn;
+        private Button _mndPrvMindsBtn;
+        private Button _mndPrvMarketBtn;
+        private Button _mndNrmMindsBtn;
+        private Button _mndNrmPlansBtn;
+        private Button _mndNrmCoreBtn;
+        public CoreDieCertificateProvenanceRulesPlan LatestCoreDieCertificateProvenanceRules { get; private set; }
+        public MindSourceNormalizationRulesPlan LatestMindSourceNormalizationRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5089,6 +5098,12 @@ namespace TacSim.UI
                 "prt_rel_coop" => _prtRelCoopBtn,
                 "prt_rel_survey" => _prtRelSurveyBtn,
                 "prt_rel_market" => _prtRelMarketBtn,
+                "mnd_prv_core" => _mndPrvCoreBtn,
+                "mnd_prv_minds" => _mndPrvMindsBtn,
+                "mnd_prv_market" => _mndPrvMarketBtn,
+                "mnd_nrm_minds" => _mndNrmMindsBtn,
+                "mnd_nrm_plans" => _mndNrmPlansBtn,
+                "mnd_nrm_core" => _mndNrmCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8144,6 +8159,14 @@ namespace TacSim.UI
             _prtRelCoopBtn = null;
             _prtRelSurveyBtn = null;
             _prtRelMarketBtn = null;
+            LatestCoreDieCertificateProvenanceRules = null;
+            LatestMindSourceNormalizationRules = null;
+            _mndPrvCoreBtn = null;
+            _mndPrvMindsBtn = null;
+            _mndPrvMarketBtn = null;
+            _mndNrmMindsBtn = null;
+            _mndNrmPlansBtn = null;
+            _mndNrmCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14726,6 +14749,14 @@ namespace TacSim.UI
             _prtRelCoopBtn = null;
             _prtRelSurveyBtn = null;
             _prtRelMarketBtn = null;
+            LatestCoreDieCertificateProvenanceRules = null;
+            LatestMindSourceNormalizationRules = null;
+            _mndPrvCoreBtn = null;
+            _mndPrvMindsBtn = null;
+            _mndPrvMarketBtn = null;
+            _mndNrmMindsBtn = null;
+            _mndNrmPlansBtn = null;
+            _mndNrmCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23657,6 +23688,37 @@ namespace TacSim.UI
                 SetRect(_prtRelSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtRelMarketBtn = CreateButton(relcWv.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(relMarketCmdWv));
                 SetRect(_prtRelMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WW (PR 236): Core Die-Certificate Provenance + Lexical Mind Source Identity Normalization
+                LatestCoreDieCertificateProvenanceRules = TacSimEconomyParsers.BuildCoreDieCertificateProvenanceRulesAdvisor(tradeForIndustry);
+                var prvWw = LatestCoreDieCertificateProvenanceRules;
+                var prvcWw = CreateCardRow(_industryOrderCardsRoot, "CoreDieCertificateProvenanceCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var prvlWw = CreateText(prvcWw.transform, $"[CORE PROVENANCE: {prvWw.StatusLabel}] {prvWw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prvlWw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prvCoreCmdWw = prvWw.CheckCoreCommand;
+                string prvMindsCmdWw = prvWw.CheckMindsCommand;
+                string prvMarketCmdWw = prvWw.CheckMarketCommand;
+                _mndPrvCoreBtn = CreateButton(prvcWw.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prvCoreCmdWw));
+                SetRect(_mndPrvCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndPrvMindsBtn = CreateButton(prvcWw.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prvMindsCmdWw));
+                SetRect(_mndPrvMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndPrvMarketBtn = CreateButton(prvcWw.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prvMarketCmdWw));
+                SetRect(_mndPrvMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindSourceNormalizationRules = TacSimEconomyParsers.BuildMindSourceNormalizationRulesAdvisor(tradeForIndustry);
+                var nrmWw = LatestMindSourceNormalizationRules;
+                var nrmcWw = CreateCardRow(_industryOrderCardsRoot, "MindSourceNormalizationCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var nrmlWw = CreateText(nrmcWw.transform, $"[SOURCE NORM: {nrmWw.StatusLabel}] {nrmWw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(nrmlWw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string nrmMindsCmdWw = nrmWw.CheckMindsCommand;
+                string nrmPlansCmdWw = nrmWw.CheckPlansCommand;
+                string nrmCoreCmdWw = nrmWw.CheckCoreCommand;
+                _mndNrmMindsBtn = CreateButton(nrmcWw.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(nrmMindsCmdWw));
+                SetRect(_mndNrmMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndNrmPlansBtn = CreateButton(nrmcWw.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(nrmPlansCmdWw));
+                SetRect(_mndNrmPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndNrmCoreBtn = CreateButton(nrmcWw.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(nrmCoreCmdWw));
+                SetRect(_mndNrmCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

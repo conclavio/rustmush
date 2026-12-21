@@ -32537,6 +32537,50 @@ namespace TacSim.UI
             plan.Rules.Add(new PortPublicDeskAffiliationsRuleRow { Id = "public_affiliation_grants_zero_membership_or_intel_rights", Label = "Independent of Faction Membership & Intel Rights — Scoped Survey Factor Discovery", ValueText = "Zero membership, informant or intel authority · Only assigned non-hidden survey factor learns of completions", Detail = "Public desk affiliation carries no faction membership, informant principal status, or intel access; only the named, non-hidden public survey representative learns of a completed survey commission." });
             return plan;
         }
+
+        public static CoreDieCertificateProvenanceRulesPlan BuildCoreDieCertificateProvenanceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CoreDieCertificateProvenanceRulesPlan
+            {
+                ProvenanceKindsCount = 4,
+                DieClassesCount = 3,
+                CrossChecksEconomyBirthAndIndustryProof = true,
+                MismatchOrMissingCertificateYieldsUnknown = true,
+                ReadOnlyGrantsAndConsumesNothing = true,
+                Status = "core_die_certificate_provenance_rules_ready",
+                StatusLabel = "4 Provenance Kinds · 3 Die Classes · Economy + Industry Proof · Mismatch -> Unknown · Pure Read",
+                AdvisoryNote = "Core provenance verification cross-checks the economy's managed title birth against industry die certificates or uncertified lot issues across 3 die classes and 4 provenance outcomes, returning Unknown on any mismatch, missing record, or wrong module owner while mutating and granting nothing.",
+                CheckCoreCommand = "+core",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new CoreDieCertificateProvenanceRuleRow { Id = "cross_checks_economy_title_birth_against_industry_certificates", Label = "Cross-Checks Economy Core Title Birth Against Industry Die Certificates (3 Classes)", ValueText = "EconomyStore core_title_birth + mush_industry DieCertificates / UncertifiedDies · Classes I–III", Detail = "Provenance verification reads across two separate module owners—joining the economy's managed core title birth against the industry's retained die certificate (or uncertified staff issue by die lot) across die classes I, II, and III." });
+            plan.Rules.Add(new CoreDieCertificateProvenanceRuleRow { Id = "four_provenance_results_and_strict_mismatch_falls_to_unknown", Label = "4 Provenance Outcomes — Any Missing, Unreadable, or Disagreeing Record Returns Unknown", ValueText = "Certified { importer, grade } · Heirloom · Uncertified · Unknown · Operation, lot, class & source must match", Detail = "A core verifies across four provenance kinds only when operation ID, die lot, class, source, and module owners all agree; any missing proof, unreadable certificate, unmanaged title, frozen economy, or field mismatch resolves to Unknown." });
+            plan.Rules.Add(new CoreDieCertificateProvenanceRuleRow { Id = "pure_read_only_inspection_grants_and_consumes_nothing", Label = "Pure Read-Only Provenance Inspection Grants Nothing & Consumes Nothing", ValueText = "Zero state mutation · Zero authority grant · Vouches strictly for verified underlying records", Detail = "Inspecting a governed core's provenance is a strictly read-only check that never modifies state, grants no commercial right, consumes no asset, and vouches for nothing beyond the matching economy and industry records." });
+            return plan;
+        }
+
+        public static MindSourceNormalizationRulesPlan BuildMindSourceNormalizationRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindSourceNormalizationRulesPlan
+            {
+                MaxSourceBytes = 32768,
+                ScannerModesCount = 6,
+                NormalizesCrlfOnlyOutsideLiterals = true,
+                RetainsLoneCrPreservingLineCount = true,
+                LexicalBoundaryScannerNotSecondParser = true,
+                Status = "mind_source_normalization_rules_ready",
+                StatusLabel = "32 KiB Cap (No NUL) · 6 Lexical Modes · CRLF -> LF Outside Literals · Retains Lone CR · Linear Scan",
+                AdvisoryNote = "Mind source identity normalization enforces a 32 KiB limit (forbidding NUL bytes) across 6 non-recursive lexical modes, converting CRLF to LF strictly in code and comments while preserving literal bytes and lone CR intact and deferring malformed syntax to the Rhai compiler.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindSourceNormalizationRuleRow { Id = "thirty_two_kib_source_cap_and_nul_forbidden_before_scan", Label = "32 KiB Source Ceiling (NUL Forbidden) Across 6 Non-Recursive Lexical Modes", ValueText = "Max 32,768 B · Rejects NUL bytes · 6 modes (Code, Quoted, Backtick, Raw, LineComment, BlockComment)", Detail = "Source identity normalization bounds authored Rhai scripts to 32 KiB and forbids NUL bytes up front, tracking 6 lexical modes on a non-recursive stack including nested backtick interpolation braces." });
+            plan.Rules.Add(new MindSourceNormalizationRuleRow { Id = "normalizes_crlf_only_outside_literals_and_retains_lone_cr", Label = "Converts CRLF to LF Only in Code & Comments — Preserves Literals & Lone CR", ValueText = "String, backtick, escaped continuation & raw literal bytes copied verbatim · Lone CR kept intact", Detail = "Only carriage-return-line-feed pairs in code and comments collapse to line-feed; literal string bytes and escaped continuations copy untouched without decoding escapes, and lone CR stays verbatim so line counts and columns never shift." });
+            plan.Rules.Add(new MindSourceNormalizationRuleRow { Id = "linear_lexical_boundary_scanner_defers_syntax_errors_to_compiler", Label = "Linear Lexical Boundary Scanner Defers Malformed Syntax to Rhai Compiler", ValueText = "Consumes raw hash runs once (linear time) · Preserves unfinished syntax for exact compiler diagnostics", Detail = "The normalizer acts strictly as a linear-time lexical boundary scanner—consuming raw-string hash runs once to prevent quadratic rescanning—while leaving malformed or unfinished syntax intact for the Rhai compiler's real diagnostics." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45432,5 +45476,53 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckSurveyCommand = "+survey";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class CoreDieCertificateProvenanceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CoreDieCertificateProvenanceRulesPlan
+    {
+        public int ProvenanceKindsCount = 4;
+        public int DieClassesCount = 3;
+        public bool CrossChecksEconomyBirthAndIndustryProof = true;
+        public bool MismatchOrMissingCertificateYieldsUnknown = true;
+        public bool ReadOnlyGrantsAndConsumesNothing = true;
+        public List<CoreDieCertificateProvenanceRuleRow> Rules { get; } = new List<CoreDieCertificateProvenanceRuleRow>();
+        public string Status = "core_die_certificate_provenance_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class MindSourceNormalizationRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindSourceNormalizationRulesPlan
+    {
+        public int MaxSourceBytes = 32768;
+        public int ScannerModesCount = 6;
+        public bool NormalizesCrlfOnlyOutsideLiterals = true;
+        public bool RetainsLoneCrPreservingLineCount = true;
+        public bool LexicalBoundaryScannerNotSecondParser = true;
+        public List<MindSourceNormalizationRuleRow> Rules { get; } = new List<MindSourceNormalizationRuleRow>();
+        public string Status = "mind_source_normalization_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
     }
 }

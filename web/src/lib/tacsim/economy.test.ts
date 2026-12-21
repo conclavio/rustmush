@@ -493,6 +493,8 @@ import {
   buildSurveyStandingReceiptsRulesAdvisor,
   buildSurfaceMineYieldPaceRulesAdvisor,
   buildPortPublicDeskAffiliationsRulesAdvisor,
+  buildCoreDieCertificateProvenanceRulesAdvisor,
+  buildMindSourceNormalizationRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11615,5 +11617,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rel.checkCoopCommand).toBe("+coop");
     expect(rel.checkSurveyCommand).toBe("+survey");
     expect(rel.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave WW: exposes core die-certificate provenance (4 outcomes, 3 classes, mismatch -> Unknown) and lexical source normalization (32 KiB, 6 modes) rules", () => {
+    // 1. Core Die-Certificate Provenance Verification
+    const prv = buildCoreDieCertificateProvenanceRulesAdvisor({});
+    expect(prv.status).toBe("core_die_certificate_provenance_rules_ready");
+    expect(prv.provenanceKindsCount).toBe(4);
+    expect(prv.dieClassesCount).toBe(3);
+    expect(prv.crossChecksEconomyBirthAndIndustryProof).toBe(true);
+    expect(prv.mismatchOrMissingCertificateYieldsUnknown).toBe(true);
+    expect(prv.readOnlyGrantsAndConsumesNothing).toBe(true);
+    expect(prv.rules).toHaveLength(3);
+    expect(prv.checkCoreCommand).toBe("+core");
+    expect(prv.checkMindsCommand).toBe("+minds");
+    expect(prv.checkMarketCommand).toBe("+market");
+
+    // 2. Lexical Mind Source Identity Normalization
+    const nrm = buildMindSourceNormalizationRulesAdvisor({});
+    expect(nrm.status).toBe("mind_source_normalization_rules_ready");
+    expect(nrm.maxSourceBytes).toBe(32768);
+    expect(nrm.scannerModesCount).toBe(6);
+    expect(nrm.normalizesCrlfOnlyOutsideLiterals).toBe(true);
+    expect(nrm.retainsLoneCrPreservingLineCount).toBe(true);
+    expect(nrm.lexicalBoundaryScannerNotSecondParser).toBe(true);
+    expect(nrm.rules).toHaveLength(3);
+    expect(nrm.checkMindsCommand).toBe("+minds");
+    expect(nrm.checkPlansCommand).toBe("+sortie/plans");
+    expect(nrm.checkCoreCommand).toBe("+core");
   });
 });
