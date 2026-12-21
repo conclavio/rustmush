@@ -626,6 +626,8 @@
     buildSimPersonnelCaptureRulesAdvisor,
     buildEconomyMoneyCensusRulesAdvisor,
     buildEconomyEscalationLadderRulesAdvisor,
+    buildEconomyRecurringObligationsRulesAdvisor,
+    buildEconomySweepTickRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4416,6 +4418,12 @@
   );
   const liveEconomyEscalationLadderRules = $derived(
     buildEconomyEscalationLadderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyRecurringObligationsRules = $derived(
+    buildEconomyRecurringObligationsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomySweepTickRules = $derived(
+    buildEconomySweepTickRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24647,6 +24655,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyEscalationLadderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Recurring Obligations &amp; Grace Caps (Max 254 · 28-Day Floor · Arrears)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyRecurringObligationsRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyRecurringObligationsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyRecurringObligationsRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="recurring obligations grace caps 254 limit 28 day player owed floor 32 history cap backlog forgiveness deterministic period keys and arrears rules">
+                  <div class="order-card-head">
+                    <strong>Recurring Obligations</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyRecurringObligationsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyRecurringObligationsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Single 30s Coarse Economy Sweep Tick &amp; Infallible Budgets</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomySweepTickRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomySweepTickRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomySweepTickRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="single 30s coarse economy sweep tick 64 cadences 64 gc 32 renotify 3 hold refusal 16 defer paging and level 3 freeze noop rules">
+                  <div class="order-card-head">
+                    <strong>Economy Sweep Tick</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomySweepTickRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomySweepTickRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

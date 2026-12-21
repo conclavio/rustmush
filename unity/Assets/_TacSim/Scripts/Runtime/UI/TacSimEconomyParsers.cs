@@ -33870,6 +33870,56 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyEscalationLadderRuleRow { Id = "bounded_1kib_diagnosis_4_commands_16_boot_cap_and_7_day_gc", Label = "1 KiB Diagnosis, Up to 4 Prefilled Commands, 16 Boot Cap & 7-Day GC", ValueText = "Max 1,024B context · Up to 4 prefilled commands · Max 16 boot alerts · Acknowledged records GC after 7 real days", Detail = "Level-2 and level-3 leaf records cap context at 1,024 bytes, attach up to 4 ready-to-run commands, cap boot-time alerts at 16 (still suspending excess broken subjects), skip unreadable leaf docs loudly without failing boot, and expire 7 real days after acknowledgment." });
             return plan;
         }
+
+        public static EconomyRecurringObligationsRulesPlan BuildEconomyRecurringObligationsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyRecurringObligationsRulesPlan
+            {
+                MaxObligationHistory = 32,
+                DefaultGracePeriods = 1,
+                MaxGracePeriods = 254,
+                PlayerOwedMinGrace = 28,
+                MaxSuspensionKeyBytes = 64,
+                BacklogsBeyondCatchUpForgivenNeverCharged = true,
+                PlayerOwedUnpaidAccruesOneTermArrears = true,
+                DeterministicPeriodKeyPreventsRestartDoubleCharge = true,
+                Status = "economy_recurring_obligations_rules_ready",
+                StatusLabel = "Grace 1..254 · Player Min 28 · 32 History · 64B Suspension Keys · Arrears",
+                AdvisoryNote = "Recurring obligations cap grace at 254 periods (with a 28-period floor on player-owed debts), forgive downtime backlogs past the catch-up cap, prevent restart double-charges with deterministic period keys, support multi-holder 64-byte suspension locks, and roll unpaid player-owed terms into arrears.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyRecurringObligationsRuleRow { Id = "grace_clamped_at_254_player_owed_28_day_floor_and_32_entry_history", Label = "Grace Capped at 254 Periods, 28-Day Player-Owed Floor & 32 History Entries", ValueText = "Default 1 grace · Max 254 periods (never 255 infinite) · Player-owed min 28 · History cap 32", Detail = "Recurring obligations default to 1 grace period, clamp grace to 254 on both construction and read so saturating addition never creates infinite grace, enforce a 28-period minimum grace for player-owed debts, and bound recorded history to 32 entries." });
+            plan.Rules.Add(new EconomyRecurringObligationsRuleRow { Id = "backlog_forgiveness_deterministic_period_keys_and_multi_holder_suspension", Label = "Downtime Backlog Forgiveness, Deterministic Keys & Multi-Holder Suspension", ValueText = "Excess backlog forgiven · Deterministic period key · Multi-holder 64B suspension keys", Detail = "Time-jump or downtime backlogs beyond the catch-up cap are forgiven rather than charged, deterministic period keys block restart double-billing, and multi-holder suspension keys (max 64 bytes) keep obligations paused until every holder resumes." });
+            plan.Rules.Add(new EconomyRecurringObligationsRuleRow { Id = "grace_to_delinquent_transition_and_one_term_player_owed_arrears", Label = "Grace-to-Delinquent Pool Exit & Player-Owed One-Term Arrears Accrual", ValueText = "Active -> Grace -> Delinquent (exits due pool) · Player-owed unpaid accrues one-term arrears", Detail = "Missed collections step through Grace into Delinquent and leave the active due pool, while unpaid player-owed periods accrue into a single-term arrears debt rather than silently forgiving owed balances." });
+            return plan;
+        }
+
+        public static EconomySweepTickRulesPlan BuildEconomySweepTickRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomySweepTickRulesPlan
+            {
+                SweepPeriodSecs = 30,
+                MaxCadencesPerSweep = 64,
+                MaxGcPerSweep = 64,
+                MaxRenotifyPerSweep = 32,
+                MaxHoldExpiryRefusals = 3,
+                MaxConsecutiveDefers = 16,
+                Level3FreezeTurnsSweepIntoNoOpWithoutAdvancingStamps = true,
+                SingleCoarseTickReplacesPerRecordTimersWithInfallibleMatch = true,
+                Status = "economy_sweep_tick_budgets_rules_ready",
+                StatusLabel = "30s Coarse Sweep · 64 Cadence/GC · 32 Renotify · 3 Hold Refusals · 16 Defers",
+                AdvisoryNote = "A single infallible 30-second coarse economy sweep handles up to 64 cadences, 64 GC cleanups, and 32 re-notifies per pass, pages stuck holds after 3 refusals or 16 consecutive defers (8 minutes), runs a one-time boot canon rescan, and becomes a stamp-preserving no-op under a level-3 freeze.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomySweepTickRuleRow { Id = "single_30s_coarse_sweep_tick_replaces_per_record_timers_with_bounded_budgets", Label = "Single 30s Coarse Sweep Tick With Per-Pass Work Budgets", ValueText = "30s coarse tick · Max 64 cadences · Max 64 GC · Max 32 re-notifies per sweep", Detail = "One 30-second coarse economy sweep replaces per-record timers by computing due work strictly from next-due stamps, capping each pass at 64 cadences, 64 garbage-collection cleanups, and 32 escalation re-notifications." });
+            plan.Rules.Add(new EconomySweepTickRuleRow { Id = "stuck_hold_3_refusal_page_and_16_consecutive_defer_loop_detector", Label = "3-Refusal Hold Expiry Paging & 16-Defer Transient Loop Ceiling", ValueText = "3 consecutive hold-expiry refusals -> page · 16 consecutive defers (8 min) -> page", Detail = "Repeatedly refused hold expiries page after 3 consecutive sweeps, and transient defer loops page after 16 consecutive sweeps (8 minutes at 30-second cadence) so stuck reservations never silently spin forever." });
+            plan.Rules.Add(new EconomySweepTickRuleRow { Id = "infallible_exhaustive_match_silent_routine_settlement_and_level_3_freeze_noop", Label = "Infallible World-Task Sweep, Boot Canon Rescan & Level-3 Freeze No-Op", ValueText = "Zero panics · Exhaustive error match · One-time boot canon rescan · Level-3 freeze no-op", Detail = "The sweep runs infallibly inside the world task with exhaustive error handling, stays silent during routine settlement, performs a one-time boot canon rescan, and turns every step into a clean no-op without advancing sweep stamps under a level-3 freeze." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48209,6 +48259,60 @@ namespace TacSim.UI
         public bool UnreadableLeafEscalationSkippedLoudlyAtBoot = true;
         public List<EconomyEscalationLadderRuleRow> Rules { get; } = new List<EconomyEscalationLadderRuleRow>();
         public string Status = "economy_escalation_ladder_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyRecurringObligationsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyRecurringObligationsRulesPlan
+    {
+        public int MaxObligationHistory = 32;
+        public int DefaultGracePeriods = 1;
+        public int MaxGracePeriods = 254;
+        public int PlayerOwedMinGrace = 28;
+        public int MaxSuspensionKeyBytes = 64;
+        public bool BacklogsBeyondCatchUpForgivenNeverCharged = true;
+        public bool PlayerOwedUnpaidAccruesOneTermArrears = true;
+        public bool DeterministicPeriodKeyPreventsRestartDoubleCharge = true;
+        public List<EconomyRecurringObligationsRuleRow> Rules { get; } = new List<EconomyRecurringObligationsRuleRow>();
+        public string Status = "economy_recurring_obligations_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomySweepTickRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomySweepTickRulesPlan
+    {
+        public int SweepPeriodSecs = 30;
+        public int MaxCadencesPerSweep = 64;
+        public int MaxGcPerSweep = 64;
+        public int MaxRenotifyPerSweep = 32;
+        public int MaxHoldExpiryRefusals = 3;
+        public int MaxConsecutiveDefers = 16;
+        public bool Level3FreezeTurnsSweepIntoNoOpWithoutAdvancingStamps = true;
+        public bool SingleCoarseTickReplacesPerRecordTimersWithInfallibleMatch = true;
+        public List<EconomySweepTickRuleRow> Rules { get; } = new List<EconomySweepTickRuleRow>();
+        public string Status = "economy_sweep_tick_budgets_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckCreditCommand = "+credit";
