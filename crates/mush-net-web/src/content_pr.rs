@@ -79,13 +79,7 @@ pub(crate) struct SubmitContentPrReq {
     base_branch: Option<String>,
     #[serde(default)]
     dry_run: bool,
-    files: Vec<StagedPrFile>,
-}
-
-#[derive(Deserialize)]
-struct StagedPrFile {
-    path: String,
-    content: String,
+    files: Vec<BaselinedPrFile>,
 }
 
 #[derive(Serialize)]
@@ -122,11 +116,13 @@ pub(crate) struct PreflightContentPrReq {
     #[serde(default)]
     base_branch: Option<String>,
     #[serde(default)]
-    files: Vec<PreflightPrFile>,
+    files: Vec<BaselinedPrFile>,
 }
 
+/// One staged file and the text its author started from. `/preflight` and `/pr` read the same
+/// shape, so a pull request is held to the comparison that the preflight shows.
 #[derive(Deserialize)]
-struct PreflightPrFile {
+struct BaselinedPrFile {
     path: String,
     #[serde(default)]
     baseline_content: Option<String>,
@@ -649,6 +645,21 @@ pub(crate) async fn submit_content_pr(
         }
     };
 
+    // Each file is written whole over the base branch, so an author who started from an older copy
+    // would take back whatever changed there since. A dry run is held to the same rule: it must
+    // not promise a pull request that the real run refuses.
+    if let Err((status, msg)) = refuse_stale_files(
+        &repo_dir,
+        &base_branch,
+        &base_sha,
+        &req.files,
+        &validated_files,
+    )
+    .await
+    {
+        return err_json(status, &msg);
+    }
+
     // Provision a unique sequence + cryptographic random suffix for isolated worktree & branch collision safety (B-146).
     let seq = NEXT_WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
     let rand_tag = random_hex_suffix(8);
@@ -995,12 +1006,115 @@ async fn apply_in_worktree(
     })
 }
 
+/// Refuse a submission that would silently undo work on the base branch: a file that changed there
+/// since its baseline was loaded, or one that is there while the request names no baseline (as a
+/// client older than the baseline fields sends it).
+async fn refuse_stale_files(
+    repo_dir: &Path,
+    base_branch: &str,
+    base_sha: &str,
+    files: &[BaselinedPrFile],
+    validated_files: &[(String, String)],
+) -> Result<(), (StatusCode, String)> {
+    let mut stale = Vec::new();
+    for (file, (norm_path, _)) in files.iter().zip(validated_files) {
+        let (report, conflict, invalid) =
+            compare_file_with_base(repo_dir, base_sha, norm_path.clone(), file).await;
+        if invalid {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("File `{norm_path}`: {}", report.detail),
+            ));
+        }
+        if conflict {
+            stale.push(format!("`{norm_path}`: {}", report.detail));
+        }
+    }
+    if stale.is_empty() {
+        return Ok(());
+    }
+    Err((
+        StatusCode::CONFLICT,
+        format!(
+            "Refused: {} file(s) would overwrite newer work on `{base_branch}`. {}",
+            stale.len(),
+            stale.join(" ")
+        ),
+    ))
+}
+
+/// Write `value` as the studio clients do before they hash a baseline: compact, with sorted keys and
+/// with numbers as JavaScript prints them. A browser reads `10.0` as the number 10 and cannot write
+/// the original text back, so hashing the server's own form would call every such file changed.
+fn client_canonical_json(value: &serde_json::Value) -> String {
+    fn write(value: &serde_json::Value, out: &mut String) {
+        match value {
+            serde_json::Value::Array(items) => {
+                out.push('[');
+                for (idx, item) in items.iter().enumerate() {
+                    if idx > 0 {
+                        out.push(',');
+                    }
+                    write(item, out);
+                }
+                out.push(']');
+            }
+            serde_json::Value::Object(map) => {
+                let mut keys: Vec<&String> = map.keys().collect();
+                keys.sort_unstable();
+                out.push('{');
+                for (idx, key) in keys.into_iter().enumerate() {
+                    if idx > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&serde_json::Value::from(key.as_str()).to_string());
+                    out.push(':');
+                    write(&map[key], out);
+                }
+                out.push('}');
+            }
+            serde_json::Value::Number(num) => match num.as_f64() {
+                Some(float) => out.push_str(&client_number_text(float)),
+                None => out.push_str(&num.to_string()),
+            },
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut out = String::new();
+    write(value, &mut out);
+    out
+}
+
+/// The text of a number as JavaScript's `JSON.stringify` writes it.
+fn client_number_text(float: f64) -> String {
+    let size = float.abs();
+    if size == 0.0 {
+        // Also negative zero, which JavaScript writes without its sign.
+        return "0".to_owned();
+    }
+    if (1e-6..1e21).contains(&size) {
+        return format!("{float}");
+    }
+    let text = format!("{float:e}");
+    if size >= 1e21 {
+        text.replace('e', "e+")
+    } else {
+        text
+    }
+}
+
 fn normalize_text_for_compare(raw: &str) -> String {
     let lf = raw.replace("\r\n", "\n");
     lf.strip_suffix('\n').unwrap_or(&lf).to_owned()
 }
 
-async fn read_git_blob_at(repo_dir: &Path, rev: &str, rel_path: &str) -> Option<String> {
+/// Read `rel_path` at `rev`, or `None` when the commit has no such file. Any other failure is an
+/// error: taking it for a missing file would let a submission overwrite the file unseen.
+async fn read_git_blob_at(
+    repo_dir: &Path,
+    rev: &str,
+    rel_path: &str,
+) -> Result<Option<String>, String> {
     let spec = format!("{rev}:{rel_path}");
     let mut cmd = Command::new("git");
     cmd.args(["show", &spec])
@@ -1009,12 +1123,20 @@ async fn read_git_blob_at(repo_dir: &Path, rev: &str, rel_path: &str) -> Option<
         .kill_on_drop(true);
     let output = tokio::time::timeout(LOCAL_GIT_TIMEOUT, cmd.output())
         .await
-        .ok()?
-        .ok()?;
-    if !output.status.success() {
-        return None;
+        .map_err(|_| "git show timed out".to_owned())?
+        .map_err(|e| format!("failed to execute git: {e}"))?;
+    if output.status.success() {
+        return String::from_utf8(output.stdout)
+            .map(Some)
+            .map_err(|_| "the file on the base branch is not UTF-8 text".to_owned());
     }
-    String::from_utf8(output.stdout).ok()
+    // `git show` fails alike for a missing path and for a broken repository.
+    let listed = run_git(repo_dir, &["ls-tree", "--name-only", rev, "--", rel_path]).await?;
+    if listed.is_empty() {
+        Ok(None)
+    } else {
+        Err("git could not read the file on the base branch".to_owned())
+    }
 }
 
 async fn list_studio_branch_summaries(repo_dir: &Path, base_sha: &str) -> Vec<StudioBranchSummary> {
@@ -1057,7 +1179,7 @@ async fn list_studio_branch_summaries(repo_dir: &Path, base_sha: &str) -> Vec<St
 async fn evaluate_preflight_file(
     repo_dir: &Path,
     base_sha: &str,
-    file: &PreflightPrFile,
+    file: &BaselinedPrFile,
 ) -> (PreflightFileReport, bool, bool) {
     let norm_path = match normalize_allowlisted_path(&file.path) {
         Ok(p) => p,
@@ -1099,18 +1221,43 @@ async fn evaluate_preflight_file(
         );
     }
 
-    let upstream = read_git_blob_at(repo_dir, base_sha, &norm_path).await;
-    let Some(upstream_text) = upstream else {
-        return (
-            PreflightFileReport {
-                path: norm_path,
-                status: "new_file".to_owned(),
-                upstream_exists: false,
-                detail: "New content file; does not exist on base branch.".to_owned(),
-            },
-            false,
-            false,
-        );
+    compare_file_with_base(repo_dir, base_sha, norm_path, file).await
+}
+
+/// Compare one validated file, and the baseline its author started from, with the base branch.
+/// The two flags say whether the file conflicts with the base and whether the request is unusable.
+async fn compare_file_with_base(
+    repo_dir: &Path,
+    base_sha: &str,
+    norm_path: String,
+    file: &BaselinedPrFile,
+) -> (PreflightFileReport, bool, bool) {
+    let upstream_text = match read_git_blob_at(repo_dir, base_sha, &norm_path).await {
+        Ok(Some(text)) => text,
+        Ok(None) => {
+            return (
+                PreflightFileReport {
+                    path: norm_path,
+                    status: "new_file".to_owned(),
+                    upstream_exists: false,
+                    detail: "New content file; does not exist on base branch.".to_owned(),
+                },
+                false,
+                false,
+            );
+        }
+        Err(err) => {
+            return (
+                PreflightFileReport {
+                    path: norm_path,
+                    status: "invalid".to_owned(),
+                    upstream_exists: true,
+                    detail: format!("Cannot compare with the base branch: {err}."),
+                },
+                false,
+                true,
+            );
+        }
     };
 
     let norm_upstream = normalize_text_for_compare(&upstream_text);
@@ -1119,18 +1266,17 @@ async fn evaluate_preflight_file(
         .ends_with(".json")
         .then(|| serde_json::from_str::<serde_json::Value>(&upstream_text).ok())
         .flatten();
-    let content_json = norm_path
-        .ends_with(".json")
-        .then(|| serde_json::from_str::<serde_json::Value>(&file.content).ok())
-        .flatten();
-
+    let upstream_canonical = upstream_json.as_ref().map(client_canonical_json);
     // B-114: compare parsed JSON values when available so formatting differences alone
     // do not register as edits or false upstream drift.
-    let same_as_upstream = norm_upstream == norm_content
-        || upstream_json
-            .as_ref()
-            .zip(content_json.as_ref())
-            .is_some_and(|(a, b)| a == b);
+    let matches_upstream_json = |text: &str| {
+        upstream_canonical.as_ref().is_some_and(|canon| {
+            serde_json::from_str::<serde_json::Value>(text)
+                .is_ok_and(|v| client_canonical_json(&v) == *canon)
+        })
+    };
+
+    let same_as_upstream = norm_upstream == norm_content || matches_upstream_json(&file.content);
     if same_as_upstream {
         return (
             PreflightFileReport {
@@ -1144,70 +1290,70 @@ async fn evaluate_preflight_file(
         );
     }
 
-    if let Some(ref baseline_hash) = file.baseline_sha256 {
-        let clean_hash = baseline_hash.trim().to_ascii_lowercase();
-        if !clean_hash.is_empty() {
-            if clean_hash.len() != 64
-                || !clean_hash
-                    .bytes()
-                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            {
-                return (
-                    PreflightFileReport {
-                        path: norm_path,
-                        status: "invalid".to_owned(),
-                        upstream_exists: true,
-                        detail: "baseline_sha256 must be 64 lowercase hex characters.".to_owned(),
-                    },
-                    false,
-                    true,
-                );
-            }
-            let raw_lf = format!("{norm_upstream}\n");
-            let matches_raw = sha256_hex(norm_upstream.as_bytes()) == clean_hash
-                || sha256_hex(raw_lf.as_bytes()) == clean_hash;
-            let matches_canonical = upstream_json
-                .as_ref()
-                .and_then(|v| serde_json::to_string(v).ok())
-                .is_some_and(|canon| sha256_hex(canon.as_bytes()) == clean_hash);
-            if !matches_raw && !matches_canonical {
-                return (
-                    PreflightFileReport {
-                        path: norm_path,
-                        status: "upstream_drift".to_owned(),
-                        upstream_exists: true,
-                        detail: "Base branch file changed since baseline hash was captured; reload or merge before submitting PR.".to_owned(),
-                    },
-                    true,
-                    false,
-                );
-            }
-        }
-    } else if let Some(ref baseline) = file.baseline_content
-        && !baseline.trim().is_empty()
-    {
-        let norm_baseline = normalize_text_for_compare(baseline);
-        let baseline_matches_upstream = norm_baseline == norm_upstream
-            || upstream_json
-                .as_ref()
-                .zip(
-                    serde_json::from_str::<serde_json::Value>(baseline)
-                        .ok()
-                        .as_ref(),
-                )
-                .is_some_and(|(a, b)| a == b);
-        if !baseline_matches_upstream {
+    let baseline_hash = file
+        .baseline_sha256
+        .as_deref()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|h| !h.is_empty());
+    let baseline_content = file
+        .baseline_content
+        .as_deref()
+        .filter(|b| !b.trim().is_empty());
+    let drift = if let Some(clean_hash) = baseline_hash {
+        if clean_hash.len() != 64
+            || !clean_hash
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
             return (
                 PreflightFileReport {
                     path: norm_path,
-                    status: "upstream_drift".to_owned(),
+                    status: "invalid".to_owned(),
                     upstream_exists: true,
-                    detail: "Base branch file changed since baseline was loaded; reload or merge before submitting PR.".to_owned(),
+                    detail: "baseline_sha256 must be 64 lowercase hex characters.".to_owned(),
                 },
-                true,
                 false,
+                true,
             );
         }
+        let raw_lf = format!("{norm_upstream}\n");
+        let server_form = upstream_json.as_ref().map(ToString::to_string);
+        let matches = [
+            Some(&norm_upstream),
+            Some(&raw_lf),
+            server_form.as_ref(),
+            upstream_canonical.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|form| sha256_hex(form.as_bytes()) == clean_hash);
+        (!matches).then_some(
+            "Base branch file changed since baseline hash was captured; reload or merge before submitting PR.",
+        )
+    } else if let Some(baseline) = baseline_content {
+        let matches = normalize_text_for_compare(baseline) == norm_upstream
+            || matches_upstream_json(baseline);
+        (!matches).then_some(
+            "Base branch file changed since baseline was loaded; reload or merge before submitting PR.",
+        )
+    } else {
+        // Without a baseline nothing shows whether the author ever saw the text that this file
+        // would replace.
+        Some(
+            "File exists on the base branch, but the request carries no baseline to compare; reload it (or update the client) before submitting PR.",
+        )
+    };
+    if let Some(detail) = drift {
+        return (
+            PreflightFileReport {
+                path: norm_path,
+                status: "upstream_drift".to_owned(),
+                upstream_exists: true,
+                detail: detail.to_owned(),
+            },
+            true,
+            false,
+        );
     }
 
     (

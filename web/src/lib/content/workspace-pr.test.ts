@@ -297,6 +297,17 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(ws2.get("tacsim.pack.dray")?.preserveHistorical).toBe(true);
   });
 
+  it("B-044: hashes a baseline as the server does, whatever its keys and numbers", async () => {
+    // `content_pr_takes_a_client_hash_of_whole_number_floats` in crates/mush-net-web/tests holds the
+    // server to this same document and hash.
+    const doc = JSON.parse('{ "b": [10.0, -0.5, 0.0, 12, 0.000063129, -1.5e-7, 2e22], "a": { "9": 1.25, "10": "caf\u00e9" } }');
+    const text = formatBaselineForHash("units/dray.json", doc);
+    expect(text).toBe('{"a":{"10":"caf\u00e9","9":1.25},"b":[10,-0.5,0,12,0.000063129,-1.5e-7,2e+22]}');
+    expect(await computeSha256Hex(text)).toBe(
+      "deb4a117b88c55182e3feea84bee06212918918f5b3355ce2b0a1c89a74490d2",
+    );
+  });
+
   it("verifies PR file payloads, detects security/syntax violations, sanitizes idempotently, and verifies offline PR bundles (PR 240)", () => {
     const signedDoc = JSON.stringify(
       { manifest: { id: "tacsim.pack.test", version: 1, digest: "a".repeat(64) }, entries: {} },

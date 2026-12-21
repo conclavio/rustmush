@@ -3,6 +3,7 @@
 // patch-bundle builder for the Unity Content Studio (parity with web workspace-pr.ts).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -337,7 +338,7 @@ namespace TacSim.UI
             }
         }
 
-        private static JsonNode SortJsonKeysDeep(JsonNode node)
+        internal static JsonNode SortJsonKeysDeep(JsonNode node)
         {
             if (node == null || node.IsNull) return JsonNode.Null;
             if (node.IsArray)
@@ -361,6 +362,62 @@ namespace TacSim.UI
             return node.Clone();
         }
 
+        /// <summary>
+        /// Compact JSON with numbers as JavaScript prints them, which is the form that the web studio
+        /// hashes and the server's `client_canonical_json` compares. .NET would write the lane pack's
+        /// 0.000063129 as 6.3129E-05, and the server would call every such baseline changed.
+        /// </summary>
+        private static void WriteClientCanonicalJson(JsonNode node, StringBuilder sb)
+        {
+            if (node.IsArray)
+            {
+                sb.Append('[');
+                for (int i = 0; i < node.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    WriteClientCanonicalJson(node[i], sb);
+                }
+                sb.Append(']');
+            }
+            else if (node.IsObject)
+            {
+                sb.Append('{');
+                bool first = true;
+                foreach (var kv in node.AsObject())
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append(JsonNode.FromString(kv.Key).ToJson()).Append(':');
+                    WriteClientCanonicalJson(kv.Value, sb);
+                }
+                sb.Append('}');
+            }
+            else
+            {
+                sb.Append(node.Kind == JsonKind.Float ? ClientNumberText(node.AsDouble()) : node.ToJson());
+            }
+        }
+
+        private static string ClientNumberText(double value)
+        {
+            if (value == 0.0) return "0";
+            string text = value.ToString("R", CultureInfo.InvariantCulture);
+            int e = text.IndexOf('E');
+            if (e < 0) return text;
+            string sign = value < 0 ? "-" : string.Empty;
+            string mantissa = text.Substring(sign.Length, e - sign.Length);
+            int exponent = int.Parse(text.Substring(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            double size = Math.Abs(value);
+            if (size < 1e-6 || size >= 1e21)
+                return $"{sign}{mantissa}e{(exponent < 0 ? "-" : "+")}{Math.Abs(exponent)}";
+            string digits = mantissa.Replace(".", string.Empty);
+            if (exponent < 0)
+                return $"{sign}0.{new string('0', -exponent - 1)}{digits}";
+            return sign + (digits.Length <= exponent + 1
+                ? digits.PadRight(exponent + 1, '0')
+                : digits.Substring(0, exponent + 1) + "." + digits.Substring(exponent + 1));
+        }
+
         public static string FormatBaselineForHash(string repoPath, string baselinePrettyJson)
         {
             if (string.IsNullOrEmpty(baselinePrettyJson)) return string.Empty;
@@ -371,7 +428,11 @@ namespace TacSim.UI
             {
                 var baseNode = JsonNode.Parse(baselinePrettyJson);
                 if (baseNode != null && !baseNode.IsNull)
-                    return SortJsonKeysDeep(baseNode).ToJson();
+                {
+                    var sb = new StringBuilder();
+                    WriteClientCanonicalJson(SortJsonKeysDeep(baseNode), sb);
+                    return sb.ToString();
+                }
             }
             catch
             {
@@ -536,19 +597,8 @@ namespace TacSim.UI
             req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
             req["dry_run"] = JsonNode.FromBool(dryRun);
 
-            var filesArr = JsonNode.NewArray();
-            if (workspace != null)
-            {
-                var built = BuildStagedPrFiles(workspace.GetAllFiles());
-                for (int i = 0; i < built.Count; i++)
-                {
-                    var item = JsonNode.NewObject();
-                    item["path"] = JsonNode.FromString(built[i].path);
-                    item["content"] = JsonNode.FromString(built[i].content);
-                    filesArr.Add(item);
-                }
-            }
-            req["files"] = filesArr;
+            // The server refuses a stale base, so it gets the baselines that the preflight sends.
+            req["files"] = BuildPreflightRequestPayload(workspace, baseBranch)["files"];
             return req;
         }
 
@@ -561,6 +611,10 @@ namespace TacSim.UI
         {
             var payload = BuildPrRequestPayload(workspace, branchSlug, title, body, baseBranch, dryRun: false);
             payload["schema"] = JsonNode.FromLong(1);
+            // The bundle is applied by hand, with no server to compare a base.
+            var files = payload["files"].AsArray();
+            for (int i = 0; i < files.Count; i++)
+                files[i].RemoveKey("baseline_sha256");
             return payload.ToPrettyJson() + "\n";
         }
 

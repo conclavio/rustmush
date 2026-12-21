@@ -699,7 +699,7 @@
       body: prBody,
       base_branch: baseBranch,
       dry_run: dryRun,
-      files: buildPayloadFiles(),
+      files: await buildPreflightPrFilesAsync(stagedFiles),
     });
     busy = false;
     if (!res.ok) {

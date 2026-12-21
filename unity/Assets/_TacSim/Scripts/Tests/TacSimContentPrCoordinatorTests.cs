@@ -314,5 +314,25 @@ namespace TacSim.Tests
             Assert.AreEqual(100, parsed.Verification.Score);
             Assert.AreEqual(8, parsed.Verification.BundleFingerprintHex.Length);
         }
+
+        // --- 53a, unit CS.7: the workspace keeps the author's work ---
+
+        [Test]
+        public void B044_PrSubmissionSendsTheBaselineAndTheOfflineBundleDoesNot()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            // `content_pr_takes_a_client_hash_of_whole_number_floats` in crates/mush-net-web/tests holds
+            // the server to this same document and hash.
+            var doc = JsonNode.Parse(@"{ ""b"": [10.0, -0.5, 0.0, 12, 0.000063129, -1.5e-7, 2e22], ""a"": { ""9"": 1.25, ""10"": ""caf\u00e9"" } }");
+            ws.StageEdit("tacsim.pack.dray", "units/dray.json", doc, JsonNode.Parse(@"{""label"":""Dray Mk2""}"));
+            var file = TacSimContentPrCoordinator.BuildPrRequestPayload(ws, "dray", "t", "b", "main", dryRun: false)["files"][0];
+            Assert.AreEqual("crates/tacsim/content/units/dray.json", file.Str("path"));
+            Assert.AreEqual("deb4a117b88c55182e3feea84bee06212918918f5b3355ce2b0a1c89a74490d2", file.Str("baseline_sha256"));
+            Assert.That(file.Str("content"), Does.Contain("Dray Mk2"));
+
+            string bundle = TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, "dray", "t", "b", "main");
+            Assert.That(bundle, Does.Not.Contain("baseline_sha256"));
+            Assert.That(bundle, Does.Contain("Dray Mk2"));
+        }
     }
 }

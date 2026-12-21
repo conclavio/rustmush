@@ -110,7 +110,8 @@ export interface SubmitContentPrRequest {
   body: string;
   base_branch?: string;
   dry_run: boolean;
-  files: Array<{ path: string; content: string }>;
+  /** Each with the baseline it was edited from, so the server can refuse a stale one. */
+  files: PreflightPrFile[];
 }
 
 export interface SubmitContentPrResponse {
@@ -186,31 +187,34 @@ export function formatCanonicalJson(doc: JsonValue): string {
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
-function sortJsonKeysDeep(val: JsonValue): JsonValue {
-  if (Array.isArray(val)) {
-    return val.map((item) => sortJsonKeysDeep(item));
-  }
+/**
+ * Compact JSON with sorted keys, written by hand because a JavaScript object always lists keys that
+ * look like numbers first, whatever order they were set in.
+ */
+function stableStringify(val: JsonValue): string {
+  if (Array.isArray(val)) return `[${val.map(stableStringify).join(",")}]`;
   if (val && typeof val === "object") {
-    const out: Record<string, JsonValue> = {};
-    for (const k of Object.keys(val).sort()) {
-      out[k] = sortJsonKeysDeep((val as Record<string, JsonValue>)[k]!);
-    }
-    return out;
+    const obj = val as Record<string, JsonValue>;
+    return `{${Object.keys(obj)
+      .filter((k) => obj[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k]!)}`)
+      .join(",")}}`;
   }
-  return val;
+  return JSON.stringify(val);
 }
 
 /**
  * Serialize a staged baseline document into the exact byte form hashed for
  * `/api/content-studio/preflight` `baseline_sha256` verification:
- * compact key-sorted JSON (matching Rust `serde_json::to_string`) for `.json`
- * files and raw LF-normalized text for `.rhai` scripts.
+ * compact key-sorted JSON (which the server's `client_canonical_json` writes too) for
+ * `.json` files and raw LF-normalized text for `.rhai` scripts.
  */
 export function formatBaselineForHash(repoPath: string, doc: JsonValue): string {
   if (repoPath.trim().toLowerCase().endsWith(".rhai")) {
     return formatStagedFileContent(repoPath, doc);
   }
-  return JSON.stringify(sortJsonKeysDeep(doc));
+  return stableStringify(doc);
 }
 
 export async function computeSha256Hex(text: string): Promise<string | null> {
@@ -295,8 +299,8 @@ export function buildPreflightPrFiles(
 }
 
 /**
- * Build a compact `/api/content-studio/preflight` payload list using `baseline_sha256`
- * instead of duplicating full baseline file contents over the 4 MiB wire budget (B-113).
+ * Build the payload list of `/api/content-studio/preflight` and `/api/content-studio/pr`, using
+ * `baseline_sha256` instead of duplicating full baseline file contents over the 4 MiB wire budget (B-113).
  * Falls back to `baseline_content` if SubtleCrypto is unavailable.
  */
 export async function buildPreflightPrFilesAsync(
