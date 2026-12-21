@@ -547,6 +547,8 @@ import {
   buildSimRelayTopologyRulesAdvisor,
   buildSimSeatActivationGateRulesAdvisor,
   buildSimControlHandoffRulesAdvisor,
+  buildSimRouteLegHazardsRulesAdvisor,
+  buildSimPersonnelCaptureRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12470,5 +12472,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hnd.checkShipCommand).toBe("+ship");
     expect(hnd.checkCrewCommand).toBe("+sortie/crew");
     expect(hnd.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave XX: exposes route leg hazards (32 legs, 0..5 bands, zero-leg ban) and personnel capture facts (256 actors/crossings, 512 deps, 128 KiB) rules", () => {
+    // 1. Route Definitions & Leg Hazard Bands
+    const rte = buildSimRouteLegHazardsRulesAdvisor({});
+    expect(rte.status).toBe("sim_route_leg_hazards_rules_ready");
+    expect(rte.maxLegsPerRoute).toBe(32);
+    expect(rte.defaultTravelSecsPerLeg).toBe(30);
+    expect(rte.maxHazardBand).toBe(5);
+    expect(rte.nominalThrustPermille).toBe(1000);
+    expect(rte.zeroSecondLegRefusedNoInstantRelocation).toBe(true);
+    expect(rte.overCapLegsAndHazardBandsRefusedNeverClamped).toBe(true);
+    expect(rte.unbandedZeroOmitsWireFieldsForRollbackSafety).toBe(true);
+    expect(rte.rules).toHaveLength(3);
+    expect(rte.checkChartCommand).toBe("+chart");
+    expect(rte.checkShipCommand).toBe("+ship");
+    expect(rte.checkPassageCommand).toBe("+passage");
+
+    // 2. Bounded Personnel Transition Capture Facts
+    const cap = buildSimPersonnelCaptureRulesAdvisor({});
+    expect(cap.status).toBe("sim_personnel_capture_facts_rules_ready");
+    expect(cap.maxCaptureActors).toBe(256);
+    expect(cap.maxCaptureCrossings).toBe(256);
+    expect(cap.maxReadDependencies).toBe(512);
+    expect(cap.maxTraversalSteps).toBe(8192);
+    expect(cap.maxCaptureFactBytes).toBe(131072);
+    expect(cap.verifiesLocationAndInverseContentsAgreement).toBe(true);
+    expect(cap.rejectsGoingDependenciesDuplicatePlacementsAndRetire).toBe(true);
+    expect(cap.rules).toHaveLength(3);
+    expect(cap.checkShipCommand).toBe("+ship");
+    expect(cap.checkCrewCommand).toBe("+sortie/crew");
+    expect(cap.checkPassageCommand).toBe("+passage");
   });
 });

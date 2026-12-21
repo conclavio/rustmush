@@ -56014,3 +56014,135 @@ export function buildSimControlHandoffRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface SimRouteLegHazardsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimRouteLegHazardsRulesPlan {
+  maxLegsPerRoute: number;
+  defaultTravelSecsPerLeg: number;
+  maxHazardBand: number;
+  nominalThrustPermille: number;
+  zeroSecondLegRefusedNoInstantRelocation: boolean;
+  overCapLegsAndHazardBandsRefusedNeverClamped: boolean;
+  unbandedZeroOmitsWireFieldsForRollbackSafety: boolean;
+  rules: SimRouteLegHazardsRuleRow[];
+  status: "sim_route_leg_hazards_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildSimRouteLegHazardsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimRouteLegHazardsRulesPlan {
+  const rules: SimRouteLegHazardsRuleRow[] = [
+    {
+      id: "thirty_two_leg_route_cap_and_zero_second_instant_relocation_ban",
+      label: "32-Leg Route Cap & Zero-Second Instant Relocation Ban",
+      valueText: "MAX_LEGS = 32 · DEFAULT_TRAVEL_S = 30 s · base_s >= 1 at 1,000‰ nominal thrust (ZeroLeg refuses 0)",
+      detail: "Each authored RouteDef declares at most 32 legs whose unladen base_s must be at least 1 second at 1,000 permille nominal thrust—forbidding instantaneous zero-second relocation—while pure route_duration applies laden drive scaling.",
+    },
+    {
+      id: "ordered_hazard_and_interdiction_bands_0_to_5_refused_never_clamped",
+      label: "Hazard & Interdiction Bands (0..5) Refused on Load, Never Clamped",
+      valueText: "MAX_HAZARD_BAND = 5 · Interdiction 0 means never interdicted · Values > 5 fail TryFrom load",
+      detail: "Corridor legs declare ordered hazard and interdiction bands from 0 through 5 (where interdiction 0 marks a never-interdicted leg), and wire deserialization refuses legs past 32 or bands past 5 rather than clamping or truncating.",
+    },
+    {
+      id: "unbanded_zero_omits_wire_fields_for_byte_identical_pre_pass_compat",
+      label: "Unbanded Zero Omits Wire Fields for Pre-Pass Rollback Compatibility",
+      valueText: "skip_serializing_if = is_unbanded + serde(default) · Pure definition carries no wall or IC instant",
+      detail: "Unauthored band-0 hazard and interdiction fields omit themselves on wire serialization to remain byte-identical with older route documents, and RouteDef stores no wall-clock or IC timestamps so pack digests stay pinnable.",
+    },
+  ];
+  return {
+    maxLegsPerRoute: 32,
+    defaultTravelSecsPerLeg: 30,
+    maxHazardBand: 5,
+    nominalThrustPermille: 1000,
+    zeroSecondLegRefusedNoInstantRelocation: true,
+    overCapLegsAndHazardBandsRefusedNeverClamped: true,
+    unbandedZeroOmitsWireFieldsForRollbackSafety: true,
+    rules,
+    status: "sim_route_leg_hazards_rules_ready",
+    statusLabel: "32-Leg Cap · 0..5 Hazard Bands · No Zero-Second Legs · Rollback-Safe Wire",
+    advisoryNote:
+      "Route definitions cap at 32 legs (default 30 s, base_s >= 1 at 1,000 permille nominal thrust to ban instant relocation) and ordered hazard/interdiction bands 0..5 refused rather than clamped on load, omitting band-0 wire fields for rollback safety.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkPassageCommand: "+passage",
+  };
+}
+
+export interface SimPersonnelCaptureRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimPersonnelCaptureRulesPlan {
+  maxCaptureActors: number;
+  maxCaptureCrossings: number;
+  maxReadDependencies: number;
+  maxTraversalSteps: number;
+  maxCaptureFactBytes: number;
+  verifiesLocationAndInverseContentsAgreement: boolean;
+  rejectsGoingDependenciesDuplicatePlacementsAndRetire: boolean;
+  rules: SimPersonnelCaptureRuleRow[];
+  status: "sim_personnel_capture_facts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCrewCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildSimPersonnelCaptureRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimPersonnelCaptureRulesPlan {
+  const rules: SimPersonnelCaptureRuleRow[] = [
+    {
+      id: "bounded_prepared_transition_facts_256_actors_crossings_512_deps",
+      label: "Bounded Transition Capture Caps (256 Actors/Crossings, 512 Deps, 128 KiB)",
+      valueText: "MAX_ACTORS = 256 · MAX_CROSSINGS = 256 · MAX_DEPENDENCIES = 512 · 8,192 steps · 128 KiB fact cap",
+      detail: "Prepared physical transitions capture bounded crossing facts without mutating World—capping at 256 actors, 256 crossings, 512 read dependencies, 8,192 traversal steps, and 131,072 fact bytes.",
+    },
+    {
+      id: "before_and_after_ancestry_digests_verify_location_inverse_agreement",
+      label: "Before/After Ancestry Digests & Location/Inverse Consistency Checks",
+      valueText: "Captures before/after ancestry & capture digests · Refuses if location and holder.contents disagree",
+      detail: "Each CaptureFacts snapshot hashes before-ancestry, after-ancestry, and crossing state while verifying every touched object's location agrees with its holder's contents list and contains no duplicate children.",
+    },
+    {
+      id: "refuses_going_dependencies_duplicate_placements_and_plan_retire",
+      label: "Refuses GOING Objects, Duplicate Placements & Placement Substitutes",
+      valueText: "Rejects GOING dependencies, duplicate set_placements & non-empty retire · Never substitutes placement for presence",
+      detail: "Capture refuses plans referencing GOING objects, duplicate placement records, or unsupported retire sets, overlaying only the admitted plan's exact projections rather than treating placement as continuous aboard evidence.",
+    },
+  ];
+  return {
+    maxCaptureActors: 256,
+    maxCaptureCrossings: 256,
+    maxReadDependencies: 512,
+    maxTraversalSteps: 8192,
+    maxCaptureFactBytes: 131072,
+    verifiesLocationAndInverseContentsAgreement: true,
+    rejectsGoingDependenciesDuplicatePlacementsAndRetire: true,
+    rules,
+    status: "sim_personnel_capture_facts_rules_ready",
+    statusLabel: "256 Actors/Crossings · 512 Deps · 8,192 Steps · 128 KiB · Inverse Checked",
+    advisoryNote:
+      "Prepared transition personnel capture overlays only admitted plan projections—capped at 256 actors, 256 crossings, 512 dependencies, 8,192 steps, and 128 KiB—verifying location/contents agreement and rejecting GOING or duplicate-placement records.",
+    checkShipCommand: "+ship",
+    checkCrewCommand: "+sortie/crew",
+    checkPassageCommand: "+passage",
+  };
+}

@@ -622,6 +622,8 @@
     buildSimRelayTopologyRulesAdvisor,
     buildSimSeatActivationGateRulesAdvisor,
     buildSimControlHandoffRulesAdvisor,
+    buildSimRouteLegHazardsRulesAdvisor,
+    buildSimPersonnelCaptureRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4400,6 +4402,12 @@
   );
   const liveSimControlHandoffRules = $derived(
     buildSimControlHandoffRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimRouteLegHazardsRules = $derived(
+    buildSimRouteLegHazardsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimPersonnelCaptureRules = $derived(
+    buildSimPersonnelCaptureRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24535,6 +24543,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimControlHandoffRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Route Definitions, Leg Hazard Bands &amp; Zero-Leg Ban (32 Legs · 0..5)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimRouteLegHazardsRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimRouteLegHazardsRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimRouteLegHazardsRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="route definitions 32 leg cap 30 second default zero leg instant relocation ban 0 to 5 hazard interdiction bands and rollback safe wire rules">
+                  <div class="order-card-head">
+                    <strong>Route Leg Hazards</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimRouteLegHazardsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimRouteLegHazardsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Prepared Personnel Transition Capture (256 Actors · 512 Deps · 128 KiB)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimPersonnelCaptureRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimPersonnelCaptureRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimPersonnelCaptureRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="prepared personnel transition capture 256 actors 256 crossings 512 dependencies 8192 steps 128 kib cap and location inverse consistency rules">
+                  <div class="order-card-head">
+                    <strong>Personnel Capture Facts</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimPersonnelCaptureRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimPersonnelCaptureRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
