@@ -584,6 +584,8 @@
     buildCenterComputePoolRulesAdvisor,
     buildMindAuthoringBoundaryRulesAdvisor,
     buildStockTankResetRulesAdvisor,
+    buildMindHoldingsSeamRulesAdvisor,
+    buildArenaDefinitionSeamRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4248,6 +4250,12 @@
   );
   const liveStockTankResetRules = $derived(
     buildStockTankResetRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindHoldingsSeamRules = $derived(
+    buildMindHoldingsSeamRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaDefinitionSeamRules = $derived(
+    buildArenaDefinitionSeamRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23471,6 +23479,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveStockTankResetRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Character-Keyed Mind Holdings Seam (No Alt Sharing &amp; draft: Prefix)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindHoldingsSeamRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindHoldingsSeamRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindHoldingsSeamRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="character keyed mind holdings seam 6 stock doctrine presets draft prefix disambiguation and checkout re resolution rules">
+                  <div class="order-card-head">
+                    <strong>Mind Holdings Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindHoldingsSeamRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindHoldingsSeamRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Definition &amp; Checkout Geometry Seam (2.56 km &amp; Strict Atlas Guard)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaDefinitionSeamRules.checkChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaDefinitionSeamRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaDefinitionSeamRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena definition geometry seam 256 by 256 window 1000 cm cells 8 cell entry zones missing atlas refusal and single pass checkout decode rules">
+                  <div class="order-card-head">
+                    <strong>Arena Definition Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaDefinitionSeamRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaDefinitionSeamRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

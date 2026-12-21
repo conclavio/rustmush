@@ -53566,3 +53566,127 @@ export function buildStockTankResetRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+// ── Wave XE (PR 244 — 1,550+ Unity CI Milestone): Mind Holdings Seam + Arena Definition Geometry Seam ──
+
+export interface MindHoldingsSeamRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindHoldingsSeamRulesPlan {
+  defaultDoctrinePresetsCount: number;
+  keyedByBoardingCharacterNeverAccount: boolean;
+  draftPrefixDisambiguatesSavedMinds: boolean;
+  lobbyRecordsChoiceCheckoutResolvesAndSeals: boolean;
+  rules: MindHoldingsSeamRuleRow[];
+  status: "match_mind_holdings_seam_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindHoldingsSeamRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindHoldingsSeamRulesPlan {
+  const rules: MindHoldingsSeamRuleRow[] = [
+    {
+      id: "character_keyed_holdings_seam_never_shared_across_account_alts",
+      label: "Character-Keyed Holdings Seam (Slot Pilot / Side Lead) — Never Account-Wide",
+      valueText: "Default DoctrineOnly ships Standard Doctrine + 6 presets (Line first, Class I) · Alts hold separately",
+      detail: "Every character automatically holds Standard Doctrine and its 6 stock presets via HoldingsSeam, keyed strictly to the boarding character (or side lead for AI fill) rather than the player account so alts never inherit one another's minds.",
+    },
+    {
+      id: "draft_prefix_and_reserved_doctrine_names_prevent_shadowing",
+      label: "Explicit draft: Prefix & Reserved Standard Doctrine Words Prevent Shadowing",
+      valueText: "draft:<name> resolves saved drafts · Saved minds cannot hijack standard/doctrine · Case-folded preset lookup",
+      detail: "Selecting a mind accepts draft:<name> to disambiguate personal drafts, forbids saved drafts from shadowing reserved Standard Doctrine aliases, and case-folds preset names cleanly into canonical spelling.",
+    },
+    {
+      id: "lobby_records_choice_checkout_re_resolves_and_rejects_lost_holdings",
+      label: "Holdings Seam Never Seals — Checkout Re-Resolves Choice & Rejects Lost Holdings",
+      valueText: "MindNotHeld returned if holding vanished before launch · Source installed into store RAM only at seal",
+      detail: "The lobby records only a choice against HoldingsSeam; checkout resolves the held mind again before writing hull seal terms, refusing with MindNotHeld if a holding lapsed between selection and start.",
+    },
+  ];
+  return {
+    defaultDoctrinePresetsCount: 6,
+    keyedByBoardingCharacterNeverAccount: true,
+    draftPrefixDisambiguatesSavedMinds: true,
+    lobbyRecordsChoiceCheckoutResolvesAndSeals: true,
+    rules,
+    status: "match_mind_holdings_seam_rules_ready",
+    statusLabel: "Character-Keyed (No Alt Sharing) · 6 Stock Presets · draft: Prefix · Checkout Re-Resolve",
+    advisoryNote:
+      "Mind holdings resolve strictly per boarding character (never account-wide), granting every character Standard Doctrine's 6 presets, disambiguating personal drafts via draft: without shadowing stock names, and re-resolving at checkout before sealing.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface ArenaDefinitionSeamRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaDefinitionSeamRulesPlan {
+  defaultWindowCells: number;
+  arenaCellCentimeters: number;
+  entryZoneDepthCells: number;
+  missingPackAtlasRefusesNeverSubstitutesFlat: boolean;
+  standInFallbackAnswersOnlyTwoStockIds: boolean;
+  rules: ArenaDefinitionSeamRuleRow[];
+  status: "match_arena_definition_seam_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildArenaDefinitionSeamRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaDefinitionSeamRulesPlan {
+  const rules: ArenaDefinitionSeamRuleRow[] = [
+    {
+      id: "two_fifty_six_cell_window_at_1000_cm_with_8_cell_entry_zones",
+      label: "256×256 Window at 1,000 cm (10 m) Cells — 2.56 km Square & 8-Cell Entry Zones",
+      valueText: "ARENA_CELLS = 256 · ARENA_CELL_CM = 1,000 (10 m) · Entry depth = 8 cells on Red & Blue edges",
+      detail: "TacSim's default window geometry spans 256×256 cells at 1,000 centimeters (10 meters) per cell—2.56 km on a side—with 8-cell deep opposing Red and Blue entry zones.",
+    },
+    {
+      id: "missing_atlas_records_for_pack_arena_refuse_never_substitute_flat_ground",
+      label: "Missing Atlas Records Refuse Explicitly — Never Substitute Flat Ground for Authored Maps",
+      valueText: "Preserves arena-digest integrity · Unknown typos refuse naming the ID · Stand-in answers only 2 stock IDs",
+      detail: "If a loaded content pack declares an arena whose atlas terrain records are missing, checkout refuses rather than silently substituting flat ground; stock_definition answers solely for tacsim.arena.stand_in and fallback tacsim.arena.proving_ground with zero invented terrain or modes.",
+    },
+    {
+      id: "checkout_seam_crosses_mobility_sensor_and_weapon_rows_once",
+      label: "Checkout Seam Decodes Mobility Kinematics, Sensor Profile & Weapon Rows Once",
+      valueText: "Interprets tracked & legged ModeRules in game crate · Arena never decodes packs or holds content registries",
+      detail: "Because the arena library never reads packs or holds a registry, the checkout seam translates tracked/legged ModeRules, sensor profiles, and weapon rows (deriving tempo alert_range_cm) once as matches launch.",
+    },
+  ];
+  return {
+    defaultWindowCells: 256,
+    arenaCellCentimeters: 1000,
+    entryZoneDepthCells: 8,
+    missingPackAtlasRefusesNeverSubstitutesFlat: true,
+    standInFallbackAnswersOnlyTwoStockIds: true,
+    rules,
+    status: "match_arena_definition_seam_rules_ready",
+    statusLabel: "256×256 @ 10 m (2.56 km) · 8-Cell Entries · Missing Atlas Refuses · 1-Pass Seam Decode",
+    advisoryNote:
+      "Arena checkout maps 256×256 windows at 1,000-centimeter cells with 8-cell Red/Blue entry zones, refusing any authored pack arena with missing atlas records instead of substituting flat ground while crossing mobility, sensor, and weapon profiles once into the arena.",
+    checkChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+  };
+}

@@ -32893,6 +32893,49 @@ namespace TacSim.UI
             plan.Rules.Add(new StockTankResetRuleRow { Id = "scoped_strictly_to_center_roster_tanks_skipping_resumed_and_deployed", Label = "Scoped Strictly to Center Roster Tanks — Skips Resumed & Deployed Hulls Safely", ValueText = "Touches tacsim:arena:<entry> roster only · Quietly keeps boot-resumed hulls · Logs stray deployed tanks", Detail = "Only center roster tanks are eligible for reset: arbitrary player or staff-fielded units are never repaired silently, boot-resumed hulls in the keep set are skipped quietly, and any unexpected deployed roster hull is logged rather than overwritten." });
             return plan;
         }
+
+        public static MindHoldingsSeamRulesPlan BuildMindHoldingsSeamRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindHoldingsSeamRulesPlan
+            {
+                DefaultDoctrinePresetsCount = 6,
+                KeyedByBoardingCharacterNeverAccount = true,
+                DraftPrefixDisambiguatesSavedMinds = true,
+                LobbyRecordsChoiceCheckoutResolvesAndSeals = true,
+                Status = "match_mind_holdings_seam_rules_ready",
+                StatusLabel = "Character-Keyed (No Alt Sharing) · 6 Stock Presets · draft: Prefix · Checkout Re-Resolve",
+                AdvisoryNote = "Mind holdings resolve strictly per boarding character (never account-wide), granting every character Standard Doctrine's 6 presets, disambiguating personal drafts via draft: without shadowing stock names, and re-resolving at checkout before sealing.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindHoldingsSeamRuleRow { Id = "character_keyed_holdings_seam_never_shared_across_account_alts", Label = "Character-Keyed Holdings Seam (Slot Pilot / Side Lead) — Never Account-Wide", ValueText = "Default DoctrineOnly ships Standard Doctrine + 6 presets (Line first, Class I) · Alts hold separately", Detail = "Every character automatically holds Standard Doctrine and its 6 stock presets via HoldingsSeam, keyed strictly to the boarding character (or side lead for AI fill) rather than the player account so alts never inherit one another's minds." });
+            plan.Rules.Add(new MindHoldingsSeamRuleRow { Id = "draft_prefix_and_reserved_doctrine_names_prevent_shadowing", Label = "Explicit draft: Prefix & Reserved Standard Doctrine Words Prevent Shadowing", ValueText = "draft:<name> resolves saved drafts · Saved minds cannot hijack standard/doctrine · Case-folded preset lookup", Detail = "Selecting a mind accepts draft:<name> to disambiguate personal drafts, forbids saved drafts from shadowing reserved Standard Doctrine aliases, and case-folds preset names cleanly into canonical spelling." });
+            plan.Rules.Add(new MindHoldingsSeamRuleRow { Id = "lobby_records_choice_checkout_re_resolves_and_rejects_lost_holdings", Label = "Holdings Seam Never Seals — Checkout Re-Resolves Choice & Rejects Lost Holdings", ValueText = "MindNotHeld returned if holding vanished before launch · Source installed into store RAM only at seal", Detail = "The lobby records only a choice against HoldingsSeam; checkout resolves the held mind again before writing hull seal terms, refusing with MindNotHeld if a holding lapsed between selection and start." });
+            return plan;
+        }
+
+        public static ArenaDefinitionSeamRulesPlan BuildArenaDefinitionSeamRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaDefinitionSeamRulesPlan
+            {
+                DefaultWindowCells = 256,
+                ArenaCellCentimeters = 1000,
+                EntryZoneDepthCells = 8,
+                MissingPackAtlasRefusesNeverSubstitutesFlat = true,
+                StandInFallbackAnswersOnlyTwoStockIds = true,
+                Status = "match_arena_definition_seam_rules_ready",
+                StatusLabel = "256×256 @ 10 m (2.56 km) · 8-Cell Entries · Missing Atlas Refuses · 1-Pass Seam Decode",
+                AdvisoryNote = "Arena checkout maps 256×256 windows at 1,000-centimeter cells with 8-cell Red/Blue entry zones, refusing any authored pack arena with missing atlas records instead of substituting flat ground while crossing mobility, sensor, and weapon profiles once into the arena.",
+                CheckChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new ArenaDefinitionSeamRuleRow { Id = "two_fifty_six_cell_window_at_1000_cm_with_8_cell_entry_zones", Label = "256×256 Window at 1,000 cm (10 m) Cells — 2.56 km Square & 8-Cell Entry Zones", ValueText = "ARENA_CELLS = 256 · ARENA_CELL_CM = 1,000 (10 m) · Entry depth = 8 cells on Red & Blue edges", Detail = "TacSim's default window geometry spans 256×256 cells at 1,000 centimeters (10 meters) per cell—2.56 km on a side—with 8-cell deep opposing Red and Blue entry zones." });
+            plan.Rules.Add(new ArenaDefinitionSeamRuleRow { Id = "missing_atlas_records_for_pack_arena_refuse_never_substitute_flat_ground", Label = "Missing Atlas Records Refuse Explicitly — Never Substitute Flat Ground for Authored Maps", ValueText = "Preserves arena-digest integrity · Unknown typos refuse naming the ID · Stand-in answers only 2 stock IDs", Detail = "If a loaded content pack declares an arena whose atlas terrain records are missing, checkout refuses rather than silently substituting flat ground; stock_definition answers solely for tacsim.arena.stand_in and fallback tacsim.arena.proving_ground with zero invented terrain or modes." });
+            plan.Rules.Add(new ArenaDefinitionSeamRuleRow { Id = "checkout_seam_crosses_mobility_sensor_and_weapon_rows_once", Label = "Checkout Seam Decodes Mobility Kinematics, Sensor Profile & Weapon Rows Once", ValueText = "Interprets tracked & legged ModeRules in game crate · Arena never decodes packs or holds content registries", Detail = "Because the arena library never reads packs or holds a registry, the checkout seam translates tracked/legged ModeRules, sensor profiles, and weapon rows (deriving tempo alert_range_cm) once as matches launch." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46176,5 +46219,52 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class MindHoldingsSeamRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindHoldingsSeamRulesPlan
+    {
+        public int DefaultDoctrinePresetsCount = 6;
+        public bool KeyedByBoardingCharacterNeverAccount = true;
+        public bool DraftPrefixDisambiguatesSavedMinds = true;
+        public bool LobbyRecordsChoiceCheckoutResolvesAndSeals = true;
+        public List<MindHoldingsSeamRuleRow> Rules { get; } = new List<MindHoldingsSeamRuleRow>();
+        public string Status = "match_mind_holdings_seam_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class ArenaDefinitionSeamRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaDefinitionSeamRulesPlan
+    {
+        public int DefaultWindowCells = 256;
+        public int ArenaCellCentimeters = 1000;
+        public int EntryZoneDepthCells = 8;
+        public bool MissingPackAtlasRefusesNeverSubstitutesFlat = true;
+        public bool StandInFallbackAnswersOnlyTwoStockIds = true;
+        public List<ArenaDefinitionSeamRuleRow> Rules { get; } = new List<ArenaDefinitionSeamRuleRow>();
+        public string Status = "match_arena_definition_seam_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }
