@@ -507,6 +507,8 @@ import {
   buildMindThinkPoolRulesAdvisor,
   buildMindAuthorChecksRulesAdvisor,
   buildCenterComputePoolRulesAdvisor,
+  buildMindAuthoringBoundaryRulesAdvisor,
+  buildStockTankResetRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11830,5 +11832,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pol.checkMindsCommand).toBe("+minds");
     expect(pol.checkCoreCommand).toBe("+core");
     expect(pol.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave XD: exposes mind authoring save boundary (256 LRU cache, isolated sandbox) and stock tank idle/boot reset (5-op plan, evidence-preserving) rules", () => {
+    // 1. Immutable Mind Save Boundary
+    const ath = buildMindAuthoringBoundaryRulesAdvisor({});
+    expect(ath.status).toBe("mind_authoring_save_boundary_rules_ready");
+    expect(ath.maxRetainedCacheEntries).toBe(256);
+    expect(ath.maxCachedErrBytes).toBe(256);
+    expect(ath.dedicatedValidationSandboxIsolatedFromLiveCache).toBe(true);
+    expect(ath.workingTextMayBeInvalidSaveRequiresCurrentAbi).toBe(true);
+    expect(ath.retainedAuditGrantsNoCertificateOrAuthority).toBe(true);
+    expect(ath.rules).toHaveLength(3);
+    expect(ath.checkMindsCommand).toBe("+minds");
+    expect(ath.checkPlansCommand).toBe("+sortie/plans");
+    expect(ath.checkCoreCommand).toBe("+core");
+
+    // 2. Stock Tank Idle & Boot Reset
+    const rst = buildStockTankResetRulesAdvisor({});
+    expect(rst.status).toBe("stock_tank_idle_boot_reset_rules_ready");
+    expect(rst.mutationOpKindsCount).toBe(5);
+    expect(rst.checkinPreservesFinalWreckAsMatchEvidence).toBe(true);
+    expect(rst.compareFirstIdempotentZeroWriteWhenClean).toBe(true);
+    expect(rst.skipsDeployedAndResumedTanksNeverTouchesStaffUnits).toBe(true);
+    expect(rst.rules).toHaveLength(3);
+    expect(rst.checkTvCommand).toBe("+tv");
+    expect(rst.checkPlansCommand).toBe("+sortie/plans");
+    expect(rst.checkBayCommand).toBe("+bay ship");
   });
 });

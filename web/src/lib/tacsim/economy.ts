@@ -53442,3 +53442,127 @@ export function buildCenterComputePoolRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave XD (PR 243): Immutable Authoring Save Boundary + Stock Tank Idle & Boot Reset ──
+
+export interface MindAuthoringBoundaryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindAuthoringBoundaryRulesPlan {
+  maxRetainedCacheEntries: number;
+  maxCachedErrBytes: number;
+  dedicatedValidationSandboxIsolatedFromLiveCache: boolean;
+  workingTextMayBeInvalidSaveRequiresCurrentAbi: boolean;
+  retainedAuditGrantsNoCertificateOrAuthority: boolean;
+  rules: MindAuthoringBoundaryRuleRow[];
+  status: "mind_authoring_save_boundary_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindAuthoringBoundaryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindAuthoringBoundaryRulesPlan {
+  const rules: MindAuthoringBoundaryRuleRow[] = [
+    {
+      id: "dedicated_validation_sandbox_isolated_from_hot_match_runner_cache",
+      label: "Dedicated Validation Sandbox Kept Separate From Hot Match Execution Cache",
+      valueText: "Built once process-wide · Failed saves never evict live runners · Never recompiles STANDARD_RHAI",
+      detail: "Author save validation compiles inside a dedicated process-wide validation_sandbox separate from standard_sandbox so malformed draft saves cannot evict hot active match runners or trigger repeated sandbox allocations.",
+    },
+    {
+      id: "two_hundred_fifty_six_entry_lru_retained_cache_with_256_byte_err_cap",
+      label: "256-Entry LRU Retained-ABI Verdict Cache With 256-Byte Error Cap",
+      valueText: "Keyed by (revision, source, current ABI, executable) · Caches both valid & rejected verdicts · UTF-8 safe 256 B cap",
+      detail: "Repeated filed-mind selections and source reads hit a 256-entry LRU RetainedCache (with 256-byte char-boundary truncated errors) for both valid and incompatible retained revisions, eliminating world-thread recompilation stalls.",
+    },
+    {
+      id: "save_requires_current_abi_while_retained_audit_grants_zero_authority",
+      label: "Save Enforces Current ABI — Historical Audit Confers Zero Filing or Execution Rights",
+      valueText: "Working drafts may stay invalid · Core/chassis/Compact admission deferred to seal · Re-conformance compiles separately",
+      detail: "Working drafts can be edited freely while invalid, whereas saving an immutable revision requires canonical envelope validation and compilation on the current ABI; historical retained-ABI audits verify archival rows without granting any certificate or execution authority.",
+    },
+  ];
+  return {
+    maxRetainedCacheEntries: 256,
+    maxCachedErrBytes: 256,
+    dedicatedValidationSandboxIsolatedFromLiveCache: true,
+    workingTextMayBeInvalidSaveRequiresCurrentAbi: true,
+    retainedAuditGrantsNoCertificateOrAuthority: true,
+    rules,
+    status: "mind_authoring_save_boundary_rules_ready",
+    statusLabel: "Dedicated Validation Sandbox · 256-Entry LRU Cache · 256 B Err Cap · Zero Audit Authority",
+    advisoryNote:
+      "Mind save validation runs in a dedicated process-wide validation_sandbox isolated from hot match runners, caches up to 256 retained-ABI verdicts (256-byte error cap), requires current ABI on immutable saves, and keeps historical retained audits strictly non-authoritative.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface StockTankResetRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface StockTankResetRulesPlan {
+  mutationOpKindsCount: number;
+  checkinPreservesFinalWreckAsMatchEvidence: boolean;
+  compareFirstIdempotentZeroWriteWhenClean: boolean;
+  skipsDeployedAndResumedTanksNeverTouchesStaffUnits: boolean;
+  rules: StockTankResetRuleRow[];
+  status: "stock_tank_idle_boot_reset_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildStockTankResetRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): StockTankResetRulesPlan {
+  const rules: StockTankResetRuleRow[] = [
+    {
+      id: "checkin_preserves_final_wreck_evidence_reset_runs_on_idle_and_boot_only",
+      label: "Check-In Keeps Final Wreck as Match Evidence — Reset Runs Only on Idle & Boot",
+      valueText: "Final cells & pose stay inspectable after close · Resets into Idle & inside boot pass (arena:reset)",
+      detail: "Match check-in intentionally leaves each stock tank's final cells and wreck pose intact so post-match unit inspection corroborates the result record; restoration runs only on transition into Idle (or rematch) and during server boot.",
+    },
+    {
+      id: "compare_first_five_op_mutation_plan_plus_authored_type_refit",
+      label: "Compare-First 5-Op Mutation Plan & Authored Chassis Refit — Never Recreates Objects",
+      valueText: "SetCell, SetSection/ComponentCondition, Grant/RevokeCapability · Clean tanks write nothing · Non-authored chassis refitted",
+      detail: "Reset diffs each roster tank against TacticalUnit::from_spec using a single 5-op UnitMutationPlan (or refit_unit first if a pilot fielded another chassis type), preserving pod stations, billets, and roster IDs while skipping clean tanks with zero writes.",
+    },
+    {
+      id: "scoped_strictly_to_center_roster_tanks_skipping_resumed_and_deployed",
+      label: "Scoped Strictly to Center Roster Tanks — Skips Resumed & Deployed Hulls Safely",
+      valueText: "Touches tacsim:arena:<entry> roster only · Quietly keeps boot-resumed hulls · Logs stray deployed tanks",
+      detail: "Only center roster tanks are eligible for reset: arbitrary player or staff-fielded units are never repaired silently, boot-resumed hulls in the keep set are skipped quietly, and any unexpected deployed roster hull is logged rather than overwritten.",
+    },
+  ];
+  return {
+    mutationOpKindsCount: 5,
+    checkinPreservesFinalWreckAsMatchEvidence: true,
+    compareFirstIdempotentZeroWriteWhenClean: true,
+    skipsDeployedAndResumedTanksNeverTouchesStaffUnits: true,
+    rules,
+    status: "stock_tank_idle_boot_reset_rules_ready",
+    statusLabel: "Check-In Preserves Wreck · Idle/Boot Reset · Compare-First 5-Op Plan · Roster-Only Scope",
+    advisoryNote:
+      "Simulator stock tanks preserve final cells and wrecks at check-in as match evidence, restoring only on Idle transitions and boot via a compare-first 5-op UnitMutationPlan (plus authored chassis refit) scoped strictly to non-deployed center roster hulls.",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+    checkBayCommand: "+bay ship",
+  };
+}

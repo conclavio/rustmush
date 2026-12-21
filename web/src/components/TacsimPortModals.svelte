@@ -582,6 +582,8 @@
     buildMindThinkPoolRulesAdvisor,
     buildMindAuthorChecksRulesAdvisor,
     buildCenterComputePoolRulesAdvisor,
+    buildMindAuthoringBoundaryRulesAdvisor,
+    buildStockTankResetRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4240,6 +4242,12 @@
   );
   const liveCenterComputePoolRules = $derived(
     buildCenterComputePoolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindAuthoringBoundaryRules = $derived(
+    buildMindAuthoringBoundaryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveStockTankResetRules = $derived(
+    buildStockTankResetRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23415,6 +23423,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCenterComputePoolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Immutable Mind Save Boundary (Validation Sandbox &amp; 256-Entry LRU Cache)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindAuthoringBoundaryRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindAuthoringBoundaryRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindAuthoringBoundaryRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mind authoring save boundary dedicated validation sandbox 256 entry lru cache 256 byte error cap current abi save and non authoritative audit rules">
+                  <div class="order-card-head">
+                    <strong>Authoring Save Boundary</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindAuthoringBoundaryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindAuthoringBoundaryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Stock Tank Idle &amp; Boot Reset (Evidence-Preserving 5-Op Plan)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStockTankResetRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStockTankResetRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStockTankResetRules.checkBayCommand)}>
+                      Bay Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="stock tank idle and boot reset preserves check in wreck evidence compare first 5 op mutation plan authored chassis refit and roster only scope rules">
+                  <div class="order-card-head">
+                    <strong>Stock Tank Reset</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStockTankResetRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStockTankResetRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
