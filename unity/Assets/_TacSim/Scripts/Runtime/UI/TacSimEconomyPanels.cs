@@ -3112,6 +3112,12 @@ namespace TacSim.UI
         private Button _prpRtgPairBtn;
         private Button _prpRtgFleetBtn;
         private Button _prpRtgShipBtn;
+        private Button _prpAdmPairBtn;
+        private Button _prpAdmFleetBtn;
+        private Button _prpAdmCoopBtn;
+        private Button _orgAutCoopBtn;
+        private Button _orgAutCreditBtn;
+        private Button _orgAutCrewBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3196,6 +3202,8 @@ namespace TacSim.UI
         public HousingTenancyLadderRulesPlan LatestHousingTenancyLadderRules { get; private set; }
         public HousingQuarantineRulesPlan LatestHousingQuarantineRules { get; private set; }
         public PropagationRelayRoutingRulesPlan LatestPropagationRelayRoutingRules { get; private set; }
+        public PropagationAdmissionPoolsRulesPlan LatestPropagationAdmissionPoolsRules { get; private set; }
+        public OrgAuthorizationEngineRulesPlan LatestOrgAuthorizationEngineRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6098,6 +6106,12 @@ namespace TacSim.UI
                 "prp_rtg_pair" => _prpRtgPairBtn,
                 "prp_rtg_fleet" => _prpRtgFleetBtn,
                 "prp_rtg_ship" => _prpRtgShipBtn,
+                "prp_adm_pair" => _prpAdmPairBtn,
+                "prp_adm_fleet" => _prpAdmFleetBtn,
+                "prp_adm_coop" => _prpAdmCoopBtn,
+                "org_aut_coop" => _orgAutCoopBtn,
+                "org_aut_credit" => _orgAutCreditBtn,
+                "org_aut_crew" => _orgAutCrewBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9713,6 +9727,14 @@ namespace TacSim.UI
             _prpRtgPairBtn = null;
             _prpRtgFleetBtn = null;
             _prpRtgShipBtn = null;
+            LatestPropagationAdmissionPoolsRules = null;
+            LatestOrgAuthorizationEngineRules = null;
+            _prpAdmPairBtn = null;
+            _prpAdmFleetBtn = null;
+            _prpAdmCoopBtn = null;
+            _orgAutCoopBtn = null;
+            _orgAutCreditBtn = null;
+            _orgAutCrewBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16855,6 +16877,14 @@ namespace TacSim.UI
             _prpRtgPairBtn = null;
             _prpRtgFleetBtn = null;
             _prpRtgShipBtn = null;
+            LatestPropagationAdmissionPoolsRules = null;
+            LatestOrgAuthorizationEngineRules = null;
+            _prpAdmPairBtn = null;
+            _prpAdmFleetBtn = null;
+            _prpAdmCoopBtn = null;
+            _orgAutCoopBtn = null;
+            _orgAutCreditBtn = null;
+            _orgAutCrewBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -27899,6 +27929,36 @@ namespace TacSim.UI
                 SetRect(_prpRtgFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prpRtgShipBtn = CreateButton(rtgcZn.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rtgShipCmdZn));
                 SetRect(_prpRtgShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPropagationAdmissionPoolsRules = TacSimEconomyParsers.BuildPropagationAdmissionPoolsRulesAdvisor(tradeForIndustry);
+                var admZo = LatestPropagationAdmissionPoolsRules;
+                var admcZo = CreateCardRow(_industryOrderCardsRoot, "PropagationAdmissionPoolsRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var admlZo = CreateText(admcZo.transform, $"[RLY ADM: {admZo.StatusLabel}] {admZo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(admlZo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string admPairCmdZo = admZo.CheckRelayPairCommand;
+                string admFleetCmdZo = admZo.CheckRelayFleetCommand;
+                string admCoopCmdZo = admZo.CheckCoopCommand;
+                _prpAdmPairBtn = CreateButton(admcZo.transform, "PAIR", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(admPairCmdZo));
+                SetRect(_prpAdmPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prpAdmFleetBtn = CreateButton(admcZo.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(admFleetCmdZo));
+                SetRect(_prpAdmFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prpAdmCoopBtn = CreateButton(admcZo.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(admCoopCmdZo));
+                SetRect(_prpAdmCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestOrgAuthorizationEngineRules = TacSimEconomyParsers.BuildOrgAuthorizationEngineRulesAdvisor(tradeForIndustry);
+                var autZo = LatestOrgAuthorizationEngineRules;
+                var autcZo = CreateCardRow(_industryOrderCardsRoot, "OrgAuthorizationEngineRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var autlZo = CreateText(autcZo.transform, $"[ORG AUTH: {autZo.StatusLabel}] {autZo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(autlZo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string autCoopCmdZo = autZo.CheckCoopCommand;
+                string autCreditCmdZo = autZo.CheckCreditCommand;
+                string autCrewCmdZo = autZo.CheckCrewCommand;
+                _orgAutCoopBtn = CreateButton(autcZo.transform, "COOP", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(autCoopCmdZo));
+                SetRect(_orgAutCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _orgAutCreditBtn = CreateButton(autcZo.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(autCreditCmdZo));
+                SetRect(_orgAutCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _orgAutCrewBtn = CreateButton(autcZo.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(autCrewCmdZo));
+                SetRect(_orgAutCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

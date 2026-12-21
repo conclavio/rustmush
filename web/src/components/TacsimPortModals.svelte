@@ -708,6 +708,8 @@
     buildHousingTenancyLadderRulesAdvisor,
     buildHousingQuarantineRulesAdvisor,
     buildPropagationRelayRoutingRulesAdvisor,
+    buildPropagationAdmissionPoolsRulesAdvisor,
+    buildOrgAuthorizationEngineRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4744,6 +4746,12 @@
   );
   const livePropagationRelayRoutingRules = $derived(
     buildPropagationRelayRoutingRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationAdmissionPoolsRules = $derived(
+    buildPropagationAdmissionPoolsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOrgAuthorizationEngineRules = $derived(
+    buildOrgAuthorizationEngineRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26943,6 +26951,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationRelayRoutingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Propagation Traffic Admission Pools &amp; Control Reserve (4 Pools · 16 Reserve · 512 Org)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationAdmissionPoolsRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationAdmissionPoolsRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationAdmissionPoolsRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation admission four isolated producer pools 64 external cap 16 control reserve 32 pending 256 actor and 512 org envelopes with single counted source reservations">
+                  <div class="order-card-head">
+                    <strong>Relay Admission Pools</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationAdmissionPoolsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationAdmissionPoolsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Org Default-Deny Authorization &amp; Live Delegation Engine (6 DenyReasons)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrgAuthorizationEngineRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgAuthorizationEngineRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgAuthorizationEngineRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="org default deny authorization explicit deny wins fail closed predicates live delegation source re resolution inactive org kill switch and six existence hidden deny reasons">
+                  <div class="order-card-head">
+                    <strong>Org Auth Engine</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOrgAuthorizationEngineRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgAuthorizationEngineRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

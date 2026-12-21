@@ -35917,6 +35917,56 @@ namespace TacSim.UI
             plan.Rules.Add(new PropagationRelayRoutingRuleRow { Id = "unknown_strategic_distance_never_assumes_zero_lag_and_unified_carrier_endpoint", Label = "Unknown Strategic Distance Never Assumes Zero Lag & Moving Carriers Stay One Endpoint", ValueText = "Measurement::Unknown refuses zero lag · Moving carrier rooms resolve to one receiving endpoint", Detail = "Astronomical metric providers distinguish Local, Known(seconds), and Unknown—never collapsing missing strategic telemetry to zero lag—while moving ships resolve all interior rooms as one unified receiving endpoint." });
             return plan;
         }
+
+        public static PropagationAdmissionPoolsRulesPlan BuildPropagationAdmissionPoolsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationAdmissionPoolsRulesPlan
+            {
+                ProducerPoolsCount = 4,
+                MaxPrincipalPending = 32,
+                MaxPrincipalControlPending = 16,
+                MaxPrincipalEnvelopes = 256,
+                MaxOrgEnvelopes = 512,
+                MaxProducerPending = 48,
+                MaxExternalData = 64,
+                ControlReserve = 16,
+                ExternalDataCannotConsumeTacticalOrControlReserve = true,
+                SourceReservationChargedOnceThroughTerminalReceipt = true,
+                Status = "propagation_admission_pools_rules_ready",
+                StatusLabel = "4 Pools · 64 External / 16 Control Reserve · 32/256 Actor · 512 Org Envelopes",
+                AdvisoryNote = "Relay admission isolates 4 server-assigned pools (Mail, Channel, Tactical, Control) with a 64 external cap, 48 producer cap, 16-slot control reserve, 32 pending / 256 retained per actor, and 512 retained per organization, counting source reservations once.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new PropagationAdmissionPoolsRuleRow { Id = "four_isolated_producer_pools_protect_tactical_headroom_and_16_control_reserve", Label = "4 Producer Pools Protect Tactical Headroom & 16-Slot Control Reserve", ValueText = "4 pools (Mail, Channel, Tactical, Control) · Max 64 external data · 16 control reserve · 48/producer", Detail = "Admission assigns every message server-side across Mail, Channel, Tactical, and Control (no client pool choice), capping external mail/channel data at 64 so bulk traffic can never starve tactical traffic or the 16-slot control reserve." });
+            plan.Rules.Add(new PropagationAdmissionPoolsRuleRow { Id = "per_principal_and_per_organization_pending_and_retained_envelope_quotas", Label = "Per-Principal (32 Pending / 16 Control / 256 Retained) & Per-Org (512 Retained) Caps", ValueText = "32 pending/actor · 16 pending control/actor · 256 retained/actor · 512 retained/organization", Detail = "Non-reapable envelopes cap at 256 per actor and 512 per organization (32 pending and 16 pending control per actor) so no single actor or organization can exhaust the global relay store." });
+            plan.Rules.Add(new PropagationAdmissionPoolsRuleRow { Id = "single_counted_source_reservations_through_terminal_receipt_without_dropping_existing", Label = "Durable Source Reservations Count Once Through Return & Grandfather Existing Work", ValueText = "Outbound -> return -> completion uses 1 slot · Existing traffic never dropped on quota upgrades", Detail = "Admission counts durable source reservations and accepted envelopes exactly once—keeping mail charged on one slot through return receipts—and grandfathers pre-existing traffic on upgrade rather than dropping in-flight messages." });
+            return plan;
+        }
+
+        public static OrgAuthorizationEngineRulesPlan BuildOrgAuthorizationEngineRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OrgAuthorizationEngineRulesPlan
+            {
+                DenyReasonsCount = 6,
+                DefaultDenyWithExplicitDenyAlwaysWinning = true,
+                UnresolvablePredicateSuppressesAllowAndSatisfiesDeny = true,
+                DelegationFullyReResolvesLiveSourceEveryCall = true,
+                ExistenceRevealingDenialsCollapsedToNoAuthorityPublicly = true,
+                InactiveOrgOrRetiredScopeDeniesBeforeGrantsOrPolicies = true,
+                Status = "org_authorization_engine_rules_ready",
+                StatusLabel = "Default-Deny · Deny Wins · Live Delegation Re-Resolve · 6 DenyReasons (Existence-Hidden)",
+                AdvisoryNote = "Org authorization enforces default-deny ((grant OR policy_allow) AND NOT policy_deny), fails closed on unresolvable predicates, re-resolves live delegation sources every call, denies inactive orgs/retired scopes first, and hides existence across 6 DenyReasons.",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit",
+                CheckCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new OrgAuthorizationEngineRuleRow { Id = "default_deny_formula_with_explicit_deny_override_and_fail_closed_predicates", Label = "Default-Deny Resolution, Explicit Deny Override & Fail-Closed Cross-Module Predicates", ValueText = "(grant OR policy_allow) AND NOT policy_deny · Unresolvable predicate blocks Allow & satisfies Deny", Detail = "Pure world-free authorization defaults to Deny, combines direct grants, active role grants, one-hop delegations, and policy allows, lets any matching Deny win unconditionally, and treats unresolvable predicates fail-closed." });
+            plan.Rules.Add(new OrgAuthorizationEngineRuleRow { Id = "live_source_re_resolution_for_delegations_and_whole_org_inactive_kill_switch", Label = "Full Live Re-Resolution For Delegations & Whole-Org Inactive/Retired Kill Switch", ValueText = "Delegations re-verify live expiry/delegable/scope every call · Inactive org/scope denies first", Detail = "Every delegation fully re-resolves its live source grant (existence, window, delegable flag, scope containment) instead of comparing revision numbers, and any retired scope or non-Active org denies before evaluating grants or policies." });
+            plan.Rules.Add(new OrgAuthorizationEngineRuleRow { Id = "six_staff_safe_deny_reasons_with_public_existence_hiding_and_internal_witness", Label = "6 Staff-Safe DenyReasons Collapse Existence Publicly & Keep AuthWitness Server-Internal", ValueText = "NoSuchScope & Inactive collapse into NoAuthority publicly · AuthWitness never exposed to actors", Detail = "Six typed DenyReason variants (NoAuthority, ExplicitDeny, AmountRequired, LimitExceeded, NoSuchScope, Inactive) hide hidden org existence publicly while AuthWitness stays strictly server-internal for staleness re-checks." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52472,5 +52522,59 @@ namespace TacSim.UI
         public string CheckRelayPairCommand = "+relaypair";
         public string CheckRelayFleetCommand = "+relayfleet";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class PropagationAdmissionPoolsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationAdmissionPoolsRulesPlan
+    {
+        public int ProducerPoolsCount = 4;
+        public int MaxPrincipalPending = 32;
+        public int MaxPrincipalControlPending = 16;
+        public int MaxPrincipalEnvelopes = 256;
+        public int MaxOrgEnvelopes = 512;
+        public int MaxProducerPending = 48;
+        public int MaxExternalData = 64;
+        public int ControlReserve = 16;
+        public bool ExternalDataCannotConsumeTacticalOrControlReserve = true;
+        public bool SourceReservationChargedOnceThroughTerminalReceipt = true;
+        public List<PropagationAdmissionPoolsRuleRow> Rules { get; } = new List<PropagationAdmissionPoolsRuleRow>();
+        public string Status = "propagation_admission_pools_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class OrgAuthorizationEngineRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OrgAuthorizationEngineRulesPlan
+    {
+        public int DenyReasonsCount = 6;
+        public bool DefaultDenyWithExplicitDenyAlwaysWinning = true;
+        public bool UnresolvablePredicateSuppressesAllowAndSatisfiesDeny = true;
+        public bool DelegationFullyReResolvesLiveSourceEveryCall = true;
+        public bool ExistenceRevealingDenialsCollapsedToNoAuthorityPublicly = true;
+        public bool InactiveOrgOrRetiredScopeDeniesBeforeGrantsOrPolicies = true;
+        public List<OrgAuthorizationEngineRuleRow> Rules { get; } = new List<OrgAuthorizationEngineRuleRow>();
+        public string Status = "org_authorization_engine_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+        public string CheckCrewCommand = "+sortie/crew";
     }
 }
