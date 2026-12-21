@@ -425,6 +425,8 @@ import {
   buildSpaceWeaponsMountsRulesAdvisor,
   buildAuthoredSpaceMountBoundsRulesAdvisor,
   buildTitledPortPlantsRulesAdvisor,
+  buildConcordHalcyonMobileProgramRulesAdvisor,
+  buildUnderwritingProductDeclarationsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10480,5 +10482,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pln.checkWorksCommand).toBe("+works");
     expect(pln.checkYardCommand).toBe("+yard");
     expect(pln.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave VO: exposes Concord Relief Halcyon mobile program (8-segment front, 6x 10,000cr payments) and immutable underwriting product declarations rules", () => {
+    // 1. Concord Relief Halcyon Mobile Program
+    const mbl = buildConcordHalcyonMobileProgramRulesAdvisor({});
+    expect(mbl.status).toBe("concord_halcyon_mobile_program_rules_ready");
+    expect(mbl.fleetFrontSegments).toBe(8);
+    expect(mbl.maxDistinctPayments).toBe(6);
+    expect(mbl.monthlyPaymentMinor).toBe(1000000);
+    expect(mbl.monthIntervalSecs).toBe(2592000);
+    expect(mbl.launchRequiresFullEightSegments).toBe(true);
+    expect(mbl.commanderBoundToActiveUnfrozenTrustAsset).toBe(true);
+    expect(mbl.rules).toHaveLength(3);
+    expect(mbl.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(mbl.checkRelayPairCommand).toBe("+relaypair");
+    expect(mbl.checkShipCommand).toBe("+ship");
+
+    // 2. Immutable Underwriting Product Declarations
+    const prd = buildUnderwritingProductDeclarationsRulesAdvisor({});
+    expect(prd.status).toBe("underwriting_product_declarations_rules_ready");
+    expect(prd.formatVersion).toBe(1);
+    expect(prd.maxProductBytes).toBe(65536);
+    expect(prd.minQuoteSeconds).toBe(1);
+    expect(prd.maxQuoteSeconds).toBe(3600);
+    expect(prd.maxHullsPerProduct).toBe(32);
+    expect(prd.maxZonesPerProduct).toBe(32);
+    expect(prd.maxApprovalsPerProduct).toBe(16);
+    expect(prd.maxExclusionsPerProduct).toBe(4);
+    expect(prd.safeConductRolesCount).toBe(2);
+    expect(prd.paidClaimConveysWreckTitleAtomically).toBe(true);
+    expect(prd.ungovernedCoreInspectionVoidsCoverage).toBe(true);
+    expect(prd.rules).toHaveLength(3);
+    expect(prd.checkShipCommand).toBe("+ship");
+    expect(prd.checkCreditCommand).toBe("+credit");
+    expect(prd.checkMindsCommand).toBe("+minds");
   });
 });

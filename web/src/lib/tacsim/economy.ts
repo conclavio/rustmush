@@ -48060,3 +48060,143 @@ export function buildTitledPortPlantsRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave VO (PR 202): Concord Relief Halcyon Mobile Program + Immutable Underwriting Product Declarations Rules ──
+
+export interface ConcordHalcyonMobileProgramRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ConcordHalcyonMobileProgramRulesPlan {
+  fleetFrontSegments: number;
+  maxDistinctPayments: number;
+  monthlyPaymentMinor: number;
+  monthIntervalSecs: number;
+  launchRequiresFullEightSegments: boolean;
+  commanderBoundToActiveUnfrozenTrustAsset: boolean;
+  rules: ConcordHalcyonMobileProgramRuleRow[];
+  status: "concord_halcyon_mobile_program_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayFleetCommand: string;
+  checkRelayPairCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildConcordHalcyonMobileProgramRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ConcordHalcyonMobileProgramRulesPlan {
+  const rules: ConcordHalcyonMobileProgramRuleRow[] = [
+    {
+      id: "finite_concord_relief_halcyon_eight_segment_receipt_clock",
+      label: "Finite Concord Relief Halcyon Program & 8-Segment Receipt-Verified Clock",
+      valueText: "Halcyon capital hull · 8 segments = 6 distinct payments + consent + refit · launch requires 8/8",
+      detail: "The Concord Relief mobile relay program builds one finite Halcyon capital hull whose 8-segment fleet front clock must match real receipts (6 distinct payments, 1 consent, and 1 refit) before launch is allowed; any receipt mismatch triggers explicit repair refusal.",
+    },
+    {
+      id: "monthly_ten_thousand_credit_cadence_and_unique_receipt_census",
+      label: "30-Day Monthly 10,000.00cr Payment Cadence & Duplicate Receipt Rejection",
+      valueText: "1,000,000 minor (10,000.00cr) / 30 days (2,592,000 s) · 6 unique payment receipts max",
+      detail: "Payments pace on a 30-day (2,592,000 s) interval at 1,000,000 minor units (10,000.00cr) each, validating that all payment receipt IDs are strictly distinct and never exceed 6 before saving or advancing the front.",
+    },
+    {
+      id: "trust_titled_unfrozen_commander_assignment_gate",
+      label: "Live Commander Gate via Active, Unfrozen, Non-Stolen Trust Asset Assignment",
+      valueText: "Active asset · unfrozen · not stolen · Trust title owner · unexpired live actor assignment",
+      detail: "Command authority over the Concord Relief hull resolves strictly from the Trust-titled active asset assignment—rejecting frozen, stolen, expired, or non-actor assignments—while deferred station packs never mask lost Exchange authority once applied.",
+    },
+  ];
+  return {
+    fleetFrontSegments: 8,
+    maxDistinctPayments: 6,
+    monthlyPaymentMinor: 1000000,
+    monthIntervalSecs: 2592000,
+    launchRequiresFullEightSegments: true,
+    commanderBoundToActiveUnfrozenTrustAsset: true,
+    rules,
+    status: "concord_halcyon_mobile_program_rules_ready",
+    statusLabel: "Halcyon Capital Hull · 8-Segment Receipt Front (6x 10,000cr + Consent + Refit) · Trust Commander Gate",
+    advisoryNote:
+      "The finite Concord Relief mobile relay program builds one Halcyon capital hull on an 8-segment receipt-verified fleet front (6 distinct 10,000.00cr monthly payments over 30-day intervals plus consent and refit before launch), binding command strictly to an active, unfrozen, non-stolen Trust-titled asset assignment.",
+    checkRelayFleetCommand: "+relayfleet",
+    checkRelayPairCommand: "+relaypair",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface UnderwritingProductDeclarationsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnderwritingProductDeclarationsRulesPlan {
+  formatVersion: number;
+  maxProductBytes: number;
+  minQuoteSeconds: number;
+  maxQuoteSeconds: number;
+  maxHullsPerProduct: number;
+  maxZonesPerProduct: number;
+  maxApprovalsPerProduct: number;
+  maxExclusionsPerProduct: number;
+  safeConductRolesCount: number;
+  paidClaimConveysWreckTitleAtomically: boolean;
+  ungovernedCoreInspectionVoidsCoverage: boolean;
+  rules: UnderwritingProductDeclarationsRuleRow[];
+  status: "underwriting_product_declarations_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCreditCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildUnderwritingProductDeclarationsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnderwritingProductDeclarationsRulesPlan {
+  const rules: UnderwritingProductDeclarationsRuleRow[] = [
+    {
+      id: "immutable_product_v1_bounds_and_canonical_digest_ordering",
+      label: "Immutable CoverageProductV1 Caps (64 KiB, 32 Hulls/Zones, 16 Approvals, 1–3,600 s Quote)",
+      valueText: "Format v1 · 64 KiB cap · 1–3,600 s quote · max 32 hulls · 32 zones · 16 approvals · 4 exclusions",
+      detail: "Coverage products cap at 64 KiB (65,536 bytes) and 1–3,600 s quote windows with strictly sorted, non-zero 32-byte digest canonical refs (up to 32 hulls, 32 zones, 16 unique profile approvals, and 4 sorted exclusions); decoding alone never grants insurer authority or funding.",
+    },
+    {
+      id: "recorded_ic_destruction_with_atomic_wreck_title_conveyance",
+      label: "IC Destruction Only, Atomic Wreck-Title Conveyance & Zero Retroactive Transfer",
+      valueText: "Exact zone & term IC destruction only · excludes capture/disappearance/OOC · wreck title transfers on payout",
+      detail: "V1 underwriting pays strictly for committed IC destruction inside the covered zone and interval—excluding capture, disappearance, generic journey failure, and OOC elimination—conveying surviving wreck title to the insurer in the payout transition with no policy transfer or retroactive activation.",
+    },
+    {
+      id: "approved_conduct_roles_and_ungoverned_core_void_exclusion",
+      label: "Pinned Safe-Conduct Approvals (Escort/Transit) & Ungoverned-Core Void Exclusion",
+      valueText: "2 roles (Escort, Transit) · 64 B profile cap · UngovernedCore inspection voids policy with 0 payout",
+      detail: "ApprovedConductV1 pins exact charter, line, filed revision, certification digest, role-trial digest, and role (Escort or Transit, profile up to 64 bytes) with no duplicate conflicting approvals, while an UngovernedCore exclusion voids the policy with zero payout if a Registry inspection records an ungoverned core during the term.",
+    },
+  ];
+  return {
+    formatVersion: 1,
+    maxProductBytes: 65536,
+    minQuoteSeconds: 1,
+    maxQuoteSeconds: 3600,
+    maxHullsPerProduct: 32,
+    maxZonesPerProduct: 32,
+    maxApprovalsPerProduct: 16,
+    maxExclusionsPerProduct: 4,
+    safeConductRolesCount: 2,
+    paidClaimConveysWreckTitleAtomically: true,
+    ungovernedCoreInspectionVoidsCoverage: true,
+    rules,
+    status: "underwriting_product_declarations_rules_ready",
+    statusLabel: "64 KiB Product · 32 Hulls/Zones · 16 Approvals · IC Destruction + Wreck Title · Ungoverned-Core Void",
+    advisoryNote:
+      "Immutable CoverageProductV1 declarations cap at 64 KiB, 1–3,600 s quote windows, 32 hulls, 32 zones, 16 pinned Escort/Transit approvals, and 4 exclusions: V1 covers only committed IC destruction in-zone/in-term (conveying wreck title atomically on payout) and voids with zero payout if an UngovernedCore exclusion triggers.",
+    checkShipCommand: "+ship",
+    checkCreditCommand: "+credit",
+    checkMindsCommand: "+minds",
+  };
+}

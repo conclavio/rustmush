@@ -30926,6 +30926,57 @@ namespace TacSim.UI
             plan.Rules.Add(new TitledPortPlantsRuleRow { Id = "monotonic_capability_growth_and_zero_drift_preflight", Label = "Monotonic Capability Growth In-Place vs Strict Slot & Drop-Drift Refusal", ValueText = "Adding capabilities widens in place (same revision) · slot count change or dropped capability refused", Detail = "Lane upgrades may monotonically grow a facility's capability set in place without bumping revision, while any dropped capability or changed slot count is flagged as drift and refused during preflight before any world write." });
             return plan;
         }
+
+        public static ConcordHalcyonMobileProgramRulesPlan BuildConcordHalcyonMobileProgramRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ConcordHalcyonMobileProgramRulesPlan
+            {
+                FleetFrontSegments = 8,
+                MaxDistinctPayments = 6,
+                MonthlyPaymentMinor = 1000000,
+                MonthIntervalSecs = 2592000,
+                LaunchRequiresFullEightSegments = true,
+                CommanderBoundToActiveUnfrozenTrustAsset = true,
+                Status = "concord_halcyon_mobile_program_rules_ready",
+                StatusLabel = "Halcyon Capital Hull · 8-Segment Receipt Front (6x 10,000cr + Consent + Refit) · Trust Commander Gate",
+                AdvisoryNote = "The finite Concord Relief mobile relay program builds one Halcyon capital hull on an 8-segment receipt-verified fleet front (6 distinct 10,000.00cr monthly payments over 30-day intervals plus consent and refit before launch), binding command strictly to an active, unfrozen, non-stolen Trust-titled asset assignment.",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckRelayPairCommand = "+relaypair",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new ConcordHalcyonMobileProgramRuleRow { Id = "finite_concord_relief_halcyon_eight_segment_receipt_clock", Label = "Finite Concord Relief Halcyon Program & 8-Segment Receipt-Verified Clock", ValueText = "Halcyon capital hull · 8 segments = 6 distinct payments + consent + refit · launch requires 8/8", Detail = "The Concord Relief mobile relay program builds one finite Halcyon capital hull whose 8-segment fleet front clock must match real receipts (6 distinct payments, 1 consent, and 1 refit) before launch is allowed; any receipt mismatch triggers explicit repair refusal." });
+            plan.Rules.Add(new ConcordHalcyonMobileProgramRuleRow { Id = "monthly_ten_thousand_credit_cadence_and_unique_receipt_census", Label = "30-Day Monthly 10,000.00cr Payment Cadence & Duplicate Receipt Rejection", ValueText = "1,000,000 minor (10,000.00cr) / 30 days (2,592,000 s) · 6 unique payment receipts max", Detail = "Payments pace on a 30-day (2,592,000 s) interval at 1,000,000 minor units (10,000.00cr) each, validating that all payment receipt IDs are strictly distinct and never exceed 6 before saving or advancing the front." });
+            plan.Rules.Add(new ConcordHalcyonMobileProgramRuleRow { Id = "trust_titled_unfrozen_commander_assignment_gate", Label = "Live Commander Gate via Active, Unfrozen, Non-Stolen Trust Asset Assignment", ValueText = "Active asset · unfrozen · not stolen · Trust title owner · unexpired live actor assignment", Detail = "Command authority over the Concord Relief hull resolves strictly from the Trust-titled active asset assignment—rejecting frozen, stolen, expired, or non-actor assignments—while deferred station packs never mask lost Exchange authority once applied." });
+            return plan;
+        }
+
+        public static UnderwritingProductDeclarationsRulesPlan BuildUnderwritingProductDeclarationsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnderwritingProductDeclarationsRulesPlan
+            {
+                FormatVersion = 1,
+                MaxProductBytes = 65536,
+                MinQuoteSeconds = 1,
+                MaxQuoteSeconds = 3600,
+                MaxHullsPerProduct = 32,
+                MaxZonesPerProduct = 32,
+                MaxApprovalsPerProduct = 16,
+                MaxExclusionsPerProduct = 4,
+                SafeConductRolesCount = 2,
+                PaidClaimConveysWreckTitleAtomically = true,
+                UngovernedCoreInspectionVoidsCoverage = true,
+                Status = "underwriting_product_declarations_rules_ready",
+                StatusLabel = "64 KiB Product · 32 Hulls/Zones · 16 Approvals · IC Destruction + Wreck Title · Ungoverned-Core Void",
+                AdvisoryNote = "Immutable CoverageProductV1 declarations cap at 64 KiB, 1–3,600 s quote windows, 32 hulls, 32 zones, 16 pinned Escort/Transit approvals, and 4 exclusions: V1 covers only committed IC destruction in-zone/in-term (conveying wreck title atomically on payout) and voids with zero payout if an UngovernedCore exclusion triggers.",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new UnderwritingProductDeclarationsRuleRow { Id = "immutable_product_v1_bounds_and_canonical_digest_ordering", Label = "Immutable CoverageProductV1 Caps (64 KiB, 32 Hulls/Zones, 16 Approvals, 1–3,600 s Quote)", ValueText = "Format v1 · 64 KiB cap · 1–3,600 s quote · max 32 hulls · 32 zones · 16 approvals · 4 exclusions", Detail = "Coverage products cap at 64 KiB (65,536 bytes) and 1–3,600 s quote windows with strictly sorted, non-zero 32-byte digest canonical refs (up to 32 hulls, 32 zones, 16 unique profile approvals, and 4 sorted exclusions); decoding alone never grants insurer authority or funding." });
+            plan.Rules.Add(new UnderwritingProductDeclarationsRuleRow { Id = "recorded_ic_destruction_with_atomic_wreck_title_conveyance", Label = "IC Destruction Only, Atomic Wreck-Title Conveyance & Zero Retroactive Transfer", ValueText = "Exact zone & term IC destruction only · excludes capture/disappearance/OOC · wreck title transfers on payout", Detail = "V1 underwriting pays strictly for committed IC destruction inside the covered zone and interval—excluding capture, disappearance, generic journey failure, and OOC elimination—conveying surviving wreck title to the insurer in the payout transition with no policy transfer or retroactive activation." });
+            plan.Rules.Add(new UnderwritingProductDeclarationsRuleRow { Id = "approved_conduct_roles_and_ungoverned_core_void_exclusion", Label = "Pinned Safe-Conduct Approvals (Escort/Transit) & Ungoverned-Core Void Exclusion", ValueText = "2 roles (Escort, Transit) · 64 B profile cap · UngovernedCore inspection voids policy with 0 payout", Detail = "ApprovedConductV1 pins exact charter, line, filed revision, certification digest, role-trial digest, and role (Escort or Transit, profile up to 64 bytes) with no duplicate conflicting approvals, while an UngovernedCore exclusion voids the policy with zero payout if a Registry inspection records an ungoverned core during the term." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42074,5 +42125,60 @@ namespace TacSim.UI
         public string CheckWorksCommand = "+works";
         public string CheckYardCommand = "+yard";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class ConcordHalcyonMobileProgramRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ConcordHalcyonMobileProgramRulesPlan
+    {
+        public int FleetFrontSegments = 8;
+        public int MaxDistinctPayments = 6;
+        public int MonthlyPaymentMinor = 1000000;
+        public int MonthIntervalSecs = 2592000;
+        public bool LaunchRequiresFullEightSegments = true;
+        public bool CommanderBoundToActiveUnfrozenTrustAsset = true;
+        public List<ConcordHalcyonMobileProgramRuleRow> Rules { get; } = new List<ConcordHalcyonMobileProgramRuleRow>();
+        public string Status = "concord_halcyon_mobile_program_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class UnderwritingProductDeclarationsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnderwritingProductDeclarationsRulesPlan
+    {
+        public int FormatVersion = 1;
+        public int MaxProductBytes = 65536;
+        public int MinQuoteSeconds = 1;
+        public int MaxQuoteSeconds = 3600;
+        public int MaxHullsPerProduct = 32;
+        public int MaxZonesPerProduct = 32;
+        public int MaxApprovalsPerProduct = 16;
+        public int MaxExclusionsPerProduct = 4;
+        public int SafeConductRolesCount = 2;
+        public bool PaidClaimConveysWreckTitleAtomically = true;
+        public bool UngovernedCoreInspectionVoidsCoverage = true;
+        public List<UnderwritingProductDeclarationsRuleRow> Rules { get; } = new List<UnderwritingProductDeclarationsRuleRow>();
+        public string Status = "underwriting_product_declarations_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMindsCommand = "+minds";
     }
 }
