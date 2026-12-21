@@ -535,6 +535,8 @@ import {
   buildInventoryHaulCarriageRulesAdvisor,
   buildTacticsFieldEngineeringRulesAdvisor,
   buildTacticsTowRecoveryRulesAdvisor,
+  buildTacticsSalvageTitleRulesAdvisor,
+  buildInventoryPoolSeizureRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12270,5 +12272,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(tow.checkSalvageCommand).toBe("+salvage");
     expect(tow.checkTvCommand).toBe("+tv");
     expect(tow.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave XR: exposes salvage title contests (48 real hr, 64 entries, 256 black-box) and pool seizure (ordered hold release, 1 write/pool, lineage transfer) rules", () => {
+    // 1. Salvage Title Contests & Black-Box Forensics
+    const slv = buildTacticsSalvageTitleRulesAdvisor({});
+    expect(slv.status).toBe("tactics_salvage_title_contest_rules_ready");
+    expect(slv.contestWindowAvailableRealSecs).toBe(172800);
+    expect(slv.maxAuthoritativeRecoveryRecords).toBe(1024);
+    expect(slv.maxSalvageClaims).toBe(1024);
+    expect(slv.maxClaimEntriesPerClaim).toBe(64);
+    expect(slv.maxNonVacatingContestsPerClaim).toBe(32);
+    expect(slv.maxBlackBoxEntriesPerHull).toBe(256);
+    expect(slv.maxSettledBlackBoxHullsSoftCap).toBe(64);
+    expect(slv.groundTenureLockedAtPhysicalAttachStart).toBe(true);
+    expect(slv.rules).toHaveLength(3);
+    expect(slv.checkSalvageCommand).toBe("+salvage");
+    expect(slv.checkChartCommand).toBe("+chart/ground");
+    expect(slv.checkShipCommand).toBe("+ship");
+
+    // 2. Pool Seizure & Ordered Hold Release
+    const szr = buildInventoryPoolSeizureRulesAdvisor({});
+    expect(szr.status).toBe("inventory_pool_seizure_hold_release_rules_ready");
+    expect(szr.writesPerEndpointPoolPair).toBe(1);
+    expect(szr.releasesNamedHoldsOnlyUntilDrawCovered).toBe(true);
+    expect(szr.returnsTakenCountAndOrderedReleasedHoldIds).toBe(true);
+    expect(szr.transferModeCarriesLineageWithoutMintOrDestroy).toBe(true);
+    expect(szr.rejectsSameSourceAndDestinationEndpoint).toBe(true);
+    expect(szr.rules).toHaveLength(3);
+    expect(szr.checkMarketCommand).toBe("+market");
+    expect(szr.checkShipCommand).toBe("+ship");
+    expect(szr.checkChartCommand).toBe("+chart");
   });
 });

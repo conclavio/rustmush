@@ -55230,3 +55230,133 @@ export function buildTacticsTowRecoveryRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface TacticsSalvageTitleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsSalvageTitleRulesPlan {
+  contestWindowAvailableRealSecs: number;
+  maxAuthoritativeRecoveryRecords: number;
+  maxSalvageClaims: number;
+  maxClaimEntriesPerClaim: number;
+  maxNonVacatingContestsPerClaim: number;
+  maxBlackBoxEntriesPerHull: number;
+  maxSettledBlackBoxHullsSoftCap: number;
+  groundTenureLockedAtPhysicalAttachStart: boolean;
+  rules: TacticsSalvageTitleRuleRow[];
+  status: "tactics_salvage_title_contest_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildTacticsSalvageTitleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsSalvageTitleRulesPlan {
+  const rules: TacticsSalvageTitleRuleRow[] = [
+    {
+      id: "forty_eight_real_hour_contest_window_and_reserved_vacating_contest_slots",
+      label: "48 Real-Hour Contest Window & Reserved Vacating-Contest Capacity",
+      valueText: "172,800 real s (48 hr) contest window · 64 entries/claim (max 32 non-vacating, 32 reserved for vacating)",
+      detail: "Public salvage title claims open a 48-available-real-hour (172,800 s) contest window with up to 1,024 active claims and 64 entries per claim, reserving at least half of those slots strictly for vacating contests.",
+    },
+    {
+      id: "ground_tenure_captured_at_attach_separates_lawful_vs_contestable_recovery",
+      label: "Ground Tenure Locked at Attach Separates Lawful vs Contestable Tow",
+      valueText: "Owner/agent always lawful · Landholder/agent lawful on owned · Open ground lawful · 3rd party on owned contestable",
+      detail: "Ground tenure is captured when physical attach begins and persists across a continuous tow (re-evaluating only on detach/restart); third-party recovery on owned ground is physically allowed yet legally contestable with evidence.",
+    },
+    {
+      id: "forensic_black_box_256_entries_per_hull_active_tapes_never_evicted",
+      label: "Forensic Black-Box Recorders (256 Entries/Hull; Active Tapes Protected)",
+      valueText: "Up to 256 entries/hull · Settled tapes recycle past 64 hulls · Active tapes never evicted (up to 1,024)",
+      detail: "Each hull retains up to 256 forensic flight/combat black-box entries; settled tapes recycle oldest-first above 64 hulls while active/unsettled tapes are never evicted up to the 1,024-record ceiling.",
+    },
+  ];
+  return {
+    contestWindowAvailableRealSecs: 172800,
+    maxAuthoritativeRecoveryRecords: 1024,
+    maxSalvageClaims: 1024,
+    maxClaimEntriesPerClaim: 64,
+    maxNonVacatingContestsPerClaim: 32,
+    maxBlackBoxEntriesPerHull: 256,
+    maxSettledBlackBoxHullsSoftCap: 64,
+    groundTenureLockedAtPhysicalAttachStart: true,
+    rules,
+    status: "tactics_salvage_title_contest_rules_ready",
+    statusLabel: "48 Real-Hr Contest Window · Tenure Locked at Attach · 256 Black-Box Entries",
+    advisoryNote:
+      "Salvage title claims run a 48-available-real-hour (172,800 s) contest window (up to 1,024 claims, 64 entries with 32 reserved for vacating contests), locking ground tenure at attach start and protecting unsettled 256-entry forensic black-box tapes from eviction.",
+    checkSalvageCommand: "+salvage",
+    checkChartCommand: "+chart/ground",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface InventoryPoolSeizureRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryPoolSeizureRulesPlan {
+  writesPerEndpointPoolPair: number;
+  releasesNamedHoldsOnlyUntilDrawCovered: boolean;
+  returnsTakenCountAndOrderedReleasedHoldIds: boolean;
+  transferModeCarriesLineageWithoutMintOrDestroy: boolean;
+  rejectsSameSourceAndDestinationEndpoint: boolean;
+  rules: InventoryPoolSeizureRuleRow[];
+  status: "inventory_pool_seizure_hold_release_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildInventoryPoolSeizureRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryPoolSeizureRulesPlan {
+  const rules: InventoryPoolSeizureRuleRow[] = [
+    {
+      id: "single_write_ordered_hold_release_draws_pool_past_active_reservations",
+      label: "Single-Write Ordered Hold Release Draws Pool Past Active Holds",
+      valueText: "InventoryFamilies::seize releases only named holds needed to reach target · 1 write per pool pair",
+      detail: "Unlike ordinary debits that stop at available stock, seize releases named live reservations in given order—stopping as soon as available stock covers the draw—and debits the pool in a single ActionTxn write.",
+    },
+    {
+      id: "seized_receipt_returns_exact_taken_qty_and_released_holds_for_job_failure",
+      label: "Seized Receipt Returns Exact Taken Units & Released Holds for Job Sync",
+      valueText: "Returns Seized { taken, released } in exact release order · Caller fails affected jobs in same txn",
+      detail: "Seize skips already-inactive holds, writes nothing when no stock is taken, and returns exact units taken alongside the ordered released ReservationIds so callers can fail affected jobs inside the same transaction.",
+    },
+    {
+      id: "destination_seizure_transfers_lineage_intact_without_mint_or_destroy",
+      label: "Destination Seizure Transfers Lineage Intact; No-Destination Removes Stock",
+      valueText: "With into != endpoint: credits destination + carries lineage (0 net mint/destroy) · Rejects into == endpoint",
+      detail: "Supplying a distinct destination endpoint credits seized units there and carries commodity lineage intact as a zero-mint transfer, while omitting a destination removes seized units from circulation.",
+    },
+  ];
+  return {
+    writesPerEndpointPoolPair: 1,
+    releasesNamedHoldsOnlyUntilDrawCovered: true,
+    returnsTakenCountAndOrderedReleasedHoldIds: true,
+    transferModeCarriesLineageWithoutMintOrDestroy: true,
+    rejectsSameSourceAndDestinationEndpoint: true,
+    rules,
+    status: "inventory_pool_seizure_hold_release_rules_ready",
+    statusLabel: "Ordered Minimal Hold Release · 1 Write/Pool · Same-Txn Job Failure · Lineage Transfer",
+    advisoryNote:
+      "Authoritative pool seizure releases only the minimum named live holds in order to cover the draw in 1 write per pool pair, returns exact taken units and released hold IDs so callers can fail affected jobs atomically, and carries lineage intact when transferring to a destination vault.",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}

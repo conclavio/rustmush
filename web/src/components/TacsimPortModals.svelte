@@ -610,6 +610,8 @@
     buildInventoryHaulCarriageRulesAdvisor,
     buildTacticsFieldEngineeringRulesAdvisor,
     buildTacticsTowRecoveryRulesAdvisor,
+    buildTacticsSalvageTitleRulesAdvisor,
+    buildInventoryPoolSeizureRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4352,6 +4354,12 @@
   );
   const liveTacticsTowRecoveryRules = $derived(
     buildTacticsTowRecoveryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsSalvageTitleRules = $derived(
+    buildTacticsSalvageTitleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryPoolSeizureRules = $derived(
+    buildInventoryPoolSeizureRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24199,6 +24207,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsTowRecoveryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Salvage Title Contests &amp; Black-Box Forensics (48 Real Hours)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsSalvageTitleRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsSalvageTitleRules.checkChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsSalvageTitleRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="salvage title contests 48 real hour window ground tenure locked at attach 64 claim entries 32 vacating reserve and 256 entry black box rules">
+                  <div class="order-card-head">
+                    <strong>Salvage Title Contests</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsSalvageTitleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsSalvageTitleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Pool Seizure &amp; Ordered Hold Release (1 Write · Lineage Transfer)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryPoolSeizureRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryPoolSeizureRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryPoolSeizureRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="inventory pool seizure ordered minimal hold release single write per pool same txn job failure and destination lineage transfer rules">
+                  <div class="order-card-head">
+                    <strong>Pool Seizure Holds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryPoolSeizureRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryPoolSeizureRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
