@@ -393,6 +393,8 @@ import {
   buildMountStableRefitFamilyRulesAdvisor,
   buildQuestOwnerReceiptEvidenceRulesAdvisor,
   buildStrictDiceRollRulesAdvisor,
+  buildOperationFrameCloseProbeRulesAdvisor,
+  buildIsidisOpPageRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9960,5 +9962,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rll.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(rll.checkSortieCrewCommand).toBe("+sortie/crew");
     expect(rll.checkQuestCommand).toBe("+quest");
+  });
+
+  it("Wave UY: computes operation frame close-probe rules and Isidis operation status page rules", () => {
+    // 1. Campaign Operation Frame Seam, Bonds & Close-Only Probes
+    const frm = buildOperationFrameCloseProbeRulesAdvisor({});
+    expect(frm.status).toBe("operation_frame_close_probe_rules_ready");
+    expect(frm.phasesCount).toBe(5);
+    expect(frm.outcomesCount).toBe(4);
+    expect(frm.polaritiesCount).toBe(2);
+    expect(frm.minNoticeIcDays).toBe(28);
+    expect(frm.maxNoticeIcDays).toBe(84);
+    expect(frm.closeProbesOnlyNeverCanon).toBe(true);
+    expect(frm.rules).toHaveLength(3);
+    expect(frm.checkChartCommand).toBe("+chart");
+    expect(frm.checkCoopCommand).toBe("+coop");
+    expect(frm.checkMarketCommand).toBe("+market");
+
+    // 2. Isidis Operation Status Page, Republic Stickney Bid & Official Notices
+    const pag = buildIsidisOpPageRulesAdvisor({});
+    expect(pag.status).toBe("isidis_op_page_rules_ready");
+    expect(pag.maxPastOperations).toBe(16);
+    expect(pag.republicBidTonnes).toBe(200);
+    expect(pag.republicBidPricePerTonneCredits).toBe(56);
+    expect(pag.republicBidTotalCredits).toBe(11200);
+    expect(pag.isidisFarmPriceCredits).toBe(50);
+    expect(pag.kaseiStickneyAskCredits).toBe(60);
+    expect(pag.rules).toHaveLength(3);
+    expect(pag.checkChartCommand).toBe("+chart");
+    expect(pag.checkMarketCommand).toBe("+market");
+    expect(pag.checkShipCommand).toBe("+ship");
   });
 });

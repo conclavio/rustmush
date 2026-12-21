@@ -45988,3 +45988,131 @@ export function buildStrictDiceRollRulesAdvisor(
     checkQuestCommand: "+quest",
   };
 }
+
+export interface OperationFrameCloseProbeRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OperationFrameCloseProbeRulesPlan {
+  phasesCount: number;
+  outcomesCount: number;
+  polaritiesCount: number;
+  minNoticeIcDays: number;
+  maxNoticeIcDays: number;
+  closeProbesOnlyNeverCanon: boolean;
+  rules: OperationFrameCloseProbeRuleRow[];
+  status: "operation_frame_close_probe_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildOperationFrameCloseProbeRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OperationFrameCloseProbeRulesPlan {
+  const rules: OperationFrameCloseProbeRuleRow[] = [
+    {
+      id: "decoupled_frame_seam_and_close_only_objective_probes",
+      label: "Decoupled OperationFrame Seam & Close-Only Probes (Never Canon, Unknown Waits)",
+      valueText: "Zero crate edge · unwired slot declares nothing · CLOSE_PROBES only (e.g. tank farm) · unknown waits",
+      detail: "OperationFrameSlot bridges TacSim and campaign orchestration without circular crate dependencies; unwired slots stay inert, and every objective resolves strictly through registered close probes—returning None to wait if a probe is unknown.",
+    },
+    {
+      id: "five_phases_terminal_settled_four_outcomes_and_notice_window",
+      label: "5 Phases (Settled Terminal), 4 Outcomes, 2 Polarities & 28–84 IC-Day Notice",
+      valueText: "Declared/Notice/Running/Settling/Settled · 4 outcomes · Declarer vs Defenders polarity · 28–84 IC d",
+      detail: "Operations advance through Declared, Notice (28 to 84 IC days), Running, Settling, and terminal Settled (never reopened) into 4 outcomes (DeclarerSucceeded, DeclarerFailed, Partial, Abandoned) with explicit Declarer or Defenders polarity.",
+    },
+    {
+      id: "reserved_operation_bond_forfeiture_and_abandonment_release",
+      label: "Reserved Operation Bond — Forfeits on Failure, Releases on Abandonment",
+      valueText: "Reserved on declarer account · forfeits to beneficiary on DeclarerFailed · released on Abandoned",
+      detail: "An OperationBond reserves funds directly on the declarer's account, forfeiting the stake to the named beneficiary if the operation closes DeclarerFailed and releasing the reserve cleanly when Abandoned or unbonded.",
+    },
+  ];
+  return {
+    phasesCount: 5,
+    outcomesCount: 4,
+    polaritiesCount: 2,
+    minNoticeIcDays: 28,
+    maxNoticeIcDays: 84,
+    closeProbesOnlyNeverCanon: true,
+    rules,
+    status: "operation_frame_close_probe_rules_ready",
+    statusLabel: "5 Phases (Settled Terminal) · 4 Outcomes · 28–84 d Notice · Close-Only Probes · Bond Forfeiture",
+    advisoryNote:
+      "Campaign operations bridge TacSim and the campaign engine via a decoupled frame seam across 5 phases (Declared, Notice, Running, Settling, terminal Settled), 4 outcomes, 2 polarities, and 28–84 IC-day notice windows: objectives resolve strictly via close probes (never canon, unknown waits), and operation bonds forfeit to the named beneficiary on failure or release on abandonment.",
+    checkChartCommand: "+chart",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface IsidisOpPageRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IsidisOpPageRulesPlan {
+  maxPastOperations: number;
+  republicBidTonnes: number;
+  republicBidPricePerTonneCredits: number;
+  republicBidTotalCredits: number;
+  isidisFarmPriceCredits: number;
+  kaseiStickneyAskCredits: number;
+  rules: IsidisOpPageRuleRow[];
+  status: "isidis_op_page_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildIsidisOpPageRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IsidisOpPageRulesPlan {
+  const rules: IsidisOpPageRuleRow[] = [
+    {
+      id: "read_only_operation_status_page_and_sixteen_past_history_cap",
+      label: "Read-Only Campaign Operation Page — Clocks, Tank Farm, Terms & <= 16 Past Ops",
+      valueText: "Joins frame + clocks + tank farm level + de facto terms + Freeport arm work · MAX_PAST = 16",
+      detail: "The operation status page renders a unified read-only dossier combining frame status, Concession Review and Hold the Concession clocks, tank farm threshold progress, de facto holder terms, open Freeport arm hauls, and up to 16 past operations.",
+    },
+    {
+      id: "republic_stickney_counter_bid_fifty_six_credit_anti_arbitrage_corridor",
+      label: "Republic 200 t Stickney Propellant Bid @ 56 cr/t (11,200 cr) — Zero Same-Port Arb",
+      valueText: "200 t @ 56 cr/t = 11,200 cr at Stickney · strictly > Isidis 50 cr farm & < Kasei 60 cr Stickney ask",
+      detail: "During the Isidis operation, Republic posts a 200 t Stickney propellant counter-bid at 56 cr/t (11,200 cr total), priced strictly above Isidis's 50 cr farm rate and below Kasei's 60 cr Stickney ask to reward inter-port hauling without enabling same-port arbitrage.",
+    },
+    {
+      id: "job_board_freeport_arm_tags_and_lane_hull_owner_notices",
+      label: "Freeport Arm Job Board Tags & Queued Lane Hull-Owner Official Notices",
+      valueText: "Notice/Running arm hauls & escorts tagged · notices pushed to hull owners (queued offline, no dupes)",
+      detail: "Open Freeport arm haul and escort jobs carry operation tags throughout Notice and Running phases, while declaration and resolution notices dispatch to all lane hull owners (queued for offline login and deduplicated against defender organization notices).",
+    },
+  ];
+  return {
+    maxPastOperations: 16,
+    republicBidTonnes: 200,
+    republicBidPricePerTonneCredits: 56,
+    republicBidTotalCredits: 11200,
+    isidisFarmPriceCredits: 50,
+    kaseiStickneyAskCredits: 60,
+    rules,
+    status: "isidis_op_page_rules_ready",
+    statusLabel: "Read-Only Op Page (<=16 Past Ops) · 200 t @ 56 cr/t Stickney Bid (11,200 cr) · Hull-Owner Notices",
+    advisoryNote:
+      "The read-only campaign operation page joins frame status, Concession Review and Hold the Concession clocks, tank farm level vs threshold, de facto holder terms, open Freeport arm work, and up to 16 past operations; Republic posts a 200 t Stickney propellant counter-bid at 56 cr/t (11,200 cr — strictly between Isidis 50 cr and Kasei 60 cr to prevent same-port arbitrage) while official notices reach all lane hull owners.",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+  };
+}

@@ -468,6 +468,8 @@
     buildMountStableRefitFamilyRulesAdvisor,
     buildQuestOwnerReceiptEvidenceRulesAdvisor,
     buildStrictDiceRollRulesAdvisor,
+    buildOperationFrameCloseProbeRulesAdvisor,
+    buildIsidisOpPageRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3784,6 +3786,12 @@
   );
   const liveStrictDiceRollRules = $derived(
     buildStrictDiceRollRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOperationFrameCloseProbeRules = $derived(
+    buildOperationFrameCloseProbeRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIsidisOpPageRules = $derived(
+    buildIsidisOpPageRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20223,6 +20231,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveStrictDiceRollRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Campaign Operation Frame Seam, Bonds &amp; Close-Only Probes</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOperationFrameCloseProbeRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOperationFrameCloseProbeRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOperationFrameCloseProbeRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign operation frame seam five phases close only probes notice window and reserved bond forfeiture rules">
+                  <div class="order-card-head">
+                    <strong>Operation Frame &amp; Bonds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOperationFrameCloseProbeRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOperationFrameCloseProbeRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Isidis Operation Status Page, Stickney Counter-Bid &amp; Hull Notices</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIsidisOpPageRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIsidisOpPageRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIsidisOpPageRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="isidis operation status page sixteen past operations republic 200 tonne stickney counter bid 56 credits and hull owner notices rules">
+                  <div class="order-card-head">
+                    <strong>Isidis Operation Page</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIsidisOpPageRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIsidisOpPageRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -2157,6 +2157,15 @@ namespace TacSim.UI
         private Button _shtRllQuestBtn;
         public QuestOwnerReceiptEvidenceRulesPlan LatestQuestOwnerReceiptEvidenceRules { get; private set; }
         public StrictDiceRollRulesPlan LatestStrictDiceRollRules { get; private set; }
+        // Wave UY (PR 186): Campaign Operation Frame Close-Probes + Isidis Operation Status Page
+        private Button _opFrmChartBtn;
+        private Button _opFrmCoopBtn;
+        private Button _opFrmMarketBtn;
+        private Button _opPagChartBtn;
+        private Button _opPagMarketBtn;
+        private Button _opPagShipBtn;
+        public OperationFrameCloseProbeRulesPlan LatestOperationFrameCloseProbeRules { get; private set; }
+        public IsidisOpPageRulesPlan LatestIsidisOpPageRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4339,6 +4348,12 @@ namespace TacSim.UI
                 "sht_rll_plans" => _shtRllPlansBtn,
                 "sht_rll_crew" => _shtRllCrewBtn,
                 "sht_rll_quest" => _shtRllQuestBtn,
+                "op_frm_chart" => _opFrmChartBtn,
+                "op_frm_coop" => _opFrmCoopBtn,
+                "op_frm_market" => _opFrmMarketBtn,
+                "op_pag_chart" => _opPagChartBtn,
+                "op_pag_market" => _opPagMarketBtn,
+                "op_pag_ship" => _opPagShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6994,6 +7009,14 @@ namespace TacSim.UI
             _shtRllPlansBtn = null;
             _shtRllCrewBtn = null;
             _shtRllQuestBtn = null;
+            LatestOperationFrameCloseProbeRules = null;
+            LatestIsidisOpPageRules = null;
+            _opFrmChartBtn = null;
+            _opFrmCoopBtn = null;
+            _opFrmMarketBtn = null;
+            _opPagChartBtn = null;
+            _opPagMarketBtn = null;
+            _opPagShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13176,6 +13199,14 @@ namespace TacSim.UI
             _shtRllPlansBtn = null;
             _shtRllCrewBtn = null;
             _shtRllQuestBtn = null;
+            LatestOperationFrameCloseProbeRules = null;
+            LatestIsidisOpPageRules = null;
+            _opFrmChartBtn = null;
+            _opFrmCoopBtn = null;
+            _opFrmMarketBtn = null;
+            _opPagChartBtn = null;
+            _opPagMarketBtn = null;
+            _opPagShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20557,6 +20588,37 @@ namespace TacSim.UI
                 SetRect(_shtRllCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _shtRllQuestBtn = CreateButton(rllcUx.transform, "QUEST", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rllQuestCmdUx));
                 SetRect(_shtRllQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UY (PR 186): Campaign Operation Frame Close-Probes + Isidis Operation Status Page
+                LatestOperationFrameCloseProbeRules = TacSimEconomyParsers.BuildOperationFrameCloseProbeRulesAdvisor(tradeForIndustry);
+                var frmUy = LatestOperationFrameCloseProbeRules;
+                var frmcUy = CreateCardRow(_industryOrderCardsRoot, "OperationFrameCloseProbeCard", new Color(0.24f, 0.18f, 0.18f, 0.96f), 40f);
+                var frmlUy = CreateText(frmcUy.transform, $"[OP FRAME: {frmUy.StatusLabel}] {frmUy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(frmlUy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string frmChartCmdUy = frmUy.CheckChartCommand;
+                string frmCoopCmdUy = frmUy.CheckCoopCommand;
+                string frmMarketCmdUy = frmUy.CheckMarketCommand;
+                _opFrmChartBtn = CreateButton(frmcUy.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(frmChartCmdUy));
+                SetRect(_opFrmChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _opFrmCoopBtn = CreateButton(frmcUy.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(frmCoopCmdUy));
+                SetRect(_opFrmCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _opFrmMarketBtn = CreateButton(frmcUy.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(frmMarketCmdUy));
+                SetRect(_opFrmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIsidisOpPageRules = TacSimEconomyParsers.BuildIsidisOpPageRulesAdvisor(tradeForIndustry);
+                var pagUy = LatestIsidisOpPageRules;
+                var pagcUy = CreateCardRow(_industryOrderCardsRoot, "IsidisOpPageCard", new Color(0.18f, 0.22f, 0.28f, 0.96f), 40f);
+                var paglUy = CreateText(pagcUy.transform, $"[ISIDIS OP: {pagUy.StatusLabel}] {pagUy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(paglUy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pagChartCmdUy = pagUy.CheckChartCommand;
+                string pagMarketCmdUy = pagUy.CheckMarketCommand;
+                string pagShipCmdUy = pagUy.CheckShipCommand;
+                _opPagChartBtn = CreateButton(pagcUy.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pagChartCmdUy));
+                SetRect(_opPagChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _opPagMarketBtn = CreateButton(pagcUy.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pagMarketCmdUy));
+                SetRect(_opPagMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _opPagShipBtn = CreateButton(pagcUy.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pagShipCmdUy));
+                SetRect(_opPagShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
