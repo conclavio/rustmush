@@ -105,4 +105,21 @@ describe("IntegrityAuditPanel.svelte", () => {
     expect(updates).toHaveLength(1);
     expect(updates[0]!.nextDoc.manifest.version).toBe(5);
   });
+
+  it("renders 12-Domain Catalog Coverage Matrix and launches recommended next creation wizard in 1 click (PR 262)", async () => {
+    const onLaunchWizard = vi.fn();
+    render(IntegrityAuditPanel, {
+      catalog: emptyCatalog(),
+      stagedFiles: [],
+      onOpenPack: vi.fn(),
+      onLaunchWizard,
+    });
+
+    const box = screen.getByTestId("catalog-12domain-coverage");
+    expect(box.textContent).toContain("12-Domain Coverage Grade F (0%)");
+    expect(box.textContent).toContain("Next: station wizard");
+
+    await fireEvent.click(screen.getByTestId("launch-next-domain-wizard-btn"));
+    expect(onLaunchWizard).toHaveBeenCalledWith("station");
+  });
 });

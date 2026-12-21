@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyCatalog, type CatalogData } from "./store";
 import {
+  auditCatalogDomainCoverage,
   buildAuthoringBacklogPlan,
   buildStudioExecutiveDashboard,
 } from "./studio-health-dashboard";
@@ -247,5 +248,48 @@ describe("buildStudioExecutiveDashboard", () => {
     expect(unloaded.totalItems).toBe(0);
     expect(unloaded.coverageScore).toBe(100);
     expect(unloaded.coverageGrade).toBe("A");
+  });
+
+  it("audits all 12 Content Studio creation wizard domains and tracks newly staged wizard drafts (PR 262)", () => {
+    const emptyRep = auditCatalogDomainCoverage(emptyCatalog(), []);
+    expect(emptyRep.totalDomains).toBe(12);
+    expect(emptyRep.missingDomainCount).toBe(12);
+    expect(emptyRep.coverageScore).toBe(0);
+    expect(emptyRep.coverageGrade).toBe("F");
+    expect(emptyRep.recommendedNextWizardDomain).toBe("station");
+    expect(emptyRep.markdownMatrix).toContain("## 12-Domain Content Studio Catalog Coverage Matrix");
+
+    const stagedRep = auditCatalogDomainCoverage(emptyCatalog(), [
+      {
+        id: "tacsim.mind.iron_picket",
+        repoPath: "minds/house/iron_picket.manifest.json",
+        baselineDoc: null,
+        currentDoc: { name: "Iron Picket" },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "region.vesta_basin",
+        repoPath: "atlas/region.vesta_basin.json",
+        baselineDoc: null,
+        currentDoc: { manifest: { id: "region.vesta_basin" }, entries: {} },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ]);
+    expect(stagedRep.rows.find((r) => r.domain === "region")?.status).toBe("covered");
+    expect(stagedRep.rows.find((r) => r.domain === "mind")?.status).toBe("thin");
+    expect(stagedRep.rows.find((r) => r.domain === "mind")?.stagedCount).toBe(1);
+    expect(stagedRep.coveredDomainCount).toBe(1);
+    expect(stagedRep.thinDomainCount).toBe(1);
+    expect(stagedRep.missingDomainCount).toBe(10);
   });
 });

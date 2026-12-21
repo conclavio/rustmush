@@ -164,5 +164,21 @@ namespace TacSim.Tests
             Assert.AreEqual(100, unloaded.CoverageScore);
             Assert.AreEqual("A", unloaded.CoverageGrade);
         }
+
+        [Test]
+        public void CatalogDomainCoverage_TracksAll12WizardDomainsAndStagedDrafts()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("region.vesta_basin", "atlas/region.vesta_basin.json", null, TacSim.Core.JsonNode.Parse(@"{""manifest"":{""id"":""region.vesta_basin""},""entries"":{}}"), null);
+            ws.StageEdit("tacsim.mind.iron_picket", "minds/house/iron_picket.manifest.json", null, TacSim.Core.JsonNode.Parse(@"{""name"":""Iron Picket""}"), null);
+
+            var rep = TacSimStudioHealthDashboardModel.AuditCatalogDomainCoverage(ContentStudioCatalog.Empty(), ws);
+            Assert.AreEqual(12, rep.TotalDomains);
+            Assert.AreEqual(1, rep.CoveredDomainCount);
+            Assert.AreEqual(1, rep.ThinDomainCount);
+            Assert.AreEqual(10, rep.MissingDomainCount);
+            Assert.AreEqual("station", rep.RecommendedNextWizardDomain);
+            Assert.That(rep.MarkdownMatrix, Does.Contain("## 12-Domain Content Studio Catalog Coverage Matrix"));
+        }
     }
 }

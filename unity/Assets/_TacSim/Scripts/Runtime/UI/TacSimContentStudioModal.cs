@@ -2178,6 +2178,7 @@ namespace TacSim.UI
         public StudioReleaseScorecard LastReleaseScorecard { get; private set; }
         public StudioLiveCommandCenterReport LastLiveCommandCenter { get; private set; }
         public StudioAuthoringBacklogPlan LastAuthoringBacklogPlan { get; private set; }
+        public StudioCatalogDomainCoverageReport LastCatalogDomainCoverage { get; private set; }
 
         public StudioExecutiveDashboardReport RunExecutiveDashboard()
         {
@@ -2198,6 +2199,7 @@ namespace TacSim.UI
             LastReleaseScorecard = LastLiveCommandCenter.Scorecard;
             LastExecutiveDashboard = LastReleaseScorecard.Dashboard;
             LastAuthoringBacklogPlan = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(Catalog, Workspace);
+            LastCatalogDomainCoverage = TacSimStudioHealthDashboardModel.AuditCatalogDomainCoverage(Catalog, Workspace);
             return LastLiveCommandCenter;
         }
 
@@ -2205,6 +2207,12 @@ namespace TacSim.UI
         {
             LastAuthoringBacklogPlan = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(Catalog, Workspace);
             return LastAuthoringBacklogPlan;
+        }
+
+        public StudioCatalogDomainCoverageReport AuditCatalogDomainCoverage()
+        {
+            LastCatalogDomainCoverage = TacSimStudioHealthDashboardModel.AuditCatalogDomainCoverage(Catalog, Workspace);
+            return LastCatalogDomainCoverage;
         }
 
         public StudioLiveOneClickFixResult TriggerLiveCommandCenterOneClickFix()

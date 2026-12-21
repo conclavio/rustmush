@@ -370,6 +370,7 @@ import {
   type StorefrontVendorPresetId,
 } from "./storefront-economics";
 import {
+  auditCatalogDomainCoverage,
   buildAuthoringBacklogPlan,
   buildLiveStudioCommandCenter,
   buildStudioTriageQueue,
@@ -11216,6 +11217,17 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(combinedFleet.fleetScore).toBe(mdwSec.expectedCombinedFleetScore);
       expect(combinedFleet.grade).toBe(mdwSec.expectedCombinedFleetGrade);
       expect(combinedFleet.coveredClassCount).toBe(mdwSec.expectedCombinedCoveredClasses);
+    }
+
+    // 12-Domain Catalog Coverage & Next-Wizard Gap Matrix (engine #144)
+    {
+      const cdcSec = FIXTURE.catalogDomainCoverageMatrix;
+      expect(
+        auditCatalogDomainCoverage(cdcSec.partialCatalog, cdcSec.partialStaged),
+      ).toEqual(cdcSec.expectedPartial);
+      expect(
+        auditCatalogDomainCoverage(cdcSec.completeCatalog, []),
+      ).toEqual(cdcSec.expectedComplete);
     }
   });
 });
