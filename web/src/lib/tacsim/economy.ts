@@ -45232,3 +45232,127 @@ export function buildDetachmentPersonnelReadinessRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface PlanningPhysicalStationProofRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PlanningPhysicalStationProofRulesPlan {
+  presenceStatesCount: number;
+  permissionStatesCount: number;
+  remoteFocusAndProxyNeverProvePhysicalHelm: boolean;
+  usesObjectIdsOnlyNeverLeaksInaccessibleNames: boolean;
+  ephemeralPreimageRequiresFinalControlLeaseWitness: boolean;
+  rules: PlanningPhysicalStationProofRuleRow[];
+  status: "planning_physical_station_proof_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildPlanningPhysicalStationProofRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PlanningPhysicalStationProofRulesPlan {
+  const rules: PlanningPhysicalStationProofRuleRow[] = [
+    {
+      id: "nested_physical_presence_blocks_quarantine_and_remote_focus_edges",
+      label: "Nested Physical Presence (3 States) Rejects Quarantine & Remote-Focus Edges",
+      valueText: "Aboard / Away / Unavailable · agrees with Sim projection · object IDs only (zero name leaks)",
+      detail: "physically_aboard walks actual interior rooms and nested hulls (rejecting quarantined objects and projection drift); remote focus never contributes a containment edge, and reports print draft object IDs only so inaccessible names never leak.",
+    },
+    {
+      id: "ready_station_proof_requires_direct_non_proxy_physical_helm_console",
+      label: "ReadyStationProof Requires Assigned Player Directly at Physical Helm Console",
+      valueText: "ReachProof::Console · !focus.proxy · focus.driver == actor · helm channel · no mirror consult",
+      detail: "physical_station demands the assigned player personally seated at the unit's physical helm console (blocking proxy focus, held assignments, and missing helm channels without trusting ChannelGrant mirrors).",
+    },
+    {
+      id: "ephemeral_preimage_and_three_state_authority_recheck_at_mutation",
+      label: "Ephemeral Preimage Re-Read Three Times & Guarded by Final ControlLease Witness",
+      valueText: "3 permission states (Allowed/Denied/Unavailable) · not a portable token · final ControlLease required",
+      detail: "ReadyStationProof is an ephemeral preimage re-read at offer, prepare, and final validation (never a portable authorization token), paired with live UnitAuthorityRequest checks and an independent ControlLease witness guarding Sim's actual helm lease.",
+    },
+  ];
+  return {
+    presenceStatesCount: 3,
+    permissionStatesCount: 3,
+    remoteFocusAndProxyNeverProvePhysicalHelm: true,
+    usesObjectIdsOnlyNeverLeaksInaccessibleNames: true,
+    ephemeralPreimageRequiresFinalControlLeaseWitness: true,
+    rules,
+    status: "planning_physical_station_proof_rules_ready",
+    statusLabel: "3 Presence/Permission States · Physical Non-Proxy Helm · ID-Only Reports · Final ControlLease Witness",
+    advisoryNote:
+      "Detachment planning projections verify nested physical hull containment (3 presence states, zero remote-focus edges, ID-only anti-leak reports) and require an ephemeral non-proxy physical helm ReadyStationProof re-checked at offer, prepare, and final ControlLease validation.",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface SortieFieldWorkReceiptsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SortieFieldWorkReceiptsRulesPlan {
+  maxSequenceDigits: number;
+  fieldStepKindsCount: number;
+  advanceDriveMustMatchExactTargetCoords: boolean;
+  mineActMustMatchDeclaredOreFamilyWhenSet: boolean;
+  acknowledgmentNeverCountsAsExecutionReceipt: boolean;
+  rules: SortieFieldWorkReceiptsRuleRow[];
+  status: "sortie_field_work_receipts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCrewCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSortieFieldWorkReceiptsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SortieFieldWorkReceiptsRulesPlan {
+  const rules: SortieFieldWorkReceiptsRuleRow[] = [
+    {
+      id: "causal_link_binds_surface_act_to_live_unexpired_npc_order_in_same_txn",
+      label: "Causal FieldWork Link Binds Surface Action to Unexpired Delivered NPC Order",
+      valueText: "field_order <= 20 digits (>0) · exact op, flight, site & NPC operator · ExecutionObservation::Attempted",
+      detail: "Every NPC surface excursion action (Act or Stop) links causally to its live, unexpired delivered order sequence in the same TacSim transaction, recording ExecutionObservation::Attempted only when the eventual surface branch commits.",
+    },
+    {
+      id: "objective_specific_action_whitelist_coords_and_ore_family_match",
+      label: "Strict Action Whitelist — Advance Matches Exact [x, y], Mine Matches Declared Family",
+      valueText: "Advance -> exact Drive [x,y] · Withdraw -> Recover/Unload · Mine -> family match + Scan/Sound/Drive/Recover/Unload",
+      detail: "Work admission refuses any action that does not attempt the delivered objective: Advance drives must match the exact target coordinates, Withdraw allows Recover or Unload, Mine enforces any specified ore family, and Cancel or Hold accept Stop.",
+    },
+    {
+      id: "source_owned_done_receipt_blocks_stale_and_acknowledgment_spoofing",
+      label: "Source-Owned Done Receipt Only — Stale Receipts & Acknowledgments Never Finish Tasks",
+      valueText: "finish matches exact work.ordinal & ActResult::Done · stale receipts & acknowledgments ignored",
+      detail: "Task completion observes strictly the source-owned surface receipt matching work.ordinal with ActResult::Done (marking mined only on a positive extraction receipt); a stale receipt cannot close a replacement task and an order acknowledgment never counts as execution.",
+    },
+  ];
+  return {
+    maxSequenceDigits: 20,
+    fieldStepKindsCount: 2,
+    advanceDriveMustMatchExactTargetCoords: true,
+    mineActMustMatchDeclaredOreFamilyWhenSet: true,
+    acknowledgmentNeverCountsAsExecutionReceipt: true,
+    rules,
+    status: "sortie_field_work_receipts_rules_ready",
+    statusLabel: "Causal Order Link (<=20-Digit Seq) · Exact Advance [x,y] & Mine Family · Source Done Receipt Only",
+    advisoryNote:
+      "Sortie NPC field work links every Act or Stop causally to an unexpired delivered order (<=20-digit sequence) in one transaction, enforcing exact Advance coordinates and Mine ore families while accepting only source-owned ActResult::Done receipts (never acknowledgments or stale ordinals).",
+    checkPlansCommand: "+sortie/plans",
+    checkCrewCommand: "+sortie/crew",
+    checkTvCommand: "+tv",
+  };
+}

@@ -381,6 +381,8 @@ import {
   buildWorkshopAuthoredDraftAccessRulesAdvisor,
   buildHiredCrewBoardingRulesAdvisor,
   buildDetachmentPersonnelReadinessRulesAdvisor,
+  buildPlanningPhysicalStationProofRulesAdvisor,
+  buildSortieFieldWorkReceiptsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9774,5 +9776,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prs.checkCrewCommand).toBe("+sortie/crew");
     expect(prs.checkPlansCommand).toBe("+sortie/plans");
     expect(prs.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave US: computes physical station proof projection rules and sortie field work receipt rules", () => {
+    // 1. Detachment Physical Station Proof & Anti-Proxy Presence Projection
+    const prj = buildPlanningPhysicalStationProofRulesAdvisor({});
+    expect(prj.status).toBe("planning_physical_station_proof_rules_ready");
+    expect(prj.presenceStatesCount).toBe(3);
+    expect(prj.permissionStatesCount).toBe(3);
+    expect(prj.remoteFocusAndProxyNeverProvePhysicalHelm).toBe(true);
+    expect(prj.usesObjectIdsOnlyNeverLeaksInaccessibleNames).toBe(true);
+    expect(prj.ephemeralPreimageRequiresFinalControlLeaseWitness).toBe(true);
+    expect(prj.rules).toHaveLength(3);
+    expect(prj.checkPlansCommand).toBe("+sortie/plans");
+    expect(prj.checkTvCommand).toBe("+tv");
+    expect(prj.checkShipCommand).toBe("+ship");
+
+    // 2. Sortie NPC Field Work Causal Link & Source-Owned Completion Receipts
+    const wrk = buildSortieFieldWorkReceiptsRulesAdvisor({});
+    expect(wrk.status).toBe("sortie_field_work_receipts_rules_ready");
+    expect(wrk.maxSequenceDigits).toBe(20);
+    expect(wrk.fieldStepKindsCount).toBe(2);
+    expect(wrk.advanceDriveMustMatchExactTargetCoords).toBe(true);
+    expect(wrk.mineActMustMatchDeclaredOreFamilyWhenSet).toBe(true);
+    expect(wrk.acknowledgmentNeverCountsAsExecutionReceipt).toBe(true);
+    expect(wrk.rules).toHaveLength(3);
+    expect(wrk.checkPlansCommand).toBe("+sortie/plans");
+    expect(wrk.checkCrewCommand).toBe("+sortie/crew");
+    expect(wrk.checkTvCommand).toBe("+tv");
   });
 });

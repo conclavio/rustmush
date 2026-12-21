@@ -29912,6 +29912,50 @@ namespace TacSim.UI
             plan.Rules.Add(new DetachmentPersonnelReadinessRuleRow { Id = "contract_first_privacy_and_zero_authority_recompute_at_launch", Label = "Contract-First Anti-Probe & Zero-Authority Observations Recomputed at Launch", ValueText = "Employment checked before hull presence · observations never reserve seats or prove health", Detail = "Checks establish the organizer's live employment relationship (ignoring pending-exit contracts) before testing physical presence so drafts cannot probe third-party whereabouts, and every observation is recomputed from scratch at activation and launch." });
             return plan;
         }
+
+        public static PlanningPhysicalStationProofRulesPlan BuildPlanningPhysicalStationProofRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PlanningPhysicalStationProofRulesPlan
+            {
+                PresenceStatesCount = 3,
+                PermissionStatesCount = 3,
+                RemoteFocusAndProxyNeverProvePhysicalHelm = true,
+                UsesObjectIdsOnlyNeverLeaksInaccessibleNames = true,
+                EphemeralPreimageRequiresFinalControlLeaseWitness = true,
+                Status = "planning_physical_station_proof_rules_ready",
+                StatusLabel = "3 Presence/Permission States · Physical Non-Proxy Helm · ID-Only Reports · Final ControlLease Witness",
+                AdvisoryNote = "Detachment planning projections verify nested physical hull containment (3 presence states, zero remote-focus edges, ID-only anti-leak reports) and require an ephemeral non-proxy physical helm ReadyStationProof re-checked at offer, prepare, and final ControlLease validation.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new PlanningPhysicalStationProofRuleRow { Id = "nested_physical_presence_blocks_quarantine_and_remote_focus_edges", Label = "Nested Physical Presence (3 States) Rejects Quarantine & Remote-Focus Edges", ValueText = "Aboard / Away / Unavailable · agrees with Sim projection · object IDs only (zero name leaks)", Detail = "physically_aboard walks actual interior rooms and nested hulls (rejecting quarantined objects and projection drift); remote focus never contributes a containment edge, and reports print draft object IDs only so inaccessible names never leak." });
+            plan.Rules.Add(new PlanningPhysicalStationProofRuleRow { Id = "ready_station_proof_requires_direct_non_proxy_physical_helm_console", Label = "ReadyStationProof Requires Assigned Player Directly at Physical Helm Console", ValueText = "ReachProof::Console · !focus.proxy · focus.driver == actor · helm channel · no mirror consult", Detail = "physical_station demands the assigned player personally seated at the unit's physical helm console (blocking proxy focus, held assignments, and missing helm channels without trusting ChannelGrant mirrors)." });
+            plan.Rules.Add(new PlanningPhysicalStationProofRuleRow { Id = "ephemeral_preimage_and_three_state_authority_recheck_at_mutation", Label = "Ephemeral Preimage Re-Read Three Times & Guarded by Final ControlLease Witness", ValueText = "3 permission states (Allowed/Denied/Unavailable) · not a portable token · final ControlLease required", Detail = "ReadyStationProof is an ephemeral preimage re-read at offer, prepare, and final validation (never a portable authorization token), paired with live UnitAuthorityRequest checks and an independent ControlLease witness guarding Sim's actual helm lease." });
+            return plan;
+        }
+
+        public static SortieFieldWorkReceiptsRulesPlan BuildSortieFieldWorkReceiptsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SortieFieldWorkReceiptsRulesPlan
+            {
+                MaxSequenceDigits = 20,
+                FieldStepKindsCount = 2,
+                AdvanceDriveMustMatchExactTargetCoords = true,
+                MineActMustMatchDeclaredOreFamilyWhenSet = true,
+                AcknowledgmentNeverCountsAsExecutionReceipt = true,
+                Status = "sortie_field_work_receipts_rules_ready",
+                StatusLabel = "Causal Order Link (<=20-Digit Seq) · Exact Advance [x,y] & Mine Family · Source Done Receipt Only",
+                AdvisoryNote = "Sortie NPC field work links every Act or Stop causally to an unexpired delivered order (<=20-digit sequence) in one transaction, enforcing exact Advance coordinates and Mine ore families while accepting only source-owned ActResult::Done receipts (never acknowledgments or stale ordinals).",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCrewCommand = "+sortie/crew",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new SortieFieldWorkReceiptsRuleRow { Id = "causal_link_binds_surface_act_to_live_unexpired_npc_order_in_same_txn", Label = "Causal FieldWork Link Binds Surface Action to Unexpired Delivered NPC Order", ValueText = "field_order <= 20 digits (>0) · exact op, flight, site & NPC operator · ExecutionObservation::Attempted", Detail = "Every NPC surface excursion action (Act or Stop) links causally to its live, unexpired delivered order sequence in the same TacSim transaction, recording ExecutionObservation::Attempted only when the eventual surface branch commits." });
+            plan.Rules.Add(new SortieFieldWorkReceiptsRuleRow { Id = "objective_specific_action_whitelist_coords_and_ore_family_match", Label = "Strict Action Whitelist — Advance Matches Exact [x, y], Mine Matches Declared Family", ValueText = "Advance -> exact Drive [x,y] · Withdraw -> Recover/Unload · Mine -> family match + Scan/Sound/Drive/Recover/Unload", Detail = "Work admission refuses any action that does not attempt the delivered objective: Advance drives must match the exact target coordinates, Withdraw allows Recover or Unload, Mine enforces any specified ore family, and Cancel or Hold accept Stop." });
+            plan.Rules.Add(new SortieFieldWorkReceiptsRuleRow { Id = "source_owned_done_receipt_blocks_stale_and_acknowledgment_spoofing", Label = "Source-Owned Done Receipt Only — Stale Receipts & Acknowledgments Never Finish Tasks", ValueText = "finish matches exact work.ordinal & ActResult::Done · stale receipts & acknowledgments ignored", Detail = "Task completion observes strictly the source-owned surface receipt matching work.ordinal with ActResult::Done (marking mined only on a positive extraction receipt); a stale receipt cannot close a replacement task and an order acknowledgment never counts as execution." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39958,5 +40002,53 @@ namespace TacSim.UI
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class PlanningPhysicalStationProofRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PlanningPhysicalStationProofRulesPlan
+    {
+        public int PresenceStatesCount = 3;
+        public int PermissionStatesCount = 3;
+        public bool RemoteFocusAndProxyNeverProvePhysicalHelm = true;
+        public bool UsesObjectIdsOnlyNeverLeaksInaccessibleNames = true;
+        public bool EphemeralPreimageRequiresFinalControlLeaseWitness = true;
+        public List<PlanningPhysicalStationProofRuleRow> Rules { get; } = new List<PlanningPhysicalStationProofRuleRow>();
+        public string Status = "planning_physical_station_proof_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class SortieFieldWorkReceiptsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SortieFieldWorkReceiptsRulesPlan
+    {
+        public int MaxSequenceDigits = 20;
+        public int FieldStepKindsCount = 2;
+        public bool AdvanceDriveMustMatchExactTargetCoords = true;
+        public bool MineActMustMatchDeclaredOreFamilyWhenSet = true;
+        public bool AcknowledgmentNeverCountsAsExecutionReceipt = true;
+        public List<SortieFieldWorkReceiptsRuleRow> Rules { get; } = new List<SortieFieldWorkReceiptsRuleRow>();
+        public string Status = "sortie_field_work_receipts_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckTvCommand = "+tv";
     }
 }
