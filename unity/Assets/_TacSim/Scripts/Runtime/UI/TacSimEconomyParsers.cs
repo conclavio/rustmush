@@ -35082,6 +35082,60 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyMindRenewalTwinRuleRow { Id = "four_attempt_kinds_preserve_lineage_on_retry_and_track_royalty_parent_titles", Label = "4 Attempt Modes Preserve Retry Lineage & Track Paid Royalty Parent Titles", ValueText = "4 attempts (Automatic, BuyerRetry, HolderAutomatic, HolderRetry) · Lineage locked across retries", Detail = "Read-only attempt identities span automatic and retry renewals for both original buyers and resale holders, requiring retries to keep predecessor lineage intact and binding every paid royalty parent charter title." });
             return plan;
         }
+
+        public static EconomyCoreIntegrationMoneyRulesPlan BuildEconomyCoreIntegrationMoneyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyCoreIntegrationMoneyRulesPlan
+            {
+                Namespace = "industry.core_integration.v1",
+                HoldPurpose = "industry.core_integration",
+                IntegrationActionsCount = 3,
+                ErrorVariantsCount = 5,
+                MaxOrders = 8192,
+                SubjectBytesLimit = 8192,
+                HistoryBytesLimit = 16384,
+                CompletionRequiresOpaqueReservedCoreOutput = true,
+                CancellationTargetsImmutableAdmissionNotLiveConfig = true,
+                Status = "economy_core_integration_money_rules_ready",
+                StatusLabel = "3 Actions (Accept/Complete/Cancel) · 8,192 Orders · 8K/16K Caps · Opaque Output",
+                AdvisoryNote = "Industry core integration isolates its own hold purpose (industry.core_integration) across 3 actions up to 8,192 orders (8 KiB subject, 16 KiB history), requires an opaque ReservedCoreOutput on completion, and cancels against immutable admission records.",
+                CheckCoreCommand = "+core",
+                CheckWorksCommand = "+works",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyCoreIntegrationMoneyRuleRow { Id = "dedicated_core_integration_hold_and_three_actions_stay_isolated_from_workorders", Label = "Dedicated Core Integration Hold & 3 Actions Stay Isolated From Work Orders", ValueText = "3 actions (accept, complete, cancel) · Hold industry.core_integration · Namespace industry.core_integration.v1", Detail = "Core integration never reuses mind-purchase consent or commodity work orders: it locks funds under industry.core_integration across accept, complete, and cancel with certification and exact inventory lot legs independently required in the same acknowledgment." });
+            plan.Rules.Add(new EconomyCoreIntegrationMoneyRuleRow { Id = "completion_requires_opaque_reserved_core_output_never_decoded_object_ids", Label = "Completion Requires Opaque ReservedCoreOutput, Never Caller-Supplied IDs", ValueText = "Opaque ReservedCoreOutput from same action · Immutable admission cancel · 5 CoreIntegrationError arms", Detail = "Completing core integration accepts only the opaque ReservedCoreOutput prepared inside that same action (never a decoded object ID or caller-written postimage), while cancellation unwinds the immutable admission rather than live prices." });
+            plan.Rules.Add(new EconomyCoreIntegrationMoneyRuleRow { Id = "bounded_order_capacity_and_canonical_subject_plus_history_byte_limits", Label = "8,192 Order Ceiling & 8 KiB Subject / 16 KiB History Canonical Caps", ValueText = "Max 8,192 orders · Max 8,192B subject · Max 16,384B history · End-user registration standing tracked", Detail = "The core integration ledger caps active records at 8,192 orders, 8,192-byte funding subjects, and 16,384-byte payment histories while checking end-user standing and delivery promises." });
+            return plan;
+        }
+
+        public static EconomyCoreRefitMoneyRulesPlan BuildEconomyCoreRefitMoneyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyCoreRefitMoneyRulesPlan
+            {
+                Namespace = "industry.core_refit.v1",
+                HoldPurpose = "industry.core_refit",
+                RefitActionsCount = 4,
+                FittingFeeMinor = 10000,
+                ReservationSeconds = 2419200,
+                MaxOrders = 8192,
+                SubjectBytesLimit = 8192,
+                HistoryBytesLimit = 16384,
+                ErrorVariantsCount = 5,
+                UnifiedAtShopPredicateSharedWithIndustry = true,
+                CatalogLabelsConferNoAuthority = true,
+                Status = "economy_core_refit_money_rules_ready",
+                StatusLabel = "4 Actions · 10,000-Minor Fee · 28d (2,419,200s) Hold · 8,192 Orders · Unified at_shop",
+                AdvisoryNote = "Paid core refits run 4 actions under industry.core_refit.v1 with a 10,000-minor fitting fee, 2,419,200s (28 IC-day) reservation, 8,192 order ceiling (8 KiB subject, 16 KiB history), and the shared at_shop berth/intake adjacency check.",
+                CheckBayCommand = "+bay ship",
+                CheckCoreCommand = "+core",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyCoreRefitMoneyRuleRow { Id = "four_core_refit_actions_pin_10000_minor_fitting_fee_and_28_ic_day_reservation", Label = "4 Core Refit Actions Pin 10,000-Minor Fitting Fee & 28 IC-Day Reservation", ValueText = "4 actions (offer, accept, install, cancel) · 10,000 minor fee · 2,419,200s (28d) reservation", Detail = "Paid core install/replace refits step through 4 actions under industry.core_refit.v1 with a 10,000-minor fitting fee and a 2,419,200s (28 IC-day) kernel-audited reservation window backed by dedicated industry.core_refit holds." });
+            plan.Rules.Add(new EconomyCoreRefitMoneyRuleRow { Id = "unified_at_shop_predicate_admits_in_shop_or_docked_berth_beside_shop", Label = "Unified at_shop Adjacency Rule Keeps Economy & Industry in Exact Sync", ValueText = "In shop (rig intake) OR in shop's berth (docked ship & captain on deck) · Shared across crates", Detail = "Both Economy and Industry evaluate the exact same at_shop helper—accepting a rig inside the shop or a docked ship and captain sharing the berth where the shop stands—so spatial admission never disagrees." });
+            plan.Rules.Add(new EconomyCoreRefitMoneyRuleRow { Id = "shared_refit_twin_caps_8192_orders_and_denies_authority_to_catalog_labels", Label = "8,192 Order Ceiling & Strict Economy-Only Output Authority", ValueText = "Max 8,192 orders · 8 KiB subject / 16 KiB history · 5 RefitError arms · Catalog labels hold zero authority", Detail = "Built on the shared refit_twin owner, core refit enforces 8,192 max orders, 8,192B subjects, and 16,384B histories while ensuring only the real Economy participant mints outputs—retained comparisons and catalog labels confer zero authority." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50733,6 +50787,64 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class EconomyCoreIntegrationMoneyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyCoreIntegrationMoneyRulesPlan
+    {
+        public string Namespace = "industry.core_integration.v1";
+        public string HoldPurpose = "industry.core_integration";
+        public int IntegrationActionsCount = 3;
+        public int ErrorVariantsCount = 5;
+        public int MaxOrders = 8192;
+        public int SubjectBytesLimit = 8192;
+        public int HistoryBytesLimit = 16384;
+        public bool CompletionRequiresOpaqueReservedCoreOutput = true;
+        public bool CancellationTargetsImmutableAdmissionNotLiveConfig = true;
+        public List<EconomyCoreIntegrationMoneyRuleRow> Rules { get; } = new List<EconomyCoreIntegrationMoneyRuleRow>();
+        public string Status = "economy_core_integration_money_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckWorksCommand = "+works";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class EconomyCoreRefitMoneyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyCoreRefitMoneyRulesPlan
+    {
+        public string Namespace = "industry.core_refit.v1";
+        public string HoldPurpose = "industry.core_refit";
+        public int RefitActionsCount = 4;
+        public int FittingFeeMinor = 10000;
+        public int ReservationSeconds = 2419200;
+        public int MaxOrders = 8192;
+        public int SubjectBytesLimit = 8192;
+        public int HistoryBytesLimit = 16384;
+        public int ErrorVariantsCount = 5;
+        public bool UnifiedAtShopPredicateSharedWithIndustry = true;
+        public bool CatalogLabelsConferNoAuthority = true;
+        public List<EconomyCoreRefitMoneyRuleRow> Rules { get; } = new List<EconomyCoreRefitMoneyRuleRow>();
+        public string Status = "economy_core_refit_money_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckCoreCommand = "+core";
         public string CheckCreditCommand = "+credit";
     }
 }
