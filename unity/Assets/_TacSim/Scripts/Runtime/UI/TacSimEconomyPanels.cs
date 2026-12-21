@@ -2580,6 +2580,15 @@ namespace TacSim.UI
         private Button _mtcCapCoreBtn;
         public HardwarePublishedRecipesRulesPlan LatestHardwarePublishedRecipesRules { get; private set; }
         public MatchLobbyClassCapsRulesPlan LatestMatchLobbyClassCapsRules { get; private set; }
+        // Wave WT (PR 233): Shipyard Hull Design Bill of Materials + Port House Consumption Sink & Export Faucet
+        private Button _prtBllYardBtn;
+        private Button _prtBllWorksBtn;
+        private Button _prtBllMarketBtn;
+        private Button _prtCnsMarketBtn;
+        private Button _prtCnsVendorsBtn;
+        private Button _prtCnsCoopBtn;
+        public PortDesignBillRulesPlan LatestPortDesignBillRules { get; private set; }
+        public PortHouseConsumeSinkRulesPlan LatestPortHouseConsumeSinkRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5044,6 +5053,12 @@ namespace TacSim.UI
                 "mtc_cap_plans" => _mtcCapPlansBtn,
                 "mtc_cap_minds" => _mtcCapMindsBtn,
                 "mtc_cap_core" => _mtcCapCoreBtn,
+                "prt_bll_yard" => _prtBllYardBtn,
+                "prt_bll_works" => _prtBllWorksBtn,
+                "prt_bll_market" => _prtBllMarketBtn,
+                "prt_cns_market" => _prtCnsMarketBtn,
+                "prt_cns_vendors" => _prtCnsVendorsBtn,
+                "prt_cns_coop" => _prtCnsCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8075,6 +8090,14 @@ namespace TacSim.UI
             _mtcCapPlansBtn = null;
             _mtcCapMindsBtn = null;
             _mtcCapCoreBtn = null;
+            LatestPortDesignBillRules = null;
+            LatestPortHouseConsumeSinkRules = null;
+            _prtBllYardBtn = null;
+            _prtBllWorksBtn = null;
+            _prtBllMarketBtn = null;
+            _prtCnsMarketBtn = null;
+            _prtCnsVendorsBtn = null;
+            _prtCnsCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14633,6 +14656,14 @@ namespace TacSim.UI
             _mtcCapPlansBtn = null;
             _mtcCapMindsBtn = null;
             _mtcCapCoreBtn = null;
+            LatestPortDesignBillRules = null;
+            LatestPortHouseConsumeSinkRules = null;
+            _prtBllYardBtn = null;
+            _prtBllWorksBtn = null;
+            _prtBllMarketBtn = null;
+            _prtCnsMarketBtn = null;
+            _prtCnsVendorsBtn = null;
+            _prtCnsCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23471,6 +23502,37 @@ namespace TacSim.UI
                 SetRect(_mtcCapMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mtcCapCoreBtn = CreateButton(capcWs.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(capCoreCmdWs));
                 SetRect(_mtcCapCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WT (PR 233): Shipyard Hull Design Bill of Materials + Port House Consumption Sink & Export Faucet
+                LatestPortDesignBillRules = TacSimEconomyParsers.BuildPortDesignBillRulesAdvisor(tradeForIndustry);
+                var bllWt = LatestPortDesignBillRules;
+                var bllcWt = CreateCardRow(_industryOrderCardsRoot, "PortDesignBillCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var blllWt = CreateText(bllcWt.transform, $"[DESIGN BILL: {bllWt.StatusLabel}] {bllWt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(blllWt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bllYardCmdWt = bllWt.CheckYardCommand;
+                string bllWorksCmdWt = bllWt.CheckWorksCommand;
+                string bllMarketCmdWt = bllWt.CheckMarketCommand;
+                _prtBllYardBtn = CreateButton(bllcWt.transform, "YARD", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bllYardCmdWt));
+                SetRect(_prtBllYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtBllWorksBtn = CreateButton(bllcWt.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bllWorksCmdWt));
+                SetRect(_prtBllWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtBllMarketBtn = CreateButton(bllcWt.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bllMarketCmdWt));
+                SetRect(_prtBllMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortHouseConsumeSinkRules = TacSimEconomyParsers.BuildPortHouseConsumeSinkRulesAdvisor(tradeForIndustry);
+                var cnsWt = LatestPortHouseConsumeSinkRules;
+                var cnscWt = CreateCardRow(_industryOrderCardsRoot, "PortHouseConsumeSinkCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var cnslWt = CreateText(cnscWt.transform, $"[CONSUME SINK: {cnsWt.StatusLabel}] {cnsWt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cnslWt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cnsMarketCmdWt = cnsWt.CheckMarketCommand;
+                string cnsVendorsCmdWt = cnsWt.CheckVendorsCommand;
+                string cnsCoopCmdWt = cnsWt.CheckCoopCommand;
+                _prtCnsMarketBtn = CreateButton(cnscWt.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cnsMarketCmdWt));
+                SetRect(_prtCnsMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtCnsVendorsBtn = CreateButton(cnscWt.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cnsVendorsCmdWt));
+                SetRect(_prtCnsVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtCnsCoopBtn = CreateButton(cnscWt.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cnsCoopCmdWt));
+                SetRect(_prtCnsCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -32405,6 +32405,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MatchLobbyClassCapsRuleRow { Id = "disclosure_scoped_to_slot_owner_fill_lead_or_staff", Label = "Holding Error Disclosure Scoped Strictly to Slot Owner, Fill Lead Account, or Staff", ValueText = "Viewer-scoped preview visibility · Hides another pilot's or opponent's unheld mind details", Detail = "Visible lobby previews gate per-slot and fill holding disclosure strictly to the slot's owning pilot, the team fill lead's account, or staff, preventing unauthorized viewers from probing another player's private mind holdings." });
             return plan;
         }
+
+        public static PortDesignBillRulesPlan BuildPortDesignBillRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortDesignBillRulesPlan
+            {
+                FabricationLossPermille = 30,
+                TonnesPerBuildDay = 20,
+                MinBuildDays = 2,
+                WorkUnitsPerDay = 24,
+                StockCoreBilledAsModuleLotOutsideDieQuota = true,
+                DerivedFromMassBudgetNeverDriftsFromPack = true,
+                Status = "port_design_bill_rules_ready",
+                StatusLabel = "30‰ Fab Loss · 1 Day/20 t (Min 2 d) · 24 Work Units/Day · Core Module Billed · Mass-Derived",
+                AdvisoryNote = "Shipyard design bills derive automatically from each hull's MassBudget with 30‰ fabrication loss rounded up, 1 yard day per 20 t (minimum 2 days at 24 work units/day), and one lot per component slot plus a billed core module good outside the monthly die quota—pinned directly to hulls-v2.json so pack rows can never drift.",
+                CheckYardCommand = "+yard",
+                CheckWorksCommand = "+works",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new PortDesignBillRuleRow { Id = "mass_derived_alloys_fittings_thirty_permille_loss_and_build_days", Label = "30‰ Fabrication Loss Rounded Up, 1 Yard Day per 20 t (Min 2 d) & 24 Work Units/Day", ValueText = "30‰ alloy & fitting loss · 1 day / 20 t (min 2 days) · 24 slot-hours/day · Exact waste_kg accounting", Detail = "Every buildable hull's structural alloys and industrial fittings are derived automatically from its MassBudget plus a 30‰ fabrication loss rounded up, taking 1 yard day per 20 t (at least 2 days) at 24 industry work units per day." });
+            plan.Rules.Add(new PortDesignBillRuleRow { Id = "one_part_per_slot_plus_core_module_lot_outside_die_quota", Label = "One Part Lot per Slot Plus Stock Core Module Lot (Outside Monthly Die Quota)", ValueText = "tacsim.part.core.<name> billed beside slot parts · Consumed at commission · Zero die draw or core title", Detail = "Designs carrying a stock core bill one core module good beside their component slot parts (stock cores are never free), delivered as lots and consumed at commission without drawing from the monthly die quota or minting a separate core title." });
+            plan.Rules.Add(new PortDesignBillRuleRow { Id = "catalog_derived_bill_pinned_to_hulls_recipe_pack_zero_drift", Label = "Derived at Catalog Build & Pinned to hulls-v2 Recipe Pack (Zero Authoring Drift)", ValueText = "Never hand-authored beside design · Tests pin every hulls-v2 row to design_bill · Refuses unbudgeted hulls", Detail = "Hull bills are computed directly from catalog specs rather than hand-authored, with contract tests pinning every hulls-v2.json recipe row to design_bill and refusing any design lacking a valid mass budget or core module good." });
+            return plan;
+        }
+
+        public static PortHouseConsumeSinkRulesPlan BuildPortHouseConsumeSinkRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortHouseConsumeSinkRulesPlan
+            {
+                MaxRecentActsAuditTail = 16,
+                ConsumeIdMaxBytes = 1024,
+                ShrinksStandingAskBeforeConsuming = true,
+                ExportFaucetPaysOnlyUnitsConsumed = true,
+                DurableDayAndOrdinalGuardRestartReplay = true,
+                Status = "port_house_consume_sink_rules_ready",
+                StatusLabel = "Daily Storefront Sink · 16-Act Ledger · Shrinks Ask First · Export Faucet Pays Burned Only · Restart-Safe",
+                AdvisoryNote = "Port house consumption burns daily off-map demand from house storefronts into a durable 16-act ConsumeLedger (shrinking standing asks first for self-listed goods), reimbursing houses from tacsim.export strictly for burned units up to their daily cap while durable IC-day and ordinal guards prevent double burns across restarts.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new PortHouseConsumeSinkRuleRow { Id = "daily_storefront_consumption_sink_into_matter_census_ledger", Label = "Daily Port-House Consumption Sink & 16-Act Durable Census Ledger", ValueText = "Once/IC day via tacsim_port_consume · Up to per_ic_day units · 16-act audit tail · 1,024 B canonical ID", Detail = "Consuming port houses burn off-map construction alloys, instrument boards, and habitat provisions once per IC day from their storefront into a durable ConsumeLedger (retaining a 16-act audit tail) that feeds the world's matter census." });
+            plan.Rules.Add(new PortHouseConsumeSinkRuleRow { Id = "shrinks_standing_ask_first_and_export_faucet_pays_burned_only", Label = "Shrinks Standing Ask First & Export Faucet Reimburses Only Units Actually Burned", ValueText = "Lowers own drawn ask before burning · tacsim.export pays authored price up to daily cap · Reaches players via bids", Detail = "When a house consumes a good it also lists for sale, the clerk first shrinks its standing ask (tracked as drawn so drift checks stay clean), and the tacsim.export faucet reimburses only burned units up to export_major_per_ic_day so credits reach players exclusively through real consumer bids." });
+            plan.Rules.Add(new PortHouseConsumeSinkRuleRow { Id = "durable_ic_day_and_ordinal_replay_guards_survive_restarts", Label = "Durable IC-Day & Ordinal Replay Guards Prevent Double Burn Across Restarts", ValueText = "Ledger day + ordinal committed inside act bundle · RAM pass-over avoids repeat submits within same IC day", Detail = "Because both the IC day guard and act ordinal commit atomically inside the consumption bundle—and drawn units are read from durable state on every tick—server restarts can never double-consume a day's stock or shrink an ask twice." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45156,5 +45201,54 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class PortDesignBillRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortDesignBillRulesPlan
+    {
+        public int FabricationLossPermille = 30;
+        public int TonnesPerBuildDay = 20;
+        public int MinBuildDays = 2;
+        public int WorkUnitsPerDay = 24;
+        public bool StockCoreBilledAsModuleLotOutsideDieQuota = true;
+        public bool DerivedFromMassBudgetNeverDriftsFromPack = true;
+        public List<PortDesignBillRuleRow> Rules { get; } = new List<PortDesignBillRuleRow>();
+        public string Status = "port_design_bill_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckYardCommand = "+yard";
+        public string CheckWorksCommand = "+works";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class PortHouseConsumeSinkRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortHouseConsumeSinkRulesPlan
+    {
+        public int MaxRecentActsAuditTail = 16;
+        public int ConsumeIdMaxBytes = 1024;
+        public bool ShrinksStandingAskBeforeConsuming = true;
+        public bool ExportFaucetPaysOnlyUnitsConsumed = true;
+        public bool DurableDayAndOrdinalGuardRestartReplay = true;
+        public List<PortHouseConsumeSinkRuleRow> Rules { get; } = new List<PortHouseConsumeSinkRuleRow>();
+        public string Status = "port_house_consume_sink_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckCoopCommand = "+coop";
     }
 }
