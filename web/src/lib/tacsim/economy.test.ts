@@ -515,6 +515,8 @@ import {
   buildSimLobbySurfaceRulesAdvisor,
   buildCoreBuybackSaleRulesAdvisor,
   buildBayScrapCeilingRulesAdvisor,
+  buildPortFacilitySaleRulesAdvisor,
+  buildPortSeizedGoodsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11946,5 +11948,31 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(scp.checkBayCommand).toBe("+bay ship");
     expect(scp.checkBayQuoteCommand).toBe("+bay/quote ship");
     expect(scp.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave XH: exposes port facility sale (3 kinds, idle/debt-free, public yard) and customs seized goods re-offer (750 permille, mass transfer, auto-vendor) rules", () => {
+    // 1. Port Facility Asset Sale
+    const fac = buildPortFacilitySaleRulesAdvisor({});
+    expect(fac.status).toBe("port_facility_asset_sale_rules_ready");
+    expect(fac.sellableFacilityKindsCount).toBe(3);
+    expect(fac.requiresIdleEmptyStoresZeroDebtAndOwnPort).toBe(true);
+    expect(fac.soldYardStaysPublicAndRehomesStoresAndPayee).toBe(true);
+    expect(fac.stateDigestInvalidatesQuotesOnRetermOrDebt).toBe(true);
+    expect(fac.rules).toHaveLength(3);
+    expect(fac.checkWorksCommand).toBe("+works");
+    expect(fac.checkYardCommand).toBe("+yard");
+    expect(fac.checkMarketCommand).toBe("+market");
+
+    // 2. Customs Seized Goods 75% Discount Re-Offer
+    const szd = buildPortSeizedGoodsRulesAdvisor({});
+    expect(szd.status).toBe("port_seized_goods_reoffer_rules_ready");
+    expect(szd.seizedOfferPricePermille).toBe(750);
+    expect(szd.seizureIsMassConservingTransferNeverSink).toBe(true);
+    expect(szd.followsPolityControlFlipToEnforcingPayee).toBe(true);
+    expect(szd.autoRegistersAuthorityVaultAndVendorOnFirstUse).toBe(true);
+    expect(szd.rules).toHaveLength(3);
+    expect(szd.checkMarketCommand).toBe("+market");
+    expect(szd.checkVendorsCommand).toBe("+market/vendors");
+    expect(szd.checkChartCommand).toBe("+chart");
   });
 });

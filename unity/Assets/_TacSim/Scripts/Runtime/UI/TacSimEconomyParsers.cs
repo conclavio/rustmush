@@ -33022,6 +33022,48 @@ namespace TacSim.UI
             plan.Rules.Add(new BayScrapCeilingRuleRow { Id = "settled_strictly_on_board_via_escrowed_private_desk_bids", Label = "Zero Off-Board Payout — Settled Strictly via Escrowed Private Buy-Back Desk Bids", ValueText = "Operator funds private board bid per row · Works offline or for NPCs · Failed leg refunds escrow & keeps vault stock", Detail = "Nothing pays off the board: once whole tonnes mint, the port buy-back desk posts operator-funded escrowed private bids that the holder fills from the scrap vault (even offline), refunding escrow and keeping vault stock intact if any leg fails." });
             return plan;
         }
+
+        public static PortFacilitySaleRulesPlan BuildPortFacilitySaleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortFacilitySaleRulesPlan
+            {
+                SellableFacilityKindsCount = 3,
+                RequiresIdleEmptyStoresZeroDebtAndOwnPort = true,
+                SoldYardStaysPublicAndRehomesStoresAndPayee = true,
+                StateDigestInvalidatesQuotesOnRetermOrDebt = true,
+                Status = "port_facility_asset_sale_rules_ready",
+                StatusLabel = "3 Kinds (Refinery/Works/Yard) · Idle + Empty + Debt-Free · Yards Stay Public · Digest Guard",
+                AdvisoryNote = "Port refineries, works, and shipyards sell as non-stackable tacsim.facilities assets at their own port only when idle, debt-free, and emptied—re-homing stores and payee while keeping sold yards public and guarding quotes against mid-sale term or debt changes.",
+                CheckWorksCommand = "+works",
+                CheckYardCommand = "+yard",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new PortFacilitySaleRuleRow { Id = "three_sellable_facility_kinds_excluding_foundry_workshop_medical_and_storefronts", Label = "3 Sellable Port Facilities (Refinery, Works, Yard) — Excludes Civic & Storefront Rooms", ValueText = "Catalog pack tacsim.facilities (facility.refinery / works / yard) · Bars foundry, workshop, medical & storefronts", Detail = "Only a port's authored refinery, works, or yard may be listed as a non-stackable market asset at seller-chosen price—never the relay foundry, a program workshop, a medical room, or a facility whose stores vault backs an active vendor storefront." });
+            plan.Rules.Add(new PortFacilitySaleRuleRow { Id = "requires_idle_empty_stores_zero_running_debt_and_own_port_listing", Label = "Requires Idle Queue, Empty Stores, Zero Unpaid Running Debt & Local Port Listing", ValueText = "Zero open orders/commissions · Empty readable stores · Debt paid first · Listed only at its own port", Detail = "Before admission, every open work order or yard commission must close, stores must be readable and empty, running-cost debt must be paid so buyers never inherit arrears, and the listing must occur at the facility's own port." });
+            plan.Rules.Add(new PortFacilitySaleRuleRow { Id = "rehomes_owner_stores_payee_keeps_yards_public_and_guards_quotes_with_state_digest", Label = "Re-Homes Stores & Payee, Keeps Sold Yards Public & Pins Quotes via State Digest", ValueText = "Buyer sets customers & margin (authored cost model stays) · Yards stay public · Debt/re-term lapses open quotes", Detail = "On settlement, the facility becomes owner-held with stores vault and payee re-homed to the buyer (sold yards stay open to all public customers); state_digest invalidates open quotes or refunds contracts if terms, debt, or mothball status shift mid-sale." });
+            return plan;
+        }
+
+        public static PortSeizedGoodsRulesPlan BuildPortSeizedGoodsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortSeizedGoodsRulesPlan
+            {
+                SeizedOfferPricePermille = 750,
+                SeizureIsMassConservingTransferNeverSink = true,
+                FollowsPolityControlFlipToEnforcingPayee = true,
+                AutoRegistersAuthorityVaultAndVendorOnFirstUse = true,
+                Status = "port_seized_goods_reoffer_rules_ready",
+                StatusLabel = "75% (750‰) Reference Re-Offer · Mass-Conserving Transfer · Follows Polity Payee · Auto-Vendor",
+                AdvisoryNote = "Customs seizures relocate exact cargo lots into the enforcing authority's vault without destroying mass (tracking live polity terms payees across control flips), auto-registering a port vendor on first use and re-offering seized goods at 750 permille of catalog reference.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new PortSeizedGoodsRuleRow { Id = "mass_conserving_seizure_transfer_preserves_zero_sink_matter_census", Label = "Mass-Conserving Seizure Transfer — Never a Sink, Exact Lots Relocated Atomically", ValueText = "InventoryFamilies::seize relocates exact lots in ruling transaction · Matter census seized delta stays 0", Detail = "Customs seizures transfer exact cargo lots from the offending ship hold directly into the enforcing authority's vault inside the ruling transaction—preserving world mass conservation so nothing vanishes into a sink." });
+            plan.Rules.Add(new PortSeizedGoodsRuleRow { Id = "reoffered_at_750_permille_reference_price_creating_real_trader_discount_finds", Label = "Re-Offered as Drawn Market Asks at 75% (750‰) of Catalog Reference Price", ValueText = "750 permille reference ask · Auto-registers authority vault & port vendor on first seizure", Detail = "Enforcing authorities offer confiscated goods on their port market at 750 permille (three-quarters) of reference price—delivering into an existing storefront if they already vend or opening a vault and registering a vendor at runtime on first use." });
+            plan.Rules.Add(new PortSeizedGoodsRuleRow { Id = "enforcing_authority_tracks_active_polity_payee_and_port_control_flips", Label = "Enforcing Authority Follows Active Polity Terms Payee & Port Governance", ValueText = "Picket terms row payee (Freeport Registry -> Republic customs on control flip) · Port authority for buyer reports", Detail = "Who receives and re-offers confiscated goods follows the live crossing terms payee (routing from Freeport Registry to Republic customs if approach control flips) or the local port governing authority on buyer-reported contraband." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46446,5 +46488,51 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckBayQuoteCommand = "+bay/quote ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class PortFacilitySaleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortFacilitySaleRulesPlan
+    {
+        public int SellableFacilityKindsCount = 3;
+        public bool RequiresIdleEmptyStoresZeroDebtAndOwnPort = true;
+        public bool SoldYardStaysPublicAndRehomesStoresAndPayee = true;
+        public bool StateDigestInvalidatesQuotesOnRetermOrDebt = true;
+        public List<PortFacilitySaleRuleRow> Rules { get; } = new List<PortFacilitySaleRuleRow>();
+        public string Status = "port_facility_asset_sale_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckYardCommand = "+yard";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class PortSeizedGoodsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortSeizedGoodsRulesPlan
+    {
+        public int SeizedOfferPricePermille = 750;
+        public bool SeizureIsMassConservingTransferNeverSink = true;
+        public bool FollowsPolityControlFlipToEnforcingPayee = true;
+        public bool AutoRegistersAuthorityVaultAndVendorOnFirstUse = true;
+        public List<PortSeizedGoodsRuleRow> Rules { get; } = new List<PortSeizedGoodsRuleRow>();
+        public string Status = "port_seized_goods_reoffer_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckChartCommand = "+chart";
     }
 }
