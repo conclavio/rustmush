@@ -35818,6 +35818,56 @@ namespace TacSim.UI
             plan.Rules.Add(new CampaignOperationTermsHashRuleRow { Id = "bond_hold_id_and_roster_edits_never_mutate_frozen_activation_hash", Label = "Bond HoldId Omitted & Roster Changes Never Mutate Frozen Activation Hash", ValueText = "Only bond account/amount/forfeit_to hashed · Frozen at activation & re-verified on every transition", Detail = "Bond HoldId is excluded so minting the hold at activation freezes the exact pre-activation hash, and runtime roster joins never touch OperationTerms so consent_intact stays byte-identical across every transition." });
             return plan;
         }
+
+        public static HousingSupportAssessmentRulesPlan BuildHousingSupportAssessmentRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingSupportAssessmentRulesPlan
+            {
+                UnknownGracePeriods = 1,
+                PlanMaxAgePeriods = 2,
+                AssessmentStatesCount = 4,
+                TierScalarMax = 5,
+                BestOfResidentRulePreventsCoTenantDrag = true,
+                StrainedOneBandShortKeepsTenancyActive = true,
+                StaleOrFormerTenantPlanTreatedAsAbsentNeverFreePass = true,
+                Status = "housing_support_assessment_rules_ready",
+                StatusLabel = "Best-Of Residents (0..=5) · Strained Covers · 1-Period Unknown Grace · 2-Period Max Age",
+                AdvisoryNote = "Housing support assessment applies best-of across live residents over 0..=5 scalars (4 states: Supported, Strained, Unsupported, Unknown), letting Strained cover the lease while enforcing 1-period Unknown grace and a 2-period plan freshness cap.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new HousingSupportAssessmentRuleRow { Id = "best_of_resident_support_rule_across_zero_to_five_scalars", Label = "Best-Of Across Residents (0..=5 Tier Scalars) Prevents Co-Tenant Drag", ValueText = "Max resident SupportPlan wins (never worst-of or sum) · 4 states (Supported, Strained, Unsupported, Unknown)", Detail = "Housing evaluates only ruleset SupportPlans (no direct wallet or sheet reads) using best-of across residents so one paying tenant protects a shared lease while two insolvent residents do not sum into solvency." });
+            plan.Rules.Add(new HousingSupportAssessmentRuleRow { Id = "strained_one_band_short_covers_tier_and_unknown_gets_one_period_grace", Label = "Strained (1 Band Short) Keeps Lease Solvent & Unknown Gets 1-Period Grace", ValueText = "level >= tier Supported · level + 1 == tier Strained (covers) · Unknown grace 1 period before miss", Detail = "Being one band below tier classifies as Strained (covering the lease while applying ruleset strain), and missing assertions classify as Unknown with 1 period of grace so a late evaluator never triggers instant eviction." });
+            plan.Rules.Add(new HousingSupportAssessmentRuleRow { Id = "two_period_plan_freshness_and_live_roster_verification", Label = "2-Period Plan Freshness Cap & Live Tenant Roster Check Prevent Stale Free Passes", ValueText = "Max plan age 2 periods · Former tenants & mismatched resident keys excluded by assess_at", Detail = "Periodic assess_at counts only plans asserted within 2 periods by residents still on the active tenant roster, converting stale or departed plans to Unknown so crashed evaluators neither miss instantly nor grant eternal leases." });
+            return plan;
+        }
+
+        public static HousingTenancyLadderRulesPlan BuildHousingTenancyLadderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingTenancyLadderRulesPlan
+            {
+                GracePeriods = 1,
+                DelinquentPeriods = 2,
+                WindowRenotifyPeriods = 1,
+                MaxWindowNotices = 3,
+                WindowEscalateQuietPeriods = 2,
+                WindowEscalatedRenotifyPeriods = 7,
+                RelapseWindowPeriods = 2,
+                NoAutomaticPathToEndedWithoutExplicitResolution = true,
+                SharedLeaseRequiresLandlordAndEveryNamedTenantAccept = true,
+                Status = "housing_tenancy_ladder_rules_ready",
+                StatusLabel = "No Auto-Evict · 1 Grace + 2 Delinquent · 3 Notices -> +2 Escalate · 7d Repeat",
+                AdvisoryNote = "Housing tenancies never disappear automatically: after 1 Grace and 2 Delinquent periods, EvictionPending bounds notices at 3 (1/period), escalates after 2 quiet periods (then every 7 periods), carries relapse counts within 2 periods, and requires unanimous shared-lease acceptance.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new HousingTenancyLadderRuleRow { Id = "home_never_disappears_on_its_own_requiring_explicit_resolution", Label = "Homes Never Auto-Evict: Ended Requires Explicit Tenant, Staff Or Contract Resolution", ValueText = "3-period ladder (1 Grace + 2 Delinquent -> EvictionPending) · Window elapse never auto-ends home", Detail = "Automatic cadence progression walks Active -> Grace (1 period) -> Delinquent (2 periods) -> EvictionPending, and can never transition into Ended—preserving an offline player's home indefinitely until explicit resolution." });
+            plan.Rules.Add(new HousingTenancyLadderRuleRow { Id = "notice_bounded_story_window_escalation_and_relapse_carryover", Label = "3 Window Re-Notices, 2 Quiet Periods -> Escalation, Weekly Re-Notify & 2-Period Relapse Guard", ValueText = "1-period re-notify × 3 max · 2 quiet periods -> level-2 escalation · 7-period escalated cadence · 2-period relapse", Detail = "An eviction story window sends at most 3 re-notices (1 period apart), waits 2 quiet periods before opening level-2 escalation (then at most every 7 periods), and carries over prior notice counts if a tenancy relapses within 2 periods." });
+            plan.Rules.Add(new HousingTenancyLadderRuleRow { Id = "unanimous_shared_lease_acceptance_and_monotone_checked_periods", Label = "Shared Lease Requires Landlord + Every Named Tenant & Checked Monotone Cadence Math", ValueText = "Half-accepted shared leases fail NotAccepted · Backward clock yields 0 elapsed periods (no wrap)", Detail = "Pending leases activate only when the landlord and every named co-tenant accept together (avoiding half-homed tenants), and cadence elapsed math returns 0 on backward clocks with checked subtraction preventing overflow." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52266,5 +52316,59 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckCoopCommand = "+coop";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class HousingSupportAssessmentRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingSupportAssessmentRulesPlan
+    {
+        public int UnknownGracePeriods = 1;
+        public int PlanMaxAgePeriods = 2;
+        public int AssessmentStatesCount = 4;
+        public int TierScalarMax = 5;
+        public bool BestOfResidentRulePreventsCoTenantDrag = true;
+        public bool StrainedOneBandShortKeepsTenancyActive = true;
+        public bool StaleOrFormerTenantPlanTreatedAsAbsentNeverFreePass = true;
+        public List<HousingSupportAssessmentRuleRow> Rules { get; } = new List<HousingSupportAssessmentRuleRow>();
+        public string Status = "housing_support_assessment_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class HousingTenancyLadderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingTenancyLadderRulesPlan
+    {
+        public int GracePeriods = 1;
+        public int DelinquentPeriods = 2;
+        public int WindowRenotifyPeriods = 1;
+        public int MaxWindowNotices = 3;
+        public int WindowEscalateQuietPeriods = 2;
+        public int WindowEscalatedRenotifyPeriods = 7;
+        public int RelapseWindowPeriods = 2;
+        public bool NoAutomaticPathToEndedWithoutExplicitResolution = true;
+        public bool SharedLeaseRequiresLandlordAndEveryNamedTenantAccept = true;
+        public List<HousingTenancyLadderRuleRow> Rules { get; } = new List<HousingTenancyLadderRuleRow>();
+        public string Status = "housing_tenancy_ladder_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckPassageCommand = "+passage";
     }
 }

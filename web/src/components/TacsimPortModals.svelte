@@ -704,6 +704,8 @@
     buildCampaignRecoveryPoolRulesAdvisor,
     buildCampaignProxySeatMusterRulesAdvisor,
     buildCampaignOperationTermsHashRulesAdvisor,
+    buildHousingSupportAssessmentRulesAdvisor,
+    buildHousingTenancyLadderRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4728,6 +4730,12 @@
   );
   const liveCampaignOperationTermsHashRules = $derived(
     buildCampaignOperationTermsHashRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingSupportAssessmentRules = $derived(
+    buildHousingSupportAssessmentRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingTenancyLadderRules = $derived(
+    buildHousingTenancyLadderRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26831,6 +26839,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignOperationTermsHashRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Best-Of Resident Housing Support Assessment (0..=5 · 1 Grace · 2 Max Age)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingSupportAssessmentRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingSupportAssessmentRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingSupportAssessmentRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing best of resident support assessment zero to five tier scalars four states strained covers one period unknown grace and two period plan max age">
+                  <div class="order-card-head">
+                    <strong>Housing Support Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingSupportAssessmentRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingSupportAssessmentRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Housing Tenancy Ladder &amp; Anti-Auto-Eviction (1 Grace · 2 Delinquent · 3 Notices)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingTenancyLadderRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingTenancyLadderRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingTenancyLadderRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing tenancy ladder no automatic eviction one grace two delinquent three window notices two quiet escalate seven escalated repeat two period relapse and unanimous shared lease accept">
+                  <div class="order-card-head">
+                    <strong>Tenancy Ladder Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingTenancyLadderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingTenancyLadderRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
