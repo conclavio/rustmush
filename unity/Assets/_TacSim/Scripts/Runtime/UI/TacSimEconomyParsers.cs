@@ -35670,6 +35670,55 @@ namespace TacSim.UI
             plan.Rules.Add(new MarketOriginalMindTradeProtocolRuleRow { Id = "versioned_original_domains_and_zero_source_read_or_mutation_authority", Label = "3 Versioned Domains Per Protocol & Zero Source-Read Or Owner-Mutation Authority", ValueText = "market.original_{product,listing,quote}.v1/v2 · Consent data never authorizes source reads", Detail = "Product, listing, and quote digests separate cleanly across v1 and v2 domains, and closed consent protocol identity never confers source-read capability or owner mutation authority on its own." });
             return plan;
         }
+
+        public static CampaignOperationBondRulesPlan BuildCampaignOperationBondRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignOperationBondRulesPlan
+            {
+                BondPurposeNamespace = "campaign.operation",
+                PlacementKeyPrefix = "campaign.op.bond",
+                SettlementKeyPrefix = "campaign.resolve",
+                TransientWaitErrorsCount = 3,
+                ZeroMintPathUsesLiveHoldAmountOnly = true,
+                InsufficientAvailableLeavesOperationDeclared = true,
+                LiveHoldFoundByPurposeNotStoredId = true,
+                Status = "campaign_operation_bond_rules_ready",
+                StatusLabel = "campaign.operation Hold · Zero Mint · Purpose Lookup · 3 Transient Waits",
+                AdvisoryNote = "Campaign operation bonds place a funded economy hold under campaign.operation with zero mint path, deterministic campaign.op.bond and campaign.resolve keys, HoldPurpose lookup, and 3 transient economy waits that defer without consuming attempts.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new CampaignOperationBondRuleRow { Id = "funded_bond_with_zero_mint_path_and_never_negative_gate", Label = "Funded Attacker Hold, Zero Mint Path & Never-Negative Activation Gate", ValueText = "Purpose campaign.operation · Captures live hold amount only · InsufficientAvailable stays Declared", Detail = "Campaign bonds place an economy Hold on the attacker's own account with zero faucet, credit line, or computed amount arithmetic; insufficient available funds refuse before any write, leaving the operation Declared." });
+            plan.Rules.Add(new CampaignOperationBondRuleRow { Id = "deterministic_bond_placement_and_consumer_settlement_keys_lookup_by_purpose", Label = "Deterministic Placement/Resolve Keys & Lookup By HoldPurpose (Never Stored ID)", ValueText = "Keys campaign.op.bond/{op} & campaign.resolve/{op}/{consumer} · Found by HoldPurpose", Detail = "Every placement and settlement posts once under a deterministic idempotency key so retries converge via AlreadyPosted, and live holds resolve by HoldPurpose rather than a stored hold id so lost documents heal automatically." });
+            plan.Rules.Add(new CampaignOperationBondRuleRow { Id = "three_transient_economy_waits_defer_without_counting_settlement_attempts", Label = "3 Transient Economy Waits Defer Without Counting Attempts Or Pausing Operations", ValueText = "RetryShortly, JournalUnavailable & EconomyFrozen classify as transient waits (0 attempts counted)", Detail = "Temporary economy waits (RetryShortly, JournalUnavailable, EconomyFrozen) defer to the next tick fire without consuming settlement retry attempts or pausing the operation for staff intervention." });
+            return plan;
+        }
+
+        public static CampaignFormationHierarchyRulesPlan BuildCampaignFormationHierarchyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignFormationHierarchyRulesPlan
+            {
+                MaxFormationDepth = 5,
+                MaxFormationMembers = 64,
+                MaxCommandRoles = 16,
+                MaxAllowedCategories = 32,
+                MaxFormationsPerOperation = 32,
+                StrictnessScopesCount = 3,
+                UnderstrengthFormationMayAlwaysDeploy = true,
+                TaskForceAttachmentPreservesAdminParentage = true,
+                Status = "campaign_formation_hierarchy_rules_ready",
+                StatusLabel = "Depth 5 · 64 Members · 32 Formations/Op · 3 Strictness Scopes · Understrength OK",
+                AdvisoryNote = "Campaign order-of-battle formations cap at depth 5, 64 direct members, 16 roles, 32 categories, and 32 formations per operation, separating persistent administrative parentage from task-force overlays and always allowing understrength formations to deploy.",
+                CheckCoopCommand = "+coop",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new CampaignFormationHierarchyRuleRow { Id = "two_layer_persistent_oob_and_operation_task_force_overlay", Label = "Persistent Order Of Battle + Operation Task-Force Overlay (Admin Parent Unchanged)", ValueText = "Max depth 5 · 64 direct members · 32 formations/operation · Exactly 1 owning OrgScopeId per node", Detail = "Persistent FormationNodes sit in an administrative tree (depth <= 5, <= 64 direct members, mandatory single OrgScopeId) while operation TaskForces attach up to 32 formations as a command overlay without altering administrative parentage." });
+            plan.Rules.Add(new CampaignFormationHierarchyRuleRow { Id = "constraint_set_composition_caps_and_derived_exact_predicate", Label = "Constraint-Set Composition (16 Roles, 32 Categories) & Derived Exactness", ValueText = "Max 16 command/support roles · Max 32 allowed categories · exact is derived minimum == maximum", Detail = "Formations share generic constraint sets (up to 16 command or support roles and 32 allowed categories) where exactness is simply minimum == maximum rather than a separate enum mode, letting four-unit lances and five-unit stars coexist cleanly." });
+            plan.Rules.Add(new CampaignFormationHierarchyRuleRow { Id = "scoped_strictness_never_blocks_understrength_formation_deployment", Label = "3 Strictness Scopes (Creation, Doctrine, Operation) Never Block Understrength Deployment", ValueText = "3 scopes (Creation, DoctrineQualification, OperationRequirement) · Understrength may_deploy = true", Detail = "Composition strictness governs creation, doctrine qualification, or operation entry—never a formation's existence or ability to deploy, so understrength permanent formations remain normal and deployable." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51958,5 +52007,58 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class CampaignOperationBondRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignOperationBondRulesPlan
+    {
+        public string BondPurposeNamespace = "campaign.operation";
+        public string PlacementKeyPrefix = "campaign.op.bond";
+        public string SettlementKeyPrefix = "campaign.resolve";
+        public int TransientWaitErrorsCount = 3;
+        public bool ZeroMintPathUsesLiveHoldAmountOnly = true;
+        public bool InsufficientAvailableLeavesOperationDeclared = true;
+        public bool LiveHoldFoundByPurposeNotStoredId = true;
+        public List<CampaignOperationBondRuleRow> Rules { get; } = new List<CampaignOperationBondRuleRow>();
+        public string Status = "campaign_operation_bond_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class CampaignFormationHierarchyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignFormationHierarchyRulesPlan
+    {
+        public int MaxFormationDepth = 5;
+        public int MaxFormationMembers = 64;
+        public int MaxCommandRoles = 16;
+        public int MaxAllowedCategories = 32;
+        public int MaxFormationsPerOperation = 32;
+        public int StrictnessScopesCount = 3;
+        public bool UnderstrengthFormationMayAlwaysDeploy = true;
+        public bool TaskForceAttachmentPreservesAdminParentage = true;
+        public List<CampaignFormationHierarchyRuleRow> Rules { get; } = new List<CampaignFormationHierarchyRuleRow>();
+        public string Status = "campaign_formation_hierarchy_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }
