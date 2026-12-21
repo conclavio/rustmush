@@ -35184,6 +35184,59 @@ namespace TacSim.UI
             plan.Rules.Add(new InventoryPreparedProviderRuleRow { Id = "pool_capacity_refuses_unreadable_pools_and_move_policy_enforces_vault_locality", Label = "PoolCapacity Refuses Unreadable Pools; MovePolicy Enforces Vault Locality", ValueText = "Unreadable pool refuses (never reads 0) · MovePolicy checks player vault locality before submit", Detail = "Destination capacity checks travel with the projected offer and refuse any unreadable pool instead of treating it as empty, while MovePolicy validates player locality between lockers, scrap vaults, and holdings under sale." });
             return plan;
         }
+
+        public static EconomyBayRefitFeeRulesPlan BuildEconomyBayRefitFeeRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyBayRefitFeeRulesPlan
+            {
+                Namespace = "industry.bay_refit.v1",
+                HoldPurpose = "industry.bay_refit",
+                OperatorCapability = "industry.bay.refit",
+                BayRefitActionsCount = 4,
+                ReservationSeconds = 2419200,
+                MaxOrders = 8192,
+                SubjectBytesLimit = 8192,
+                HistoryBytesLimit = 16384,
+                ErrorVariantsCount = 5,
+                NeverTouchesHullTitleOrCustody = true,
+                CatalogLabelsConferNoAuthority = true,
+                Status = "economy_bay_refit_fee_rules_ready",
+                StatusLabel = "4 Bay Fee Actions · industry.bay.refit Cap · 28d Hold · 8,192 Orders · Zero Title Touch",
+                AdvisoryNote = "Facility bay refit fees enforce the industry.bay.refit org capability across 4 actions under industry.bay_refit.v1 (Accept holds, Install captures, Cancel releases), a 2,419,200s (28 IC-day) reservation, and 8,192 orders without touching hull title or custody.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyBayRefitFeeRuleRow { Id = "four_bay_refit_fee_actions_gate_offers_on_industry_bay_refit_operator_capability", Label = "4 Bay Refit Fee Actions Require industry.bay.refit Operator Capability", ValueText = "4 actions (offer, accept, install, cancel) · Org capability industry.bay.refit · Hold industry.bay_refit", Detail = "Facility bay refit fees run through 4 actions under industry.bay_refit.v1 where offering operators must hold the industry.bay.refit capability on the bay scope: Accept holds the quoted fee, Install captures to the bay provider, and Cancel releases it." });
+            plan.Rules.Add(new EconomyBayRefitFeeRuleRow { Id = "twenty_eight_ic_day_bay_refit_reservation_with_8192_order_and_16_kib_history_caps", Label = "28 IC-Day Reservation Floor & 8,192 Order / 16 KiB History Canonical Caps", ValueText = "2,419,200s (28d) reservation · Max 8,192 orders · 8 KiB subject · 16 KiB history · 5 BayRefitError arms", Detail = "Sharing the refit_twin owner with core refits, bay refit fees honor the kernel-audited 2,419,200s (28 IC-day) reservation window and cap active records at 8,192 orders, 8,192B subjects, and 16,384B histories." });
+            plan.Rules.Add(new EconomyBayRefitFeeRuleRow { Id = "fee_plan_never_touches_hull_title_or_custody_and_ignores_catalog_labels", Label = "Bay Fee Plan Never Touches Hull Title or Custody; Economy-Only Outputs", ValueText = "Zero title or custody mutations · Catalog labels & comparison data confer zero authority", Detail = "Only the real Economy participant mints bay funding and terminal outputs; the fee plan never mutates hull title or custody, and retained comparison data or catalog labels confer no authority." });
+            return plan;
+        }
+
+        public static EconomyManagedOriginalPurchaseRulesPlan BuildEconomyManagedOriginalPurchaseRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyManagedOriginalPurchaseRulesPlan
+            {
+                Namespace = "market.mind.purchase.v1",
+                ClosedPurchaseNamespacesCount = 3,
+                MaxPayouts = 3,
+                MaxQuoteLifetimeSecs = 600,
+                AdmittedActionVersionsCount = 2,
+                StrictlyAscendingPayoutAccountsExcludingPayer = true,
+                NonDeserializableSourceFreeRequest = true,
+                PayoutSumMustMatchExactPriceIncludingSeller = true,
+                Status = "economy_managed_original_purchase_rules_ready",
+                StatusLabel = "3 Closed Namespaces · 600s Quote TTL · Max 3 Ascending Payouts · Source-Free Input",
+                AdvisoryNote = "Closed original mind purchases isolate 3 managed namespaces inside private ClosedPurchasePlan carriers, enforcing 1..=600s quote lifetimes, up to 3 strictly ascending payouts summing exactly to price (excluding payer, including seller), and live player checks.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyManagedOriginalPurchaseRuleRow { Id = "three_closed_purchase_namespaces_isolate_managed_contracts_from_public_callbacks", Label = "3 Closed Purchase Namespaces Block Public Callbacks From Managed Branch", ValueText = "3 closed namespaces (purchase, entitlement, house) · Private ClosedPurchasePlan carrier", Detail = "ClosedPurchasePlan binds exact idempotency namespace, Ruleset cause, and before-contract ManagedConsent across all 3 closed mind-purchase namespaces so no public authorization callback or caller boolean can enter the managed engine branch." });
+            plan.Rules.Add(new EconomyManagedOriginalPurchaseRuleRow { Id = "original_personal_purchase_enforces_600s_quote_ttl_and_strict_3_payout_split", Label = "600s Quote Window & Strictly Ascending 3-Payout Split Matching Exact Price", ValueText = "1..=600s quote window · Max 3 payouts · Strictly ascending accounts != payer · Exact sum = price", Detail = "OriginalPurchase validates quote lifetimes between 1 and 600 seconds, non-self buyer/seller, strictly ascending positive payout accounts excluding the payer, exact sum equal to price, and mandatory seller inclusion." });
+            plan.Rules.Add(new EconomyManagedOriginalPurchaseRuleRow { Id = "source_free_non_deserializable_input_requires_live_players_and_v1_or_v2_action", Label = "Source-Free Input Requires Live Players & Pinned purchase_original_mind v1/v2", ValueText = "Not Deserialize · Rejects frozen store or GOING buyer/seller/charter · Pinned action v1 or v2", Detail = "OriginalPurchase is deliberately not deserializable from commands, verifying unfrozen store state, purchase_original_mind v1 or v2, active non-GOING players and charter, and live world clock strictly within [quoted, expires)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50946,5 +50999,62 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckMarketCommand = "+market";
         public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class EconomyBayRefitFeeRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyBayRefitFeeRulesPlan
+    {
+        public string Namespace = "industry.bay_refit.v1";
+        public string HoldPurpose = "industry.bay_refit";
+        public string OperatorCapability = "industry.bay.refit";
+        public int BayRefitActionsCount = 4;
+        public int ReservationSeconds = 2419200;
+        public int MaxOrders = 8192;
+        public int SubjectBytesLimit = 8192;
+        public int HistoryBytesLimit = 16384;
+        public int ErrorVariantsCount = 5;
+        public bool NeverTouchesHullTitleOrCustody = true;
+        public bool CatalogLabelsConferNoAuthority = true;
+        public List<EconomyBayRefitFeeRuleRow> Rules { get; } = new List<EconomyBayRefitFeeRuleRow>();
+        public string Status = "economy_bay_refit_fee_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class EconomyManagedOriginalPurchaseRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyManagedOriginalPurchaseRulesPlan
+    {
+        public string Namespace = "market.mind.purchase.v1";
+        public int ClosedPurchaseNamespacesCount = 3;
+        public int MaxPayouts = 3;
+        public int MaxQuoteLifetimeSecs = 600;
+        public int AdmittedActionVersionsCount = 2;
+        public bool StrictlyAscendingPayoutAccountsExcludingPayer = true;
+        public bool NonDeserializableSourceFreeRequest = true;
+        public bool PayoutSumMustMatchExactPriceIncludingSeller = true;
+        public List<EconomyManagedOriginalPurchaseRuleRow> Rules { get; } = new List<EconomyManagedOriginalPurchaseRuleRow>();
+        public string Status = "economy_managed_original_purchase_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
     }
 }

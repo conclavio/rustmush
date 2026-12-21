@@ -603,6 +603,8 @@ import {
   buildEconomyCoreRefitMoneyRulesAdvisor,
   buildEconomyRegistryFilingParticipantRulesAdvisor,
   buildInventoryPreparedProviderRulesAdvisor,
+  buildEconomyBayRefitFeeRulesAdvisor,
+  buildEconomyManagedOriginalPurchaseRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13492,5 +13494,42 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prv.checkShipCommand).toBe("+ship");
     expect(prv.checkMarketCommand).toBe("+market");
     expect(prv.checkSalvageCommand).toBe("+salvage");
+  });
+
+  it("Wave YZ: exposes Facility Bay Refit Fee Leg and Closed Original Mind Purchase Preparation rules", () => {
+    // 1. Facility Bay Refit Fee Leg & Operator Capability Rules
+    const bay = buildEconomyBayRefitFeeRulesAdvisor({});
+    expect(bay.status).toBe("economy_bay_refit_fee_rules_ready");
+    expect(bay.namespace).toBe("industry.bay_refit.v1");
+    expect(bay.holdPurpose).toBe("industry.bay_refit");
+    expect(bay.operatorCapability).toBe("industry.bay.refit");
+    expect(bay.bayRefitActionsCount).toBe(4);
+    expect(bay.reservationSeconds).toBe(2419200);
+    expect(bay.maxOrders).toBe(8192);
+    expect(bay.subjectBytesLimit).toBe(8192);
+    expect(bay.historyBytesLimit).toBe(16384);
+    expect(bay.errorVariantsCount).toBe(5);
+    expect(bay.neverTouchesHullTitleOrCustody).toBe(true);
+    expect(bay.catalogLabelsConferNoAuthority).toBe(true);
+    expect(bay.rules).toHaveLength(3);
+    expect(bay.checkBayCommand).toBe("+bay ship");
+    expect(bay.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(bay.checkCreditCommand).toBe("+credit");
+
+    // 2. Closed Original Personal Purchase Economic Preparation
+    const mpu = buildEconomyManagedOriginalPurchaseRulesAdvisor({});
+    expect(mpu.status).toBe("economy_managed_original_purchase_rules_ready");
+    expect(mpu.namespace).toBe("market.mind.purchase.v1");
+    expect(mpu.closedPurchaseNamespacesCount).toBe(3);
+    expect(mpu.maxPayouts).toBe(3);
+    expect(mpu.maxQuoteLifetimeSecs).toBe(600);
+    expect(mpu.admittedActionVersionsCount).toBe(2);
+    expect(mpu.strictlyAscendingPayoutAccountsExcludingPayer).toBe(true);
+    expect(mpu.nonDeserializableSourceFreeRequest).toBe(true);
+    expect(mpu.payoutSumMustMatchExactPriceIncludingSeller).toBe(true);
+    expect(mpu.rules).toHaveLength(3);
+    expect(mpu.checkMindsCommand).toBe("+minds");
+    expect(mpu.checkMarketCommand).toBe("+market");
+    expect(mpu.checkCreditCommand).toBe("+credit");
   });
 });
