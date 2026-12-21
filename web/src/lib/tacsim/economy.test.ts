@@ -643,6 +643,8 @@ import {
   buildRollRatingScoreTallyRulesAdvisor,
   buildOrgMissionAuthorityBoundsRulesAdvisor,
   buildRollAuthoredForkQuotaRulesAdvisor,
+  buildRollGrossProceedsSplitRulesAdvisor,
+  buildRollRegistryRecallFenceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14185,5 +14187,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(frk.checkMindsCommand).toBe("+minds");
     expect(frk.checkMarketCommand).toBe("+market");
     expect(frk.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave ZT: exposes Gross-Based Proceeds Split and Filed-Revision Registry Recall Fence rules", () => {
+    // 1. Gross-Based Proceeds Split & Ancestor Royalty Caps
+    const prc = buildRollGrossProceedsSplitRulesAdvisor({});
+    expect(prc.status).toBe("roll_gross_proceeds_split_rules_ready");
+    expect(prc.maxParentCuts).toBe(3);
+    expect(prc.maxParentPermille).toBe(300);
+    expect(prc.maxExactPayees).toBe(6);
+    expect(prc.permilleDenominator).toBe(1000);
+    expect(prc.eachCutFlooredIndependentlyBeforeMerge).toBe(true);
+    expect(prc.zeroGrossStillValidatesRateAndLineageLimits).toBe(true);
+    expect(prc.rules).toHaveLength(3);
+    expect(prc.checkMarketCommand).toBe("+market");
+    expect(prc.checkCreditCommand).toBe("+credit");
+    expect(prc.checkMindsCommand).toBe("+minds");
+
+    // 2. Filed-Revision Registry Recall & Fence Recheck
+    const rcl = buildRollRegistryRecallFenceRulesAdvisor({});
+    expect(rcl.status).toBe("roll_registry_recall_fence_rules_ready");
+    expect(rcl.recallCapability).toBe("roll.registry.recall");
+    expect(rcl.requiredReason).toBe("RegistryReview");
+    expect(rcl.sharedRatingAndCapturedSealsStayImmutable).toBe(true);
+    expect(rcl.declaringCapabilityDoesNotGrantIt).toBe(true);
+    expect(rcl.fenceRechecksLiveOrgAuthorityAtPrepare).toBe(true);
+    expect(rcl.rules).toHaveLength(3);
+    expect(rcl.checkMindsCommand).toBe("+minds");
+    expect(rcl.checkCoopCommand).toBe("+coop");
+    expect(rcl.checkMarketCommand).toBe("+market");
   });
 });
