@@ -568,6 +568,8 @@
     buildSurveyStandingReceiptsRulesAdvisor,
     buildSurfaceMineYieldPaceRulesAdvisor,
     buildPortPublicDeskAffiliationsRulesAdvisor,
+    buildCoreDieCertificateProvenanceRulesAdvisor,
+    buildMindSourceNormalizationRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4184,6 +4186,12 @@
   );
   const livePortPublicDeskAffiliationsRules = $derived(
     buildPortPublicDeskAffiliationsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCoreDieCertificateProvenanceRules = $derived(
+    buildCoreDieCertificateProvenanceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindSourceNormalizationRules = $derived(
+    buildMindSourceNormalizationRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23023,6 +23031,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortPublicDeskAffiliationsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Core Die-Certificate &amp; Title-Birth Provenance Verification</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoreDieCertificateProvenanceRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreDieCertificateProvenanceRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreDieCertificateProvenanceRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="core die certificate provenance verification 4 outcomes 3 die classes cross checks economy birth and industry certificate and pure read only rules">
+                  <div class="order-card-head">
+                    <strong>Core Provenance</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoreDieCertificateProvenanceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoreDieCertificateProvenanceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Lexical Mind Source Identity Normalization (32 KiB &amp; 6 Modes)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindSourceNormalizationRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindSourceNormalizationRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindSourceNormalizationRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="lexical mind source identity normalization 32 kib cap nul forbidden 6 modes crlf to lf outside literals retains lone cr and linear boundary scan rules">
+                  <div class="order-card-head">
+                    <strong>Source Normalization</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindSourceNormalizationRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindSourceNormalizationRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

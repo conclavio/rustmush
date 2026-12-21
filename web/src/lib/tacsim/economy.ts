@@ -52550,3 +52550,129 @@ export function buildPortPublicDeskAffiliationsRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave WW (PR 236): Core Die-Certificate Provenance + Lexical Mind Source Identity Normalization ──
+
+export interface CoreDieCertificateProvenanceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CoreDieCertificateProvenanceRulesPlan {
+  provenanceKindsCount: number;
+  dieClassesCount: number;
+  crossChecksEconomyBirthAndIndustryProof: boolean;
+  mismatchOrMissingCertificateYieldsUnknown: boolean;
+  readOnlyGrantsAndConsumesNothing: boolean;
+  rules: CoreDieCertificateProvenanceRuleRow[];
+  status: "core_die_certificate_provenance_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildCoreDieCertificateProvenanceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CoreDieCertificateProvenanceRulesPlan {
+  const rules: CoreDieCertificateProvenanceRuleRow[] = [
+    {
+      id: "cross_checks_economy_title_birth_against_industry_certificates",
+      label: "Cross-Checks Economy Core Title Birth Against Industry Die Certificates (3 Classes)",
+      valueText: "EconomyStore core_title_birth + mush_industry DieCertificates / UncertifiedDies · Classes I–III",
+      detail: "Provenance verification reads across two separate module owners—joining the economy's managed core title birth against the industry's retained die certificate (or uncertified staff issue by die lot) across die classes I, II, and III.",
+    },
+    {
+      id: "four_provenance_results_and_strict_mismatch_falls_to_unknown",
+      label: "4 Provenance Outcomes — Any Missing, Unreadable, or Disagreeing Record Returns Unknown",
+      valueText: "Certified { importer, grade } · Heirloom · Uncertified · Unknown · Operation, lot, class & source must match",
+      detail: "A core verifies across four provenance kinds only when operation ID, die lot, class, source, and module owners all agree; any missing proof, unreadable certificate, unmanaged title, frozen economy, or field mismatch resolves to Unknown.",
+    },
+    {
+      id: "pure_read_only_inspection_grants_and_consumes_nothing",
+      label: "Pure Read-Only Provenance Inspection Grants Nothing & Consumes Nothing",
+      valueText: "Zero state mutation · Zero authority grant · Vouches strictly for verified underlying records",
+      detail: "Inspecting a governed core's provenance is a strictly read-only check that never modifies state, grants no commercial right, consumes no asset, and vouches for nothing beyond the matching economy and industry records.",
+    },
+  ];
+  return {
+    provenanceKindsCount: 4,
+    dieClassesCount: 3,
+    crossChecksEconomyBirthAndIndustryProof: true,
+    mismatchOrMissingCertificateYieldsUnknown: true,
+    readOnlyGrantsAndConsumesNothing: true,
+    rules,
+    status: "core_die_certificate_provenance_rules_ready",
+    statusLabel: "4 Provenance Kinds · 3 Die Classes · Economy + Industry Proof · Mismatch -> Unknown · Pure Read",
+    advisoryNote:
+      "Core provenance verification cross-checks the economy's managed title birth against industry die certificates or uncertified lot issues across 3 die classes and 4 provenance outcomes, returning Unknown on any mismatch, missing record, or wrong module owner while mutating and granting nothing.",
+    checkCoreCommand: "+core",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface MindSourceNormalizationRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindSourceNormalizationRulesPlan {
+  maxSourceBytes: number;
+  scannerModesCount: number;
+  normalizesCrlfOnlyOutsideLiterals: boolean;
+  retainsLoneCrPreservingLineCount: boolean;
+  lexicalBoundaryScannerNotSecondParser: boolean;
+  rules: MindSourceNormalizationRuleRow[];
+  status: "mind_source_normalization_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindSourceNormalizationRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindSourceNormalizationRulesPlan {
+  const rules: MindSourceNormalizationRuleRow[] = [
+    {
+      id: "thirty_two_kib_source_cap_and_nul_forbidden_before_scan",
+      label: "32 KiB Source Ceiling (NUL Forbidden) Across 6 Non-Recursive Lexical Modes",
+      valueText: "Max 32,768 B · Rejects NUL bytes · 6 modes (Code, Quoted, Backtick, Raw, LineComment, BlockComment)",
+      detail: "Source identity normalization bounds authored Rhai scripts to 32 KiB and forbids NUL bytes up front, tracking 6 lexical modes on a non-recursive stack including nested backtick interpolation braces.",
+    },
+    {
+      id: "normalizes_crlf_only_outside_literals_and_retains_lone_cr",
+      label: "Converts CRLF to LF Only in Code & Comments — Preserves Literals & Lone CR",
+      valueText: "String, backtick, escaped continuation & raw literal bytes copied verbatim · Lone CR kept intact",
+      detail: "Only carriage-return-line-feed pairs in code and comments collapse to line-feed; literal string bytes and escaped continuations copy untouched without decoding escapes, and lone CR stays verbatim so line counts and columns never shift.",
+    },
+    {
+      id: "linear_lexical_boundary_scanner_defers_syntax_errors_to_compiler",
+      label: "Linear Lexical Boundary Scanner Defers Malformed Syntax to Rhai Compiler",
+      valueText: "Consumes raw hash runs once (linear time) · Preserves unfinished syntax for exact compiler diagnostics",
+      detail: "The normalizer acts strictly as a linear-time lexical boundary scanner—consuming raw-string hash runs once to prevent quadratic rescanning—while leaving malformed or unfinished syntax intact for the Rhai compiler's real diagnostics.",
+    },
+  ];
+  return {
+    maxSourceBytes: 32768,
+    scannerModesCount: 6,
+    normalizesCrlfOnlyOutsideLiterals: true,
+    retainsLoneCrPreservingLineCount: true,
+    lexicalBoundaryScannerNotSecondParser: true,
+    rules,
+    status: "mind_source_normalization_rules_ready",
+    statusLabel: "32 KiB Cap (No NUL) · 6 Lexical Modes · CRLF -> LF Outside Literals · Retains Lone CR · Linear Scan",
+    advisoryNote:
+      "Mind source identity normalization enforces a 32 KiB limit (forbidding NUL bytes) across 6 non-recursive lexical modes, converting CRLF to LF strictly in code and comments while preserving literal bytes and lone CR intact and deferring malformed syntax to the Rhai compiler.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
