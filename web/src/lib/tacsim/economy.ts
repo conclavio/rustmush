@@ -62894,3 +62894,127 @@ export function buildHousingHomeInvariantRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface HousingExactLeaseMirrorRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingExactLeaseMirrorRulesPlan {
+  bindEdgeKindsCount: number;
+  observedEconomyEventArmsCount: number;
+  housingMovesZeroMoneyEconomyOwnsRent: boolean;
+  pendingObligationSentinelUsesU64Max: boolean;
+  endingTenancyCancelsLeaseToPreventRentAfterEnd: boolean;
+  rules: HousingExactLeaseMirrorRuleRow[];
+  status: "housing_exact_lease_mirror_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildHousingExactLeaseMirrorRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingExactLeaseMirrorRulesPlan {
+  const rules: HousingExactLeaseMirrorRuleRow[] = [
+    {
+      id: "housing_moves_zero_money_and_mirrors_contract_and_obligation_events",
+      label: "Housing Moves Zero Money — Mirrors E4 Lease Contract & Rent Obligation",
+      valueText: "2 observed event arms (ObligationChanged, ContractChanged) · Economy settles rent",
+      detail: "In exact mode a tenancy shadows an E4 lease contract and rent obligation, mirroring settled periods back to Active and missed periods into Grace while the economy owns every debit under its own authority.",
+    },
+    {
+      id: "pending_obligation_u64_max_sentinel_and_two_edge_activation_binding",
+      label: "Pending Sentinel (u64::MAX) & Two-Edge Activation Binding (Quiet vs Fault)",
+      valueText: "Sentinel u64::MAX (PENDING_OBLIGATION) · 2 bind edges (ContractActivated, BindingDue)",
+      detail: "Drafted leases carry u64::MAX (unreachable by economy allocators) until the rent obligation spawns; ContractActivated stays quiet before deliverable creation while BindingDue reports a missing rent record as a real fault.",
+    },
+    {
+      id: "bidirectional_end_lease_unwind_prevents_rent_after_tenancy_end",
+      label: "Ending Tenancy Closes E4 Lease In Same Step To Prevent Rent After End",
+      valueText: "Terminal contract -> Settled · Tenancy end calls end_lease to cancel rent",
+      detail: "A terminal contract resolves the tenancy explicitly, and ending a tenancy first closes its lease in the same step so the economy cancels the rent obligation and never debits a former tenant.",
+    },
+  ];
+  return {
+    bindEdgeKindsCount: 2,
+    observedEconomyEventArmsCount: 2,
+    housingMovesZeroMoneyEconomyOwnsRent: true,
+    pendingObligationSentinelUsesU64Max: true,
+    endingTenancyCancelsLeaseToPreventRentAfterEnd: true,
+    rules,
+    status: "housing_exact_lease_mirror_rules_ready",
+    statusLabel: "Zero Housing Money Moves · u64::MAX Pending Sentinel · 2 Bind Edges · No Post-End Rent",
+    advisoryNote:
+      "Exact-mode housing never moves money: it observes ObligationChanged and ContractChanged across a u64::MAX pending sentinel and 2 bind edges (ContractActivated vs BindingDue), canceling the E4 lease in-step on tenancy end.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface CampaignSeatAuditMusterRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignSeatAuditMusterRulesPlan {
+  maxMusterSlots: number;
+  auditVerdictsCount: number;
+  unwiredAuditHolderFailsClosed: boolean;
+  opaqueTokensNeverLeakAccountIdsToWorld: boolean;
+  musterReadsNoContactStateOrUnitPositions: boolean;
+  rules: CampaignSeatAuditMusterRuleRow[];
+  status: "campaign_seat_audit_muster_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildCampaignSeatAuditMusterRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignSeatAuditMusterRulesPlan {
+  const rules: CampaignSeatAuditMusterRuleRow[] = [
+    {
+      id: "unwired_seat_audit_holder_fails_closed_with_opaque_server_tokens",
+      label: "Unwired SeatAuditHolder Fails Closed & Mints Opaque Server Driver Tokens",
+      valueText: "Unwired holder refuses grants & seats · Process-nonce token never recomputable",
+      detail: "SeatAuditHolder refuses seat taking and grant activation whenever unwired, minting opaque server-side driver tokens from seed plus a process-scoped nonce outside world state.",
+    },
+    {
+      id: "identity_and_staff_verdicts_never_expose_account_ids_into_world",
+      label: "Attribution Verdicts (Same / Different / Unknown) Never Leak Account IDs",
+      valueText: "3 AuditVerdict arms (Same, Different, Unknown) · Account IDs never leave RAM seam",
+      detail: "Live activation identity checks and staff attribution queries compare accounts strictly inside the audit seam, returning only Same, Different, or Unknown without printing or storing account IDs.",
+    },
+    {
+      id: "bounded_sixty_four_slot_muster_resolves_seats_without_position_leaks",
+      label: "Bounded 64-Slot Muster Resolves Crew Without Reading Contacts Or Positions",
+      valueText: "Max 64 slots visited · Player / human-NPC / AI / automation / vacant · Zero positions read",
+      detail: "Muster walks at most 64 station slots resolving players, human-directed NPCs, AI, automation, or vacancy (never canceling on vacancy) while never reading ContactState or unit coordinates.",
+    },
+  ];
+  return {
+    maxMusterSlots: 64,
+    auditVerdictsCount: 3,
+    unwiredAuditHolderFailsClosed: true,
+    opaqueTokensNeverLeakAccountIdsToWorld: true,
+    musterReadsNoContactStateOrUnitPositions: true,
+    rules,
+    status: "campaign_seat_audit_muster_rules_ready",
+    statusLabel: "Fail-Closed Audit · Opaque Tokens · 3 Verdicts · Max 64 Muster Slots · Zero Position Leak",
+    advisoryNote:
+      "Campaign seat attribution fails closed when unwired and compares accounts strictly inside the RAM seam (Same, Different, Unknown) via opaque tokens, while 64-slot musters resolve billets and vacancy without reading contacts or positions.",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkCoopCommand: "+coop",
+  };
+}

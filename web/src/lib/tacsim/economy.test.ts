@@ -649,6 +649,8 @@ import {
   buildPropagationDispatchQueueRulesAdvisor,
   buildCampaignCompiledDeclareRulesAdvisor,
   buildHousingHomeInvariantRulesAdvisor,
+  buildHousingExactLeaseMirrorRulesAdvisor,
+  buildCampaignSeatAuditMusterRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14278,5 +14280,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hom.checkCoopCommand).toBe("+coop");
     expect(hom.checkCreditCommand).toBe("+credit");
     expect(hom.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave ZW: exposes Housing Exact Lease Mirror and Campaign Seat Audit Muster rules", () => {
+    // 1. Housing Exact-Mode Lease Mirror & Pending Obligation
+    const ecn = buildHousingExactLeaseMirrorRulesAdvisor({});
+    expect(ecn.status).toBe("housing_exact_lease_mirror_rules_ready");
+    expect(ecn.bindEdgeKindsCount).toBe(2);
+    expect(ecn.observedEconomyEventArmsCount).toBe(2);
+    expect(ecn.housingMovesZeroMoneyEconomyOwnsRent).toBe(true);
+    expect(ecn.pendingObligationSentinelUsesU64Max).toBe(true);
+    expect(ecn.endingTenancyCancelsLeaseToPreventRentAfterEnd).toBe(true);
+    expect(ecn.rules).toHaveLength(3);
+    expect(ecn.checkCreditCommand).toBe("+credit");
+    expect(ecn.checkCoopCommand).toBe("+coop");
+    expect(ecn.checkMarketCommand).toBe("+market");
+
+    // 2. Campaign Seat-Audit Attribution & Privacy-Safe Muster
+    const aud = buildCampaignSeatAuditMusterRulesAdvisor({});
+    expect(aud.status).toBe("campaign_seat_audit_muster_rules_ready");
+    expect(aud.maxMusterSlots).toBe(64);
+    expect(aud.auditVerdictsCount).toBe(3);
+    expect(aud.unwiredAuditHolderFailsClosed).toBe(true);
+    expect(aud.opaqueTokensNeverLeakAccountIdsToWorld).toBe(true);
+    expect(aud.musterReadsNoContactStateOrUnitPositions).toBe(true);
+    expect(aud.rules).toHaveLength(3);
+    expect(aud.checkCrewCommand).toBe("+sortie/crew");
+    expect(aud.checkPlansCommand).toBe("+sortie/plans");
+    expect(aud.checkCoopCommand).toBe("+coop");
   });
 });
