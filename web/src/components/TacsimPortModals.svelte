@@ -712,6 +712,8 @@
     buildOrgAuthorizationEngineRulesAdvisor,
     buildOrgScopeTreeRecordRulesAdvisor,
     buildOrgUnitAuthorityValidatorRulesAdvisor,
+    buildPropagationServicePolicyRulesAdvisor,
+    buildPropagationFieldTransportRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4760,6 +4762,12 @@
   );
   const liveOrgUnitAuthorityValidatorRules = $derived(
     buildOrgUnitAuthorityValidatorRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationServicePolicyRules = $derived(
+    buildPropagationServicePolicyRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationFieldTransportRules = $derived(
+    buildPropagationFieldTransportRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27055,6 +27063,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgUnitAuthorityValidatorRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay Service Policy Classes, Sanctions &amp; Window Bounds (4 Classes · 256/512 Caps)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationServicePolicyRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationServicePolicyRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationServicePolicyRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation service policy four classes three states independent greatest severity sanctions 256 restrictions grants 512 receipts 64 evidence 128 audit and 128b 1024b bounds">
+                  <div class="order-card-head">
+                    <strong>Relay Service Policy</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationServicePolicyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationServicePolicyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Detachment Field Transport Handoff &amp; Reply Cap (6 Msgs · 8 Pending Replies)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationFieldTransportRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationFieldTransportRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationFieldTransportRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation detachment field transport participant max six messages per send eight pending replies per actor wilco and negative suffixes on arrived originals and zero unit control authority">
+                  <div class="order-card-head">
+                    <strong>Field Transport Handoff</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationFieldTransportRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationFieldTransportRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

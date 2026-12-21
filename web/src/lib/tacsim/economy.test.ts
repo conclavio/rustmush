@@ -637,6 +637,8 @@ import {
   buildOrgAuthorizationEngineRulesAdvisor,
   buildOrgScopeTreeRecordRulesAdvisor,
   buildOrgUnitAuthorityValidatorRulesAdvisor,
+  buildPropagationServicePolicyRulesAdvisor,
+  buildPropagationFieldTransportRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14084,5 +14086,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(opr.checkCoopCommand).toBe("+coop");
     expect(opr.checkCrewCommand).toBe("+sortie/crew");
     expect(opr.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave ZQ: exposes Propagation Service Policy and Detachment Field Transport rules", () => {
+    // 1. Relay Service Policy Classes, Sanctions & Window Bounds
+    const svc = buildPropagationServicePolicyRulesAdvisor({});
+    expect(svc.status).toBe("propagation_service_policy_rules_ready");
+    expect(svc.serviceClassesCount).toBe(4);
+    expect(svc.serviceStatesCount).toBe(3);
+    expect(svc.maxRestrictions).toBe(256);
+    expect(svc.maxGrants).toBe(256);
+    expect(svc.maxReceipts).toBe(512);
+    expect(svc.maxEvidence).toBe(64);
+    expect(svc.maxAudit).toBe(128);
+    expect(svc.bytesPerUnit).toBe(128);
+    expect(svc.shortMessageBytes).toBe(1024);
+    expect(svc.independentSanctionsComposeByGreatestSeverity).toBe(true);
+    expect(svc.rules).toHaveLength(3);
+    expect(svc.checkRelayPairCommand).toBe("+relaypair");
+    expect(svc.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(svc.checkCoopCommand).toBe("+coop");
+
+    // 2. Detachment Field Transport Handoff & Reply Cap
+    const ftr = buildPropagationFieldTransportRulesAdvisor({});
+    expect(ftr.status).toBe("propagation_field_transport_rules_ready");
+    expect(ftr.participantId).toBe("detachment_transport");
+    expect(ftr.schedulerId).toBe("propagation.delivery");
+    expect(ftr.maxMessagesPerSend).toBe(6);
+    expect(ftr.maxActorPendingFieldReplies).toBe(8);
+    expect(ftr.replySuffixVariantsCount).toBe(2);
+    expect(ftr.replyRequiresArrivedOriginalDeliveredOrAcknowledged).toBe(true);
+    expect(ftr.acquiresNoContactOrUnitControlAuthority).toBe(true);
+    expect(ftr.rules).toHaveLength(3);
+    expect(ftr.checkPlansCommand).toBe("+sortie/plans");
+    expect(ftr.checkCrewCommand).toBe("+sortie/crew");
+    expect(ftr.checkRelayFleetCommand).toBe("+relayfleet");
   });
 });

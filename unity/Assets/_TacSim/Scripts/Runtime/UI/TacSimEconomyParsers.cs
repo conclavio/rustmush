@@ -36014,6 +36014,57 @@ namespace TacSim.UI
             plan.Rules.Add(new OrgUnitAuthorityValidatorRuleRow { Id = "mission_grant_lineage_v1_fences_title_loan_delegation_and_policy_backing", Label = "mission_grant_lineage_v1 Fences Live Role-Grant Backing Separately From Mission Owner", ValueText = "Kind mission_grant_lineage_v1 · Checks current title/loan/delegation/policy for actor + unit + grant", Detail = "For mission admission, mission_grant_lineage_v1 verifies that the chosen role grant still holds valid title, loan, delegation, and policy backing while the mission owner independently fences the accepted mission binding and leader." });
             return plan;
         }
+
+        public static PropagationServicePolicyRulesPlan BuildPropagationServicePolicyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationServicePolicyRulesPlan
+            {
+                ServiceClassesCount = 4,
+                ServiceStatesCount = 3,
+                MaxRestrictions = 256,
+                MaxGrants = 256,
+                MaxReceipts = 512,
+                MaxEvidence = 64,
+                MaxAudit = 128,
+                BytesPerUnit = 128,
+                ShortMessageBytes = 1024,
+                IndependentSanctionsComposeByGreatestSeverity = true,
+                Status = "propagation_service_policy_rules_ready",
+                StatusLabel = "4 Classes · 3 States · Greatest-Severity Sanctions · 256/512 Caps · 128B/1,024B",
+                AdvisoryNote = "Relay service policy separates 4 priority classes and 3 states under in-world principal identity, composing independent operator sanctions by greatest severity (256 restrictions/grants, 512 receipts, 64 evidence, 128 audit) with pinned 128B units and 1,024B short messages.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new PropagationServicePolicyRuleRow { Id = "four_service_classes_and_three_service_states_under_ic_principal_identity", Label = "4 Service Classes (Sovereign/Priority/Standard/Deferred) & 3 States Under In-World Identity", ValueText = "4 classes with single-step demotion · 3 states (Served, Throttled, Suspended) · No login/payer aliases", Detail = "Relay service ranks traffic across Sovereign, Priority, Standard, and Deferred (each demoting one tier cleanly) and evaluates Served, Throttled, or Suspended strictly by in-world object or org principal rather than login or payer alias." });
+            plan.Rules.Add(new PropagationServicePolicyRuleRow { Id = "independent_operator_sanctions_compose_by_greatest_severity", Label = "Independent Operator Restrictions Compose By Greatest Severity (Max 256 Each)", ValueText = "256 restrictions · 256 grants · 512 receipts · 64 evidence · 128 audit · Restoring 1 source keeps others", Detail = "Operator-wide restrictions track independent sanction sources and compose by greatest severity so clearing one source can never erase another source's active suspension, bounded at 256 restrictions, 256 grants, 512 receipts, 64 evidence, and 128 audit rows." });
+            plan.Rules.Add(new PropagationServicePolicyRuleRow { Id = "pinned_unit_and_short_message_sizes_with_bounded_burst_and_window_cadence", Label = "Pinned 128B Unit & 1,024B Short Message With Bounded Burst, Delay & Service Windows", ValueText = "128B/unit · 1,024B short message · Burst 8..=1,000,000 · Standard/deferred delays & periodic open windows", Detail = "Version-1 service configs pin 128-byte units and 1,024-byte short messages, validating burst allowances (8..=1,000,000 units), standard delays (<= 1d), deferred minimums (<= 7d), aging (1..=86,400s), and modular window phases." });
+            return plan;
+        }
+
+        public static PropagationFieldTransportRulesPlan BuildPropagationFieldTransportRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationFieldTransportRulesPlan
+            {
+                ParticipantId = "detachment_transport",
+                SchedulerId = "propagation.delivery",
+                MaxMessagesPerSend = 6,
+                MaxActorPendingFieldReplies = 8,
+                ReplySuffixVariantsCount = 2,
+                ReplyRequiresArrivedOriginalDeliveredOrAcknowledged = true,
+                AcquiresNoContactOrUnitControlAuthority = true,
+                Status = "propagation_field_transport_rules_ready",
+                StatusLabel = "detachment_transport · 6 Msgs/Send · 8 Pending Replies/Actor · :wilco/:negative",
+                AdvisoryNote = "Detachment field transport routes up to 6 source-owned messages per send into propagation.delivery without conferring unit-control authority, requiring arrived originals with :reply:wilco or :reply:negative and capping each actor at 8 pending replies.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCrewCommand = "+sortie/crew",
+                CheckRelayFleetCommand = "+relayfleet"
+            };
+            plan.Rules.Add(new PropagationFieldTransportRuleRow { Id = "detachment_transport_participant_hands_off_up_to_six_messages_to_propagation_delivery", Label = "detachment_transport Participant Caps 6 Messages/Send On propagation.delivery", ValueText = "Participant detachment_transport (v1) · Max 6 messages/send · Rejects duplicate dispatch keys", Detail = "Source-owned detachment field messages hand off authoritatively through detachment_transport into the existing propagation.delivery scheduler (at most 6 messages per send), refusing duplicate dispatch keys and gaining zero contact or unit-control authority." });
+            plan.Rules.Add(new PropagationFieldTransportRuleRow { Id = "field_replies_require_arrived_original_and_exact_wilco_or_negative_suffix", Label = "Field Replies Require Delivered/Acknowledged Original & Exact :reply:wilco Or :negative", ValueText = "Original must match recipient & Delivered/Acknowledged state · Exact :reply:wilco or :reply:negative key", Detail = "A detachment controller can only reply to a field message actually addressed to them that has arrived (Delivered or Acknowledged), naming the original dispatch reference with an exact :reply:wilco or :reply:negative suffix." });
+            plan.Rules.Add(new PropagationFieldTransportRuleRow { Id = "per_actor_pending_field_reply_cap_eight_preserves_sixteen_slot_control_reserve", Label = "Per-Actor Cap Of 8 In-Flight Field Replies Protects The 16-Slot Control Reserve", ValueText = "Max 8 Queued/Transmitted field replies per actor · Strictly below 16-slot global control reserve", Detail = "Capping each actor at 8 simultaneously in-flight field replies strictly below the 16-slot control reserve ensures no single detachment controller can starve unrelated order acknowledgments." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52674,5 +52725,60 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class PropagationServicePolicyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationServicePolicyRulesPlan
+    {
+        public int ServiceClassesCount = 4;
+        public int ServiceStatesCount = 3;
+        public int MaxRestrictions = 256;
+        public int MaxGrants = 256;
+        public int MaxReceipts = 512;
+        public int MaxEvidence = 64;
+        public int MaxAudit = 128;
+        public int BytesPerUnit = 128;
+        public int ShortMessageBytes = 1024;
+        public bool IndependentSanctionsComposeByGreatestSeverity = true;
+        public List<PropagationServicePolicyRuleRow> Rules { get; } = new List<PropagationServicePolicyRuleRow>();
+        public string Status = "propagation_service_policy_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class PropagationFieldTransportRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationFieldTransportRulesPlan
+    {
+        public string ParticipantId = "detachment_transport";
+        public string SchedulerId = "propagation.delivery";
+        public int MaxMessagesPerSend = 6;
+        public int MaxActorPendingFieldReplies = 8;
+        public int ReplySuffixVariantsCount = 2;
+        public bool ReplyRequiresArrivedOriginalDeliveredOrAcknowledged = true;
+        public bool AcquiresNoContactOrUnitControlAuthority = true;
+        public List<PropagationFieldTransportRuleRow> Rules { get; } = new List<PropagationFieldTransportRuleRow>();
+        public string Status = "propagation_field_transport_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckRelayFleetCommand = "+relayfleet";
     }
 }
