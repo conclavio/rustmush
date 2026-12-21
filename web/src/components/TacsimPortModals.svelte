@@ -638,6 +638,8 @@
     buildSimDeployedCustodyRulesAdvisor,
     buildEconomyCanonAttestationRulesAdvisor,
     buildEconomyAssetOpOrdinalsRulesAdvisor,
+    buildSimActiveStationFocusRulesAdvisor,
+    buildSimSpatialInteriorCustodyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4464,6 +4466,12 @@
   );
   const liveEconomyAssetOpOrdinalsRules = $derived(
     buildEconomyAssetOpOrdinalsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimActiveStationFocusRules = $derived(
+    buildSimActiveStationFocusRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimSpatialInteriorCustodyRules = $derived(
+    buildSimSpatialInteriorCustodyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24983,6 +24991,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyAssetOpOrdinalsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ephemeral Active-Station Focus &amp; ReachProofs (64 Billet Cap)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimActiveStationFocusRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimActiveStationFocusRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimActiveStationFocusRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ephemeral active station focus 64 billet cap 2 reachproof modes console remote link fail closed account oracle and driver bound proxy seat rules">
+                  <div class="order-card-head">
+                    <strong>Active Focus</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimActiveStationFocusRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimActiveStationFocusRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Spatial Interior Vault Custody Backend (1,024 Scan · Depth 8)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimSpatialInteriorCustodyRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimSpatialInteriorCustodyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimSpatialInteriorCustodyRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="spatial interior vault custody backend 1024 subtree scan depth 8 refuses actors nested vaults multi room cycles and maintains exact holds contents duality rules">
+                  <div class="order-card-head">
+                    <strong>Interior Custody</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimSpatialInteriorCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimSpatialInteriorCustodyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
