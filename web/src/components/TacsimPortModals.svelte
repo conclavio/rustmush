@@ -436,6 +436,8 @@
     buildPortMedicalFacilityRulesAdvisor,
     buildArenaRuntimeFloorsRulesAdvisor,
     buildUnderwritingPolicyChainRulesAdvisor,
+    buildUnderwritingPreMoneyCapacityRulesAdvisor,
+    buildRelayBillingGraceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3656,6 +3658,12 @@
   );
   const liveUnderwritingPolicyChainRules = $derived(
     buildUnderwritingPolicyChainRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnderwritingPreMoneyCapacityRules = $derived(
+    buildUnderwritingPreMoneyCapacityRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRelayBillingGraceRules = $derived(
+    buildRelayBillingGraceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19327,6 +19335,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingPolicyChainRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Underwriting Pre-Money Capacity Accounting (5 State Families)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnderwritingPreMoneyCapacityRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingPreMoneyCapacityRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingPreMoneyCapacityRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="underwriting pre money capacity accounting five state families max history closeproof slot and zero null persistence rules">
+                  <div class="order-card-head">
+                    <strong>Pre-Money Capacity Budget</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnderwritingPreMoneyCapacityRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingPreMoneyCapacityRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay Billing Authority, 1-Period Grace &amp; Cure Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayBillingGraceRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayBillingGraceRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayBillingGraceRules.checkCoopCommand)}>
+                      Co-op Board
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="relay billing authority eight recognized governments one period grace inactive org pause cure approval and orphan boot audit rules">
+                  <div class="order-card-head">
+                    <strong>Relay Billing Grace &amp; Cure</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRelayBillingGraceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayBillingGraceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

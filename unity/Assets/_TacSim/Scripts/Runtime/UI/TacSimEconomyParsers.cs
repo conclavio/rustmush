@@ -29472,6 +29472,50 @@ namespace TacSim.UI
             plan.Rules.Add(new UnderwritingPolicyChainRuleRow { Id = "audited_close_proof_recheck_and_immutable_window_loss_evaluation", Label = "Audited CloseProof Host Recheck & Immutable Accepted Time/Zone Evaluation", ValueText = "recheck(world) on capture & cold recovery · fields never authorize payout · [starts_at, ends_at) zone check", Detail = "CloseProof captures audited opaque host readback verified via recheck(world) and re-joined at cold recovery (decoded fields alone supply zero payout authority), evaluating covered loss strictly against immutable accepted time and zone so later clock resets or delayed claims cannot alter coverage." });
             return plan;
         }
+
+        public static UnderwritingPreMoneyCapacityRulesPlan BuildUnderwritingPreMoneyCapacityRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnderwritingPreMoneyCapacityRulesPlan
+            {
+                CheckedStateFamiliesCount = 5,
+                ReservedCloseProofSlotBytes = 4096,
+                SchemaVersionRequired = 1,
+                AccountingRunsBeforeMoneyMoves = true,
+                NullAccountingSlotsNeverPersisted = true,
+                Status = "underwriting_pre_money_capacity_rules_ready",
+                StatusLabel = "5 Families Pre-Money Check · MAX_HISTORY + 4,096 B CloseProof · u64::MAX Width · Zero Null Persistence",
+                AdvisoryNote = "Underwriting runs pre-money canonical size accounting across all 5 state families (schema v1) reserving MAX_HISTORY_BYTES, a 4,096 B CloseProof slot, and u64::MAX receipt widths before premium debit—guaranteeing terminal writes never overflow without ever persisting null placeholders.",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new UnderwritingPreMoneyCapacityRuleRow { Id = "pre_money_five_family_canonical_size_budget", Label = "Pre-Money Canonical Size Check Across All 5 Coverage State Families", ValueText = "5 families (policies, exposures, hulls, terminals, receipts) · schema v1 · runs before premium debit", Detail = "before_money verifies worst-case canonical JSON sizes across policies, exposures, hulls, terminals, and receipts (confirming owner namespace, schema version 1, and family max_record_bytes) before any premium funds move." });
+            plan.Rules.Add(new UnderwritingPreMoneyCapacityRuleRow { Id = "worst_case_history_close_proof_and_u64_max_width_reservation", Label = "Worst-Case MAX_HISTORY_BYTES, 4,096 B CloseProof & u64::MAX Receipt Width", ValueText = "Reserves MAX_HISTORY_BYTES + 4,096 B terminal close slot + u64::MAX transaction/journal_seq width", Detail = "Accounting replaces null placeholder slots with MAX_HISTORY_BYTES on the policy and 4,096 bytes for the future CloseProof on the terminal (subtracting 4-byte null width) and models u64::MAX transaction and journal sequence widths on the receipt so close-time writes can never overflow." });
+            plan.Rules.Add(new UnderwritingPreMoneyCapacityRuleRow { Id = "null_slots_accounting_only_never_persisted_or_authorized", Label = "Null Accounting Slots Never Persisted or Decoded as Receipts or Authority", ValueText = "Pure pre-bind size proof · rejects any already-terminal policy · zero persistence of placeholder nulls", Detail = "Placeholder null slots stand strictly for separately enforced native bounds during pre-bind size accounting—they are never persisted or decoded as receipts, authorizations, host evidence, or participant outputs." });
+            return plan;
+        }
+
+        public static RelayBillingGraceRulesPlan BuildRelayBillingGraceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RelayBillingGraceRulesPlan
+            {
+                OwnerNamespace = "relay.billing",
+                MaxRecognizedGovernments = 8,
+                GracePeriodsCount = 1,
+                SovereignRequiresRecognizedGovernmentOrg = true,
+                InactiveOrgPausesAndOrphanObligationRefusesBoot = true,
+                Status = "relay_billing_grace_rules_ready",
+                StatusLabel = "relay.billing · Max 8 Govs · 1-Period Grace · Sovereign Gov Gate · Cure & Orphan Boot Audit",
+                AdvisoryNote = "Relay billing (relay.billing) enforces principal authority and up to 8 PortMap-verified recognized governments for Sovereign class, schedules WorldIc obligations with 1-period grace and inactive-organization pause, supports approval-gated cures, and blocks boot on orphaned obligations.",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new RelayBillingGraceRuleRow { Id = "payer_representation_and_eight_recognized_government_authorities", Label = "Principal Representation & Up to 8 Recognized Government Authorities", ValueText = "Owner namespace relay.billing · 1..=8 recognized governments (<=64 B name) · Sovereign requires gov org", Detail = "Relay billing verifies actor representation for the object or active organization principal, resolves up to 8 recognized governments directly off checked PortMap organization rows, and restricts Sovereign class enrollments exclusively to recognized government organizations." });
+            plan.Rules.Add(new RelayBillingGraceRuleRow { Id = "world_ic_schedule_one_period_grace_and_inactive_org_pause", Label = "WorldIc Obligation Schedule, 1-Period Grace & Inactive-Organization Pause", ValueText = "EconomicClock::WorldIc · cadence = tariff.period_secs · grace.periods = 1 · zero minting", Detail = "Each relay subscription binds a non-minted WorldIc service obligation on the tariff cadence with 1 grace period; an inactive owning organization pauses service until reactivated, while cancellation or until_ic ends the term cleanly." });
+            plan.Rules.Add(new RelayBillingGraceRuleRow { Id = "cure_with_approval_fallback_and_orphan_obligation_boot_refusal", Label = "Missed-Period Cure (With Approval Fallback) & Orphan-Obligation Boot Refusal", ValueText = "cure_service_obligation supports NeedsApproval #id retry · boot refuses > MAX_SUBSCRIPTIONS or orphans", Detail = "Missed billing periods can be cured via cure_service_obligation (returning an approval ID when dual-control approval is required), while boot audits every relay.billing service obligation against MAX_SUBSCRIPTIONS and refuses startup if any orphan exists." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39038,5 +39082,53 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckCreditCommand = "+credit";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class UnderwritingPreMoneyCapacityRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnderwritingPreMoneyCapacityRulesPlan
+    {
+        public int CheckedStateFamiliesCount = 5;
+        public int ReservedCloseProofSlotBytes = 4096;
+        public int SchemaVersionRequired = 1;
+        public bool AccountingRunsBeforeMoneyMoves = true;
+        public bool NullAccountingSlotsNeverPersisted = true;
+        public List<UnderwritingPreMoneyCapacityRuleRow> Rules { get; } = new List<UnderwritingPreMoneyCapacityRuleRow>();
+        public string Status = "underwriting_pre_money_capacity_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class RelayBillingGraceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RelayBillingGraceRulesPlan
+    {
+        public string OwnerNamespace = "relay.billing";
+        public int MaxRecognizedGovernments = 8;
+        public int GracePeriodsCount = 1;
+        public bool SovereignRequiresRecognizedGovernmentOrg = true;
+        public bool InactiveOrgPausesAndOrphanObligationRefusesBoot = true;
+        public List<RelayBillingGraceRuleRow> Rules { get; } = new List<RelayBillingGraceRuleRow>();
+        public string Status = "relay_billing_grace_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
     }
 }
