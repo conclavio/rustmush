@@ -52046,3 +52046,129 @@ export function buildMatchOriginalAccessLensRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave WS (PR 232): Published Governed Hardware Industry Recipes + Prospective Lobby Class Caps ──
+
+export interface HardwarePublishedRecipesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HardwarePublishedRecipesRulesPlan {
+  publishedRecipesCount: number;
+  packEntriesCount: number;
+  inertUntilOwnerPublishesExactBytes: boolean;
+  exactRecipeValidatorPerOwner: boolean;
+  noActorAccountOrStockSynthesizedOnRegister: boolean;
+  rules: HardwarePublishedRecipesRuleRow[];
+  status: "hardware_published_recipes_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkWorksCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildHardwarePublishedRecipesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HardwarePublishedRecipesRulesPlan {
+  const rules: HardwarePublishedRecipesRuleRow[] = [
+    {
+      id: "three_certified_hardware_recipes_in_four_entry_signed_pack",
+      label: "3 Certified Hardware Recipes (Integrate, Refit, Ungovern) in 4-Entry Signed Pack",
+      valueText: "1 hardware catalog + 3 recipes (Integrate, Refit, Ungovern) · Parsed once via OnceLock · IC work hours/class",
+      detail: "The shipped governed-hardware pack bundles exactly 4 entries—one hardware catalog and three certified industry recipes (Integrate, Refit, and Ungovern)—parsed once per process to drive counter quotes, work-unit schedules, and launch policy.",
+    },
+    {
+      id: "inert_until_world_tacsim_owner_publishes_exact_bytes",
+      label: "Parsed Pack & Mechanics Refs Stay Inert Until Tacsim Owner Publishes Exact Bytes",
+      valueText: "Loading pack creates zero facilities, stock or purchase authority · Exact digest pinned in descriptors",
+      detail: "Parsing governed_hardware.json or constructing PublishedHardware never publishes recipes, spawns facilities, mints stock, or authorizes purchases until the world's actual Tacsim owner publishes the exact signed pack bytes.",
+    },
+    {
+      id: "one_exact_recipe_validator_per_owner_zero_synthesized_state",
+      label: "Single Exact Recipe Validator per Owner & Zero Synthesized Actors, Accounts, or Stock",
+      valueText: "Combines 3 hardware recipes + composed bay recipe under one exact validator · Zero synthesized state",
+      detail: "Registration attaches one exact recipe validator to Tacsim's owner registrar covering the three hardware recipes plus any composed bay recipe, installing definitions strictly without synthesizing actors, credit accounts, or inventory stock.",
+    },
+  ];
+  return {
+    publishedRecipesCount: 3,
+    packEntriesCount: 4,
+    inertUntilOwnerPublishesExactBytes: true,
+    exactRecipeValidatorPerOwner: true,
+    noActorAccountOrStockSynthesizedOnRegister: true,
+    rules,
+    status: "hardware_published_recipes_rules_ready",
+    statusLabel: "3 Hardware Recipes (Integrate/Refit/Ungovern) · 4 Pack Entries · Inert Until Published · Exact Validator",
+    advisoryNote:
+      "Governed hardware production bundles 4 signed pack entries—1 catalog and 3 certified industry recipes (Integrate, Refit, Ungovern)—that remain inert until the Tacsim owner publishes the exact bytes under one exact per-owner recipe validator without synthesizing actors, accounts, or stock.",
+    checkCoreCommand: "+core",
+    checkWorksCommand: "+works",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface MatchLobbyClassCapsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MatchLobbyClassCapsRulesPlan {
+  oocTeamsCount: number;
+  selectionVolatileRunningCapsDurable: boolean;
+  slotOwnershipDeterminesPilotVsDefault: boolean;
+  doctrineOnlySubstitutesNonDoctrineWhenBothSidesPresent: boolean;
+  disclosureScopedToOwnerLeadOrStaff: boolean;
+  rules: MatchLobbyClassCapsRuleRow[];
+  status: "match_lobby_class_caps_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMatchLobbyClassCapsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MatchLobbyClassCapsRulesPlan {
+  const rules: MatchLobbyClassCapsRuleRow[] = [
+    {
+      id: "prospective_two_side_preview_volatile_until_running_live_record",
+      label: "2-Side Prospective Class Preview — Volatile in Lobby, Durable on Running Live Record",
+      valueText: "Evaluates Red & Blue together without publishing · Running center caps persist & restore with live record",
+      detail: "Class-cap admission evaluates both OOC teams over the complete prospective lobby without publishing state; lobby cap selections stay volatile while assembling, whereas a running center's chosen caps persist on its durable live record.",
+    },
+    {
+      id: "slot_ownership_not_seat_and_doctrine_only_substitution",
+      label: "Claimed Slot Ownership Drives Pilot Choice & Dual-Side Selection Enforces Doctrine-Only",
+      valueText: "Slot ownership != physical seating · Resolved holdings never cached · Non-doctrine substitutes cleanly under doctrine-only",
+      detail: "Whether a slot runs a pilot mind or default fill follows claimed slot ownership rather than whether the pilot is physically seated at that instant; resolved holdings are never cached across actions, and doctrine-only mode substitutes non-doctrine minds cleanly.",
+    },
+    {
+      id: "disclosure_scoped_to_slot_owner_fill_lead_or_staff",
+      label: "Holding Error Disclosure Scoped Strictly to Slot Owner, Fill Lead Account, or Staff",
+      valueText: "Viewer-scoped preview visibility · Hides another pilot's or opponent's unheld mind details",
+      detail: "Visible lobby previews gate per-slot and fill holding disclosure strictly to the slot's owning pilot, the team fill lead's account, or staff, preventing unauthorized viewers from probing another player's private mind holdings.",
+    },
+  ];
+  return {
+    oocTeamsCount: 2,
+    selectionVolatileRunningCapsDurable: true,
+    slotOwnershipDeterminesPilotVsDefault: true,
+    doctrineOnlySubstitutesNonDoctrineWhenBothSidesPresent: true,
+    disclosureScopedToOwnerLeadOrStaff: true,
+    rules,
+    status: "match_lobby_class_caps_rules_ready",
+    statusLabel: "2 OOC Sides Preview · Volatile Lobby / Durable Live Caps · Slot Ownership Rule · Owner/Staff Disclosure",
+    advisoryNote:
+      "Prospective lobby class admission previews both OOC teams without publishing—keeping lobby cap picks volatile while persisting running-center caps on the durable live record, tying pilot choice to claimed slot ownership, substituting cleanly under doctrine-only selection, and restricting holding error disclosure to the owner, fill lead, or staff.",
+    checkPlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}

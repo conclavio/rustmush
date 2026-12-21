@@ -485,6 +485,8 @@ import {
   buildMatchRecordLifecycleRulesAdvisor,
   buildMatchSelectionPinRetentionRulesAdvisor,
   buildMatchOriginalAccessLensRulesAdvisor,
+  buildHardwarePublishedRecipesRulesAdvisor,
+  buildMatchLobbyClassCapsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11495,5 +11497,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(org.checkMindsCommand).toBe("+minds");
     expect(org.checkCoreCommand).toBe("+core");
     expect(org.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave WS: exposes published hardware recipes (3 recipes, 4 pack entries, inert until published) and lobby class caps (2 teams, slot ownership, scoped disclosure) rules", () => {
+    // 1. Published Governed Hardware Industry Recipes
+    const rcp = buildHardwarePublishedRecipesRulesAdvisor({});
+    expect(rcp.status).toBe("hardware_published_recipes_rules_ready");
+    expect(rcp.publishedRecipesCount).toBe(3);
+    expect(rcp.packEntriesCount).toBe(4);
+    expect(rcp.inertUntilOwnerPublishesExactBytes).toBe(true);
+    expect(rcp.exactRecipeValidatorPerOwner).toBe(true);
+    expect(rcp.noActorAccountOrStockSynthesizedOnRegister).toBe(true);
+    expect(rcp.rules).toHaveLength(3);
+    expect(rcp.checkCoreCommand).toBe("+core");
+    expect(rcp.checkWorksCommand).toBe("+works");
+    expect(rcp.checkBayCommand).toBe("+bay ship");
+
+    // 2. Prospective Lobby Class Caps
+    const cap = buildMatchLobbyClassCapsRulesAdvisor({});
+    expect(cap.status).toBe("match_lobby_class_caps_rules_ready");
+    expect(cap.oocTeamsCount).toBe(2);
+    expect(cap.selectionVolatileRunningCapsDurable).toBe(true);
+    expect(cap.slotOwnershipDeterminesPilotVsDefault).toBe(true);
+    expect(cap.doctrineOnlySubstitutesNonDoctrineWhenBothSidesPresent).toBe(true);
+    expect(cap.disclosureScopedToOwnerLeadOrStaff).toBe(true);
+    expect(cap.rules).toHaveLength(3);
+    expect(cap.checkPlansCommand).toBe("+sortie/plans");
+    expect(cap.checkMindsCommand).toBe("+minds");
+    expect(cap.checkCoreCommand).toBe("+core");
   });
 });

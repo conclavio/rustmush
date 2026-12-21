@@ -560,6 +560,8 @@
     buildMatchRecordLifecycleRulesAdvisor,
     buildMatchSelectionPinRetentionRulesAdvisor,
     buildMatchOriginalAccessLensRulesAdvisor,
+    buildHardwarePublishedRecipesRulesAdvisor,
+    buildMatchLobbyClassCapsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4152,6 +4154,12 @@
   );
   const liveMatchOriginalAccessLensRules = $derived(
     buildMatchOriginalAccessLensRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHardwarePublishedRecipesRules = $derived(
+    buildHardwarePublishedRecipesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMatchLobbyClassCapsRules = $derived(
+    buildMatchLobbyClassCapsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22799,6 +22807,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchOriginalAccessLensRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Published Governed Hardware Recipes (Integrate, Refit &amp; Ungovern)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHardwarePublishedRecipesRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHardwarePublishedRecipesRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHardwarePublishedRecipesRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="published governed hardware recipes 3 industry recipes integrate refit ungovern 4 pack entries inert until published and exact per owner validator rules">
+                  <div class="order-card-head">
+                    <strong>Hardware Recipes</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHardwarePublishedRecipesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHardwarePublishedRecipesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Prospective Lobby Class Caps, Slot Ownership &amp; Scoped Disclosure</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMatchLobbyClassCapsRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchLobbyClassCapsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchLobbyClassCapsRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="prospective lobby class caps 2 ooc teams volatile lobby durable running caps slot ownership rule doctrine only substitution and scoped disclosure rules">
+                  <div class="order-card-head">
+                    <strong>Lobby Class Caps</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMatchLobbyClassCapsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchLobbyClassCapsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
