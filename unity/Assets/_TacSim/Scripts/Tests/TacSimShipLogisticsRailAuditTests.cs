@@ -282,6 +282,13 @@ namespace TacSim.Tests
                 Assert.IsTrue(view.LastFlightReadiness.ReadyForFlight);
                 Assert.AreEqual(100, view.LastFlightReadiness.ReadinessScore);
                 Assert.IsFalse(view.TriggerHealShipFlightLogistics().Changed);
+                Assert.IsNotNull(view.LastMultiLegMissionPlan);
+                Assert.IsTrue(view.LastMultiLegMissionPlan.Feasible);
+                Assert.That(view.TelemetryText, Does.Contain("Inner Belt Milk Run"));
+
+                view.SetConvoyMissionConfig("mars_corridor_express", 100, true);
+                Assert.AreEqual("mars_corridor_express", view.LastMultiLegMissionPlan.RouteId);
+                Assert.AreEqual(4, view.LastMultiLegMissionPlan.Legs.Count);
             }
             finally
             {

@@ -17163,5 +17163,469 @@
       "summary": "Quest Suite Grade F (0%) · 2 pack(s) · 10 quest(s) · 2/3 ports (67%) · 2/4 pillars · depth 1 · 4e/5w",
       "markdownReport": "## Catalog Quest Suite & Port Coverage Report\n\n- **Score:** Grade F (0%) — 4 error(s), 5 warning(s)\n- **Suite:** 2 pack(s) · 10 quest(s) · 2 cross-pack edge(s) · max chain depth 1\n- **Port Coverage:** 2/3 (67%)\n- **Activity Pillars:** 2/4 covered (missing: field_industry, survey)\n\n### Port Quest Coverage\n\n| Port | Venue | Quests | Givers | Status |\n| :--- | :--- | :---: | :---: | :---: |\n| `vesta` | Vesta Crucible | 0 | 0 | Uncovered |\n| `stickney` | Stickney Yard | 5 | 1 | Covered |\n| `ceres` | Ceres Freeport | 6 | 2 | Covered |\n\n### Global Quest Giver Workload\n\n| Giver | Name | Quests | Packs | Status |\n| :--- | :--- | :---: | :---: | :---: |\n| `npc.oduya` | Oduya | 9/8 | 2 | Over Cap |\n| `npc.ghost_broker` | npc.ghost_broker | 1/8 | 1 | OK |\n\n### Findings\n\n- **[ERROR / BROKEN_SUITE_PREREQUISITE]** Quest 'tacsim.quests.pack_b/quest.b3' requires missing suite prerequisite 'tacsim.quests.pack_a/quest.ghost'.\n- **[ERROR / SUITE_PREREQ_CYCLE]** Prerequisite cycle detected across quest suite: tacsim.quests.pack_a/quest.loop_a -> tacsim.quests.pack_b/quest.loop_b.\n- **[ERROR / GLOBAL_GIVER_OVER_CAP]** Quest giver 'npc.oduya' has 9 quest(s) across 2 pack(s), exceeding cap 8.\n- **[ERROR / UNKNOWN_QUEST_GIVER]** Quest giver 'npc.ghost_broker' is not defined in the catalog cast.\n- **[WARNING / DUPLICATE_CROSS_PACK_QUEST_ID]** Quest entry 'quest.shared_id' is duplicated across 2 pack(s) (tacsim.quests.pack_a, tacsim.quests.pack_b).\n- **[WARNING / DUPLICATE_QUEST_TITLE]** Duplicate quest title shared by 2 quest(s): tacsim.quests.pack_a/quest.shared_id, tacsim.quests.pack_b/quest.shared_id.\n- **[WARNING / UNCOVERED_PORT_DESTINATION]** Port 'vesta' (Vesta Crucible) has zero quests referencing it.\n- **[WARNING / MISSING_ACTIVITY_PILLAR]** Activity pillar 'field_industry' has zero quest objectives across the suite.\n- **[WARNING / MISSING_ACTIVITY_PILLAR]** Activity pillar 'survey' has zero quest objectives across the suite."
     }
+  },
+  "shipMultiLegMissionPlanner": {
+    "drayDoc": {
+      "manifest": {
+        "id": "tacsim.pack.dray_convoy",
+        "version": 1,
+        "kind": "rules_definition"
+      },
+      "entries": {
+        "tacsim.unit.dray_convoy": {
+          "kind": "unit",
+          "def": {
+            "label": "Dray Convoy Hauler",
+            "class": "hauler",
+            "logistics": {
+              "dry_mass_t": 240,
+              "berths": 4,
+              "occupant_allowance_kg": 100,
+              "payload_ceiling_kg": 260000,
+              "stowage": {
+                "cargo": {
+                  "accepts": [
+                    "stow.bulk"
+                  ],
+                  "limits": {
+                    "si.mass_kg": 100000,
+                    "si.volume_l": 120000
+                  }
+                },
+                "propellant": {
+                  "accepts": [
+                    "stow.propellant"
+                  ],
+                  "limits": {
+                    "si.mass_kg": 150000,
+                    "si.volume_l": 150000
+                  }
+                },
+                "provisions": {
+                  "accepts": [
+                    "stow.provisions"
+                  ],
+                  "limits": {
+                    "si.mass_kg": 600,
+                    "si.volume_l": 1500
+                  }
+                }
+              },
+              "drive": {
+                "class": "coast_hauler",
+                "law": {
+                  "flip": {
+                    "accel_mg": 1000,
+                    "exhaust_kms": 26833,
+                    "landing_accel_mg": 50
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "shortTankDoc": {
+      "manifest": {
+        "id": "tacsim.pack.short_barge",
+        "version": 1,
+        "kind": "rules_definition"
+      },
+      "entries": {
+        "tacsim.unit.short_barge": {
+          "kind": "unit",
+          "def": {
+            "label": "Short-Tank Barge",
+            "class": "hauler",
+            "logistics": {
+              "dry_mass_t": 240,
+              "berths": 6,
+              "occupant_allowance_kg": 100,
+              "payload_ceiling_kg": 170000,
+              "stowage": {
+                "cargo": {
+                  "accepts": [
+                    "stow.bulk"
+                  ],
+                  "limits": {
+                    "si.mass_kg": 100000,
+                    "si.volume_l": 120000
+                  }
+                },
+                "propellant": {
+                  "accepts": [
+                    "stow.propellant"
+                  ],
+                  "limits": {
+                    "si.mass_kg": 65000,
+                    "si.volume_l": 65000
+                  }
+                },
+                "provisions": {
+                  "accepts": [
+                    "stow.provisions"
+                  ],
+                  "limits": {
+                    "si.mass_kg": 120,
+                    "si.volume_l": 300
+                  }
+                }
+              },
+              "drive": {
+                "class": "coast_hauler",
+                "law": {
+                  "flip": {
+                    "accel_mg": 500,
+                    "exhaust_kms": 15000,
+                    "landing_accel_mg": 50
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "expectedInnerBelt": {
+      "hasMissionPlan": true,
+      "routeId": "inner_belt_milk_run",
+      "routeLabel": "Inner Belt Milk Run (3 legs)",
+      "cargoLoadPct": 100,
+      "allowPortRefuel": true,
+      "loadedCargoTonnes": 100,
+      "propellantTankTonnes": 150,
+      "totalDistanceAu": 0.86,
+      "totalFlightDays": 4.4,
+      "totalLayoverDays": 2,
+      "totalMissionDays": 6.4,
+      "totalDeltaVKms": 3710.6,
+      "totalBurnTonnes": 48.3,
+      "totalRefuelTonnes": 28.3,
+      "refuelStopCount": 1,
+      "provisionsKg": 600,
+      "provisionsRequiredKg": 51,
+      "provisionsSurplusKg": 549,
+      "clearedLandingCount": 3,
+      "blockedLandingCount": 0,
+      "impossibleLegCount": 0,
+      "minTwr": 1.72,
+      "minFuelReservePct": 81,
+      "bottleneckLegId": "kirkwood_vesta",
+      "errorCount": 0,
+      "warningCount": 0,
+      "feasible": true,
+      "missionScore": 100,
+      "grade": "A",
+      "legs": [
+        {
+          "legId": "ceres_kirkwood",
+          "label": "Ceres -> Kirkwood",
+          "toBodyId": "kirkwood",
+          "toLabel": "Kirkwood",
+          "distanceAu": 0.08,
+          "durationDays": 0.8,
+          "layoverDays": 0.5,
+          "deltaVKms": 685.2,
+          "burnTonnes": 8.8,
+          "startFuelTonnes": 150,
+          "endFuelTonnes": 141.2,
+          "fuelReservePct": 94,
+          "refuelAddedTonnes": 0,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": true,
+          "twr": 50,
+          "feasible": true
+        },
+        {
+          "legId": "kirkwood_vesta",
+          "label": "Kirkwood -> Vesta",
+          "toBodyId": "vesta",
+          "toLabel": "Vesta",
+          "distanceAu": 0.38,
+          "durationDays": 1.8,
+          "layoverDays": 1,
+          "deltaVKms": 1493.3,
+          "burnTonnes": 19.5,
+          "startFuelTonnes": 141.2,
+          "endFuelTonnes": 121.7,
+          "fuelReservePct": 81,
+          "refuelAddedTonnes": 28.3,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": true,
+          "twr": 2,
+          "feasible": true
+        },
+        {
+          "legId": "vesta_ceres",
+          "label": "Vesta -> Ceres",
+          "toBodyId": "ceres",
+          "toLabel": "Ceres",
+          "distanceAu": 0.4,
+          "durationDays": 1.8,
+          "layoverDays": 0.5,
+          "deltaVKms": 1532.1,
+          "burnTonnes": 20,
+          "startFuelTonnes": 150,
+          "endFuelTonnes": 130,
+          "fuelReservePct": 87,
+          "refuelAddedTonnes": 0,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": true,
+          "twr": 1.72,
+          "feasible": true
+        }
+      ],
+      "findings": [],
+      "summary": "Inner Belt Milk Run (3 legs) (100% cargo): Grade A (100%) · FEASIBLE · 0.86 AU / 6.4d · 48.3t burn (1 refuel) · 3/3 landings · 0e/0w",
+      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Inner Belt Milk Run (3 legs)\n\n- **Verdict:** Grade A (100%) — FEASIBLE (0 error(s), 0 warning(s))\n- **Loadout:** 100t cargo (100%) · 150t tank · 600 kg provisions (+549 kg vs 51 kg needed)\n- **Totals:** 0.86 AU · 6.4d (4.4d flight + 2d layover) · 3710.6 km/s dV · 48.3t burn · 28.3t refueled across 1 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Kirkwood | 0.08 | 0.8 | 685.2 | 8.8 | 94% | — | OK (50x) |\n| Kirkwood -> Vesta | 0.38 | 1.8 | 1493.3 | 19.5 | 81% | +28.3t | OK (2x) |\n| Vesta -> Ceres | 0.4 | 1.8 | 1532.1 | 20 | 87% | — | OK (1.72x) |"
+    },
+    "expectedMarsExpress": {
+      "hasMissionPlan": true,
+      "routeId": "mars_corridor_express",
+      "routeLabel": "Mars Corridor Express (4 legs)",
+      "cargoLoadPct": 100,
+      "allowPortRefuel": true,
+      "loadedCargoTonnes": 100,
+      "propellantTankTonnes": 150,
+      "totalDistanceAu": 3.64,
+      "totalFlightDays": 10.8,
+      "totalLayoverDays": 3.5,
+      "totalMissionDays": 14.3,
+      "totalDeltaVKms": 9017.6,
+      "totalBurnTonnes": 119.6,
+      "totalRefuelTonnes": 82.7,
+      "refuelStopCount": 3,
+      "provisionsKg": 600,
+      "provisionsRequiredKg": 114,
+      "provisionsSurplusKg": 486,
+      "clearedLandingCount": 3,
+      "blockedLandingCount": 1,
+      "impossibleLegCount": 0,
+      "minTwr": 0.3,
+      "minFuelReservePct": 75,
+      "bottleneckLegId": "ceres_phobos",
+      "errorCount": 0,
+      "warningCount": 1,
+      "feasible": true,
+      "missionScore": 93,
+      "grade": "A",
+      "legs": [
+        {
+          "legId": "ceres_phobos",
+          "label": "Ceres -> Phobos",
+          "toBodyId": "phobos",
+          "toLabel": "Phobos",
+          "distanceAu": 1.3,
+          "durationDays": 3.3,
+          "layoverDays": 1,
+          "deltaVKms": 2762,
+          "burnTonnes": 36.9,
+          "startFuelTonnes": 150,
+          "endFuelTonnes": 113.1,
+          "fuelReservePct": 75,
+          "refuelAddedTonnes": 36.9,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": true,
+          "twr": 50,
+          "feasible": true
+        },
+        {
+          "legId": "phobos_luna",
+          "label": "Phobos -> Luna",
+          "toBodyId": "luna",
+          "toLabel": "Luna",
+          "distanceAu": 0.52,
+          "durationDays": 2.1,
+          "layoverDays": 1,
+          "deltaVKms": 1746.8,
+          "burnTonnes": 22.9,
+          "startFuelTonnes": 150,
+          "endFuelTonnes": 127.1,
+          "fuelReservePct": 85,
+          "refuelAddedTonnes": 22.9,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": false,
+          "twr": 0.3,
+          "feasible": true
+        },
+        {
+          "legId": "luna_phobos",
+          "label": "Luna -> Phobos",
+          "toBodyId": "phobos",
+          "toLabel": "Phobos",
+          "distanceAu": 0.52,
+          "durationDays": 2.1,
+          "layoverDays": 1,
+          "deltaVKms": 1746.8,
+          "burnTonnes": 22.9,
+          "startFuelTonnes": 150,
+          "endFuelTonnes": 127.1,
+          "fuelReservePct": 85,
+          "refuelAddedTonnes": 22.9,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": true,
+          "twr": 50,
+          "feasible": true
+        },
+        {
+          "legId": "phobos_ceres",
+          "label": "Phobos -> Ceres",
+          "toBodyId": "ceres",
+          "toLabel": "Ceres",
+          "distanceAu": 1.3,
+          "durationDays": 3.3,
+          "layoverDays": 0.5,
+          "deltaVKms": 2762,
+          "burnTonnes": 36.9,
+          "startFuelTonnes": 150,
+          "endFuelTonnes": 113.1,
+          "fuelReservePct": 75,
+          "refuelAddedTonnes": 0,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": true,
+          "twr": 1.72,
+          "feasible": true
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "ORBITAL_ONLY_DESTINATION",
+          "legId": "phobos_luna",
+          "message": "Landing thrusters (50 mg) cannot clear Luna gravity (165 mg); orbital shuttle required."
+        }
+      ],
+      "summary": "Mars Corridor Express (4 legs) (100% cargo): Grade A (93%) · FEASIBLE · 3.64 AU / 14.3d · 119.6t burn (3 refuel) · 3/4 landings · 0e/1w",
+      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Mars Corridor Express (4 legs)\n\n- **Verdict:** Grade A (93%) — FEASIBLE (0 error(s), 1 warning(s))\n- **Loadout:** 100t cargo (100%) · 150t tank · 600 kg provisions (+486 kg vs 114 kg needed)\n- **Totals:** 3.64 AU · 14.3d (10.8d flight + 3.5d layover) · 9017.6 km/s dV · 119.6t burn · 82.7t refueled across 3 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Phobos | 1.3 | 3.3 | 2762 | 36.9 | 75% | +36.9t | OK (50x) |\n| Phobos -> Luna | 0.52 | 2.1 | 1746.8 | 22.9 | 85% | +22.9t | Orbital (0.3x) |\n| Luna -> Phobos | 0.52 | 2.1 | 1746.8 | 22.9 | 85% | +22.9t | OK (50x) |\n| Phobos -> Ceres | 1.3 | 3.3 | 2762 | 36.9 | 75% | — | OK (1.72x) |\n\n### Findings\n\n- **[WARNING / ORBITAL_ONLY_DESTINATION]** Landing thrusters (50 mg) cannot clear Luna gravity (165 mg); orbital shuttle required."
+    },
+    "expectedOuterBlocked": {
+      "hasMissionPlan": true,
+      "routeId": "outer_frontier_loop",
+      "routeLabel": "Outer Frontier Loop (3 legs)",
+      "cargoLoadPct": 100,
+      "allowPortRefuel": true,
+      "loadedCargoTonnes": 100,
+      "propellantTankTonnes": 65,
+      "totalDistanceAu": 4.7,
+      "totalFlightDays": 14.5,
+      "totalLayoverDays": 3.5,
+      "totalMissionDays": 18,
+      "totalDeltaVKms": 6106.3,
+      "totalBurnTonnes": 149.5,
+      "totalRefuelTonnes": 25.5,
+      "refuelStopCount": 1,
+      "provisionsKg": 120,
+      "provisionsRequiredKg": 216,
+      "provisionsSurplusKg": -96,
+      "clearedLandingCount": 2,
+      "blockedLandingCount": 1,
+      "impossibleLegCount": 1,
+      "minTwr": 0.36,
+      "minFuelReservePct": 0,
+      "bottleneckLegId": "titan_ceres",
+      "errorCount": 2,
+      "warningCount": 2,
+      "feasible": false,
+      "missionScore": 42,
+      "grade": "F",
+      "legs": [
+        {
+          "legId": "ceres_vesta",
+          "label": "Ceres -> Vesta",
+          "toBodyId": "vesta",
+          "toLabel": "Vesta",
+          "distanceAu": 0.4,
+          "durationDays": 2.6,
+          "layoverDays": 1,
+          "deltaVKms": 1083.3,
+          "burnTonnes": 25.5,
+          "startFuelTonnes": 65,
+          "endFuelTonnes": 39.5,
+          "fuelReservePct": 61,
+          "refuelAddedTonnes": 25.5,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": true,
+          "twr": 2,
+          "feasible": true
+        },
+        {
+          "legId": "vesta_titan",
+          "label": "Vesta -> Titan",
+          "toBodyId": "titan",
+          "toLabel": "Titan",
+          "distanceAu": 2.1,
+          "durationDays": 5.9,
+          "layoverDays": 2,
+          "deltaVKms": 2482.3,
+          "burnTonnes": 61.2,
+          "startFuelTonnes": 65,
+          "endFuelTonnes": 3.8,
+          "fuelReservePct": 6,
+          "refuelAddedTonnes": 0,
+          "shortfallTonnes": 0,
+          "exceedsTank": false,
+          "canLand": false,
+          "twr": 0.36,
+          "feasible": true
+        },
+        {
+          "legId": "titan_ceres",
+          "label": "Titan -> Ceres",
+          "toBodyId": "ceres",
+          "toLabel": "Ceres",
+          "distanceAu": 2.2,
+          "durationDays": 6,
+          "layoverDays": 0.5,
+          "deltaVKms": 2540.7,
+          "burnTonnes": 62.8,
+          "startFuelTonnes": 3.8,
+          "endFuelTonnes": 0,
+          "fuelReservePct": 0,
+          "refuelAddedTonnes": 0,
+          "shortfallTonnes": 59,
+          "exceedsTank": false,
+          "canLand": true,
+          "twr": 1.72,
+          "feasible": false
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "TIGHT_LEG_FUEL_MARGIN",
+          "legId": "vesta_titan",
+          "message": "Leg 'Vesta -> Titan' arrives with only 6% tank reserve (< 15%)."
+        },
+        {
+          "severity": "warning",
+          "code": "ORBITAL_ONLY_DESTINATION",
+          "legId": "vesta_titan",
+          "message": "Landing thrusters (50 mg) cannot clear Titan gravity (138 mg); orbital shuttle required."
+        },
+        {
+          "severity": "error",
+          "code": "ROUTE_FUEL_EXHAUSTED",
+          "legId": "titan_ceres",
+          "message": "Leg 'Titan -> Ceres' runs dry by 59t (3.8t remaining at departure)."
+        },
+        {
+          "severity": "error",
+          "code": "PROVISIONS_EXHAUSTED",
+          "legId": "",
+          "message": "Voyage requires 216 kg provisions over 18d (6 berths), short by 96 kg."
+        }
+      ],
+      "summary": "Outer Frontier Loop (3 legs) (100% cargo): Grade F (42%) · BLOCKED · 4.7 AU / 18d · 149.5t burn (1 refuel) · 2/3 landings · 2e/2w",
+      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Outer Frontier Loop (3 legs)\n\n- **Verdict:** Grade F (42%) — BLOCKED (2 error(s), 2 warning(s))\n- **Loadout:** 100t cargo (100%) · 65t tank · 120 kg provisions (-96 kg vs 216 kg needed)\n- **Totals:** 4.7 AU · 18d (14.5d flight + 3.5d layover) · 6106.3 km/s dV · 149.5t burn · 25.5t refueled across 1 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Vesta | 0.4 | 2.6 | 1083.3 | 25.5 | 61% | +25.5t | OK (2x) |\n| Vesta -> Titan | 2.1 | 5.9 | 2482.3 | 61.2 | 6% | — | Orbital (0.36x) |\n| Titan -> Ceres | 2.2 | 6 | 2540.7 | 62.8 | Dry (-59t) | — | OK (1.72x) |\n\n### Findings\n\n- **[WARNING / TIGHT_LEG_FUEL_MARGIN]** Leg 'Vesta -> Titan' arrives with only 6% tank reserve (< 15%).\n- **[WARNING / ORBITAL_ONLY_DESTINATION]** Landing thrusters (50 mg) cannot clear Titan gravity (138 mg); orbital shuttle required.\n- **[ERROR / ROUTE_FUEL_EXHAUSTED]** Leg 'Titan -> Ceres' runs dry by 59t (3.8t remaining at departure).\n- **[ERROR / PROVISIONS_EXHAUSTED]** Voyage requires 216 kg provisions over 18d (6 berths), short by 96 kg."
+    }
   }
 }

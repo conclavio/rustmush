@@ -772,4 +772,47 @@ describe("ShipUnitStudio component", () => {
     expect(covBar.textContent).toContain("corvette");
     expect(covBar.textContent).toContain("assault_biped");
   });
+
+  it("renders Multi-Leg Convoy Voyage Planner and switches routes on Drive & Stowage tab (PR 259)", async () => {
+    const shipDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.convoy_dray", version: 1 },
+      entries: {
+        "tacsim.unit.convoy_dray": {
+          kind: "unit",
+          def: {
+            label: "Convoy Dray",
+            class: "hauler",
+            sections: [{ id: "hull", facets: [{ id: "front", armor: 40 }], internals: 80 }],
+            components: [],
+            logistics: {
+              dry_mass_t: 240,
+              stowage: {
+                cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 100000, "si.volume_l": 100000 } },
+                propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 150000, "si.volume_l": 150000 } },
+                provisions: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 600, "si.volume_l": 1500 } },
+              },
+              berths: 4,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 260000,
+              drive: { class: "coast_hauler", law: { flip: { accel_mg: 1000, exhaust_kms: 26833, landing_accel_mg: 50 } } },
+            },
+          },
+        },
+      },
+    };
+    const { getByRole, getByLabelText, getByTestId } = render(ShipUnitStudio, {
+      props: { documentJson: shipDoc, onChange: vi.fn(), onStatus: vi.fn() },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
+    const planner = getByTestId("ship-multileg-planner");
+    expect(planner.textContent).toContain("Inner Belt Milk Run (3 legs)");
+    expect(planner.textContent).toContain("Grade A (100%)");
+
+    await fireEvent.change(getByLabelText("Convoy voyage route"), {
+      target: { value: "mars_corridor_express" },
+    });
+    expect(planner.textContent).toContain("Mars Corridor Express (4 legs)");
+    expect(planner.textContent).toContain("ORBITAL_ONLY_DESTINATION");
+  });
 });
