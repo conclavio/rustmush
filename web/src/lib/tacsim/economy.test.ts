@@ -589,6 +589,8 @@ import {
   buildMarketDelegatedLotSettlementRulesAdvisor,
   buildIndustryCoreDieOriginRulesAdvisor,
   buildIndustryWorkOrderMoneyHoldRulesAdvisor,
+  buildEconomyLedgerAccountRecordRulesAdvisor,
+  buildMarketServiceBoardRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13236,5 +13238,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mon.checkWorksCommand).toBe("+works");
     expect(mon.checkCreditCommand).toBe("+credit");
     expect(mon.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave YS: exposes Economy Ledger Accounts/Rolling Budgets and Market Exchange Service Board rules", () => {
+    // 1. Economy Ledger Accounts, Rolling Budgets & Visibility Bounds
+    const rec = buildEconomyLedgerAccountRecordRulesAdvisor({});
+    expect(rec.status).toBe("economy_ledger_account_record_rules_ready");
+    expect(rec.maxSymbolBytes).toBe(8);
+    expect(rec.maxExternalRefFieldBytes).toBe(64);
+    expect(rec.maxExternalRefIdBytes).toBe(128);
+    expect(rec.maxAudience).toBe(32);
+    expect(rec.maxApprovalWindowSecs).toBe(7776000);
+    expect(rec.instrumentKindsCount).toBe(4);
+    expect(rec.accountStatusesCount).toBe(4);
+    expect(rec.visibilityModesCount).toBe(4);
+    expect(rec.noImplicitExchangeBetweenInstruments).toBe(true);
+    expect(rec.refundsNeverReopenRollingApprovalWindow).toBe(true);
+    expect(rec.rules).toHaveLength(3);
+    expect(rec.checkCreditCommand).toBe("+credit");
+    expect(rec.checkMarketCommand).toBe("+market");
+    expect(rec.checkCoopCommand).toBe("+coop");
+
+    // 2. Market Exchange Service Board & Typed Job Projection Rules
+    const srv = buildMarketServiceBoardRulesAdvisor({});
+    expect(srv.status).toBe("market_service_board_rules_ready");
+    expect(srv.maxServicesShown).toBe(32);
+    expect(srv.serviceKindsCount).toBe(6);
+    expect(srv.serviceTermsCount).toBe(4);
+    expect(srv.icDaySecs).toBe(86400);
+    expect(srv.readOnlyHostProjectionStoresNothingInMarket).toBe(true);
+    expect(srv.withdrawnHoldAuthSurvivesCrashUntilGone).toBe(true);
+    expect(srv.rules).toHaveLength(3);
+    expect(srv.checkMarketCommand).toBe("+market");
+    expect(srv.checkPassageCommand).toBe("+passage");
+    expect(srv.checkQuestCommand).toBe("+quest");
   });
 });

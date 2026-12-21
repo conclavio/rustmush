@@ -58890,3 +58890,139 @@ export function buildIndustryWorkOrderMoneyHoldRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface EconomyLedgerAccountRecordRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyLedgerAccountRecordRulesPlan {
+  maxSymbolBytes: number;
+  maxExternalRefFieldBytes: number;
+  maxExternalRefIdBytes: number;
+  maxAudience: number;
+  maxApprovalWindowSecs: number;
+  instrumentKindsCount: number;
+  accountStatusesCount: number;
+  visibilityModesCount: number;
+  noImplicitExchangeBetweenInstruments: boolean;
+  refundsNeverReopenRollingApprovalWindow: boolean;
+  rules: EconomyLedgerAccountRecordRuleRow[];
+  status: "economy_ledger_account_record_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyLedgerAccountRecordRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyLedgerAccountRecordRulesPlan {
+  const rules: EconomyLedgerAccountRecordRuleRow[] = [
+    {
+      id: "checked_minor_unit_amounts_and_single_instrument_accounts_with_no_implicit_exchange",
+      label: "Single-Instrument Accounts & Checked Minor Units With Zero Implicit Exchange",
+      valueText: "4 instrument kinds · 4 account statuses · Max 8B symbol · Available = posted - held",
+      detail: "Every account holds one instrument across 4 kinds (Currency, Commodity, Requisition, Entitlement) and 4 lifecycle states (Active, Frozen, Closing, Closed) with up to 8-byte display symbols, checked minor-unit math, and zero implicit exchange.",
+    },
+    {
+      id: "rolling_90_day_approval_budget_window_closes_sub_threshold_drip_attacks",
+      label: "90-Day Rolling Spend Window Closes Sub-Threshold Treasury Drip",
+      valueText: "Max 90-day (7,776,000s) trailing spend window · Debits + placed holds count · Refunds never reopen",
+      detail: "Per-account approval rules pair single-post thresholds with a rolling budget up to 7,776,000s (90 days) that counts debits plus placed holds and never reopens on refunds, closing repeated sub-threshold treasury drains.",
+    },
+    {
+      id: "bounded_external_refs_and_32_principal_audience_visibility_freeze_drift_at_boot",
+      label: "Bounded External Refs, 32-Principal Audience Visibility & Boot Drift Anchors",
+      valueText: "Max 64B ref field / 128B ref ID · Max 32 audience principals across 4 visibility modes · Dual seq anchors",
+      detail: "Journal attribution caps external ref fields at 64 bytes (128B identifier) and audience lists at 32 canonicalized principals across 4 visibility modes, while separate journal and hold sequence anchors freeze accounts on boot drift.",
+    },
+  ];
+  return {
+    maxSymbolBytes: 8,
+    maxExternalRefFieldBytes: 64,
+    maxExternalRefIdBytes: 128,
+    maxAudience: 32,
+    maxApprovalWindowSecs: 7776000,
+    instrumentKindsCount: 4,
+    accountStatusesCount: 4,
+    visibilityModesCount: 4,
+    noImplicitExchangeBetweenInstruments: true,
+    refundsNeverReopenRollingApprovalWindow: true,
+    rules,
+    status: "economy_ledger_account_record_rules_ready",
+    statusLabel: "4 Kinds / 4 States · 8B Symbol · 90d Rolling Budget · 32 Audience · Dual Drift Anchors",
+    advisoryNote:
+      "Economy accounts isolate one instrument across 4 kinds and 4 states (8B symbol, zero implicit exchange), enforce optional rolling approval budgets up to 90 days (7,776,000s) that refunds never reopen, and bound external refs (64B/128B) and audiences (32 principals).",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface MarketServiceBoardRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketServiceBoardRulesPlan {
+  maxServicesShown: number;
+  serviceKindsCount: number;
+  serviceTermsCount: number;
+  icDaySecs: number;
+  readOnlyHostProjectionStoresNothingInMarket: boolean;
+  withdrawnHoldAuthSurvivesCrashUntilGone: boolean;
+  rules: MarketServiceBoardRuleRow[];
+  status: "market_service_board_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkPassageCommand: string;
+  checkQuestCommand: string;
+}
+
+export function buildMarketServiceBoardRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketServiceBoardRulesPlan {
+  const rules: MarketServiceBoardRuleRow[] = [
+    {
+      id: "read_only_service_board_projects_up_to_32_typed_jobs_across_6_service_kinds",
+      label: "Read-Only Exchange Board Projects Up to 32 Typed Jobs Across 6 Kinds",
+      valueText: "Max 32 jobs shown/board · 6 kinds (retrieval, passage, survey, crew, haul, escort) · Zero drift",
+      detail: "A venue job board queries each host live on demand across 6 typed service kinds (retrieval, passage, survey, crew, haul, escort) showing up to 32 open listings without duplicating host truth into market storage.",
+    },
+    {
+      id: "typed_pay_bond_and_4_term_modes_route_stranger_joins_through_escrowed_bonds",
+      label: "Typed Pay, Escrow Bonds & 4 Service Term Modes Require Zero Prose Parsing",
+      valueText: "4 term modes (from acceptance, due by, on arrival, daily) · 86,400s day unit · Escrowed provider bond",
+      detail: "Each service row carries typed pay, negotiable flag, bond, and one of 4 term modes (from acceptance, deadline in 86,400s day steps, paid on arrival, or daily wage) and routes stranger joins through generalized bond escrow.",
+    },
+    {
+      id: "durable_withdrawn_hold_authorizations_prevent_crash_stranded_lot_holds",
+      label: "Durable Withdrawn-Hold Authorizations Prevent Stranded Lot Holds",
+      valueText: "Persisted before lot release lands · Pruned only once sweep confirms HoldStanding::Gone",
+      detail: "Deleting a hold-backed listing persists a durable withdrawn-hold authorization before the lot release commits so reboots or delayed refusals can never strand an exact-lot hold, pruning only once the sweep observes it gone.",
+    },
+  ];
+  return {
+    maxServicesShown: 32,
+    serviceKindsCount: 6,
+    serviceTermsCount: 4,
+    icDaySecs: 86400,
+    readOnlyHostProjectionStoresNothingInMarket: true,
+    withdrawnHoldAuthSurvivesCrashUntilGone: true,
+    rules,
+    status: "market_service_board_rules_ready",
+    statusLabel: "32 Jobs/Board · 6 Service Kinds · 4 Term Modes · Bond Escrow · Crash-Safe Withdraw",
+    advisoryNote:
+      "Exchange job boards project up to 32 live typed services across 6 kinds (retrieval, passage, survey, crew, haul, escort) and 4 term modes directly from each host with zero storage drift, generalized bond escrow, and crash-safe withdrawn-hold cleanup.",
+    checkMarketCommand: "+market",
+    checkPassageCommand: "+passage",
+    checkQuestCommand: "+quest",
+  };
+}
