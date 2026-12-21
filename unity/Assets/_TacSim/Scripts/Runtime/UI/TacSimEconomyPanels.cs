@@ -2571,6 +2571,15 @@ namespace TacSim.UI
         private Button _mtcOrgMarketBtn;
         public MatchSelectionPinRetentionRulesPlan LatestMatchSelectionPinRetentionRules { get; private set; }
         public MatchOriginalAccessLensRulesPlan LatestMatchOriginalAccessLensRules { get; private set; }
+        // Wave WS (PR 232): Published Governed Hardware Industry Recipes + Prospective Lobby Class Caps
+        private Button _hrdRcpCoreBtn;
+        private Button _hrdRcpWorksBtn;
+        private Button _hrdRcpBayBtn;
+        private Button _mtcCapPlansBtn;
+        private Button _mtcCapMindsBtn;
+        private Button _mtcCapCoreBtn;
+        public HardwarePublishedRecipesRulesPlan LatestHardwarePublishedRecipesRules { get; private set; }
+        public MatchLobbyClassCapsRulesPlan LatestMatchLobbyClassCapsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5029,6 +5038,12 @@ namespace TacSim.UI
                 "mtc_org_minds" => _mtcOrgMindsBtn,
                 "mtc_org_core" => _mtcOrgCoreBtn,
                 "mtc_org_market" => _mtcOrgMarketBtn,
+                "hrd_rcp_core" => _hrdRcpCoreBtn,
+                "hrd_rcp_works" => _hrdRcpWorksBtn,
+                "hrd_rcp_bay" => _hrdRcpBayBtn,
+                "mtc_cap_plans" => _mtcCapPlansBtn,
+                "mtc_cap_minds" => _mtcCapMindsBtn,
+                "mtc_cap_core" => _mtcCapCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8052,6 +8067,14 @@ namespace TacSim.UI
             _mtcOrgMindsBtn = null;
             _mtcOrgCoreBtn = null;
             _mtcOrgMarketBtn = null;
+            LatestHardwarePublishedRecipesRules = null;
+            LatestMatchLobbyClassCapsRules = null;
+            _hrdRcpCoreBtn = null;
+            _hrdRcpWorksBtn = null;
+            _hrdRcpBayBtn = null;
+            _mtcCapPlansBtn = null;
+            _mtcCapMindsBtn = null;
+            _mtcCapCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14602,6 +14625,14 @@ namespace TacSim.UI
             _mtcOrgMindsBtn = null;
             _mtcOrgCoreBtn = null;
             _mtcOrgMarketBtn = null;
+            LatestHardwarePublishedRecipesRules = null;
+            LatestMatchLobbyClassCapsRules = null;
+            _hrdRcpCoreBtn = null;
+            _hrdRcpWorksBtn = null;
+            _hrdRcpBayBtn = null;
+            _mtcCapPlansBtn = null;
+            _mtcCapMindsBtn = null;
+            _mtcCapCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23409,6 +23440,37 @@ namespace TacSim.UI
                 SetRect(_mtcOrgCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mtcOrgMarketBtn = CreateButton(orgcWr.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(orgMarketCmdWr));
                 SetRect(_mtcOrgMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WS (PR 232): Published Governed Hardware Industry Recipes + Prospective Lobby Class Caps
+                LatestHardwarePublishedRecipesRules = TacSimEconomyParsers.BuildHardwarePublishedRecipesRulesAdvisor(tradeForIndustry);
+                var rcpWs = LatestHardwarePublishedRecipesRules;
+                var rcpcWs = CreateCardRow(_industryOrderCardsRoot, "HardwarePublishedRecipesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var rcplWs = CreateText(rcpcWs.transform, $"[HARDWARE RECIPES: {rcpWs.StatusLabel}] {rcpWs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rcplWs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rcpCoreCmdWs = rcpWs.CheckCoreCommand;
+                string rcpWorksCmdWs = rcpWs.CheckWorksCommand;
+                string rcpBayCmdWs = rcpWs.CheckBayCommand;
+                _hrdRcpCoreBtn = CreateButton(rcpcWs.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rcpCoreCmdWs));
+                SetRect(_hrdRcpCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hrdRcpWorksBtn = CreateButton(rcpcWs.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rcpWorksCmdWs));
+                SetRect(_hrdRcpWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hrdRcpBayBtn = CreateButton(rcpcWs.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rcpBayCmdWs));
+                SetRect(_hrdRcpBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMatchLobbyClassCapsRules = TacSimEconomyParsers.BuildMatchLobbyClassCapsRulesAdvisor(tradeForIndustry);
+                var capWs = LatestMatchLobbyClassCapsRules;
+                var capcWs = CreateCardRow(_industryOrderCardsRoot, "MatchLobbyClassCapsCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var caplWs = CreateText(capcWs.transform, $"[LOBBY CAPS: {capWs.StatusLabel}] {capWs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(caplWs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string capPlansCmdWs = capWs.CheckPlansCommand;
+                string capMindsCmdWs = capWs.CheckMindsCommand;
+                string capCoreCmdWs = capWs.CheckCoreCommand;
+                _mtcCapPlansBtn = CreateButton(capcWs.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(capPlansCmdWs));
+                SetRect(_mtcCapPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mtcCapMindsBtn = CreateButton(capcWs.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(capMindsCmdWs));
+                SetRect(_mtcCapMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mtcCapCoreBtn = CreateButton(capcWs.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(capCoreCmdWs));
+                SetRect(_mtcCapCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

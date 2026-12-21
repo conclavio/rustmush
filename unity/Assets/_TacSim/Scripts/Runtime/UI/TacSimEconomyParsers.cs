@@ -32361,6 +32361,50 @@ namespace TacSim.UI
             plan.Rules.Add(new MatchOriginalAccessLensRuleRow { Id = "fresh_checkout_lens_and_detached_legacy_cannot_authorize_filed", Label = "Fresh Checkout Lens From Live Roster & Detached Legacy Context Cannot Authorize Filed", ValueText = "Checkout builds fresh HoldingAccess from current slots/leads · Legacy World-only helper has actor = None", Detail = "Final checkout creates a fresh authenticated HoldingAccess lens and derives subjects strictly from the live slot and lead roster, while legacy detached World-only diagnostic helpers hold no actor and can never authorize a filed choice." });
             return plan;
         }
+
+        public static HardwarePublishedRecipesRulesPlan BuildHardwarePublishedRecipesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HardwarePublishedRecipesRulesPlan
+            {
+                PublishedRecipesCount = 3,
+                PackEntriesCount = 4,
+                InertUntilOwnerPublishesExactBytes = true,
+                ExactRecipeValidatorPerOwner = true,
+                NoActorAccountOrStockSynthesizedOnRegister = true,
+                Status = "hardware_published_recipes_rules_ready",
+                StatusLabel = "3 Hardware Recipes (Integrate/Refit/Ungovern) · 4 Pack Entries · Inert Until Published · Exact Validator",
+                AdvisoryNote = "Governed hardware production bundles 4 signed pack entries—1 catalog and 3 certified industry recipes (Integrate, Refit, Ungovern)—that remain inert until the Tacsim owner publishes the exact bytes under one exact per-owner recipe validator without synthesizing actors, accounts, or stock.",
+                CheckCoreCommand = "+core",
+                CheckWorksCommand = "+works",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new HardwarePublishedRecipesRuleRow { Id = "three_certified_hardware_recipes_in_four_entry_signed_pack", Label = "3 Certified Hardware Recipes (Integrate, Refit, Ungovern) in 4-Entry Signed Pack", ValueText = "1 hardware catalog + 3 recipes (Integrate, Refit, Ungovern) · Parsed once via OnceLock · IC work hours/class", Detail = "The shipped governed-hardware pack bundles exactly 4 entries—one hardware catalog and three certified industry recipes (Integrate, Refit, and Ungovern)—parsed once per process to drive counter quotes, work-unit schedules, and launch policy." });
+            plan.Rules.Add(new HardwarePublishedRecipesRuleRow { Id = "inert_until_world_tacsim_owner_publishes_exact_bytes", Label = "Parsed Pack & Mechanics Refs Stay Inert Until Tacsim Owner Publishes Exact Bytes", ValueText = "Loading pack creates zero facilities, stock or purchase authority · Exact digest pinned in descriptors", Detail = "Parsing governed_hardware.json or constructing PublishedHardware never publishes recipes, spawns facilities, mints stock, or authorizes purchases until the world's actual Tacsim owner publishes the exact signed pack bytes." });
+            plan.Rules.Add(new HardwarePublishedRecipesRuleRow { Id = "one_exact_recipe_validator_per_owner_zero_synthesized_state", Label = "Single Exact Recipe Validator per Owner & Zero Synthesized Actors, Accounts, or Stock", ValueText = "Combines 3 hardware recipes + composed bay recipe under one exact validator · Zero synthesized state", Detail = "Registration attaches one exact recipe validator to Tacsim's owner registrar covering the three hardware recipes plus any composed bay recipe, installing definitions strictly without synthesizing actors, credit accounts, or inventory stock." });
+            return plan;
+        }
+
+        public static MatchLobbyClassCapsRulesPlan BuildMatchLobbyClassCapsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MatchLobbyClassCapsRulesPlan
+            {
+                OocTeamsCount = 2,
+                SelectionVolatileRunningCapsDurable = true,
+                SlotOwnershipDeterminesPilotVsDefault = true,
+                DoctrineOnlySubstitutesNonDoctrineWhenBothSidesPresent = true,
+                DisclosureScopedToOwnerLeadOrStaff = true,
+                Status = "match_lobby_class_caps_rules_ready",
+                StatusLabel = "2 OOC Sides Preview · Volatile Lobby / Durable Live Caps · Slot Ownership Rule · Owner/Staff Disclosure",
+                AdvisoryNote = "Prospective lobby class admission previews both OOC teams without publishing—keeping lobby cap picks volatile while persisting running-center caps on the durable live record, tying pilot choice to claimed slot ownership, substituting cleanly under doctrine-only selection, and restricting holding error disclosure to the owner, fill lead, or staff.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MatchLobbyClassCapsRuleRow { Id = "prospective_two_side_preview_volatile_until_running_live_record", Label = "2-Side Prospective Class Preview — Volatile in Lobby, Durable on Running Live Record", ValueText = "Evaluates Red & Blue together without publishing · Running center caps persist & restore with live record", Detail = "Class-cap admission evaluates both OOC teams over the complete prospective lobby without publishing state; lobby cap selections stay volatile while assembling, whereas a running center's chosen caps persist on its durable live record." });
+            plan.Rules.Add(new MatchLobbyClassCapsRuleRow { Id = "slot_ownership_not_seat_and_doctrine_only_substitution", Label = "Claimed Slot Ownership Drives Pilot Choice & Dual-Side Selection Enforces Doctrine-Only", ValueText = "Slot ownership != physical seating · Resolved holdings never cached · Non-doctrine substitutes cleanly under doctrine-only", Detail = "Whether a slot runs a pilot mind or default fill follows claimed slot ownership rather than whether the pilot is physically seated at that instant; resolved holdings are never cached across actions, and doctrine-only mode substitutes non-doctrine minds cleanly." });
+            plan.Rules.Add(new MatchLobbyClassCapsRuleRow { Id = "disclosure_scoped_to_slot_owner_fill_lead_or_staff", Label = "Holding Error Disclosure Scoped Strictly to Slot Owner, Fill Lead Account, or Staff", ValueText = "Viewer-scoped preview visibility · Hides another pilot's or opponent's unheld mind details", Detail = "Visible lobby previews gate per-slot and fill holding disclosure strictly to the slot's owning pilot, the team fill lead's account, or staff, preventing unauthorized viewers from probing another player's private mind holdings." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45064,5 +45108,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class HardwarePublishedRecipesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HardwarePublishedRecipesRulesPlan
+    {
+        public int PublishedRecipesCount = 3;
+        public int PackEntriesCount = 4;
+        public bool InertUntilOwnerPublishesExactBytes = true;
+        public bool ExactRecipeValidatorPerOwner = true;
+        public bool NoActorAccountOrStockSynthesizedOnRegister = true;
+        public List<HardwarePublishedRecipesRuleRow> Rules { get; } = new List<HardwarePublishedRecipesRuleRow>();
+        public string Status = "hardware_published_recipes_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckWorksCommand = "+works";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class MatchLobbyClassCapsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MatchLobbyClassCapsRulesPlan
+    {
+        public int OocTeamsCount = 2;
+        public bool SelectionVolatileRunningCapsDurable = true;
+        public bool SlotOwnershipDeterminesPilotVsDefault = true;
+        public bool DoctrineOnlySubstitutesNonDoctrineWhenBothSidesPresent = true;
+        public bool DisclosureScopedToOwnerLeadOrStaff = true;
+        public List<MatchLobbyClassCapsRuleRow> Rules { get; } = new List<MatchLobbyClassCapsRuleRow>();
+        public string Status = "match_lobby_class_caps_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
     }
 }
