@@ -1414,6 +1414,7 @@ namespace TacSim.UI
         }
 
         public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport LastWorkspaceReleasePrep { get; private set; }
+        public TacSimPrReadinessModel.StudioWorkspacePrWavePlanReport LastPrWavePlan { get; private set; }
         public StudioWorkspaceQualityRollupReport LastWorkspaceQualityRollup { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport LastWorkspaceQualityDelta { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceReleasePipelineResult LastWorkspaceReleasePipeline { get; private set; }
@@ -1605,6 +1606,22 @@ namespace TacSim.UI
         {
             LastWorkspaceReleasePrep = TacSimPrReadinessModel.AnalyzeReleasePrep(Workspace.GetAllFiles(), Catalog?.Packs);
             return LastWorkspaceReleasePrep;
+        }
+
+        public TacSimPrReadinessModel.StudioWorkspacePrWavePlanReport PlanWorkspacePrWaves(
+            int maxFilesPerWave = 6,
+            int maxBytesPerWave = 512 * 1024,
+            string baseBranch = "main",
+            bool splitByDomain = true)
+        {
+            LastPrWavePlan = TacSimPrReadinessModel.PlanWorkspacePrWaves(
+                Workspace.GetAllFiles(),
+                maxFilesPerWave,
+                maxBytesPerWave,
+                baseBranch,
+                splitByDomain);
+            StatusMessage = LastPrWavePlan.Summary;
+            return LastPrWavePlan;
         }
 
         public TacSimPrReadinessModel.StudioWorkspaceReleasePrepResult TriggerPrepareWorkspaceForPr()

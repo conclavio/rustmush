@@ -1414,3 +1414,622 @@ export function prepareWorkspaceForPr(
         : "No automated PR workspace prep actions were applicable.",
   };
 }
+
+// =========================================================================
+// Dependency-Safe Multi-PR Workspace Wave Splitter & Stacked PR Batch Planner
+// (PR 266 / Engine #148)
+// =========================================================================
+
+export type PrWavePlanGrade = "A" | "B" | "C" | "D" | "F";
+
+export type PrWavePlanFindingCode =
+  | "EMPTY_WORKSPACE"
+  | "REFUSED_FILES_BLOCKING_WAVE"
+  | "DEPENDENCY_CYCLE_GROUPED"
+  | "OVERSIZED_ATOMIC_GROUP";
+
+export interface PrWavePlanOptions {
+  maxFilesPerWave?: number;
+  maxBytesPerWave?: number;
+  baseBranch?: string;
+  splitByDomain?: boolean;
+}
+
+export interface PrWavePlanFinding {
+  severity: "error" | "warning";
+  code: PrWavePlanFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface PrWaveBundle {
+  waveIndex: number;
+  waveId: string;
+  tier: number;
+  suggestedBranch: string;
+  baseBranch: string;
+  suggestedTitle: string;
+  domains: string[];
+  fileIds: string[];
+  repoPaths: string[];
+  fileCount: number;
+  totalBytes: number;
+  requiresWaveIds: string[];
+  hasMindTriad: boolean;
+  hasCycle: boolean;
+  oversized: boolean;
+  refusedFileIds: string[];
+  readyToOpen: boolean;
+}
+
+export interface WorkspacePrWavePlanReport {
+  baseBranch: string;
+  maxFilesPerWave: number;
+  maxBytesPerWave: number;
+  splitByDomain: boolean;
+  totalFiles: number;
+  totalBytes: number;
+  totalWaves: number;
+  independentWaveCount: number;
+  stackedWaveCount: number;
+  readyWaveCount: number;
+  blockedWaveCount: number;
+  maxDependencyDepth: number;
+  mindTriadGroupsKeptAtomic: number;
+  cycleGroupCount: number;
+  errorCount: number;
+  warningCount: number;
+  planScore: number;
+  grade: PrWavePlanGrade;
+  waves: PrWaveBundle[];
+  findings: PrWavePlanFinding[];
+  summary: string;
+  markdownPlan: string;
+}
+
+function classifyWaveDomain(repoPath: string): string {
+  const norm = repoPath.replace(/\\/g, "/");
+  if (norm.includes("arenas/")) return "arena";
+  if (norm.includes("atlas/region.")) return "region";
+  if (norm.includes("space/picket_cast")) return "encounter";
+  return classifyRepoFamily(norm);
+}
+
+function mindTriadStem(normPath: string): string {
+  const lower = normPath.toLowerCase();
+  if (lower.endsWith(".manifest.json")) return normPath.slice(0, normPath.length - 14);
+  if (lower.endsWith(".envelope.json")) return normPath.slice(0, normPath.length - 14);
+  if (lower.endsWith(".rhai")) return normPath.slice(0, normPath.length - 5);
+  return "";
+}
+
+function prWaveGrade(score: number): PrWavePlanGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function formatBytesCompact(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kbTenths = Math.floor((bytes / 1024) * 10 + 0.5) / 10;
+  return `${kbTenths} KB`;
+}
+
+/**
+ * Splits a multi-file Content Studio workspace into dependency-safe, atomic
+ * PR waves (respecting `manifest.requires` DAG tiers, Mind doctrine triads,
+ * cycle safety, domain boundaries, and per-wave file/byte budgets).
+ */
+export function planWorkspacePrWaves(
+  stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
+  options: PrWavePlanOptions = {},
+): WorkspacePrWavePlanReport {
+  const maxFilesPerWave = Math.max(
+    1,
+    Math.min(MAX_PR_FILES, Math.floor(options.maxFilesPerWave ?? 6)),
+  );
+  const maxBytesPerWave = Math.max(
+    4096,
+    Math.min(MAX_PR_TOTAL_BYTES, Math.floor(options.maxBytesPerWave ?? 512 * 1024)),
+  );
+  const baseBranch = (options.baseBranch ?? "main").trim() || "main";
+  const splitByDomain = options.splitByDomain ?? true;
+
+  // Deduplicate and sort staged files deterministically by id
+  const fileMap = new Map<string, StagedWorkspaceFile>();
+  for (const f of stagedFiles) {
+    const id = (f?.id ?? "").trim();
+    if (!id || fileMap.has(id)) continue;
+    fileMap.set(id, f);
+  }
+  const sortedIds = Array.from(fileMap.keys()).sort(cmpOrdinalPrep);
+
+  if (sortedIds.length === 0) {
+    const findings: PrWavePlanFinding[] = [
+      {
+        severity: "error",
+        code: "EMPTY_WORKSPACE",
+        targetId: "workspace",
+        message: "No staged workspace files are available to split into PR waves.",
+      },
+    ];
+    const summary =
+      "PR Wave Plan Grade F (0%) · 0 file(s) -> 0 wave(s) (0 parallel, 0 stacked) · 0/0 ready · 1e/0w";
+    const markdownPlan = [
+      "## Dependency-Safe Multi-PR Workspace Wave Plan",
+      "",
+      `- **Score:** Grade F (0%) — 1 error(s), 0 warning(s)`,
+      `- **Budget:** max ${maxFilesPerWave} file(s)/wave · max ${formatBytesCompact(maxBytesPerWave)}/wave · base \`${baseBranch}\``,
+      "- **Summary:** 0 file(s) across 0 PR wave(s)",
+      "",
+      "### Findings",
+      "",
+      "- **[ERROR / EMPTY_WORKSPACE]** No staged workspace files are available to split into PR waves.",
+    ].join("\n");
+    return {
+      baseBranch,
+      maxFilesPerWave,
+      maxBytesPerWave,
+      splitByDomain,
+      totalFiles: 0,
+      totalBytes: 0,
+      totalWaves: 0,
+      independentWaveCount: 0,
+      stackedWaveCount: 0,
+      readyWaveCount: 0,
+      blockedWaveCount: 0,
+      maxDependencyDepth: 0,
+      mindTriadGroupsKeptAtomic: 0,
+      cycleGroupCount: 0,
+      errorCount: 1,
+      warningCount: 0,
+      planScore: 0,
+      grade: "F",
+      waves: [],
+      findings,
+      summary,
+      markdownPlan,
+    };
+  }
+
+  interface FileMeta {
+    id: string;
+    normPath: string;
+    domain: string;
+    bytes: number;
+    triadStem: string;
+    hasRefusals: boolean;
+    requiresIds: string[];
+  }
+
+  const metaById = new Map<string, FileMeta>();
+  const triadBuckets = new Map<string, string[]>();
+
+  for (const id of sortedIds) {
+    const f = fileMap.get(id)!;
+    const normPath = (f.repoPath ?? "").replace(/\\/g, "/");
+    const domain = classifyWaveDomain(normPath);
+    const bytes = utf8ByteLength(formatStagedFileContent(f.repoPath, f.currentDoc));
+    const triadStem = mindTriadStem(normPath);
+    const rawReqs = readManifestRequiresList(f.currentDoc);
+    const reqSet = new Set<string>();
+    for (const r of rawReqs) {
+      if (r.id !== id && fileMap.has(r.id)) {
+        reqSet.add(r.id);
+      }
+    }
+    const requiresIds = Array.from(reqSet).sort(cmpOrdinalPrep);
+    metaById.set(id, {
+      id,
+      normPath,
+      domain,
+      bytes,
+      triadStem,
+      hasRefusals: (f.refusals?.length ?? 0) > 0,
+      requiresIds,
+    });
+    if (triadStem) {
+      const bucket = triadBuckets.get(triadStem) ?? [];
+      bucket.push(id);
+      triadBuckets.set(triadStem, bucket);
+    }
+  }
+
+  // Build adjacency for Tarjan SCC (directed requires + undirected triad siblings)
+  const sccAdj = new Map<string, Set<string>>();
+  for (const id of sortedIds) {
+    sccAdj.set(id, new Set<string>());
+  }
+  for (const id of sortedIds) {
+    const m = metaById.get(id)!;
+    for (const reqId of m.requiresIds) {
+      sccAdj.get(id)!.add(reqId);
+    }
+  }
+  for (const members of triadBuckets.values()) {
+    if (members.length < 2) continue;
+    for (let k = 0; k + 1 < members.length; k++) {
+      const a = members[k]!;
+      const b = members[k + 1]!;
+      sccAdj.get(a)!.add(b);
+      sccAdj.get(b)!.add(a);
+    }
+  }
+
+  // Tarjan's Strongly Connected Components
+  let nextIdx = 0;
+  const indexMap = new Map<string, number>();
+  const lowLink = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  const rawSccs: string[][] = [];
+
+  function strongConnect(v: string): void {
+    indexMap.set(v, nextIdx);
+    lowLink.set(v, nextIdx);
+    nextIdx++;
+    stack.push(v);
+    onStack.add(v);
+
+    const neighbors = Array.from(sccAdj.get(v)!).sort(cmpOrdinalPrep);
+    for (const w of neighbors) {
+      if (!indexMap.has(w)) {
+        strongConnect(w);
+        lowLink.set(v, Math.min(lowLink.get(v)!, lowLink.get(w)!));
+      } else if (onStack.has(w)) {
+        lowLink.set(v, Math.min(lowLink.get(v)!, indexMap.get(w)!));
+      }
+    }
+
+    if (lowLink.get(v) === indexMap.get(v)) {
+      const comp: string[] = [];
+      while (stack.length > 0) {
+        const w = stack.pop()!;
+        onStack.delete(w);
+        comp.push(w);
+        if (w === v) break;
+      }
+      comp.sort(cmpOrdinalPrep);
+      rawSccs.push(comp);
+    }
+  }
+
+  for (const id of sortedIds) {
+    if (!indexMap.has(id)) strongConnect(id);
+  }
+
+  interface AtomicGroup {
+    groupId: string;
+    fileIds: string[];
+    fileCount: number;
+    bytes: number;
+    domains: string[];
+    primaryDomain: string;
+    upstreamGroupIds: string[];
+    isMindTriad: boolean;
+    hasCycle: boolean;
+    tier: number;
+  }
+
+  const groupIdOfFile = new Map<string, string>();
+  const groupMap = new Map<string, AtomicGroup>();
+
+  for (const comp of rawSccs) {
+    const groupId = comp[0]!;
+    for (const id of comp) groupIdOfFile.set(id, groupId);
+  }
+
+  for (const comp of rawSccs) {
+    const groupId = comp[0]!;
+    const compSet = new Set(comp);
+    let bytes = 0;
+    const domSet = new Set<string>();
+    const firstStem = metaById.get(comp[0]!)!.triadStem;
+    let allSameTriadStem = comp.length >= 2 && firstStem.length > 0;
+    let hasInternalRequires = false;
+    const upSet = new Set<string>();
+
+    for (const id of comp) {
+      const m = metaById.get(id)!;
+      bytes += m.bytes;
+      domSet.add(m.domain);
+      if (m.triadStem !== firstStem) allSameTriadStem = false;
+      for (const reqId of m.requiresIds) {
+        if (compSet.has(reqId)) {
+          hasInternalRequires = true;
+        } else {
+          const upGroup = groupIdOfFile.get(reqId);
+          if (upGroup && upGroup !== groupId) upSet.add(upGroup);
+        }
+      }
+    }
+
+    const isMindTriad = allSameTriadStem && !hasInternalRequires;
+    const hasCycle = comp.length >= 2 && !isMindTriad;
+    const domains = Array.from(domSet).sort(cmpOrdinalPrep);
+    const upstreamGroupIds = Array.from(upSet).sort(cmpOrdinalPrep);
+
+    groupMap.set(groupId, {
+      groupId,
+      fileIds: comp,
+      fileCount: comp.length,
+      bytes,
+      domains,
+      primaryDomain: domains[0] ?? "content",
+      upstreamGroupIds,
+      isMindTriad,
+      hasCycle,
+      tier: -1,
+    });
+  }
+
+  // Compute DAG tier depth for every atomic group
+  function computeTier(gid: string): number {
+    const g = groupMap.get(gid)!;
+    if (g.tier >= 0) return g.tier;
+    if (g.upstreamGroupIds.length === 0) {
+      g.tier = 0;
+      return 0;
+    }
+    let maxUp = 0;
+    for (const u of g.upstreamGroupIds) {
+      const ut = computeTier(u);
+      if (ut > maxUp) maxUp = ut;
+    }
+    g.tier = maxUp + 1;
+    return g.tier;
+  }
+
+  let maxDependencyDepth = 0;
+  let mindTriadGroupsKeptAtomic = 0;
+  let cycleGroupCount = 0;
+  const allGroups = Array.from(groupMap.values());
+  for (const g of allGroups) {
+    const t = computeTier(g.groupId);
+    if (t > maxDependencyDepth) maxDependencyDepth = t;
+    if (g.isMindTriad) mindTriadGroupsKeptAtomic++;
+    if (g.hasCycle) cycleGroupCount++;
+  }
+
+  // Group into (tier, bucketDomain) buckets and pack waves respecting caps
+  const bucketMap = new Map<string, { tier: number; bucketDomain: string; groups: AtomicGroup[] }>();
+  for (const g of allGroups) {
+    const bucketDomain = splitByDomain ? g.primaryDomain : "all";
+    const key = `${g.tier}::${bucketDomain}`;
+    let b = bucketMap.get(key);
+    if (!b) {
+      b = { tier: g.tier, bucketDomain, groups: [] };
+      bucketMap.set(key, b);
+    }
+    b.groups.push(g);
+  }
+
+  const orderedBuckets = Array.from(bucketMap.values()).sort(
+    (a, b) => a.tier - b.tier || cmpOrdinalPrep(a.bucketDomain, b.bucketDomain),
+  );
+
+  interface DraftWave {
+    tier: number;
+    groups: AtomicGroup[];
+  }
+  const draftWaves: DraftWave[] = [];
+
+  for (const bucket of orderedBuckets) {
+    bucket.groups.sort((a, b) => cmpOrdinalPrep(a.groupId, b.groupId));
+    let curGroups: AtomicGroup[] = [];
+    let curFiles = 0;
+    let curBytes = 0;
+
+    for (const g of bucket.groups) {
+      if (
+        curGroups.length > 0 &&
+        (curFiles + g.fileCount > maxFilesPerWave || curBytes + g.bytes > maxBytesPerWave)
+      ) {
+        draftWaves.push({ tier: bucket.tier, groups: curGroups });
+        curGroups = [];
+        curFiles = 0;
+        curBytes = 0;
+      }
+      curGroups.push(g);
+      curFiles += g.fileCount;
+      curBytes += g.bytes;
+    }
+    if (curGroups.length > 0) {
+      draftWaves.push({ tier: bucket.tier, groups: curGroups });
+    }
+  }
+
+  // Assign 1-based wave indices to groups
+  const waveIndexOfGroup = new Map<string, number>();
+  for (let wi = 0; wi < draftWaves.length; wi++) {
+    for (const g of draftWaves[wi]!.groups) {
+      waveIndexOfGroup.set(g.groupId, wi + 1);
+    }
+  }
+
+  const waves: PrWaveBundle[] = [];
+  let totalBytes = 0;
+  for (let wi = 0; wi < draftWaves.length; wi++) {
+    const dw = draftWaves[wi]!;
+    const waveIndex = wi + 1;
+    const waveId = `wave_${waveIndex}`;
+
+    const fileIds: string[] = [];
+    const domSet = new Set<string>();
+    const reqWaveIdxSet = new Set<number>();
+    let waveBytes = 0;
+    let hasMindTriad = false;
+    let hasCycle = false;
+
+    for (const g of dw.groups) {
+      if (g.isMindTriad) hasMindTriad = true;
+      if (g.hasCycle) hasCycle = true;
+      waveBytes += g.bytes;
+      for (const fid of g.fileIds) fileIds.push(fid);
+      for (const d of g.domains) domSet.add(d);
+      for (const u of g.upstreamGroupIds) {
+        const uwi = waveIndexOfGroup.get(u);
+        if (uwi !== undefined && uwi !== waveIndex) {
+          reqWaveIdxSet.add(uwi);
+        }
+      }
+    }
+
+    fileIds.sort(cmpOrdinalPrep);
+    const repoPaths = fileIds.map((fid) => metaById.get(fid)!.normPath);
+    const refusedFileIds = fileIds.filter((fid) => metaById.get(fid)!.hasRefusals);
+    const domains = Array.from(domSet).sort(cmpOrdinalPrep);
+    const primaryDomain = domains[0] ?? "content";
+    const reqWaveIndices = Array.from(reqWaveIdxSet).sort((a, b) => a - b);
+    const requiresWaveIds = reqWaveIndices.map((idx) => `wave_${idx}`);
+    const suggestedBranch = `content/wave-${waveIndex}-${primaryDomain}`;
+    const waveBaseBranch =
+      reqWaveIndices.length === 0
+        ? baseBranch
+        : waves[reqWaveIndices[reqWaveIndices.length - 1]! - 1]!.suggestedBranch;
+    const suggestedTitle =
+      fileIds.length === 1
+        ? `feat(content): wave ${waveIndex} — ${primaryDomain} (${fileIds[0]})`
+        : `feat(content): wave ${waveIndex} — ${domains.join(" + ")} (${fileIds.length} files)`;
+    const oversized = fileIds.length > maxFilesPerWave || waveBytes > maxBytesPerWave;
+    const readyToOpen = refusedFileIds.length === 0 && !hasCycle;
+
+    totalBytes += waveBytes;
+    waves.push({
+      waveIndex,
+      waveId,
+      tier: dw.tier,
+      suggestedBranch,
+      baseBranch: waveBaseBranch,
+      suggestedTitle,
+      domains,
+      fileIds,
+      repoPaths,
+      fileCount: fileIds.length,
+      totalBytes: waveBytes,
+      requiresWaveIds,
+      hasMindTriad,
+      hasCycle,
+      oversized,
+      refusedFileIds,
+      readyToOpen,
+    });
+  }
+
+  // Emit deterministic findings
+  const findings: PrWavePlanFinding[] = [];
+  for (const w of waves) {
+    if (w.refusedFileIds.length > 0) {
+      findings.push({
+        severity: "error",
+        code: "REFUSED_FILES_BLOCKING_WAVE",
+        targetId: w.waveId,
+        message: `Wave ${w.waveIndex} (${w.suggestedBranch}) contains ${w.refusedFileIds.length} refused file(s): ${w.refusedFileIds.join(", ")}.`,
+      });
+    }
+  }
+  for (const w of waves) {
+    if (w.hasCycle) {
+      findings.push({
+        severity: "warning",
+        code: "DEPENDENCY_CYCLE_GROUPED",
+        targetId: w.waveId,
+        message: `Wave ${w.waveIndex} (${w.suggestedBranch}) keeps a circular requires cycle atomic in a single PR.`,
+      });
+    }
+  }
+  for (const w of waves) {
+    if (w.oversized) {
+      findings.push({
+        severity: "warning",
+        code: "OVERSIZED_ATOMIC_GROUP",
+        targetId: w.waveId,
+        message: `Wave ${w.waveIndex} (${w.suggestedBranch}) exceeds wave cap (${w.fileCount}/${maxFilesPerWave} files, ${formatBytesCompact(w.totalBytes)}/${formatBytesCompact(maxBytesPerWave)}) due to an atomic group.`,
+      });
+    }
+  }
+
+  let independentWaveCount = 0;
+  let readyWaveCount = 0;
+  for (const w of waves) {
+    if (w.requiresWaveIds.length === 0) independentWaveCount++;
+    if (w.readyToOpen) readyWaveCount++;
+  }
+
+  const totalFiles = sortedIds.length;
+  const totalWaves = waves.length;
+  const stackedWaveCount = totalWaves - independentWaveCount;
+  const blockedWaveCount = totalWaves - readyWaveCount;
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const planScore = Math.max(0, Math.min(100, 100 - errorCount * 20 - warningCount * 8));
+  const grade = prWaveGrade(planScore);
+
+  const summary = `PR Wave Plan Grade ${grade} (${planScore}%) · ${totalFiles} file(s) -> ${totalWaves} wave(s) (${independentWaveCount} parallel, ${stackedWaveCount} stacked) · ${readyWaveCount}/${totalWaves} ready · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Dependency-Safe Multi-PR Workspace Wave Plan",
+    "",
+    `- **Score:** Grade ${grade} (${planScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Budget:** max ${maxFilesPerWave} file(s)/wave · max ${formatBytesCompact(maxBytesPerWave)}/wave · base \`${baseBranch}\` · splitByDomain=${splitByDomain ? "true" : "false"}`,
+    `- **Waves:** ${totalFiles} file(s) (${formatBytesCompact(totalBytes)}) -> ${totalWaves} wave(s) (${independentWaveCount} parallel, ${stackedWaveCount} stacked · max depth ${maxDependencyDepth}) · ${readyWaveCount}/${totalWaves} ready`,
+    `- **Atomic Guards:** ${mindTriadGroupsKeptAtomic} mind triad(s) kept atomic · ${cycleGroupCount} dependency cycle group(s)`,
+    "",
+    "### PR Wave Schedule",
+    "",
+    "| Wave | Branch | Base | Domains | Files | Size | Depends On | Status |",
+    "| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: |",
+  ];
+
+  for (const w of waves) {
+    const depCol = w.requiresWaveIds.length > 0 ? w.requiresWaveIds.join(", ") : "none";
+    const statusCol = w.readyToOpen ? "Ready" : "Blocked";
+    mdLines.push(
+      `| ${w.waveIndex} | \`${w.suggestedBranch}\` | \`${w.baseBranch}\` | ${w.domains.join(", ")} | ${w.fileCount} | ${formatBytesCompact(w.totalBytes)} | ${depCol} | ${statusCol} |`,
+    );
+  }
+
+  mdLines.push("", "### Wave File Breakdown", "");
+  for (const w of waves) {
+    mdLines.push(
+      `- **Wave ${w.waveIndex} (\`${w.suggestedBranch}\` -> \`${w.baseBranch}\`):** ${w.suggestedTitle}`,
+    );
+    for (const p of w.repoPaths) {
+      mdLines.push(`  - \`${p}\``);
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    baseBranch,
+    maxFilesPerWave,
+    maxBytesPerWave,
+    splitByDomain,
+    totalFiles,
+    totalBytes,
+    totalWaves,
+    independentWaveCount,
+    stackedWaveCount,
+    readyWaveCount,
+    blockedWaveCount,
+    maxDependencyDepth,
+    mindTriadGroupsKeptAtomic,
+    cycleGroupCount,
+    errorCount,
+    warningCount,
+    planScore,
+    grade,
+    waves,
+    findings,
+    summary,
+    markdownPlan: mdLines.join("\n"),
+  };
+}

@@ -21401,5 +21401,495 @@
       "summary": "Encounter Portfolio Grade D (40%) · 4 pack(s) · 3/4 ready · 2/3 pillars · 2 raider(s) · 2 scenario(s) · 0 picket(s) · 1 hull(s) · 2e/4w",
       "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Score:** Grade D (40%) — 2 error(s), 4 warning(s)\n- **Portfolio:** 4 pack(s) (3/4 release-ready) · avg readiness 88%\n- **Pillar Coverage:** 2/3 (raiders_table, proving_scenarios)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 0 picket actor(s) · 1 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low] · proving modes [hold, skirmish] · sites [ahuna_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 2 | Covered |\n| Proving Scenarios | `proving_scenarios` | 2 | Covered |\n| Space Picket Cast | `picket_cast` | 0 | Missing |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders_a.json` | raiders_table | 1 | 1 | 2 | 0 | C (68%) |\n| `proving/scenarios_a.json` | proving_scenarios | 1 | 1 | 0 | 1 | A (92%) |\n| `proving/scenarios_b.json` | proving_scenarios | 1 | 1 | 0 | 1 | A (92%) |\n| `field/raiders_b.json` | raiders_table | 1 | 1 | 0 | 0 | A (100%) |\n\n### Findings\n\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'field/raiders_a.json' (raiders_table) is not release-ready (Grade C 68%, 2e/0w).\n- **[ERROR / DUPLICATE_RAIDER_PARTY_ID]** Duplicate raider party 'tacsim.raider.dup_crew' declared across packs: field/raiders_a.json, field/raiders_b.json.\n- **[WARNING / DUPLICATE_SCENARIO_NAME]** Duplicate proving scenario 'shared_duel' declared across packs: proving/scenarios_a.json, proving/scenarios_b.json.\n- **[WARNING / MISSING_ENCOUNTER_PILLAR]** Encounter portfolio has zero 'picket_cast' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast).\n- **[WARNING / NARROW_RAIDER_DIFFICULTY_BAND]** Raider parties cluster into only 1 difficulty tier (low); spread encounters across low, moderate, and high/extreme threats.\n- **[WARNING / NARROW_OPFOR_HULL_ROSTER]** Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
     }
+  },
+  "workspacePrWavePlanner": {
+    "stackedMultiDomainFiles": [
+      {
+        "id": "tacsim.arena.vesta_basin",
+        "repoPath": "arenas/vesta_basin.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "entries": {},
+          "manifest": {
+            "id": "tacsim.arena.vesta_basin",
+            "kind": "campaign_seed",
+            "requires": [],
+            "version": 1
+          }
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "region.vesta_ridge",
+        "repoPath": "atlas/region.vesta_ridge.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "entries": {},
+          "manifest": {
+            "id": "region.vesta_ridge",
+            "kind": "region",
+            "requires": [],
+            "version": 1
+          }
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "neighborhood.vesta_ridge",
+        "repoPath": "atlas/neighborhood.vesta_ridge.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "entries": {},
+          "manifest": {
+            "id": "neighborhood.vesta_ridge",
+            "kind": "neighborhood",
+            "requires": [
+              {
+                "id": "region.vesta_ridge",
+                "version": 1
+              }
+            ],
+            "version": 1
+          }
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "tacsim.cast.vesta_ridge",
+        "repoPath": "cast/vesta_ridge_cast.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "entries": {},
+          "manifest": {
+            "id": "tacsim.cast.vesta_ridge",
+            "kind": "campaign_seed",
+            "requires": [
+              {
+                "id": "neighborhood.vesta_ridge",
+                "version": 1
+              }
+            ],
+            "version": 1
+          }
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "mind.vesta_guard.manifest",
+        "repoPath": "minds/house/vesta_guard.manifest.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "declared_class": "I",
+          "name": "Vesta Guard"
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "mind.vesta_guard.envelope",
+        "repoPath": "minds/house/vesta_guard.envelope.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "declared_class": "I",
+          "presets": {}
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "mind.vesta_guard.script",
+        "repoPath": "minds/house/vesta_guard.rhai",
+        "baselineDoc": null,
+        "currentDoc": {
+          "source": "fn think(v, c) { hold(); }\n"
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      }
+    ],
+    "expectedStacked": {
+      "baseBranch": "main",
+      "maxFilesPerWave": 4,
+      "maxBytesPerWave": 524288,
+      "splitByDomain": true,
+      "totalFiles": 7,
+      "totalBytes": 852,
+      "totalWaves": 5,
+      "independentWaveCount": 3,
+      "stackedWaveCount": 2,
+      "readyWaveCount": 5,
+      "blockedWaveCount": 0,
+      "maxDependencyDepth": 2,
+      "mindTriadGroupsKeptAtomic": 1,
+      "cycleGroupCount": 0,
+      "errorCount": 0,
+      "warningCount": 0,
+      "planScore": 100,
+      "grade": "A",
+      "waves": [
+        {
+          "waveIndex": 1,
+          "waveId": "wave_1",
+          "tier": 0,
+          "suggestedBranch": "content/wave-1-arena",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 1 — arena (tacsim.arena.vesta_basin)",
+          "domains": [
+            "arena"
+          ],
+          "fileIds": [
+            "tacsim.arena.vesta_basin"
+          ],
+          "repoPaths": [
+            "arenas/vesta_basin.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 145,
+          "requiresWaveIds": [],
+          "hasMindTriad": false,
+          "hasCycle": false,
+          "oversized": false,
+          "refusedFileIds": [],
+          "readyToOpen": true
+        },
+        {
+          "waveIndex": 2,
+          "waveId": "wave_2",
+          "tier": 0,
+          "suggestedBranch": "content/wave-2-mind",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 2 — mind (3 files)",
+          "domains": [
+            "mind"
+          ],
+          "fileIds": [
+            "mind.vesta_guard.envelope",
+            "mind.vesta_guard.manifest",
+            "mind.vesta_guard.script"
+          ],
+          "repoPaths": [
+            "minds/house/vesta_guard.envelope.json",
+            "minds/house/vesta_guard.manifest.json",
+            "minds/house/vesta_guard.rhai"
+          ],
+          "fileCount": 3,
+          "totalBytes": 125,
+          "requiresWaveIds": [],
+          "hasMindTriad": true,
+          "hasCycle": false,
+          "oversized": false,
+          "refusedFileIds": [],
+          "readyToOpen": true
+        },
+        {
+          "waveIndex": 3,
+          "waveId": "wave_3",
+          "tier": 0,
+          "suggestedBranch": "content/wave-3-region",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 3 — region (region.vesta_ridge)",
+          "domains": [
+            "region"
+          ],
+          "fileIds": [
+            "region.vesta_ridge"
+          ],
+          "repoPaths": [
+            "atlas/region.vesta_ridge.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 132,
+          "requiresWaveIds": [],
+          "hasMindTriad": false,
+          "hasCycle": false,
+          "oversized": false,
+          "refusedFileIds": [],
+          "readyToOpen": true
+        },
+        {
+          "waveIndex": 4,
+          "waveId": "wave_4",
+          "tier": 1,
+          "suggestedBranch": "content/wave-4-station",
+          "baseBranch": "content/wave-3-region",
+          "suggestedTitle": "feat(content): wave 4 — station (neighborhood.vesta_ridge)",
+          "domains": [
+            "station"
+          ],
+          "fileIds": [
+            "neighborhood.vesta_ridge"
+          ],
+          "repoPaths": [
+            "atlas/neighborhood.vesta_ridge.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 222,
+          "requiresWaveIds": [
+            "wave_3"
+          ],
+          "hasMindTriad": false,
+          "hasCycle": false,
+          "oversized": false,
+          "refusedFileIds": [],
+          "readyToOpen": true
+        },
+        {
+          "waveIndex": 5,
+          "waveId": "wave_5",
+          "tier": 2,
+          "suggestedBranch": "content/wave-5-cast",
+          "baseBranch": "content/wave-4-station",
+          "suggestedTitle": "feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)",
+          "domains": [
+            "cast"
+          ],
+          "fileIds": [
+            "tacsim.cast.vesta_ridge"
+          ],
+          "repoPaths": [
+            "cast/vesta_ridge_cast.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 228,
+          "requiresWaveIds": [
+            "wave_4"
+          ],
+          "hasMindTriad": false,
+          "hasCycle": false,
+          "oversized": false,
+          "refusedFileIds": [],
+          "readyToOpen": true
+        }
+      ],
+      "findings": [],
+      "summary": "PR Wave Plan Grade A (100%) · 7 file(s) -> 5 wave(s) (3 parallel, 2 stacked) · 5/5 ready · 0e/0w",
+      "markdownPlan": "## Dependency-Safe Multi-PR Workspace Wave Plan\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Budget:** max 4 file(s)/wave · max 512 KB/wave · base `main` · splitByDomain=true\n- **Waves:** 7 file(s) (852 B) -> 5 wave(s) (3 parallel, 2 stacked · max depth 2) · 5/5 ready\n- **Atomic Guards:** 1 mind triad(s) kept atomic · 0 dependency cycle group(s)\n\n### PR Wave Schedule\n\n| Wave | Branch | Base | Domains | Files | Size | Depends On | Status |\n| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: |\n| 1 | `content/wave-1-arena` | `main` | arena | 1 | 145 B | none | Ready |\n| 2 | `content/wave-2-mind` | `main` | mind | 3 | 125 B | none | Ready |\n| 3 | `content/wave-3-region` | `main` | region | 1 | 132 B | none | Ready |\n| 4 | `content/wave-4-station` | `content/wave-3-region` | station | 1 | 222 B | wave_3 | Ready |\n| 5 | `content/wave-5-cast` | `content/wave-4-station` | cast | 1 | 228 B | wave_4 | Ready |\n\n### Wave File Breakdown\n\n- **Wave 1 (`content/wave-1-arena` -> `main`):** feat(content): wave 1 — arena (tacsim.arena.vesta_basin)\n  - `arenas/vesta_basin.json`\n- **Wave 2 (`content/wave-2-mind` -> `main`):** feat(content): wave 2 — mind (3 files)\n  - `minds/house/vesta_guard.envelope.json`\n  - `minds/house/vesta_guard.manifest.json`\n  - `minds/house/vesta_guard.rhai`\n- **Wave 3 (`content/wave-3-region` -> `main`):** feat(content): wave 3 — region (region.vesta_ridge)\n  - `atlas/region.vesta_ridge.json`\n- **Wave 4 (`content/wave-4-station` -> `content/wave-3-region`):** feat(content): wave 4 — station (neighborhood.vesta_ridge)\n  - `atlas/neighborhood.vesta_ridge.json`\n- **Wave 5 (`content/wave-5-cast` -> `content/wave-4-station`):** feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)\n  - `cast/vesta_ridge_cast.json`"
+    },
+    "cyclicRefusedOversizedFiles": [
+      {
+        "id": "pack.cycle_a",
+        "repoPath": "quests/cycle_a.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "entries": {},
+          "manifest": {
+            "id": "pack.cycle_a",
+            "kind": "campaign_seed",
+            "requires": [
+              {
+                "id": "pack.cycle_b",
+                "version": 1
+              }
+            ],
+            "version": 1
+          }
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [
+          "digest verification failed"
+        ],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "pack.cycle_b",
+        "repoPath": "quests/cycle_b.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "entries": {},
+          "manifest": {
+            "id": "pack.cycle_b",
+            "kind": "campaign_seed",
+            "requires": [
+              {
+                "id": "pack.cycle_c",
+                "version": 1
+              }
+            ],
+            "version": 1
+          }
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "pack.cycle_c",
+        "repoPath": "quests/cycle_c.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "entries": {},
+          "manifest": {
+            "id": "pack.cycle_c",
+            "kind": "campaign_seed",
+            "requires": [
+              {
+                "id": "pack.cycle_a",
+                "version": 1
+              }
+            ],
+            "version": 1
+          }
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      },
+      {
+        "id": "tacsim.unit.scout_v2",
+        "repoPath": "units/scout_v2.json",
+        "baselineDoc": null,
+        "currentDoc": {
+          "id": "tacsim.unit.scout_v2",
+          "label": "Scout Mk II"
+        },
+        "checked": true,
+        "digest": null,
+        "refusals": [],
+        "cascade": false,
+        "latchedVersion": null,
+        "preserveHistorical": false
+      }
+    ],
+    "expectedCyclic": {
+      "baseBranch": "main",
+      "maxFilesPerWave": 2,
+      "maxBytesPerWave": 524288,
+      "splitByDomain": true,
+      "totalFiles": 4,
+      "totalBytes": 676,
+      "totalWaves": 2,
+      "independentWaveCount": 2,
+      "stackedWaveCount": 0,
+      "readyWaveCount": 1,
+      "blockedWaveCount": 1,
+      "maxDependencyDepth": 0,
+      "mindTriadGroupsKeptAtomic": 0,
+      "cycleGroupCount": 1,
+      "errorCount": 1,
+      "warningCount": 2,
+      "planScore": 64,
+      "grade": "C",
+      "waves": [
+        {
+          "waveIndex": 1,
+          "waveId": "wave_1",
+          "tier": 0,
+          "suggestedBranch": "content/wave-1-quest",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 1 — quest (3 files)",
+          "domains": [
+            "quest"
+          ],
+          "fileIds": [
+            "pack.cycle_a",
+            "pack.cycle_b",
+            "pack.cycle_c"
+          ],
+          "repoPaths": [
+            "quests/cycle_a.json",
+            "quests/cycle_b.json",
+            "quests/cycle_c.json"
+          ],
+          "fileCount": 3,
+          "totalBytes": 615,
+          "requiresWaveIds": [],
+          "hasMindTriad": false,
+          "hasCycle": true,
+          "oversized": true,
+          "refusedFileIds": [
+            "pack.cycle_a"
+          ],
+          "readyToOpen": false
+        },
+        {
+          "waveIndex": 2,
+          "waveId": "wave_2",
+          "tier": 0,
+          "suggestedBranch": "content/wave-2-unit",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 2 — unit (tacsim.unit.scout_v2)",
+          "domains": [
+            "unit"
+          ],
+          "fileIds": [
+            "tacsim.unit.scout_v2"
+          ],
+          "repoPaths": [
+            "units/scout_v2.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 61,
+          "requiresWaveIds": [],
+          "hasMindTriad": false,
+          "hasCycle": false,
+          "oversized": false,
+          "refusedFileIds": [],
+          "readyToOpen": true
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "REFUSED_FILES_BLOCKING_WAVE",
+          "targetId": "wave_1",
+          "message": "Wave 1 (content/wave-1-quest) contains 1 refused file(s): pack.cycle_a."
+        },
+        {
+          "severity": "warning",
+          "code": "DEPENDENCY_CYCLE_GROUPED",
+          "targetId": "wave_1",
+          "message": "Wave 1 (content/wave-1-quest) keeps a circular requires cycle atomic in a single PR."
+        },
+        {
+          "severity": "warning",
+          "code": "OVERSIZED_ATOMIC_GROUP",
+          "targetId": "wave_1",
+          "message": "Wave 1 (content/wave-1-quest) exceeds wave cap (3/2 files, 615 B/512 KB) due to an atomic group."
+        }
+      ],
+      "summary": "PR Wave Plan Grade C (64%) · 4 file(s) -> 2 wave(s) (2 parallel, 0 stacked) · 1/2 ready · 1e/2w",
+      "markdownPlan": "## Dependency-Safe Multi-PR Workspace Wave Plan\n\n- **Score:** Grade C (64%) — 1 error(s), 2 warning(s)\n- **Budget:** max 2 file(s)/wave · max 512 KB/wave · base `main` · splitByDomain=true\n- **Waves:** 4 file(s) (676 B) -> 2 wave(s) (2 parallel, 0 stacked · max depth 0) · 1/2 ready\n- **Atomic Guards:** 0 mind triad(s) kept atomic · 1 dependency cycle group(s)\n\n### PR Wave Schedule\n\n| Wave | Branch | Base | Domains | Files | Size | Depends On | Status |\n| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: |\n| 1 | `content/wave-1-quest` | `main` | quest | 3 | 615 B | none | Blocked |\n| 2 | `content/wave-2-unit` | `main` | unit | 1 | 61 B | none | Ready |\n\n### Wave File Breakdown\n\n- **Wave 1 (`content/wave-1-quest` -> `main`):** feat(content): wave 1 — quest (3 files)\n  - `quests/cycle_a.json`\n  - `quests/cycle_b.json`\n  - `quests/cycle_c.json`\n- **Wave 2 (`content/wave-2-unit` -> `main`):** feat(content): wave 2 — unit (tacsim.unit.scout_v2)\n  - `units/scout_v2.json`\n\n### Findings\n\n- **[ERROR / REFUSED_FILES_BLOCKING_WAVE]** Wave 1 (content/wave-1-quest) contains 1 refused file(s): pack.cycle_a.\n- **[WARNING / DEPENDENCY_CYCLE_GROUPED]** Wave 1 (content/wave-1-quest) keeps a circular requires cycle atomic in a single PR.\n- **[WARNING / OVERSIZED_ATOMIC_GROUP]** Wave 1 (content/wave-1-quest) exceeds wave cap (3/2 files, 615 B/512 KB) due to an atomic group."
+    }
   }
 }

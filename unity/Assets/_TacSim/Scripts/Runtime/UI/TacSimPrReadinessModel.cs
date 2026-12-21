@@ -2,6 +2,7 @@
 // PR Release Notes Composer — parity with web/src/lib/content/pr-readiness.ts (PR 40).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using TacSim.Core;
 
@@ -1309,6 +1310,627 @@ namespace TacSim.UI
                 ? $"Prepared PR workspace ({res.TotalActions} action(s): {string.Join(", ", summaryParts)}) — prep readiness {before.PrepScore}% -> {after.PrepScore}%."
                 : "No automated PR workspace prep actions were applicable.";
             return res;
+        }
+
+        // =========================================================================
+        // Dependency-Safe Multi-PR Workspace Wave Splitter & Stacked PR Batch Planner
+        // (PR 266 / Engine #148)
+        // =========================================================================
+
+        public sealed class StudioPrWavePlanFinding
+        {
+            public string Severity = "error";
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioPrWaveBundle
+        {
+            public int WaveIndex;
+            public string WaveId = string.Empty;
+            public int Tier;
+            public string SuggestedBranch = string.Empty;
+            public string BaseBranch = "main";
+            public string SuggestedTitle = string.Empty;
+            public readonly List<string> Domains = new List<string>();
+            public readonly List<string> FileIds = new List<string>();
+            public readonly List<string> RepoPaths = new List<string>();
+            public int FileCount;
+            public int TotalBytes;
+            public readonly List<string> RequiresWaveIds = new List<string>();
+            public bool HasMindTriad;
+            public bool HasCycle;
+            public bool Oversized;
+            public readonly List<string> RefusedFileIds = new List<string>();
+            public bool ReadyToOpen;
+        }
+
+        public sealed class StudioWorkspacePrWavePlanReport
+        {
+            public string BaseBranch = "main";
+            public int MaxFilesPerWave = 6;
+            public int MaxBytesPerWave = 512 * 1024;
+            public bool SplitByDomain = true;
+            public int TotalFiles;
+            public int TotalBytes;
+            public int TotalWaves;
+            public int IndependentWaveCount;
+            public int StackedWaveCount;
+            public int ReadyWaveCount;
+            public int BlockedWaveCount;
+            public int MaxDependencyDepth;
+            public int MindTriadGroupsKeptAtomic;
+            public int CycleGroupCount;
+            public int ErrorCount;
+            public int WarningCount;
+            public int PlanScore;
+            public string Grade = "F";
+            public readonly List<StudioPrWaveBundle> Waves = new List<StudioPrWaveBundle>();
+            public readonly List<StudioPrWavePlanFinding> Findings = new List<StudioPrWavePlanFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownPlan = string.Empty;
+        }
+
+        private static string ClassifyWaveDomain(string repoPath)
+        {
+            string norm = (repoPath ?? string.Empty).Replace('\\', '/');
+            if (norm.IndexOf("arenas/", StringComparison.Ordinal) >= 0) return "arena";
+            if (norm.IndexOf("atlas/region.", StringComparison.Ordinal) >= 0) return "region";
+            if (norm.IndexOf("space/picket_cast", StringComparison.Ordinal) >= 0) return "encounter";
+            return ClassifyRepoFamily(norm);
+        }
+
+        private static string MindTriadStem(string normPath)
+        {
+            string lower = normPath.ToLowerInvariant();
+            if (lower.EndsWith(".manifest.json", StringComparison.Ordinal)) return normPath.Substring(0, normPath.Length - 14);
+            if (lower.EndsWith(".envelope.json", StringComparison.Ordinal)) return normPath.Substring(0, normPath.Length - 14);
+            if (lower.EndsWith(".rhai", StringComparison.Ordinal)) return normPath.Substring(0, normPath.Length - 5);
+            return string.Empty;
+        }
+
+        private static string ComputePrWaveGrade(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static string FormatBytesCompact(int bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            double kbTenths = Math.Floor((bytes / 1024.0) * 10.0 + 0.5) / 10.0;
+            return $"{kbTenths.ToString("0.#", CultureInfo.InvariantCulture)} KB";
+        }
+
+        private sealed class WaveFileMeta
+        {
+            public string Id = string.Empty;
+            public string NormPath = string.Empty;
+            public string Domain = "content";
+            public int Bytes;
+            public string TriadStem = string.Empty;
+            public bool HasRefusals;
+            public readonly List<string> RequiresIds = new List<string>();
+        }
+
+        private sealed class WaveAtomicGroup
+        {
+            public string GroupId = string.Empty;
+            public readonly List<string> FileIds = new List<string>();
+            public int FileCount;
+            public int Bytes;
+            public readonly List<string> Domains = new List<string>();
+            public string PrimaryDomain = "content";
+            public readonly List<string> UpstreamGroupIds = new List<string>();
+            public bool IsMindTriad;
+            public bool HasCycle;
+            public int Tier = -1;
+        }
+
+        public static StudioWorkspacePrWavePlanReport PlanWorkspacePrWaves(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            int maxFilesPerWave = 6,
+            int maxBytesPerWave = 512 * 1024,
+            string baseBranch = "main",
+            bool splitByDomain = true)
+        {
+            int capFiles = Math.Max(1, Math.Min(MaxPrFiles, maxFilesPerWave));
+            int capBytes = Math.Max(4096, Math.Min(MaxPrTotalBytes, maxBytesPerWave));
+            string normBase = string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim();
+
+            var rep = new StudioWorkspacePrWavePlanReport
+            {
+                BaseBranch = normBase,
+                MaxFilesPerWave = capFiles,
+                MaxBytesPerWave = capBytes,
+                SplitByDomain = splitByDomain,
+            };
+
+            var fileMap = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var f = stagedFiles[i];
+                    if (f == null) continue;
+                    string id = (f.Id ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(id) || fileMap.ContainsKey(id)) continue;
+                    fileMap[id] = f;
+                }
+            }
+
+            var sortedIds = new List<string>(fileMap.Keys);
+            sortedIds.Sort(StringComparer.Ordinal);
+
+            if (sortedIds.Count == 0)
+            {
+                rep.ErrorCount = 1;
+                rep.PlanScore = 0;
+                rep.Grade = "F";
+                rep.Findings.Add(new StudioPrWavePlanFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_WORKSPACE",
+                    TargetId = "workspace",
+                    Message = "No staged workspace files are available to split into PR waves.",
+                });
+                rep.Summary = "PR Wave Plan Grade F (0%) · 0 file(s) -> 0 wave(s) (0 parallel, 0 stacked) · 0/0 ready · 1e/0w";
+                rep.MarkdownPlan =
+                    "## Dependency-Safe Multi-PR Workspace Wave Plan\n\n" +
+                    "- **Score:** Grade F (0%) — 1 error(s), 0 warning(s)\n" +
+                    $"- **Budget:** max {capFiles} file(s)/wave · max {FormatBytesCompact(capBytes)}/wave · base `{normBase}`\n" +
+                    "- **Summary:** 0 file(s) across 0 PR wave(s)\n\n" +
+                    "### Findings\n\n" +
+                    "- **[ERROR / EMPTY_WORKSPACE]** No staged workspace files are available to split into PR waves.";
+                return rep;
+            }
+
+            var metaById = new Dictionary<string, WaveFileMeta>(StringComparer.Ordinal);
+            var triadBuckets = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+            for (int i = 0; i < sortedIds.Count; i++)
+            {
+                string id = sortedIds[i];
+                var f = fileMap[id];
+                string normPath = (f.RepoPath ?? string.Empty).Replace('\\', '/');
+                var activeDoc = f.SignedDoc ?? f.CurrentDoc;
+                int bytes = activeDoc != null
+                    ? Encoding.UTF8.GetByteCount(TacSimContentPrCoordinator.FormatStagedFileContent(f.RepoPath, activeDoc))
+                    : 0;
+                string triadStem = MindTriadStem(normPath);
+                var rawReqs = ReadDocManifestRequires(activeDoc);
+                var reqSet = new HashSet<string>(StringComparer.Ordinal);
+                for (int r = 0; r < rawReqs.Count; r++)
+                {
+                    string rid = rawReqs[r].Key;
+                    if (!string.Equals(rid, id, StringComparison.Ordinal) && fileMap.ContainsKey(rid))
+                        reqSet.Add(rid);
+                }
+                var meta = new WaveFileMeta
+                {
+                    Id = id,
+                    NormPath = normPath,
+                    Domain = ClassifyWaveDomain(normPath),
+                    Bytes = bytes,
+                    TriadStem = triadStem,
+                    HasRefusals = f.Refusals != null && f.Refusals.Count > 0,
+                };
+                meta.RequiresIds.AddRange(reqSet);
+                meta.RequiresIds.Sort(StringComparer.Ordinal);
+                metaById[id] = meta;
+
+                if (!string.IsNullOrEmpty(triadStem))
+                {
+                    if (!triadBuckets.TryGetValue(triadStem, out var tb))
+                    {
+                        tb = new List<string>();
+                        triadBuckets[triadStem] = tb;
+                    }
+                    tb.Add(id);
+                }
+            }
+
+            var sccAdj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < sortedIds.Count; i++)
+                sccAdj[sortedIds[i]] = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < sortedIds.Count; i++)
+            {
+                var m = metaById[sortedIds[i]];
+                for (int r = 0; r < m.RequiresIds.Count; r++)
+                    sccAdj[m.Id].Add(m.RequiresIds[r]);
+            }
+            foreach (var members in triadBuckets.Values)
+            {
+                if (members.Count < 2) continue;
+                for (int k = 0; k + 1 < members.Count; k++)
+                {
+                    sccAdj[members[k]].Add(members[k + 1]);
+                    sccAdj[members[k + 1]].Add(members[k]);
+                }
+            }
+
+            // Tarjan SCC
+            int nextIdx = 0;
+            var indexMap = new Dictionary<string, int>(StringComparer.Ordinal);
+            var lowLink = new Dictionary<string, int>(StringComparer.Ordinal);
+            var onStack = new HashSet<string>(StringComparer.Ordinal);
+            var stack = new Stack<string>();
+            var rawSccs = new List<List<string>>();
+
+            void StrongConnect(string v)
+            {
+                indexMap[v] = nextIdx;
+                lowLink[v] = nextIdx;
+                nextIdx++;
+                stack.Push(v);
+                onStack.Add(v);
+
+                var neighbors = new List<string>(sccAdj[v]);
+                neighbors.Sort(StringComparer.Ordinal);
+                for (int ni = 0; ni < neighbors.Count; ni++)
+                {
+                    string w = neighbors[ni];
+                    if (!indexMap.ContainsKey(w))
+                    {
+                        StrongConnect(w);
+                        lowLink[v] = Math.Min(lowLink[v], lowLink[w]);
+                    }
+                    else if (onStack.Contains(w))
+                    {
+                        lowLink[v] = Math.Min(lowLink[v], indexMap[w]);
+                    }
+                }
+
+                if (lowLink[v] == indexMap[v])
+                {
+                    var comp = new List<string>();
+                    while (stack.Count > 0)
+                    {
+                        string w = stack.Pop();
+                        onStack.Remove(w);
+                        comp.Add(w);
+                        if (string.Equals(w, v, StringComparison.Ordinal)) break;
+                    }
+                    comp.Sort(StringComparer.Ordinal);
+                    rawSccs.Add(comp);
+                }
+            }
+
+            for (int i = 0; i < sortedIds.Count; i++)
+            {
+                if (!indexMap.ContainsKey(sortedIds[i]))
+                    StrongConnect(sortedIds[i]);
+            }
+
+            var groupIdOfFile = new Dictionary<string, string>(StringComparer.Ordinal);
+            var groupMap = new Dictionary<string, WaveAtomicGroup>(StringComparer.Ordinal);
+            for (int si = 0; si < rawSccs.Count; si++)
+            {
+                var comp = rawSccs[si];
+                string gid = comp[0];
+                for (int ci = 0; ci < comp.Count; ci++)
+                    groupIdOfFile[comp[ci]] = gid;
+            }
+
+            for (int si = 0; si < rawSccs.Count; si++)
+            {
+                var comp = rawSccs[si];
+                string gid = comp[0];
+                var compSet = new HashSet<string>(comp, StringComparer.Ordinal);
+                int bytes = 0;
+                var domSet = new HashSet<string>(StringComparer.Ordinal);
+                string firstStem = metaById[comp[0]].TriadStem;
+                bool allSameTriadStem = comp.Count >= 2 && !string.IsNullOrEmpty(firstStem);
+                bool hasInternalRequires = false;
+                var upSet = new HashSet<string>(StringComparer.Ordinal);
+
+                for (int ci = 0; ci < comp.Count; ci++)
+                {
+                    var m = metaById[comp[ci]];
+                    bytes += m.Bytes;
+                    domSet.Add(m.Domain);
+                    if (!string.Equals(m.TriadStem, firstStem, StringComparison.Ordinal))
+                        allSameTriadStem = false;
+                    for (int r = 0; r < m.RequiresIds.Count; r++)
+                    {
+                        string reqId = m.RequiresIds[r];
+                        if (compSet.Contains(reqId))
+                            hasInternalRequires = true;
+                        else if (groupIdOfFile.TryGetValue(reqId, out string upGroup) && !string.Equals(upGroup, gid, StringComparison.Ordinal))
+                            upSet.Add(upGroup);
+                    }
+                }
+
+                bool isMindTriad = allSameTriadStem && !hasInternalRequires;
+                bool hasCycle = comp.Count >= 2 && !isMindTriad;
+                var domains = new List<string>(domSet);
+                domains.Sort(StringComparer.Ordinal);
+                var upGroups = new List<string>(upSet);
+                upGroups.Sort(StringComparer.Ordinal);
+
+                var ag = new WaveAtomicGroup
+                {
+                    GroupId = gid,
+                    FileCount = comp.Count,
+                    Bytes = bytes,
+                    PrimaryDomain = domains.Count > 0 ? domains[0] : "content",
+                    IsMindTriad = isMindTriad,
+                    HasCycle = hasCycle,
+                };
+                ag.FileIds.AddRange(comp);
+                ag.Domains.AddRange(domains);
+                ag.UpstreamGroupIds.AddRange(upGroups);
+                groupMap[gid] = ag;
+            }
+
+            int ComputeTier(string gid)
+            {
+                var g = groupMap[gid];
+                if (g.Tier >= 0) return g.Tier;
+                if (g.UpstreamGroupIds.Count == 0)
+                {
+                    g.Tier = 0;
+                    return 0;
+                }
+                int maxUp = 0;
+                for (int ui = 0; ui < g.UpstreamGroupIds.Count; ui++)
+                {
+                    int ut = ComputeTier(g.UpstreamGroupIds[ui]);
+                    if (ut > maxUp) maxUp = ut;
+                }
+                g.Tier = maxUp + 1;
+                return g.Tier;
+            }
+
+            var allGroups = new List<WaveAtomicGroup>(groupMap.Values);
+            for (int i = 0; i < allGroups.Count; i++)
+            {
+                var g = allGroups[i];
+                int t = ComputeTier(g.GroupId);
+                if (t > rep.MaxDependencyDepth) rep.MaxDependencyDepth = t;
+                if (g.IsMindTriad) rep.MindTriadGroupsKeptAtomic++;
+                if (g.HasCycle) rep.CycleGroupCount++;
+            }
+
+            var bucketMap = new Dictionary<string, (int tier, string bucketDomain, List<WaveAtomicGroup> groups)>(StringComparer.Ordinal);
+            for (int i = 0; i < allGroups.Count; i++)
+            {
+                var g = allGroups[i];
+                string bDom = splitByDomain ? g.PrimaryDomain : "all";
+                string key = g.Tier + "::" + bDom;
+                if (!bucketMap.TryGetValue(key, out var bucket))
+                {
+                    bucket = (g.Tier, bDom, new List<WaveAtomicGroup>());
+                    bucketMap[key] = bucket;
+                }
+                bucket.groups.Add(g);
+            }
+
+            var orderedBuckets = new List<(int tier, string bucketDomain, List<WaveAtomicGroup> groups)>(bucketMap.Values);
+            orderedBuckets.Sort((a, b) =>
+            {
+                int c = a.tier.CompareTo(b.tier);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.bucketDomain, b.bucketDomain);
+            });
+
+            var draftWaves = new List<(int tier, List<WaveAtomicGroup> groups)>();
+            for (int bi = 0; bi < orderedBuckets.Count; bi++)
+            {
+                var bucket = orderedBuckets[bi];
+                bucket.groups.Sort((a, b) => string.CompareOrdinal(a.GroupId, b.GroupId));
+                var curGroups = new List<WaveAtomicGroup>();
+                int curFiles = 0;
+                int curBytes = 0;
+
+                for (int gi = 0; gi < bucket.groups.Count; gi++)
+                {
+                    var g = bucket.groups[gi];
+                    if (curGroups.Count > 0 && (curFiles + g.FileCount > capFiles || curBytes + g.Bytes > capBytes))
+                    {
+                        draftWaves.Add((bucket.tier, curGroups));
+                        curGroups = new List<WaveAtomicGroup>();
+                        curFiles = 0;
+                        curBytes = 0;
+                    }
+                    curGroups.Add(g);
+                    curFiles += g.FileCount;
+                    curBytes += g.Bytes;
+                }
+                if (curGroups.Count > 0)
+                    draftWaves.Add((bucket.tier, curGroups));
+            }
+
+            var waveIndexOfGroup = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int wi = 0; wi < draftWaves.Count; wi++)
+            {
+                var gs = draftWaves[wi].groups;
+                for (int gi = 0; gi < gs.Count; gi++)
+                    waveIndexOfGroup[gs[gi].GroupId] = wi + 1;
+            }
+
+            for (int wi = 0; wi < draftWaves.Count; wi++)
+            {
+                var dw = draftWaves[wi];
+                int waveIndex = wi + 1;
+                string waveId = $"wave_{waveIndex}";
+
+                var fileIds = new List<string>();
+                var domSet = new HashSet<string>(StringComparer.Ordinal);
+                var reqWaveIdxSet = new HashSet<int>();
+                int waveBytes = 0;
+                bool hasMindTriad = false;
+                bool hasCycle = false;
+
+                for (int gi = 0; gi < dw.groups.Count; gi++)
+                {
+                    var g = dw.groups[gi];
+                    if (g.IsMindTriad) hasMindTriad = true;
+                    if (g.HasCycle) hasCycle = true;
+                    waveBytes += g.Bytes;
+                    fileIds.AddRange(g.FileIds);
+                    for (int di = 0; di < g.Domains.Count; di++) domSet.Add(g.Domains[di]);
+                    for (int ui = 0; ui < g.UpstreamGroupIds.Count; ui++)
+                    {
+                        if (waveIndexOfGroup.TryGetValue(g.UpstreamGroupIds[ui], out int uwi) && uwi != waveIndex)
+                            reqWaveIdxSet.Add(uwi);
+                    }
+                }
+
+                fileIds.Sort(StringComparer.Ordinal);
+                var domains = new List<string>(domSet);
+                domains.Sort(StringComparer.Ordinal);
+                string primaryDomain = domains.Count > 0 ? domains[0] : "content";
+                var reqWaveIndices = new List<int>(reqWaveIdxSet);
+                reqWaveIndices.Sort();
+
+                string suggestedBranch = $"content/wave-{waveIndex}-{primaryDomain}";
+                string waveBase = reqWaveIndices.Count == 0
+                    ? normBase
+                    : rep.Waves[reqWaveIndices[reqWaveIndices.Count - 1] - 1].SuggestedBranch;
+                string suggestedTitle = fileIds.Count == 1
+                    ? $"feat(content): wave {waveIndex} — {primaryDomain} ({fileIds[0]})"
+                    : $"feat(content): wave {waveIndex} — {string.Join(" + ", domains)} ({fileIds.Count} files)";
+
+                var bundle = new StudioPrWaveBundle
+                {
+                    WaveIndex = waveIndex,
+                    WaveId = waveId,
+                    Tier = dw.tier,
+                    SuggestedBranch = suggestedBranch,
+                    BaseBranch = waveBase,
+                    SuggestedTitle = suggestedTitle,
+                    FileCount = fileIds.Count,
+                    TotalBytes = waveBytes,
+                    HasMindTriad = hasMindTriad,
+                    HasCycle = hasCycle,
+                    Oversized = fileIds.Count > capFiles || waveBytes > capBytes,
+                };
+                bundle.Domains.AddRange(domains);
+                bundle.FileIds.AddRange(fileIds);
+                for (int fi = 0; fi < fileIds.Count; fi++)
+                {
+                    var m = metaById[fileIds[fi]];
+                    bundle.RepoPaths.Add(m.NormPath);
+                    if (m.HasRefusals) bundle.RefusedFileIds.Add(m.Id);
+                }
+                for (int ri = 0; ri < reqWaveIndices.Count; ri++)
+                    bundle.RequiresWaveIds.Add($"wave_{reqWaveIndices[ri]}");
+                bundle.ReadyToOpen = bundle.RefusedFileIds.Count == 0 && !bundle.HasCycle;
+
+                rep.TotalBytes += waveBytes;
+                rep.Waves.Add(bundle);
+            }
+
+            for (int wi = 0; wi < rep.Waves.Count; wi++)
+            {
+                var w = rep.Waves[wi];
+                if (w.RefusedFileIds.Count > 0)
+                {
+                    rep.Findings.Add(new StudioPrWavePlanFinding
+                    {
+                        Severity = "error",
+                        Code = "REFUSED_FILES_BLOCKING_WAVE",
+                        TargetId = w.WaveId,
+                        Message = $"Wave {w.WaveIndex} ({w.SuggestedBranch}) contains {w.RefusedFileIds.Count} refused file(s): {string.Join(", ", w.RefusedFileIds)}.",
+                    });
+                }
+            }
+            for (int wi = 0; wi < rep.Waves.Count; wi++)
+            {
+                var w = rep.Waves[wi];
+                if (w.HasCycle)
+                {
+                    rep.Findings.Add(new StudioPrWavePlanFinding
+                    {
+                        Severity = "warning",
+                        Code = "DEPENDENCY_CYCLE_GROUPED",
+                        TargetId = w.WaveId,
+                        Message = $"Wave {w.WaveIndex} ({w.SuggestedBranch}) keeps a circular requires cycle atomic in a single PR.",
+                    });
+                }
+            }
+            for (int wi = 0; wi < rep.Waves.Count; wi++)
+            {
+                var w = rep.Waves[wi];
+                if (w.Oversized)
+                {
+                    rep.Findings.Add(new StudioPrWavePlanFinding
+                    {
+                        Severity = "warning",
+                        Code = "OVERSIZED_ATOMIC_GROUP",
+                        TargetId = w.WaveId,
+                        Message = $"Wave {w.WaveIndex} ({w.SuggestedBranch}) exceeds wave cap ({w.FileCount}/{capFiles} files, {FormatBytesCompact(w.TotalBytes)}/{FormatBytesCompact(capBytes)}) due to an atomic group.",
+                    });
+                }
+            }
+
+            rep.TotalFiles = sortedIds.Count;
+            rep.TotalWaves = rep.Waves.Count;
+            for (int wi = 0; wi < rep.Waves.Count; wi++)
+            {
+                if (rep.Waves[wi].RequiresWaveIds.Count == 0) rep.IndependentWaveCount++;
+                if (rep.Waves[wi].ReadyToOpen) rep.ReadyWaveCount++;
+            }
+            rep.StackedWaveCount = rep.TotalWaves - rep.IndependentWaveCount;
+            rep.BlockedWaveCount = rep.TotalWaves - rep.ReadyWaveCount;
+
+            for (int fi = 0; fi < rep.Findings.Count; fi++)
+            {
+                if (rep.Findings[fi].Severity == "error") rep.ErrorCount++;
+                else rep.WarningCount++;
+            }
+
+            rep.PlanScore = Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 20 - rep.WarningCount * 8));
+            rep.Grade = ComputePrWaveGrade(rep.PlanScore);
+
+            rep.Summary = $"PR Wave Plan Grade {rep.Grade} ({rep.PlanScore}%) · {rep.TotalFiles} file(s) -> {rep.TotalWaves} wave(s) ({rep.IndependentWaveCount} parallel, {rep.StackedWaveCount} stacked) · {rep.ReadyWaveCount}/{rep.TotalWaves} ready · {rep.ErrorCount}e/{rep.WarningCount}w";
+
+            var sb = new StringBuilder();
+            sb.Append("## Dependency-Safe Multi-PR Workspace Wave Plan\n\n");
+            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.PlanScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Budget:** max {capFiles} file(s)/wave · max {FormatBytesCompact(capBytes)}/wave · base `{normBase}` · splitByDomain={(splitByDomain ? "true" : "false")}\n");
+            sb.Append($"- **Waves:** {rep.TotalFiles} file(s) ({FormatBytesCompact(rep.TotalBytes)}) -> {rep.TotalWaves} wave(s) ({rep.IndependentWaveCount} parallel, {rep.StackedWaveCount} stacked · max depth {rep.MaxDependencyDepth}) · {rep.ReadyWaveCount}/{rep.TotalWaves} ready\n");
+            sb.Append($"- **Atomic Guards:** {rep.MindTriadGroupsKeptAtomic} mind triad(s) kept atomic · {rep.CycleGroupCount} dependency cycle group(s)\n\n");
+            sb.Append("### PR Wave Schedule\n\n");
+            sb.Append("| Wave | Branch | Base | Domains | Files | Size | Depends On | Status |\n");
+            sb.Append("| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: |");
+
+            for (int wi = 0; wi < rep.Waves.Count; wi++)
+            {
+                var w = rep.Waves[wi];
+                string depCol = w.RequiresWaveIds.Count > 0 ? string.Join(", ", w.RequiresWaveIds) : "none";
+                string statusCol = w.ReadyToOpen ? "Ready" : "Blocked";
+                sb.Append($"\n| {w.WaveIndex} | `{w.SuggestedBranch}` | `{w.BaseBranch}` | {string.Join(", ", w.Domains)} | {w.FileCount} | {FormatBytesCompact(w.TotalBytes)} | {depCol} | {statusCol} |");
+            }
+
+            sb.Append("\n\n### Wave File Breakdown\n");
+            for (int wi = 0; wi < rep.Waves.Count; wi++)
+            {
+                var w = rep.Waves[wi];
+                sb.Append($"\n- **Wave {w.WaveIndex} (`{w.SuggestedBranch}` -> `{w.BaseBranch}`):** {w.SuggestedTitle}");
+                for (int pi = 0; pi < w.RepoPaths.Count; pi++)
+                {
+                    sb.Append($"\n  - `{w.RepoPaths[pi]}`");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                sb.Append("\n\n### Findings\n");
+                for (int fi = 0; fi < rep.Findings.Count; fi++)
+                {
+                    var f = rep.Findings[fi];
+                    sb.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownPlan = sb.ToString();
+            return rep;
         }
     }
 }

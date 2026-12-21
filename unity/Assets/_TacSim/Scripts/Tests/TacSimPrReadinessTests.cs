@@ -329,6 +329,18 @@ namespace TacSim.Tests
 
                 var second = modal.TriggerPrepareWorkspaceForPr();
                 Assert.IsFalse(second.Prepared);
+
+                // PR Wave Planner via modal produces stacked station -> cast waves
+                var wavePlan = modal.PlanWorkspacePrWaves(maxFilesPerWave: 4);
+                Assert.IsNotNull(modal.LastPrWavePlan);
+                Assert.AreEqual(2, wavePlan.TotalFiles);
+                Assert.AreEqual(2, wavePlan.TotalWaves);
+                Assert.AreEqual(1, wavePlan.IndependentWaveCount);
+                Assert.AreEqual(1, wavePlan.StackedWaveCount);
+                Assert.AreEqual("A", wavePlan.Grade);
+                Assert.AreEqual(100, wavePlan.PlanScore);
+                Assert.AreEqual("content/wave-1-station", wavePlan.Waves[1].BaseBranch);
+                StringAssert.Contains("PR Wave Plan Grade A", modal.StatusMessage);
             }
             finally
             {

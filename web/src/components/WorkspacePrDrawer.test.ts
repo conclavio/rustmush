@@ -859,4 +859,65 @@ describe("WorkspacePrDrawer component", () => {
     expect(diffPanel.textContent).toContain("~1");
     expect(getByTestId("dossier-copy-diff-btn")).toBeTruthy();
   });
+
+  it("opens PR Wave Planner, lists dependency-stacked waves, applies wave metadata, and exports Markdown", async () => {
+    const stagedFiles: Array<import("$lib/content/workspace-pr").StagedWorkspaceFile> = [
+      {
+        id: "region.vesta_ridge",
+        repoPath: "atlas/region.vesta_ridge.json",
+        baselineDoc: null,
+        currentDoc: { manifest: { id: "region.vesta_ridge", version: 1, requires: [] }, entries: {} },
+        checked: true,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "neighborhood.vesta_ridge",
+        repoPath: "atlas/neighborhood.vesta_ridge.json",
+        baselineDoc: null,
+        currentDoc: {
+          manifest: {
+            id: "neighborhood.vesta_ridge",
+            version: 1,
+            requires: [{ id: "region.vesta_ridge", version: 1 }],
+          },
+          entries: {},
+        },
+        checked: true,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId, getAllByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles,
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+      },
+    });
+
+    const toggleBtn = getByTestId("workspace-pr-waves-btn");
+    expect(toggleBtn.textContent).toContain("PR Waves (2)");
+    await fireEvent.click(toggleBtn);
+
+    const panel = getByTestId("workspace-pr-waves-panel");
+    expect(panel.textContent).toContain("Grade A (100%)");
+    expect(panel.textContent).toContain("1 parallel, 1 stacked");
+    const rows = getAllByTestId("pr-wave-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain("content/wave-1-region");
+    expect(rows[1]!.textContent).toContain("base content/wave-1-region");
+
+    await fireEvent.click(getByTestId("copy-pr-wave-plan-btn"));
+    expect(getByTestId("pr-wave-copy-note").textContent).toContain("PR Wave Plan (.md)");
+  });
 });
