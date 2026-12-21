@@ -2040,6 +2040,15 @@ namespace TacSim.UI
         private Button _rlyFndFleetBtn;
         public RelayCommerceReservationRulesPlan LatestRelayCommerceReservationRules { get; private set; }
         public RelayFoundryBlanksRulesPlan LatestRelayFoundryBlanksRules { get; private set; }
+        // Wave UL (PR 173): Field Carrier Pad Admission + Crew Custody, Extraction & Port Treatment
+        private Button _fldCarShipBtn;
+        private Button _fldCarTvBtn;
+        private Button _fldCarPlansBtn;
+        private Button _fldCrwCrewBtn;
+        private Button _fldCrwShipBtn;
+        private Button _fldCrwChartBtn;
+        public FieldCarrierAdmissionRulesPlan LatestFieldCarrierAdmissionRules { get; private set; }
+        public FieldCrewCustodyExtractionRulesPlan LatestFieldCrewCustodyExtractionRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4144,6 +4153,12 @@ namespace TacSim.UI
                 "rly_fnd_pair" => _rlyFndPairBtn,
                 "rly_fnd_stock" => _rlyFndStockBtn,
                 "rly_fnd_fleet" => _rlyFndFleetBtn,
+                "fld_car_ship" => _fldCarShipBtn,
+                "fld_car_tv" => _fldCarTvBtn,
+                "fld_car_plans" => _fldCarPlansBtn,
+                "fld_crw_crew" => _fldCrwCrewBtn,
+                "fld_crw_ship" => _fldCrwShipBtn,
+                "fld_crw_chart" => _fldCrwChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6695,6 +6710,14 @@ namespace TacSim.UI
             _rlyFndPairBtn = null;
             _rlyFndStockBtn = null;
             _rlyFndFleetBtn = null;
+            LatestFieldCarrierAdmissionRules = null;
+            LatestFieldCrewCustodyExtractionRules = null;
+            _fldCarShipBtn = null;
+            _fldCarTvBtn = null;
+            _fldCarPlansBtn = null;
+            _fldCrwCrewBtn = null;
+            _fldCrwShipBtn = null;
+            _fldCrwChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12773,6 +12796,14 @@ namespace TacSim.UI
             _rlyFndPairBtn = null;
             _rlyFndStockBtn = null;
             _rlyFndFleetBtn = null;
+            LatestFieldCarrierAdmissionRules = null;
+            LatestFieldCrewCustodyExtractionRules = null;
+            _fldCarShipBtn = null;
+            _fldCarTvBtn = null;
+            _fldCarPlansBtn = null;
+            _fldCrwCrewBtn = null;
+            _fldCrwShipBtn = null;
+            _fldCrwChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19751,6 +19782,37 @@ namespace TacSim.UI
                 SetRect(_rlyFndStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rlyFndFleetBtn = CreateButton(fndcUk.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fndFleetCmdUk));
                 SetRect(_rlyFndFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UL (PR 173): Field Carrier Pad Admission + Crew Custody, Extraction & Port Treatment
+                LatestFieldCarrierAdmissionRules = TacSimEconomyParsers.BuildFieldCarrierAdmissionRulesAdvisor(tradeForIndustry);
+                var carUl = LatestFieldCarrierAdmissionRules;
+                var carcUl = CreateCardRow(_industryOrderCardsRoot, "FieldCarrierAdmissionCard", new Color(0.18f, 0.22f, 0.26f, 0.96f), 40f);
+                var carlUl = CreateText(carcUl.transform, $"[CARRIER FIELD: {carUl.StatusLabel}] {carUl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(carlUl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string carShipCmdUl = carUl.CheckShipCommand;
+                string carTvCmdUl = carUl.CheckTvCommand;
+                string carPlansCmdUl = carUl.CheckPlansCommand;
+                _fldCarShipBtn = CreateButton(carcUl.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(carShipCmdUl));
+                SetRect(_fldCarShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldCarTvBtn = CreateButton(carcUl.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(carTvCmdUl));
+                SetRect(_fldCarTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldCarPlansBtn = CreateButton(carcUl.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(carPlansCmdUl));
+                SetRect(_fldCarPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFieldCrewCustodyExtractionRules = TacSimEconomyParsers.BuildFieldCrewCustodyExtractionRulesAdvisor(tradeForIndustry);
+                var crwUl = LatestFieldCrewCustodyExtractionRules;
+                var crwcUl = CreateCardRow(_industryOrderCardsRoot, "FieldCrewCustodyExtractionCard", new Color(0.16f, 0.24f, 0.22f, 0.96f), 40f);
+                var crwlUl = CreateText(crwcUl.transform, $"[CREW CUSTODY: {crwUl.StatusLabel}] {crwUl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(crwlUl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string crwCrewCmdUl = crwUl.CheckCrewCommand;
+                string crwShipCmdUl = crwUl.CheckShipCommand;
+                string crwChartCmdUl = crwUl.CheckChartCommand;
+                _fldCrwCrewBtn = CreateButton(crwcUl.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(crwCrewCmdUl));
+                SetRect(_fldCrwCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldCrwShipBtn = CreateButton(crwcUl.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crwShipCmdUl));
+                SetRect(_fldCrwShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldCrwChartBtn = CreateButton(crwcUl.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crwChartCmdUl));
+                SetRect(_fldCrwChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

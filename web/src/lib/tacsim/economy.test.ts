@@ -367,6 +367,8 @@ import {
   buildUnderwritingConductQualificationRulesAdvisor,
   buildRelayCommerceReservationRulesAdvisor,
   buildRelayFoundryBlanksRulesAdvisor,
+  buildFieldCarrierAdmissionRulesAdvisor,
+  buildFieldCrewCustodyExtractionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9564,5 +9566,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fnd.checkRelayPairCommand).toBe("+relaypair");
     expect(fnd.checkRelayStockCommand).toBe("+relaypair/stock");
     expect(fnd.checkRelayFleetCommand).toBe("+relayfleet");
+  });
+
+  it("Wave UL: computes field carrier pad admission rules and crew custody/extraction/treatment rules", () => {
+    // 1. Field Carrier Pad Admission, Cell Unstack & Live Leave-Behind Lift
+    const car = buildFieldCarrierAdmissionRulesAdvisor({});
+    expect(car.status).toBe("field_carrier_admission_rules_ready");
+    expect(car.padSpreadRadiusCells).toBe(8);
+    expect(car.admissionUnstackRadiusCells).toBe(4);
+    expect(car.queuedDepartureBlockedRequiresLiveLeaveConfirm).toBe(true);
+    expect(car.carrierMindAlwaysHoldsAndNeverLifts).toBe(true);
+    expect(car.departureRefusalPreservesFogOfWar).toBe(true);
+    expect(car.rules).toHaveLength(3);
+    expect(car.checkShipCommand).toBe("+ship");
+    expect(car.checkTvCommand).toBe("+tv");
+    expect(car.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Field Crew Condition, Custody Gate, Extraction & Port Medical Treatment
+    const crw = buildFieldCrewCustodyExtractionRulesAdvisor({});
+    expect(crw.status).toBe("field_crew_custody_extraction_rules_ready");
+    expect(crw.controlSectionsCount).toBe(3);
+    expect(crw.locationVariantsCount).toBe(6);
+    expect(crw.fallbackExtractionPort).toBe("stickney");
+    expect(crw.leavingPortResetsTreatmentClockInFull).toBe(true);
+    expect(crw.nonFriendLoadCapturesPcReturnsHiredNpcToPool).toBe(true);
+    expect(crw.rules).toHaveLength(3);
+    expect(crw.checkCrewCommand).toBe("+sortie/crew");
+    expect(crw.checkShipCommand).toBe("+ship");
+    expect(crw.checkChartCommand).toBe("+chart");
   });
 });

@@ -29604,6 +29604,50 @@ namespace TacSim.UI
             plan.Rules.Add(new RelayFoundryBlanksRuleRow { Id = "physical_halves_cradle_retention_and_ram_proposal_safety", Label = "Conserved Pair Halves, Dismounted Cradle Retention & Loss-Free RAM Proposals", ValueText = "2 titled cargo halves per pair · removed Fleet pairs keep cradles for remount · RAM proposals safe", Detail = "Each fabricated pair mints two unique physical cargo halves tracked through title and installation; removed Fleet pairs retain their original dismounted cradles for checked remounting, and losing a RAM-only offer proposal never loses inputs or completed fabrications." });
             return plan;
         }
+
+        public static FieldCarrierAdmissionRulesPlan BuildFieldCarrierAdmissionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldCarrierAdmissionRulesPlan
+            {
+                PadSpreadRadiusCells = 8,
+                AdmissionUnstackRadiusCells = 4,
+                QueuedDepartureBlockedRequiresLiveLeaveConfirm = true,
+                CarrierMindAlwaysHoldsAndNeverLifts = true,
+                DepartureRefusalPreservesFogOfWar = true,
+                Status = "field_carrier_admission_rules_ready",
+                StatusLabel = "8-Cell Pad Spread · 4-Cell Unstack · Live Leave= Lift Only · Mind Holds · Fog-Safe Refusal",
+                AdvisoryNote = "Carriers on promoted pads admit as shootable field units within 8 pad cells (unstacking co-located rigs within 4 cells), hold position on mind control without self-lifting, reject queued departures in favor of live leave-behind lifts, and reveal only own/party units in refusals.",
+                CheckShipCommand = "+ship",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new FieldCarrierAdmissionRuleRow { Id = "carrier_pad_spread_and_ramp_unit_unstack_at_admission", Label = "Carrier Pad Spread (8 Cells) & Co-Located Rig Unstack (4 Cells) at Admission", ValueText = "PAD_SPREAD_CELLS = 8 · UNSTACK_CELLS = 4 · Chebyshev nearest ring · shootable from pulse 1", Detail = "Program carriers settled on a promoted site pad enter the field shootable from pulse 1 (spreading within 8 Chebyshev cells of the pad center), while rigs sharing a ramp cell part automatically onto free passable cells within 4 cells before check-out." });
+            plan.Rules.Add(new FieldCarrierAdmissionRuleRow { Id = "queued_departure_refused_live_leave_behind_and_fog_of_war", Label = "Queued Departure Blocked Mid-Field — Live Leave-Behind Naming Own Units Only", ValueText = "Queued sailing blocked · live lift requires leave= naming own/party rigs · zero enemy leak", Detail = "A queued departure never takes a carrier out of an active field; mid-field lift requires a live lift confirmation naming every unit left behind, and refusal text lists only the carrier's own or party rigs to preserve fog of war." });
+            plan.Rules.Add(new FieldCarrierAdmissionRuleRow { Id = "carrier_mind_always_holds_mid_field_launches_and_half_tonnage_tow", Label = "Carrier Mind Holds on Pad, Mid-Field Launches Join at Ramp & Half-Tonnage Tow Floor", ValueText = "Carrier flown on Hold (answers fire only, never lifts) · rejected ramp joins retry next tick", Detail = "A carrier in a field is always flown on Hold (answering only attackers and never self-lifting), mid-field bay launches join at the ramp with retry on kernel refusal, and towing a carrier requires a tug of at least half its tonnage." });
+            return plan;
+        }
+
+        public static FieldCrewCustodyExtractionRulesPlan BuildFieldCrewCustodyExtractionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldCrewCustodyExtractionRulesPlan
+            {
+                ControlSectionsCount = 3,
+                LocationVariantsCount = 6,
+                FallbackExtractionPort = "stickney",
+                LeavingPortResetsTreatmentClockInFull = true,
+                NonFriendLoadCapturesPcReturnsHiredNpcToPool = true,
+                Status = "field_crew_custody_extraction_rules_ready",
+                StatusLabel = "3 Control Sections · 6 Locations · Fallback stickney · Non-Friend Capture · Leaving Resets Treatment",
+                AdvisoryNote = "Field crew state tracks 3 control sections (head, cockpit, bridge) across 6 authoritative locations, lifts voluntary extractions to the last port (fallback stickney), captures PCs loaded by non-friends while returning hired NPCs to their pool, and runs free port medical treatment that resets in full if you leave port early.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new FieldCrewCustodyExtractionRuleRow { Id = "control_section_crew_condition_and_six_location_states", Label = "3 Control Sections (Head/Cockpit/Bridge) & 6 Authoritative Crew Location States", ValueText = "Fit / Injured / Incapacitated · 6 locations (Unit, Carrier, Stranded, Port, Captured, Processing)", Detail = "Damaging or destroying a rig's head, cockpit, or bridge injures or immediately incapacitates an aboard pilot (handing control to the mind on the kill pulse), while check-ins keep the worse condition and remote console operators stay Fit." });
+            plan.Rules.Add(new FieldCrewCustodyExtractionRuleRow { Id = "voluntary_extraction_stickney_fallback_and_non_friend_capture", Label = "Voluntary Extraction to Last Port (Stickney Fallback) & Non-Friend Load Capture", ValueText = "No forced timeout · fallback port stickney · non-friend load captures PCs, returns NPCs to hire hall", Detail = "Stranded or incapacitated pilots request extraction voluntarily to their last IC port (fallback stickney, paused by W-clock freeze and deferred for Friend recovery flights), whereas non-friend casualty loading holds PCs captive aboard the salvor's carrier and returns hired NPCs directly to their hire pool room." });
+            plan.Rules.Add(new FieldCrewCustodyExtractionRuleRow { Id = "free_port_medical_treatment_and_early_departure_clock_reset", Label = "Free Port Treatment Accelerated by Medical Beds — Leaving Port Resets Full Clock", ValueText = "Zero skill/cost · faster with open port medical bed · stepping off-port resets treatment in full", Detail = "Injured or incapacitated characters recover at any IC port at zero cost and no skill check (accelerated when a port medical bed is available, upgrading mid-wait if a bed frees), but leaving port rooms before completion cancels progress and restarts the full clock at the next port." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39314,5 +39358,53 @@ namespace TacSim.UI
         public string CheckRelayPairCommand = "+relaypair";
         public string CheckRelayStockCommand = "+relaypair/stock";
         public string CheckRelayFleetCommand = "+relayfleet";
+    }
+
+    public sealed class FieldCarrierAdmissionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldCarrierAdmissionRulesPlan
+    {
+        public int PadSpreadRadiusCells = 8;
+        public int AdmissionUnstackRadiusCells = 4;
+        public bool QueuedDepartureBlockedRequiresLiveLeaveConfirm = true;
+        public bool CarrierMindAlwaysHoldsAndNeverLifts = true;
+        public bool DepartureRefusalPreservesFogOfWar = true;
+        public List<FieldCarrierAdmissionRuleRow> Rules { get; } = new List<FieldCarrierAdmissionRuleRow>();
+        public string Status = "field_carrier_admission_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class FieldCrewCustodyExtractionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldCrewCustodyExtractionRulesPlan
+    {
+        public int ControlSectionsCount = 3;
+        public int LocationVariantsCount = 6;
+        public string FallbackExtractionPort = "stickney";
+        public bool LeavingPortResetsTreatmentClockInFull = true;
+        public bool NonFriendLoadCapturesPcReturnsHiredNpcToPool = true;
+        public List<FieldCrewCustodyExtractionRuleRow> Rules { get; } = new List<FieldCrewCustodyExtractionRuleRow>();
+        public string Status = "field_crew_custody_extraction_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
     }
 }
