@@ -714,6 +714,8 @@
     buildOrgUnitAuthorityValidatorRulesAdvisor,
     buildPropagationServicePolicyRulesAdvisor,
     buildPropagationFieldTransportRulesAdvisor,
+    buildRollConductTrialBoundsRulesAdvisor,
+    buildRollRatingScoreTallyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4768,6 +4770,12 @@
   );
   const livePropagationFieldTransportRules = $derived(
     buildPropagationFieldTransportRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollConductTrialBoundsRules = $derived(
+    buildRollConductTrialBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollRatingScoreTallyRules = $derived(
+    buildRollRatingScoreTallyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27111,6 +27119,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationFieldTransportRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Role-Trial Conduct Publication Bounds (60 Reps · 120s Cap · 4,096 Trials)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollConductTrialBoundsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollConductTrialBoundsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollConductTrialBoundsRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll conduct trial bounds wire records never forge proof 8192 job 4096 execution and result bytes 262144 artifact bytes 60 repetitions 120000 ms sim cap and 4096 max trials">
+                  <div class="order-card-head">
+                    <strong>Conduct Trial Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollConductTrialBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollConductTrialBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Procurement Rating Score &amp; Mergeable Page Tally (3 Classes · Trial Win Permille)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollRatingScoreTallyRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollRatingScoreTallyRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollRatingScoreTallyRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll rating score lowest passing class I through III zero budget exceeded trial win permille live at ranking time and order independent mergeable page tally">
+                  <div class="order-card-head">
+                    <strong>Rating Score &amp; Tally</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollRatingScoreTallyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollRatingScoreTallyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

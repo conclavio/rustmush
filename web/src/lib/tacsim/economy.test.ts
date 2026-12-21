@@ -639,6 +639,8 @@ import {
   buildOrgUnitAuthorityValidatorRulesAdvisor,
   buildPropagationServicePolicyRulesAdvisor,
   buildPropagationFieldTransportRulesAdvisor,
+  buildRollConductTrialBoundsRulesAdvisor,
+  buildRollRatingScoreTallyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14121,5 +14123,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ftr.checkPlansCommand).toBe("+sortie/plans");
     expect(ftr.checkCrewCommand).toBe("+sortie/crew");
     expect(ftr.checkRelayFleetCommand).toBe("+relayfleet");
+  });
+
+  it("Wave ZR: exposes Role-Trial Conduct Publication Bounds and Procurement Rating Score Tally rules", () => {
+    // 1. Role-Trial Conduct Publication Bounds
+    const cnd = buildRollConductTrialBoundsRulesAdvisor({});
+    expect(cnd.status).toBe("roll_conduct_trial_bounds_rules_ready");
+    expect(cnd.jobBytesLimit).toBe(8192);
+    expect(cnd.executionBytesLimit).toBe(4096);
+    expect(cnd.resultBytesLimit).toBe(4096);
+    expect(cnd.maxTrials).toBe(4096);
+    expect(cnd.maxResultArtifactBytes).toBe(262144);
+    expect(cnd.repetitions).toBe(60);
+    expect(cnd.maximumSimulationMs).toBe(120000);
+    expect(cnd.wireRecordsCannotForgeConductTrialProof).toBe(true);
+    expect(cnd.rules).toHaveLength(3);
+    expect(cnd.checkMindsCommand).toBe("+minds");
+    expect(cnd.checkMarketCommand).toBe("+market");
+    expect(cnd.checkCoopCommand).toBe("+coop");
+
+    // 2. Procurement Rating Score & Mergeable Page Tally
+    const rtg = buildRollRatingScoreTallyRulesAdvisor({});
+    expect(rtg.status).toBe("roll_rating_score_tally_rules_ready");
+    expect(rtg.ratingClassesCount).toBe(3);
+    expect(rtg.permilleScale).toBe(1000);
+    expect(rtg.selectsLowestPassingClassZeroBudgetExceeded).toBe(true);
+    expect(rtg.countsOnlyTrialCaseWinsComputedAtRankingTime).toBe(true);
+    expect(rtg.orderIndependentMergeableAcrossDisjointOwnerPages).toBe(true);
+    expect(rtg.rules).toHaveLength(3);
+    expect(rtg.checkMindsCommand).toBe("+minds");
+    expect(rtg.checkMarketCommand).toBe("+market");
+    expect(rtg.checkCreditCommand).toBe("+credit");
   });
 });
