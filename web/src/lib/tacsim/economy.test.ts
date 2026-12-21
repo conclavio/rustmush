@@ -505,6 +505,8 @@ import {
   buildMindThinkContextRulesAdvisor,
   buildDraftHoldingsRulesAdvisor,
   buildMindThinkPoolRulesAdvisor,
+  buildMindAuthorChecksRulesAdvisor,
+  buildCenterComputePoolRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11797,5 +11799,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pl.checkMindsCommand).toBe("+minds");
     expect(pl.checkCoreCommand).toBe("+core");
     expect(pl.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave XC: exposes author picture checks (6 probes, 2 workers, 8 slots, 120s TTL) and center compute pool (500k/1k/120k, 12v12 Class III) rules", () => {
+    // 1. Workshop Author Picture Checks
+    const chk = buildMindAuthorChecksRulesAdvisor({});
+    expect(chk.status).toBe("mind_author_picture_checks_rules_ready");
+    expect(chk.isolatedPicturesCount).toBe(6);
+    expect(chk.workshopWorkerCount).toBe(2);
+    expect(chk.maxConcurrentJobs).toBe(8);
+    expect(chk.resultTtlSeconds).toBe(120);
+    expect(chk.disposableSandboxAndProbeArenaPerPicture).toBe(true);
+    expect(chk.checksOperatorMaxClassAndBTreeFirstProfile).toBe(true);
+    expect(chk.rules).toHaveLength(3);
+    expect(chk.checkMindsCommand).toBe("+minds");
+    expect(chk.checkPlansCommand).toBe("+sortie/plans");
+    expect(chk.checkCoreCommand).toBe("+core");
+
+    // 2. Center Compute Pool Admission
+    const pol = buildCenterComputePoolRulesAdvisor({});
+    expect(pol.status).toBe("center_compute_pool_admission_rules_ready");
+    expect(pol.stockPoolBaseOpsPerSecond).toBe(500000);
+    expect(pol.stockPoolPerUnitOpsPerSecond).toBe(1000);
+    expect(pol.stockPoolFloorOpsPerSecond).toBe(120000);
+    expect(pol.maxSlotsPerSide).toBe(12);
+    expect(pol.stock12v12Class3SideLoadOps).toBe(216000);
+    expect(pol.countsClassCeilingsNeverMeasuredUse).toBe(true);
+    expect(pol.checkedAtChoiceAndLastCheckoutGate).toBe(true);
+    expect(pol.rules).toHaveLength(3);
+    expect(pol.checkMindsCommand).toBe("+minds");
+    expect(pol.checkCoreCommand).toBe("+core");
+    expect(pol.checkTvCommand).toBe("+tv");
   });
 });

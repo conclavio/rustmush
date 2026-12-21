@@ -2661,6 +2661,15 @@ namespace TacSim.UI
         private Button _mndPlTvBtn;
         public DraftHoldingsRulesPlan LatestDraftHoldingsRules { get; private set; }
         public MindThinkPoolRulesPlan LatestMindThinkPoolRules { get; private set; }
+        // Wave XC (PR 242): Six Isolated Author Picture Checks + Center Compute Pool Admission
+        private Button _mndChkMindsBtn;
+        private Button _mndChkPlansBtn;
+        private Button _mndChkCoreBtn;
+        private Button _mchPolMindsBtn;
+        private Button _mchPolCoreBtn;
+        private Button _mchPolTvBtn;
+        public MindAuthorChecksRulesPlan LatestMindAuthorChecksRules { get; private set; }
+        public CenterComputePoolRulesPlan LatestCenterComputePoolRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5179,6 +5188,12 @@ namespace TacSim.UI
                 "mnd_pl_minds" => _mndPlMindsBtn,
                 "mnd_pl_core" => _mndPlCoreBtn,
                 "mnd_pl_tv" => _mndPlTvBtn,
+                "mnd_chk_minds" => _mndChkMindsBtn,
+                "mnd_chk_plans" => _mndChkPlansBtn,
+                "mnd_chk_core" => _mndChkCoreBtn,
+                "mch_pol_minds" => _mchPolMindsBtn,
+                "mch_pol_core" => _mchPolCoreBtn,
+                "mch_pol_tv" => _mchPolTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8282,6 +8297,14 @@ namespace TacSim.UI
             _mndPlMindsBtn = null;
             _mndPlCoreBtn = null;
             _mndPlTvBtn = null;
+            LatestMindAuthorChecksRules = null;
+            LatestCenterComputePoolRules = null;
+            _mndChkMindsBtn = null;
+            _mndChkPlansBtn = null;
+            _mndChkCoreBtn = null;
+            _mchPolMindsBtn = null;
+            _mchPolCoreBtn = null;
+            _mchPolTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14912,6 +14935,14 @@ namespace TacSim.UI
             _mndPlMindsBtn = null;
             _mndPlCoreBtn = null;
             _mndPlTvBtn = null;
+            LatestMindAuthorChecksRules = null;
+            LatestCenterComputePoolRules = null;
+            _mndChkMindsBtn = null;
+            _mndChkPlansBtn = null;
+            _mndChkCoreBtn = null;
+            _mchPolMindsBtn = null;
+            _mchPolCoreBtn = null;
+            _mchPolTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24029,6 +24060,37 @@ namespace TacSim.UI
                 SetRect(_mndPlCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndPlTvBtn = CreateButton(plcXb.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plTvCmdXb));
                 SetRect(_mndPlTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XC (PR 242): Six Isolated Author Picture Checks + Center Compute Pool Admission
+                LatestMindAuthorChecksRules = TacSimEconomyParsers.BuildMindAuthorChecksRulesAdvisor(tradeForIndustry);
+                var chkXc = LatestMindAuthorChecksRules;
+                var chkcXc = CreateCardRow(_industryOrderCardsRoot, "MindAuthorChecksRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var chklXc = CreateText(chkcXc.transform, $"[AUTHOR CHECKS: {chkXc.StatusLabel}] {chkXc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(chklXc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string chkMindsCmdXc = chkXc.CheckMindsCommand;
+                string chkPlansCmdXc = chkXc.CheckPlansCommand;
+                string chkCoreCmdXc = chkXc.CheckCoreCommand;
+                _mndChkMindsBtn = CreateButton(chkcXc.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(chkMindsCmdXc));
+                SetRect(_mndChkMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndChkPlansBtn = CreateButton(chkcXc.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(chkPlansCmdXc));
+                SetRect(_mndChkPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndChkCoreBtn = CreateButton(chkcXc.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(chkCoreCmdXc));
+                SetRect(_mndChkCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCenterComputePoolRules = TacSimEconomyParsers.BuildCenterComputePoolRulesAdvisor(tradeForIndustry);
+                var polXc = LatestCenterComputePoolRules;
+                var polcXc = CreateCardRow(_industryOrderCardsRoot, "CenterComputePoolRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var pollXc = CreateText(polcXc.transform, $"[COMPUTE POOL: {polXc.StatusLabel}] {polXc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pollXc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string polMindsCmdXc = polXc.CheckMindsCommand;
+                string polCoreCmdXc = polXc.CheckCoreCommand;
+                string polTvCmdXc = polXc.CheckTvCommand;
+                _mchPolMindsBtn = CreateButton(polcXc.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(polMindsCmdXc));
+                SetRect(_mchPolMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mchPolCoreBtn = CreateButton(polcXc.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polCoreCmdXc));
+                SetRect(_mchPolCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mchPolTvBtn = CreateButton(polcXc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polTvCmdXc));
+                SetRect(_mchPolTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

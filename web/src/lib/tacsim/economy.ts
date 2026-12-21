@@ -53310,3 +53310,135 @@ export function buildMindThinkPoolRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave XC (PR 242): Six Isolated Author Picture Checks + Center Compute Pool Admission ──
+
+export interface MindAuthorChecksRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindAuthorChecksRulesPlan {
+  isolatedPicturesCount: number;
+  workshopWorkerCount: number;
+  maxConcurrentJobs: number;
+  resultTtlSeconds: number;
+  disposableSandboxAndProbeArenaPerPicture: boolean;
+  checksOperatorMaxClassAndBTreeFirstProfile: boolean;
+  rules: MindAuthorChecksRuleRow[];
+  status: "mind_author_picture_checks_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindAuthorChecksRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindAuthorChecksRulesPlan {
+  const rules: MindAuthorChecksRuleRow[] = [
+    {
+      id: "six_content_backed_pictures_across_empty_hostile_and_hurt_armed_pairs",
+      label: "6 Isolated Author Check Pictures — Empty, Hostile450 & HurtTwo (Unarmed + Armed)",
+      valueText: "3 scenarios × 2 weapon states (unarmed/armed) · Fresh ProbeArena & empty memory per picture",
+      detail: "Workshop author checks evaluate a working copy against 6 fixed content-backed pictures (Empty, Hostile450, and HurtTwo, each unarmed and armed) inside fresh ProbeArenas with zero live World, arena, or persistence handles.",
+    },
+    {
+      id: "dedicated_bounded_workshop_executor_with_disposable_sandbox_per_request",
+      label: "Dedicated Workshop Executor (2 Workers · 8 Job Slots · 120 s Result TTL) & Disposable Sandbox",
+      valueText: "Pending results share 8 slots · Sandbox & AST die with request · Never pollutes live runner cache",
+      detail: "Author checks run on a separate 2-worker, 8-slot workshop executor (120-second result TTL where pending results occupy slots) using a fresh disposable Sandbox per request so drafts never evict or populate the shared execution cache.",
+    },
+    {
+      id: "enforces_current_abi_class_cap_and_bounded_observation_reports",
+      label: "Validates Current ABI, Class I-III Cap & Bounded Observation Reports Only",
+      valueText: "Checks operator max_class & all profiles (opens on BTree-first) · Returns ops, fees, intents, faults & refusals only",
+      detail: "Checks reject Class 0 and stale ABIs, validate every declared profile against configured caps, flag operator max_class violations, and return only bounded PictureReport metrics—never raw memory or source text.",
+    },
+  ];
+  return {
+    isolatedPicturesCount: 6,
+    workshopWorkerCount: 2,
+    maxConcurrentJobs: 8,
+    resultTtlSeconds: 120,
+    disposableSandboxAndProbeArenaPerPicture: true,
+    checksOperatorMaxClassAndBTreeFirstProfile: true,
+    rules,
+    status: "mind_author_picture_checks_rules_ready",
+    statusLabel: "6 Probe Pictures (3×2) · 2 Workshop Workers · 8 Slots · 120 s TTL · Disposable Sandbox",
+    advisoryNote:
+      "Workshop mind checks test drafts across 6 isolated content-backed pictures (Empty, Hostile450, HurtTwo; unarmed and armed) on a dedicated 2-worker / 8-slot / 120 s TTL executor with disposable ProbeArenas and sandboxes that never touch live World state or shared caches.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface CenterComputePoolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CenterComputePoolRulesPlan {
+  stockPoolBaseOpsPerSecond: number;
+  stockPoolPerUnitOpsPerSecond: number;
+  stockPoolFloorOpsPerSecond: number;
+  maxSlotsPerSide: number;
+  stock12v12Class3SideLoadOps: number;
+  countsClassCeilingsNeverMeasuredUse: boolean;
+  checkedAtChoiceAndLastCheckoutGate: boolean;
+  rules: CenterComputePoolRuleRow[];
+  status: "center_compute_pool_admission_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildCenterComputePoolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CenterComputePoolRulesPlan {
+  const rules: CenterComputePoolRuleRow[] = [
+    {
+      id: "deterministic_pool_formula_500k_minus_1k_per_unit_floored_at_120k",
+      label: "Deterministic Allotment: max(120,000, 500,000 - 1,000 × units) Ops/Sim Second",
+      valueText: "476,000 ops/s at 24 units · 200,000 at 300 units · 120,000 floor from 380 units up",
+      detail: "Every simulator task receives a deterministic compute pool max(floor, base - per_unit * units) over stock keys (500,000 base, 1,000 per unit, 120,000 floor), guaranteeing no purchase or load can break the sim lens.",
+    },
+    {
+      id: "even_side_split_counting_class_ceilings_fits_full_12v12_class_iii",
+      label: "50/50 Per-Side Split Counting Class Ceilings — Stock Fits Full 12v12 Class III",
+      valueText: "Class ceilings: 400 / 1,500 / 6,000 / 18,000 ops/s · 12 Class III = 216,000 <= 238,000 half",
+      detail: "Each side receives half of the pool spoken for first-come in slot order using every hull's sealed class ceiling (never measured usage), including fill hulls; on stock constants a full 12v12 of Class III (216,000/side) fits inside its 238,000 half.",
+    },
+    {
+      id: "enforced_proactively_at_lobby_choice_and_final_checkout_gate_with_exact_arithmetic",
+      label: "Checked at Every Lobby Choice & Final Checkout Gate — Refuses With Exact Arithmetic",
+      valueText: "PoolRefusal reports hull load, side half & already spoken ops · Zero writes on refusal · Release stays unconditional",
+      detail: "Prospective admission re-runs on every roster, chassis, mind, class, mode, and fill choice and again as checkout's final gate before the first write—naming the exact hull load, side half, and spoken total while keeping slot release unconditional.",
+    },
+  ];
+  return {
+    stockPoolBaseOpsPerSecond: 500000,
+    stockPoolPerUnitOpsPerSecond: 1000,
+    stockPoolFloorOpsPerSecond: 120000,
+    maxSlotsPerSide: 12,
+    stock12v12Class3SideLoadOps: 216000,
+    countsClassCeilingsNeverMeasuredUse: true,
+    checkedAtChoiceAndLastCheckoutGate: true,
+    rules,
+    status: "center_compute_pool_admission_rules_ready",
+    statusLabel: "500k - 1k/Unit (120k Floor) · 50/50 Side Split · Class Ceilings Only · Fits 12v12 Class III",
+    advisoryNote:
+      "The simulator center allots max(120,000, 500,000 - 1,000 × units) ops/s split 50/50 across sides first-come by sealed class ceilings (400–18,000 ops/s), fitting a full stock 12v12 Class III (216,000 vs 238,000 half) while gating every lobby choice and final checkout atomically.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkTvCommand: "+tv",
+  };
+}

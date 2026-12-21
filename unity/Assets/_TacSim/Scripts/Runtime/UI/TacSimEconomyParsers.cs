@@ -32803,6 +32803,53 @@ namespace TacSim.UI
             plan.Rules.Add(new MindThinkPoolRuleRow { Id = "escaped_worker_panic_fails_whole_batch_and_voids_match_preserving_thread", Label = "Escaped Worker Panic Fails Whole Batch & Voids Match While Keeping Thread Alive", ValueText = "Sandbox panics fault normally · Escaped runner panic returns BatchFailed (unit, think_seq) -> Void match", Detail = "While sandbox-caught panics follow the runner fault label rule, any panic escaping a runner on a worker thread is caught to preserve the worker, fails the batch whole with BatchFailed, and voids the match cleanly." });
             return plan;
         }
+
+        public static MindAuthorChecksRulesPlan BuildMindAuthorChecksRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindAuthorChecksRulesPlan
+            {
+                IsolatedPicturesCount = 6,
+                WorkshopWorkerCount = 2,
+                MaxConcurrentJobs = 8,
+                ResultTtlSeconds = 120,
+                DisposableSandboxAndProbeArenaPerPicture = true,
+                ChecksOperatorMaxClassAndBTreeFirstProfile = true,
+                Status = "mind_author_picture_checks_rules_ready",
+                StatusLabel = "6 Probe Pictures (3×2) · 2 Workshop Workers · 8 Slots · 120 s TTL · Disposable Sandbox",
+                AdvisoryNote = "Workshop mind checks test drafts across 6 isolated content-backed pictures (Empty, Hostile450, HurtTwo; unarmed and armed) on a dedicated 2-worker / 8-slot / 120 s TTL executor with disposable ProbeArenas and sandboxes that never touch live World state or shared caches.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindAuthorChecksRuleRow { Id = "six_content_backed_pictures_across_empty_hostile_and_hurt_armed_pairs", Label = "6 Isolated Author Check Pictures — Empty, Hostile450 & HurtTwo (Unarmed + Armed)", ValueText = "3 scenarios × 2 weapon states (unarmed/armed) · Fresh ProbeArena & empty memory per picture", Detail = "Workshop author checks evaluate a working copy against 6 fixed content-backed pictures (Empty, Hostile450, and HurtTwo, each unarmed and armed) inside fresh ProbeArenas with zero live World, arena, or persistence handles." });
+            plan.Rules.Add(new MindAuthorChecksRuleRow { Id = "dedicated_bounded_workshop_executor_with_disposable_sandbox_per_request", Label = "Dedicated Workshop Executor (2 Workers · 8 Job Slots · 120 s Result TTL) & Disposable Sandbox", ValueText = "Pending results share 8 slots · Sandbox & AST die with request · Never pollutes live runner cache", Detail = "Author checks run on a separate 2-worker, 8-slot workshop executor (120-second result TTL where pending results occupy slots) using a fresh disposable Sandbox per request so drafts never evict or populate the shared execution cache." });
+            plan.Rules.Add(new MindAuthorChecksRuleRow { Id = "enforces_current_abi_class_cap_and_bounded_observation_reports", Label = "Validates Current ABI, Class I-III Cap & Bounded Observation Reports Only", ValueText = "Checks operator max_class & all profiles (opens on BTree-first) · Returns ops, fees, intents, faults & refusals only", Detail = "Checks reject Class 0 and stale ABIs, validate every declared profile against configured caps, flag operator max_class violations, and return only bounded PictureReport metrics—never raw memory or source text." });
+            return plan;
+        }
+
+        public static CenterComputePoolRulesPlan BuildCenterComputePoolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CenterComputePoolRulesPlan
+            {
+                StockPoolBaseOpsPerSecond = 500000,
+                StockPoolPerUnitOpsPerSecond = 1000,
+                StockPoolFloorOpsPerSecond = 120000,
+                MaxSlotsPerSide = 12,
+                Stock12v12Class3SideLoadOps = 216000,
+                CountsClassCeilingsNeverMeasuredUse = true,
+                CheckedAtChoiceAndLastCheckoutGate = true,
+                Status = "center_compute_pool_admission_rules_ready",
+                StatusLabel = "500k - 1k/Unit (120k Floor) · 50/50 Side Split · Class Ceilings Only · Fits 12v12 Class III",
+                AdvisoryNote = "The simulator center allots max(120,000, 500,000 - 1,000 × units) ops/s split 50/50 across sides first-come by sealed class ceilings (400–18,000 ops/s), fitting a full stock 12v12 Class III (216,000 vs 238,000 half) while gating every lobby choice and final checkout atomically.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new CenterComputePoolRuleRow { Id = "deterministic_pool_formula_500k_minus_1k_per_unit_floored_at_120k", Label = "Deterministic Allotment: max(120,000, 500,000 - 1,000 × units) Ops/Sim Second", ValueText = "476,000 ops/s at 24 units · 200,000 at 300 units · 120,000 floor from 380 units up", Detail = "Every simulator task receives a deterministic compute pool max(floor, base - per_unit * units) over stock keys (500,000 base, 1,000 per unit, 120,000 floor), guaranteeing no purchase or load can break the sim lens." });
+            plan.Rules.Add(new CenterComputePoolRuleRow { Id = "even_side_split_counting_class_ceilings_fits_full_12v12_class_iii", Label = "50/50 Per-Side Split Counting Class Ceilings — Stock Fits Full 12v12 Class III", ValueText = "Class ceilings: 400 / 1,500 / 6,000 / 18,000 ops/s · 12 Class III = 216,000 <= 238,000 half", Detail = "Each side receives half of the pool spoken for first-come in slot order using every hull's sealed class ceiling (never measured usage), including fill hulls; on stock constants a full 12v12 of Class III (216,000/side) fits inside its 238,000 half." });
+            plan.Rules.Add(new CenterComputePoolRuleRow { Id = "enforced_proactively_at_lobby_choice_and_final_checkout_gate_with_exact_arithmetic", Label = "Checked at Every Lobby Choice & Final Checkout Gate — Refuses With Exact Arithmetic", ValueText = "PoolRefusal reports hull load, side half & already spoken ops · Zero writes on refusal · Release stays unconditional", Detail = "Prospective admission re-runs on every roster, chassis, mind, class, mode, and fill choice and again as checkout's final gate before the first write—naming the exact hull load, side half, and spoken total while keeping slot release unconditional." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45983,6 +46030,57 @@ namespace TacSim.UI
         public bool ArenaLibraryIsolatedFromPoolModule = true;
         public List<MindThinkPoolRuleRow> Rules { get; } = new List<MindThinkPoolRuleRow>();
         public string Status = "mind_think_pool_fifo_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class MindAuthorChecksRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindAuthorChecksRulesPlan
+    {
+        public int IsolatedPicturesCount = 6;
+        public int WorkshopWorkerCount = 2;
+        public int MaxConcurrentJobs = 8;
+        public int ResultTtlSeconds = 120;
+        public bool DisposableSandboxAndProbeArenaPerPicture = true;
+        public bool ChecksOperatorMaxClassAndBTreeFirstProfile = true;
+        public List<MindAuthorChecksRuleRow> Rules { get; } = new List<MindAuthorChecksRuleRow>();
+        public string Status = "mind_author_picture_checks_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class CenterComputePoolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CenterComputePoolRulesPlan
+    {
+        public int StockPoolBaseOpsPerSecond = 500000;
+        public int StockPoolPerUnitOpsPerSecond = 1000;
+        public int StockPoolFloorOpsPerSecond = 120000;
+        public int MaxSlotsPerSide = 12;
+        public int Stock12v12Class3SideLoadOps = 216000;
+        public bool CountsClassCeilingsNeverMeasuredUse = true;
+        public bool CheckedAtChoiceAndLastCheckoutGate = true;
+        public List<CenterComputePoolRuleRow> Rules { get; } = new List<CenterComputePoolRuleRow>();
+        public string Status = "center_compute_pool_admission_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckMindsCommand = "+minds";

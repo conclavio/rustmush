@@ -580,6 +580,8 @@
     buildMindThinkContextRulesAdvisor,
     buildDraftHoldingsRulesAdvisor,
     buildMindThinkPoolRulesAdvisor,
+    buildMindAuthorChecksRulesAdvisor,
+    buildCenterComputePoolRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4232,6 +4234,12 @@
   );
   const liveMindThinkPoolRules = $derived(
     buildMindThinkPoolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindAuthorChecksRules = $derived(
+    buildMindAuthorChecksRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCenterComputePoolRules = $derived(
+    buildCenterComputePoolRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23359,6 +23367,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindThinkPoolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Author Picture Checks (6 Isolated Probes &amp; Disposable Sandbox)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindAuthorChecksRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindAuthorChecksRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindAuthorChecksRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop author picture checks 6 isolated probes empty hostile450 hurttwo 2 workers 8 slots 120s ttl and disposable sandbox rules">
+                  <div class="order-card-head">
+                    <strong>Author Picture Checks</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindAuthorChecksRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindAuthorChecksRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Center Compute Pool Admission (50/50 Split &amp; Class Ceilings)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCenterComputePoolRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCenterComputePoolRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCenterComputePoolRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="simulator center compute pool 500k minus 1k per unit 120k floor 50 50 side split class ceilings and atomic checkout admission rules">
+                  <div class="order-card-head">
+                    <strong>Center Compute Pool</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCenterComputePoolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCenterComputePoolRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
