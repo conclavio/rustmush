@@ -452,6 +452,8 @@
     buildMindVerifiedResimulationRulesAdvisor,
     buildMindOrderLossProbesRulesAdvisor,
     buildUnwarrantedRegistryChronicleRulesAdvisor,
+    buildWorkshopForkMaterialReaderRulesAdvisor,
+    buildWorkshopAuthoredDraftAccessRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3720,6 +3722,12 @@
   );
   const liveUnwarrantedRegistryChronicleRules = $derived(
     buildUnwarrantedRegistryChronicleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveWorkshopForkMaterialReaderRules = $derived(
+    buildWorkshopForkMaterialReaderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveWorkshopAuthoredDraftAccessRules = $derived(
+    buildWorkshopAuthoredDraftAccessRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19775,6 +19783,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveUnwarrantedRegistryChronicleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Closed Roll Fork-Material Reader &amp; Source Seam</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopForkMaterialReaderRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopForkMaterialReaderRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopForkMaterialReaderRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop closed roll fork material reader self object principal zero public query editable block and builder digest recheck rules">
+                  <div class="order-card-head">
+                    <strong>Workshop Fork Material Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorkshopForkMaterialReaderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopForkMaterialReaderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Marked-Draft &amp; Saved-Revision Connection-Bound Access</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopAuthoredDraftAccessRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopAuthoredDraftAccessRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopAuthoredDraftAccessRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop authored draft access three modes saved revision edit refusal same dispatch connection lease no marked fallback and fresh job read rules">
+                  <div class="order-card-head">
+                    <strong>Marked-Draft &amp; Revision Access</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorkshopAuthoredDraftAccessRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopAuthoredDraftAccessRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

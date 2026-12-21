@@ -29824,6 +29824,50 @@ namespace TacSim.UI
             plan.Rules.Add(new UnwarrantedRegistryChronicleRuleRow { Id = "chronicle_bounds_dual_replay_guard_and_corrupt_key_hold", Label = "65,536-Hull / 64-Find Ring Cap, Dual Replay Guard & Corrupt-Document Hold", ValueText = "MAX_HULLS = 65,536 · FINDS_PER_HULL = 64 · cursor + tacsim.registry.unwarranted/<hull>/<seq> guard", Detail = "The chronicle caps tracking at 65,536 hulls and 64 ascending findings per hull (draining oldest first), guards against replay via both hull cursor and canon source prefix, and halts chronicling until staff repair if the stored document fails to decode." });
             return plan;
         }
+
+        public static WorkshopForkMaterialReaderRulesPlan BuildWorkshopForkMaterialReaderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorkshopForkMaterialReaderRulesPlan
+            {
+                AllowedRequesterOwner = "roll",
+                RequiresActorSelfObjectPrincipal = true,
+                RejectsPublicQueriesAndEditableSourceParams = true,
+                BuilderRepeatsFullRevisionAndEnvelopeDigestCheck = true,
+                SharesTacsimManifestOwnerReadValidator = true,
+                Status = "workshop_fork_material_reader_rules_ready",
+                StatusLabel = "Requester roll Only · Self Principal Gate · Zero Public/Editable Path · Immutable Digest Recheck",
+                AdvisoryNote = "Workshop mind fork reads run through a closed TacSim OwnerReadService accessible exclusively to roll under the actor's own Object principal, mapping compact identities to bounded immutable bytes with zero public query reach and full builder revision/envelope digest rechecks.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new WorkshopForkMaterialReaderRuleRow { Id = "closed_roll_only_fork_material_owner_read_service", Label = "Closed Roll-Only ForkMaterialReader — Zero Public Query or Editable Source Path", ValueText = "TacSim-owned OwnerReadService · requester == roll only · shared combat-manifest validator", Detail = "ForkMaterialReader registers as a TacSim-owned OwnerReadService restricted exclusively to the roll owner (validated against the current combat manifest); no public query, alternate actor, or editable source parameter can ever invoke it." });
+            plan.Rules.Add(new WorkshopForkMaterialReaderRuleRow { Id = "strict_self_object_principal_check_blocks_impersonation", Label = "Requires Exact Actor Self Object Principal — Rejects Any Delegated Principal", ValueText = "principal == PrincipalId::Object { id: ctx.actor() } · mismatch returns OwnerReadError::Authority", Detail = "Every fork material read demands that both the requester is roll and the acting principal is strictly the actor's own Object principal, refusing any alternate or delegated principal with OwnerReadError::Authority." });
+            plan.Rules.Add(new WorkshopForkMaterialReaderRuleRow { Id = "compact_identity_in_bounded_immutable_bytes_out_with_builder_recheck", Label = "Compact Identity to Bounded Immutable Source Bytes + Builder Digest Recheck", ValueText = "ForkMaterial::read_exact (Integrity on mismatch) · Roll builder re-verifies revision & envelope digests", Detail = "Reads take a compact identity and return bounded immutable source bytes via ForkMaterial::read_exact (failing with Integrity on drift), and the Roll fork builder repeats the full immutable revision and envelope digest check prior to preparation." });
+            return plan;
+        }
+
+        public static WorkshopAuthoredDraftAccessRulesPlan BuildWorkshopAuthoredDraftAccessRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorkshopAuthoredDraftAccessRulesPlan
+            {
+                AccessModesCount = 3,
+                SavedRevisionEditAlwaysRefused = true,
+                MarkedDraftsBoundToSameDispatchConnLease = true,
+                MarkedRefusalNeverFallsBackToOriginalAccess = true,
+                AsyncJobsResolveFreshOperationReadAtCompletion = true,
+                Status = "workshop_authored_draft_access_rules_ready",
+                StatusLabel = "3 Modes (Saved Edit Refused) · Same-Dispatch Conn Lease · Zero Marked Fallback · Fresh Job Reads",
+                AdvisoryNote = "Workshop authored draft access enforces Source/Diff/Edit rules (always refusing edits on saved revisions), binds marked views to the active same-dispatch connection lease without fallback or World retention, and requires async jobs to re-resolve fresh operation reads at completion.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new WorkshopAuthoredDraftAccessRuleRow { Id = "three_access_modes_saved_edit_refusal_and_sha_number_tag_lookup", Label = "3 Access Modes (Source/Diff/Edit) — Saved-Revision Edits Always Refused", ValueText = "Draft + Saved readers · resolves sha: digest, positive rev #, or tag · Edit on saved rev refused", Detail = "Workshop authored access separates Source, Diff, and Edit modes across live drafts and saved revisions (resolved by sha: digest, positive revision number, or named tag), unconditionally refusing Edit attempts against any saved revision." });
+            plan.Rules.Add(new WorkshopAuthoredDraftAccessRuleRow { Id = "same_dispatch_connection_lease_binding_and_no_marked_fallback", Label = "Same-Dispatch Connection-Lease Binding & Zero Fallback on Marked Refusal", ValueText = "Binds (actor, conn, lease) synchronously · never stored in World/paste · marked refusal never falls back", Detail = "Marked draft views bind strictly to the active dispatching connection and lease for the duration of one synchronous command—never retained in executors, paste contexts, or World slots—and a marked access refusal never falls back to original-only source access." });
+            plan.Rules.Add(new WorkshopAuthoredDraftAccessRuleRow { Id = "async_jobs_resolve_fresh_read_and_view_check_guards_stale_edit", Label = "Async Jobs Re-Resolve Operation Reads at Completion & Stale-Edit Recheck", ValueText = "Async jobs keep evidence only (re-read AuthoredDraftRequest::job) · View::check raises StaleEdit on drift", Detail = "Asynchronous workshop jobs store only evidence and perform a fresh operation-specific read upon completion, while View::check re-verifies actor, mind identity, connection lease, and live grant/clock rather than trusting cached data objects." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39774,5 +39818,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class WorkshopForkMaterialReaderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class WorkshopForkMaterialReaderRulesPlan
+    {
+        public string AllowedRequesterOwner = "roll";
+        public bool RequiresActorSelfObjectPrincipal = true;
+        public bool RejectsPublicQueriesAndEditableSourceParams = true;
+        public bool BuilderRepeatsFullRevisionAndEnvelopeDigestCheck = true;
+        public bool SharesTacsimManifestOwnerReadValidator = true;
+        public List<WorkshopForkMaterialReaderRuleRow> Rules { get; } = new List<WorkshopForkMaterialReaderRuleRow>();
+        public string Status = "workshop_fork_material_reader_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class WorkshopAuthoredDraftAccessRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class WorkshopAuthoredDraftAccessRulesPlan
+    {
+        public int AccessModesCount = 3;
+        public bool SavedRevisionEditAlwaysRefused = true;
+        public bool MarkedDraftsBoundToSameDispatchConnLease = true;
+        public bool MarkedRefusalNeverFallsBackToOriginalAccess = true;
+        public bool AsyncJobsResolveFreshOperationReadAtCompletion = true;
+        public List<WorkshopAuthoredDraftAccessRuleRow> Rules { get; } = new List<WorkshopAuthoredDraftAccessRuleRow>();
+        public string Status = "workshop_authored_draft_access_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

@@ -377,6 +377,8 @@ import {
   buildMindVerifiedResimulationRulesAdvisor,
   buildMindOrderLossProbesRulesAdvisor,
   buildUnwarrantedRegistryChronicleRulesAdvisor,
+  buildWorkshopForkMaterialReaderRulesAdvisor,
+  buildWorkshopAuthoredDraftAccessRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9714,5 +9716,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(unw.checkMindsCommand).toBe("+minds");
     expect(unw.checkCoreCommand).toBe("+core");
     expect(unw.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave UQ: computes workshop fork-material reader rules and authored draft connection-bound access rules", () => {
+    // 1. Workshop Closed Roll Fork-Material Reader & Source Seam
+    const frk = buildWorkshopForkMaterialReaderRulesAdvisor({});
+    expect(frk.status).toBe("workshop_fork_material_reader_rules_ready");
+    expect(frk.allowedRequesterOwner).toBe("roll");
+    expect(frk.requiresActorSelfObjectPrincipal).toBe(true);
+    expect(frk.rejectsPublicQueriesAndEditableSourceParams).toBe(true);
+    expect(frk.builderRepeatsFullRevisionAndEnvelopeDigestCheck).toBe(true);
+    expect(frk.sharesTacsimManifestOwnerReadValidator).toBe(true);
+    expect(frk.rules).toHaveLength(3);
+    expect(frk.checkMindsCommand).toBe("+minds");
+    expect(frk.checkCoreCommand).toBe("+core");
+    expect(frk.checkMarketCommand).toBe("+market");
+
+    // 2. Workshop Fresh Marked-Draft & Saved-Revision Connection-Bound Access
+    const acs = buildWorkshopAuthoredDraftAccessRulesAdvisor({});
+    expect(acs.status).toBe("workshop_authored_draft_access_rules_ready");
+    expect(acs.accessModesCount).toBe(3);
+    expect(acs.savedRevisionEditAlwaysRefused).toBe(true);
+    expect(acs.markedDraftsBoundToSameDispatchConnLease).toBe(true);
+    expect(acs.markedRefusalNeverFallsBackToOriginalAccess).toBe(true);
+    expect(acs.asyncJobsResolveFreshOperationReadAtCompletion).toBe(true);
+    expect(acs.rules).toHaveLength(3);
+    expect(acs.checkMindsCommand).toBe("+minds");
+    expect(acs.checkCoreCommand).toBe("+core");
+    expect(acs.checkPlansCommand).toBe("+sortie/plans");
   });
 });

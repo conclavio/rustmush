@@ -2085,6 +2085,15 @@ namespace TacSim.UI
         private Button _regUnwCoopBtn;
         public MindOrderLossProbesRulesPlan LatestMindOrderLossProbesRules { get; private set; }
         public UnwarrantedRegistryChronicleRulesPlan LatestUnwarrantedRegistryChronicleRules { get; private set; }
+        // Wave UQ (PR 178): Workshop Fork-Material Reader + Authored Draft Connection-Bound Access
+        private Button _wrkFrkMindsBtn;
+        private Button _wrkFrkCoreBtn;
+        private Button _wrkFrkMarketBtn;
+        private Button _wrkAcsMindsBtn;
+        private Button _wrkAcsCoreBtn;
+        private Button _wrkAcsPlansBtn;
+        public WorkshopForkMaterialReaderRulesPlan LatestWorkshopForkMaterialReaderRules { get; private set; }
+        public WorkshopAuthoredDraftAccessRulesPlan LatestWorkshopAuthoredDraftAccessRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4219,6 +4228,12 @@ namespace TacSim.UI
                 "reg_unw_minds" => _regUnwMindsBtn,
                 "reg_unw_core" => _regUnwCoreBtn,
                 "reg_unw_coop" => _regUnwCoopBtn,
+                "wrk_frk_minds" => _wrkFrkMindsBtn,
+                "wrk_frk_core" => _wrkFrkCoreBtn,
+                "wrk_frk_market" => _wrkFrkMarketBtn,
+                "wrk_acs_minds" => _wrkAcsMindsBtn,
+                "wrk_acs_core" => _wrkAcsCoreBtn,
+                "wrk_acs_plans" => _wrkAcsPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6810,6 +6825,14 @@ namespace TacSim.UI
             _regUnwMindsBtn = null;
             _regUnwCoreBtn = null;
             _regUnwCoopBtn = null;
+            LatestWorkshopForkMaterialReaderRules = null;
+            LatestWorkshopAuthoredDraftAccessRules = null;
+            _wrkFrkMindsBtn = null;
+            _wrkFrkCoreBtn = null;
+            _wrkFrkMarketBtn = null;
+            _wrkAcsMindsBtn = null;
+            _wrkAcsCoreBtn = null;
+            _wrkAcsPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12928,6 +12951,14 @@ namespace TacSim.UI
             _regUnwMindsBtn = null;
             _regUnwCoreBtn = null;
             _regUnwCoopBtn = null;
+            LatestWorkshopForkMaterialReaderRules = null;
+            LatestWorkshopAuthoredDraftAccessRules = null;
+            _wrkFrkMindsBtn = null;
+            _wrkFrkCoreBtn = null;
+            _wrkFrkMarketBtn = null;
+            _wrkAcsMindsBtn = null;
+            _wrkAcsCoreBtn = null;
+            _wrkAcsPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20061,6 +20092,37 @@ namespace TacSim.UI
                 SetRect(_regUnwCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _regUnwCoopBtn = CreateButton(unwcUp.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(unwCoopCmdUp));
                 SetRect(_regUnwCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UQ (PR 178): Workshop Fork-Material Reader + Authored Draft Connection-Bound Access
+                LatestWorkshopForkMaterialReaderRules = TacSimEconomyParsers.BuildWorkshopForkMaterialReaderRulesAdvisor(tradeForIndustry);
+                var frkUq = LatestWorkshopForkMaterialReaderRules;
+                var frkcUq = CreateCardRow(_industryOrderCardsRoot, "WorkshopForkMaterialReaderCard", new Color(0.20f, 0.18f, 0.28f, 0.96f), 40f);
+                var frklUq = CreateText(frkcUq.transform, $"[FORK MATERIAL: {frkUq.StatusLabel}] {frkUq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(frklUq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string frkMindsCmdUq = frkUq.CheckMindsCommand;
+                string frkCoreCmdUq = frkUq.CheckCoreCommand;
+                string frkMarketCmdUq = frkUq.CheckMarketCommand;
+                _wrkFrkMindsBtn = CreateButton(frkcUq.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(frkMindsCmdUq));
+                SetRect(_wrkFrkMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _wrkFrkCoreBtn = CreateButton(frkcUq.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(frkCoreCmdUq));
+                SetRect(_wrkFrkCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _wrkFrkMarketBtn = CreateButton(frkcUq.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(frkMarketCmdUq));
+                SetRect(_wrkFrkMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestWorkshopAuthoredDraftAccessRules = TacSimEconomyParsers.BuildWorkshopAuthoredDraftAccessRulesAdvisor(tradeForIndustry);
+                var acsUq = LatestWorkshopAuthoredDraftAccessRules;
+                var acscUq = CreateCardRow(_industryOrderCardsRoot, "WorkshopAuthoredDraftAccessCard", new Color(0.18f, 0.22f, 0.28f, 0.96f), 40f);
+                var acslUq = CreateText(acscUq.transform, $"[DRAFT ACCESS: {acsUq.StatusLabel}] {acsUq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(acslUq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string acsMindsCmdUq = acsUq.CheckMindsCommand;
+                string acsCoreCmdUq = acsUq.CheckCoreCommand;
+                string acsPlansCmdUq = acsUq.CheckPlansCommand;
+                _wrkAcsMindsBtn = CreateButton(acscUq.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(acsMindsCmdUq));
+                SetRect(_wrkAcsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _wrkAcsCoreBtn = CreateButton(acscUq.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(acsCoreCmdUq));
+                SetRect(_wrkAcsCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _wrkAcsPlansBtn = CreateButton(acscUq.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(acsPlansCmdUq));
+                SetRect(_wrkAcsPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -44984,3 +44984,127 @@ export function buildUnwarrantedRegistryChronicleRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface WorkshopForkMaterialReaderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface WorkshopForkMaterialReaderRulesPlan {
+  allowedRequesterOwner: string;
+  requiresActorSelfObjectPrincipal: boolean;
+  rejectsPublicQueriesAndEditableSourceParams: boolean;
+  builderRepeatsFullRevisionAndEnvelopeDigestCheck: boolean;
+  sharesTacsimManifestOwnerReadValidator: boolean;
+  rules: WorkshopForkMaterialReaderRuleRow[];
+  status: "workshop_fork_material_reader_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildWorkshopForkMaterialReaderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): WorkshopForkMaterialReaderRulesPlan {
+  const rules: WorkshopForkMaterialReaderRuleRow[] = [
+    {
+      id: "closed_roll_only_fork_material_owner_read_service",
+      label: "Closed Roll-Only ForkMaterialReader — Zero Public Query or Editable Source Path",
+      valueText: "TacSim-owned OwnerReadService · requester == roll only · shared combat-manifest validator",
+      detail: "ForkMaterialReader registers as a TacSim-owned OwnerReadService restricted exclusively to the roll owner (validated against the current combat manifest); no public query, alternate actor, or editable source parameter can ever invoke it.",
+    },
+    {
+      id: "strict_self_object_principal_check_blocks_impersonation",
+      label: "Requires Exact Actor Self Object Principal — Rejects Any Delegated Principal",
+      valueText: "principal == PrincipalId::Object { id: ctx.actor() } · mismatch returns OwnerReadError::Authority",
+      detail: "Every fork material read demands that both the requester is roll and the acting principal is strictly the actor's own Object principal, refusing any alternate or delegated principal with OwnerReadError::Authority.",
+    },
+    {
+      id: "compact_identity_in_bounded_immutable_bytes_out_with_builder_recheck",
+      label: "Compact Identity to Bounded Immutable Source Bytes + Builder Digest Recheck",
+      valueText: "ForkMaterial::read_exact (Integrity on mismatch) · Roll builder re-verifies revision & envelope digests",
+      detail: "Reads take a compact identity and return bounded immutable source bytes via ForkMaterial::read_exact (failing with Integrity on drift), and the Roll fork builder repeats the full immutable revision and envelope digest check prior to preparation.",
+    },
+  ];
+  return {
+    allowedRequesterOwner: "roll",
+    requiresActorSelfObjectPrincipal: true,
+    rejectsPublicQueriesAndEditableSourceParams: true,
+    builderRepeatsFullRevisionAndEnvelopeDigestCheck: true,
+    sharesTacsimManifestOwnerReadValidator: true,
+    rules,
+    status: "workshop_fork_material_reader_rules_ready",
+    statusLabel: "Requester roll Only · Self Principal Gate · Zero Public/Editable Path · Immutable Digest Recheck",
+    advisoryNote:
+      "Workshop mind fork reads run through a closed TacSim OwnerReadService accessible exclusively to roll under the actor's own Object principal, mapping compact identities to bounded immutable bytes with zero public query reach and full builder revision/envelope digest rechecks.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface WorkshopAuthoredDraftAccessRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface WorkshopAuthoredDraftAccessRulesPlan {
+  accessModesCount: number;
+  savedRevisionEditAlwaysRefused: boolean;
+  markedDraftsBoundToSameDispatchConnLease: boolean;
+  markedRefusalNeverFallsBackToOriginalAccess: boolean;
+  asyncJobsResolveFreshOperationReadAtCompletion: boolean;
+  rules: WorkshopAuthoredDraftAccessRuleRow[];
+  status: "workshop_authored_draft_access_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildWorkshopAuthoredDraftAccessRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): WorkshopAuthoredDraftAccessRulesPlan {
+  const rules: WorkshopAuthoredDraftAccessRuleRow[] = [
+    {
+      id: "three_access_modes_saved_edit_refusal_and_sha_number_tag_lookup",
+      label: "3 Access Modes (Source/Diff/Edit) — Saved-Revision Edits Always Refused",
+      valueText: "Draft + Saved readers · resolves sha: digest, positive rev #, or tag · Edit on saved rev refused",
+      detail: "Workshop authored access separates Source, Diff, and Edit modes across live drafts and saved revisions (resolved by sha: digest, positive revision number, or named tag), unconditionally refusing Edit attempts against any saved revision.",
+    },
+    {
+      id: "same_dispatch_connection_lease_binding_and_no_marked_fallback",
+      label: "Same-Dispatch Connection-Lease Binding & Zero Fallback on Marked Refusal",
+      valueText: "Binds (actor, conn, lease) synchronously · never stored in World/paste · marked refusal never falls back",
+      detail: "Marked draft views bind strictly to the active dispatching connection and lease for the duration of one synchronous command—never retained in executors, paste contexts, or World slots—and a marked access refusal never falls back to original-only source access.",
+    },
+    {
+      id: "async_jobs_resolve_fresh_read_and_view_check_guards_stale_edit",
+      label: "Async Jobs Re-Resolve Operation Reads at Completion & Stale-Edit Recheck",
+      valueText: "Async jobs keep evidence only (re-read AuthoredDraftRequest::job) · View::check raises StaleEdit on drift",
+      detail: "Asynchronous workshop jobs store only evidence and perform a fresh operation-specific read upon completion, while View::check re-verifies actor, mind identity, connection lease, and live grant/clock rather than trusting cached data objects.",
+    },
+  ];
+  return {
+    accessModesCount: 3,
+    savedRevisionEditAlwaysRefused: true,
+    markedDraftsBoundToSameDispatchConnLease: true,
+    markedRefusalNeverFallsBackToOriginalAccess: true,
+    asyncJobsResolveFreshOperationReadAtCompletion: true,
+    rules,
+    status: "workshop_authored_draft_access_rules_ready",
+    statusLabel: "3 Modes (Saved Edit Refused) · Same-Dispatch Conn Lease · Zero Marked Fallback · Fresh Job Reads",
+    advisoryNote:
+      "Workshop authored draft access enforces Source/Diff/Edit rules (always refusing edits on saved revisions), binds marked views to the active same-dispatch connection lease without fallback or World retention, and requires async jobs to re-resolve fresh operation reads at completion.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
