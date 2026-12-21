@@ -57494,3 +57494,131 @@ export function buildSimCrewHelmLeaseQueryRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface TacticsGroundDriverRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsGroundDriverRulesPlan {
+  defaultGroundCellCm: number;
+  groundLocomotionsCount: number;
+  indirectApexCm: number;
+  groundDefinitionVersion: number;
+  squareGridWindowAnchoredAtHostRoomNeverHex: boolean;
+  placesPlayersNpcsAndThingsOnSharedWindowDomain: boolean;
+  rules: TacticsGroundDriverRuleRow[];
+  status: "tactics_ground_driver_grid_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartGroundCommand: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildTacticsGroundDriverRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsGroundDriverRulesPlan {
+  const rules: TacticsGroundDriverRuleRow[] = [
+    {
+      id: "ten_meter_square_grid_over_street_tiles_with_50m_indirect_arc",
+      label: "10m Square Tactical Grid (1,000 cm) & 50m Indirect-Fire Arc (5,000 cm)",
+      valueText: "Default 1,000 cm (10m) square cells · Never hex · 5,000 cm indirect-fire apex · Driver v1",
+      detail: "The tactics.ground driver opens a configurable 10-meter (1,000 cm) square grid over the atlas's 1-meter street tiles (never a hex grid), resolving direct and indirect fire (5,000 cm default arc apex) directly over shared atlas traces.",
+    },
+    {
+      id: "five_engine_locomotion_rows_costed_from_locomotion_table",
+      label: "5 Engine Locomotion Modes Costed From Atlas Locomotion Table",
+      valueText: "5 locomotions: legged, tracked, wheeled, hover, rotor · Unified terrain cost table",
+      detail: "Ground movement supports exactly five locomotion rows — legged, tracked, wheeled, hover, and rotor — each costed directly from the engine's authoritative locomotion table across every tile in the window.",
+    },
+    {
+      id: "window_is_the_domain_placing_all_host_room_actors_and_things",
+      label: "Window-As-Domain Hosts Pulse Clock & Places Every Room Occupant",
+      valueText: "One domain record, one pulse clock, one map · Places players, crew, and things in host room",
+      detail: "Opening a ground engagement makes the tactical window itself the domain anchored at the host room, sharing one record and pulse clock and placing every player, crew actor, and thing present in that room.",
+    },
+  ];
+  return {
+    defaultGroundCellCm: 1000,
+    groundLocomotionsCount: 5,
+    indirectApexCm: 5000,
+    groundDefinitionVersion: 1,
+    squareGridWindowAnchoredAtHostRoomNeverHex: true,
+    placesPlayersNpcsAndThingsOnSharedWindowDomain: true,
+    rules,
+    status: "tactics_ground_driver_grid_rules_ready",
+    statusLabel: "10m Square Grid (1,000 cm) · 5 Locomotions · 50m Indirect Apex · Window-As-Domain",
+    advisoryNote:
+      "The tactics.ground driver (v1) anchors a 10-meter (1,000 cm) square grid window directly as the domain on the host room, placing all actors and things, costing 5 locomotion classes (legged, tracked, wheeled, hover, rotor), and evaluating direct and 5,000 cm indirect fire over atlas traces.",
+    checkChartGroundCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface TacticsDetachmentRosterRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsDetachmentRosterRulesPlan {
+  defaultSlotCount: number;
+  defaultReturnHysteresisMs: number;
+  controllerKindsCount: number;
+  connectionStatesCount: number;
+  oneBasedSlotsRetainHolesNeverRenumberedOnSuccession: boolean;
+  automatedMindNeverHumanPrincipalAndProjectionOmitsHealth: boolean;
+  rules: TacticsDetachmentRosterRuleRow[];
+  status: "tactics_detachment_roster_succession_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildTacticsDetachmentRosterRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsDetachmentRosterRulesPlan {
+  const rules: TacticsDetachmentRosterRuleRow[] = [
+    {
+      id: "stable_one_based_slots_retain_holes_with_3s_return_hysteresis",
+      label: "6 Default One-Based Slots Retain Holes & 3,000ms Return Hysteresis",
+      valueText: "Default 6 slots (1-based, non-zero) · Holes retained, never renumbered · 3,000ms return hysteresis",
+      detail: "Detachment rosters assign non-zero one-based slots (default 6) whose slot numbers never renumber across casualties or succession, requiring 3,000ms of continuous healthy connection before an unavailable leader reclaims command.",
+    },
+    {
+      id: "three_controller_kinds_and_three_session_connection_states",
+      label: "3 Controller Kinds & 3 Session States With Host Linkdead Grace",
+      valueText: "Controllers: Player, Npc, Automated · States: Connected, Linkdead (grace), Disconnected",
+      detail: "Each member names a Player, real host-resolved character, or Automated mind (automated minds are never human principals) evaluated across Connected, Linkdead (using the host's existing grace deadline), and Disconnected states.",
+    },
+    {
+      id: "missing_grant_refuses_commands_without_skipping_priority_and_projection_redacts_health",
+      label: "Missing Grants Refuse Without Skipping Priority & Projections Omit Health",
+      valueText: "Missing command grant refuses rather than skipping leader · Projection omits health & casualty reasons",
+      detail: "A missing mission-role grant refuses commands rather than skipping a higher-priority player, and authorized roster projections deliberately omit health, hidden casualty reasons, and internal permission state.",
+    },
+  ];
+  return {
+    defaultSlotCount: 6,
+    defaultReturnHysteresisMs: 3000,
+    controllerKindsCount: 3,
+    connectionStatesCount: 3,
+    oneBasedSlotsRetainHolesNeverRenumberedOnSuccession: true,
+    automatedMindNeverHumanPrincipalAndProjectionOmitsHealth: true,
+    rules,
+    status: "tactics_detachment_roster_succession_rules_ready",
+    statusLabel: "6 Stable Slots (No Renumber) · 3,000ms Return Hysteresis · 3 Controllers · Redacted Projection",
+    advisoryNote:
+      "Detachment rosters default to 6 one-based slots (retaining holes without renumbering) with 3,000ms continuous healthy return hysteresis across 3 controller kinds and 3 connection states, never treating automated minds as human principals and omitting health or casualty details from projections.",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}

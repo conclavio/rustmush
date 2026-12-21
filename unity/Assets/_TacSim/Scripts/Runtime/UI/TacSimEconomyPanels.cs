@@ -2920,6 +2920,12 @@ namespace TacSim.UI
         private Button _simCrwCrewBtn;
         private Button _simCrwPlansBtn;
         private Button _simCrwTvBtn;
+        private Button _tacGndGroundBtn;
+        private Button _tacGndTvBtn;
+        private Button _tacGndPlansBtn;
+        private Button _tacRstCrewBtn;
+        private Button _tacRstPlansBtn;
+        private Button _tacRstTvBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -2940,6 +2946,8 @@ namespace TacSim.UI
         public EconomyPostingEngineBoundsRulesPlan LatestEconomyPostingEngineBoundsRules { get; private set; }
         public SimSpatialWindowArcRulesPlan LatestSimSpatialWindowArcRules { get; private set; }
         public SimCrewHelmLeaseQueryRulesPlan LatestSimCrewHelmLeaseQueryRules { get; private set; }
+        public TacticsGroundDriverRulesPlan LatestTacticsGroundDriverRules { get; private set; }
+        public TacticsDetachmentRosterRulesPlan LatestTacticsDetachmentRosterRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5650,6 +5658,12 @@ namespace TacSim.UI
                 "sim_crw_crew" => _simCrwCrewBtn,
                 "sim_crw_plans" => _simCrwPlansBtn,
                 "sim_crw_tv" => _simCrwTvBtn,
+                "tac_gnd_ground" => _tacGndGroundBtn,
+                "tac_gnd_tv" => _tacGndTvBtn,
+                "tac_gnd_plans" => _tacGndPlansBtn,
+                "tac_rst_crew" => _tacRstCrewBtn,
+                "tac_rst_plans" => _tacRstPlansBtn,
+                "tac_rst_tv" => _tacRstTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9009,6 +9023,14 @@ namespace TacSim.UI
             _simCrwCrewBtn = null;
             _simCrwPlansBtn = null;
             _simCrwTvBtn = null;
+            LatestTacticsGroundDriverRules = null;
+            LatestTacticsDetachmentRosterRules = null;
+            _tacGndGroundBtn = null;
+            _tacGndTvBtn = null;
+            _tacGndPlansBtn = null;
+            _tacRstCrewBtn = null;
+            _tacRstPlansBtn = null;
+            _tacRstTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15895,6 +15917,14 @@ namespace TacSim.UI
             _simCrwCrewBtn = null;
             _simCrwPlansBtn = null;
             _simCrwTvBtn = null;
+            LatestTacticsGroundDriverRules = null;
+            LatestTacticsDetachmentRosterRules = null;
+            _tacGndGroundBtn = null;
+            _tacGndTvBtn = null;
+            _tacGndPlansBtn = null;
+            _tacRstCrewBtn = null;
+            _tacRstPlansBtn = null;
+            _tacRstTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25979,6 +26009,36 @@ namespace TacSim.UI
                 SetRect(_simCrwPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _simCrwTvBtn = CreateButton(crwcYh.transform, "TACTICAL", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crwTvCmdYh));
                 SetRect(_simCrwTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsGroundDriverRules = TacSimEconomyParsers.BuildTacticsGroundDriverRulesAdvisor(tradeForIndustry);
+                var gndYi = LatestTacticsGroundDriverRules;
+                var gndcYi = CreateCardRow(_industryOrderCardsRoot, "TacticsGroundDriverRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var gndlYi = CreateText(gndcYi.transform, $"[GROUND: {gndYi.StatusLabel}] {gndYi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gndlYi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gndGroundCmdYi = gndYi.CheckChartGroundCommand;
+                string gndTvCmdYi = gndYi.CheckTvCommand;
+                string gndPlansCmdYi = gndYi.CheckPlansCommand;
+                _tacGndGroundBtn = CreateButton(gndcYi.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gndGroundCmdYi));
+                SetRect(_tacGndGroundBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacGndTvBtn = CreateButton(gndcYi.transform, "TACTICAL", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gndTvCmdYi));
+                SetRect(_tacGndTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacGndPlansBtn = CreateButton(gndcYi.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gndPlansCmdYi));
+                SetRect(_tacGndPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsDetachmentRosterRules = TacSimEconomyParsers.BuildTacticsDetachmentRosterRulesAdvisor(tradeForIndustry);
+                var rstYi = LatestTacticsDetachmentRosterRules;
+                var rstcYi = CreateCardRow(_industryOrderCardsRoot, "TacticsDetachmentRosterRulesCard", new Color(0.22f, 0.24f, 0.22f, 0.96f), 40f);
+                var rstlYi = CreateText(rstcYi.transform, $"[ROSTER: {rstYi.StatusLabel}] {rstYi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rstlYi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rstCrewCmdYi = rstYi.CheckCrewCommand;
+                string rstPlansCmdYi = rstYi.CheckPlansCommand;
+                string rstTvCmdYi = rstYi.CheckTvCommand;
+                _tacRstCrewBtn = CreateButton(rstcYi.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rstCrewCmdYi));
+                SetRect(_tacRstCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacRstPlansBtn = CreateButton(rstcYi.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstPlansCmdYi));
+                SetRect(_tacRstPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacRstTvBtn = CreateButton(rstcYi.transform, "TACTICAL", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstTvCmdYi));
+                SetRect(_tacRstTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

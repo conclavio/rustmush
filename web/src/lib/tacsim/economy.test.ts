@@ -569,6 +569,8 @@ import {
   buildEconomyPostingEngineBoundsRulesAdvisor,
   buildSimSpatialWindowArcRulesAdvisor,
   buildSimCrewHelmLeaseQueryRulesAdvisor,
+  buildTacticsGroundDriverRulesAdvisor,
+  buildTacticsDetachmentRosterRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12858,5 +12860,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(crw.checkCrewCommand).toBe("+sortie/crew");
     expect(crw.checkPlansCommand).toBe("+sortie/plans");
     expect(crw.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave YI: exposes ground tactical driver (1,000 cm square grid, 5 locomotions, 5,000 cm apex) and detachment roster succession (6 stable slots, 3,000ms hysteresis, redacted health) rules", () => {
+    // 1. Ground Tactical Driver & 5-Locomotion Square Grid
+    const gnd = buildTacticsGroundDriverRulesAdvisor({});
+    expect(gnd.status).toBe("tactics_ground_driver_grid_rules_ready");
+    expect(gnd.defaultGroundCellCm).toBe(1000);
+    expect(gnd.groundLocomotionsCount).toBe(5);
+    expect(gnd.indirectApexCm).toBe(5000);
+    expect(gnd.groundDefinitionVersion).toBe(1);
+    expect(gnd.squareGridWindowAnchoredAtHostRoomNeverHex).toBe(true);
+    expect(gnd.placesPlayersNpcsAndThingsOnSharedWindowDomain).toBe(true);
+    expect(gnd.rules).toHaveLength(3);
+    expect(gnd.checkChartGroundCommand).toBe("+chart/ground");
+    expect(gnd.checkTvCommand).toBe("+tv");
+    expect(gnd.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Detachment Roster & Command Succession
+    const rst = buildTacticsDetachmentRosterRulesAdvisor({});
+    expect(rst.status).toBe("tactics_detachment_roster_succession_rules_ready");
+    expect(rst.defaultSlotCount).toBe(6);
+    expect(rst.defaultReturnHysteresisMs).toBe(3000);
+    expect(rst.controllerKindsCount).toBe(3);
+    expect(rst.connectionStatesCount).toBe(3);
+    expect(rst.oneBasedSlotsRetainHolesNeverRenumberedOnSuccession).toBe(true);
+    expect(rst.automatedMindNeverHumanPrincipalAndProjectionOmitsHealth).toBe(true);
+    expect(rst.rules).toHaveLength(3);
+    expect(rst.checkCrewCommand).toBe("+sortie/crew");
+    expect(rst.checkPlansCommand).toBe("+sortie/plans");
+    expect(rst.checkTvCommand).toBe("+tv");
   });
 });

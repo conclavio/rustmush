@@ -644,6 +644,8 @@
     buildEconomyPostingEngineBoundsRulesAdvisor,
     buildSimSpatialWindowArcRulesAdvisor,
     buildSimCrewHelmLeaseQueryRulesAdvisor,
+    buildTacticsGroundDriverRulesAdvisor,
+    buildTacticsDetachmentRosterRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4488,6 +4490,12 @@
   );
   const liveSimCrewHelmLeaseQueryRules = $derived(
     buildSimCrewHelmLeaseQueryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsGroundDriverRules = $derived(
+    buildTacticsGroundDriverRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsDetachmentRosterRules = $derived(
+    buildTacticsDetachmentRosterRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25151,6 +25159,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimCrewHelmLeaseQueryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Tactical Driver &amp; 5-Locomotion Square Grid (10m · 50m Apex)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsGroundDriverRules.checkChartGroundCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsGroundDriverRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsGroundDriverRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics ground driver 10 meter 1000 cm square grid 5 locomotion classes legged tracked wheeled hover rotor 5000 cm indirect apex and host room window domain rules">
+                  <div class="order-card-head">
+                    <strong>Ground Grid Driver</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsGroundDriverRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsGroundDriverRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Detachment Roster &amp; Command Succession (6 Slots · 3s Hysteresis)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsDetachmentRosterRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsDetachmentRosterRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsDetachmentRosterRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics detachment roster 6 default one based stable slots 3000ms return hysteresis 3 controller kinds 3 connection states and health redacted projections rules">
+                  <div class="order-card-head">
+                    <strong>Detachment Roster</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsDetachmentRosterRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsDetachmentRosterRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
