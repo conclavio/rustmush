@@ -635,6 +635,8 @@ import {
   buildPropagationRelayRoutingRulesAdvisor,
   buildPropagationAdmissionPoolsRulesAdvisor,
   buildOrgAuthorizationEngineRulesAdvisor,
+  buildOrgScopeTreeRecordRulesAdvisor,
+  buildOrgUnitAuthorityValidatorRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14051,5 +14053,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(aut.checkCoopCommand).toBe("+coop");
     expect(aut.checkCreditCommand).toBe("+credit");
     expect(aut.checkCrewCommand).toBe("+sortie/crew");
+  });
+
+  it("Wave ZP: exposes Org Scope Tree/Visibility and Live Unit-Use/Mission Revision Validator rules", () => {
+    // 1. Org Scope Tree, Membership Visibility & Lifecycle Records
+    const rec = buildOrgScopeTreeRecordRulesAdvisor({});
+    expect(rec.status).toBe("org_scope_tree_record_rules_ready");
+    expect(rec.maxScopeDepth).toBe(8);
+    expect(rec.maxScopesPerOrg).toBe(64);
+    expect(rec.orgStatusStatesCount).toBe(4);
+    expect(rec.membershipVisibilityLevelsCount).toBe(3);
+    expect(rec.cosmeticTitlesNeverConferAuthority).toBe(true);
+    expect(rec.subtreeFrozenComparesScopeCreatedRev).toBe(true);
+    expect(rec.suspendedMembershipBlocksRoleGrantResolution).toBe(true);
+    expect(rec.rules).toHaveLength(3);
+    expect(rec.checkCoopCommand).toBe("+coop");
+    expect(rec.checkCreditCommand).toBe("+credit");
+    expect(rec.checkCrewCommand).toBe("+sortie/crew");
+
+    // 2. Live Unit-Use & Mission Grant Revision Validator
+    const opr = buildOrgUnitAuthorityValidatorRulesAdvisor({});
+    expect(opr.status).toBe("org_unit_authority_validator_rules_ready");
+    expect(opr.unitUseRevisionKind).toBe("unit_use_authority_v1");
+    expect(opr.missionLineageRevisionKind).toBe("mission_grant_lineage_v1");
+    expect(opr.unitCapabilitiesCount).toBe(6);
+    expect(opr.noStoredPermitsEvaluatedLivePerAction).toBe(true);
+    expect(opr.checksExerciseNeverDelegationRights).toBe(true);
+    expect(opr.missionLineageVerifiesTitleLoanDelegationAndPolicyBacking).toBe(true);
+    expect(opr.rules).toHaveLength(3);
+    expect(opr.checkCoopCommand).toBe("+coop");
+    expect(opr.checkCrewCommand).toBe("+sortie/crew");
+    expect(opr.checkBayCommand).toBe("+bay ship");
   });
 });

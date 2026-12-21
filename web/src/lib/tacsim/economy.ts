@@ -61992,3 +61992,133 @@ export function buildOrgAuthorizationEngineRulesAdvisor(
     checkCrewCommand: "+sortie/crew",
   };
 }
+
+export interface OrgScopeTreeRecordRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OrgScopeTreeRecordRulesPlan {
+  maxScopeDepth: number;
+  maxScopesPerOrg: number;
+  orgStatusStatesCount: number;
+  membershipVisibilityLevelsCount: number;
+  cosmeticTitlesNeverConferAuthority: boolean;
+  subtreeFrozenComparesScopeCreatedRev: boolean;
+  suspendedMembershipBlocksRoleGrantResolution: boolean;
+  rules: OrgScopeTreeRecordRuleRow[];
+  status: "org_scope_tree_record_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+  checkCrewCommand: string;
+}
+
+export function buildOrgScopeTreeRecordRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OrgScopeTreeRecordRulesPlan {
+  const rules: OrgScopeTreeRecordRuleRow[] = [
+    {
+      id: "authored_scope_tree_capped_at_depth_eight_and_sixty_four_scopes",
+      label: "Authored Scope Tree Caps Depth 8 & 64 Scopes Per Organization",
+      valueText: "Max depth 8 (root = 0) · Max 64 scopes/org · SubtreeFrozen checks scope created_rev against snapshot",
+      detail: "Accounts, vaults, and grants bind to authored org scopes capped at depth 8 and 64 nodes per org so containment walks always terminate, while SubtreeFrozen compares each scope's created_rev so newer scopes are never silently absorbed.",
+    },
+    {
+      id: "four_org_lifecycle_states_close_via_workflow_never_reusing_org_id",
+      label: "4 Org Lifecycle States Close Via Workflow & Permanently Retire OrgId",
+      valueText: "Active, Suspended, Dissolving, Closed · Closing never deletes in place · Hidden org hides from non-members",
+      detail: "Organizations transition across Active, Suspended, Dissolving, and Closed—retiring the OrgId forever rather than deleting live records—and hidden orgs suppress their existence from unauthorized observers.",
+    },
+    {
+      id: "three_membership_visibility_tiers_cosmetic_titles_and_suspended_role_halt",
+      label: "3 Membership Visibility Tiers, Cosmetic-Only Titles & Suspended Role Halt",
+      valueText: "Public, MembersKnow, Hidden · Titles carry zero authority · Suspended members resolve zero role grants",
+      detail: "Memberships gate visibility across Public, MembersKnow, and Hidden; cosmetic titles confer zero authority (only lazy OrgRole grant templates do), and Suspended memberships keep the record while halting all role-grant resolution.",
+    },
+  ];
+  return {
+    maxScopeDepth: 8,
+    maxScopesPerOrg: 64,
+    orgStatusStatesCount: 4,
+    membershipVisibilityLevelsCount: 3,
+    cosmeticTitlesNeverConferAuthority: true,
+    subtreeFrozenComparesScopeCreatedRev: true,
+    suspendedMembershipBlocksRoleGrantResolution: true,
+    rules,
+    status: "org_scope_tree_record_rules_ready",
+    statusLabel: "Depth 8 / 64 Scopes · 4 Lifecycle States · 3 Visibility Tiers · Cosmetic-Only Titles",
+    advisoryNote:
+      "Org scope trees cap at depth 8 and 64 scopes per organization with created_rev snapshot fencing (SubtreeFrozen), 4 non-reusable lifecycle states, 3 membership visibility tiers, cosmetic-only titles, and instant role-grant halt on Suspended memberships.",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+    checkCrewCommand: "+sortie/crew",
+  };
+}
+
+export interface OrgUnitAuthorityValidatorRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OrgUnitAuthorityValidatorRulesPlan {
+  unitUseRevisionKind: string;
+  missionLineageRevisionKind: string;
+  unitCapabilitiesCount: number;
+  noStoredPermitsEvaluatedLivePerAction: boolean;
+  checksExerciseNeverDelegationRights: boolean;
+  missionLineageVerifiesTitleLoanDelegationAndPolicyBacking: boolean;
+  rules: OrgUnitAuthorityValidatorRuleRow[];
+  status: "org_unit_authority_validator_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCrewCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildOrgUnitAuthorityValidatorRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OrgUnitAuthorityValidatorRulesPlan {
+  const rules: OrgUnitAuthorityValidatorRuleRow[] = [
+    {
+      id: "live_unit_use_authority_validator_with_zero_stored_permits",
+      label: "Live unit_use_authority_v1 Revision Validator — Zero Stored Permits",
+      valueText: "Kind unit_use_authority_v1 · Re-evaluates actor + unit + capability live against OrgStore & grants",
+      detail: "Coordinator actions carry no durable stored permit: Org's RevisionValidator re-validates the UnitGrantRegistry and evaluates live UnitAuthRequest exercise rights directly against current world facts on every action.",
+    },
+    {
+      id: "six_canonical_unit_capabilities_checking_exercise_never_delegation",
+      label: "6 Canonical Unit Capabilities Check Exercise Rights Only (Never Delegation)",
+      valueText: "operate_crew, deploy, command_assigned_ai, recover_load, maintain_refit, transfer_abandon_title",
+      detail: "The validator recognizes exactly 6 unit.* capabilities (operate_crew, deploy, command_assigned_ai, recover_load, maintain_refit, transfer_abandon_title) and proves only direct Exercise rights—never permission to delegate.",
+    },
+    {
+      id: "mission_grant_lineage_v1_fences_title_loan_delegation_and_policy_backing",
+      label: "mission_grant_lineage_v1 Fences Live Role-Grant Backing Separately From Mission Owner",
+      valueText: "Kind mission_grant_lineage_v1 · Checks current title/loan/delegation/policy for actor + unit + grant",
+      detail: "For mission admission, mission_grant_lineage_v1 verifies that the chosen role grant still holds valid title, loan, delegation, and policy backing while the mission owner independently fences the accepted mission binding and leader.",
+    },
+  ];
+  return {
+    unitUseRevisionKind: "unit_use_authority_v1",
+    missionLineageRevisionKind: "mission_grant_lineage_v1",
+    unitCapabilitiesCount: 6,
+    noStoredPermitsEvaluatedLivePerAction: true,
+    checksExerciseNeverDelegationRights: true,
+    missionLineageVerifiesTitleLoanDelegationAndPolicyBacking: true,
+    rules,
+    status: "org_unit_authority_validator_rules_ready",
+    statusLabel: "6 unit.* Capabilities · Live unit_use_authority_v1 & mission_grant_lineage_v1 · No Permits",
+    advisoryNote:
+      "Org's live RevisionValidator verifies unit_use_authority_v1 (6 canonical unit.* exercise capabilities, never delegation) and mission_grant_lineage_v1 (live title/loan/delegation/policy backing) with zero stored permits.",
+    checkCoopCommand: "+coop",
+    checkCrewCommand: "+sortie/crew",
+    checkBayCommand: "+bay ship",
+  };
+}

@@ -710,6 +710,8 @@
     buildPropagationRelayRoutingRulesAdvisor,
     buildPropagationAdmissionPoolsRulesAdvisor,
     buildOrgAuthorizationEngineRulesAdvisor,
+    buildOrgScopeTreeRecordRulesAdvisor,
+    buildOrgUnitAuthorityValidatorRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4752,6 +4754,12 @@
   );
   const liveOrgAuthorizationEngineRules = $derived(
     buildOrgAuthorizationEngineRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOrgScopeTreeRecordRules = $derived(
+    buildOrgScopeTreeRecordRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOrgUnitAuthorityValidatorRules = $derived(
+    buildOrgUnitAuthorityValidatorRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26999,6 +27007,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgAuthorizationEngineRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Org Scope Tree, Membership Visibility &amp; Lifecycle (Depth 8 · 64 Scopes)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrgScopeTreeRecordRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgScopeTreeRecordRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgScopeTreeRecordRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="org scope tree max depth eight 64 scopes per org subtree frozen created rev four lifecycle states three membership visibility tiers cosmetic only titles and suspended role halt">
+                  <div class="order-card-head">
+                    <strong>Org Scope Tree</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOrgScopeTreeRecordRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgScopeTreeRecordRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Live Unit-Use &amp; Mission Grant Revision Validator (6 Capabilities · No Permits)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrgUnitAuthorityValidatorRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgUnitAuthorityValidatorRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgUnitAuthorityValidatorRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="org live unit use authority v1 and mission grant lineage v1 revision validator six canonical unit capabilities exercise never delegation and zero stored permits">
+                  <div class="order-card-head">
+                    <strong>Unit Auth Validator</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOrgUnitAuthorityValidatorRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgUnitAuthorityValidatorRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
