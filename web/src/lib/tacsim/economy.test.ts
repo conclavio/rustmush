@@ -599,6 +599,8 @@ import {
   buildTacticsSensorPolicyIngressRulesAdvisor,
   buildEconomyManagedHousePurchaseRulesAdvisor,
   buildEconomyMindRenewalTwinRulesAdvisor,
+  buildEconomyCoreIntegrationMoneyRulesAdvisor,
+  buildEconomyCoreRefitMoneyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13418,5 +13420,43 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mrn.checkMindsCommand).toBe("+minds");
     expect(mrn.checkMarketCommand).toBe("+market");
     expect(mrn.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave YX: exposes Core Integration Money/Title and Paid Core Refit Money/Shop-Adjacency rules", () => {
+    // 1. Industry Core Integration Money & Title Leg
+    const cin = buildEconomyCoreIntegrationMoneyRulesAdvisor({});
+    expect(cin.status).toBe("economy_core_integration_money_rules_ready");
+    expect(cin.namespace).toBe("industry.core_integration.v1");
+    expect(cin.holdPurpose).toBe("industry.core_integration");
+    expect(cin.integrationActionsCount).toBe(3);
+    expect(cin.errorVariantsCount).toBe(5);
+    expect(cin.maxOrders).toBe(8192);
+    expect(cin.subjectBytesLimit).toBe(8192);
+    expect(cin.historyBytesLimit).toBe(16384);
+    expect(cin.completionRequiresOpaqueReservedCoreOutput).toBe(true);
+    expect(cin.cancellationTargetsImmutableAdmissionNotLiveConfig).toBe(true);
+    expect(cin.rules).toHaveLength(3);
+    expect(cin.checkCoreCommand).toBe("+core");
+    expect(cin.checkWorksCommand).toBe("+works");
+    expect(cin.checkCreditCommand).toBe("+credit");
+
+    // 2. Paid Core Refit Money Leg & Unified Shop-Adjacency Rule
+    const crf = buildEconomyCoreRefitMoneyRulesAdvisor({});
+    expect(crf.status).toBe("economy_core_refit_money_rules_ready");
+    expect(crf.namespace).toBe("industry.core_refit.v1");
+    expect(crf.holdPurpose).toBe("industry.core_refit");
+    expect(crf.refitActionsCount).toBe(4);
+    expect(crf.fittingFeeMinor).toBe(10000);
+    expect(crf.reservationSeconds).toBe(2419200);
+    expect(crf.maxOrders).toBe(8192);
+    expect(crf.subjectBytesLimit).toBe(8192);
+    expect(crf.historyBytesLimit).toBe(16384);
+    expect(crf.errorVariantsCount).toBe(5);
+    expect(crf.unifiedAtShopPredicateSharedWithIndustry).toBe(true);
+    expect(crf.catalogLabelsConferNoAuthority).toBe(true);
+    expect(crf.rules).toHaveLength(3);
+    expect(crf.checkBayCommand).toBe("+bay ship");
+    expect(crf.checkCoreCommand).toBe("+core");
+    expect(crf.checkCreditCommand).toBe("+credit");
   });
 });

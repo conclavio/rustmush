@@ -674,6 +674,8 @@
     buildTacticsSensorPolicyIngressRulesAdvisor,
     buildEconomyManagedHousePurchaseRulesAdvisor,
     buildEconomyMindRenewalTwinRulesAdvisor,
+    buildEconomyCoreIntegrationMoneyRulesAdvisor,
+    buildEconomyCoreRefitMoneyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4608,6 +4610,12 @@
   );
   const liveEconomyMindRenewalTwinRules = $derived(
     buildEconomyMindRenewalTwinRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyCoreIntegrationMoneyRules = $derived(
+    buildEconomyCoreIntegrationMoneyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyCoreRefitMoneyRules = $derived(
+    buildEconomyCoreRefitMoneyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25991,6 +25999,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyMindRenewalTwinRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Industry Core Integration Money &amp; Title Leg (3 Actions · 8,192 Orders · Opaque Output)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyCoreIntegrationMoneyRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCoreIntegrationMoneyRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCoreIntegrationMoneyRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="industry core integration money and title leg 3 actions dedicated hold purpose 8192 max orders 8k subject 16k history opaque reserved core output and immutable cancel">
+                  <div class="order-card-head">
+                    <strong>Core Integration Money</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyCoreIntegrationMoneyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyCoreIntegrationMoneyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Paid Core Refit Money Leg &amp; Unified Shop-Adjacency Rule (4 Actions · 10k Fee · 28d)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyCoreRefitMoneyRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCoreRefitMoneyRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCoreRefitMoneyRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="paid core refit money leg 4 actions 10000 minor fitting fee 28 ic day reservation 8192 max orders 8k subject 16k history and unified at shop berth adjacency">
+                  <div class="order-card-head">
+                    <strong>Core Refit Money Leg</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyCoreRefitMoneyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyCoreRefitMoneyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

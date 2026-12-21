@@ -59574,3 +59574,147 @@ export function buildEconomyMindRenewalTwinRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface EconomyCoreIntegrationMoneyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyCoreIntegrationMoneyRulesPlan {
+  namespace: string;
+  holdPurpose: string;
+  integrationActionsCount: number;
+  errorVariantsCount: number;
+  maxOrders: number;
+  subjectBytesLimit: number;
+  historyBytesLimit: number;
+  completionRequiresOpaqueReservedCoreOutput: boolean;
+  cancellationTargetsImmutableAdmissionNotLiveConfig: boolean;
+  rules: EconomyCoreIntegrationMoneyRuleRow[];
+  status: "economy_core_integration_money_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkWorksCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildEconomyCoreIntegrationMoneyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyCoreIntegrationMoneyRulesPlan {
+  const rules: EconomyCoreIntegrationMoneyRuleRow[] = [
+    {
+      id: "dedicated_core_integration_hold_and_three_actions_stay_isolated_from_workorders",
+      label: "Dedicated Core Integration Hold & 3 Actions Stay Isolated From Work Orders",
+      valueText: "3 actions (accept, complete, cancel) · Hold industry.core_integration · Namespace industry.core_integration.v1",
+      detail: "Core integration never reuses mind-purchase consent or commodity work orders: it locks funds under industry.core_integration across accept, complete, and cancel with certification and exact inventory lot legs independently required in the same acknowledgment.",
+    },
+    {
+      id: "completion_requires_opaque_reserved_core_output_never_decoded_object_ids",
+      label: "Completion Requires Opaque ReservedCoreOutput, Never Caller-Supplied IDs",
+      valueText: "Opaque ReservedCoreOutput from same action · Immutable admission cancel · 5 CoreIntegrationError arms",
+      detail: "Completing core integration accepts only the opaque ReservedCoreOutput prepared inside that same action (never a decoded object ID or caller-written postimage), while cancellation unwinds the immutable admission rather than live prices.",
+    },
+    {
+      id: "bounded_order_capacity_and_canonical_subject_plus_history_byte_limits",
+      label: "8,192 Order Ceiling & 8 KiB Subject / 16 KiB History Canonical Caps",
+      valueText: "Max 8,192 orders · Max 8,192B subject · Max 16,384B history · End-user registration standing tracked",
+      detail: "The core integration ledger caps active records at 8,192 orders, 8,192-byte funding subjects, and 16,384-byte payment histories while checking end-user standing and delivery promises.",
+    },
+  ];
+  return {
+    namespace: "industry.core_integration.v1",
+    holdPurpose: "industry.core_integration",
+    integrationActionsCount: 3,
+    errorVariantsCount: 5,
+    maxOrders: 8192,
+    subjectBytesLimit: 8192,
+    historyBytesLimit: 16384,
+    completionRequiresOpaqueReservedCoreOutput: true,
+    cancellationTargetsImmutableAdmissionNotLiveConfig: true,
+    rules,
+    status: "economy_core_integration_money_rules_ready",
+    statusLabel: "3 Actions (Accept/Complete/Cancel) · 8,192 Orders · 8K/16K Caps · Opaque Output",
+    advisoryNote:
+      "Industry core integration isolates its own hold purpose (industry.core_integration) across 3 actions up to 8,192 orders (8 KiB subject, 16 KiB history), requires an opaque ReservedCoreOutput on completion, and cancels against immutable admission records.",
+    checkCoreCommand: "+core",
+    checkWorksCommand: "+works",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface EconomyCoreRefitMoneyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyCoreRefitMoneyRulesPlan {
+  namespace: string;
+  holdPurpose: string;
+  refitActionsCount: number;
+  fittingFeeMinor: number;
+  reservationSeconds: number;
+  maxOrders: number;
+  subjectBytesLimit: number;
+  historyBytesLimit: number;
+  errorVariantsCount: number;
+  unifiedAtShopPredicateSharedWithIndustry: boolean;
+  catalogLabelsConferNoAuthority: boolean;
+  rules: EconomyCoreRefitMoneyRuleRow[];
+  status: "economy_core_refit_money_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkCoreCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildEconomyCoreRefitMoneyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyCoreRefitMoneyRulesPlan {
+  const rules: EconomyCoreRefitMoneyRuleRow[] = [
+    {
+      id: "four_core_refit_actions_pin_10000_minor_fitting_fee_and_28_ic_day_reservation",
+      label: "4 Core Refit Actions Pin 10,000-Minor Fitting Fee & 28 IC-Day Reservation",
+      valueText: "4 actions (offer, accept, install, cancel) · 10,000 minor fee · 2,419,200s (28d) reservation",
+      detail: "Paid core install/replace refits step through 4 actions under industry.core_refit.v1 with a 10,000-minor fitting fee and a 2,419,200s (28 IC-day) kernel-audited reservation window backed by dedicated industry.core_refit holds.",
+    },
+    {
+      id: "unified_at_shop_predicate_admits_in_shop_or_docked_berth_beside_shop",
+      label: "Unified at_shop Adjacency Rule Keeps Economy & Industry in Exact Sync",
+      valueText: "In shop (rig intake) OR in shop's berth (docked ship & captain on deck) · Shared across crates",
+      detail: "Both Economy and Industry evaluate the exact same at_shop helper—accepting a rig inside the shop or a docked ship and captain sharing the berth where the shop stands—so spatial admission never disagrees.",
+    },
+    {
+      id: "shared_refit_twin_caps_8192_orders_and_denies_authority_to_catalog_labels",
+      label: "8,192 Order Ceiling & Strict Economy-Only Output Authority",
+      valueText: "Max 8,192 orders · 8 KiB subject / 16 KiB history · 5 RefitError arms · Catalog labels hold zero authority",
+      detail: "Built on the shared refit_twin owner, core refit enforces 8,192 max orders, 8,192B subjects, and 16,384B histories while ensuring only the real Economy participant mints outputs—retained comparisons and catalog labels confer zero authority.",
+    },
+  ];
+  return {
+    namespace: "industry.core_refit.v1",
+    holdPurpose: "industry.core_refit",
+    refitActionsCount: 4,
+    fittingFeeMinor: 10000,
+    reservationSeconds: 2419200,
+    maxOrders: 8192,
+    subjectBytesLimit: 8192,
+    historyBytesLimit: 16384,
+    errorVariantsCount: 5,
+    unifiedAtShopPredicateSharedWithIndustry: true,
+    catalogLabelsConferNoAuthority: true,
+    rules,
+    status: "economy_core_refit_money_rules_ready",
+    statusLabel: "4 Actions · 10,000-Minor Fee · 28d (2,419,200s) Hold · 8,192 Orders · Unified at_shop",
+    advisoryNote:
+      "Paid core refits run 4 actions under industry.core_refit.v1 with a 10,000-minor fitting fee, 2,419,200s (28 IC-day) reservation, 8,192 order ceiling (8 KiB subject, 16 KiB history), and the shared at_shop berth/intake adjacency check.",
+    checkBayCommand: "+bay ship",
+    checkCoreCommand: "+core",
+    checkCreditCommand: "+credit",
+  };
+}
