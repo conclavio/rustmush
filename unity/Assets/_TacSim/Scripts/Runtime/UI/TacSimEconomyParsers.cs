@@ -33726,6 +33726,50 @@ namespace TacSim.UI
             plan.Rules.Add(new SimRelayTopologyRuleRow { Id = "permanent_attributed_node_loss_irrevocably_voids_insurance_cover", Label = "Permanent NodeLoss Records Irrevocably Void Responsible Insurance Cover", ValueText = "At most 1 NodeLoss/node (never removed by repair) · Responsible principal fails cover_voided permanently", Detail = "Physical destruction records one permanent attributed NodeLoss per node (sharing a persistence batch with the tactical post-image, never cleared by repair) that irrevocably cancels insurance cover for the responsible principal." });
             return plan;
         }
+
+        public static SimSeatActivationGateRulesPlan BuildSimSeatActivationGateRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimSeatActivationGateRulesPlan
+            {
+                MaxLeaseViewRecordsPerRefresh = 1024,
+                SeatRequestTransitionsCount = 3,
+                K6GateLegsCount = 3,
+                LiveHumanOperatorNeverEvictedByFallback = true,
+                MirrorIsReadOnlyNeverAuthorityWithResumableCursor = true,
+                Status = "sim_seat_activation_k6_gate_rules_ready",
+                StatusLabel = "3-Leg K6 Gate · Live Human Protected · 1,024-Record Read-Only Mirror",
+                AdvisoryNote = "Seat activation enforces the 3-leg K6 gate (StationHeld protecting live human operators, ChannelLeased, and kernel BeforeBoundary), routes activate/release/revoke strictly through control_handoff_request, and refreshes a read-only 1,024-record lease mirror across a resumable cursor.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckShipCommand = "+ship",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new SimSeatActivationGateRuleRow { Id = "three_leg_k6_seat_gate_never_evicts_live_human_operator", Label = "3-Leg K6 Seat Gate Protects Live Human Operators From Eviction", ValueText = "StationHeld (never evicts live human) · ChannelLeased (no non-fallback lease) · Kernel BeforeBoundary", Detail = "Seat activation enforces three legs—requiring the station to be vacant or held only by the grant's declared fallback, confirming no channel carries another principal's live lease, and obeying the kernel's BeforeBoundary fence." });
+            plan.Rules.Add(new SimSeatActivationGateRuleRow { Id = "three_seat_transitions_route_through_single_control_handoff_request", Label = "Activate, Release & Revoke Share Single control_handoff_request Path", ValueText = "SeatRequest (activate/release/revoke) · All leases originate solely from control_handoff_request", Detail = "Campaign seat management reaches sim through two export seams only—request_seat_activation and channel_lease_holder—so activate, release, and revoke never mint a control lease outside control_handoff_request." });
+            plan.Rules.Add(new SimSeatActivationGateRuleRow { Id = "read_only_1024_record_lease_mirror_with_resumable_wrap_cursor", Label = "Read-Only 1,024-Record ControlLeaseView Mirror & Resumable Scan Cursor", ValueText = "MAX_LEASE_VIEW_RECORDS = 1,024/refresh · Stored cursor wraps full family · Authoritative check in offer", Detail = "ControlLeaseView mirrors up to 1,024 leases per refresh over a stored cursor (setting complete only after a full wrap) and is strictly read-only; authoritative leg-2 eviction refusal executes live inside HandoffProvider." });
+            return plan;
+        }
+
+        public static SimControlHandoffRulesPlan BuildSimControlHandoffRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimControlHandoffRulesPlan
+            {
+                HandoffLifecycleActionsCount = 4,
+                MaxHandoffJobBytes = 4096,
+                ReusableSchedulesPerSubjectChannel = 1,
+                NpcRequiresPhysicalPresenceAtDeclaredConsoleNoProxy = true,
+                MultiChannelConsoleLeasesEachBilletChannel = true,
+                Status = "sim_control_handoff_lease_rules_ready",
+                StatusLabel = "4 Handoff Actions · 4 KiB Job Cap · Physical NPC Console · Per-Channel Leases",
+                AdvisoryNote = "Rules-neutral control handoffs use 4 authoritative actions (request/release/cancel/apply) with 1 reusable schedule per (subject, channel) and a 4,096-byte job cap, requiring live physical NPC console presence verified by hashed npc_station_presence revisions.",
+                CheckShipCommand = "+ship",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new SimControlHandoffRuleRow { Id = "four_handoff_actions_and_one_reusable_schedule_per_subject_channel", Label = "4 Authoritative Handoff Actions & 1 Reusable Schedule Per Channel", ValueText = "request, release, cancel, apply · 1 pending lease + 1 reusable schedule per (subject, channel) · 4 KiB job cap", Detail = "Control handoffs commit through four authoritative actions (request, release, cancel, apply) storing one pending lease and one reusable durable schedule per (subject, channel) with a 4,096-byte job cap before changing holder and epoch together." });
+            plan.Rules.Add(new SimControlHandoffRuleRow { Id = "physical_npc_station_presence_rejects_proxy_or_quarantined_actors", Label = "Physical NPC Console Presence Rejects Proxy Focus & Quarantined Actors", ValueText = "Live non-GOING Npc in anchored MovingObject console room · Rejects quarantined or held units · 1 unique console", Detail = "Physical NPC control handoffs require a real, live, unquarantined NPC physically standing in the declared console room anchored to the host unit—no account or proxy focus—and reject ambiguous multi-seat matches." });
+            plan.Rules.Add(new SimControlHandoffRuleRow { Id = "hashed_npc_station_revision_and_per_channel_billet_leasing", Label = "Hashed npc_station_presence Revision & Per-Channel Billet Leasing", ValueText = "sim.npc_station.v1 hashes (actor, unit, station, epoch) · Multi-channel consoles lease each granted billet channel", Detail = "NpcStationValidator hashes actor, unit, station, and control generation into a live revision token so leaving the console invalidates pending handoffs, while multi-channel consoles lease one channel per granted billet." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47914,5 +47958,53 @@ namespace TacSim.UI
         public string CheckPairCommand = "+relaypair";
         public string CheckStockCommand = "+relaypair/stock";
         public string CheckFleetCommand = "+relayfleet";
+    }
+
+    public sealed class SimSeatActivationGateRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimSeatActivationGateRulesPlan
+    {
+        public int MaxLeaseViewRecordsPerRefresh = 1024;
+        public int SeatRequestTransitionsCount = 3;
+        public int K6GateLegsCount = 3;
+        public bool LiveHumanOperatorNeverEvictedByFallback = true;
+        public bool MirrorIsReadOnlyNeverAuthorityWithResumableCursor = true;
+        public List<SimSeatActivationGateRuleRow> Rules { get; } = new List<SimSeatActivationGateRuleRow>();
+        public string Status = "sim_seat_activation_k6_gate_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckShipCommand = "+ship";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class SimControlHandoffRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimControlHandoffRulesPlan
+    {
+        public int HandoffLifecycleActionsCount = 4;
+        public int MaxHandoffJobBytes = 4096;
+        public int ReusableSchedulesPerSubjectChannel = 1;
+        public bool NpcRequiresPhysicalPresenceAtDeclaredConsoleNoProxy = true;
+        public bool MultiChannelConsoleLeasesEachBilletChannel = true;
+        public List<SimControlHandoffRuleRow> Rules { get; } = new List<SimControlHandoffRuleRow>();
+        public string Status = "sim_control_handoff_lease_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

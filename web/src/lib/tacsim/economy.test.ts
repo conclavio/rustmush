@@ -545,6 +545,8 @@ import {
   buildTacticsDetachmentPlanningRulesAdvisor,
   buildSimCarrierJourneyRulesAdvisor,
   buildSimRelayTopologyRulesAdvisor,
+  buildSimSeatActivationGateRulesAdvisor,
+  buildSimControlHandoffRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12440,5 +12442,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rly.checkPairCommand).toBe("+relaypair");
     expect(rly.checkStockCommand).toBe("+relaypair/stock");
     expect(rly.checkFleetCommand).toBe("+relayfleet");
+  });
+
+  it("Wave XW: exposes seat activation K6 gate (1,024 mirror, no human eviction) and control handoff leases (4 actions, 4 KiB job, physical NPC console) rules", () => {
+    // 1. Seat Activation K6 Gate
+    const sat = buildSimSeatActivationGateRulesAdvisor({});
+    expect(sat.status).toBe("sim_seat_activation_k6_gate_rules_ready");
+    expect(sat.maxLeaseViewRecordsPerRefresh).toBe(1024);
+    expect(sat.seatRequestTransitionsCount).toBe(3);
+    expect(sat.k6GateLegsCount).toBe(3);
+    expect(sat.liveHumanOperatorNeverEvictedByFallback).toBe(true);
+    expect(sat.mirrorIsReadOnlyNeverAuthorityWithResumableCursor).toBe(true);
+    expect(sat.rules).toHaveLength(3);
+    expect(sat.checkCrewCommand).toBe("+sortie/crew");
+    expect(sat.checkShipCommand).toBe("+ship");
+    expect(sat.checkTvCommand).toBe("+tv");
+
+    // 2. Control Handoff Leases & Physical NPC Presence
+    const hnd = buildSimControlHandoffRulesAdvisor({});
+    expect(hnd.status).toBe("sim_control_handoff_lease_rules_ready");
+    expect(hnd.handoffLifecycleActionsCount).toBe(4);
+    expect(hnd.maxHandoffJobBytes).toBe(4096);
+    expect(hnd.reusableSchedulesPerSubjectChannel).toBe(1);
+    expect(hnd.npcRequiresPhysicalPresenceAtDeclaredConsoleNoProxy).toBe(true);
+    expect(hnd.multiChannelConsoleLeasesEachBilletChannel).toBe(true);
+    expect(hnd.rules).toHaveLength(3);
+    expect(hnd.checkShipCommand).toBe("+ship");
+    expect(hnd.checkCrewCommand).toBe("+sortie/crew");
+    expect(hnd.checkPlansCommand).toBe("+sortie/plans");
   });
 });
