@@ -541,6 +541,8 @@ import {
   buildTacticsWorkshopContrabandRulesAdvisor,
   buildTacticsMobilityProfileRulesAdvisor,
   buildTacticsSensorIngressRulesAdvisor,
+  buildTacticsUnitStatusRulesAdvisor,
+  buildTacticsDetachmentPlanningRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12369,5 +12371,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sns.checkChartCommand).toBe("+chart/ground");
     expect(sns.checkTvCommand).toBe("+tv");
     expect(sns.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave XU: exposes read-time UnitStatus projection (4 sources, non-serializable, deployed exclusion) and detachment planning book (8 presets/drafts, 6 slots, 512 cells) rules", () => {
+    // 1. Read-Time UnitStatus Projection
+    const sts = buildTacticsUnitStatusRulesAdvisor({});
+    expect(sts.status).toBe("tactics_unit_status_projection_rules_ready");
+    expect(sts.composedSourceDomainsCount).toBe(4);
+    expect(sts.neverSerializedOrPersisted).toBe(true);
+    expect(sts.byteIdenticalUnknownForUnstationedAndMissingUnit).toBe(true);
+    expect(sts.deployedZerosWorldFieldsAndPointsToCockpitOnly).toBe(true);
+    expect(sts.contactCountReadsViewerOwnLedgerOnly).toBe(true);
+    expect(sts.rules).toHaveLength(3);
+    expect(sts.checkTvCommand).toBe("+tv");
+    expect(sts.checkShipCommand).toBe("+ship");
+    expect(sts.checkChartCommand).toBe("+chart/ground");
+
+    // 2. Private Detachment Planning Book
+    const pln = buildTacticsDetachmentPlanningRulesAdvisor({});
+    expect(pln.status).toBe("tactics_detachment_planning_book_rules_ready");
+    expect(pln.planningSchemaVersion).toBe(1);
+    expect(pln.maxPresetsPerBook).toBe(8);
+    expect(pln.maxDraftsPerBook).toBe(8);
+    expect(pln.maxPlanSlots).toBe(6);
+    expect(pln.maxMindProfilesPerChoice).toBe(8);
+    expect(pln.maxPlanBytes).toBe(16384);
+    expect(pln.maxPlanningBookBytes).toBe(131072);
+    expect(pln.maxWorkPointCells).toBe(512);
+    expect(pln.plansNeverReserveUnitsGrantPermissionOrAcquireStations).toBe(true);
+    expect(pln.rules).toHaveLength(3);
+    expect(pln.checkPlansCommand).toBe("+sortie/plans");
+    expect(pln.checkCrewCommand).toBe("+sortie/crew");
+    expect(pln.checkTvCommand).toBe("+tv");
   });
 });
