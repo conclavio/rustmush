@@ -540,6 +540,8 @@
     buildArenaShotAcceptanceRulesAdvisor,
     buildArenaKeyedHashRngRulesAdvisor,
     buildArenaAbsentPlayerMindRulesAdvisor,
+    buildDeliberationSquadDealingRulesAdvisor,
+    buildDeliberationCostGuardRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4072,6 +4074,12 @@
   );
   const liveArenaAbsentPlayerMindRules = $derived(
     buildArenaAbsentPlayerMindRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDeliberationSquadDealingRules = $derived(
+    buildDeliberationSquadDealingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDeliberationCostGuardRules = $derived(
+    buildDeliberationCostGuardRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22239,6 +22247,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaAbsentPlayerMindRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Balanced Squad Dealing (Max 16 / 32 Sides) &amp; Decapitation Fallback</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDeliberationSquadDealingRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDeliberationSquadDealingRules.checkCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDeliberationSquadDealingRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="balanced squad dealing default 4 max 16 per squad 32 squads per side lowest unit id commander no handover on wreck and seated player exclusion rules">
+                  <div class="order-card-head">
+                    <strong>Squad Dealing</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDeliberationSquadDealingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDeliberationSquadDealingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Deliberation Unit-Minute Cost Table &amp; Hard Pre-Call CostGuard</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDeliberationCostGuardRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDeliberationCostGuardRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDeliberationCostGuardRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="deliberation unit minute cost table tacsim deliberate 12 columns 4 scope budget ledger and hard pre call worst seen cost guard rules">
+                  <div class="order-card-head">
+                    <strong>Deliberation CostGuard</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDeliberationCostGuardRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDeliberationCostGuardRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
