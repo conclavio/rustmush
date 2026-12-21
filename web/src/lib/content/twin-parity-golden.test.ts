@@ -204,6 +204,7 @@ import {
 } from "./station-release-gate";
 import {
   analyzeUnitReleaseGate,
+  auditCatalogUnitFleetMatrix,
   healUnitReleaseGateFull,
 } from "./unit-release-gate";
 import {
@@ -11281,6 +11282,20 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(auditCatalogSensorEwSuite(sewSec.shippedTriadPacks)).toEqual(sewSec.expectedShipped);
       expect(auditCatalogSensorEwSuite(sewSec.degradedTriadPacks)).toEqual(sewSec.expectedDegraded);
       expect(auditCatalogSensorEwSuite(sewSec.partialSightOnlyPacks)).toEqual(sewSec.expectedPartial);
+    }
+
+    // Multi-Pack Ship & Combat Unit Catalog Fleet Release Matrix (engine #151)
+    {
+      const ufmSec = FIXTURE.catalogUnitFleetMatrix;
+      expect(auditCatalogUnitFleetMatrix(ufmSec.representativeSixClassFleet, "inner_corridor")).toEqual(
+        ufmSec.expectedSixClass,
+      );
+      expect(auditCatalogUnitFleetMatrix(ufmSec.degradedFleet, "inner_corridor")).toEqual(
+        ufmSec.expectedDegraded,
+      );
+      expect(auditCatalogUnitFleetMatrix(ufmSec.singleGroundOnly, "inner_corridor")).toEqual(
+        ufmSec.expectedSingleGround,
+      );
     }
   });
 });

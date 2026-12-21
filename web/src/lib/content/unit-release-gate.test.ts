@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeUnitReleaseGate,
+  auditCatalogUnitFleetMatrix,
   healUnitReleaseGateFull,
+  isUnitPackDoc,
+  type UnitCatalogPackInput,
 } from "./unit-release-gate";
 
 function makeBrokenShipDoc(): JsonValue {
@@ -188,5 +191,49 @@ describe("unit-release-gate (Engine #101)", () => {
       const second = healUnitReleaseGateFull(healed.doc, "inner_corridor");
       expect(second.healed, `${file} idempotent`).toBe(false);
     }
+  });
+
+  it("audits all 24 real shipped unit & ship packs as a Grade A 6/6-class fleet and guards empty/non-unit inputs (PR 269)", () => {
+    const unitsDir = resolve(process.cwd(), "../crates/tacsim/content/units");
+    const files = readdirSync(unitsDir)
+      .filter((f) => f.endsWith(".json"))
+      .sort();
+    const packs: UnitCatalogPackInput[] = files.map((file) => {
+      const doc = JSON.parse(readFileSync(resolve(unitsDir, file), "utf8")) as JsonValue;
+      expect(isUnitPackDoc(doc), `${file} isUnitPackDoc`).toBe(true);
+      return { packId: `units/${file}`, doc };
+    });
+
+    expect(isUnitPackDoc({ manifest: { id: "non_unit" }, entries: {} })).toBe(false);
+    expect(isUnitPackDoc(null)).toBe(false);
+
+    const report = auditCatalogUnitFleetMatrix(packs, "inner_corridor");
+    expect(report.totalPacks).toBe(24);
+    expect(report.readyPackCount).toBe(24);
+    expect(report.blockedPackCount).toBe(0);
+    expect(report.shipCount).toBe(11);
+    expect(report.groundCount).toBe(13);
+    expect(report.interiorCount).toBe(11);
+    expect(report.logisticsCount).toBe(11);
+    expect(report.coveredClasses).toEqual([
+      "armour",
+      "capital",
+      "drone",
+      "hauler",
+      "station",
+      "vehicle",
+    ]);
+    expect(report.missingClasses).toEqual([]);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+    expect(report.fleetScore).toBeGreaterThanOrEqual(95);
+    expect(report.grade).toBe("A");
+    expect(report.markdownReport).toContain("## Ship & Combat Unit Catalog Fleet Release Matrix");
+
+    const empty = auditCatalogUnitFleetMatrix([], "inner_corridor");
+    expect(empty.totalPacks).toBe(0);
+    expect(empty.fleetScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_UNIT_FLEET"]);
   });
 });

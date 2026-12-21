@@ -491,3 +491,398 @@ export function healUnitReleaseGateFull(
     summary: `Healed unit "${reportAfter.unitLabel}" (${totalActions} action(s): ${parts.join(", ")}) — Grade ${reportBefore.grade} (${reportBefore.readinessScore}%) -> Grade ${reportAfter.grade} (${reportAfter.readinessScore}%).`,
   };
 }
+
+// =========================================================================
+// Multi-Pack Ship & Combat Unit Catalog Fleet Release Matrix
+// (PR 269 / Engine #151)
+// =========================================================================
+
+export type UnitFleetMatrixFindingCode =
+  | "EMPTY_UNIT_FLEET"
+  | "UNIT_PACK_NOT_READY"
+  | "DUPLICATE_UNIT_ID"
+  | "DUPLICATE_UNIT_LABEL"
+  | "MISSING_FLEET_DOMAIN"
+  | "MISSING_UNIT_CLASS"
+  | "SHIP_WITHOUT_LOGISTICS_OR_INTERIOR";
+
+export interface UnitCatalogPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface UnitFleetMatrixFinding {
+  severity: "error" | "warning";
+  code: UnitFleetMatrixFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface UnitFleetMatrixRow {
+  packId: string;
+  unitId: string;
+  label: string;
+  unitClass: string;
+  isShip: boolean;
+  hasInterior: boolean;
+  hasLogistics: boolean;
+  totalArmor: number;
+  totalInternals: number;
+  sectionCount: number;
+  hardpointCount: number;
+  loadoutScore: number;
+  survivabilityScore: number;
+  interiorScore: number;
+  flightScore: number;
+  readinessScore: number;
+  grade: UnitReleaseGateGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+  autoFixableCount: number;
+}
+
+export interface CatalogUnitFleetMatrixReport {
+  missionTargetId: ShipMissionProfileId;
+  totalPacks: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  shipCount: number;
+  groundCount: number;
+  interiorCount: number;
+  logisticsCount: number;
+  coveredClasses: string[];
+  missingClasses: string[];
+  averageReadinessScore: number;
+  minReadinessScore: number;
+  maxReadinessScore: number;
+  totalArmorPool: number;
+  totalInternalsPool: number;
+  totalHardpoints: number;
+  totalAutoFixableCount: number;
+  errorCount: number;
+  warningCount: number;
+  fleetScore: number;
+  grade: UnitReleaseGateGrade;
+  units: UnitFleetMatrixRow[];
+  findings: UnitFleetMatrixFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const CANONICAL_FLEET_CLASSES: readonly string[] = [
+  "armour",
+  "capital",
+  "drone",
+  "hauler",
+  "station",
+  "vehicle",
+];
+
+function cmpOrdinalUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function roundIntAwayUnit(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function normalizeFleetMissionTarget(
+  targetId: ShipMissionProfileId | string,
+): ShipMissionProfileId {
+  if (targetId === "belt_local" || targetId === "deep_roundtrip") {
+    return targetId;
+  }
+  return "inner_corridor";
+}
+
+/** Returns true if `doc` contains at least one `kind: "unit"` rules entry. */
+export function isUnitPackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+  const entries = (doc as Record<string, unknown>).entries;
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return false;
+  for (const val of Object.values(entries as Record<string, unknown>)) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+    const rec = val as Record<string, unknown>;
+    if (rec.kind === "unit" && rec.def && typeof rec.def === "object" && !Array.isArray(rec.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Audits a multi-pack ship & combat unit catalog across release-gate readiness,
+ * ship vs ground domain split, canonical class coverage, duplicate IDs/labels,
+ * and spacecraft interior/logistics completeness.
+ */
+export function auditCatalogUnitFleetMatrix(
+  inputs: readonly UnitCatalogPackInput[],
+  missionTargetId: ShipMissionProfileId | string = "inner_corridor",
+): CatalogUnitFleetMatrixReport {
+  const effectiveTarget = normalizeFleetMissionTarget(missionTargetId);
+  const rows: UnitFleetMatrixRow[] = [];
+  const unitIdOwners = new Map<string, string[]>();
+  const labelOwners = new Map<string, { display: string; ids: string[] }>();
+
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (!input || !isUnitPackDoc(input.doc)) continue;
+
+    const root = input.doc as Record<string, unknown>;
+    const manifest =
+      root.manifest && typeof root.manifest === "object" && !Array.isArray(root.manifest)
+        ? (root.manifest as Record<string, unknown>)
+        : null;
+    const manifestId = manifest && typeof manifest.id === "string" ? manifest.id.trim() : "";
+    const trimmedPackId = (input.packId ?? "").trim();
+    const packId = trimmedPackId || manifestId || `unit_${i + 1}`;
+
+    const model = extractUnitShipModel(input.doc);
+    const gate = analyzeUnitReleaseGate(input.doc, effectiveTarget);
+    if (!model || !gate.hasUnit) continue;
+
+    const unitId = gate.unitId || model.unitId || packId;
+    const label = (gate.unitLabel || model.label || unitId).trim() || unitId;
+    const unitClass = (gate.unitClass || model.unitClass || "armour").trim().toLowerCase() || "armour";
+
+    const idBucket = unitIdOwners.get(unitId) ?? [];
+    idBucket.push(packId);
+    unitIdOwners.set(unitId, idBucket);
+
+    const lowerLabel = label.toLowerCase();
+    const lblBucket = labelOwners.get(lowerLabel) ?? { display: label, ids: [] };
+    lblBucket.ids.push(unitId);
+    labelOwners.set(lowerLabel, lblBucket);
+
+    rows.push({
+      packId,
+      unitId,
+      label,
+      unitClass,
+      isShip: gate.isShip,
+      hasInterior: gate.hasInterior,
+      hasLogistics: gate.hasLogistics,
+      totalArmor: model.totalArmor,
+      totalInternals: model.totalInternals,
+      sectionCount: model.sections.length,
+      hardpointCount: model.components.length,
+      loadoutScore: gate.loadoutScore,
+      survivabilityScore: gate.survivabilityScore,
+      interiorScore: gate.interiorScore,
+      flightScore: gate.flightScore,
+      readinessScore: gate.readinessScore,
+      grade: gate.grade,
+      readyForRelease: gate.readyForRelease,
+      errorCount: gate.errorCount,
+      warningCount: gate.warningCount,
+      autoFixableCount: gate.autoFixableCount,
+    });
+  }
+
+  // Sort weakest-first deterministically
+  rows.sort(
+    (a, b) =>
+      (a.readyForRelease ? 1 : 0) - (b.readyForRelease ? 1 : 0) ||
+      a.readinessScore - b.readinessScore ||
+      b.errorCount - a.errorCount ||
+      b.warningCount - a.warningCount ||
+      cmpOrdinalUnit(a.unitId, b.unitId) ||
+      cmpOrdinalUnit(a.packId, b.packId),
+  );
+
+  const totalPacks = rows.length;
+  let readyPackCount = 0;
+  let shipCount = 0;
+  let groundCount = 0;
+  let interiorCount = 0;
+  let logisticsCount = 0;
+  let sumReadiness = 0;
+  let minReadinessScore = totalPacks > 0 ? 100 : 0;
+  let maxReadinessScore = 0;
+  let totalArmorPool = 0;
+  let totalInternalsPool = 0;
+  let totalHardpoints = 0;
+  let totalAutoFixableCount = 0;
+  const classCounts = new Map<string, number>();
+
+  for (const r of rows) {
+    if (r.readyForRelease) readyPackCount += 1;
+    if (r.isShip) shipCount += 1;
+    else groundCount += 1;
+    if (r.hasInterior) interiorCount += 1;
+    if (r.hasLogistics) logisticsCount += 1;
+    sumReadiness += r.readinessScore;
+    if (r.readinessScore < minReadinessScore) minReadinessScore = r.readinessScore;
+    if (r.readinessScore > maxReadinessScore) maxReadinessScore = r.readinessScore;
+    totalArmorPool += r.totalArmor;
+    totalInternalsPool += r.totalInternals;
+    totalHardpoints += r.hardpointCount;
+    totalAutoFixableCount += r.autoFixableCount;
+    classCounts.set(r.unitClass, (classCounts.get(r.unitClass) ?? 0) + 1);
+  }
+
+  const blockedPackCount = totalPacks - readyPackCount;
+  const averageReadinessScore =
+    totalPacks > 0 ? roundIntAwayUnit(sumReadiness / totalPacks) : 0;
+  const coveredClasses = CANONICAL_FLEET_CLASSES.filter((c) => (classCounts.get(c) ?? 0) > 0);
+  const missingClasses = CANONICAL_FLEET_CLASSES.filter((c) => (classCounts.get(c) ?? 0) === 0);
+
+  const findings: UnitFleetMatrixFinding[] = [];
+  if (totalPacks === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_UNIT_FLEET",
+      targetId: "fleet",
+      message: "No valid ship or combat unit packs were supplied to audit.",
+    });
+  } else {
+    for (const r of rows) {
+      if (!r.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "UNIT_PACK_NOT_READY",
+          targetId: r.packId,
+          message: `Unit pack '${r.packId}' (${r.unitId}) is not release-ready (Grade ${r.grade} ${r.readinessScore}%, ${r.errorCount}e/${r.warningCount}w).`,
+        });
+      }
+    }
+
+    const sortedIds = Array.from(unitIdOwners.keys()).sort(cmpOrdinalUnit);
+    for (const uid of sortedIds) {
+      const owners = unitIdOwners.get(uid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalUnit);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_UNIT_ID",
+          targetId: uid,
+          message: `Duplicate unit entry '${uid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    const sortedLabels = Array.from(labelOwners.keys()).sort(cmpOrdinalUnit);
+    for (const lk of sortedLabels) {
+      const bucket = labelOwners.get(lk)!;
+      if (bucket.ids.length > 1) {
+        const sortedIdsForLbl = [...bucket.ids].sort(cmpOrdinalUnit);
+        findings.push({
+          severity: "warning",
+          code: "DUPLICATE_UNIT_LABEL",
+          targetId: sortedIdsForLbl[0] ?? lk,
+          message: `Duplicate unit label '${bucket.display}' shared by: ${sortedIdsForLbl.join(", ")}.`,
+        });
+      }
+    }
+
+    if (shipCount === 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_FLEET_DOMAIN",
+        targetId: "ship",
+        message: "Fleet catalog has zero spacecraft/interior-capable ships; author hauler, vehicle, or capital ship packs.",
+      });
+    }
+    if (groundCount === 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_FLEET_DOMAIN",
+        targetId: "ground",
+        message: "Fleet catalog has zero ground combat or structure units; author combat tank, drone, or station packs.",
+      });
+    }
+
+    for (const mc of missingClasses) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_UNIT_CLASS",
+        targetId: mc,
+        message: `Fleet catalog has zero '${mc}' class units across the 6 canonical TacSim classes.`,
+      });
+    }
+
+    for (const r of rows) {
+      if (r.isShip && (!r.hasInterior || !r.hasLogistics)) {
+        const missingParts: string[] = [];
+        if (!r.hasInterior) missingParts.push("interior deck graph");
+        if (!r.hasLogistics) missingParts.push("flight logistics block");
+        findings.push({
+          severity: "warning",
+          code: "SHIP_WITHOUT_LOGISTICS_OR_INTERIOR",
+          targetId: r.unitId,
+          message: `Spacecraft '${r.unitId}' is missing ${missingParts.join(" and ")}.`,
+        });
+      }
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const fleetScore =
+    totalPacks === 0
+      ? 0
+      : Math.max(0, Math.min(100, averageReadinessScore - errorCount * 15 - warningCount * 5));
+  const grade = gradeForScore(fleetScore);
+
+  const summary = `Unit Fleet Matrix Grade ${grade} (${fleetScore}%) · ${readyPackCount}/${totalPacks} ready (${shipCount} ship / ${groundCount} ground) · Classes ${coveredClasses.length}/6 · Avg ${averageReadinessScore}% · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Ship & Combat Unit Catalog Fleet Release Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${fleetScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Fleet:** ${totalPacks} unit(s) (${readyPackCount}/${totalPacks} release-ready · ${shipCount} ship / ${groundCount} ground · ${interiorCount} interior · ${logisticsCount} logistics · target \`${effectiveTarget}\`)`,
+    `- **Class Coverage:** ${coveredClasses.length}/6 (${coveredClasses.length > 0 ? coveredClasses.join(", ") : "none"}) · missing: ${missingClasses.length > 0 ? missingClasses.join(", ") : "none"}`,
+    `- **Readiness & Pool:** avg ${averageReadinessScore}% (range ${minReadinessScore}%..${maxReadinessScore}%) · ${totalArmorPool} armor · ${totalInternalsPool} internals · ${totalHardpoints} hardpoint(s) · ${totalAutoFixableCount} auto-fixable`,
+  ];
+
+  if (rows.length > 0) {
+    mdLines.push(
+      "",
+      "### Unit Release Roster (Weakest First)",
+      "",
+      "| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const r of rows) {
+      mdLines.push(
+        `| \`${r.unitId}\` (${r.label}) | ${r.unitClass} | ${r.isShip ? "ship" : "ground"} | ${r.totalArmor} / ${r.totalInternals} | ${r.hardpointCount} | ${r.loadoutScore}% | ${r.survivabilityScore}% | ${r.grade} (${r.readinessScore}%) | ${r.readyForRelease ? "ready" : "blocked"} |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    missionTargetId: effectiveTarget,
+    totalPacks,
+    readyPackCount,
+    blockedPackCount,
+    shipCount,
+    groundCount,
+    interiorCount,
+    logisticsCount,
+    coveredClasses,
+    missingClasses,
+    averageReadinessScore,
+    minReadinessScore,
+    maxReadinessScore,
+    totalArmorPool,
+    totalInternalsPool,
+    totalHardpoints,
+    totalAutoFixableCount,
+    errorCount,
+    warningCount,
+    fleetScore,
+    grade,
+    units: rows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}
