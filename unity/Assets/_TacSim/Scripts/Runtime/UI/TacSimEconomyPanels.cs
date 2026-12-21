@@ -2427,6 +2427,15 @@ namespace TacSim.UI
         private Button _hdwCntCoopBtn;
         public UnderwritingBootAuditRulesPlan LatestUnderwritingBootAuditRules { get; private set; }
         public CoreFittingCounterPacerRulesPlan LatestCoreFittingCounterPacerRules { get; private set; }
+        // Wave WC (PR 216): Bay Facility Job Classes + Hull Bay Record & Authority Rights
+        private Button _bayClsBayBtn;
+        private Button _bayClsQuoteBtn;
+        private Button _bayClsMarketBtn;
+        private Button _bayHulBayBtn;
+        private Button _bayHulQuoteBtn;
+        private Button _bayHulSalvageBtn;
+        public BayFacilityJobClassesRulesPlan LatestBayFacilityJobClassesRules { get; private set; }
+        public HullBayRecordAuthorityRulesPlan LatestHullBayRecordAuthorityRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4789,6 +4798,12 @@ namespace TacSim.UI
                 "hdw_cnt_core" => _hdwCntCoreBtn,
                 "hdw_cnt_bay" => _hdwCntBayBtn,
                 "hdw_cnt_coop" => _hdwCntCoopBtn,
+                "bay_cls_bay" => _bayClsBayBtn,
+                "bay_cls_quote" => _bayClsQuoteBtn,
+                "bay_cls_market" => _bayClsMarketBtn,
+                "bay_hul_bay" => _bayHulBayBtn,
+                "bay_hul_quote" => _bayHulQuoteBtn,
+                "bay_hul_salvage" => _bayHulSalvageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7684,6 +7699,14 @@ namespace TacSim.UI
             _hdwCntCoreBtn = null;
             _hdwCntBayBtn = null;
             _hdwCntCoopBtn = null;
+            LatestBayFacilityJobClassesRules = null;
+            LatestHullBayRecordAuthorityRules = null;
+            _bayClsBayBtn = null;
+            _bayClsQuoteBtn = null;
+            _bayClsMarketBtn = null;
+            _bayHulBayBtn = null;
+            _bayHulQuoteBtn = null;
+            _bayHulSalvageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14106,6 +14129,14 @@ namespace TacSim.UI
             _hdwCntCoreBtn = null;
             _hdwCntBayBtn = null;
             _hdwCntCoopBtn = null;
+            LatestBayFacilityJobClassesRules = null;
+            LatestHullBayRecordAuthorityRules = null;
+            _bayClsBayBtn = null;
+            _bayClsQuoteBtn = null;
+            _bayClsMarketBtn = null;
+            _bayHulBayBtn = null;
+            _bayHulQuoteBtn = null;
+            _bayHulSalvageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22417,6 +22448,37 @@ namespace TacSim.UI
                 SetRect(_hdwCntBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _hdwCntCoopBtn = CreateButton(cntcWb.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntCoopCmdWb));
                 SetRect(_hdwCntCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WC (PR 216): Bay Facility Job Classes + Hull Bay Record & Authority Rights
+                LatestBayFacilityJobClassesRules = TacSimEconomyParsers.BuildBayFacilityJobClassesRulesAdvisor(tradeForIndustry);
+                var clsWc = LatestBayFacilityJobClassesRules;
+                var clscWc = CreateCardRow(_industryOrderCardsRoot, "BayFacilityJobClassesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var clslWc = CreateText(clscWc.transform, $"[BAY CLASSES: {clsWc.StatusLabel}] {clsWc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(clslWc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string clsBayCmdWc = clsWc.CheckBayCommand;
+                string clsQuoteCmdWc = clsWc.CheckBayQuoteCommand;
+                string clsMarketCmdWc = clsWc.CheckMarketCommand;
+                _bayClsBayBtn = CreateButton(clscWc.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(clsBayCmdWc));
+                SetRect(_bayClsBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _bayClsQuoteBtn = CreateButton(clscWc.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(clsQuoteCmdWc));
+                SetRect(_bayClsQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _bayClsMarketBtn = CreateButton(clscWc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(clsMarketCmdWc));
+                SetRect(_bayClsMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHullBayRecordAuthorityRules = TacSimEconomyParsers.BuildHullBayRecordAuthorityRulesAdvisor(tradeForIndustry);
+                var hulWc = LatestHullBayRecordAuthorityRules;
+                var hulcWc = CreateCardRow(_industryOrderCardsRoot, "HullBayRecordAuthorityCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var hullWc = CreateText(hulcWc.transform, $"[BAY RECORD: {hulWc.StatusLabel}] {hulWc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hullWc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hulBayCmdWc = hulWc.CheckBayCommand;
+                string hulQuoteCmdWc = hulWc.CheckBayQuoteCommand;
+                string hulSalvageCmdWc = hulWc.CheckSalvageCommand;
+                _bayHulBayBtn = CreateButton(hulcWc.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hulBayCmdWc));
+                SetRect(_bayHulBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _bayHulQuoteBtn = CreateButton(hulcWc.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hulQuoteCmdWc));
+                SetRect(_bayHulQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _bayHulSalvageBtn = CreateButton(hulcWc.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hulSalvageCmdWc));
+                SetRect(_bayHulSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

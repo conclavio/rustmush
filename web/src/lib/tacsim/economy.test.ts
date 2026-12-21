@@ -453,6 +453,8 @@ import {
   buildUnderwritingPublicationAuthorityRulesAdvisor,
   buildUnderwritingBootAuditRulesAdvisor,
   buildCoreFittingCounterPacerRulesAdvisor,
+  buildBayFacilityJobClassesRulesAdvisor,
+  buildHullBayRecordAuthorityRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10977,5 +10979,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cnt.checkCoreCommand).toBe("+core");
     expect(cnt.checkBayCommand).toBe("+bay ship");
     expect(cnt.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave WC: exposes bay facility job classes (CarrierBay 2x time same labor, 7 jobs) and hull bay record (5 rights, 64 jobs, 1,000 kg/t bale) rules", () => {
+    // 1. Bay Facility Job Classes
+    const cls = buildBayFacilityJobClassesRulesAdvisor({});
+    expect(cls.status).toBe("bay_facility_job_classes_rules_ready");
+    expect(cls.facilityClassesCount).toBe(2);
+    expect(cls.carrierBayTimeFactor).toBe(2);
+    expect(cls.bayJobVariantsCount).toBe(7);
+    expect(cls.orderSelectorWordsCount).toBe(6);
+    expect(cls.carrierBayDoublesTimeSameLaborCost).toBe(true);
+    expect(cls.rebuildAndReplaceRequireWorkshop).toBe(true);
+    expect(cls.feeSplitsLaborAndStorePartPrice).toBe(true);
+    expect(cls.rules).toHaveLength(3);
+    expect(cls.checkBayCommand).toBe("+bay ship");
+    expect(cls.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(cls.checkMarketCommand).toBe("+market");
+
+    // 2. Hull Bay Record & 5 Authority Rights
+    const hul = buildHullBayRecordAuthorityRulesAdvisor({});
+    expect(hul.status).toBe("hull_bay_record_authority_rules_ready");
+    expect(hul.schemaVersion).toBe(1);
+    expect(hul.maxOrderJobs).toBe(64);
+    expect(hul.maxClaimLots).toBe(16);
+    expect(hul.authorityRightsCount).toBe(5);
+    expect(hul.orderStatusesCount).toBe(3);
+    expect(hul.kgPerMetricTon).toBe(1000);
+    expect(hul.subTonBaleTravelsWithHull).toBe(true);
+    expect(hul.unitRevisionAndFeeConsentPinned).toBe(true);
+    expect(hul.rules).toHaveLength(3);
+    expect(hul.checkBayCommand).toBe("+bay ship");
+    expect(hul.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(hul.checkSalvageCommand).toBe("+salvage");
   });
 });

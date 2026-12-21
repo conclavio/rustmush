@@ -31619,6 +31619,55 @@ namespace TacSim.UI
             plan.Rules.Add(new CoreFittingCounterPacerRuleRow { Id = "durable_counter_projection_resumes_paid_orders_after_restart", Label = "Volatile Pacer Only — Durable Projections Resume Paid Orders After Restart", ValueText = "In-memory queue paces only · Durable industry projection holds paid order · Re-asking picks up", Detail = "The counter keeps only its pacing queue in memory while reading every step off durable industry projections and world state, so a server restart never loses a paid order—the scheduled IC hours keep running and asking again picks up right where it stood." });
             return plan;
         }
+
+        public static BayFacilityJobClassesRulesPlan BuildBayFacilityJobClassesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BayFacilityJobClassesRulesPlan
+            {
+                FacilityClassesCount = 2,
+                CarrierBayTimeFactor = 2,
+                BayJobVariantsCount = 7,
+                OrderSelectorWordsCount = 6,
+                CarrierBayDoublesTimeSameLaborCost = true,
+                RebuildAndReplaceRequireWorkshop = true,
+                FeeSplitsLaborAndStorePartPrice = true,
+                Status = "bay_facility_job_classes_rules_ready",
+                StatusLabel = "Carrier Bay (2x Time, Same Labor) vs Workshop · 7 Jobs / 6 Selectors · Split Labor + Store Part",
+                AdvisoryNote = "Bay assessments partition 7 job kinds across Carrier Bay (minor repair/rearm at 2x duration, identical labor fee) and Port Workshop (required for Rebuild and Replace), summing labor plus workshop-store part prices and computing alloys/fittings bale mass per restored point.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new BayFacilityJobClassesRuleRow { Id = "carrier_bay_doubles_time_same_labor_vs_workshop", Label = "Two Facility Classes — Carrier Bay Doubles Duration at Same Labor Cost", ValueText = "CarrierBay (2x workshop IC seconds, identical labor fee) vs port Workshop (all jobs, 1x time)", Detail = "A carrier vehicle bay executes minor work—armor patching, mending, unjamming, ground rearming, and space magazine loading—at 2x the workshop's IC duration for the exact same labor tariff, while a port workshop handles every job at 1x speed." });
+            plan.Rules.Add(new BayFacilityJobClassesRuleRow { Id = "seven_bay_jobs_six_selectors_rebuild_replace_workshop_only", Label = "Seven Bay Job Kinds (6 Selectors) — Rebuild & Replace Require Port Workshop", ValueText = "armor, rebuild, mend, unjam, replace, rearm (+ space Magazine) · Rebuild/Replace partitioned to elsewhere in carrier bay", Detail = "Hull assessments emit seven job kinds across six selector words (armor, rebuild, mend, unjam, replace, rearm, where rearm covers ground and space magazines); destroyed section rebuilds and missing-part replacements require a port workshop and split into the quote's elsewhere list when assessed aboard a carrier." });
+            plan.Rules.Add(new BayFacilityJobClassesRuleRow { Id = "fee_splits_labor_and_store_part_plus_bale_mass_need", Label = "Total Fee = Labor + Store Part Price; Repairs Draw Bale Mass per Point", ValueText = "fee_minor = cost_minor + part_minor (0 for hold parts) · MassBudget bale draw per restored structural point", Detail = "Each quoted job separates labor cost from the catalog price of workshop-store replacement parts (zero when fitted from the hull's own hold), enforces a 1-second minimum job floor, classifies every non-rearm job as repair, and computes required alloys and yard fittings kg directly from the hull's mass budget." });
+            return plan;
+        }
+
+        public static HullBayRecordAuthorityRulesPlan BuildHullBayRecordAuthorityRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HullBayRecordAuthorityRulesPlan
+            {
+                SchemaVersion = 1,
+                MaxOrderJobs = 64,
+                MaxClaimLots = 16,
+                AuthorityRightsCount = 5,
+                OrderStatusesCount = 3,
+                KgPerMetricTon = 1000,
+                SubTonBaleTravelsWithHull = true,
+                UnitRevisionAndFeeConsentPinned = true,
+                Status = "hull_bay_record_authority_rules_ready",
+                StatusLabel = "v1 Record · <= 64 Jobs / <= 16 Claim Lots · 5 Rights · 1,000 kg/t Bale · Revision & Pause Guard",
+                AdvisoryNote = "Each hull's v1 bay record bounds orders to 64 jobs and 16 salvage-claim lots across 5 requester rights (Title, Grant, Lessee, Salvor, Retrieval), preserves a 1,000 kg/t alloys/fittings bale across workshop and carrier bay, and pins unit revision, fee consent, and IC field pauses.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new HullBayRecordAuthorityRuleRow { Id = "baywork_schema_v1_bounds_64_jobs_and_16_claim_lots", Label = "Bounded Hull Bay Record (v1 · Max 64 Jobs/Order · Max 16 Pending Claim Lots)", ValueText = "tacsim:baywork:{hull} v1 · <= 64 jobs/order · <= 16 salvage claim lots · Unreadable record holds hull", Detail = "Each hull stores one bounded version-1 bay record tracking berth origin, active or last order (up to 64 quoted jobs), up to 16 stripped salvage-claim lots, and cumulative repaired, scrapped, and loaded mass; any unreadable record holds the hull until staff repair it." });
+            plan.Rules.Add(new HullBayRecordAuthorityRuleRow { Id = "five_requester_authority_rights_across_three_order_statuses", Label = "Five Authority Rights (Title, Grant, Lessee, Salvor, Retrieval) & Three Statuses", ValueText = "Title · Grant (maintain_refit) · Lessee (repair/rearm only) · Salvor (own risk) · Retrieval (berth/stow only)", Detail = "Orders transition across Open, Done, or Canceled under five distinct requester rights: Title holders and unit.maintain_refit grantees hold full bay scope, Lessees may repair and rearm only (never refit, strip, or scrap), Salvors repair at their own risk, and Retrieval acceptors may berth and stow only." });
+            plan.Rules.Add(new HullBayRecordAuthorityRuleRow { Id = "sub_ton_bale_1000_kg_unit_revision_and_field_pause_guards", Label = "1,000 kg/t Sub-Ton Bale Travels With Hull; Unit Revision & Field Pause Pinned", ValueText = "Bale (alloys_kg + fittings_kg, 1,000 kg/t) rides hull · Pinned unit_revision & fee terms · IC clock pauses in field", Detail = "An opened sub-ton bale (1,000 kg per metric ton of structural alloys and industrial fittings) rides the hull between workshop and carrier bay so repairs never round matter away; active orders pin unit_revision and fee contract consent terms, pausing remaining IC seconds while a carrier's site hosts a live field." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43516,5 +43565,58 @@ namespace TacSim.UI
         public string CheckCoreCommand = "+core";
         public string CheckBayCommand = "+bay ship";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class BayFacilityJobClassesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BayFacilityJobClassesRulesPlan
+    {
+        public int FacilityClassesCount = 2;
+        public int CarrierBayTimeFactor = 2;
+        public int BayJobVariantsCount = 7;
+        public int OrderSelectorWordsCount = 6;
+        public bool CarrierBayDoublesTimeSameLaborCost = true;
+        public bool RebuildAndReplaceRequireWorkshop = true;
+        public bool FeeSplitsLaborAndStorePartPrice = true;
+        public List<BayFacilityJobClassesRuleRow> Rules { get; } = new List<BayFacilityJobClassesRuleRow>();
+        public string Status = "bay_facility_job_classes_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class HullBayRecordAuthorityRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HullBayRecordAuthorityRulesPlan
+    {
+        public int SchemaVersion = 1;
+        public int MaxOrderJobs = 64;
+        public int MaxClaimLots = 16;
+        public int AuthorityRightsCount = 5;
+        public int OrderStatusesCount = 3;
+        public int KgPerMetricTon = 1000;
+        public bool SubTonBaleTravelsWithHull = true;
+        public bool UnitRevisionAndFeeConsentPinned = true;
+        public List<HullBayRecordAuthorityRuleRow> Rules { get; } = new List<HullBayRecordAuthorityRuleRow>();
+        public string Status = "hull_bay_record_authority_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckSalvageCommand = "+salvage";
     }
 }

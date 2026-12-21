@@ -49972,3 +49972,137 @@ export function buildCoreFittingCounterPacerRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface BayFacilityJobClassesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BayFacilityJobClassesRulesPlan {
+  facilityClassesCount: number;
+  carrierBayTimeFactor: number;
+  bayJobVariantsCount: number;
+  orderSelectorWordsCount: number;
+  carrierBayDoublesTimeSameLaborCost: boolean;
+  rebuildAndReplaceRequireWorkshop: boolean;
+  feeSplitsLaborAndStorePartPrice: boolean;
+  rules: BayFacilityJobClassesRuleRow[];
+  status: "bay_facility_job_classes_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildBayFacilityJobClassesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BayFacilityJobClassesRulesPlan {
+  const rules: BayFacilityJobClassesRuleRow[] = [
+    {
+      id: "carrier_bay_doubles_time_same_labor_vs_workshop",
+      label: "Two Facility Classes — Carrier Bay Doubles Duration at Same Labor Cost",
+      valueText: "CarrierBay (2x workshop IC seconds, identical labor fee) vs port Workshop (all jobs, 1x time)",
+      detail: "A carrier vehicle bay executes minor work—armor patching, mending, unjamming, ground rearming, and space magazine loading—at 2x the workshop's IC duration for the exact same labor tariff, while a port workshop handles every job at 1x speed.",
+    },
+    {
+      id: "seven_bay_jobs_six_selectors_rebuild_replace_workshop_only",
+      label: "Seven Bay Job Kinds (6 Selectors) — Rebuild & Replace Require Port Workshop",
+      valueText: "armor, rebuild, mend, unjam, replace, rearm (+ space Magazine) · Rebuild/Replace partitioned to elsewhere in carrier bay",
+      detail: "Hull assessments emit seven job kinds across six selector words (armor, rebuild, mend, unjam, replace, rearm, where rearm covers ground and space magazines); destroyed section rebuilds and missing-part replacements require a port workshop and split into the quote's elsewhere list when assessed aboard a carrier.",
+    },
+    {
+      id: "fee_splits_labor_and_store_part_plus_bale_mass_need",
+      label: "Total Fee = Labor + Store Part Price; Repairs Draw Bale Mass per Point",
+      valueText: "fee_minor = cost_minor + part_minor (0 for hold parts) · MassBudget bale draw per restored structural point",
+      detail: "Each quoted job separates labor cost from the catalog price of workshop-store replacement parts (zero when fitted from the hull's own hold), enforces a 1-second minimum job floor, classifies every non-rearm job as repair, and computes required alloys and yard fittings kg directly from the hull's mass budget.",
+    },
+  ];
+  return {
+    facilityClassesCount: 2,
+    carrierBayTimeFactor: 2,
+    bayJobVariantsCount: 7,
+    orderSelectorWordsCount: 6,
+    carrierBayDoublesTimeSameLaborCost: true,
+    rebuildAndReplaceRequireWorkshop: true,
+    feeSplitsLaborAndStorePartPrice: true,
+    rules,
+    status: "bay_facility_job_classes_rules_ready",
+    statusLabel: "Carrier Bay (2x Time, Same Labor) vs Workshop · 7 Jobs / 6 Selectors · Split Labor + Store Part",
+    advisoryNote:
+      "Bay assessments partition 7 job kinds across Carrier Bay (minor repair/rearm at 2x duration, identical labor fee) and Port Workshop (required for Rebuild and Replace), summing labor plus workshop-store part prices and computing alloys/fittings bale mass per restored point.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface HullBayRecordAuthorityRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HullBayRecordAuthorityRulesPlan {
+  schemaVersion: number;
+  maxOrderJobs: number;
+  maxClaimLots: number;
+  authorityRightsCount: number;
+  orderStatusesCount: number;
+  kgPerMetricTon: number;
+  subTonBaleTravelsWithHull: boolean;
+  unitRevisionAndFeeConsentPinned: boolean;
+  rules: HullBayRecordAuthorityRuleRow[];
+  status: "hull_bay_record_authority_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildHullBayRecordAuthorityRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HullBayRecordAuthorityRulesPlan {
+  const rules: HullBayRecordAuthorityRuleRow[] = [
+    {
+      id: "baywork_schema_v1_bounds_64_jobs_and_16_claim_lots",
+      label: "Bounded Hull Bay Record (v1 · Max 64 Jobs/Order · Max 16 Pending Claim Lots)",
+      valueText: "tacsim:baywork:{hull} v1 · <= 64 jobs/order · <= 16 salvage claim lots · Unreadable record holds hull",
+      detail: "Each hull stores one bounded version-1 bay record tracking berth origin, active or last order (up to 64 quoted jobs), up to 16 stripped salvage-claim lots, and cumulative repaired, scrapped, and loaded mass; any unreadable record holds the hull until staff repair it.",
+    },
+    {
+      id: "five_requester_authority_rights_across_three_order_statuses",
+      label: "Five Authority Rights (Title, Grant, Lessee, Salvor, Retrieval) & Three Statuses",
+      valueText: "Title · Grant (maintain_refit) · Lessee (repair/rearm only) · Salvor (own risk) · Retrieval (berth/stow only)",
+      detail: "Orders transition across Open, Done, or Canceled under five distinct requester rights: Title holders and unit.maintain_refit grantees hold full bay scope, Lessees may repair and rearm only (never refit, strip, or scrap), Salvors repair at their own risk, and Retrieval acceptors may berth and stow only.",
+    },
+    {
+      id: "sub_ton_bale_1000_kg_unit_revision_and_field_pause_guards",
+      label: "1,000 kg/t Sub-Ton Bale Travels With Hull; Unit Revision & Field Pause Pinned",
+      valueText: "Bale (alloys_kg + fittings_kg, 1,000 kg/t) rides hull · Pinned unit_revision & fee terms · IC clock pauses in field",
+      detail: "An opened sub-ton bale (1,000 kg per metric ton of structural alloys and industrial fittings) rides the hull between workshop and carrier bay so repairs never round matter away; active orders pin unit_revision and fee contract consent terms, pausing remaining IC seconds while a carrier's site hosts a live field.",
+    },
+  ];
+  return {
+    schemaVersion: 1,
+    maxOrderJobs: 64,
+    maxClaimLots: 16,
+    authorityRightsCount: 5,
+    orderStatusesCount: 3,
+    kgPerMetricTon: 1000,
+    subTonBaleTravelsWithHull: true,
+    unitRevisionAndFeeConsentPinned: true,
+    rules,
+    status: "hull_bay_record_authority_rules_ready",
+    statusLabel: "v1 Record · <= 64 Jobs / <= 16 Claim Lots · 5 Rights · 1,000 kg/t Bale · Revision & Pause Guard",
+    advisoryNote:
+      "Each hull's v1 bay record bounds orders to 64 jobs and 16 salvage-claim lots across 5 requester rights (Title, Grant, Lessee, Salvor, Retrieval), preserves a 1,000 kg/t alloys/fittings bale across workshop and carrier bay, and pins unit revision, fee consent, and IC field pauses.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkSalvageCommand: "+salvage",
+  };
+}
