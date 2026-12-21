@@ -30045,6 +30045,51 @@ namespace TacSim.UI
             plan.Rules.Add(new PortSecurityProvenOffensesRuleRow { Id = "twenty_eight_ic_day_grace_quarantine_and_durable_replay_dedup", Label = "28 IC-Day Fine Debt Grace Before Polity Port Quarantine & Durable Replay Dedup", ValueText = "Paid on dock if covered else 28 IC d debt grace -> quarantined at polity ports · durable proven marks", Detail = "Unpaid fines settle immediately on docking when covered or stand as a one-term debt with 28 IC days grace before quarantining the hull from lifting at that polity's ports until paid, while durable proven_unlawful marks block duplicate re-reports across restarts." });
             return plan;
         }
+
+        public static EphemerisConstantSkyRulesPlan BuildEphemerisConstantSkyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EphemerisConstantSkyRulesPlan
+            {
+                AuKm = 149597871,
+                MaxOrbitUau = 100000000000L,
+                MaxPeriodMdays = 1000000000000L,
+                DefaultRateIsZeroConstantSky = true,
+                DistancesRederivedNeverStored = true,
+                Status = "ephemeris_constant_sky_rules_ready",
+                StatusLabel = "149,597,871 km/AU · 100k AU / 1B d Caps · Default Constant Sky (rate 0) · Re-Derived Distances",
+                AdvisoryNote = "Campaign ephemeris stores integer micro-AU orbits (up to 100,000 AU) and milli-day periods (up to 1B days) with default rate 0 holding every body at its authored phase; optional moving-sky mode evaluates every separation coherently from shared body positions and rounds law-of-cosines kilometers without storing stale distances.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new EphemerisConstantSkyRuleRow { Id = "integer_fixed_scale_body_orbits_and_au_km_constant", Label = "Fixed-Scale Body Orbits (149,597,871 km/AU) & 100,000 AU / 1B-Day Bounds", ValueText = "One AU = 149,597,871 km · micro-AU up to 100,000 AU · milli-days up to 1B days · phase 0–360,000 mdeg", Detail = "Body orbits encode radii in micro-AU (bounded at 100,000 AU), periods in milli-days (bounded at 1,000,000,000 days), and initial phase in milli-degrees (0..360,000), ensuring exact deterministic lane geometry across clients." });
+            plan.Rules.Add(new EphemerisConstantSkyRuleRow { Id = "default_constant_sky_rate_zero_and_coherent_moving_sky", Label = "Default Constant Sky (rate 0) & Coherent Instant-Shared Moving Sky", ValueText = "Default rate = 0 holds authored phase · moving sky shares one IC instant · moons add parent vector", Detail = "At default rate 0 every body stays parked at its authored epoch phase for stable lane tables; when moving-sky rate is enabled, every route separation derives coherently from the same IC instant with moons offset from their parent body's position." });
+            plan.Rules.Add(new EphemerisConstantSkyRuleRow { Id = "law_of_cosines_km_rederived_never_stored", Label = "Law-of-Cosines Separation Re-Derived in Kilometers — Never Cached Stale", ValueText = "Evaluated in f64 from live body vectors · rounded to nearest kilometer · zero stored leg tables", Detail = "Pairwise route distances are always re-derived in f64 via the law of cosines and rounded to the nearest kilometer rather than persisted, preventing stale inter-port distance drift when orbital time advances." });
+            return plan;
+        }
+
+        public static KeplerElementPropagationRulesPlan BuildKeplerElementPropagationRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new KeplerElementPropagationRulesPlan
+            {
+                RowFieldsCount = 8,
+                MaxElementRows = 512,
+                MaxSemiMajorAxisNau = 1000000000000L,
+                MaxEccentricityNano = 990000000,
+                NewtonSteps = 16,
+                CivilYearDays = 365,
+                Status = "kepler_element_propagation_rules_ready",
+                StatusLabel = "8-Field J2000 Tables (<=512 Rows) · e<=0.99 · 16-Step Newton Solver · 365-Day CivilDate Bridge",
+                AdvisoryNote = "Keplerian element tables hold 1–512 osculating J2000 rows (8 fields, semi-major axis <= 1,000 AU, eccentricity <= 0.99, inclination 0–180 deg) solved with 16 deterministic Newton steps and linearly blended between adjacent semi-annual Horizons rows, mapping 365-day game CivilDate labels to Gregorian Julian Days for kilometer-exact Rust/Python parity.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new KeplerElementPropagationRuleRow { Id = "osculating_j2000_element_table_bounds", Label = "Osculating J2000 Element Tables (8 Fields, 1–512 Rows, <= 1,000 AU, e <= 0.99)", ValueText = "Eight fields/row · 1..=512 rows · semi-major axis <= 1,000 AU · eccentricity <= 0.99 · incl 0–180 deg", Detail = "Each body's osculating element table carries 1 to 512 J2000 rows of 8 integer-scaled fields bounded at 1,000 AU semi-major axis, 0.99 eccentricity (strictly elliptic), and 0–180 degree inclination." });
+            plan.Rules.Add(new KeplerElementPropagationRuleRow { Id = "deterministic_sixteen_step_newton_solver_and_semi_annual_blend", Label = "Deterministic 16-Step Newton Kepler Solver & Adjacent Semi-Annual Row Blend", ValueText = "Sixteen Newton iterations (E=M if e<0.8 else pi) · exact at table epochs · within 0.07‰ over 2340–2400", Detail = "Kepler's equation runs a fixed 16-step Newton iteration starting at E = M (or pi when e >= 0.8), blending two-body propagations linearly between adjacent semi-annual Horizons epochs (holding end rows outside bounds) to stay within 0.07‰ of Horizons across 2340–2400." });
+            plan.Rules.Add(new KeplerElementPropagationRuleRow { Id = "three_hundred_sixty_five_day_civil_date_gregorian_jd_bridge", Label = "365-Day Game CivilDate to Gregorian Julian Day Parity Bridge", ValueText = "No Feb 29 in game CivilDate · mapped by calendar label to Gregorian JD · Rust/Python km parity", Detail = "Game CivilDate uses a uniform 365-day calendar without Feb 29 and maps directly by calendar label into Gregorian Julian Day numbers so server Rust propagation and offline Python ephemeris tooling agree to the kilometer." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40236,5 +40281,54 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string CheckShipCommand = "+ship";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class EphemerisConstantSkyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EphemerisConstantSkyRulesPlan
+    {
+        public int AuKm = 149597871;
+        public long MaxOrbitUau = 100000000000L;
+        public long MaxPeriodMdays = 1000000000000L;
+        public bool DefaultRateIsZeroConstantSky = true;
+        public bool DistancesRederivedNeverStored = true;
+        public List<EphemerisConstantSkyRuleRow> Rules { get; } = new List<EphemerisConstantSkyRuleRow>();
+        public string Status = "ephemeris_constant_sky_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class KeplerElementPropagationRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class KeplerElementPropagationRulesPlan
+    {
+        public int RowFieldsCount = 8;
+        public int MaxElementRows = 512;
+        public long MaxSemiMajorAxisNau = 1000000000000L;
+        public int MaxEccentricityNano = 990000000;
+        public int NewtonSteps = 16;
+        public int CivilYearDays = 365;
+        public List<KeplerElementPropagationRuleRow> Rules { get; } = new List<KeplerElementPropagationRuleRow>();
+        public string Status = "kepler_element_propagation_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckSurveyCommand = "+survey";
     }
 }

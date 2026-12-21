@@ -462,6 +462,8 @@
     buildPassengerBilateralEscrowRulesAdvisor,
     buildBlockClaimTenureLogRulesAdvisor,
     buildPortSecurityProvenOffensesRulesAdvisor,
+    buildEphemerisConstantSkyRulesAdvisor,
+    buildKeplerElementPropagationRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3760,6 +3762,12 @@
   );
   const livePortSecurityProvenOffensesRules = $derived(
     buildPortSecurityProvenOffensesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEphemerisConstantSkyRules = $derived(
+    buildEphemerisConstantSkyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveKeplerElementPropagationRules = $derived(
+    buildKeplerElementPropagationRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20055,6 +20063,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortSecurityProvenOffensesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Campaign Ephemeris Constant Sky &amp; Coherent Law-of-Cosines Separation</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEphemerisConstantSkyRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEphemerisConstantSkyRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEphemerisConstantSkyRules.checkPassageCommand)}>
+                      Passage Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign ephemeris constant sky rate zero micro au orbits law of cosines re derived kilometer separation rules">
+                  <div class="order-card-head">
+                    <strong>Ephemeris Constant Sky</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEphemerisConstantSkyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEphemerisConstantSkyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Keplerian J2000 Element Propagation &amp; 16-Step Deterministic Newton Solver</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveKeplerElementPropagationRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveKeplerElementPropagationRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveKeplerElementPropagationRules.checkSurveyCommand)}>
+                      Survey Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="keplerian element table propagation 512 osculating j2000 rows sixteen step newton solver and 365 day civil date bridge rules">
+                  <div class="order-card-head">
+                    <strong>Kepler Element Propagation</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveKeplerElementPropagationRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveKeplerElementPropagationRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

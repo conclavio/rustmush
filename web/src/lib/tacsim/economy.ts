@@ -45606,3 +45606,129 @@ export function buildPortSecurityProvenOffensesRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface EphemerisConstantSkyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EphemerisConstantSkyRulesPlan {
+  auKm: number;
+  maxOrbitUau: number;
+  maxPeriodMdays: number;
+  defaultRateIsZeroConstantSky: boolean;
+  distancesRederivedNeverStored: boolean;
+  rules: EphemerisConstantSkyRuleRow[];
+  status: "ephemeris_constant_sky_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildEphemerisConstantSkyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EphemerisConstantSkyRulesPlan {
+  const rules: EphemerisConstantSkyRuleRow[] = [
+    {
+      id: "integer_fixed_scale_body_orbits_and_au_km_constant",
+      label: "Fixed-Scale Body Orbits (149,597,871 km/AU) & 100,000 AU / 1B-Day Bounds",
+      valueText: "One AU = 149,597,871 km · micro-AU up to 100,000 AU · milli-days up to 1B days · phase 0–360,000 mdeg",
+      detail: "Body orbits encode radii in micro-AU (bounded at 100,000 AU), periods in milli-days (bounded at 1,000,000,000 days), and initial phase in milli-degrees (0..360,000), ensuring exact deterministic lane geometry across clients.",
+    },
+    {
+      id: "default_constant_sky_rate_zero_and_coherent_moving_sky",
+      label: "Default Constant Sky (rate 0) & Coherent Instant-Shared Moving Sky",
+      valueText: "Default rate = 0 holds authored phase · moving sky shares one IC instant · moons add parent vector",
+      detail: "At default rate 0 every body stays parked at its authored epoch phase for stable lane tables; when moving-sky rate is enabled, every route separation derives coherently from the same IC instant with moons offset from their parent body's position.",
+    },
+    {
+      id: "law_of_cosines_km_rederived_never_stored",
+      label: "Law-of-Cosines Separation Re-Derived in Kilometers — Never Cached Stale",
+      valueText: "Evaluated in f64 from live body vectors · rounded to nearest kilometer · zero stored leg tables",
+      detail: "Pairwise route distances are always re-derived in f64 via the law of cosines and rounded to the nearest kilometer rather than persisted, preventing stale inter-port distance drift when orbital time advances.",
+    },
+  ];
+  return {
+    auKm: 149597871,
+    maxOrbitUau: 100000000000,
+    maxPeriodMdays: 1000000000000,
+    defaultRateIsZeroConstantSky: true,
+    distancesRederivedNeverStored: true,
+    rules,
+    status: "ephemeris_constant_sky_rules_ready",
+    statusLabel: "149,597,871 km/AU · 100k AU / 1B d Caps · Default Constant Sky (rate 0) · Re-Derived Distances",
+    advisoryNote:
+      "Campaign ephemeris stores integer micro-AU orbits (up to 100,000 AU) and milli-day periods (up to 1B days) with default rate 0 holding every body at its authored phase; optional moving-sky mode evaluates every separation coherently from shared body positions and rounds law-of-cosines kilometers without storing stale distances.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkPassageCommand: "+passage",
+  };
+}
+
+export interface KeplerElementPropagationRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface KeplerElementPropagationRulesPlan {
+  rowFieldsCount: number;
+  maxElementRows: number;
+  maxSemiMajorAxisNau: number;
+  maxEccentricityNano: number;
+  newtonSteps: number;
+  civilYearDays: number;
+  rules: KeplerElementPropagationRuleRow[];
+  status: "kepler_element_propagation_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildKeplerElementPropagationRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): KeplerElementPropagationRulesPlan {
+  const rules: KeplerElementPropagationRuleRow[] = [
+    {
+      id: "osculating_j2000_element_table_bounds",
+      label: "Osculating J2000 Element Tables (8 Fields, 1–512 Rows, <= 1,000 AU, e <= 0.99)",
+      valueText: "Eight fields/row · 1..=512 rows · semi-major axis <= 1,000 AU · eccentricity <= 0.99 · incl 0–180 deg",
+      detail: "Each body's osculating element table carries 1 to 512 J2000 rows of 8 integer-scaled fields bounded at 1,000 AU semi-major axis, 0.99 eccentricity (strictly elliptic), and 0–180 degree inclination.",
+    },
+    {
+      id: "deterministic_sixteen_step_newton_solver_and_semi_annual_blend",
+      label: "Deterministic 16-Step Newton Kepler Solver & Adjacent Semi-Annual Row Blend",
+      valueText: "Sixteen Newton iterations (E=M if e<0.8 else pi) · exact at table epochs · within 0.07‰ over 2340–2400",
+      detail: "Kepler's equation runs a fixed 16-step Newton iteration starting at E = M (or pi when e >= 0.8), blending two-body propagations linearly between adjacent semi-annual Horizons epochs (holding end rows outside bounds) to stay within 0.07‰ of Horizons across 2340–2400.",
+    },
+    {
+      id: "three_hundred_sixty_five_day_civil_date_gregorian_jd_bridge",
+      label: "365-Day Game CivilDate to Gregorian Julian Day Parity Bridge",
+      valueText: "No Feb 29 in game CivilDate · mapped by calendar label to Gregorian JD · Rust/Python km parity",
+      detail: "Game CivilDate uses a uniform 365-day calendar without Feb 29 and maps directly by calendar label into Gregorian Julian Day numbers so server Rust propagation and offline Python ephemeris tooling agree to the kilometer.",
+    },
+  ];
+  return {
+    rowFieldsCount: 8,
+    maxElementRows: 512,
+    maxSemiMajorAxisNau: 1000000000000,
+    maxEccentricityNano: 990000000,
+    newtonSteps: 16,
+    civilYearDays: 365,
+    rules,
+    status: "kepler_element_propagation_rules_ready",
+    statusLabel: "8-Field J2000 Tables (<=512 Rows) · e<=0.99 · 16-Step Newton Solver · 365-Day CivilDate Bridge",
+    advisoryNote:
+      "Keplerian element tables hold 1–512 osculating J2000 rows (8 fields, semi-major axis <= 1,000 AU, eccentricity <= 0.99, inclination 0–180 deg) solved with 16 deterministic Newton steps and linearly blended between adjacent semi-annual Horizons rows, mapping 365-day game CivilDate labels to Gregorian Julian Days for kilometer-exact Rust/Python parity.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkSurveyCommand: "+survey",
+  };
+}
