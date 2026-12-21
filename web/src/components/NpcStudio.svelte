@@ -4,6 +4,7 @@
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     applyAssistPatchToNpc,
     applyLorePoolToDoc,
@@ -49,8 +50,11 @@
     syncAllPackCommands,
   } from "$lib/content/cast-pack-audit";
   import {
+    type CharterPortfolioPackInput,
     analyzeCharterPackReadiness,
+    auditCatalogCharterPortfolio,
     healCharterPackFull,
+    isCharterPortfolioPackDoc,
     repairCharterContracts,
     seedMissingCharterCoverage,
   } from "$lib/content/charter-contract-audit";
@@ -58,6 +62,7 @@
   let {
     documentJson,
     catalog,
+    stagedFiles = [],
     rpc,
     relocateNpcs = $bindable<string[]>([]),
     onChange,
@@ -66,6 +71,7 @@
   }: {
     documentJson: JsonValue | null;
     catalog: CatalogData;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     rpc: ContentStudioRpc | null;
     relocateNpcs?: string[];
     onChange: (nextDoc: JsonValue) => void;
@@ -99,6 +105,43 @@
   );
   const charterAudit = $derived(charterReadiness.audit);
   const charterCoverage = $derived(charterReadiness.coverage);
+  let charterPortfolioCopyNote = $state<string>("");
+  const catalogCharterPortfolio = $derived.by(() => {
+    const packs: CharterPortfolioPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && isCharterPortfolioPackDoc(documentJson)) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_charter", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId && isCharterPortfolioPackDoc(sf.currentDoc)) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogCharterPortfolio(packs, catalog.ports) : null;
+  });
+
+  async function copyCharterPortfolioMarkdown(): Promise<void> {
+    if (!catalogCharterPortfolio) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogCharterPortfolio.markdownReport);
+        charterPortfolioCopyNote = "Copied Charter Portfolio (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    charterPortfolioCopyNote = "Generated Charter Portfolio (.md)";
+  }
 
   const filteredNpcs = $derived<NpcEditorModel[]>(
     npcs.filter((n) => {
@@ -749,6 +792,26 @@
           · Return Symmetry {charterCoverage.returnCoveragePct}% · Avg Fare {charterCoverage.avgOpeningFareCr}–{charterCoverage.avgMaxFareCr} cr (+{charterCoverage.avgHeadroomPct}% headroom)
         {/if}
       </div>
+      {#if catalogCharterPortfolio && catalogCharterPortfolio.totalCharterPacks > 0}
+        <div class="cast-audit-meta" data-testid="catalog-charter-portfolio-bar">
+          Charter Portfolio Matrix:
+          <strong>Grade {catalogCharterPortfolio.grade} ({catalogCharterPortfolio.portfolioScore}%)</strong> ·
+          {catalogCharterPortfolio.readyPackCount}/{catalogCharterPortfolio.totalCharterPacks} packs ·
+          {catalogCharterPortfolio.activeCrewCount} crew ({catalogCharterPortfolio.coveredDuties.length}/4 duties) ·
+          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr)
+          <button
+            type="button"
+            class="sync-cmd-btn"
+            data-testid="copy-charter-portfolio-md-btn"
+            onclick={copyCharterPortfolioMarkdown}
+          >
+            Copy Charter Portfolio (.md)
+          </button>
+          {#if charterPortfolioCopyNote}
+            <span data-testid="charter-portfolio-copy-note">{charterPortfolioCopyNote}</span>
+          {/if}
+        </div>
+      {/if}
       {#if charterReadiness.findings.length > 0}
         <div class="cast-findings-list">
           {#each charterReadiness.findings as f, idx (`${f.code}-${f.entryId}-${idx}`)}

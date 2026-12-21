@@ -5,9 +5,12 @@ import type { JsonValue } from "../proto";
 import { extractNpcModels } from "./npc-editor";
 import {
   analyzeCharterPackReadiness,
+  auditCatalogCharterPortfolio,
   auditCharterContracts,
   healCharterPackFull,
+  isCharterPortfolioPackDoc,
   repairCharterContracts,
+  type CharterPortfolioPackInput,
 } from "./charter-contract-audit";
 import type { PortCatalogEntry } from "./store";
 
@@ -241,5 +244,53 @@ describe("crew_offer parsing & auditCharterContracts", () => {
       expect(healed.afterGrade).toBe("A");
       expect(healCharterPackFull(healed.doc, shippedPorts).changed).toBe(false);
     }
+  });
+
+  it("cross-audits all shipped passenger, crew, and corridor packs for 100% round-trip symmetry and guards empty portfolios", () => {
+    const repoRoot = path.resolve(__dirname, "../../../..");
+    const relPaths = [
+      "crates/tacsim/content/passengers/ceres.json",
+      "crates/tacsim/content/passengers/stickney.json",
+      "crates/tacsim/content/passengers/stickney_v1.json",
+      "crates/tacsim/content/crew/ceres.json",
+      "crates/tacsim/content/lane/ceres_phobos.json",
+    ];
+    const inputs: CharterPortfolioPackInput[] = relPaths.map((rel) => ({
+      packId: rel.replace(/^crates\/tacsim\/content\//, ""),
+      doc: JSON.parse(fs.readFileSync(path.join(repoRoot, rel), "utf8")) as JsonValue,
+    }));
+
+    expect(isCharterPortfolioPackDoc(inputs[0]?.doc)).toBe(true);
+    expect(isCharterPortfolioPackDoc(inputs[3]?.doc)).toBe(true);
+    expect(isCharterPortfolioPackDoc(inputs[4]?.doc)).toBe(false);
+    expect(isCharterPortfolioPackDoc(null)).toBe(false);
+
+    const report = auditCatalogCharterPortfolio(inputs, []);
+    expect(report.totalCharterPacks).toBe(4);
+    expect(report.activePackCount).toBe(3);
+    expect(report.historicalSnapshotCount).toBe(1);
+    expect(report.readyPackCount).toBe(4);
+    expect(report.corridorPacksLinked).toBe(1);
+    expect(report.activeCrewCount).toBe(3);
+    expect(report.activePassengerCount).toBe(2);
+    expect(report.totalActiveFundingCr).toBe(1000);
+    expect(report.coveredDuties).toEqual(["combat", "mining", "recovery"]);
+    expect(report.missingDuties).toEqual(["technician"]);
+    expect(report.activeRouteLegs).toEqual(["ceres->stickney", "stickney->ceres"]);
+    expect(report.oneWayRouteLegs).toEqual([]);
+    expect(report.returnSymmetryPct).toBe(100);
+    expect(report.routablePassengerCount).toBe(2);
+    expect(report.unroutablePassengerCount).toBe(0);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(1);
+    expect(report.portfolioScore).toBe(95);
+    expect(report.grade).toBe("A");
+    expect(report.markdownReport).toContain("## Multi-Pack Passenger, Crew & Corridor Charter Portfolio Matrix");
+
+    const emptyRep = auditCatalogCharterPortfolio([], []);
+    expect(emptyRep.totalCharterPacks).toBe(0);
+    expect(emptyRep.portfolioScore).toBe(0);
+    expect(emptyRep.grade).toBe("F");
+    expect(emptyRep.findings.map((f) => f.code)).toEqual(["EMPTY_CHARTER_PORTFOLIO"]);
   });
 });

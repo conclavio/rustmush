@@ -1404,6 +1404,7 @@
         <NpcStudio
           {documentJson}
           {catalog}
+          {stagedFiles}
           {rpc}
           bind:relocateNpcs
           onChange={applyStructuredEdit}

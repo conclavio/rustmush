@@ -2,6 +2,7 @@
 // — parity with web/src/lib/content/charter-contract-audit.ts (PR 54).
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -1329,6 +1330,639 @@ namespace TacSim.UI
             res.AfterScore = after.ReadinessScore;
             res.AfterGrade = after.Grade;
             return res;
+        }
+
+        // =========================================================================
+        // Multi-Pack Passenger, Crew & Corridor Traffic Charter Portfolio Matrix
+        // (PR 276 / Engine #158)
+        // =========================================================================
+
+        public sealed class StudioCharterPortfolioPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioCharterPortfolioFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioCharterPortfolioPackRow
+        {
+            public string PackId = string.Empty;
+            public string ManifestId = string.Empty;
+            public int ManifestVersion;
+            public bool IsHistoricalSnapshot;
+            public int CrewCount;
+            public int PassengerCount;
+            public long TotalPassengerFundingCr;
+            public int ContractScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public sealed class StudioCatalogCharterPortfolioReport
+        {
+            public int TotalCharterPacks;
+            public int ActivePackCount;
+            public int HistoricalSnapshotCount;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int CorridorPacksLinked;
+            public int ActiveCrewCount;
+            public int ActivePassengerCount;
+            public long TotalActiveFundingCr;
+            public readonly List<string> CoveredDuties = new List<string>();
+            public readonly List<string> MissingDuties = new List<string>();
+            public readonly List<string> ActiveRouteLegs = new List<string>();
+            public readonly List<string> OneWayRouteLegs = new List<string>();
+            public int ReturnSymmetryPct;
+            public int RoutablePassengerCount;
+            public int UnroutablePassengerCount;
+            public readonly List<string> DistinctActivePorts = new List<string>();
+            public int ErrorCount;
+            public int WarningCount;
+            public int PortfolioScore;
+            public string Grade = "F";
+            public readonly List<StudioCharterPortfolioPackRow> Packs = new List<StudioCharterPortfolioPackRow>();
+            public readonly List<StudioCharterPortfolioFinding> Findings = new List<StudioCharterPortfolioFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] CanonicalPortfolioDuties =
+        {
+            "combat",
+            "mining",
+            "recovery",
+            "technician",
+        };
+
+        private static int RoundAwayFromZeroPortfolio(double val)
+        {
+            return val >= 0.0 ? (int)Math.Floor(val + 0.5) : -(int)Math.Floor(-val + 0.5);
+        }
+
+        public static bool IsCharterPortfolioPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entriesNode = doc["entries"];
+            if (entriesNode == null || !entriesNode.IsObject) return false;
+            var dict = entriesNode.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var e = kv.Value;
+                if (e == null || !e.IsObject || e["def"] == null || !e["def"].IsObject) continue;
+                string kind = e.Str("kind", string.Empty);
+                if (kind == "crew_offer" || kind == "crew_for_hire" || kind == "passenger")
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool IsCorridorLaneDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entriesNode = doc["entries"];
+            if (entriesNode == null || !entriesNode.IsObject) return false;
+            var dict = entriesNode.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var e = kv.Value;
+                if (e == null || !e.IsObject || e["def"] == null || !e["def"].IsObject) continue;
+                string kind = e.Str("kind", string.Empty);
+                if (kind == "port" || kind == "route")
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool CanReachCorridorLoc(Dictionary<string, HashSet<string>> adj, string start, string goal)
+        {
+            if (string.IsNullOrEmpty(start) || string.IsNullOrEmpty(goal)) return false;
+            if (string.Equals(start, goal, StringComparison.Ordinal)) return true;
+            var visited = new HashSet<string>(StringComparer.Ordinal) { start };
+            var queue = new Queue<string>();
+            queue.Enqueue(start);
+            while (queue.Count > 0)
+            {
+                string cur = queue.Dequeue();
+                if (!adj.TryGetValue(cur, out var neighbors)) continue;
+                foreach (string nxt in neighbors)
+                {
+                    if (string.Equals(nxt, goal, StringComparison.Ordinal)) return true;
+                    if (visited.Add(nxt)) queue.Enqueue(nxt);
+                }
+            }
+            return false;
+        }
+
+        public static StudioCatalogCharterPortfolioReport AuditCatalogCharterPortfolio(
+            IReadOnlyList<StudioCharterPortfolioPackInput> inputs,
+            IReadOnlyList<StudioPortEntry> ports = null)
+        {
+            var rep = new StudioCatalogCharterPortfolioReport();
+            var effectivePorts = new List<StudioPortEntry>();
+            var tokenToVenue = new Dictionary<string, string>(StringComparer.Ordinal);
+            var tokenToLocation = new Dictionary<string, string>(StringComparer.Ordinal);
+            var corridorAdj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            int corridorPacksLinked = 0;
+            int corridorRouteCount = 0;
+
+            void RegisterPortAliases(string id, string venue, string location)
+            {
+                string canonVenue = !string.IsNullOrEmpty(venue) ? venue : (!string.IsNullOrEmpty(id) ? id : location);
+                string canonLoc = !string.IsNullOrEmpty(location) ? location : (!string.IsNullOrEmpty(id) ? id : venue);
+                string[] toks = { id, venue, location };
+                for (int ti = 0; ti < toks.Length; ti++)
+                {
+                    string tok = toks[ti];
+                    if (string.IsNullOrEmpty(tok)) continue;
+                    if (!tokenToVenue.ContainsKey(tok) && !string.IsNullOrEmpty(canonVenue)) tokenToVenue[tok] = canonVenue;
+                    if (!tokenToLocation.ContainsKey(tok) && !string.IsNullOrEmpty(canonLoc)) tokenToLocation[tok] = canonLoc;
+                }
+            }
+
+            if (ports != null)
+            {
+                for (int i = 0; i < ports.Count; i++)
+                {
+                    effectivePorts.Add(ports[i]);
+                    RegisterPortAliases(
+                        (ports[i].Id ?? string.Empty).Trim(),
+                        (ports[i].Venue ?? string.Empty).Trim(),
+                        (ports[i].Location ?? string.Empty).Trim());
+                }
+            }
+
+            var charterPacks = new List<(string packId, string manifestId, int manifestVersion, JsonNode doc)>();
+            var maxVersionByManifest = new Dictionary<string, int>(StringComparer.Ordinal);
+            var manifestVersionOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var inp = inputs[i];
+                    if (inp == null || inp.Doc == null) continue;
+
+                    if (IsCorridorLaneDoc(inp.Doc))
+                    {
+                        corridorPacksLinked++;
+                        var laneDict = inp.Doc["entries"].AsObject();
+                        var lKeys = new List<string>(laneDict.Keys);
+                        lKeys.Sort(StringComparer.Ordinal);
+                        for (int lk = 0; lk < lKeys.Count; lk++)
+                        {
+                            string eid = lKeys[lk];
+                            var raw = laneDict[eid];
+                            if (raw == null || !raw.IsObject || raw["def"] == null || !raw["def"].IsObject) continue;
+                            string kind = raw.Str("kind", string.Empty);
+                            var def = raw["def"];
+                            if (kind == "port")
+                            {
+                                string venue = def.Str("venue", string.Empty).Trim();
+                                string loc = def.Str("location", string.Empty).Trim();
+                                RegisterPortAliases(eid, venue, loc);
+                                effectivePorts.Add(new StudioPortEntry
+                                {
+                                    Id = eid,
+                                    Venue = !string.IsNullOrEmpty(venue) ? venue : eid,
+                                    Location = !string.IsNullOrEmpty(loc) ? loc : eid,
+                                });
+                            }
+                            else if (kind == "route")
+                            {
+                                string fromLoc = def.Str("from", string.Empty).Trim();
+                                string toLoc = def.Str("to", string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(fromLoc) && !string.IsNullOrEmpty(toLoc))
+                                {
+                                    corridorRouteCount++;
+                                    if (!corridorAdj.TryGetValue(fromLoc, out var set))
+                                    {
+                                        set = new HashSet<string>(StringComparer.Ordinal);
+                                        corridorAdj[fromLoc] = set;
+                                    }
+                                    set.Add(toLoc);
+                                }
+                            }
+                        }
+                    }
+
+                    if (!IsCharterPortfolioPackDoc(inp.Doc)) continue;
+
+                    var manifest = inp.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    int manifestVersion = 0;
+                    if (manifest != null && manifest.IsObject && manifest["version"] != null && manifest["version"].IsNumber)
+                    {
+                        double mv = manifest["version"].AsDouble(0.0);
+                        if (!double.IsNaN(mv) && !double.IsInfinity(mv) && mv > 0)
+                            manifestVersion = (int)Math.Floor(mv);
+                    }
+                    string trimmedPackId = (inp.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : $"charter_{i + 1}");
+
+                    charterPacks.Add((packId, manifestId, manifestVersion, inp.Doc));
+
+                    if (!string.IsNullOrEmpty(manifestId))
+                    {
+                        if (manifestVersion > 0)
+                        {
+                            int curMax = maxVersionByManifest.TryGetValue(manifestId, out int cm) ? cm : 0;
+                            if (manifestVersion > curMax) maxVersionByManifest[manifestId] = manifestVersion;
+                        }
+                        string verKey = $"{manifestId}@v{manifestVersion}";
+                        if (!manifestVersionOwners.TryGetValue(verKey, out var owners))
+                        {
+                            owners = new List<string>();
+                            manifestVersionOwners[verKey] = owners;
+                        }
+                        owners.Add(packId);
+                    }
+                }
+            }
+
+            var sortedVerKeys = new List<string>(manifestVersionOwners.Keys);
+            sortedVerKeys.Sort(StringComparer.Ordinal);
+            for (int vi = 0; vi < sortedVerKeys.Count; vi++)
+            {
+                string verKey = sortedVerKeys[vi];
+                var owners = manifestVersionOwners[verKey];
+                if (owners.Count > 1)
+                {
+                    var sortedOwners = new List<string>(owners);
+                    sortedOwners.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioCharterPortfolioFinding
+                    {
+                        Severity = "error",
+                        Code = "DUPLICATE_CHARTER_MANIFEST_VERSION",
+                        TargetId = verKey,
+                        Message = $"Duplicate charter manifest '{verKey}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                    });
+                }
+            }
+
+            int historicalSnapshotCount = 0;
+            int activeCrewCount = 0;
+            int activePassengerCount = 0;
+            long totalActiveFundingCr = 0;
+            int routablePassengerCount = 0;
+            int unroutablePassengerCount = 0;
+
+            var activeDutySeen = new HashSet<string>(StringComparer.Ordinal);
+            var activePortsSet = new HashSet<string>(StringComparer.Ordinal);
+            var activeNpcOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var activeLegSet = new HashSet<string>(StringComparer.Ordinal);
+            var activeLegPairs = new Dictionary<string, (string origin, string dest)>(StringComparer.Ordinal);
+
+            for (int pi = 0; pi < charterPacks.Count; pi++)
+            {
+                var cp = charterPacks[pi];
+                bool isHistoricalSnapshot = false;
+                if (!string.IsNullOrEmpty(cp.manifestId) && cp.manifestVersion > 0)
+                {
+                    int maxVer = maxVersionByManifest.TryGetValue(cp.manifestId, out int mv) ? mv : cp.manifestVersion;
+                    if (cp.manifestVersion < maxVer)
+                    {
+                        isHistoricalSnapshot = true;
+                        historicalSnapshotCount++;
+                    }
+                }
+
+                var audit = Audit(cp.doc, effectivePorts);
+                bool readyForRelease = audit.ErrorCount == 0 && audit.ContractScore >= 80;
+
+                if (!isHistoricalSnapshot && audit.ErrorCount > 0)
+                {
+                    rep.Findings.Add(new StudioCharterPortfolioFinding
+                    {
+                        Severity = "error",
+                        Code = "CHARTER_PACK_INTEGRITY_ERROR",
+                        TargetId = cp.packId,
+                        Message = $"Charter pack '{cp.packId}' has {audit.ErrorCount} contract integrity error(s) (score {audit.ContractScore}%).",
+                    });
+                }
+
+                if (!isHistoricalSnapshot)
+                {
+                    activeCrewCount += audit.CrewCount;
+                    activePassengerCount += audit.PassengerCount;
+                    totalActiveFundingCr += audit.TotalPassengerFundingCr;
+
+                    var entriesDict = cp.doc["entries"] != null && cp.doc["entries"].IsObject ? cp.doc["entries"].AsObject() : null;
+                    if (entriesDict != null)
+                    {
+                        var eKeys = new List<string>(entriesDict.Keys);
+                        eKeys.Sort(StringComparer.Ordinal);
+                        for (int ek = 0; ek < eKeys.Count; ek++)
+                        {
+                            string eid = eKeys[ek];
+                            var ev = entriesDict[eid];
+                            if (ev != null && ev.IsObject && string.Equals(ev.Str("kind", string.Empty), "npc", StringComparison.Ordinal))
+                            {
+                                if (!activeNpcOwners.TryGetValue(eid, out var owners))
+                                {
+                                    owners = new List<string>();
+                                    activeNpcOwners[eid] = owners;
+                                }
+                                owners.Add(cp.packId);
+                            }
+                        }
+                    }
+
+                    for (int ci = 0; ci < audit.CrewContracts.Count; ci++)
+                    {
+                        var crew = audit.CrewContracts[ci];
+                        string pTok = tokenToVenue.TryGetValue(crew.Port, out string pv) ? pv : crew.Port;
+                        if (!string.IsNullOrEmpty(pTok)) activePortsSet.Add(pTok);
+                        for (int di = 0; di < crew.Duties.Count; di++)
+                        {
+                            if (IsValidCrewDuty(crew.Duties[di])) activeDutySeen.Add(crew.Duties[di]);
+                        }
+                    }
+
+                    for (int psi = 0; psi < audit.PassengerContracts.Count; psi++)
+                    {
+                        var pass = audit.PassengerContracts[psi];
+                        string origVenue = tokenToVenue.TryGetValue(pass.Origin, out string ov) ? ov : pass.Origin;
+                        string destVenue = tokenToVenue.TryGetValue(pass.Destination, out string dv) ? dv : pass.Destination;
+                        if (!string.IsNullOrEmpty(origVenue)) activePortsSet.Add(origVenue);
+                        if (!string.IsNullOrEmpty(destVenue)) activePortsSet.Add(destVenue);
+
+                        if (pass.OpeningFareCr > 0 && pass.MaxFareCr == pass.OpeningFareCr)
+                        {
+                            rep.Findings.Add(new StudioCharterPortfolioFinding
+                            {
+                                Severity = "warning",
+                                Code = "FLAT_PASSENGER_FARE_BAND",
+                                TargetId = $"{cp.packId}:{pass.EntryId}",
+                                Message = $"Passenger '{pass.EntryId}' ({cp.packId}) has a flat fare band ({pass.OpeningFareCr} cr) with zero negotiation headroom.",
+                            });
+                        }
+
+                        if (!string.IsNullOrEmpty(origVenue) && !string.IsNullOrEmpty(destVenue) &&
+                            !string.Equals(origVenue, destVenue, StringComparison.Ordinal))
+                        {
+                            string legKey = $"{origVenue}->{destVenue}";
+                            activeLegSet.Add(legKey);
+                            activeLegPairs[legKey] = (origVenue, destVenue);
+                        }
+
+                        if (corridorRouteCount > 0 && !string.IsNullOrEmpty(pass.Origin) && !string.IsNullOrEmpty(pass.Destination) &&
+                            !string.Equals(pass.Origin, pass.Destination, StringComparison.Ordinal))
+                        {
+                            string fromLoc = tokenToLocation.TryGetValue(pass.Origin, out string fl) ? fl : pass.Origin;
+                            string toLoc = tokenToLocation.TryGetValue(pass.Destination, out string tl) ? tl : pass.Destination;
+                            if (CanReachCorridorLoc(corridorAdj, fromLoc, toLoc))
+                            {
+                                routablePassengerCount++;
+                            }
+                            else
+                            {
+                                unroutablePassengerCount++;
+                                rep.Findings.Add(new StudioCharterPortfolioFinding
+                                {
+                                    Severity = "error",
+                                    Code = "UNROUTABLE_PASSENGER_CORRIDOR_LEG",
+                                    TargetId = $"{cp.packId}:{pass.EntryId}",
+                                    Message = $"Passenger '{pass.EntryId}' ({cp.packId}) route '{pass.Origin} -> {pass.Destination}' has no connected corridor flight path.",
+                                });
+                            }
+                        }
+                    }
+                }
+
+                rep.Packs.Add(new StudioCharterPortfolioPackRow
+                {
+                    PackId = cp.packId,
+                    ManifestId = cp.manifestId,
+                    ManifestVersion = cp.manifestVersion,
+                    IsHistoricalSnapshot = isHistoricalSnapshot,
+                    CrewCount = audit.CrewCount,
+                    PassengerCount = audit.PassengerCount,
+                    TotalPassengerFundingCr = audit.TotalPassengerFundingCr,
+                    ContractScore = audit.ContractScore,
+                    Grade = GradeFromCharterScore(audit.ContractScore),
+                    ReadyForRelease = readyForRelease,
+                    ErrorCount = audit.ErrorCount,
+                    WarningCount = audit.WarningCount,
+                });
+            }
+
+            var sortedNpcIds = new List<string>(activeNpcOwners.Keys);
+            sortedNpcIds.Sort(StringComparer.Ordinal);
+            for (int ni = 0; ni < sortedNpcIds.Count; ni++)
+            {
+                string npcId = sortedNpcIds[ni];
+                var owners = activeNpcOwners[npcId];
+                if (owners.Count > 1)
+                {
+                    var sortedOwners = new List<string>(owners);
+                    sortedOwners.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioCharterPortfolioFinding
+                    {
+                        Severity = "error",
+                        Code = "DUPLICATE_CHARTER_NPC_ID",
+                        TargetId = npcId,
+                        Message = $"Duplicate active charter character '{npcId}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                    });
+                }
+            }
+
+            int totalCharterPacks = rep.Packs.Count;
+            int activePackCount = totalCharterPacks - historicalSnapshotCount;
+            int readyPackCount = 0;
+            for (int i = 0; i < rep.Packs.Count; i++)
+                if (rep.Packs[i].ReadyForRelease) readyPackCount++;
+            int blockedPackCount = totalCharterPacks - readyPackCount;
+
+            for (int i = 0; i < CanonicalPortfolioDuties.Length; i++)
+            {
+                string d = CanonicalPortfolioDuties[i];
+                if (activeDutySeen.Contains(d)) rep.CoveredDuties.Add(d);
+                else rep.MissingDuties.Add(d);
+            }
+
+            var activeRouteLegs = new List<string>(activeLegSet);
+            activeRouteLegs.Sort(StringComparer.Ordinal);
+            rep.ActiveRouteLegs.AddRange(activeRouteLegs);
+
+            for (int i = 0; i < activeRouteLegs.Count; i++)
+            {
+                string legKey = activeRouteLegs[i];
+                var pair = activeLegPairs[legKey];
+                string reverseKey = $"{pair.dest}->{pair.origin}";
+                if (!activeLegSet.Contains(reverseKey))
+                {
+                    rep.OneWayRouteLegs.Add(legKey);
+                    rep.Findings.Add(new StudioCharterPortfolioFinding
+                    {
+                        Severity = "warning",
+                        Code = "ONE_WAY_PASSENGER_CORRIDOR",
+                        TargetId = legKey,
+                        Message = $"Passenger corridor leg '{pair.origin} -> {pair.dest}' has no active return passenger charter.",
+                    });
+                }
+            }
+
+            int returnSymmetryPct = activeRouteLegs.Count == 0
+                ? 100
+                : RoundAwayFromZeroPortfolio(((double)(activeRouteLegs.Count - rep.OneWayRouteLegs.Count) / activeRouteLegs.Count) * 100.0);
+
+            if (totalCharterPacks == 0)
+            {
+                rep.Findings.Add(new StudioCharterPortfolioFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_CHARTER_PORTFOLIO",
+                    TargetId = "portfolio",
+                    Message = "No valid passenger charter or crew offer packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                if (activeCrewCount > 0)
+                {
+                    for (int i = 0; i < rep.MissingDuties.Count; i++)
+                    {
+                        string mdDuty = rep.MissingDuties[i];
+                        rep.Findings.Add(new StudioCharterPortfolioFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_CREW_DUTY_COVERAGE",
+                            TargetId = mdDuty,
+                            Message = $"Crew roster has zero active '{mdDuty}' duty offers across the portfolio.",
+                        });
+                    }
+                    if (activePassengerCount == 0)
+                    {
+                        rep.Findings.Add(new StudioCharterPortfolioFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_PASSENGER_CHARTER_PACK",
+                            TargetId = "passengers",
+                            Message = "Charter portfolio defines crew offers without any active passenger charter packs.",
+                        });
+                    }
+                }
+                else if (activePassengerCount > 0)
+                {
+                    rep.Findings.Add(new StudioCharterPortfolioFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_CREW_OFFER_PACK",
+                        TargetId = "crew",
+                        Message = "Charter portfolio defines passenger charters without any active crew offer packs.",
+                    });
+                }
+            }
+
+            rep.Packs.Sort((a, b) =>
+            {
+                int c = (a.IsHistoricalSnapshot ? 1 : 0).CompareTo(b.IsHistoricalSnapshot ? 1 : 0);
+                if (c != 0) return c;
+                c = (a.ReadyForRelease ? 1 : 0).CompareTo(b.ReadyForRelease ? 1 : 0);
+                if (c != 0) return c;
+                c = a.ContractScore.CompareTo(b.ContractScore);
+                if (c != 0) return c;
+                c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            rep.Findings.Sort((a, b) =>
+            {
+                int c = (string.Equals(a.Severity, "error", StringComparison.Ordinal) ? 0 : 1)
+                    .CompareTo(string.Equals(b.Severity, "error", StringComparison.Ordinal) ? 0 : 1);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.Code, b.Code);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.TargetId, b.TargetId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.Message, b.Message);
+            });
+
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (string.Equals(rep.Findings[i].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            int portfolioScore = totalCharterPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
+            string grade = GradeFromCharterScore(portfolioScore);
+
+            var sortedPorts = new List<string>(activePortsSet);
+            sortedPorts.Sort(StringComparer.Ordinal);
+            rep.DistinctActivePorts.AddRange(sortedPorts);
+
+            rep.TotalCharterPacks = totalCharterPacks;
+            rep.ActivePackCount = activePackCount;
+            rep.HistoricalSnapshotCount = historicalSnapshotCount;
+            rep.ReadyPackCount = readyPackCount;
+            rep.BlockedPackCount = blockedPackCount;
+            rep.CorridorPacksLinked = corridorPacksLinked;
+            rep.ActiveCrewCount = activeCrewCount;
+            rep.ActivePassengerCount = activePassengerCount;
+            rep.TotalActiveFundingCr = totalActiveFundingCr;
+            rep.ReturnSymmetryPct = returnSymmetryPct;
+            rep.RoutablePassengerCount = routablePassengerCount;
+            rep.UnroutablePassengerCount = unroutablePassengerCount;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.PortfolioScore = portfolioScore;
+            rep.Grade = grade;
+            rep.Summary = $"Charter Portfolio Matrix Grade {grade} ({portfolioScore}%) · {readyPackCount}/{totalCharterPacks} packs ({historicalSnapshotCount} hist) · {activeCrewCount} crew ({rep.CoveredDuties.Count}/4 duties) · {activePassengerCount} passengers ({returnSymmetryPct}% return, {totalActiveFundingCr} cr) · {errorCount}e/{warningCount}w";
+
+            string coveredStr = rep.CoveredDuties.Count > 0 ? string.Join(", ", rep.CoveredDuties) : "none";
+            string portsStr = rep.DistinctActivePorts.Count > 0 ? string.Join(", ", rep.DistinctActivePorts) : "none";
+            var md = new StringBuilder();
+            md.Append("## Multi-Pack Passenger, Crew & Corridor Charter Portfolio Matrix\n\n");
+            md.Append($"- **Score:** Grade {grade} ({portfolioScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalCharterPacks} charter pack(s) ({activePackCount} active, {historicalSnapshotCount} historical, {readyPackCount}/{totalCharterPacks} release-ready) · {corridorPacksLinked} corridor pack(s) linked\n");
+            md.Append($"- **Workforce & Travel:** {activeCrewCount} active crew ({rep.CoveredDuties.Count}/4 duties: {coveredStr}) · {activePassengerCount} active passenger(s) ({totalActiveFundingCr} cr total funding, {returnSymmetryPct}% return symmetry)\n");
+            md.Append($"- **Corridor Reach:** {rep.DistinctActivePorts.Count} active port(s) ({portsStr}) · {routablePassengerCount} routable / {unroutablePassengerCount} unroutable legs");
+
+            if (rep.Packs.Count > 0)
+            {
+                md.Append("\n\n### Charter Packs (Weakest First)\n\n");
+                md.Append("| Pack | Version | Crew | Passengers | Funding (cr) | Score | Status |\n");
+                md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var pr = rep.Packs[i];
+                    string verStr = pr.ManifestVersion > 0 ? $"v{pr.ManifestVersion}" : "-";
+                    string status = pr.IsHistoricalSnapshot ? "historical" : (pr.ReadyForRelease ? "ready" : "blocked");
+                    md.Append($"\n| `{pr.PackId}` | {verStr} | {pr.CrewCount} | {pr.PassengerCount} | {pr.TotalPassengerFundingCr} | {pr.Grade} ({pr.ContractScore}%) | {status} |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
         }
     }
 }

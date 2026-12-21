@@ -48,6 +48,7 @@ import {
 import {
   analyzeCharterCoverageAndYield,
   analyzeCharterPackReadiness,
+  auditCatalogCharterPortfolio,
   auditCharterContracts,
   healCharterPackFull,
   seedMissingCharterCoverage,
@@ -11391,6 +11392,20 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(
         auditCatalogRelayHardwareEcosystem(rheSec.partialServiceOnly, rheSec.goodsCatalog),
       ).toEqual(rheSec.expectedPartialServiceOnly);
+    }
+
+    // Multi-Pack Passenger, Crew & Corridor Traffic Charter Portfolio Matrix (engine #158)
+    {
+      const cpmSec = FIXTURE.catalogCharterPortfolioMatrix;
+      expect(auditCatalogCharterPortfolio(cpmSec.shippedPortfolio, [])).toEqual(
+        cpmSec.expectedShipped,
+      );
+      expect(auditCatalogCharterPortfolio(cpmSec.degradedPortfolio, [])).toEqual(
+        cpmSec.expectedDegraded,
+      );
+      expect(auditCatalogCharterPortfolio(cpmSec.crewOnlyHalf, [])).toEqual(
+        cpmSec.expectedCrewOnly,
+      );
     }
   });
 });

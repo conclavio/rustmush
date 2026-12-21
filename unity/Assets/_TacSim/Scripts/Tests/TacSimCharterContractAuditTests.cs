@@ -179,6 +179,19 @@ namespace TacSim.Tests
                 Assert.IsTrue(view.LastCharterPackReadiness.ReadyForRelease);
                 Assert.AreEqual(0, view.LastCharterPackReadiness.AutoFixableCount);
                 Assert.IsFalse(TacSimCharterContractAuditModel.HealPackFull(committed, cat.Ports).Changed);
+                Assert.IsNotNull(view.LastCatalogCharterPortfolio);
+                Assert.AreEqual(1, view.LastCatalogCharterPortfolio.TotalCharterPacks);
+                Assert.AreEqual(1, view.LastCatalogCharterPortfolio.ReadyPackCount);
+                Assert.AreEqual(100, view.LastCatalogCharterPortfolio.ReturnSymmetryPct);
+                Assert.AreEqual("A", view.LastCatalogCharterPortfolio.Grade);
+
+                var emptyPort = TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(
+                    new System.Collections.Generic.List<TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput>(), cat.Ports);
+                Assert.AreEqual(0, emptyPort.TotalCharterPacks);
+                Assert.AreEqual(0, emptyPort.PortfolioScore);
+                Assert.AreEqual("F", emptyPort.Grade);
+                Assert.AreEqual(1, emptyPort.Findings.Count);
+                Assert.AreEqual("EMPTY_CHARTER_PORTFOLIO", emptyPort.Findings[0].Code);
             }
             finally
             {
