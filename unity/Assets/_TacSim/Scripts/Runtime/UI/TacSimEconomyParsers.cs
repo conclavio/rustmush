@@ -33581,6 +33581,52 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsWorkshopContrabandRuleRow { Id = "contraband_hot_part_flagging_and_silent_black_box_audit_on_unlawful_strip", Label = "Contraband Hot Parts Refused by Lawful Workshops; Silent Black-Box Log", ValueText = "Unlawful owned-ground strip or vacated salvage claim flags ContrabandHotPart until rightful_owner clears", Detail = "Unlawful field hot-stripping on owned ground succeeds physically with no public theft broadcast, records a black-box entry, and flags the part ContrabandHotPart (as does a vacated salvage claim), barring lawful workshops until cleared by the rightful owner." });
             return plan;
         }
+
+        public static TacticsMobilityProfileRulesPlan BuildTacticsMobilityProfileRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsMobilityProfileRulesPlan
+            {
+                MobilityIdMaxBytes = 64,
+                PhysicalMediaCount = 4,
+                ModeStatesCount = 2,
+                NominalSpeedUsesIntegerCmPerSec = true,
+                EffectiveModeIsNoneMidSwitchUntilReadyAt = true,
+                WireInputMustAlreadyBeCanonicalAsciiLowercase = true,
+                Status = "tactics_mobility_profile_rules_ready",
+                StatusLabel = "64B Canonical IDs · 4 Media · Integer cm/s · Clock-Resolved Switching",
+                AdvisoryNote = "Multimodal MobilityProfiles use canonical 64-byte lowercase IDs across 4 media (ground/air/water/space), integer cm/s speeds with opaque ruleset ModeRules, and a clock-resolved Settled/Switching machine where effective_mode is None mid-switch until ready_at.",
+                CheckTvCommand = "+tv",
+                CheckChartCommand = "+chart/ground",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new TacticsMobilityProfileRuleRow { Id = "canonical_64_byte_mobility_ids_across_four_physical_media", Label = "Canonical 64-Byte Mobility IDs Across 4 Media (ground/air/water/space)", ValueText = "MOBILITY_ID_MAX = 64 · [a-z0-9_.] lowercase canonical IDs · Persisted wire rejects non-canonical IDs", Detail = "Mobility profiles canonicalize bare or namespaced mode, medium, and locomotion IDs up to 64 ASCII bytes ([a-z0-9_.]) across ground, air, water, and space, rejecting non-canonical wire strings so equal profiles hash identically." });
+            plan.Rules.Add(new TacticsMobilityProfileRuleRow { Id = "clock_resolved_mode_transition_returns_none_mid_switch_until_ready_at", Label = "Clock-Resolved Settled/Switching State Machine (None Mid-Switch)", ValueText = "ModeState::Settled or Switching { from, to, ready_at } · effective_mode is None while switching", Detail = "Mode transitions resolve purely from integer unix seconds ready_at vs now without mutating reads; effective_mode returns None mid-switch while raw from/to/ready_at stay readable, and idempotent settle folds due switches before persistence." });
+            plan.Rules.Add(new TacticsMobilityProfileRuleRow { Id = "integer_cm_per_sec_speed_and_opaque_ruleset_kinematics_boundary", Label = "Deterministic Integer cm/s Speed & Opaque Ruleset ModeRules Boundary", ValueText = "nominal_speed_cms (u32 cm/s) · Ordered BTree maps · Terrain/kinematics math stays in opaque ModeRules", Detail = "Engine mobility state stays strictly integer and deterministic (u32 cm/s nominal speed, ordered collections, zero floats), keeping terrain-cost and kinematics math inside schema-tagged opaque ModeRules owned by the ruleset." });
+            return plan;
+        }
+
+        public static TacticsSensorIngressRulesPlan BuildTacticsSensorIngressRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsSensorIngressRulesPlan
+            {
+                MaxIntentsPerArm = 16,
+                MaxObservationsPerPass = 256,
+                MaxSensorJobBytes = 8192,
+                DisjointScheduleSourcesCount = 6,
+                ArmActionHoldsNoContactStateHandle = true,
+                RefusesPastCapNeverSilentlyTruncates = true,
+                Status = "tactics_sensor_policy_ingress_rules_ready",
+                StatusLabel = "16 Intents/Arm (256/Pass) · 8 KiB SensorJob · 6 Disjoint Sources · No Contact Handle",
+                AdvisoryNote = "Trusted sensor ingress splits into contact-blind sensor_arm (up to 16 intents/arm inside the 256/pass cap, 8,192-byte SensorJobs, never silently truncating) and 6 disjoint sensor_* schedule sources that re-derive live policy params at fire time.",
+                CheckChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new TacticsSensorIngressRuleRow { Id = "two_half_arm_and_fire_ingress_isolates_contact_state_authority", Label = "Two-Half Arm/Fire Sensor Ingress Preserves Sole Tactics Contact Authority", ValueText = "sensor_arm writes one-shot schedules + SensorJob only (holds no ContactState handle) · 6 sensor_* sources", Detail = "Because the kernel forbids cross-owner schedule firing, Tactics owns the sensor ingress in two halves: sensor_arm stages durable schedules without any ContactState handle, and 6 disjoint sensor_* sources fire each ContactProvider." });
+            plan.Rules.Add(new TacticsSensorIngressRuleRow { Id = "sixteen_intents_per_arm_within_256_pass_cap_never_silently_truncated", Label = "16 Intents/Arm (Inside 256/Pass Cap) & 8 KiB SensorJob Limit", ValueText = "MAX_INTENTS_PER_ARM = 16 <= MAX_OBSERVATIONS_PER_PASS (256) · Max SensorJob 8,192 bytes", Detail = "Each sensor_arm submission admits at most 16 observation intents (compile-time bounded inside the 256-observation pass cap) and 8,192-byte SensorJobs, refusing over-cap sets and reporting remaining work rather than silently truncating." });
+            plan.Rules.Add(new TacticsSensorIngressRuleRow { Id = "live_policy_rederivation_with_durable_intent_fallback_and_load_checks", Label = "Fire-Time Policy Re-Derivation, Durable Intent Fallback & Load Guard", ValueText = "Prefers live SensorPolicy params at fire time · Armed intent stands if policy moved · Rejects mismatched keys", Detail = "At fire time SensorScheduleAdapter re-derives parameters from the live SensorPolicy (falling back to the durably armed intent under kernel revision checks), and SensorJob wire decode rejects mismatched kinds or over-cap intents on load." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47612,5 +47658,55 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckWorksCommand = "+works";
         public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class TacticsMobilityProfileRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsMobilityProfileRulesPlan
+    {
+        public int MobilityIdMaxBytes = 64;
+        public int PhysicalMediaCount = 4;
+        public int ModeStatesCount = 2;
+        public bool NominalSpeedUsesIntegerCmPerSec = true;
+        public bool EffectiveModeIsNoneMidSwitchUntilReadyAt = true;
+        public bool WireInputMustAlreadyBeCanonicalAsciiLowercase = true;
+        public List<TacticsMobilityProfileRuleRow> Rules { get; } = new List<TacticsMobilityProfileRuleRow>();
+        public string Status = "tactics_mobility_profile_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckChartCommand = "+chart/ground";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class TacticsSensorIngressRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsSensorIngressRulesPlan
+    {
+        public int MaxIntentsPerArm = 16;
+        public int MaxObservationsPerPass = 256;
+        public int MaxSensorJobBytes = 8192;
+        public int DisjointScheduleSourcesCount = 6;
+        public bool ArmActionHoldsNoContactStateHandle = true;
+        public bool RefusesPastCapNeverSilentlyTruncates = true;
+        public List<TacticsSensorIngressRuleRow> Rules { get; } = new List<TacticsSensorIngressRuleRow>();
+        public string Status = "tactics_sensor_policy_ingress_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

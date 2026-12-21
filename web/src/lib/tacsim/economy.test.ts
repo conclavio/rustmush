@@ -539,6 +539,8 @@ import {
   buildInventoryPoolSeizureRulesAdvisor,
   buildTacticsFieldConditionRulesAdvisor,
   buildTacticsWorkshopContrabandRulesAdvisor,
+  buildTacticsMobilityProfileRulesAdvisor,
+  buildTacticsSensorIngressRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12337,5 +12339,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wks.checkBayCommand).toBe("+bay ship");
     expect(wks.checkWorksCommand).toBe("+works");
     expect(wks.checkSalvageCommand).toBe("+salvage");
+  });
+
+  it("Wave XT: exposes multimodal mobility profile (64B IDs, 4 media, clock-resolved switch) and trusted sensor ingress (16 intents/arm, 256/pass, 8 KiB job) rules", () => {
+    // 1. Multimodal MobilityProfile
+    const mob = buildTacticsMobilityProfileRulesAdvisor({});
+    expect(mob.status).toBe("tactics_mobility_profile_rules_ready");
+    expect(mob.mobilityIdMaxBytes).toBe(64);
+    expect(mob.physicalMediaCount).toBe(4);
+    expect(mob.modeStatesCount).toBe(2);
+    expect(mob.nominalSpeedUsesIntegerCmPerSec).toBe(true);
+    expect(mob.effectiveModeIsNoneMidSwitchUntilReadyAt).toBe(true);
+    expect(mob.wireInputMustAlreadyBeCanonicalAsciiLowercase).toBe(true);
+    expect(mob.rules).toHaveLength(3);
+    expect(mob.checkTvCommand).toBe("+tv");
+    expect(mob.checkChartCommand).toBe("+chart/ground");
+    expect(mob.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Trusted Sensor-Policy Ingress
+    const sns = buildTacticsSensorIngressRulesAdvisor({});
+    expect(sns.status).toBe("tactics_sensor_policy_ingress_rules_ready");
+    expect(sns.maxIntentsPerArm).toBe(16);
+    expect(sns.maxObservationsPerPass).toBe(256);
+    expect(sns.maxSensorJobBytes).toBe(8192);
+    expect(sns.disjointScheduleSourcesCount).toBe(6);
+    expect(sns.armActionHoldsNoContactStateHandle).toBe(true);
+    expect(sns.refusesPastCapNeverSilentlyTruncates).toBe(true);
+    expect(sns.rules).toHaveLength(3);
+    expect(sns.checkChartCommand).toBe("+chart/ground");
+    expect(sns.checkTvCommand).toBe("+tv");
+    expect(sns.checkPlansCommand).toBe("+sortie/plans");
   });
 });
