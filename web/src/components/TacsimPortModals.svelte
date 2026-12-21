@@ -592,6 +592,8 @@
     buildBayScrapCeilingRulesAdvisor,
     buildPortFacilitySaleRulesAdvisor,
     buildPortSeizedGoodsRulesAdvisor,
+    buildRigBayBoardingRulesAdvisor,
+    buildMarketPriceHistoryRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4280,6 +4282,12 @@
   );
   const livePortSeizedGoodsRules = $derived(
     buildPortSeizedGoodsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRigBayBoardingRules = $derived(
+    buildRigBayBoardingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketPriceHistoryRules = $derived(
+    buildMarketPriceHistoryRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23695,6 +23703,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortSeizedGoodsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Physical Rig Bay Boarding &amp; Control Release (Bay Slot &amp; Flight Guard)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigBayBoardingRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigBayBoardingRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigBayBoardingRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="physical rig bay boarding carrier vehicle bay slot 1 anchored helm console open flight leave guard and sanctioned sim interior placement rules">
+                  <div class="order-card-head">
+                    <strong>Rig Bay Boarding</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRigBayBoardingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigBayBoardingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Venue Price History Series (24 IC Weeks &amp; 50%–200% Factor Memory)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketPriceHistoryRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketPriceHistoryRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketPriceHistoryRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="venue price history series 24 ic week window 1024 series cap 500 to 2000 permille factor memory and strictly rising periods rules">
+                  <div class="order-card-head">
+                    <strong>Venue Price History</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketPriceHistoryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketPriceHistoryRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -2715,6 +2715,15 @@ namespace TacSim.UI
         private Button _prtSzdChartBtn;
         public PortFacilitySaleRulesPlan LatestPortFacilitySaleRules { get; private set; }
         public PortSeizedGoodsRulesPlan LatestPortSeizedGoodsRules { get; private set; }
+        // Wave XI (PR 248): Physical Rig Bay Boarding & Control Release + 24-Week Market Price History
+        private Button _prtBrdShipBtn;
+        private Button _prtBrdTvBtn;
+        private Button _prtBrdPlansBtn;
+        private Button _mktHstMarketBtn;
+        private Button _mktHstVendorsBtn;
+        private Button _mktHstChartBtn;
+        public RigBayBoardingRulesPlan LatestRigBayBoardingRules { get; private set; }
+        public MarketPriceHistoryRulesPlan LatestMarketPriceHistoryRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5269,6 +5278,12 @@ namespace TacSim.UI
                 "prt_szd_market" => _prtSzdMarketBtn,
                 "prt_szd_vendors" => _prtSzdVendorsBtn,
                 "prt_szd_chart" => _prtSzdChartBtn,
+                "prt_brd_ship" => _prtBrdShipBtn,
+                "prt_brd_tv" => _prtBrdTvBtn,
+                "prt_brd_plans" => _prtBrdPlansBtn,
+                "mkt_hst_market" => _mktHstMarketBtn,
+                "mkt_hst_vendors" => _mktHstVendorsBtn,
+                "mkt_hst_chart" => _mktHstChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8420,6 +8435,14 @@ namespace TacSim.UI
             _prtSzdMarketBtn = null;
             _prtSzdVendorsBtn = null;
             _prtSzdChartBtn = null;
+            LatestRigBayBoardingRules = null;
+            LatestMarketPriceHistoryRules = null;
+            _prtBrdShipBtn = null;
+            _prtBrdTvBtn = null;
+            _prtBrdPlansBtn = null;
+            _mktHstMarketBtn = null;
+            _mktHstVendorsBtn = null;
+            _mktHstChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15098,6 +15121,14 @@ namespace TacSim.UI
             _prtSzdMarketBtn = null;
             _prtSzdVendorsBtn = null;
             _prtSzdChartBtn = null;
+            LatestRigBayBoardingRules = null;
+            LatestMarketPriceHistoryRules = null;
+            _prtBrdShipBtn = null;
+            _prtBrdTvBtn = null;
+            _prtBrdPlansBtn = null;
+            _mktHstMarketBtn = null;
+            _mktHstVendorsBtn = null;
+            _mktHstChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24401,6 +24432,37 @@ namespace TacSim.UI
                 SetRect(_prtSzdVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtSzdChartBtn = CreateButton(szdcXh.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(szdChartCmdXh));
                 SetRect(_prtSzdChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XI (PR 248): Physical Rig Bay Boarding & Control Release + 24-Week Market Price History
+                LatestRigBayBoardingRules = TacSimEconomyParsers.BuildRigBayBoardingRulesAdvisor(tradeForIndustry);
+                var brdXi = LatestRigBayBoardingRules;
+                var brdcXi = CreateCardRow(_industryOrderCardsRoot, "RigBayBoardingRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var brdlXi = CreateText(brdcXi.transform, $"[RIG BOARDING: {brdXi.StatusLabel}] {brdXi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(brdlXi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string brdShipCmdXi = brdXi.CheckShipCommand;
+                string brdTvCmdXi = brdXi.CheckTvCommand;
+                string brdPlansCmdXi = brdXi.CheckPlansCommand;
+                _prtBrdShipBtn = CreateButton(brdcXi.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(brdShipCmdXi));
+                SetRect(_prtBrdShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtBrdTvBtn = CreateButton(brdcXi.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(brdTvCmdXi));
+                SetRect(_prtBrdTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtBrdPlansBtn = CreateButton(brdcXi.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(brdPlansCmdXi));
+                SetRect(_prtBrdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMarketPriceHistoryRules = TacSimEconomyParsers.BuildMarketPriceHistoryRulesAdvisor(tradeForIndustry);
+                var hstXi = LatestMarketPriceHistoryRules;
+                var hstcXi = CreateCardRow(_industryOrderCardsRoot, "MarketPriceHistoryRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var hstlXi = CreateText(hstcXi.transform, $"[PRICE HISTORY: {hstXi.StatusLabel}] {hstXi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hstlXi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hstMarketCmdXi = hstXi.CheckMarketCommand;
+                string hstVendorsCmdXi = hstXi.CheckVendorsCommand;
+                string hstChartCmdXi = hstXi.CheckChartCommand;
+                _mktHstMarketBtn = CreateButton(hstcXi.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hstMarketCmdXi));
+                SetRect(_mktHstMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mktHstVendorsBtn = CreateButton(hstcXi.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hstVendorsCmdXi));
+                SetRect(_mktHstVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mktHstChartBtn = CreateButton(hstcXi.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hstChartCmdXi));
+                SetRect(_mktHstChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

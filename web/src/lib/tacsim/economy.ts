@@ -54060,3 +54060,129 @@ export function buildPortSeizedGoodsRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave XI (PR 248): Physical Rig Bay Boarding & Control Release + 24-Week Market Price History ──
+
+export interface RigBayBoardingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RigBayBoardingRulesPlan {
+  requiredHelmConsolesCount: number;
+  requiresUnitInCarrierVehicleBayUnquarantined: boolean;
+  blocksLeaveWhileFlightOpenAndRequestsControlRelease: boolean;
+  sanctionedInteriorPlacementRejectsExitlessMove: boolean;
+  rules: RigBayBoardingRuleRow[];
+  status: "port_rig_bay_boarding_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildRigBayBoardingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RigBayBoardingRulesPlan {
+  const rules: RigBayBoardingRuleRow[] = [
+    {
+      id: "unit_must_sit_in_carrier_actual_vehicle_bay_unquarantined_with_one_helm",
+      label: "Unit Must Sit Unquarantined in Carrier Vehicle Bay With Exactly 1 Physical Helm Console",
+      valueText: "Checks SpatialParent::Interior bay slot · Zero quarantine or held assignment · Armed rigs carry helm + sensors + fire on 1 console",
+      detail: "Rig boarding verifies the unit physically occupies the carrier's vehicle bay slot without quarantine or a held assignment, and resolves exactly one authored helm console anchored to the moving unit (refusing if another occupant still holds the billet).",
+    },
+    {
+      id: "blocks_leaving_while_flight_is_open_and_releases_crew_control_cleanly",
+      label: "Blocks Leaving During Open Flights & Releases Active Crew Control Before Exit",
+      valueText: "Checks SortieHandles head/flight phase · Requests control release via Sim station before vacating seat",
+      detail: "Leaving a rig refuses whenever an open sortie flight is still active (requiring return confirmation or cancellation first), then checks live crew control ownership and requests Sim station control release cleanly before stepping out.",
+    },
+    {
+      id: "uses_sanctioned_sim_interior_placement_and_deferred_move_event",
+      label: "Moves Occupants Strictly Through Sanctioned Sim Interior Placement",
+      valueText: "mush_sim::place_interior + WorldEvent::Moved · Generic exit-less moves reject placed occupants",
+      detail: "Because generic exit-less MUSH moves intentionally reject placed Sim occupants, rig boarding and leaving route solely through sanctioned place_interior writers paired with deferred Moved world events.",
+    },
+  ];
+  return {
+    requiredHelmConsolesCount: 1,
+    requiresUnitInCarrierVehicleBayUnquarantined: true,
+    blocksLeaveWhileFlightOpenAndRequestsControlRelease: true,
+    sanctionedInteriorPlacementRejectsExitlessMove: true,
+    rules,
+    status: "port_rig_bay_boarding_rules_ready",
+    statusLabel: "Actual Carrier Bay Slot · 1 Physical Helm Console · Open-Flight Leave Guard · Sanctioned Sim Move",
+    advisoryNote:
+      "Physical rig boarding verifies the unit sits unquarantined in the carrier's actual vehicle bay with exactly 1 anchored helm console (free of conflicting billets), blocks leaving during open flights, and moves occupants exclusively via sanctioned Sim interior placement and control release.",
+    checkShipCommand: "+ship",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface MarketPriceHistoryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketPriceHistoryRulesPlan {
+  periodIcSeconds: number;
+  historyPeriodsWindow: number;
+  maxPriceSeries: number;
+  factorFloorPermille: number;
+  factorCeilingPermille: number;
+  repostedListingsResumeFromLastFactor: boolean;
+  rules: MarketPriceHistoryRuleRow[];
+  status: "market_price_history_series_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildMarketPriceHistoryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketPriceHistoryRulesPlan {
+  const rules: MarketPriceHistoryRuleRow[] = [
+    {
+      id: "twenty_four_ic_week_bounded_series_separate_from_global_trade_tape",
+      label: "24 IC-Week Window (604,800 IC s/Period) Across Up to 1,024 Bounded Price Series",
+      valueText: "market:history:{venue}:{ruleset}:{code} · 24 periods (~1 real week at 24:1) · Written only on period close",
+      detail: "Venue NPC ask/bid history is stored separately from the global settled trade tape ring in up to 1,024 bounded series of at most 24 IC-week periods (604,800 IC seconds each), writing rows only when a period closes.",
+    },
+    {
+      id: "fifty_to_two_hundred_percent_factor_band_acts_as_pricing_rule_memory",
+      label: "50%–200% (500–2,000‰) Factor Band Serves as Durable Pricing Rule Memory",
+      valueText: "FACTOR_FLOOR = 500 · FACTOR_CEILING = 2,000 · Re-posted listings resume from last factor, never snapping to base",
+      detail: "Each SidePoint records both posted unit price and the pricing rule's factor within 500–2,000 permille so re-posted venue listings continue seamlessly from the last recorded factor instead of resetting to authored base price.",
+    },
+    {
+      id: "wire_validation_enforces_strictly_rising_periods_and_positive_bounded_points",
+      label: "Strict Decode Invariants Enforce Rising Periods, Positive Prices & Factor Bounds",
+      valueText: "Rejects >24 periods, duplicate/non-rising periods, non-positive prices, or out-of-band factors on load",
+      detail: "SeriesWire validation rejects malformed history documents carrying more than 24 periods, non-monotonic period numbers, zero/negative prices, or factors outside the 500–2,000 permille band.",
+    },
+  ];
+  return {
+    periodIcSeconds: 604800,
+    historyPeriodsWindow: 24,
+    maxPriceSeries: 1024,
+    factorFloorPermille: 500,
+    factorCeilingPermille: 2000,
+    repostedListingsResumeFromLastFactor: true,
+    rules,
+    status: "market_price_history_series_rules_ready",
+    statusLabel: "24 IC-Week Window · 1,024 Series Cap · 50%–200% Factor Memory · Rising Periods Enforced",
+    advisoryNote:
+      "Market price history persists up to 1,024 per-venue/good series across 24 IC-week periods (604,800 IC s each) apart from the trade tape, preserving 500–2,000 permille price factors as durable memory so re-posted listings never snap back to authored base prices.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkChartCommand: "+chart",
+  };
+}
