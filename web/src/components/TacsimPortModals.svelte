@@ -744,6 +744,8 @@
     buildRollDependentFilingFenceRulesAdvisor,
     buildPropagationPrivateAccessRulesAdvisor,
     buildPropagationLinkScheduleRulesAdvisor,
+    buildCampaignBoundaryFactRulesAdvisor,
+    buildHousingAccessHooksRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4888,6 +4890,12 @@
   );
   const livePropagationLinkScheduleRules = $derived(
     buildPropagationLinkScheduleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignBoundaryFactRules = $derived(
+    buildCampaignBoundaryFactRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingAccessHooksRules = $derived(
+    buildHousingAccessHooksRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27951,6 +27959,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationLinkScheduleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.75rem;">
+                  <h4>Campaign Boundary Fact Provider (campaign.* · Rev 1 · Applied Canon Root)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignBoundaryFactRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignBoundaryFactRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignBoundaryFactRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign boundary fact provider revision 1 guard applied root marker with canon id covert abandoned and forfeited refusals and unit attribution">
+                  <div class="order-card-head">
+                    <strong>Campaign Boundary Facts</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignBoundaryFactRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignBoundaryFactRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.75rem;">
+                  <h4>Housing Access, Carry &amp; Destroy Hooks (3 Neutral Refusals · Fail-Closed)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingAccessHooksRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingAccessHooksRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingAccessHooksRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing move and carry access hook three neutral existence hiding refusals live tenancy over withdrawal latch asymmetric thing source check and fail closed conflicts and destroy backstop">
+                  <div class="order-card-head">
+                    <strong>Housing Access Hooks</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingAccessHooksRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingAccessHooksRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

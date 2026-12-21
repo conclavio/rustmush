@@ -36748,6 +36748,52 @@ namespace TacSim.UI
             plan.Rules.Add(new PropagationLinkScheduleRuleRow { Id = "compare_and_set_revision_guard_and_audited_reason", Label = "Compare-And-Set Revision Guard (relay.manage) & 120-Byte Audited Reason", ValueText = "Capability relay.manage · Expected revision CAS · Plain reason 1..=120 B", Detail = "Updating a link schedule requires live relay.manage authority, an exact expected_revision CAS check to stop stale writers, and a 1..=120-byte plain reason committed atomically with token balance and audit log." });
             return plan;
         }
+
+        public static CampaignBoundaryFactRulesPlan BuildCampaignBoundaryFactRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignBoundaryFactRulesPlan
+            {
+                NamespaceName = "campaign",
+                AcceptedRevision = 1,
+                RequiresAppliedRootWithCanon = true,
+                CovertStaffVisibilityReturnsNone = true,
+                AbandonedOrForfeitedReturnsNone = true,
+                AttributionActorIsNone = true,
+                Status = "campaign_boundary_fact_rules_ready",
+                StatusLabel = "campaign.* · Rev 1 Guard · Applied Canon Root · Covert/Forfeit Refused",
+                AdvisoryNote = "Campaign boundary facts answer only from an applied root marker carrying a committed canon id at revision 1, refuse covert, abandoned, and forfeited outcomes, and omit single-actor attribution.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new CampaignBoundaryFactRuleRow { Id = "applied_root_and_canon_commit_required", Label = "Applied Root Marker With Canon Commit Required", ValueText = "campaign.* · applied root.canon only · never Resolving status", Detail = "Boundary facts answer only once the terminal resolution batch writes its applied root marker carrying a committed canon id, so an operation merely in resolving status remains unknown and never settles linked contracts early." });
+            plan.Rules.Add(new CampaignBoundaryFactRuleRow { Id = "covert_abandoned_and_forfeited_refusals", Label = "Covert, Abandoned & Forfeited Refusals", ValueText = "Staff covert -> None · abandoned -> None · forfeit -> None", Detail = "Covert staff-visibility operations return unknown to prevent existence or timing oracles, while abandoned operations and forfeited or conceded outcomes never satisfy resolved-operation contract facts." });
+            plan.Rules.Add(new CampaignBoundaryFactRuleRow { Id = "single_revision_and_unit_attribution_bounds", Label = "Single-Revision Guard & Unit Attribution", ValueText = "Revision None | 1 only · actor: None (unit participants)", Detail = "Because campaign root markers are written once and never amended, any named revision other than 1 is refused as stale, and resolved facts omit an individual actor because campaign participants are units." });
+            return plan;
+        }
+
+        public static HousingAccessHooksRulesPlan BuildHousingAccessHooksRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingAccessHooksRulesPlan
+            {
+                SingleHookCoversMoveAndCarry = true,
+                NeutralRefusalVariantCount = 3,
+                LiveTenancyGovernsOverLetLatch = true,
+                ChecksSourceForThingsNotCharacters = true,
+                ConflictsQuarantineAndUnreadableClockFailClosed = true,
+                DestroyedRoomWithdrawsAndPagesKeepingTenancy = true,
+                Status = "housing_access_hooks_rules_ready",
+                StatusLabel = "Move/Carry Hook · 3 Neutral Refusals · Live Tenancy · Fail-Closed",
+                AdvisoryNote = "One housing hook enforces both movement and carry with three existence-hiding refusals, follows live tenancy rather than withdrawal status, blocks pulling items out without trapping characters, and fails closed on conflicts, quarantine, cycles, or unreadable clocks.",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new HousingAccessHooksRuleRow { Id = "move_carry_and_existence_hiding_refusals", Label = "Unified Move/Carry Hook & Existence-Hiding Refusals", ValueText = "MoveAttempt + CarryAttempt · 3 neutral refusal texts · abstains off-property", Detail = "One access hook governs both movement and carry attempts with first-veto-wins enforcement, abstains on unowned rooms, and emits existence-hiding neutral refusal texts so unauthorized callers cannot probe tenancy occupancy." });
+            plan.Rules.Add(new HousingAccessHooksRuleRow { Id = "source_check_for_things_and_live_tenancy_rule", Label = "Live Tenancy Gate & Asymmetric Thing Source Check", ValueText = "Live tenancy ignores Let/Withdrawn latch · things checked at source · people never trapped", Detail = "Door access checks whether a live tenancy exists rather than the withdrawal service latch; teleportation and carry block moving items out of occupied nested containers while characters remain free to exit." });
+            plan.Rules.Add(new HousingAccessHooksRuleRow { Id = "fail_closed_conflicts_destroy_gate_and_backstop", Label = "Fail-Closed Conflicts, Destroy Gate & Programmatic Backstop", ValueText = "Conflicts/quarantine/cycle/unreadable clock fail closed · property.manage inspect · room loss withdraws only", Detail = "Room or tenancy conflicts, quarantined properties, containment cycle or depth overflow, and unreadable cadence clocks fail closed for non-staff, org inspection requires property.manage, and programmatic room loss withdraws the property while keeping tenancies intact and paging staff." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -54206,5 +54252,55 @@ namespace TacSim.UI
         public string CheckRelayPairCommand = "+relaypair";
         public string CheckRelayFleetCommand = "+relayfleet";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class CampaignBoundaryFactRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignBoundaryFactRulesPlan
+    {
+        public string NamespaceName = "campaign";
+        public int AcceptedRevision = 1;
+        public bool RequiresAppliedRootWithCanon = true;
+        public bool CovertStaffVisibilityReturnsNone = true;
+        public bool AbandonedOrForfeitedReturnsNone = true;
+        public bool AttributionActorIsNone = true;
+        public List<CampaignBoundaryFactRuleRow> Rules { get; } = new List<CampaignBoundaryFactRuleRow>();
+        public string Status = "campaign_boundary_fact_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class HousingAccessHooksRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingAccessHooksRulesPlan
+    {
+        public bool SingleHookCoversMoveAndCarry = true;
+        public int NeutralRefusalVariantCount = 3;
+        public bool LiveTenancyGovernsOverLetLatch = true;
+        public bool ChecksSourceForThingsNotCharacters = true;
+        public bool ConflictsQuarantineAndUnreadableClockFailClosed = true;
+        public bool DestroyedRoomWithdrawsAndPagesKeepingTenancy = true;
+        public List<HousingAccessHooksRuleRow> Rules { get; } = new List<HousingAccessHooksRuleRow>();
+        public string Status = "housing_access_hooks_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
     }
 }
