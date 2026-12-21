@@ -2067,6 +2067,15 @@ namespace TacSim.UI
         private Button _fldPstPlansBtn;
         public FieldRecoveryExitStepsRulesPlan LatestFieldRecoveryExitStepsRules { get; private set; }
         public FieldPostureSyncRulesPlan LatestFieldPostureSyncRules { get; private set; }
+        // Wave UO (PR 176): Field Own-Sensor Contact Testimony + Verified Private Mind Replay
+        private Button _fldTstPlansBtn;
+        private Button _fldTstTvBtn;
+        private Button _fldTstMindsBtn;
+        private Button _mndRsmMindsBtn;
+        private Button _mndRsmCoreBtn;
+        private Button _mndRsmPlansBtn;
+        public FieldOwnSensorTestimonyRulesPlan LatestFieldOwnSensorTestimonyRules { get; private set; }
+        public MindVerifiedResimulationRulesPlan LatestMindVerifiedResimulationRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4189,6 +4198,12 @@ namespace TacSim.UI
                 "fld_pst_tv" => _fldPstTvBtn,
                 "fld_pst_ship" => _fldPstShipBtn,
                 "fld_pst_plans" => _fldPstPlansBtn,
+                "fld_tst_plans" => _fldTstPlansBtn,
+                "fld_tst_tv" => _fldTstTvBtn,
+                "fld_tst_minds" => _fldTstMindsBtn,
+                "mnd_rsm_minds" => _mndRsmMindsBtn,
+                "mnd_rsm_core" => _mndRsmCoreBtn,
+                "mnd_rsm_plans" => _mndRsmPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6764,6 +6779,14 @@ namespace TacSim.UI
             _fldPstTvBtn = null;
             _fldPstShipBtn = null;
             _fldPstPlansBtn = null;
+            LatestFieldOwnSensorTestimonyRules = null;
+            LatestMindVerifiedResimulationRules = null;
+            _fldTstPlansBtn = null;
+            _fldTstTvBtn = null;
+            _fldTstMindsBtn = null;
+            _mndRsmMindsBtn = null;
+            _mndRsmCoreBtn = null;
+            _mndRsmPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12866,6 +12889,14 @@ namespace TacSim.UI
             _fldPstTvBtn = null;
             _fldPstShipBtn = null;
             _fldPstPlansBtn = null;
+            LatestFieldOwnSensorTestimonyRules = null;
+            LatestMindVerifiedResimulationRules = null;
+            _fldTstPlansBtn = null;
+            _fldTstTvBtn = null;
+            _fldTstMindsBtn = null;
+            _mndRsmMindsBtn = null;
+            _mndRsmCoreBtn = null;
+            _mndRsmPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19937,6 +19968,37 @@ namespace TacSim.UI
                 SetRect(_fldPstShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _fldPstPlansBtn = CreateButton(pstcUn.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pstPlansCmdUn));
                 SetRect(_fldPstPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UO (PR 176): Field Own-Sensor Contact Testimony + Verified Private Mind Replay
+                LatestFieldOwnSensorTestimonyRules = TacSimEconomyParsers.BuildFieldOwnSensorTestimonyRulesAdvisor(tradeForIndustry);
+                var tstUo = LatestFieldOwnSensorTestimonyRules;
+                var tstcUo = CreateCardRow(_industryOrderCardsRoot, "FieldOwnSensorTestimonyCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var tstlUo = CreateText(tstcUo.transform, $"[OWN-SENSOR: {tstUo.StatusLabel}] {tstUo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(tstlUo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string tstPlansCmdUo = tstUo.CheckPlansCommand;
+                string tstTvCmdUo = tstUo.CheckTvCommand;
+                string tstMindsCmdUo = tstUo.CheckMindsCommand;
+                _fldTstPlansBtn = CreateButton(tstcUo.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(tstPlansCmdUo));
+                SetRect(_fldTstPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldTstTvBtn = CreateButton(tstcUo.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tstTvCmdUo));
+                SetRect(_fldTstTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldTstMindsBtn = CreateButton(tstcUo.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tstMindsCmdUo));
+                SetRect(_fldTstMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindVerifiedResimulationRules = TacSimEconomyParsers.BuildMindVerifiedResimulationRulesAdvisor(tradeForIndustry);
+                var rsmUo = LatestMindVerifiedResimulationRules;
+                var rsmcUo = CreateCardRow(_industryOrderCardsRoot, "MindVerifiedResimulationCard", new Color(0.22f, 0.18f, 0.28f, 0.96f), 40f);
+                var rsmlUo = CreateText(rsmcUo.transform, $"[VERIFIED REPLAY: {rsmUo.StatusLabel}] {rsmUo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rsmlUo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rsmMindsCmdUo = rsmUo.CheckMindsCommand;
+                string rsmCoreCmdUo = rsmUo.CheckCoreCommand;
+                string rsmPlansCmdUo = rsmUo.CheckPlansCommand;
+                _mndRsmMindsBtn = CreateButton(rsmcUo.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rsmMindsCmdUo));
+                SetRect(_mndRsmMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndRsmCoreBtn = CreateButton(rsmcUo.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rsmCoreCmdUo));
+                SetRect(_mndRsmCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndRsmPlansBtn = CreateButton(rsmcUo.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rsmPlansCmdUo));
+                SetRect(_mndRsmPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -373,6 +373,8 @@ import {
   buildFieldDemotionStandingVoidRulesAdvisor,
   buildFieldRecoveryExitStepsRulesAdvisor,
   buildFieldPostureSyncRulesAdvisor,
+  buildFieldOwnSensorTestimonyRulesAdvisor,
+  buildMindVerifiedResimulationRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9654,5 +9656,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pst.checkTvCommand).toBe("+tv");
     expect(pst.checkShipCommand).toBe("+ship");
     expect(pst.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave UO: computes own-sensor field testimony rules and verified private mind replay rules", () => {
+    // 1. Field Own-Sensor Contact Testimony & Admission-Pilot Attribution
+    const tst = buildFieldOwnSensorTestimonyRulesAdvisor({});
+    expect(tst.status).toBe("field_own_sensor_testimony_rules_ready");
+    expect(tst.requiresOwnSensorClassifyDrawLabel).toBe(true);
+    expect(tst.meshSharesAndDetectedBlipsEarnNothing).toBe(true);
+    expect(tst.creditsAdmissionPilotElsePartyLeader).toBe(true);
+    expect(tst.midFieldBoarderEarnsFromNextAdmission).toBe(true);
+    expect(tst.persistsPerChunkLosingAtMostUnshippedTail).toBe(true);
+    expect(tst.rules).toHaveLength(3);
+    expect(tst.checkPlansCommand).toBe("+sortie/plans");
+    expect(tst.checkTvCommand).toBe("+tv");
+    expect(tst.checkMindsCommand).toBe("+minds");
+
+    // 2. Verified Private Mind Replay, EngineStamp Lock & Settled-Barrier Fork
+    const rsm = buildMindVerifiedResimulationRulesAdvisor({});
+    expect(rsm.status).toBe("mind_verified_resimulation_rules_ready");
+    expect(rsm.engineStampComponentsCount).toBe(5);
+    expect(rsm.artifactHashDomain).toBe("tacsim-tape-artifact-v1");
+    expect(rsm.rejectsExtraTailChunksAndEngineDrift).toBe(true);
+    expect(rsm.hidesArenaDuringPartialPulseAndForksSettledOnly).toBe(true);
+    expect(rsm.neverTouchesLiveWorldProviderHullOrLlm).toBe(true);
+    expect(rsm.rules).toHaveLength(3);
+    expect(rsm.checkMindsCommand).toBe("+minds");
+    expect(rsm.checkCoreCommand).toBe("+core");
+    expect(rsm.checkPlansCommand).toBe("+sortie/plans");
   });
 });

@@ -29736,6 +29736,50 @@ namespace TacSim.UI
             plan.Rules.Add(new FieldPostureSyncRuleRow { Id = "resume_record_authority_and_guard_player_owner_tagging", Label = "Record Overrides Snapshot on Resume & Guard Tags Player Owners (Not Hired NPCs)", ValueText = "at_resume applies live record before tick · Guard tracks player_of (hired NPC crew -> None)", Detail = "Resumed arenas overwrite stale snapshot postures directly from each unit's live object record before starting, and Guard retaliation tags player_of (seated player, carrier helm holder, or launching operator) while assigning None to hired NPC crew rigs." });
             return plan;
         }
+
+        public static FieldOwnSensorTestimonyRulesPlan BuildFieldOwnSensorTestimonyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldOwnSensorTestimonyRulesPlan
+            {
+                RequiresOwnSensorClassifyDrawLabel = true,
+                MeshSharesAndDetectedBlipsEarnNothing = true,
+                CreditsAdmissionPilotElsePartyLeader = true,
+                MidFieldBoarderEarnsFromNextAdmission = true,
+                PersistsPerChunkLosingAtMostUnshippedTail = true,
+                Status = "field_own_sensor_testimony_rules_ready",
+                StatusLabel = "Own-Sensor Draw Only · Mesh/Blips = 0 · Admission Pilot/Leader Credit · Per-Chunk Persistence",
+                AdvisoryNote = "Field contact testimony credits only own-sensor Classified lines carrying a classify:<viewer>:<target>:<pass_seq> draw (never mesh shares or Detected blips), attributes contacts to the admission pilot or party leader, and persists changed EarnedRecord rings per log chunk.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new FieldOwnSensorTestimonyRuleRow { Id = "own_sensor_classify_draw_provenance_excludes_mesh_and_blips", Label = "Own-Sensor classify:<viewer>:<target> Draw Required — Mesh Shares & Blips Excluded", ValueText = "Only Classified events with classify:<viewer>:<target>:<pass_seq> draw count · mesh/Detected = 0", Detail = "A field contact earns testimony strictly when the hull's own sensor pass wrote a Classified line carrying its own classify:<viewer>:<target>:<pass_seq> draw; comms-mesh shares carry no draw and Detected blips never qualify." });
+            plan.Rules.Add(new FieldOwnSensorTestimonyRuleRow { Id = "admission_pilot_else_party_leader_warrant_attribution", Label = "Credits Admission Pilot Else Party Leader — Mid-Field Boarders Wait for Next Admission", ValueText = "Author = FieldUnit::pilot at admission else party leader · leaderless pilotless units earn for nobody", Detail = "Because the ledger records no mid-field seat swaps, testimony credits the pilot seated at admission (or the party leader as warrant principal when unpiloted); a pilot boarding mid-field begins earning from the next admission." });
+            plan.Rules.Add(new FieldOwnSensorTestimonyRuleRow { Id = "per_chunk_earned_ring_persistence_bounds_void_loss", Label = "Per-Chunk EarnedRecord Persistence Loses at Most the Unshipped Log Tail on Void", ValueText = "Parsed once per field.<site>.<ordinal>.<segment> chunk · written in chunk bundle · restored on boot", Detail = "Each field log chunk updates changed authors' EarnedRecord rings immediately inside the chunk's write bundle so a field void loses at most the unshipped tail and boot restores every persisted contact ring." });
+            return plan;
+        }
+
+        public static MindVerifiedResimulationRulesPlan BuildMindVerifiedResimulationRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindVerifiedResimulationRulesPlan
+            {
+                EngineStampComponentsCount = 5,
+                ArtifactHashDomain = "tacsim-tape-artifact-v1",
+                RejectsExtraTailChunksAndEngineDrift = true,
+                HidesArenaDuringPartialPulseAndForksSettledOnly = true,
+                NeverTouchesLiveWorldProviderHullOrLlm = true,
+                Status = "mind_verified_resimulation_rules_ready",
+                StatusLabel = "5-Part EngineStamp · Zero Tail/Drift · tacsim-tape-artifact-v1 · Hermetic Replay · Settled-Only Fork",
+                AdvisoryNote = "Verified private mind replay validates a 5-component EngineStamp (engine, ABI, snapshot, physics, standard), rejects incomplete or extra-tail tapes, hashes marks under tacsim-tape-artifact-v1, recomputes hermetically with zero live world/LLM reach, and exposes arenas or forks strictly at settled barriers.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new MindVerifiedResimulationRuleRow { Id = "five_component_engine_stamp_complete_chunks_and_precompile_verify", Label = "5-Field EngineStamp, Complete Chunk Continuity & Pre-Step Source Compilation", ValueText = "Locks engine, ABI, snapshot, physics & standard digests · rejects gaps, extra tail chunks & drift", Detail = "VerifiedTape::verify locks all 5 EngineStamp identities, requires TapeStatus::Complete within MAX_CHUNKS and byte bounds (rejecting gaps and extra tail chunks), computes tacsim-tape-artifact-v1, and compiles every sealed source before any step or think executes." });
+            plan.Rules.Add(new MindVerifiedResimulationRuleRow { Id = "private_hermetic_recomputation_zero_live_world_or_llm_access", Label = "Hermetic Private Recomputation — Zero Live World, Provider, Hull, or LLM Access", ValueText = "Sealed runners recompute every output · yields between barriers · bench/proving own CPU quotas", Detail = "Private replay recomputes every mind output solely from frozen headers and sealed runners between recorded application barriers, never reaching a live world, action provider, live hull, or external LLM." });
+            plan.Rules.Add(new MindVerifiedResimulationRuleRow { Id = "settled_barrier_arena_access_and_unpaid_catchup_free_forking", Label = "Arena Hidden Mid-Pulse & Settled-Barrier Forks Never Run Unpaid Catchup", ValueText = "arena() returns None while pulse active · fork_settled() copies frozen state at settled barriers only", Detail = "ReplaySession refuses exposing the arena while any pulse is partially applied, and fork_settled() clones frozen state strictly at complete application barriers without running unpaid catchup." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39589,6 +39633,54 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckTvCommand = "+tv";
         public string CheckShipCommand = "+ship";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class FieldOwnSensorTestimonyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldOwnSensorTestimonyRulesPlan
+    {
+        public bool RequiresOwnSensorClassifyDrawLabel = true;
+        public bool MeshSharesAndDetectedBlipsEarnNothing = true;
+        public bool CreditsAdmissionPilotElsePartyLeader = true;
+        public bool MidFieldBoarderEarnsFromNextAdmission = true;
+        public bool PersistsPerChunkLosingAtMostUnshippedTail = true;
+        public List<FieldOwnSensorTestimonyRuleRow> Rules { get; } = new List<FieldOwnSensorTestimonyRuleRow>();
+        public string Status = "field_own_sensor_testimony_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class MindVerifiedResimulationRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindVerifiedResimulationRulesPlan
+    {
+        public int EngineStampComponentsCount = 5;
+        public string ArtifactHashDomain = "tacsim-tape-artifact-v1";
+        public bool RejectsExtraTailChunksAndEngineDrift = true;
+        public bool HidesArenaDuringPartialPulseAndForksSettledOnly = true;
+        public bool NeverTouchesLiveWorldProviderHullOrLlm = true;
+        public List<MindVerifiedResimulationRuleRow> Rules { get; } = new List<MindVerifiedResimulationRuleRow>();
+        public string Status = "mind_verified_resimulation_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
         public string CheckPlansCommand = "+sortie/plans";
     }
 }
