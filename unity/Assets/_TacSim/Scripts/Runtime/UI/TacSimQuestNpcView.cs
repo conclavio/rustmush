@@ -61,6 +61,7 @@ namespace TacSim.UI
         public StudioCharterContractAuditReport LastCharterContractAudit { get; private set; }
         public StudioCharterCoverageYieldReport LastCharterCoverageYield { get; private set; }
         public TacSimCharterContractAuditModel.StudioCharterPackReadinessReport LastCharterPackReadiness { get; private set; }
+        public TacSimCharterContractAuditModel.StudioCatalogCharterPortfolioReport LastCatalogCharterPortfolio { get; private set; }
 
         public TacSimQuestNpcView(
             Transform parent,
@@ -540,9 +541,21 @@ namespace TacSim.UI
             LastCharterPackReadiness = TacSimCharterContractAuditModel.AnalyzePackReadiness(_doc, _catalog != null ? _catalog.Ports : null);
             LastCharterContractAudit = LastCharterPackReadiness.Audit;
             LastCharterCoverageYield = LastCharterPackReadiness.Coverage;
+            LastCatalogCharterPortfolio = TacSimCharterContractAuditModel.IsCharterPortfolioPackDoc(_doc)
+                ? TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(new[]
+                {
+                    new TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput
+                    {
+                        PackId = string.IsNullOrEmpty(_packId) ? "active_charter" : _packId,
+                        Doc = _doc,
+                    },
+                }, _catalog != null ? _catalog.Ports : null)
+                : null;
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
                 _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Pack Readiness {LastCharterPackReadiness.ReadinessScore}% {LastCharterPackReadiness.Grade}, {LastCharterPackReadiness.AutoFixableCount} fixable · Coverage {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
+                if (LastCatalogCharterPortfolio != null)
+                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary;
             }
 
             int count = Math.Min(dag.Nodes.Count, MaxGraphTiles);
@@ -640,9 +653,21 @@ namespace TacSim.UI
             LastCharterPackReadiness = TacSimCharterContractAuditModel.AnalyzePackReadiness(_doc, _catalog != null ? _catalog.Ports : null);
             LastCharterContractAudit = LastCharterPackReadiness.Audit;
             LastCharterCoverageYield = LastCharterPackReadiness.Coverage;
+            LastCatalogCharterPortfolio = TacSimCharterContractAuditModel.IsCharterPortfolioPackDoc(_doc)
+                ? TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(new[]
+                {
+                    new TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput
+                    {
+                        PackId = string.IsNullOrEmpty(_packId) ? "active_charter" : _packId,
+                        Doc = _doc,
+                    },
+                }, _catalog != null ? _catalog.Ports : null)
+                : null;
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
                 _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Pack Readiness {LastCharterPackReadiness.ReadinessScore}% {LastCharterPackReadiness.Grade}, {LastCharterPackReadiness.AutoFixableCount} fixable · Coverage {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
+                if (LastCatalogCharterPortfolio != null)
+                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary;
             }
 
             int count = Math.Min(npcs.Count, MaxGraphTiles);

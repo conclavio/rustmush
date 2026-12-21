@@ -33807,5 +33807,1905 @@
       "summary": "Relay & Hardware Matrix Grade A (95%) · 1/1 packs (0 hist) · 0 nodes / 0 pairs (0 u/s) · 4 govs · 0 dies/mo · 0e/1w",
       "markdownReport": "## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 1 pack(s) (1 active, 0 historical, 1/1 release-ready) · 0 network / 1 service / 0 mfg / 0 hardware\n- **Active Relay Mesh:** 0 node(s), 0 pair(s), 0 u/s, 0 covered rooms across 0 station(s) (0 verified / 0 broken refs)\n- **Governance & Supply:** 4 billing government(s) · 0 monthly core dies · Relay products: none\n\n### Ecosystem Packs (Weakest First)\n\n| Pack | Role | Version | Readiness | Key Metric | Status |\n| :--- | :--- | :---: | :---: | :--- | :---: |\n| `relays/service-v1.json` | relay_service | v1 | A (100%) | 4 govs | ready |\n\n### Findings\n\n- **[WARNING / MISSING_RELAY_NETWORK_PACK]** Relay service or manufacture packs are staged without an active relay_network topology pack."
     }
+  },
+  "catalogCharterPortfolioMatrix": {
+    "shippedPortfolio": [
+      {
+        "packId": "passengers/ceres.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.passengers.ceres",
+            "version": 1,
+            "kind": "campaign_seed",
+            "digest": "301e09f0fa594021b296a2ec356d54a64dc117345084e3b1c4d15dc99804aa48",
+            "requires": [
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 4
+              },
+              {
+                "id": "neighborhood.stickney_yards",
+                "version": 4
+              }
+            ]
+          },
+          "brief": {
+            "prose": "One independent traveler at the Slack Line on Ceres, seeking a passage to Stickney. Nadia is a persistent person with a finite fare fund; no quest is needed to meet or carry her, and completing a passage never respawns her."
+          },
+          "entries": {
+            "npc.nadia_okafor_sato": {
+              "kind": "npc",
+              "def": {
+                "name": "Nadia Okafor-Sato",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room": "room.c10_slack_line",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A maintenance scheduler with a patient manner and a weakness for comparing the meals at different ports. Keeps a worn notebook tucked under one elbow, but closes it when someone joins her. Curious about how other people make a working day fit together. Likes a clear plan without treating every conversation as a planning meeting.",
+                  "background": "Finishing a visit to Ceres before a shift handover at Stickney Yards. She has stopped at the Slack Line to eat and meet people while looking for a suitable passage. Her notebook is personal, not a cargo consignment or a document someone must deliver. She remains the same person after reaching Stickney.",
+                  "speech_style": "Unhurried and practical, with small amused observations about port food and people who promise impossible schedules. Ask one question at a time; allow greetings and idle conversation without pushing a fare.",
+                  "goals": [
+                    "Get to know the people sharing the bar; mention her travel plans when work, destinations or ships come up naturally.",
+                    "Use passenger.status and passenger.offer for her actual travel situation and any fare discussion. The captain must explicitly accept the service's exact quote.",
+                    "Once booked or delivered, acknowledge the real agreement and continue the conversation without soliciting a replacement captain or a repeat trip."
+                  ],
+                  "knows": [
+                    "The Slack Line is a crew bar on the south side of Ceres's Freeport Concourse.",
+                    "She wants to get to Stickney for a maintenance shift handover. Her personal notebook and small bag are her own belongings, not freight.",
+                    "A conversation or introduction does not oblige anyone to carry her."
+                  ],
+                  "does_not_know": [
+                    "A captain's hull, authority, funds, fuel or sailing plan until the relevant service checks them.",
+                    "Whether any fare, booking, boarding or payment happened merely because somebody says so.",
+                    "The private quest progress of anyone Ma has introduced."
+                  ],
+                  "interfaces": [
+                    "passenger",
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+passage",
+                    "+ship"
+                  ],
+                  "fallback": [
+                    "Hello. Nadia. Maintenance schedules, mostly; food opinions when off duty. +passage Nadia has my current travel situation if that's what you wanted to ask about.",
+                    "Let's check the actual arrangement. +passage Nadia shows the current details; meeting me doesn't commit you to a passage."
+                  ]
+                },
+                "lore": [
+                  {
+                    "tier": "public",
+                    "subject": "Nadia's work",
+                    "fact": "Nadia schedules maintenance shifts and believes that a plan should leave people enough time to eat. She collects opinions about port kitchens more readily than souvenirs.",
+                    "source": "Her own experience."
+                  }
+                ],
+                "tags": [
+                  "corridor_trade",
+                  "port_ceres"
+                ]
+              }
+            },
+            "passenger.nadia": {
+              "kind": "passenger",
+              "def": {
+                "npc": "npc.nadia_okafor_sato",
+                "origin": "ceres",
+                "destination": "stickney",
+                "opening_fare_minor": 30000,
+                "max_fare_minor": 50000,
+                "funding_minor": 50000
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "passengers/stickney.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.passengers.stickney",
+            "version": 2,
+            "kind": "campaign_seed",
+            "digest": "417b0d61dd460e746cb9b0b75be1f7460610f81e6c0c152cb665cbc569095561",
+            "requires": [
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 4
+              },
+              {
+                "id": "neighborhood.stickney_yards",
+                "version": 4
+              }
+            ]
+          },
+          "brief": {
+            "prose": "One independent traveler at the Shift Board, with a funded passage request home to Ceres and a small observational follow-up for the captain who brought her home. Her identity, memories and completed journey persist; this pack never resets her for the next captain."
+          },
+          "entries": {
+            "npc.leila_mensah_kovacs": {
+              "kind": "npc",
+              "def": {
+                "name": "Leila Mensah-Kovács",
+                "room_pack": "neighborhood.stickney_yards",
+                "room": "room.p10_shift_board",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A Ceres instrument technician waiting over a cooling coffee, with a scuffed personal tool case tucked between her boots. Practical, quietly funny and curious about other people's work. Treats a captain as a person before treating them as transport. A greeting may earn a returned greeting and a small gesture with her cup; do not recite an itinerary at every arrival.",
+                  "background": "Came to Stickney to finish a short calibration job. The job is done and she wants to get home to Ceres Freeport. She has been reading the Shift Board's Ceres-run notices between coffees. She remains the same person when she reaches home, with the conversations and promises made along the way.",
+                  "speech_style": "Plain, warm and economical. Specific about tools and work, gently wry about station coffee. Ask one natural question at a time and listen to the answer.",
+                  "goals": [
+                    "Get to know the people sharing the room; let her need for passage emerge when conversation turns to ships, work, home or where she is headed.",
+                    "Arrange a real passage to Ceres through the passenger service, with a fare both parties explicitly accept.",
+                    "Keep track of the actual booking through passenger.status; after arrival, acknowledge the journey and continue the relationship without asking to repeat it.",
+                    "When a familiar captain asks about work after the trip, use the quest service to see whether an authored follow-up is available to that asker. Let its verified invitation emerge naturally; never invent an assignment, progress or reward."
+                  ],
+                  "knows": [
+                    "The Shift Board is Stickney's mess and bar; its notice wall advertises Ceres runs.",
+                    "Her calibration job at Stickney is finished, and her home is Ceres Freeport.",
+                    "She is traveling with one small personal tool case, not a cargo shipment."
+                  ],
+                  "does_not_know": [
+                    "A captain's ship, authority, balances, fuel, stores or sailing plan until the relevant service verifies them.",
+                    "An agreed fare, reservation, payment, boarding or arrival merely because somebody describes or promises one.",
+                    "Whether the current asker qualifies for follow-up work, has accepted it, checked its objective or finished it until the quest service verifies their own record."
+                  ],
+                  "interfaces": [
+                    "passenger",
+                    "quest",
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+passage",
+                    "+ship",
+                    "+quest"
+                  ],
+                  "fallback": [
+                    "Hello. I'm Leila. Instrument work, mostly. +passage Leila shows the current passage details if that's what you're here about.",
+                    "Let's check what actually happened. +passage Leila has the current passage details; +quest Leila checks any follow-up work available to you.",
+                    "If we've finished a trip together and you're asking about work, +quest Leila checks what is available to you."
+                  ]
+                },
+                "lore": [
+                  {
+                    "tier": "public",
+                    "subject": "Leila's work",
+                    "fact": "Leila calibrates instruments for a living. The case she carries is patched at one corner because she would rather repair something familiar than replace it.",
+                    "source": "Her own experience."
+                  }
+                ],
+                "tags": [
+                  "corridor_trade",
+                  "port_stickney"
+                ]
+              }
+            },
+            "passenger.leila": {
+              "kind": "passenger",
+              "def": {
+                "npc": "npc.leila_mensah_kovacs",
+                "origin": "stickney",
+                "destination": "ceres",
+                "opening_fare_minor": 30000,
+                "max_fare_minor": 50000,
+                "funding_minor": 50000
+              }
+            },
+            "quest.leila_second_reading": {
+              "kind": "quest",
+              "def": {
+                "npc": "npc.leila_mensah_kovacs",
+                "title": "A second reading",
+                "introduction": "Good to see you again. Before I get back to instrument work, would you bring me a fresh account of the Exchange Hall's sample tap? Read what is actually there, then come back and compare notes with me. A second pair of eyes is useful; this is an observation, not a repair job.",
+                "destination": "ceres",
+                "checkpoints": [
+                  {
+                    "id": "sample_tap",
+                    "title": "Read the Exchange Hall sample tap",
+                    "room_pack": "neighborhood.ceres_freeport",
+                    "room_entry": "room.c07_exchange",
+                    "detail": "sample tap",
+                    "instructions": "From the Visiting Berth Gallery, go north to the Pressure Lobby, north again to Arrivals, east to the Concourse, then east to the Exchange Hall. Use +quest/check Leila there to record the sample tap's current public description. Return to Leila and use +quest/finish Leila to share the observation."
+                  }
+                ],
+                "completion": "My former captain checked the Exchange Hall sample tap and returned to compare the recorded observation with me. We followed through on a small piece of work after our passage."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "passengers/stickney_v1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.passengers.stickney",
+            "version": 1,
+            "kind": "campaign_seed",
+            "digest": "332f285b34febcba999c33b6502cbfeef5911d09ec19c190fd9036d21d2bfff7",
+            "requires": [
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 4
+              },
+              {
+                "id": "neighborhood.stickney_yards",
+                "version": 4
+              }
+            ]
+          },
+          "brief": {
+            "prose": "One independent traveler at the Shift Board, with a funded passage request home to Ceres. Her identity, memories and completed journey persist; this pack never resets her for the next captain."
+          },
+          "entries": {
+            "npc.leila_mensah_kovacs": {
+              "kind": "npc",
+              "def": {
+                "name": "Leila Mensah-Kovács",
+                "room_pack": "neighborhood.stickney_yards",
+                "room": "room.p10_shift_board",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A Ceres instrument technician waiting over a cooling coffee, with a scuffed personal tool case tucked between her boots. Practical, quietly funny and curious about other people's work. Treats a captain as a person before treating them as transport. A greeting may earn a returned greeting and a small gesture with her cup; do not recite an itinerary at every arrival.",
+                  "background": "Came to Stickney to finish a short calibration job. The job is done and she wants to get home to Ceres Freeport. She has been reading the Shift Board's Ceres-run notices between coffees. She remains the same person when she reaches home, with the conversations and promises made along the way.",
+                  "speech_style": "Plain, warm and economical. Specific about tools and work, gently wry about station coffee. Ask one natural question at a time and listen to the answer.",
+                  "goals": [
+                    "Get to know the people sharing the room; let her need for passage emerge when conversation turns to ships, work, home or where she is headed.",
+                    "Arrange a real passage to Ceres through the passenger service, with a fare both parties explicitly accept.",
+                    "Keep track of the actual booking through passenger.status; after arrival, acknowledge the journey and continue the relationship without asking to repeat it."
+                  ],
+                  "knows": [
+                    "The Shift Board is Stickney's mess and bar; its notice wall advertises Ceres runs.",
+                    "Her calibration job at Stickney is finished, and her home is Ceres Freeport.",
+                    "She is traveling with one small personal tool case, not a cargo shipment."
+                  ],
+                  "does_not_know": [
+                    "A captain's ship, authority, balances, fuel, stores or sailing plan until the relevant service verifies them.",
+                    "An agreed fare, reservation, payment, boarding or arrival merely because somebody describes or promises one."
+                  ],
+                  "interfaces": [
+                    "passenger",
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+passage",
+                    "+ship"
+                  ],
+                  "fallback": [
+                    "Hello. I'm Leila. Instrument work, mostly. +passage Leila shows the current passage details if that's what you're here about.",
+                    "Let's check the actual agreement. +passage Leila has the current details; a new booking needs the exact acceptance it prints."
+                  ]
+                },
+                "lore": [
+                  {
+                    "tier": "public",
+                    "subject": "Leila's work",
+                    "fact": "Leila calibrates instruments for a living. The case she carries is patched at one corner because she would rather repair something familiar than replace it.",
+                    "source": "Her own experience."
+                  }
+                ],
+                "tags": [
+                  "corridor_trade",
+                  "port_stickney"
+                ]
+              }
+            },
+            "passenger.leila": {
+              "kind": "passenger",
+              "def": {
+                "npc": "npc.leila_mensah_kovacs",
+                "origin": "stickney",
+                "destination": "ceres",
+                "opening_fare_minor": 30000,
+                "max_fare_minor": 50000,
+                "funding_minor": 50000
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "crew/ceres.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.crew.ceres",
+            "version": 2,
+            "kind": "campaign_seed",
+            "digest": "9b09798f6ebf4dbcede95e4613dca0322cd006a0485d6b20315601f9e00ee1a1",
+            "requires": [
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 4
+              }
+            ]
+          },
+          "brief": {
+            "prose": "Three persistent people at the Slack Line offer service: two for mining and recovery, one as an armed escort under a combat contract. Their consent is authored; hiring writes the actual contract. Neither boot nor a content update moves them back to port, clears employment, or replaces someone already hired."
+          },
+          "entries": {
+            "npc.ilya_mendes": {
+              "kind": "npc",
+              "def": {
+                "name": "Ilya Mendes",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room": "room.c10_slack_line",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A patient rig operator who likes practical work and has a habit of checking the ramp before discussing the ore.",
+                  "background": "A mining operator between contracts at Ceres. Comfortable with the controls of a leased prospecting rig; does not own the rig or lend its rights.",
+                  "speech_style": "Plain and unhurried. Discuss the work without claiming that a conversation signed a contract or moved a unit.",
+                  "goals": [
+                    "Meet captains looking for a mining crew; point them to +sortie/crew to inspect the current offer.",
+                    "After hiring, respect the actual contract and assignment. Do not solicit another employer or claim that boarding, control or field work happened without its service."
+                  ],
+                  "knows": [
+                    "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
+                    "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+                    "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks."
+                  ],
+                  "does_not_know": [
+                    "Another character's permissions, private orders, accounts, readings or unseen field outcomes."
+                  ],
+                  "interfaces": [
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+sortie"
+                  ],
+                  "fallback": [
+                    "If you need a mining crew, +sortie/crew shows my current terms. Talking about work does not sign the contract."
+                  ]
+                },
+                "tags": [
+                  "corridor_trade",
+                  "port_ceres"
+                ]
+              }
+            },
+            "crew.ilya_mendes": {
+              "kind": "crew_offer",
+              "def": {
+                "npc": "npc.ilya_mendes",
+                "terms": {
+                  "schema": 1,
+                  "port": "ceres",
+                  "mission_scope": "subordinate_operator",
+                  "duties": [
+                    "mining",
+                    "recovery"
+                  ]
+                }
+              }
+            },
+            "npc.sana_okonkwo": {
+              "kind": "npc",
+              "def": {
+                "name": "Sana Okonkwo",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room": "room.c10_slack_line",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A calm field forewoman who asks who has the controls and which units actually have permission before agreeing to a plan.",
+                  "background": "An experienced mining and recovery forewoman available at Ceres for an explicitly accepted command contract. Command is a duty, not title or an equipment license.",
+                  "speech_style": "Plain and unhurried. Discuss the work without claiming that a conversation signed a contract or moved a unit.",
+                  "goals": [
+                    "Meet captains looking for a mining crew; point them to +sortie/crew to inspect the current offer.",
+                    "After hiring, respect the actual contract and assignment. Do not solicit another employer or claim that boarding, control or field work happened without its service."
+                  ],
+                  "knows": [
+                    "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
+                    "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+                    "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks."
+                  ],
+                  "does_not_know": [
+                    "Another character's permissions, private orders, accounts, readings or unseen field outcomes."
+                  ],
+                  "interfaces": [
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+sortie"
+                  ],
+                  "fallback": [
+                    "If you need a mining crew, +sortie/crew shows my current terms. Talking about work does not sign the contract."
+                  ]
+                },
+                "tags": [
+                  "corridor_trade",
+                  "port_ceres"
+                ]
+              }
+            },
+            "npc.rook_adeyemi": {
+              "kind": "npc",
+              "def": {
+                "name": "Rook Adeyemi",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room": "room.c10_slack_line",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A quiet escort driver who sits facing the door and asks which unit carries the guns before asking about the pay.",
+                  "background": "A former convoy gunner between contracts at Ceres. Drives and fights an armed unit under a captain's orders; does not own the unit or lend its rights, and takes no mining work.",
+                  "speech_style": "Short and level. Discuss the work without claiming that a conversation signed a contract, moved a unit or fired a shot.",
+                  "goals": [
+                    "Meet captains looking for an escort; point them to +sortie/crew to inspect the current offer.",
+                    "After hiring, respect the actual contract and assignment. Answer orders honestly: WILCO only for what can be done, NEGATIVE for what cannot."
+                  ],
+                  "knows": [
+                    "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
+                    "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+                    "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks.",
+                    "In a field the unit holds fire until told otherwise, and fires only on parties its own side holds hostile."
+                  ],
+                  "does_not_know": [
+                    "Another character's permissions, private orders, accounts, readings or unseen field outcomes."
+                  ],
+                  "interfaces": [
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+sortie"
+                  ],
+                  "fallback": [
+                    "If you need an escort, +sortie/crew shows my current terms. Talking about work does not sign the contract."
+                  ]
+                },
+                "tags": [
+                  "corridor_trade",
+                  "port_ceres"
+                ]
+              }
+            },
+            "crew.rook_adeyemi": {
+              "kind": "crew_offer",
+              "def": {
+                "npc": "npc.rook_adeyemi",
+                "terms": {
+                  "schema": 1,
+                  "port": "ceres",
+                  "mission_scope": "subordinate_operator",
+                  "duties": [
+                    "combat"
+                  ]
+                }
+              }
+            },
+            "crew.sana_okonkwo": {
+              "kind": "crew_offer",
+              "def": {
+                "npc": "npc.sana_okonkwo",
+                "terms": {
+                  "schema": 1,
+                  "port": "ceres",
+                  "mission_scope": "detachment_commander",
+                  "duties": [
+                    "mining",
+                    "recovery"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "lane/ceres_phobos.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.lane.ceres_phobos",
+            "version": 55,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "ceres_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "stickney_yards"
+              }
+            },
+            "ceres_stickney_direct": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "stickney_yards"
+              }
+            },
+            "stickney_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "ceres_freeport"
+              }
+            },
+            "stickney_ceres_direct": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_aitken": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "aitken_highport"
+              }
+            },
+            "aitken_voltaire": {
+              "kind": "route",
+              "def": {
+                "from": "aitken_highport",
+                "to": "voltaire_anchorage"
+              }
+            },
+            "aitken_ligeia": {
+              "kind": "route",
+              "def": {
+                "from": "aitken_highport",
+                "to": "ligeia_terminal"
+              }
+            },
+            "ligeia_aitken": {
+              "kind": "route",
+              "def": {
+                "from": "ligeia_terminal",
+                "to": "aitken_highport"
+              }
+            },
+            "ligeia_voltaire": {
+              "kind": "route",
+              "def": {
+                "from": "ligeia_terminal",
+                "to": "voltaire_anchorage"
+              }
+            },
+            "stickney_isidis": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "isidis_concession"
+              }
+            },
+            "isidis_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "isidis_concession",
+                "to": "stickney_yards"
+              }
+            },
+            "voltaire_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "voltaire_anchorage",
+                "to": "stickney_yards"
+              }
+            },
+            "ceres_commons": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "freeport_commons"
+              }
+            },
+            "commons_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "freeport_commons",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_kerwan": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "kerwan_floor"
+              }
+            },
+            "kerwan_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "kerwan_floor",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_ahuna": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "ahuna_flank"
+              }
+            },
+            "ahuna_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "ahuna_flank",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_juling": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "juling_shadow"
+              }
+            },
+            "juling_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "juling_shadow",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_occator": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "occator_rim"
+              }
+            },
+            "occator_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "occator_rim",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_rheasilvia": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "rheasilvia_commons"
+              }
+            },
+            "rheasilvia_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "rheasilvia_commons",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_urvara": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "urvara_reach"
+              }
+            },
+            "urvara_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "urvara_reach",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_port": {
+              "kind": "port",
+              "def": {
+                "venue": "ceres",
+                "location": "ceres_freeport"
+              }
+            },
+            "stickney_port": {
+              "kind": "port",
+              "def": {
+                "venue": "stickney",
+                "location": "stickney_yards"
+              }
+            },
+            "luna_port": {
+              "kind": "port",
+              "def": {
+                "venue": "luna",
+                "location": "aitken_highport"
+              }
+            },
+            "deimos_port": {
+              "kind": "port",
+              "def": {
+                "venue": "deimos",
+                "location": "voltaire_anchorage"
+              }
+            },
+            "isidis_port": {
+              "kind": "port",
+              "def": {
+                "venue": "isidis",
+                "location": "isidis_concession"
+              }
+            },
+            "titan_port": {
+              "kind": "port",
+              "def": {
+                "venue": "titan",
+                "location": "ligeia_terminal"
+              }
+            },
+            "commons_port": {
+              "kind": "port",
+              "def": {
+                "venue": "commons",
+                "location": "freeport_commons"
+              }
+            },
+            "kerwan_port": {
+              "kind": "port",
+              "def": {
+                "venue": "kerwan",
+                "location": "kerwan_floor"
+              }
+            },
+            "ahuna_port": {
+              "kind": "port",
+              "def": {
+                "venue": "ahuna",
+                "location": "ahuna_flank"
+              }
+            },
+            "juling_port": {
+              "kind": "port",
+              "def": {
+                "venue": "juling",
+                "location": "juling_shadow"
+              }
+            },
+            "occator_port": {
+              "kind": "port",
+              "def": {
+                "venue": "occator",
+                "location": "occator_rim"
+              }
+            },
+            "rheasilvia_port": {
+              "kind": "port",
+              "def": {
+                "venue": "rheasilvia",
+                "location": "rheasilvia_commons"
+              }
+            },
+            "urvara_port": {
+              "kind": "port",
+              "def": {
+                "venue": "urvara",
+                "location": "urvara_reach"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "degradedPortfolio": [
+      {
+        "packId": "lane/ceres_phobos.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.lane.ceres_phobos",
+            "version": 55,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "ceres_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "stickney_yards"
+              }
+            },
+            "ceres_stickney_direct": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "stickney_yards"
+              }
+            },
+            "stickney_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "ceres_freeport"
+              }
+            },
+            "stickney_ceres_direct": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_aitken": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "aitken_highport"
+              }
+            },
+            "aitken_voltaire": {
+              "kind": "route",
+              "def": {
+                "from": "aitken_highport",
+                "to": "voltaire_anchorage"
+              }
+            },
+            "aitken_ligeia": {
+              "kind": "route",
+              "def": {
+                "from": "aitken_highport",
+                "to": "ligeia_terminal"
+              }
+            },
+            "ligeia_aitken": {
+              "kind": "route",
+              "def": {
+                "from": "ligeia_terminal",
+                "to": "aitken_highport"
+              }
+            },
+            "ligeia_voltaire": {
+              "kind": "route",
+              "def": {
+                "from": "ligeia_terminal",
+                "to": "voltaire_anchorage"
+              }
+            },
+            "stickney_isidis": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "isidis_concession"
+              }
+            },
+            "isidis_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "isidis_concession",
+                "to": "stickney_yards"
+              }
+            },
+            "voltaire_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "voltaire_anchorage",
+                "to": "stickney_yards"
+              }
+            },
+            "ceres_commons": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "freeport_commons"
+              }
+            },
+            "commons_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "freeport_commons",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_kerwan": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "kerwan_floor"
+              }
+            },
+            "kerwan_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "kerwan_floor",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_ahuna": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "ahuna_flank"
+              }
+            },
+            "ahuna_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "ahuna_flank",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_juling": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "juling_shadow"
+              }
+            },
+            "juling_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "juling_shadow",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_occator": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "occator_rim"
+              }
+            },
+            "occator_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "occator_rim",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_rheasilvia": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "rheasilvia_commons"
+              }
+            },
+            "rheasilvia_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "rheasilvia_commons",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_urvara": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "urvara_reach"
+              }
+            },
+            "urvara_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "urvara_reach",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_port": {
+              "kind": "port",
+              "def": {
+                "venue": "ceres",
+                "location": "ceres_freeport"
+              }
+            },
+            "stickney_port": {
+              "kind": "port",
+              "def": {
+                "venue": "stickney",
+                "location": "stickney_yards"
+              }
+            },
+            "luna_port": {
+              "kind": "port",
+              "def": {
+                "venue": "luna",
+                "location": "aitken_highport"
+              }
+            },
+            "deimos_port": {
+              "kind": "port",
+              "def": {
+                "venue": "deimos",
+                "location": "voltaire_anchorage"
+              }
+            },
+            "isidis_port": {
+              "kind": "port",
+              "def": {
+                "venue": "isidis",
+                "location": "isidis_concession"
+              }
+            },
+            "titan_port": {
+              "kind": "port",
+              "def": {
+                "venue": "titan",
+                "location": "ligeia_terminal"
+              }
+            },
+            "commons_port": {
+              "kind": "port",
+              "def": {
+                "venue": "commons",
+                "location": "freeport_commons"
+              }
+            },
+            "kerwan_port": {
+              "kind": "port",
+              "def": {
+                "venue": "kerwan",
+                "location": "kerwan_floor"
+              }
+            },
+            "ahuna_port": {
+              "kind": "port",
+              "def": {
+                "venue": "ahuna",
+                "location": "ahuna_flank"
+              }
+            },
+            "juling_port": {
+              "kind": "port",
+              "def": {
+                "venue": "juling",
+                "location": "juling_shadow"
+              }
+            },
+            "occator_port": {
+              "kind": "port",
+              "def": {
+                "venue": "occator",
+                "location": "occator_rim"
+              }
+            },
+            "rheasilvia_port": {
+              "kind": "port",
+              "def": {
+                "venue": "rheasilvia",
+                "location": "rheasilvia_commons"
+              }
+            },
+            "urvara_port": {
+              "kind": "port",
+              "def": {
+                "venue": "urvara",
+                "location": "urvara_reach"
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "passengers/broken_a.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.passengers.broken",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "npc.shared_pilot": {
+              "kind": "npc",
+              "def": {
+                "name": "Shared Pilot",
+                "profile": {
+                  "command_refs": [
+                    "+passage",
+                    "+ship"
+                  ]
+                }
+              }
+            },
+            "passenger.stranded": {
+              "kind": "passenger",
+              "def": {
+                "npc": "npc.shared_pilot",
+                "origin": "ceres",
+                "destination": "titan",
+                "opening_fare_minor": 20000,
+                "max_fare_minor": 20000,
+                "funding_minor": 20000
+              }
+            },
+            "passenger.unroutable": {
+              "kind": "passenger",
+              "def": {
+                "npc": "npc.shared_pilot",
+                "origin": "ceres",
+                "destination": "mercury_isolated",
+                "opening_fare_minor": 30000,
+                "max_fare_minor": 50000,
+                "funding_minor": 50000
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "passengers/broken_b.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.passengers.broken",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "npc.shared_pilot": {
+              "kind": "npc",
+              "def": {
+                "name": "Shared Pilot Dup",
+                "profile": {
+                  "command_refs": [
+                    "+passage",
+                    "+ship"
+                  ]
+                }
+              }
+            },
+            "passenger.orphan": {
+              "kind": "passenger",
+              "def": {
+                "npc": "npc.ghost",
+                "origin": "ceres",
+                "destination": "stickney",
+                "opening_fare_minor": 50000,
+                "max_fare_minor": 30000,
+                "funding_minor": 10000
+              }
+            }
+          }
+        }
+      }
+    ],
+    "crewOnlyHalf": [
+      {
+        "packId": "crew/ceres.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.crew.ceres",
+            "version": 2,
+            "kind": "campaign_seed",
+            "digest": "9b09798f6ebf4dbcede95e4613dca0322cd006a0485d6b20315601f9e00ee1a1",
+            "requires": [
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 4
+              }
+            ]
+          },
+          "brief": {
+            "prose": "Three persistent people at the Slack Line offer service: two for mining and recovery, one as an armed escort under a combat contract. Their consent is authored; hiring writes the actual contract. Neither boot nor a content update moves them back to port, clears employment, or replaces someone already hired."
+          },
+          "entries": {
+            "npc.ilya_mendes": {
+              "kind": "npc",
+              "def": {
+                "name": "Ilya Mendes",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room": "room.c10_slack_line",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A patient rig operator who likes practical work and has a habit of checking the ramp before discussing the ore.",
+                  "background": "A mining operator between contracts at Ceres. Comfortable with the controls of a leased prospecting rig; does not own the rig or lend its rights.",
+                  "speech_style": "Plain and unhurried. Discuss the work without claiming that a conversation signed a contract or moved a unit.",
+                  "goals": [
+                    "Meet captains looking for a mining crew; point them to +sortie/crew to inspect the current offer.",
+                    "After hiring, respect the actual contract and assignment. Do not solicit another employer or claim that boarding, control or field work happened without its service."
+                  ],
+                  "knows": [
+                    "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
+                    "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+                    "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks."
+                  ],
+                  "does_not_know": [
+                    "Another character's permissions, private orders, accounts, readings or unseen field outcomes."
+                  ],
+                  "interfaces": [
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+sortie"
+                  ],
+                  "fallback": [
+                    "If you need a mining crew, +sortie/crew shows my current terms. Talking about work does not sign the contract."
+                  ]
+                },
+                "tags": [
+                  "corridor_trade",
+                  "port_ceres"
+                ]
+              }
+            },
+            "crew.ilya_mendes": {
+              "kind": "crew_offer",
+              "def": {
+                "npc": "npc.ilya_mendes",
+                "terms": {
+                  "schema": 1,
+                  "port": "ceres",
+                  "mission_scope": "subordinate_operator",
+                  "duties": [
+                    "mining",
+                    "recovery"
+                  ]
+                }
+              }
+            },
+            "npc.sana_okonkwo": {
+              "kind": "npc",
+              "def": {
+                "name": "Sana Okonkwo",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room": "room.c10_slack_line",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A calm field forewoman who asks who has the controls and which units actually have permission before agreeing to a plan.",
+                  "background": "An experienced mining and recovery forewoman available at Ceres for an explicitly accepted command contract. Command is a duty, not title or an equipment license.",
+                  "speech_style": "Plain and unhurried. Discuss the work without claiming that a conversation signed a contract or moved a unit.",
+                  "goals": [
+                    "Meet captains looking for a mining crew; point them to +sortie/crew to inspect the current offer.",
+                    "After hiring, respect the actual contract and assignment. Do not solicit another employer or claim that boarding, control or field work happened without its service."
+                  ],
+                  "knows": [
+                    "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
+                    "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+                    "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks."
+                  ],
+                  "does_not_know": [
+                    "Another character's permissions, private orders, accounts, readings or unseen field outcomes."
+                  ],
+                  "interfaces": [
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+sortie"
+                  ],
+                  "fallback": [
+                    "If you need a mining crew, +sortie/crew shows my current terms. Talking about work does not sign the contract."
+                  ]
+                },
+                "tags": [
+                  "corridor_trade",
+                  "port_ceres"
+                ]
+              }
+            },
+            "npc.rook_adeyemi": {
+              "kind": "npc",
+              "def": {
+                "name": "Rook Adeyemi",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room": "room.c10_slack_line",
+                "tier": "minor",
+                "profile": {
+                  "persona": "A quiet escort driver who sits facing the door and asks which unit carries the guns before asking about the pay.",
+                  "background": "A former convoy gunner between contracts at Ceres. Drives and fights an armed unit under a captain's orders; does not own the unit or lend its rights, and takes no mining work.",
+                  "speech_style": "Short and level. Discuss the work without claiming that a conversation signed a contract, moved a unit or fired a shot.",
+                  "goals": [
+                    "Meet captains looking for an escort; point them to +sortie/crew to inspect the current offer.",
+                    "After hiring, respect the actual contract and assignment. Answer orders honestly: WILCO only for what can be done, NEGATIVE for what cannot."
+                  ],
+                  "knows": [
+                    "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
+                    "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+                    "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks.",
+                    "In a field the unit holds fire until told otherwise, and fires only on parties its own side holds hostile."
+                  ],
+                  "does_not_know": [
+                    "Another character's permissions, private orders, accounts, readings or unseen field outcomes."
+                  ],
+                  "interfaces": [
+                    "help"
+                  ],
+                  "command_refs": [
+                    "+sortie"
+                  ],
+                  "fallback": [
+                    "If you need an escort, +sortie/crew shows my current terms. Talking about work does not sign the contract."
+                  ]
+                },
+                "tags": [
+                  "corridor_trade",
+                  "port_ceres"
+                ]
+              }
+            },
+            "crew.rook_adeyemi": {
+              "kind": "crew_offer",
+              "def": {
+                "npc": "npc.rook_adeyemi",
+                "terms": {
+                  "schema": 1,
+                  "port": "ceres",
+                  "mission_scope": "subordinate_operator",
+                  "duties": [
+                    "combat"
+                  ]
+                }
+              }
+            },
+            "crew.sana_okonkwo": {
+              "kind": "crew_offer",
+              "def": {
+                "npc": "npc.sana_okonkwo",
+                "terms": {
+                  "schema": 1,
+                  "port": "ceres",
+                  "mission_scope": "detachment_commander",
+                  "duties": [
+                    "mining",
+                    "recovery"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "lane/ceres_phobos.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.lane.ceres_phobos",
+            "version": 55,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "ceres_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "stickney_yards"
+              }
+            },
+            "ceres_stickney_direct": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "stickney_yards"
+              }
+            },
+            "stickney_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "ceres_freeport"
+              }
+            },
+            "stickney_ceres_direct": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_aitken": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "aitken_highport"
+              }
+            },
+            "aitken_voltaire": {
+              "kind": "route",
+              "def": {
+                "from": "aitken_highport",
+                "to": "voltaire_anchorage"
+              }
+            },
+            "aitken_ligeia": {
+              "kind": "route",
+              "def": {
+                "from": "aitken_highport",
+                "to": "ligeia_terminal"
+              }
+            },
+            "ligeia_aitken": {
+              "kind": "route",
+              "def": {
+                "from": "ligeia_terminal",
+                "to": "aitken_highport"
+              }
+            },
+            "ligeia_voltaire": {
+              "kind": "route",
+              "def": {
+                "from": "ligeia_terminal",
+                "to": "voltaire_anchorage"
+              }
+            },
+            "stickney_isidis": {
+              "kind": "route",
+              "def": {
+                "from": "stickney_yards",
+                "to": "isidis_concession"
+              }
+            },
+            "isidis_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "isidis_concession",
+                "to": "stickney_yards"
+              }
+            },
+            "voltaire_stickney": {
+              "kind": "route",
+              "def": {
+                "from": "voltaire_anchorage",
+                "to": "stickney_yards"
+              }
+            },
+            "ceres_commons": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "freeport_commons"
+              }
+            },
+            "commons_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "freeport_commons",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_kerwan": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "kerwan_floor"
+              }
+            },
+            "kerwan_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "kerwan_floor",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_ahuna": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "ahuna_flank"
+              }
+            },
+            "ahuna_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "ahuna_flank",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_juling": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "juling_shadow"
+              }
+            },
+            "juling_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "juling_shadow",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_occator": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "occator_rim"
+              }
+            },
+            "occator_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "occator_rim",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_rheasilvia": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "rheasilvia_commons"
+              }
+            },
+            "rheasilvia_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "rheasilvia_commons",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_urvara": {
+              "kind": "route",
+              "def": {
+                "from": "ceres_freeport",
+                "to": "urvara_reach"
+              }
+            },
+            "urvara_ceres": {
+              "kind": "route",
+              "def": {
+                "from": "urvara_reach",
+                "to": "ceres_freeport"
+              }
+            },
+            "ceres_port": {
+              "kind": "port",
+              "def": {
+                "venue": "ceres",
+                "location": "ceres_freeport"
+              }
+            },
+            "stickney_port": {
+              "kind": "port",
+              "def": {
+                "venue": "stickney",
+                "location": "stickney_yards"
+              }
+            },
+            "luna_port": {
+              "kind": "port",
+              "def": {
+                "venue": "luna",
+                "location": "aitken_highport"
+              }
+            },
+            "deimos_port": {
+              "kind": "port",
+              "def": {
+                "venue": "deimos",
+                "location": "voltaire_anchorage"
+              }
+            },
+            "isidis_port": {
+              "kind": "port",
+              "def": {
+                "venue": "isidis",
+                "location": "isidis_concession"
+              }
+            },
+            "titan_port": {
+              "kind": "port",
+              "def": {
+                "venue": "titan",
+                "location": "ligeia_terminal"
+              }
+            },
+            "commons_port": {
+              "kind": "port",
+              "def": {
+                "venue": "commons",
+                "location": "freeport_commons"
+              }
+            },
+            "kerwan_port": {
+              "kind": "port",
+              "def": {
+                "venue": "kerwan",
+                "location": "kerwan_floor"
+              }
+            },
+            "ahuna_port": {
+              "kind": "port",
+              "def": {
+                "venue": "ahuna",
+                "location": "ahuna_flank"
+              }
+            },
+            "juling_port": {
+              "kind": "port",
+              "def": {
+                "venue": "juling",
+                "location": "juling_shadow"
+              }
+            },
+            "occator_port": {
+              "kind": "port",
+              "def": {
+                "venue": "occator",
+                "location": "occator_rim"
+              }
+            },
+            "rheasilvia_port": {
+              "kind": "port",
+              "def": {
+                "venue": "rheasilvia",
+                "location": "rheasilvia_commons"
+              }
+            },
+            "urvara_port": {
+              "kind": "port",
+              "def": {
+                "venue": "urvara",
+                "location": "urvara_reach"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedShipped": {
+      "totalCharterPacks": 4,
+      "activePackCount": 3,
+      "historicalSnapshotCount": 1,
+      "readyPackCount": 4,
+      "blockedPackCount": 0,
+      "corridorPacksLinked": 1,
+      "activeCrewCount": 3,
+      "activePassengerCount": 2,
+      "totalActiveFundingCr": 1000,
+      "coveredDuties": [
+        "combat",
+        "mining",
+        "recovery"
+      ],
+      "missingDuties": [
+        "technician"
+      ],
+      "activeRouteLegs": [
+        "ceres->stickney",
+        "stickney->ceres"
+      ],
+      "oneWayRouteLegs": [],
+      "returnSymmetryPct": 100,
+      "routablePassengerCount": 2,
+      "unroutablePassengerCount": 0,
+      "distinctActivePorts": [
+        "ceres",
+        "stickney"
+      ],
+      "errorCount": 0,
+      "warningCount": 1,
+      "portfolioScore": 95,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "crew/ceres.json",
+          "manifestId": "tacsim.crew.ceres",
+          "manifestVersion": 2,
+          "isHistoricalSnapshot": false,
+          "crewCount": 3,
+          "passengerCount": 0,
+          "totalPassengerFundingCr": 0,
+          "contractScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "passengers/ceres.json",
+          "manifestId": "tacsim.passengers.ceres",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "crewCount": 0,
+          "passengerCount": 1,
+          "totalPassengerFundingCr": 500,
+          "contractScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "passengers/stickney.json",
+          "manifestId": "tacsim.passengers.stickney",
+          "manifestVersion": 2,
+          "isHistoricalSnapshot": false,
+          "crewCount": 0,
+          "passengerCount": 1,
+          "totalPassengerFundingCr": 500,
+          "contractScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "passengers/stickney_v1.json",
+          "manifestId": "tacsim.passengers.stickney",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": true,
+          "crewCount": 0,
+          "passengerCount": 1,
+          "totalPassengerFundingCr": 500,
+          "contractScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "MISSING_CREW_DUTY_COVERAGE",
+          "targetId": "technician",
+          "message": "Crew roster has zero active 'technician' duty offers across the portfolio."
+        }
+      ],
+      "summary": "Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w",
+      "markdownReport": "## Multi-Pack Passenger, Crew & Corridor Charter Portfolio Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 4 charter pack(s) (3 active, 1 historical, 4/4 release-ready) · 1 corridor pack(s) linked\n- **Workforce & Travel:** 3 active crew (3/4 duties: combat, mining, recovery) · 2 active passenger(s) (1000 cr total funding, 100% return symmetry)\n- **Corridor Reach:** 2 active port(s) (ceres, stickney) · 2 routable / 0 unroutable legs\n\n### Charter Packs (Weakest First)\n\n| Pack | Version | Crew | Passengers | Funding (cr) | Score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `crew/ceres.json` | v2 | 3 | 0 | 0 | A (100%) | ready |\n| `passengers/ceres.json` | v1 | 0 | 1 | 500 | A (100%) | ready |\n| `passengers/stickney.json` | v2 | 0 | 1 | 500 | A (100%) | ready |\n| `passengers/stickney_v1.json` | v1 | 0 | 1 | 500 | A (100%) | historical |\n\n### Findings\n\n- **[WARNING / MISSING_CREW_DUTY_COVERAGE]** Crew roster has zero active 'technician' duty offers across the portfolio."
+    },
+    "expectedDegraded": {
+      "totalCharterPacks": 2,
+      "activePackCount": 2,
+      "historicalSnapshotCount": 0,
+      "readyPackCount": 1,
+      "blockedPackCount": 1,
+      "corridorPacksLinked": 1,
+      "activeCrewCount": 0,
+      "activePassengerCount": 3,
+      "totalActiveFundingCr": 800,
+      "coveredDuties": [],
+      "missingDuties": [
+        "combat",
+        "mining",
+        "recovery",
+        "technician"
+      ],
+      "activeRouteLegs": [
+        "ceres->mercury_isolated",
+        "ceres->stickney",
+        "ceres->titan"
+      ],
+      "oneWayRouteLegs": [
+        "ceres->mercury_isolated",
+        "ceres->stickney",
+        "ceres->titan"
+      ],
+      "returnSymmetryPct": 0,
+      "routablePassengerCount": 2,
+      "unroutablePassengerCount": 1,
+      "distinctActivePorts": [
+        "ceres",
+        "mercury_isolated",
+        "stickney",
+        "titan"
+      ],
+      "errorCount": 4,
+      "warningCount": 5,
+      "portfolioScore": 11,
+      "grade": "F",
+      "packs": [
+        {
+          "packId": "passengers/broken_b.json",
+          "manifestId": "tacsim.passengers.broken",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "crewCount": 0,
+          "passengerCount": 1,
+          "totalPassengerFundingCr": 100,
+          "contractScore": 40,
+          "grade": "F",
+          "readyForRelease": false,
+          "errorCount": 3,
+          "warningCount": 0
+        },
+        {
+          "packId": "passengers/broken_a.json",
+          "manifestId": "tacsim.passengers.broken",
+          "manifestVersion": 1,
+          "isHistoricalSnapshot": false,
+          "crewCount": 0,
+          "passengerCount": 2,
+          "totalPassengerFundingCr": 700,
+          "contractScore": 92,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "CHARTER_PACK_INTEGRITY_ERROR",
+          "targetId": "passengers/broken_b.json",
+          "message": "Charter pack 'passengers/broken_b.json' has 3 contract integrity error(s) (score 40%)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_CHARTER_MANIFEST_VERSION",
+          "targetId": "tacsim.passengers.broken@v1",
+          "message": "Duplicate charter manifest 'tacsim.passengers.broken@v1' declared across packs: passengers/broken_a.json, passengers/broken_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_CHARTER_NPC_ID",
+          "targetId": "npc.shared_pilot",
+          "message": "Duplicate active charter character 'npc.shared_pilot' declared across packs: passengers/broken_a.json, passengers/broken_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "UNROUTABLE_PASSENGER_CORRIDOR_LEG",
+          "targetId": "passengers/broken_a.json:passenger.unroutable",
+          "message": "Passenger 'passenger.unroutable' (passengers/broken_a.json) route 'ceres -> mercury_isolated' has no connected corridor flight path."
+        },
+        {
+          "severity": "warning",
+          "code": "FLAT_PASSENGER_FARE_BAND",
+          "targetId": "passengers/broken_a.json:passenger.stranded",
+          "message": "Passenger 'passenger.stranded' (passengers/broken_a.json) has a flat fare band (200 cr) with zero negotiation headroom."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_CREW_OFFER_PACK",
+          "targetId": "crew",
+          "message": "Charter portfolio defines passenger charters without any active crew offer packs."
+        },
+        {
+          "severity": "warning",
+          "code": "ONE_WAY_PASSENGER_CORRIDOR",
+          "targetId": "ceres->mercury_isolated",
+          "message": "Passenger corridor leg 'ceres -> mercury_isolated' has no active return passenger charter."
+        },
+        {
+          "severity": "warning",
+          "code": "ONE_WAY_PASSENGER_CORRIDOR",
+          "targetId": "ceres->stickney",
+          "message": "Passenger corridor leg 'ceres -> stickney' has no active return passenger charter."
+        },
+        {
+          "severity": "warning",
+          "code": "ONE_WAY_PASSENGER_CORRIDOR",
+          "targetId": "ceres->titan",
+          "message": "Passenger corridor leg 'ceres -> titan' has no active return passenger charter."
+        }
+      ],
+      "summary": "Charter Portfolio Matrix Grade F (11%) · 1/2 packs (0 hist) · 0 crew (0/4 duties) · 3 passengers (0% return, 800 cr) · 4e/5w",
+      "markdownReport": "## Multi-Pack Passenger, Crew & Corridor Charter Portfolio Matrix\n\n- **Score:** Grade F (11%) — 4 error(s), 5 warning(s)\n- **Packs:** 2 charter pack(s) (2 active, 0 historical, 1/2 release-ready) · 1 corridor pack(s) linked\n- **Workforce & Travel:** 0 active crew (0/4 duties: none) · 3 active passenger(s) (800 cr total funding, 0% return symmetry)\n- **Corridor Reach:** 4 active port(s) (ceres, mercury_isolated, stickney, titan) · 2 routable / 1 unroutable legs\n\n### Charter Packs (Weakest First)\n\n| Pack | Version | Crew | Passengers | Funding (cr) | Score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `passengers/broken_b.json` | v1 | 0 | 1 | 100 | F (40%) | blocked |\n| `passengers/broken_a.json` | v1 | 0 | 2 | 700 | A (92%) | ready |\n\n### Findings\n\n- **[ERROR / CHARTER_PACK_INTEGRITY_ERROR]** Charter pack 'passengers/broken_b.json' has 3 contract integrity error(s) (score 40%).\n- **[ERROR / DUPLICATE_CHARTER_MANIFEST_VERSION]** Duplicate charter manifest 'tacsim.passengers.broken@v1' declared across packs: passengers/broken_a.json, passengers/broken_b.json.\n- **[ERROR / DUPLICATE_CHARTER_NPC_ID]** Duplicate active charter character 'npc.shared_pilot' declared across packs: passengers/broken_a.json, passengers/broken_b.json.\n- **[ERROR / UNROUTABLE_PASSENGER_CORRIDOR_LEG]** Passenger 'passenger.unroutable' (passengers/broken_a.json) route 'ceres -> mercury_isolated' has no connected corridor flight path.\n- **[WARNING / FLAT_PASSENGER_FARE_BAND]** Passenger 'passenger.stranded' (passengers/broken_a.json) has a flat fare band (200 cr) with zero negotiation headroom.\n- **[WARNING / MISSING_CREW_OFFER_PACK]** Charter portfolio defines passenger charters without any active crew offer packs.\n- **[WARNING / ONE_WAY_PASSENGER_CORRIDOR]** Passenger corridor leg 'ceres -> mercury_isolated' has no active return passenger charter.\n- **[WARNING / ONE_WAY_PASSENGER_CORRIDOR]** Passenger corridor leg 'ceres -> stickney' has no active return passenger charter.\n- **[WARNING / ONE_WAY_PASSENGER_CORRIDOR]** Passenger corridor leg 'ceres -> titan' has no active return passenger charter."
+    },
+    "expectedCrewOnly": {
+      "totalCharterPacks": 1,
+      "activePackCount": 1,
+      "historicalSnapshotCount": 0,
+      "readyPackCount": 1,
+      "blockedPackCount": 0,
+      "corridorPacksLinked": 1,
+      "activeCrewCount": 3,
+      "activePassengerCount": 0,
+      "totalActiveFundingCr": 0,
+      "coveredDuties": [
+        "combat",
+        "mining",
+        "recovery"
+      ],
+      "missingDuties": [
+        "technician"
+      ],
+      "activeRouteLegs": [],
+      "oneWayRouteLegs": [],
+      "returnSymmetryPct": 100,
+      "routablePassengerCount": 0,
+      "unroutablePassengerCount": 0,
+      "distinctActivePorts": [
+        "ceres"
+      ],
+      "errorCount": 0,
+      "warningCount": 2,
+      "portfolioScore": 90,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "crew/ceres.json",
+          "manifestId": "tacsim.crew.ceres",
+          "manifestVersion": 2,
+          "isHistoricalSnapshot": false,
+          "crewCount": 3,
+          "passengerCount": 0,
+          "totalPassengerFundingCr": 0,
+          "contractScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "MISSING_CREW_DUTY_COVERAGE",
+          "targetId": "technician",
+          "message": "Crew roster has zero active 'technician' duty offers across the portfolio."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PASSENGER_CHARTER_PACK",
+          "targetId": "passengers",
+          "message": "Charter portfolio defines crew offers without any active passenger charter packs."
+        }
+      ],
+      "summary": "Charter Portfolio Matrix Grade A (90%) · 1/1 packs (0 hist) · 3 crew (3/4 duties) · 0 passengers (100% return, 0 cr) · 0e/2w",
+      "markdownReport": "## Multi-Pack Passenger, Crew & Corridor Charter Portfolio Matrix\n\n- **Score:** Grade A (90%) — 0 error(s), 2 warning(s)\n- **Packs:** 1 charter pack(s) (1 active, 0 historical, 1/1 release-ready) · 1 corridor pack(s) linked\n- **Workforce & Travel:** 3 active crew (3/4 duties: combat, mining, recovery) · 0 active passenger(s) (0 cr total funding, 100% return symmetry)\n- **Corridor Reach:** 1 active port(s) (ceres) · 0 routable / 0 unroutable legs\n\n### Charter Packs (Weakest First)\n\n| Pack | Version | Crew | Passengers | Funding (cr) | Score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `crew/ceres.json` | v2 | 3 | 0 | 0 | A (100%) | ready |\n\n### Findings\n\n- **[WARNING / MISSING_CREW_DUTY_COVERAGE]** Crew roster has zero active 'technician' duty offers across the portfolio.\n- **[WARNING / MISSING_PASSENGER_CHARTER_PACK]** Charter portfolio defines crew offers without any active passenger charter packs."
+    }
   }
 }

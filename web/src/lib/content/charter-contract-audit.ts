@@ -1380,3 +1380,542 @@ export function healCharterPackFull(
     afterGrade: after.grade,
   };
 }
+
+// =========================================================================
+// Multi-Pack Passenger, Crew & Corridor Traffic Charter Portfolio Matrix
+// (PR 276 / Engine #158)
+// =========================================================================
+
+export type CharterPortfolioFindingCode =
+  | "EMPTY_CHARTER_PORTFOLIO"
+  | "CHARTER_PACK_INTEGRITY_ERROR"
+  | "DUPLICATE_CHARTER_MANIFEST_VERSION"
+  | "DUPLICATE_CHARTER_NPC_ID"
+  | "UNROUTABLE_PASSENGER_CORRIDOR_LEG"
+  | "ONE_WAY_PASSENGER_CORRIDOR"
+  | "MISSING_CREW_DUTY_COVERAGE"
+  | "FLAT_PASSENGER_FARE_BAND"
+  | "MISSING_CREW_OFFER_PACK"
+  | "MISSING_PASSENGER_CHARTER_PACK";
+
+export interface CharterPortfolioPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface CharterPortfolioFinding {
+  severity: "error" | "warning";
+  code: CharterPortfolioFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface CharterPortfolioPackRow {
+  packId: string;
+  manifestId: string;
+  manifestVersion: number;
+  isHistoricalSnapshot: boolean;
+  crewCount: number;
+  passengerCount: number;
+  totalPassengerFundingCr: number;
+  contractScore: number;
+  grade: CharterReadinessGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+}
+
+export interface CatalogCharterPortfolioReport {
+  totalCharterPacks: number;
+  activePackCount: number;
+  historicalSnapshotCount: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  corridorPacksLinked: number;
+  activeCrewCount: number;
+  activePassengerCount: number;
+  totalActiveFundingCr: number;
+  coveredDuties: string[];
+  missingDuties: string[];
+  activeRouteLegs: string[];
+  oneWayRouteLegs: string[];
+  returnSymmetryPct: number;
+  routablePassengerCount: number;
+  unroutablePassengerCount: number;
+  distinctActivePorts: string[];
+  errorCount: number;
+  warningCount: number;
+  portfolioScore: number;
+  grade: CharterReadinessGrade;
+  packs: CharterPortfolioPackRow[];
+  findings: CharterPortfolioFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const CANONICAL_PORTFOLIO_DUTIES: readonly string[] = [
+  "combat",
+  "mining",
+  "recovery",
+  "technician",
+];
+
+/** Returns true if `doc` contains at least one `crew_offer`, `crew_for_hire`, or `passenger` entry. */
+export function isCharterPortfolioPackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+  const entries = (doc as Record<string, unknown>).entries;
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return false;
+  for (const raw of Object.values(entries as Record<string, unknown>)) {
+    const e = asRecord(raw);
+    const kind = String(e.kind ?? "");
+    if ((kind === "crew_offer" || kind === "crew_for_hire" || kind === "passenger") && typeof e.def === "object" && e.def !== null && !Array.isArray(e.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isCorridorLaneDoc(doc: JsonValue | null | undefined): boolean {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+  const entries = (doc as Record<string, unknown>).entries;
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return false;
+  for (const raw of Object.values(entries as Record<string, unknown>)) {
+    const e = asRecord(raw);
+    const kind = String(e.kind ?? "");
+    if ((kind === "port" || kind === "route") && typeof e.def === "object" && e.def !== null && !Array.isArray(e.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function canReachCorridorLoc(
+  adj: Map<string, Set<string>>,
+  start: string,
+  goal: string,
+): boolean {
+  if (!start || !goal) return false;
+  if (start === goal) return true;
+  const visited = new Set<string>([start]);
+  const queue: string[] = [start];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const neighbors = adj.get(cur);
+    if (!neighbors) continue;
+    for (const nxt of neighbors) {
+      if (nxt === goal) return true;
+      if (!visited.has(nxt)) {
+        visited.add(nxt);
+        queue.push(nxt);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Cross-audits multi-pack passenger charters (`passengers/*.json`), crew hire packs
+ * (`crew/*.json`), and optional corridor lane packs (`lane/*.json`) for bidirectional
+ * return symmetry, corridor flight routability, fleet crew duty coverage, duplicate
+ * manifest/NPC detection, and preserved historical snapshot awareness.
+ */
+export function auditCatalogCharterPortfolio(
+  inputs: readonly CharterPortfolioPackInput[],
+  portsCatalog: readonly PortCatalogEntry[] = [],
+): CatalogCharterPortfolioReport {
+  const effectivePorts: PortCatalogEntry[] = [...portsCatalog];
+  const tokenToVenue = new Map<string, string>();
+  const tokenToLocation = new Map<string, string>();
+  const corridorAdj = new Map<string, Set<string>>();
+  let corridorPacksLinked = 0;
+  let corridorRouteCount = 0;
+
+  const registerPortAliases = (id: string, venue: string, location: string): void => {
+    const canonVenue = venue || id || location;
+    const canonLoc = location || id || venue;
+    for (const tok of [id, venue, location]) {
+      if (!tok) continue;
+      if (!tokenToVenue.has(tok) && canonVenue) tokenToVenue.set(tok, canonVenue);
+      if (!tokenToLocation.has(tok) && canonLoc) tokenToLocation.set(tok, canonLoc);
+    }
+  };
+
+  for (const p of portsCatalog) {
+    registerPortAliases(
+      String(p.id ?? "").trim(),
+      String(p.venue ?? "").trim(),
+      String(p.location ?? "").trim(),
+    );
+  }
+
+  interface StagedCharterPack {
+    packId: string;
+    manifestId: string;
+    manifestVersion: number;
+    doc: JsonValue;
+  }
+  const charterPacks: StagedCharterPack[] = [];
+  const maxVersionByManifest = new Map<string, number>();
+  const manifestVersionOwners = new Map<string, string[]>();
+
+  for (let i = 0; i < inputs.length; i++) {
+    const inp = inputs[i];
+    if (!inp || !inp.doc) continue;
+
+    if (isCorridorLaneDoc(inp.doc)) {
+      corridorPacksLinked += 1;
+      const laneEntries = asRecord((inp.doc as Record<string, unknown>).entries);
+      for (const eid of Object.keys(laneEntries).sort(compareCharterOrdinal)) {
+        const raw = asRecord(laneEntries[eid]);
+        const kind = String(raw.kind ?? "");
+        const def = asRecord(raw.def);
+        if (kind === "port") {
+          const venue = String(def.venue ?? "").trim();
+          const loc = String(def.location ?? "").trim();
+          registerPortAliases(eid, venue, loc);
+          effectivePorts.push({
+            id: eid,
+            venue: venue || eid,
+            location: loc || eid,
+            area: "",
+            rooms: {},
+            orgs: [],
+            vendors: [],
+          });
+        } else if (kind === "route") {
+          const fromLoc = String(def.from ?? "").trim();
+          const toLoc = String(def.to ?? "").trim();
+          if (fromLoc && toLoc) {
+            corridorRouteCount += 1;
+            const set = corridorAdj.get(fromLoc) ?? new Set<string>();
+            set.add(toLoc);
+            corridorAdj.set(fromLoc, set);
+          }
+        }
+      }
+    }
+
+    if (!isCharterPortfolioPackDoc(inp.doc)) continue;
+
+    const root = asRecord(inp.doc);
+    const manifest = asRecord(root.manifest);
+    const manifestId = String(manifest.id ?? "").trim();
+    const rawVer = Number(manifest.version ?? 0);
+    const manifestVersion = Number.isFinite(rawVer) && rawVer > 0 ? Math.floor(rawVer) : 0;
+    const trimmedPackId = (inp.packId ?? "").trim();
+    const packId = trimmedPackId || manifestId || `charter_${i + 1}`;
+
+    charterPacks.push({ packId, manifestId, manifestVersion, doc: inp.doc });
+
+    if (manifestId) {
+      if (manifestVersion > 0) {
+        const curMax = maxVersionByManifest.get(manifestId) ?? 0;
+        if (manifestVersion > curMax) maxVersionByManifest.set(manifestId, manifestVersion);
+      }
+      const verKey = `${manifestId}@v${manifestVersion}`;
+      const owners = manifestVersionOwners.get(verKey) ?? [];
+      owners.push(packId);
+      manifestVersionOwners.set(verKey, owners);
+    }
+  }
+
+  const findings: CharterPortfolioFinding[] = [];
+  const packRows: CharterPortfolioPackRow[] = [];
+
+  for (const [verKey, owners] of [...manifestVersionOwners.entries()].sort(([a], [b]) =>
+    compareCharterOrdinal(a, b),
+  )) {
+    if (owners.length > 1) {
+      const sortedOwners = [...owners].sort(compareCharterOrdinal);
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_CHARTER_MANIFEST_VERSION",
+        targetId: verKey,
+        message: `Duplicate charter manifest '${verKey}' declared across packs: ${sortedOwners.join(", ")}.`,
+      });
+    }
+  }
+
+  let historicalSnapshotCount = 0;
+  let activeCrewCount = 0;
+  let activePassengerCount = 0;
+  let totalActiveFundingCr = 0;
+  let routablePassengerCount = 0;
+  let unroutablePassengerCount = 0;
+
+  const activeDutySeen = new Set<string>();
+  const activePortsSet = new Set<string>();
+  const activeNpcOwners = new Map<string, string[]>();
+  const activeLegSet = new Set<string>();
+  const activeLegPairs = new Map<string, { origin: string; dest: string }>();
+
+  for (const cp of charterPacks) {
+    let isHistoricalSnapshot = false;
+    if (cp.manifestId && cp.manifestVersion > 0) {
+      const maxVer = maxVersionByManifest.get(cp.manifestId) ?? cp.manifestVersion;
+      if (cp.manifestVersion < maxVer) {
+        isHistoricalSnapshot = true;
+        historicalSnapshotCount += 1;
+      }
+    }
+
+    const audit = auditCharterContracts(cp.doc, effectivePorts);
+    const readyForRelease = audit.errorCount === 0 && audit.contractScore >= 80;
+
+    if (!isHistoricalSnapshot && audit.errorCount > 0) {
+      findings.push({
+        severity: "error",
+        code: "CHARTER_PACK_INTEGRITY_ERROR",
+        targetId: cp.packId,
+        message: `Charter pack '${cp.packId}' has ${audit.errorCount} contract integrity error(s) (score ${audit.contractScore}%).`,
+      });
+    }
+
+    if (!isHistoricalSnapshot) {
+      activeCrewCount += audit.crewCount;
+      activePassengerCount += audit.passengerCount;
+      totalActiveFundingCr += audit.totalPassengerFundingCr;
+
+      const entries = asRecord(asRecord(cp.doc).entries);
+      for (const eid of Object.keys(entries).sort(compareCharterOrdinal)) {
+        const e = asRecord(entries[eid]);
+        if (e.kind === "npc") {
+          const owners = activeNpcOwners.get(eid) ?? [];
+          owners.push(cp.packId);
+          activeNpcOwners.set(eid, owners);
+        }
+      }
+
+      for (const crew of audit.crewContracts) {
+        const pTok = tokenToVenue.get(crew.port) ?? crew.port;
+        if (pTok) activePortsSet.add(pTok);
+        for (const d of crew.duties) {
+          if (VALID_CREW_DUTIES.has(d)) activeDutySeen.add(d);
+        }
+      }
+
+      for (const pass of audit.passengerContracts) {
+        const origVenue = tokenToVenue.get(pass.origin) ?? pass.origin;
+        const destVenue = tokenToVenue.get(pass.destination) ?? pass.destination;
+        if (origVenue) activePortsSet.add(origVenue);
+        if (destVenue) activePortsSet.add(destVenue);
+
+        if (pass.openingFareCr > 0 && pass.maxFareCr === pass.openingFareCr) {
+          findings.push({
+            severity: "warning",
+            code: "FLAT_PASSENGER_FARE_BAND",
+            targetId: `${cp.packId}:${pass.entryId}`,
+            message: `Passenger '${pass.entryId}' (${cp.packId}) has a flat fare band (${pass.openingFareCr} cr) with zero negotiation headroom.`,
+          });
+        }
+
+        if (origVenue && destVenue && origVenue !== destVenue) {
+          const legKey = `${origVenue}->${destVenue}`;
+          activeLegSet.add(legKey);
+          activeLegPairs.set(legKey, { origin: origVenue, dest: destVenue });
+        }
+
+        if (corridorRouteCount > 0 && pass.origin && pass.destination && pass.origin !== pass.destination) {
+          const fromLoc = tokenToLocation.get(pass.origin) ?? pass.origin;
+          const toLoc = tokenToLocation.get(pass.destination) ?? pass.destination;
+          if (canReachCorridorLoc(corridorAdj, fromLoc, toLoc)) {
+            routablePassengerCount += 1;
+          } else {
+            unroutablePassengerCount += 1;
+            findings.push({
+              severity: "error",
+              code: "UNROUTABLE_PASSENGER_CORRIDOR_LEG",
+              targetId: `${cp.packId}:${pass.entryId}`,
+              message: `Passenger '${pass.entryId}' (${cp.packId}) route '${pass.origin} -> ${pass.destination}' has no connected corridor flight path.`,
+            });
+          }
+        }
+      }
+    }
+
+    packRows.push({
+      packId: cp.packId,
+      manifestId: cp.manifestId,
+      manifestVersion: cp.manifestVersion,
+      isHistoricalSnapshot,
+      crewCount: audit.crewCount,
+      passengerCount: audit.passengerCount,
+      totalPassengerFundingCr: audit.totalPassengerFundingCr,
+      contractScore: audit.contractScore,
+      grade: gradeFromCharterScore(audit.contractScore),
+      readyForRelease,
+      errorCount: audit.errorCount,
+      warningCount: audit.warnCount,
+    });
+  }
+
+  for (const [npcId, owners] of [...activeNpcOwners.entries()].sort(([a], [b]) =>
+    compareCharterOrdinal(a, b),
+  )) {
+    if (owners.length > 1) {
+      const sortedOwners = [...owners].sort(compareCharterOrdinal);
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_CHARTER_NPC_ID",
+        targetId: npcId,
+        message: `Duplicate active charter character '${npcId}' declared across packs: ${sortedOwners.join(", ")}.`,
+      });
+    }
+  }
+
+  const totalCharterPacks = packRows.length;
+  const activePackCount = totalCharterPacks - historicalSnapshotCount;
+  const readyPackCount = packRows.filter((p) => p.readyForRelease).length;
+  const blockedPackCount = totalCharterPacks - readyPackCount;
+  const coveredDuties = CANONICAL_PORTFOLIO_DUTIES.filter((d) => activeDutySeen.has(d));
+  const missingDuties = CANONICAL_PORTFOLIO_DUTIES.filter((d) => !activeDutySeen.has(d));
+  const activeRouteLegs = [...activeLegSet].sort(compareCharterOrdinal);
+  const oneWayRouteLegs: string[] = [];
+
+  for (const legKey of activeRouteLegs) {
+    const pair = activeLegPairs.get(legKey)!;
+    const reverseKey = `${pair.dest}->${pair.origin}`;
+    if (!activeLegSet.has(reverseKey)) {
+      oneWayRouteLegs.push(legKey);
+      findings.push({
+        severity: "warning",
+        code: "ONE_WAY_PASSENGER_CORRIDOR",
+        targetId: legKey,
+        message: `Passenger corridor leg '${pair.origin} -> ${pair.dest}' has no active return passenger charter.`,
+      });
+    }
+  }
+
+  const returnSymmetryPct =
+    activeRouteLegs.length === 0
+      ? 100
+      : roundAwayFromZeroCharter(
+          ((activeRouteLegs.length - oneWayRouteLegs.length) / activeRouteLegs.length) * 100,
+        );
+
+  if (totalCharterPacks === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_CHARTER_PORTFOLIO",
+      targetId: "portfolio",
+      message: "No valid passenger charter or crew offer packs were supplied to audit.",
+    });
+  } else {
+    if (activeCrewCount > 0) {
+      for (const d of missingDuties) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_CREW_DUTY_COVERAGE",
+          targetId: d,
+          message: `Crew roster has zero active '${d}' duty offers across the portfolio.`,
+        });
+      }
+      if (activePassengerCount === 0) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_PASSENGER_CHARTER_PACK",
+          targetId: "passengers",
+          message: "Charter portfolio defines crew offers without any active passenger charter packs.",
+        });
+      }
+    } else if (activePassengerCount > 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_CREW_OFFER_PACK",
+        targetId: "crew",
+        message: "Charter portfolio defines passenger charters without any active crew offer packs.",
+      });
+    }
+  }
+
+  packRows.sort(
+    (a, b) =>
+      (a.isHistoricalSnapshot ? 1 : 0) - (b.isHistoricalSnapshot ? 1 : 0) ||
+      (a.readyForRelease ? 1 : 0) - (b.readyForRelease ? 1 : 0) ||
+      a.contractScore - b.contractScore ||
+      b.errorCount - a.errorCount ||
+      compareCharterOrdinal(a.packId, b.packId),
+  );
+
+  findings.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      compareCharterOrdinal(a.code, b.code) ||
+      compareCharterOrdinal(a.targetId, b.targetId) ||
+      compareCharterOrdinal(a.message, b.message),
+  );
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.length - errorCount;
+  const portfolioScore =
+    totalCharterPacks === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
+  const grade = gradeFromCharterScore(portfolioScore);
+  const distinctActivePorts = [...activePortsSet].sort(compareCharterOrdinal);
+
+  const summary = `Charter Portfolio Matrix Grade ${grade} (${portfolioScore}%) · ${readyPackCount}/${totalCharterPacks} packs (${historicalSnapshotCount} hist) · ${activeCrewCount} crew (${coveredDuties.length}/4 duties) · ${activePassengerCount} passengers (${returnSymmetryPct}% return, ${totalActiveFundingCr} cr) · ${errorCount}e/${warningCount}w`;
+
+  const coveredStr = coveredDuties.length > 0 ? coveredDuties.join(", ") : "none";
+  const portsStr = distinctActivePorts.length > 0 ? distinctActivePorts.join(", ") : "none";
+  const mdLines: string[] = [
+    "## Multi-Pack Passenger, Crew & Corridor Charter Portfolio Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${portfolioScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalCharterPacks} charter pack(s) (${activePackCount} active, ${historicalSnapshotCount} historical, ${readyPackCount}/${totalCharterPacks} release-ready) · ${corridorPacksLinked} corridor pack(s) linked`,
+    `- **Workforce & Travel:** ${activeCrewCount} active crew (${coveredDuties.length}/4 duties: ${coveredStr}) · ${activePassengerCount} active passenger(s) (${totalActiveFundingCr} cr total funding, ${returnSymmetryPct}% return symmetry)`,
+    `- **Corridor Reach:** ${distinctActivePorts.length} active port(s) (${portsStr}) · ${routablePassengerCount} routable / ${unroutablePassengerCount} unroutable legs`,
+  ];
+
+  if (packRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Charter Packs (Weakest First)",
+      "",
+      "| Pack | Version | Crew | Passengers | Funding (cr) | Score | Status |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const pr of packRows) {
+      const verStr = pr.manifestVersion > 0 ? `v${pr.manifestVersion}` : "-";
+      const status = pr.isHistoricalSnapshot ? "historical" : pr.readyForRelease ? "ready" : "blocked";
+      mdLines.push(
+        `| \`${pr.packId}\` | ${verStr} | ${pr.crewCount} | ${pr.passengerCount} | ${pr.totalPassengerFundingCr} | ${pr.grade} (${pr.contractScore}%) | ${status} |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalCharterPacks,
+    activePackCount,
+    historicalSnapshotCount,
+    readyPackCount,
+    blockedPackCount,
+    corridorPacksLinked,
+    activeCrewCount,
+    activePassengerCount,
+    totalActiveFundingCr,
+    coveredDuties,
+    missingDuties,
+    activeRouteLegs,
+    oneWayRouteLegs,
+    returnSymmetryPct,
+    routablePassengerCount,
+    unroutablePassengerCount,
+    distinctActivePorts,
+    errorCount,
+    warningCount,
+    portfolioScore,
+    grade,
+    packs: packRows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

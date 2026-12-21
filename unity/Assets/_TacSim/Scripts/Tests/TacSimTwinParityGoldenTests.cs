@@ -12476,6 +12476,99 @@ namespace TacSim.Tests
                     rheSec["expectedPartialServiceOnly"],
                     TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(ParseRhePacks(rheSec["partialServiceOnly"]), rheGoods));
             }
+
+            // Multi-Pack Passenger, Crew & Corridor Traffic Charter Portfolio Matrix (engine #158)
+            {
+                var cpmSec = fx["catalogCharterPortfolioMatrix"];
+                List<TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput> ParseCpmPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertCpmStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertCpmReport(JsonNode expCpm, TacSimCharterContractAuditModel.StudioCatalogCharterPortfolioReport actCpm)
+                {
+                    Assert.AreEqual(expCpm.Int("totalCharterPacks", -1), actCpm.TotalCharterPacks);
+                    Assert.AreEqual(expCpm.Int("activePackCount", -1), actCpm.ActivePackCount);
+                    Assert.AreEqual(expCpm.Int("historicalSnapshotCount", -1), actCpm.HistoricalSnapshotCount);
+                    Assert.AreEqual(expCpm.Int("readyPackCount", -1), actCpm.ReadyPackCount);
+                    Assert.AreEqual(expCpm.Int("blockedPackCount", -1), actCpm.BlockedPackCount);
+                    Assert.AreEqual(expCpm.Int("corridorPacksLinked", -1), actCpm.CorridorPacksLinked);
+                    Assert.AreEqual(expCpm.Int("activeCrewCount", -1), actCpm.ActiveCrewCount);
+                    Assert.AreEqual(expCpm.Int("activePassengerCount", -1), actCpm.ActivePassengerCount);
+                    Assert.AreEqual((long)expCpm.Int("totalActiveFundingCr", -1), actCpm.TotalActiveFundingCr);
+                    AssertCpmStringList(expCpm["coveredDuties"], actCpm.CoveredDuties);
+                    AssertCpmStringList(expCpm["missingDuties"], actCpm.MissingDuties);
+                    AssertCpmStringList(expCpm["activeRouteLegs"], actCpm.ActiveRouteLegs);
+                    AssertCpmStringList(expCpm["oneWayRouteLegs"], actCpm.OneWayRouteLegs);
+                    Assert.AreEqual(expCpm.Int("returnSymmetryPct", -1), actCpm.ReturnSymmetryPct);
+                    Assert.AreEqual(expCpm.Int("routablePassengerCount", -1), actCpm.RoutablePassengerCount);
+                    Assert.AreEqual(expCpm.Int("unroutablePassengerCount", -1), actCpm.UnroutablePassengerCount);
+                    AssertCpmStringList(expCpm["distinctActivePorts"], actCpm.DistinctActivePorts);
+                    Assert.AreEqual(expCpm.Int("errorCount", -1), actCpm.ErrorCount);
+                    Assert.AreEqual(expCpm.Int("warningCount", -1), actCpm.WarningCount);
+                    Assert.AreEqual(expCpm.Int("portfolioScore", -1), actCpm.PortfolioScore);
+                    Assert.AreEqual(expCpm.Str("grade", ""), actCpm.Grade);
+                    Assert.AreEqual(expCpm.Str("summary", ""), actCpm.Summary);
+                    Assert.AreEqual(expCpm.Str("markdownReport", ""), actCpm.MarkdownReport);
+
+                    var expPacks = expCpm["packs"].AsArray();
+                    Assert.AreEqual(expPacks.Count, actCpm.Packs.Count);
+                    for (int pi = 0; pi < expPacks.Count; pi++)
+                    {
+                        var ep = expPacks[pi];
+                        var ap = actCpm.Packs[pi];
+                        Assert.AreEqual(ep.Str("packId", ""), ap.PackId);
+                        Assert.AreEqual(ep.Str("manifestId", ""), ap.ManifestId);
+                        Assert.AreEqual(ep.Int("manifestVersion", -1), ap.ManifestVersion);
+                        Assert.AreEqual(ep.Bool("isHistoricalSnapshot", false), ap.IsHistoricalSnapshot);
+                        Assert.AreEqual(ep.Int("crewCount", -1), ap.CrewCount);
+                        Assert.AreEqual(ep.Int("passengerCount", -1), ap.PassengerCount);
+                        Assert.AreEqual((long)ep.Int("totalPassengerFundingCr", -1), ap.TotalPassengerFundingCr);
+                        Assert.AreEqual(ep.Int("contractScore", -1), ap.ContractScore);
+                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
+                        Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
+                        Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
+                        Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
+                    }
+
+                    var expFinds = expCpm["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actCpm.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actCpm.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actCpm.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actCpm.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actCpm.Findings[fi].Message);
+                    }
+                }
+
+                AssertCpmReport(
+                    cpmSec["expectedShipped"],
+                    TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(ParseCpmPacks(cpmSec["shippedPortfolio"]), null));
+                AssertCpmReport(
+                    cpmSec["expectedDegraded"],
+                    TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(ParseCpmPacks(cpmSec["degradedPortfolio"]), null));
+                AssertCpmReport(
+                    cpmSec["expectedCrewOnly"],
+                    TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(ParseCpmPacks(cpmSec["crewOnlyHalf"]), null));
+            }
         }
     }
 }
