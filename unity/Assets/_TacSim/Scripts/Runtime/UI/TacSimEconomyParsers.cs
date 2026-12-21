@@ -32978,6 +32978,50 @@ namespace TacSim.UI
             plan.Rules.Add(new SimLobbySurfaceRuleRow { Id = "one_second_coarse_world_tick_drives_boarding_deadline_without_arena_clock", Label = "1-Second Coarse World Tick (tacsim.board) Enforces Boarding Timeout Cleanly", ValueText = "1 s period · Checks match.board_timeout_ms before any arena clock exists · Near-zero idle overhead", Detail = "Because Boarding has no live arena task or clock yet, a lightweight 1-second world tick (tacsim.board) polls the boarding deadline against an Option timestamp and closes overdue boarding windows without burning fast-tick cycles." });
             return plan;
         }
+
+        public static CoreBuybackSaleRulesPlan BuildCoreBuybackSaleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CoreBuybackSaleRulesPlan
+            {
+                DefaultBuyBackPermille = 500,
+                GovernedCoreCatalogCodesCount = 3,
+                CoordinatorUnionLegsCount = 2,
+                MarketSellRefusesManagedCore = true,
+                RefusesFittedDestroyedImpoundedOrOffCounter = true,
+                Status = "hardware_stored_core_buyback_rules_ready",
+                StatusLabel = "50% (500‰) Catalog Buy-Back · 3 Core Codes · 2-Leg Atomic Union · Clear Title at Counter",
+                AdvisoryNote = "Fitting shops buy back stored governed cores (Class I–III) at 500 permille of catalog baseline across a 2-leg atomic title-and-payout union verified at boot—requiring clear sole title in hand at the shop counter while refusing fitted, destroyed, or encumbered cores.",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new CoreBuybackSaleRuleRow { Id = "fifty_percent_catalog_baseline_buyback_across_three_governed_core_classes", Label = "50% Catalog Baseline Buy-Back Across 3 Governed Core Codes (Class I, II & III)", ValueText = "500 permille default rate (tacsim.cores: doctrine, line, command) · Managed cores barred from generic market sale", Detail = "Because governed core titles are managed titles that custody-only market sales refuse outright, fitting shops offer a closed buy-back at 500 permille (50%) of catalog finished price across Class I, II, and III cores." });
+            plan.Rules.Add(new CoreBuybackSaleRuleRow { Id = "two_leg_atomic_coordinator_union_paired_one_to_one_on_boot_audit", Label = "2-Leg Atomic Coordinator Union Paired 1-to-1 on Boot Audit", ValueText = "Economy CoreSale pays credit account & takes title · Kernel core_sale moves object to shop container", Detail = "Each buy-back binds two closed legs in one coordinator union—crediting the seller's account while transferring managed title in the economy and moving the core into the shop's completed-work container—verified 1-to-1 by boot_audit." });
+            plan.Rules.Add(new CoreBuybackSaleRuleRow { Id = "refuses_fitted_destroyed_non_sole_title_unheld_or_off_counter_cores", Label = "Refuses Fitted, Destroyed, Impounded, Unheld, or Off-Counter Cores", ValueText = "Must hold clear sole title in hand at fitting shop or berth gallery · Refit must remove fitted cores first", Detail = "The shop refuses cores still fitted inside a hull, destroyed cores displaced by refit, cores with claims/impoundment or non-sole title, cores not in the seller's hands, and sellers standing away from the shop or its berth gallery." });
+            return plan;
+        }
+
+        public static BayScrapCeilingRulesPlan BuildBayScrapCeilingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BayScrapCeilingRulesPlan
+            {
+                UsedIntactPermille = 750,
+                UsedWornPermille = 400,
+                StructuralCeilingDivisor = 5,
+                WholeTonnesMintToUncappedScrapVaultSubTonneToShop = true,
+                PaidStrictlyViaEscrowedPrivateDeskBidsOnBoard = true,
+                Status = "bay_hull_scrap_ceiling_bale_rules_ready",
+                StatusLabel = "1/5 Structural Cap · 75% Intact / 40% Worn · Whole-Tonne Scrap Vault · Escrowed Board Bids",
+                AdvisoryNote = "Refit-bay scrapping caps structural alloy credit at 1/5 of scrappable hull value, values salvaged parts at 750 permille intact or 400 permille worn minus removal (raw bales uncapped), mints whole tonnes into an uncapped holder scrap vault, and settles strictly through escrowed private board bids.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new BayScrapCeilingRuleRow { Id = "structural_fifth_cap_plus_750_intact_and_400_worn_part_valuation", Label = "Structural 1/5 Ceiling + 75% Intact / 40% Worn Salvageable Part Valuation", ValueText = "structural <= (hull_ref - parts_new) / 5 · intact 750‰ & worn 400‰ minus removal · Raw bale at full ref", Detail = "Hull scrapping caps structural alloy credit at one-fifth of scrappable hull value (hull reference minus salvageable parts), pays 750 permille for intact parts and 400 permille for worn grade-3 parts less removal, and credits raw hull bales at full catalog reference." });
+            plan.Rules.Add(new BayScrapCeilingRuleRow { Id = "whole_tonnes_mint_to_uncapped_holder_scrap_vault_sub_tonne_to_shop_bale", Label = "Whole Tonnes Mint to Uncapped Holder Scrap Vault — Sub-Tonne Remainder Stays in Shop Bale", ValueText = "Yield + hull bale + ShopBale sum per good · Whole tonnes -> holder scrap vault · <1 t stays operator ShopBale", Detail = "Scrap yields combine with the hull bale and workshop ShopBale per commodity: whole tonnes and part lots mint into the title holder's uncapped per-venue scrap vault while sub-tonne remainders roll forward inside the operator's ShopBale." });
+            plan.Rules.Add(new BayScrapCeilingRuleRow { Id = "settled_strictly_on_board_via_escrowed_private_desk_bids", Label = "Zero Off-Board Payout — Settled Strictly via Escrowed Private Buy-Back Desk Bids", ValueText = "Operator funds private board bid per row · Works offline or for NPCs · Failed leg refunds escrow & keeps vault stock", Detail = "Nothing pays off the board: once whole tonnes mint, the port buy-back desk posts operator-funded escrowed private bids that the holder fills from the scrap vault (even offline), refunding escrow and keeping vault stock intact if any leg fails." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46354,5 +46398,53 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class CoreBuybackSaleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CoreBuybackSaleRulesPlan
+    {
+        public int DefaultBuyBackPermille = 500;
+        public int GovernedCoreCatalogCodesCount = 3;
+        public int CoordinatorUnionLegsCount = 2;
+        public bool MarketSellRefusesManagedCore = true;
+        public bool RefusesFittedDestroyedImpoundedOrOffCounter = true;
+        public List<CoreBuybackSaleRuleRow> Rules { get; } = new List<CoreBuybackSaleRuleRow>();
+        public string Status = "hardware_stored_core_buyback_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class BayScrapCeilingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BayScrapCeilingRulesPlan
+    {
+        public int UsedIntactPermille = 750;
+        public int UsedWornPermille = 400;
+        public int StructuralCeilingDivisor = 5;
+        public bool WholeTonnesMintToUncappedScrapVaultSubTonneToShop = true;
+        public bool PaidStrictlyViaEscrowedPrivateDeskBidsOnBoard = true;
+        public List<BayScrapCeilingRuleRow> Rules { get; } = new List<BayScrapCeilingRuleRow>();
+        public string Status = "bay_hull_scrap_ceiling_bale_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckMarketCommand = "+market";
     }
 }

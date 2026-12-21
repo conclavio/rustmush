@@ -53812,3 +53812,129 @@ export function buildSimLobbySurfaceRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave XG (PR 246): Stored Core Fitting-Shop Buy-Back + Bay Hull Scrap Ceiling & Bale Return ──
+
+export interface CoreBuybackSaleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CoreBuybackSaleRulesPlan {
+  defaultBuyBackPermille: number;
+  governedCoreCatalogCodesCount: number;
+  coordinatorUnionLegsCount: number;
+  marketSellRefusesManagedCore: boolean;
+  refusesFittedDestroyedImpoundedOrOffCounter: boolean;
+  rules: CoreBuybackSaleRuleRow[];
+  status: "hardware_stored_core_buyback_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkBayCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildCoreBuybackSaleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CoreBuybackSaleRulesPlan {
+  const rules: CoreBuybackSaleRuleRow[] = [
+    {
+      id: "fifty_percent_catalog_baseline_buyback_across_three_governed_core_classes",
+      label: "50% Catalog Baseline Buy-Back Across 3 Governed Core Codes (Class I, II & III)",
+      valueText: "500 permille default rate (tacsim.cores: doctrine, line, command) · Managed cores barred from generic market sale",
+      detail: "Because governed core titles are managed titles that custody-only market sales refuse outright, fitting shops offer a closed buy-back at 500 permille (50%) of catalog finished price across Class I, II, and III cores.",
+    },
+    {
+      id: "two_leg_atomic_coordinator_union_paired_one_to_one_on_boot_audit",
+      label: "2-Leg Atomic Coordinator Union Paired 1-to-1 on Boot Audit",
+      valueText: "Economy CoreSale pays credit account & takes title · Kernel core_sale moves object to shop container",
+      detail: "Each buy-back binds two closed legs in one coordinator union—crediting the seller's account while transferring managed title in the economy and moving the core into the shop's completed-work container—verified 1-to-1 by boot_audit.",
+    },
+    {
+      id: "refuses_fitted_destroyed_non_sole_title_unheld_or_off_counter_cores",
+      label: "Refuses Fitted, Destroyed, Impounded, Unheld, or Off-Counter Cores",
+      valueText: "Must hold clear sole title in hand at fitting shop or berth gallery · Refit must remove fitted cores first",
+      detail: "The shop refuses cores still fitted inside a hull, destroyed cores displaced by refit, cores with claims/impoundment or non-sole title, cores not in the seller's hands, and sellers standing away from the shop or its berth gallery.",
+    },
+  ];
+  return {
+    defaultBuyBackPermille: 500,
+    governedCoreCatalogCodesCount: 3,
+    coordinatorUnionLegsCount: 2,
+    marketSellRefusesManagedCore: true,
+    refusesFittedDestroyedImpoundedOrOffCounter: true,
+    rules,
+    status: "hardware_stored_core_buyback_rules_ready",
+    statusLabel: "50% (500‰) Catalog Buy-Back · 3 Core Codes · 2-Leg Atomic Union · Clear Title at Counter",
+    advisoryNote:
+      "Fitting shops buy back stored governed cores (Class I–III) at 500 permille of catalog baseline across a 2-leg atomic title-and-payout union verified at boot—requiring clear sole title in hand at the shop counter while refusing fitted, destroyed, or encumbered cores.",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface BayScrapCeilingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BayScrapCeilingRulesPlan {
+  usedIntactPermille: number;
+  usedWornPermille: number;
+  structuralCeilingDivisor: number;
+  wholeTonnesMintToUncappedScrapVaultSubTonneToShop: boolean;
+  paidStrictlyViaEscrowedPrivateDeskBidsOnBoard: boolean;
+  rules: BayScrapCeilingRuleRow[];
+  status: "bay_hull_scrap_ceiling_bale_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildBayScrapCeilingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BayScrapCeilingRulesPlan {
+  const rules: BayScrapCeilingRuleRow[] = [
+    {
+      id: "structural_fifth_cap_plus_750_intact_and_400_worn_part_valuation",
+      label: "Structural 1/5 Ceiling + 75% Intact / 40% Worn Salvageable Part Valuation",
+      valueText: "structural <= (hull_ref - parts_new) / 5 · intact 750‰ & worn 400‰ minus removal · Raw bale at full ref",
+      detail: "Hull scrapping caps structural alloy credit at one-fifth of scrappable hull value (hull reference minus salvageable parts), pays 750 permille for intact parts and 400 permille for worn grade-3 parts less removal, and credits raw hull bales at full catalog reference.",
+    },
+    {
+      id: "whole_tonnes_mint_to_uncapped_holder_scrap_vault_sub_tonne_to_shop_bale",
+      label: "Whole Tonnes Mint to Uncapped Holder Scrap Vault — Sub-Tonne Remainder Stays in Shop Bale",
+      valueText: "Yield + hull bale + ShopBale sum per good · Whole tonnes -> holder scrap vault · <1 t stays operator ShopBale",
+      detail: "Scrap yields combine with the hull bale and workshop ShopBale per commodity: whole tonnes and part lots mint into the title holder's uncapped per-venue scrap vault while sub-tonne remainders roll forward inside the operator's ShopBale.",
+    },
+    {
+      id: "settled_strictly_on_board_via_escrowed_private_desk_bids",
+      label: "Zero Off-Board Payout — Settled Strictly via Escrowed Private Buy-Back Desk Bids",
+      valueText: "Operator funds private board bid per row · Works offline or for NPCs · Failed leg refunds escrow & keeps vault stock",
+      detail: "Nothing pays off the board: once whole tonnes mint, the port buy-back desk posts operator-funded escrowed private bids that the holder fills from the scrap vault (even offline), refunding escrow and keeping vault stock intact if any leg fails.",
+    },
+  ];
+  return {
+    usedIntactPermille: 750,
+    usedWornPermille: 400,
+    structuralCeilingDivisor: 5,
+    wholeTonnesMintToUncappedScrapVaultSubTonneToShop: true,
+    paidStrictlyViaEscrowedPrivateDeskBidsOnBoard: true,
+    rules,
+    status: "bay_hull_scrap_ceiling_bale_rules_ready",
+    statusLabel: "1/5 Structural Cap · 75% Intact / 40% Worn · Whole-Tonne Scrap Vault · Escrowed Board Bids",
+    advisoryNote:
+      "Refit-bay scrapping caps structural alloy credit at 1/5 of scrappable hull value, values salvaged parts at 750 permille intact or 400 permille worn minus removal (raw bales uncapped), mints whole tonnes into an uncapped holder scrap vault, and settles strictly through escrowed private board bids.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkMarketCommand: "+market",
+  };
+}
