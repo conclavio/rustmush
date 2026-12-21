@@ -34986,6 +34986,53 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyManagedPaidResaleRuleRow { Id = "canonical_resale_payload_caps_bound_subject_contract_correlation_and_history", Label = "Canonical Paid-Resale Caps Bound Subject, Contract, Correlation & History", ValueText = "8 KiB subject · 16 KiB contract · 16 KiB correlation · 32 KiB retained resale history", Detail = "Every resale artifact enforces deterministic size limits of 8,192B subject, 16,384B contract, 16,384B correlation, and 32,768B retained history across both birth and renewal holder bases." });
             return plan;
         }
+
+        public static TacticsUnitCustodyRulesPlan BuildTacticsUnitCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsUnitCustodyRulesPlan
+            {
+                CustodyErrorVariantsCount = 6,
+                SingleWriterArenaDuringMatch = true,
+                WholeUnitSnapshotRestoredOnVoid = true,
+                PlacementFrozenNotRevokedDuringMatch = true,
+                MarkersPersistAcrossServerBoot = true,
+                MatchCheckoutRefusesIcCustodiedHull = true,
+                Status = "tactics_unit_custody_rules_ready",
+                StatusLabel = "Whole-Unit Snapshot · Frozen Placement · Void Rollback · Boot-Safe · 6 Error Arms",
+                AdvisoryNote = "Tactical arena custody writes a single-write deployed marker holding the whole TacticalUnit snapshot and pose (keeping cockpit placement frozen), restores exact pre-match state on Void, survives restarts, and refuses match check-out of IC-custodied hulls.",
+                CheckTvCommand = "+tv",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new TacticsUnitCustodyRuleRow { Id = "single_write_deployed_marker_carries_whole_tactical_unit_snapshot_and_pose", Label = "Single-Write Deployed Marker Carries Whole Unit Snapshot & Frozen Pose", ValueText = "Single write on check-out · Whole TacticalUnit snapshot + pose · World placement stays frozen", Detail = "Checking a unit out to an arena writes one deployed marker holding the complete TacticalUnit cells and pose while keeping world placement frozen so cockpit channel grants stay intact and unit revision never drifts." });
+            plan.Rules.Add(new TacticsUnitCustodyRuleRow { Id = "void_check_in_restores_checkout_snapshot_with_zero_arena_cells_committed", Label = "Void Check-In Restores Exact Check-Out Snapshot With Zero Arena Writes", ValueText = "6 CustodyError variants · Refuse never clamp on check-in · Void commits zero arena-derived cells", Detail = "Check-in applies returned arena results through one UnitMutationPlan (refusing rather than clamping invalid cells across 6 custody error arms), or on Void restores the exact check-out snapshot and clears the marker in one write." });
+            plan.Rules.Add(new TacticsUnitCustodyRuleRow { Id = "boot_retains_deployed_markers_and_refuses_match_checkout_of_ic_custody_hulls", Label = "Boot Retains Live Match Markers & Refuses Match Loan of IC-Custody Hulls", ValueText = "Running match survives server restart · Unclaimed boot markers restore · IC hull match checkout refused", Detail = "Deployed custody markers survive restarts so running matches resume cleanly (restoring any unclaimed unit at on_all_loaded), while hulls held under dedicated IC custody refuse arena match check-out." });
+            return plan;
+        }
+
+        public static TacticsSensorPolicyIngressRulesPlan BuildTacticsSensorPolicyIngressRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsSensorPolicyIngressRulesPlan
+            {
+                ObservationKindsCount = 6,
+                MaxObservationsPerPass = 256,
+                MaxIntentsPerArm = 16,
+                MaxSensorJobBytes = 8192,
+                MaxSensorArmBytes = 4096,
+                TacticsIsSoleContactStateAuthority = true,
+                ArmingActionHoldsNoContactStateHandle = true,
+                Status = "tactics_sensor_policy_ingress_rules_ready",
+                StatusLabel = "6 Sensor Families · 16 Intents/Arm (256/Pass) · 4 KiB Wire / 8 KiB Job · Zero-Write Arm",
+                AdvisoryNote = "Trusted sensor ingress enforces mush-tactics as sole ContactState authority across 6 disjoint observation families (observe, refresh, share, unshare, loss, reacquire), capping each zero-write sensor_arm submission at 16 intents (256/pass), 4,096B wire, and 8,192B jobs.",
+                CheckTvCommand = "+tv",
+                CheckChartCommand = "+chart",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new TacticsSensorPolicyIngressRuleRow { Id = "tactics_is_sole_contact_state_authority_across_six_disjoint_schedule_families", Label = "Tactics Owns Sole ContactState Authority Across 6 Disjoint Schedule Families", ValueText = "6 observation kinds (observe, refresh, share, unshare, loss, reacquire) · 6 sensor_* sources", Detail = "Kernel owner-mismatch fences ensure mush-tactics alone owns ContactState and registers 6 disjoint sensor_* schedule sources and families, while propagation supplies read-only policy through SensorPolicy." });
+            plan.Rules.Add(new TacticsSensorPolicyIngressRuleRow { Id = "two_half_arm_and_fire_split_bars_arming_action_from_mutating_contacts", Label = "Two-Half Arm & Fire Split Structurally Bars Arming From Writing Contacts", ValueText = "sensor_arm holds zero ContactState handle · Only contact_* providers mutate live contacts", Detail = "Arming writes one-shot DurableSchedules and SensorJobs (up to 8,192B each) without holding any ContactState handle, while firing re-derives live policy parameters and delegates every contact write exclusively to ContactProvider." });
+            plan.Rules.Add(new TacticsSensorPolicyIngressRuleRow { Id = "strict_16_intent_per_arm_and_4096_byte_wire_caps_refuse_without_truncation", Label = "16-Intent Per-Arm & 4 KiB Wire Ceilings Refuse Excess Without Truncation", ValueText = "Max 16 intents/arm (<= 256/pass asserted) · Max 4,096B arm payload · Max 8,192B SensorJob", Detail = "Per-arm submissions admit up to 16 observation intents inside the 4,096B wire limit (compile-time bounded by the 256/pass cap), reporting remaining work cleanly instead of silently truncating or double-submitting." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50534,5 +50581,56 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class TacticsUnitCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsUnitCustodyRulesPlan
+    {
+        public int CustodyErrorVariantsCount = 6;
+        public bool SingleWriterArenaDuringMatch = true;
+        public bool WholeUnitSnapshotRestoredOnVoid = true;
+        public bool PlacementFrozenNotRevokedDuringMatch = true;
+        public bool MarkersPersistAcrossServerBoot = true;
+        public bool MatchCheckoutRefusesIcCustodiedHull = true;
+        public List<TacticsUnitCustodyRuleRow> Rules { get; } = new List<TacticsUnitCustodyRuleRow>();
+        public string Status = "tactics_unit_custody_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class TacticsSensorPolicyIngressRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsSensorPolicyIngressRulesPlan
+    {
+        public int ObservationKindsCount = 6;
+        public int MaxObservationsPerPass = 256;
+        public int MaxIntentsPerArm = 16;
+        public int MaxSensorJobBytes = 8192;
+        public int MaxSensorArmBytes = 4096;
+        public bool TacticsIsSoleContactStateAuthority = true;
+        public bool ArmingActionHoldsNoContactStateHandle = true;
+        public List<TacticsSensorPolicyIngressRuleRow> Rules { get; } = new List<TacticsSensorPolicyIngressRuleRow>();
+        public string Status = "tactics_sensor_policy_ingress_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckChartCommand = "+chart";
+        public string CheckSortiePlansCommand = "+sortie/plans";
     }
 }
