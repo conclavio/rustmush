@@ -732,6 +732,8 @@
     buildRollAuthorWithdrawalFenceRulesAdvisor,
     buildRollRegistryRevocationFenceRulesAdvisor,
     buildRollClosedServiceGuardsRulesAdvisor,
+    buildRollRegistryInspectionCapabilitiesRulesAdvisor,
+    buildRollDependentParentRightsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4840,6 +4842,12 @@
   );
   const liveRollClosedServiceGuardsRules = $derived(
     buildRollClosedServiceGuardsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollRegistryInspectionCapabilitiesRules = $derived(
+    buildRollRegistryInspectionCapabilitiesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollDependentParentRightsRules = $derived(
+    buildRollDependentParentRightsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27615,6 +27623,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRollClosedServiceGuardsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Registry Hull Inspection &amp; Five Disjoint Capabilities (tacsim / Roll)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollRegistryInspectionCapabilitiesRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollRegistryInspectionCapabilitiesRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollRegistryInspectionCapabilitiesRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll registry inspection five disjoint capabilities inspect fine seize forfeit claims action owned by tacsim roll writer read only single write never revokes or seizes">
+                  <div class="order-card-head">
+                    <strong>Registry Inspection Caps</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollRegistryInspectionCapabilitiesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollRegistryInspectionCapabilitiesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Dependent Parent Rights &amp; Bounded Child Windows (8 Ops · Paid Safe)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollDependentParentRightsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollDependentParentRightsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollDependentParentRightsRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll dependent parent rights eight parent operations three standing arms existing paid customers survive parent loss child window bounded by parent term and grace and parent grace never fabricates active term">
+                  <div class="order-card-head">
+                    <strong>Dependent Parent Rights</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollDependentParentRightsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollDependentParentRightsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

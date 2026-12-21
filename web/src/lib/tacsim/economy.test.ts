@@ -657,6 +657,8 @@ import {
   buildRollAuthorWithdrawalFenceRulesAdvisor,
   buildRollRegistryRevocationFenceRulesAdvisor,
   buildRollClosedServiceGuardsRulesAdvisor,
+  buildRollRegistryInspectionCapabilitiesRulesAdvisor,
+  buildRollDependentParentRightsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14400,5 +14402,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(svg.checkMindsCommand).toBe("+minds");
     expect(svg.checkMarketCommand).toBe("+market");
     expect(svg.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave AAA: exposes Registry Inspection Capabilities and Dependent Parent Rights rules", () => {
+    // 1. Registry Hull Inspection & Five Disjoint Capabilities
+    const ins = buildRollRegistryInspectionCapabilitiesRulesAdvisor({});
+    expect(ins.status).toBe("roll_registry_inspection_capabilities_rules_ready");
+    expect(ins.distinctCapabilitiesCount).toBe(5);
+    expect(ins.actionOwner).toBe("tacsim");
+    expect(ins.inspectionFamily).toBe("roll_registry_inspections");
+    expect(ins.claimFamily).toBe("roll_mind_claims");
+    expect(ins.inspectionIsReadOnlyOneWriteNeverSeizesOrRevokes).toBe(true);
+    expect(ins.noRegistryCapabilityImpliesAnyOther).toBe(true);
+    expect(ins.rules).toHaveLength(3);
+    expect(ins.checkShipCommand).toBe("+ship");
+    expect(ins.checkMindsCommand).toBe("+minds");
+    expect(ins.checkCoopCommand).toBe("+coop");
+
+    // 2. Dependent Parent Rights & Bounded Child Windows
+    const rgt = buildRollDependentParentRightsRulesAdvisor({});
+    expect(rgt.status).toBe("roll_dependent_parent_rights_rules_ready");
+    expect(rgt.parentOperationsCount).toBe(8);
+    expect(rgt.parentRightsArmsCount).toBe(3);
+    expect(rgt.existingPaidCustomerAccessSurvivesIssuerParentLoss).toBe(true);
+    expect(rgt.childWindowBoundedByParentTermAndGraceEnds).toBe(true);
+    expect(rgt.issuingDuringParentGraceNeverFabricatesActiveTerm).toBe(true);
+    expect(rgt.rules).toHaveLength(3);
+    expect(rgt.checkMindsCommand).toBe("+minds");
+    expect(rgt.checkMarketCommand).toBe("+market");
+    expect(rgt.checkCreditCommand).toBe("+credit");
   });
 });
