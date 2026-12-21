@@ -32228,6 +32228,50 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaStockCardSliderRuleRow { Id = "five_read_back_sections_and_eleven_carried_scripted_sliders", Label = "5 Read-Back Sections (Inert Unarmed Fire) & 11 Carried Scripted Sliders", ValueText = "5 read-back sections · Unarmed fire discipline shown inert (never refused) · 11 carried sliders validated & hashed", Detail = "Live card read-back formats five sections—showing fire discipline as inert with its reason on unarmed hulls instead of refusing—while 11 scripted-behavior sliders are validated, hashed, and marked clearly so cards remain portable across native and scripted runners." });
             return plan;
         }
+
+        public static ArenaNativeStockMindRulesPlan BuildArenaNativeStockMindRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaNativeStockMindRulesPlan
+            {
+                CanonicalMemoryKeysCount = 15,
+                EmissionOrderStagesCount = 7,
+                BaseIntentsPlusSlotsOverhead = 4,
+                ObserverPureTotalOrderNoRngOrClock = true,
+                EmitsGoalOnlyWhenChanged = true,
+                Status = "arena_native_stock_mind_rules_ready",
+                StatusLabel = "15 Canonical Memory Keys · 7-Stage Emission · <= 4+Slots Intents · Zero RNG/Clock · Observer-Pure",
+                AdvisoryNote = "The observer-pure NativeStockMind oracle uses 15 pinned canonical memory keys, emits intents in a strict 7-stage order capped at 4 + slots via diff-only arming (stopping with Goal(Hold) and emitting Goal(Cell) only on change), and makes every decision by deterministic integer order with zero RNG or wall clock.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ArenaNativeStockMindRuleRow { Id = "fifteen_canonical_memory_keys_shared_with_scripted_port", Label = "15 Canonical Memory Keys Shared Byte-for-Byte With Scripted Standard Doctrine", ValueText = "15 pinned keys (state, target, goal, waypoint, hunt, no_line, ordered...) · Pure MindView + Memory", Detail = "NativeStockMind stores exactly 15 canonical memory keys between thinks (leaving motor routes and stop timers outside mind memory) so the scripted Standard Doctrine port writes identical bytes and matches the native oracle." });
+            plan.Rules.Add(new ArenaNativeStockMindRuleRow { Id = "seven_stage_emission_order_and_four_plus_slots_diff_arming", Label = "7-Stage Emission Order, Diff-Only Slot Arming (<= 4 + Slots) & Goal(Hold) Stops", ValueText = "Startup -> Condition -> Goal -> Heading -> Speed -> Lock -> Fire · Never emits Speed or Heading beside Goal(Cell)", Detail = "Intents emit in a strict 7-stage sequence without ever pairing Heading beside Goal(Cell) (preserving motor routing) and stopping via Goal(Hold) instead of Speed; diff-only arming caps output at 4 + slots intents and plans Fire only beside a fresh Lock." });
+            plan.Rules.Add(new ArenaNativeStockMindRuleRow { Id = "observer_pure_total_order_zero_rng_and_zero_wall_clock", Label = "Observer-Pure Total Order — Zero RNG Draws, Zero Wall Clock & ContactId Tie-Breaks", ValueText = "Total integer order · ContactId tie-breaks · Plot-cell LOS · Emits Goal(Cell) only on change with waypoint fallback", Detail = "Standard Doctrine draws zero random numbers and reads no wall clock, breaking utility ties strictly by opaque ContactId, tracing lines of sight to plot cells rather than hidden objects, and emitting Goal(Cell) only when the target cell changes." });
+            return plan;
+        }
+
+        public static MatchFiledExecutableRulesPlan BuildMatchFiledExecutableRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MatchFiledExecutableRulesPlan
+            {
+                RatingClassesCount = 3,
+                SeparatesDeclaredAndCertifiedMinimum = true,
+                ReResolvesThroughRollAtCheckout = true,
+                SourceNeverEntersPublicListingOrAcl = true,
+                RequiresHardwareAndCapAtLeastMinimum = true,
+                Status = "match_filed_executable_rules_ready",
+                StatusLabel = "3 Rating Classes · Certified Min != Declared · Checkout Re-Resolves Roll · Sealed Paid Hides Source",
+                AdvisoryNote = "Filed mind execution material tracks its certified minimum rating (Classes I–III) separately from declared class—refusing any paid license, core hardware, or cap below minimum—forces real checkouts to re-resolve through Roll for exact IC claims, and isolates runner-install source from public listings and sealed paid read ACLs.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new MatchFiledExecutableRuleRow { Id = "three_certified_rating_classes_separate_from_declared_class", Label = "3 Certified Rating Classes (I–III) Tracked Separately From Declared Class", ValueText = "Certified minimum != declared class · Refuses paid license below minimum · Requires hardware & cap >= minimum", Detail = "Server-private FiledExecutable material carries the certified minimum rating (Class I, II, or III) separately from the immutable declared class, refusing any paid license, fitted core hardware, or selected cap below that certified minimum." });
+            plan.Rules.Add(new MatchFiledExecutableRuleRow { Id = "point_in_time_projection_must_re_resolve_through_roll_at_checkout", Label = "Point-in-Time Projections Grant Zero Custody — Checkout Re-Resolves Through Roll", ValueText = "Roll-owned typed projection only · Checkout re-resolves license & commits exact IC claim · Drafts stay separate", Detail = "Converting a Roll projection into a point-in-time selection grants neither an IC seat claim nor retained owner authority; real checkout must resolve the selected license through Roll again and commit its exact claim while saved drafts stay on draft_holdings." });
+            plan.Rules.Add(new MatchFiledExecutableRuleRow { Id = "execution_source_hidden_from_public_listings_and_sealed_paid_acl", Label = "Execution Source Never Enters Public Listings & Sealed Paid Holdings Deny Source Read", ValueText = "source_for_execution() is internal runner install only · Sealed paid holding never grants source display ACL", Detail = "Immutable mind source never enters public listings or serialized projections; internal runner installation is strictly separate from authoring read permissions, so a sealed paid holding can execute on a hull without ever exposing its source text." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44786,5 +44830,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class ArenaNativeStockMindRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaNativeStockMindRulesPlan
+    {
+        public int CanonicalMemoryKeysCount = 15;
+        public int EmissionOrderStagesCount = 7;
+        public int BaseIntentsPlusSlotsOverhead = 4;
+        public bool ObserverPureTotalOrderNoRngOrClock = true;
+        public bool EmitsGoalOnlyWhenChanged = true;
+        public List<ArenaNativeStockMindRuleRow> Rules { get; } = new List<ArenaNativeStockMindRuleRow>();
+        public string Status = "arena_native_stock_mind_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class MatchFiledExecutableRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MatchFiledExecutableRulesPlan
+    {
+        public int RatingClassesCount = 3;
+        public bool SeparatesDeclaredAndCertifiedMinimum = true;
+        public bool ReResolvesThroughRollAtCheckout = true;
+        public bool SourceNeverEntersPublicListingOrAcl = true;
+        public bool RequiresHardwareAndCapAtLeastMinimum = true;
+        public List<MatchFiledExecutableRuleRow> Rules { get; } = new List<MatchFiledExecutableRuleRow>();
+        public string Status = "match_filed_executable_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckMarketCommand = "+market";
     }
 }

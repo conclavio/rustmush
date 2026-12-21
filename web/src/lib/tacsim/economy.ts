@@ -51666,3 +51666,129 @@ export function buildArenaStockCardSliderRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave WP (PR 229): Observer-Pure Native Stock Mind Oracle + Immutable Filed Executable Holdings ──
+
+export interface ArenaNativeStockMindRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaNativeStockMindRulesPlan {
+  canonicalMemoryKeysCount: number;
+  emissionOrderStagesCount: number;
+  baseIntentsPlusSlotsOverhead: number;
+  observerPureTotalOrderNoRngOrClock: boolean;
+  emitsGoalOnlyWhenChanged: boolean;
+  rules: ArenaNativeStockMindRuleRow[];
+  status: "arena_native_stock_mind_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildArenaNativeStockMindRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaNativeStockMindRulesPlan {
+  const rules: ArenaNativeStockMindRuleRow[] = [
+    {
+      id: "fifteen_canonical_memory_keys_shared_with_scripted_port",
+      label: "15 Canonical Memory Keys Shared Byte-for-Byte With Scripted Standard Doctrine",
+      valueText: "15 pinned keys (state, target, goal, waypoint, hunt, no_line, ordered...) · Pure MindView + Memory",
+      detail: "NativeStockMind stores exactly 15 canonical memory keys between thinks (leaving motor routes and stop timers outside mind memory) so the scripted Standard Doctrine port writes identical bytes and matches the native oracle.",
+    },
+    {
+      id: "seven_stage_emission_order_and_four_plus_slots_diff_arming",
+      label: "7-Stage Emission Order, Diff-Only Slot Arming (<= 4 + Slots) & Goal(Hold) Stops",
+      valueText: "Startup -> Condition -> Goal -> Heading -> Speed -> Lock -> Fire · Never emits Speed or Heading beside Goal(Cell)",
+      detail: "Intents emit in a strict 7-stage sequence without ever pairing Heading beside Goal(Cell) (preserving motor routing) and stopping via Goal(Hold) instead of Speed; diff-only arming caps output at 4 + slots intents and plans Fire only beside a fresh Lock.",
+    },
+    {
+      id: "observer_pure_total_order_zero_rng_and_zero_wall_clock",
+      label: "Observer-Pure Total Order — Zero RNG Draws, Zero Wall Clock & ContactId Tie-Breaks",
+      valueText: "Total integer order · ContactId tie-breaks · Plot-cell LOS · Emits Goal(Cell) only on change with waypoint fallback",
+      detail: "Standard Doctrine draws zero random numbers and reads no wall clock, breaking utility ties strictly by opaque ContactId, tracing lines of sight to plot cells rather than hidden objects, and emitting Goal(Cell) only when the target cell changes.",
+    },
+  ];
+  return {
+    canonicalMemoryKeysCount: 15,
+    emissionOrderStagesCount: 7,
+    baseIntentsPlusSlotsOverhead: 4,
+    observerPureTotalOrderNoRngOrClock: true,
+    emitsGoalOnlyWhenChanged: true,
+    rules,
+    status: "arena_native_stock_mind_rules_ready",
+    statusLabel: "15 Canonical Memory Keys · 7-Stage Emission · <= 4+Slots Intents · Zero RNG/Clock · Observer-Pure",
+    advisoryNote:
+      "The observer-pure NativeStockMind oracle uses 15 pinned canonical memory keys, emits intents in a strict 7-stage order capped at 4 + slots via diff-only arming (stopping with Goal(Hold) and emitting Goal(Cell) only on change), and makes every decision by deterministic integer order with zero RNG or wall clock.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface MatchFiledExecutableRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MatchFiledExecutableRulesPlan {
+  ratingClassesCount: number;
+  separatesDeclaredAndCertifiedMinimum: boolean;
+  reResolvesThroughRollAtCheckout: boolean;
+  sourceNeverEntersPublicListingOrAcl: boolean;
+  requiresHardwareAndCapAtLeastMinimum: boolean;
+  rules: MatchFiledExecutableRuleRow[];
+  status: "match_filed_executable_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildMatchFiledExecutableRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MatchFiledExecutableRulesPlan {
+  const rules: MatchFiledExecutableRuleRow[] = [
+    {
+      id: "three_certified_rating_classes_separate_from_declared_class",
+      label: "3 Certified Rating Classes (I–III) Tracked Separately From Declared Class",
+      valueText: "Certified minimum != declared class · Refuses paid license below minimum · Requires hardware & cap >= minimum",
+      detail: "Server-private FiledExecutable material carries the certified minimum rating (Class I, II, or III) separately from the immutable declared class, refusing any paid license, fitted core hardware, or selected cap below that certified minimum.",
+    },
+    {
+      id: "point_in_time_projection_must_re_resolve_through_roll_at_checkout",
+      label: "Point-in-Time Projections Grant Zero Custody — Checkout Re-Resolves Through Roll",
+      valueText: "Roll-owned typed projection only · Checkout re-resolves license & commits exact IC claim · Drafts stay separate",
+      detail: "Converting a Roll projection into a point-in-time selection grants neither an IC seat claim nor retained owner authority; real checkout must resolve the selected license through Roll again and commit its exact claim while saved drafts stay on draft_holdings.",
+    },
+    {
+      id: "execution_source_hidden_from_public_listings_and_sealed_paid_acl",
+      label: "Execution Source Never Enters Public Listings & Sealed Paid Holdings Deny Source Read",
+      valueText: "source_for_execution() is internal runner install only · Sealed paid holding never grants source display ACL",
+      detail: "Immutable mind source never enters public listings or serialized projections; internal runner installation is strictly separate from authoring read permissions, so a sealed paid holding can execute on a hull without ever exposing its source text.",
+    },
+  ];
+  return {
+    ratingClassesCount: 3,
+    separatesDeclaredAndCertifiedMinimum: true,
+    reResolvesThroughRollAtCheckout: true,
+    sourceNeverEntersPublicListingOrAcl: true,
+    requiresHardwareAndCapAtLeastMinimum: true,
+    rules,
+    status: "match_filed_executable_rules_ready",
+    statusLabel: "3 Rating Classes · Certified Min != Declared · Checkout Re-Resolves Roll · Sealed Paid Hides Source",
+    advisoryNote:
+      "Filed mind execution material tracks its certified minimum rating (Classes I–III) separately from declared class—refusing any paid license, core hardware, or cap below minimum—forces real checkouts to re-resolve through Roll for exact IC claims, and isolates runner-install source from public listings and sealed paid read ACLs.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkMarketCommand: "+market",
+  };
+}
