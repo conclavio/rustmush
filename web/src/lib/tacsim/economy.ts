@@ -59162,3 +59162,151 @@ export function buildEconomyManagedCoverageRulesAdvisor(
     checkYardCommand: "+yard",
   };
 }
+
+export interface EconomyCharterTransferPendingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyCharterTransferPendingRulesPlan {
+  namespace: string;
+  charterActionsCount: number;
+  maxSubjectBytes: number;
+  maxOfferSeconds: number;
+  maxSettlementIcSeconds: number;
+  maxOwnershipGeneration: number;
+  maxContractBytes: number;
+  maxCorrelationBytes: number;
+  maxHistoryBytes: number;
+  requiresPairedRollCustodyAndCoreCapacity: boolean;
+  buyerFundingUsesExistingEconomyJournal: boolean;
+  rules: EconomyCharterTransferPendingRuleRow[];
+  status: "economy_charter_transfer_pending_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildEconomyCharterTransferPendingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyCharterTransferPendingRulesPlan {
+  const rules: EconomyCharterTransferPendingRuleRow[] = [
+    {
+      id: "four_roll_actions_govern_pending_charter_offer_funding_settlement_and_refund",
+      label: "4 Roll Actions Govern Pending Mind Charter Offer, Funding, Settle & Refund",
+      valueText: "offer, fund, settle, refund_mind_charter_transfer · Namespace roll.charter_pending.v1",
+      detail: "Pending mind charter transfers step through 4 version-pinned Roll actions (offer, fund, settle, refund) under roll.charter_pending.v1, using the existing Economy journal for buyer funding and retained terminal history.",
+    },
+    {
+      id: "bounded_offer_and_settlement_windows_with_65537_ownership_generation_cap",
+      label: "86,400s Offer Window, 259,200s IC Settlement Cap & 65,537 Generation Ceiling",
+      valueText: "Max 86,400s real offer · Max 259,200s IC settlement (3d) · Max 65,537 ownership generation",
+      detail: "Charter transfer offers expire within 86,400 real seconds, settlement completes within 259,200 IC seconds (3 IC days), and ownership generation counters cap at 65,537 to bound transfer chains.",
+    },
+    {
+      id: "canonical_byte_ceilings_and_paired_roll_custody_plus_core_capacity_gate",
+      label: "Canonical Payload Caps & Paired Roll Custody + Core Capacity Gate",
+      valueText: "4 KiB subject · 8 KiB contract & correlation · 32 KiB history · Roll custody + Core capacity required",
+      detail: "Pending charter records cap at 4,096B subject, 8,192B contract and correlation, and 32,768B retained history, requiring paired Roll claim/sanction custody and Core future capacity before exposing production transfer.",
+    },
+  ];
+  return {
+    namespace: "roll.charter_pending.v1",
+    charterActionsCount: 4,
+    maxSubjectBytes: 4096,
+    maxOfferSeconds: 86400,
+    maxSettlementIcSeconds: 259200,
+    maxOwnershipGeneration: 65537,
+    maxContractBytes: 8192,
+    maxCorrelationBytes: 8192,
+    maxHistoryBytes: 32768,
+    requiresPairedRollCustodyAndCoreCapacity: true,
+    buyerFundingUsesExistingEconomyJournal: true,
+    rules,
+    status: "economy_charter_transfer_pending_rules_ready",
+    statusLabel: "4 Roll Actions · 86,400s Offer · 259,200s IC Settle · Gen 65,537 · 4K/8K/32K Caps",
+    advisoryNote:
+      "Pending mind charter transfers execute 4 Roll actions (offer, fund, settle, refund) under roll.charter_pending.v1 with an 86,400s offer window, 259,200s IC settlement cap, 65,537 generation ceiling, and 4 KiB/8 KiB/32 KiB canonical bounds.",
+    checkMindsCommand: "+minds",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface EconomyManagedPaidResaleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyManagedPaidResaleRulesPlan {
+  namespace: string;
+  resaleActionsCount: number;
+  maxOfferSeconds: number;
+  settlementIcSeconds: number;
+  maxHolderGeneration: number;
+  maxSubjectBytes: number;
+  maxCorrelationBytes: number;
+  maxContractBytes: number;
+  maxHistoryBytes: number;
+  sourceFreeResaleRespectsRegistryTermRevocation: boolean;
+  offerFloorSharedWithKernelPlayerWaitAudit: boolean;
+  rules: EconomyManagedPaidResaleRuleRow[];
+  status: "economy_managed_paid_resale_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildEconomyManagedPaidResaleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyManagedPaidResaleRulesPlan {
+  const rules: EconomyManagedPaidResaleRuleRow[] = [
+    {
+      id: "five_market_paid_resale_actions_and_kernel_shared_28_hour_offer_floor",
+      label: "5 Paid Resale Actions & Kernel-Shared 28-Hour (100,800s) Offer Floor",
+      valueText: "5 actions (offer, accept, fund, settle, refund) · 100,800s real offer (28h) · 259,200s IC settle",
+      detail: "Source-free paid license resales step through 5 market actions under market.paid_resale.v1 with a 100,800s (28 real hours / 28 IC days at 24:1) offer ceiling shared directly with the kernel offer audit and a 259,200s IC settlement window.",
+    },
+    {
+      id: "holder_generation_65537_cap_and_roll_registry_term_revocation_guard",
+      label: "65,537 Holder Generation Cap & Roll Registry Term Revocation Guard",
+      valueText: "Max 65,537 holder generation · Honors roll registry_term_revocation (v1) · Zero standalone authority",
+      detail: "Resale chains cap holder generations at 65,537 while honoring Roll registry_term_revocation actions; structural resale values alone grant no holder, claim, service, or registry authority without full journal reconstruction.",
+    },
+    {
+      id: "canonical_resale_payload_caps_bound_subject_contract_correlation_and_history",
+      label: "Canonical Paid-Resale Caps Bound Subject, Contract, Correlation & History",
+      valueText: "8 KiB subject · 16 KiB contract · 16 KiB correlation · 32 KiB retained resale history",
+      detail: "Every resale artifact enforces deterministic size limits of 8,192B subject, 16,384B contract, 16,384B correlation, and 32,768B retained history across both birth and renewal holder bases.",
+    },
+  ];
+  return {
+    namespace: "market.paid_resale.v1",
+    resaleActionsCount: 5,
+    maxOfferSeconds: 100800,
+    settlementIcSeconds: 259200,
+    maxHolderGeneration: 65537,
+    maxSubjectBytes: 8192,
+    maxCorrelationBytes: 16384,
+    maxContractBytes: 16384,
+    maxHistoryBytes: 32768,
+    sourceFreeResaleRespectsRegistryTermRevocation: true,
+    offerFloorSharedWithKernelPlayerWaitAudit: true,
+    rules,
+    status: "economy_managed_paid_resale_rules_ready",
+    statusLabel: "5 Resale Actions · 100,800s (28h) Offer · 259,200s IC Settle · Gen 65,537 · 8K/16K/32K",
+    advisoryNote:
+      "Source-free paid mind license resales run 5 market actions under market.paid_resale.v1 with a kernel-shared 100,800s (28h) offer cap, 259,200s IC settlement, 65,537 holder generation limit, Roll revocation checks, and 8 KiB/16 KiB/32 KiB bounds.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}

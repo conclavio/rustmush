@@ -593,6 +593,8 @@ import {
   buildMarketServiceBoardRulesAdvisor,
   buildEconomyManagedEntitlementRulesAdvisor,
   buildEconomyManagedCoverageRulesAdvisor,
+  buildEconomyCharterTransferPendingRulesAdvisor,
+  buildEconomyManagedPaidResaleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13308,5 +13310,45 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cov.checkShipCommand).toBe("+ship");
     expect(cov.checkCreditCommand).toBe("+credit");
     expect(cov.checkYardCommand).toBe("+yard");
+  });
+
+  it("Wave YU: exposes Pending Mind Charter Transfer and Source-Free Paid License Resale rules", () => {
+    // 1. Pending Mind Charter Transfer Rules
+    const mch = buildEconomyCharterTransferPendingRulesAdvisor({});
+    expect(mch.status).toBe("economy_charter_transfer_pending_rules_ready");
+    expect(mch.namespace).toBe("roll.charter_pending.v1");
+    expect(mch.charterActionsCount).toBe(4);
+    expect(mch.maxSubjectBytes).toBe(4096);
+    expect(mch.maxOfferSeconds).toBe(86400);
+    expect(mch.maxSettlementIcSeconds).toBe(259200);
+    expect(mch.maxOwnershipGeneration).toBe(65537);
+    expect(mch.maxContractBytes).toBe(8192);
+    expect(mch.maxCorrelationBytes).toBe(8192);
+    expect(mch.maxHistoryBytes).toBe(32768);
+    expect(mch.requiresPairedRollCustodyAndCoreCapacity).toBe(true);
+    expect(mch.buyerFundingUsesExistingEconomyJournal).toBe(true);
+    expect(mch.rules).toHaveLength(3);
+    expect(mch.checkMindsCommand).toBe("+minds");
+    expect(mch.checkCreditCommand).toBe("+credit");
+    expect(mch.checkMarketCommand).toBe("+market");
+
+    // 2. Source-Free Paid License Resale Rules
+    const mpr = buildEconomyManagedPaidResaleRulesAdvisor({});
+    expect(mpr.status).toBe("economy_managed_paid_resale_rules_ready");
+    expect(mpr.namespace).toBe("market.paid_resale.v1");
+    expect(mpr.resaleActionsCount).toBe(5);
+    expect(mpr.maxOfferSeconds).toBe(100800);
+    expect(mpr.settlementIcSeconds).toBe(259200);
+    expect(mpr.maxHolderGeneration).toBe(65537);
+    expect(mpr.maxSubjectBytes).toBe(8192);
+    expect(mpr.maxCorrelationBytes).toBe(16384);
+    expect(mpr.maxContractBytes).toBe(16384);
+    expect(mpr.maxHistoryBytes).toBe(32768);
+    expect(mpr.sourceFreeResaleRespectsRegistryTermRevocation).toBe(true);
+    expect(mpr.offerFloorSharedWithKernelPlayerWaitAudit).toBe(true);
+    expect(mpr.rules).toHaveLength(3);
+    expect(mpr.checkMindsCommand).toBe("+minds");
+    expect(mpr.checkMarketCommand).toBe("+market");
+    expect(mpr.checkCreditCommand).toBe("+credit");
   });
 });
