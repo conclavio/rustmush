@@ -34462,6 +34462,58 @@ namespace TacSim.UI
             plan.Rules.Add(new InventoryPoolGuardRuleRow { Id = "two_point_lookup_reservation_guard_eliminates_scan_cliff_and_cross_owner_spoofing", Label = "O(1) 2-Lookup Reservation Guard Eliminates Budget Cliff & Cross-Owner Spoofs", ValueText = "2 point lookups (reservation_index -> book) · Rejects wrong owner, bumped revision, or terminal state", Detail = "The inventory reservation guard resolves a reservation's book through a companion index in two point lookups (eliminating book-scan budget cliffs) and returns false for foreign providers, missing records, stale revisions, or non-Held states." });
             return plan;
         }
+
+        public static TacticsUnitBoundsRulesPlan BuildTacticsUnitBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsUnitBoundsRulesPlan
+            {
+                TacticalIdMax = 64,
+                MaxUnitCatalogDefinitions = 4096,
+                MaxUnitCatalogBytes = 33554432,
+                MaxUnitSpecBytes = 1048576,
+                MaxUnitSections = 256,
+                MaxUnitFacets = 1024,
+                MaxUnitSlots = 2048,
+                MaxUnitCells = 8192,
+                MaxUnitComponents = 4096,
+                MaxUnitCapabilities = 4096,
+                MaxUnitMobilityModes = 128,
+                FlatMutationPlanAppliesAtomicallyOnScratchClone = true,
+                StrictCanonicalWireRejectsNonCanonicalIds = true,
+                Status = "tactics_unit_bounds_pipeline_rules_ready",
+                StatusLabel = "256 Sections · 8,192 Cells · 4,096 Components · 128 Mobility Modes · Atomic Scratch-Clone Apply",
+                AdvisoryNote = "TacticalUnit bounds structural anatomy (256 sections, 1,024 facets, 2,048 slots, 8,192 cells, 4,096 components/capabilities, 128 mobility modes, 1 MiB spec, 32 MiB catalog, 64B canonical IDs) and applies flat ruleset damage plans atomically on a scratch clone without mutating mobility topology.",
+                CheckBayCommand = "+bay ship",
+                CheckTvCommand = "+tv",
+                CheckYardCommand = "+yard"
+            };
+            plan.Rules.Add(new TacticsUnitBoundsRuleRow { Id = "bounded_tactical_unit_anatomy_catalog_and_64_byte_canonical_ids", Label = "Bounded Unit Anatomy (256 Sections .. 8,192 Cells), 32 MiB Catalog & 64B IDs", ValueText = "64B IDs · 4,096 catalog defs (32 MiB) · 1 MiB spec · 256 sections · 1,024 facets · 2,048 slots · 8,192 cells", Detail = "Each TacticalUnit enforces strict structural ceilings (256 sections, 1,024 facets, 2,048 slots, 8,192 scalar cells, 4,096 components, 4,096 capabilities, 128 mobility modes, 1 MiB spec, 32 MiB / 4,096-definition catalog) with strict canonical 64-byte ASCII IDs on wire loads." });
+            plan.Rules.Add(new TacticsUnitBoundsRuleRow { Id = "flat_untrusted_mutation_plan_validated_and_applied_atomically_on_scratch_clone", Label = "Flat Damage Plans Apply Atomically on Scratch Clone (Refusal = Zero Write)", ValueText = "Closed verb alphabet · Open ruleset nouns · Scratch-clone apply rolls back on any error", Detail = "Rulesets author flat UnitMutationPlans expanding every cascade explicitly; the engine validates every referent and scalar bound on a scratch clone so any buggy plan returns a typed refusal with zero partial writes." });
+            plan.Rules.Add(new TacticsUnitBoundsRuleRow { Id = "damage_never_mutates_mobility_topology_using_capability_revocation_instead", Label = "Damage Never Edits Mobility Topology — Capability Revocation & Opaque Cells", ValueText = "MobilityProfile stays intact · Total mobility loss revokes tactics.mobility capability", Detail = "The tactical core standardizes bounded containers rather than armor or heat formulas, and damage never mutates MobilityProfile topology — total immobilization revokes the tactics.mobility capability while partial degradation updates opaque scalar cells." });
+            return plan;
+        }
+
+        public static TacticsUnitViewProjectionRulesPlan BuildTacticsUnitViewProjectionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsUnitViewProjectionRulesPlan
+            {
+                MaxUnitViewBytes = 262144,
+                MaxUnitAudience = 64,
+                ThreeReadersShareOneProjection = true,
+                AuthorityCheckedBeforeExistenceHidingUnauthorizedMissingDeployed = true,
+                PrivateRulesAndAssetIdsStrippedFromWire = true,
+                Status = "tactics_unit_view_projection_rules_ready",
+                StatusLabel = "1 Unified UnitView · 256 KiB Soft Cap · 64 Viewers · Authority-First Refusal",
+                AdvisoryNote = "A single UnitView projection feeds unit panels, text inspection, and tactics.vitals within a 256 KiB soft byte budget (truncating gracefully below the 1 MiB cliff) and 64-viewer fan-out cap, stripping private rules and asset IDs while checking authority before existence.",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new TacticsUnitViewProjectionRuleRow { Id = "single_unit_view_projection_serves_panel_text_and_vitals_feed", Label = "One UnitView Serves Unit Panel, Text Inspection & Vitals Feed", ValueText = "3 readers from 1 projection · Private rules & asset object IDs stripped to presence bits", Detail = "The tactics.unit keyframe, text unit inspection, and tactics.vitals feed all render from one UnitView built through accessors so they never disagree, keeping private rules bodies off the wire and reducing component economic assets to presence bits." });
+            plan.Rules.Add(new TacticsUnitViewProjectionRuleRow { Id = "soft_256kib_view_budget_truncates_gracefully_and_caps_audience_at_64", Label = "256 KiB Soft Keyframe Budget (Graceful Truncation) & 64-Viewer Fan-Out", ValueText = "256 KiB soft budget under 1 MiB hard frame cap · Truncated flag · Max 64 stationed viewers", Detail = "Each unit keyframe enforces a 256 KiB (262,144-byte) soft budget well under the 1 MiB frame cliff — stopping cleanly with a truncated flag instead of going dark — while after-action deltas fan out to at most 64 stationed viewers." });
+            plan.Rules.Add(new TacticsUnitViewProjectionRuleRow { Id = "authority_first_existence_hiding_refusal_and_unnamed_null_keyframe", Label = "Authority-First Existence-Hiding Refusal & Silent Deployed Exclusion", ValueText = "Unauthorized, missing, non-unit, or deployed all collapse to one refusal · Unnamed query returns null", Detail = "Named queries check stationed, controller, or staff authority before existence and omit deployed units silently so strangers cannot probe dbrefs, whereas unnamed auto-subscribed queries return a quiet null keyframe when no unit is active." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49445,6 +49497,62 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckMarketCommand = "+market";
         public string CheckWorksCommand = "+works";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class TacticsUnitBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsUnitBoundsRulesPlan
+    {
+        public int TacticalIdMax = 64;
+        public int MaxUnitCatalogDefinitions = 4096;
+        public int MaxUnitCatalogBytes = 33554432;
+        public int MaxUnitSpecBytes = 1048576;
+        public int MaxUnitSections = 256;
+        public int MaxUnitFacets = 1024;
+        public int MaxUnitSlots = 2048;
+        public int MaxUnitCells = 8192;
+        public int MaxUnitComponents = 4096;
+        public int MaxUnitCapabilities = 4096;
+        public int MaxUnitMobilityModes = 128;
+        public bool FlatMutationPlanAppliesAtomicallyOnScratchClone = true;
+        public bool StrictCanonicalWireRejectsNonCanonicalIds = true;
+        public List<TacticsUnitBoundsRuleRow> Rules { get; } = new List<TacticsUnitBoundsRuleRow>();
+        public string Status = "tactics_unit_bounds_pipeline_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckTvCommand = "+tv";
+        public string CheckYardCommand = "+yard";
+    }
+
+    public sealed class TacticsUnitViewProjectionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsUnitViewProjectionRulesPlan
+    {
+        public int MaxUnitViewBytes = 262144;
+        public int MaxUnitAudience = 64;
+        public bool ThreeReadersShareOneProjection = true;
+        public bool AuthorityCheckedBeforeExistenceHidingUnauthorizedMissingDeployed = true;
+        public bool PrivateRulesAndAssetIdsStrippedFromWire = true;
+        public List<TacticsUnitViewProjectionRuleRow> Rules { get; } = new List<TacticsUnitViewProjectionRuleRow>();
+        public string Status = "tactics_unit_view_projection_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
         public string CheckBayCommand = "+bay ship";
     }
 }

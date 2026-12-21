@@ -57902,3 +57902,143 @@ export function buildInventoryPoolGuardRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface TacticsUnitBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsUnitBoundsRulesPlan {
+  tacticalIdMax: number;
+  maxUnitCatalogDefinitions: number;
+  maxUnitCatalogBytes: number;
+  maxUnitSpecBytes: number;
+  maxUnitSections: number;
+  maxUnitFacets: number;
+  maxUnitSlots: number;
+  maxUnitCells: number;
+  maxUnitComponents: number;
+  maxUnitCapabilities: number;
+  maxUnitMobilityModes: number;
+  flatMutationPlanAppliesAtomicallyOnScratchClone: boolean;
+  strictCanonicalWireRejectsNonCanonicalIds: boolean;
+  rules: TacticsUnitBoundsRuleRow[];
+  status: "tactics_unit_bounds_pipeline_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkTvCommand: string;
+  checkYardCommand: string;
+}
+
+export function buildTacticsUnitBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsUnitBoundsRulesPlan {
+  const rules: TacticsUnitBoundsRuleRow[] = [
+    {
+      id: "bounded_tactical_unit_anatomy_catalog_and_64_byte_canonical_ids",
+      label: "Bounded Unit Anatomy (256 Sections .. 8,192 Cells), 32 MiB Catalog & 64B IDs",
+      valueText: "64B IDs · 4,096 catalog defs (32 MiB) · 1 MiB spec · 256 sections · 1,024 facets · 2,048 slots · 8,192 cells",
+      detail: "Each TacticalUnit enforces strict structural ceilings (256 sections, 1,024 facets, 2,048 slots, 8,192 scalar cells, 4,096 components, 4,096 capabilities, 128 mobility modes, 1 MiB spec, 32 MiB / 4,096-definition catalog) with strict canonical 64-byte ASCII IDs on wire loads.",
+    },
+    {
+      id: "flat_untrusted_mutation_plan_validated_and_applied_atomically_on_scratch_clone",
+      label: "Flat Damage Plans Apply Atomically on Scratch Clone (Refusal = Zero Write)",
+      valueText: "Closed verb alphabet · Open ruleset nouns · Scratch-clone apply rolls back on any error",
+      detail: "Rulesets author flat UnitMutationPlans expanding every cascade explicitly; the engine validates every referent and scalar bound on a scratch clone so any buggy plan returns a typed refusal with zero partial writes.",
+    },
+    {
+      id: "damage_never_mutates_mobility_topology_using_capability_revocation_instead",
+      label: "Damage Never Edits Mobility Topology — Capability Revocation & Opaque Cells",
+      valueText: "MobilityProfile stays intact · Total mobility loss revokes tactics.mobility capability",
+      detail: "The tactical core standardizes bounded containers rather than armor or heat formulas, and damage never mutates MobilityProfile topology — total immobilization revokes the tactics.mobility capability while partial degradation updates opaque scalar cells.",
+    },
+  ];
+  return {
+    tacticalIdMax: 64,
+    maxUnitCatalogDefinitions: 4096,
+    maxUnitCatalogBytes: 33554432,
+    maxUnitSpecBytes: 1048576,
+    maxUnitSections: 256,
+    maxUnitFacets: 1024,
+    maxUnitSlots: 2048,
+    maxUnitCells: 8192,
+    maxUnitComponents: 4096,
+    maxUnitCapabilities: 4096,
+    maxUnitMobilityModes: 128,
+    flatMutationPlanAppliesAtomicallyOnScratchClone: true,
+    strictCanonicalWireRejectsNonCanonicalIds: true,
+    rules,
+    status: "tactics_unit_bounds_pipeline_rules_ready",
+    statusLabel: "256 Sections · 8,192 Cells · 4,096 Components · 128 Mobility Modes · Atomic Scratch-Clone Apply",
+    advisoryNote:
+      "TacticalUnit bounds structural anatomy (256 sections, 1,024 facets, 2,048 slots, 8,192 cells, 4,096 components/capabilities, 128 mobility modes, 1 MiB spec, 32 MiB catalog, 64B canonical IDs) and applies flat ruleset damage plans atomically on a scratch clone without mutating mobility topology.",
+    checkBayCommand: "+bay ship",
+    checkTvCommand: "+tv",
+    checkYardCommand: "+yard",
+  };
+}
+
+export interface TacticsUnitViewProjectionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsUnitViewProjectionRulesPlan {
+  maxUnitViewBytes: number;
+  maxUnitAudience: number;
+  threeReadersShareOneProjection: boolean;
+  authorityCheckedBeforeExistenceHidingUnauthorizedMissingDeployed: boolean;
+  privateRulesAndAssetIdsStrippedFromWire: boolean;
+  rules: TacticsUnitViewProjectionRuleRow[];
+  status: "tactics_unit_view_projection_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildTacticsUnitViewProjectionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsUnitViewProjectionRulesPlan {
+  const rules: TacticsUnitViewProjectionRuleRow[] = [
+    {
+      id: "single_unit_view_projection_serves_panel_text_and_vitals_feed",
+      label: "One UnitView Serves Unit Panel, Text Inspection & Vitals Feed",
+      valueText: "3 readers from 1 projection · Private rules & asset object IDs stripped to presence bits",
+      detail: "The tactics.unit keyframe, text unit inspection, and tactics.vitals feed all render from one UnitView built through accessors so they never disagree, keeping private rules bodies off the wire and reducing component economic assets to presence bits.",
+    },
+    {
+      id: "soft_256kib_view_budget_truncates_gracefully_and_caps_audience_at_64",
+      label: "256 KiB Soft Keyframe Budget (Graceful Truncation) & 64-Viewer Fan-Out",
+      valueText: "256 KiB soft budget under 1 MiB hard frame cap · Truncated flag · Max 64 stationed viewers",
+      detail: "Each unit keyframe enforces a 256 KiB (262,144-byte) soft budget well under the 1 MiB frame cliff — stopping cleanly with a truncated flag instead of going dark — while after-action deltas fan out to at most 64 stationed viewers.",
+    },
+    {
+      id: "authority_first_existence_hiding_refusal_and_unnamed_null_keyframe",
+      label: "Authority-First Existence-Hiding Refusal & Silent Deployed Exclusion",
+      valueText: "Unauthorized, missing, non-unit, or deployed all collapse to one refusal · Unnamed query returns null",
+      detail: "Named queries check stationed, controller, or staff authority before existence and omit deployed units silently so strangers cannot probe dbrefs, whereas unnamed auto-subscribed queries return a quiet null keyframe when no unit is active.",
+    },
+  ];
+  return {
+    maxUnitViewBytes: 262144,
+    maxUnitAudience: 64,
+    threeReadersShareOneProjection: true,
+    authorityCheckedBeforeExistenceHidingUnauthorizedMissingDeployed: true,
+    privateRulesAndAssetIdsStrippedFromWire: true,
+    rules,
+    status: "tactics_unit_view_projection_rules_ready",
+    statusLabel: "1 Unified UnitView · 256 KiB Soft Cap · 64 Viewers · Authority-First Refusal",
+    advisoryNote:
+      "A single UnitView projection feeds unit panels, text inspection, and tactics.vitals within a 256 KiB soft byte budget (truncating gracefully below the 1 MiB cliff) and 64-viewer fan-out cap, stripping private rules and asset IDs while checking authority before existence.",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkBayCommand: "+bay ship",
+  };
+}

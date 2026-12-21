@@ -650,6 +650,8 @@
     buildTacticsIcCustodyRulesAdvisor,
     buildInventoryRecordLineageRulesAdvisor,
     buildInventoryPoolGuardRulesAdvisor,
+    buildTacticsUnitBoundsRulesAdvisor,
+    buildTacticsUnitViewProjectionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4512,6 +4514,12 @@
   );
   const liveInventoryPoolGuardRules = $derived(
     buildInventoryPoolGuardRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsUnitBoundsRules = $derived(
+    buildTacticsUnitBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsUnitViewProjectionRules = $derived(
+    buildTacticsUnitViewProjectionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25319,6 +25327,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryPoolGuardRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>TacticalUnit Structural Bounds &amp; Scratch-Clone Pipeline (8,192 Cells)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsUnitBoundsRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsUnitBoundsRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsUnitBoundsRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactical unit structural bounds 256 sections 1024 facets 2048 slots 8192 cells 4096 components 128 mobility modes atomic scratch clone damage pipeline and canonical ids rules">
+                  <div class="order-card-head">
+                    <strong>Unit Anatomy Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsUnitBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsUnitBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Single-Source UnitView Projection &amp; 256 KiB Cap (64 Viewers)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsUnitViewProjectionRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsUnitViewProjectionRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsUnitViewProjectionRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="single source unit view projection panel text and vitals feed 256 kib soft byte budget 64 viewer cap authority first existence hiding refusal and private rule redaction rules">
+                  <div class="order-card-head">
+                    <strong>UnitView Projection</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsUnitViewProjectionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsUnitViewProjectionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
