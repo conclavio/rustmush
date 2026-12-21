@@ -36247,6 +36247,51 @@ namespace TacSim.UI
             plan.Rules.Add(new PropagationDispatchQueueRuleRow { Id = "source_withdrawal_is_durable_acknowledgment_and_unavailable_retains_receipts", Label = "Source Withdrawal Acts As Durable Acknowledgment; Unavailable Retains Receipts", ValueText = "Sources hold intents until terminal envelope · Unavailable snapshot retains all receipts", Detail = "Envelopes retain terminal receipts until the source withdraws its intent (the durable acknowledgment for completion or cancellation), and any unavailable source snapshot leaves every existing receipt untouched." });
             return plan;
         }
+
+        public static CampaignCompiledDeclareRulesPlan BuildCampaignCompiledDeclareRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignCompiledDeclareRulesPlan
+            {
+                MaxOperationsPerIssuer = 32,
+                MaxWorldOperations = 512,
+                NoticeMinDaysIc = 28,
+                NoticeMaxDaysIc = 84,
+                MinWindowSecs = 1,
+                BornActivatedOnlyAfterBondPlaced = true,
+                AllocatorPersistedAndNeverReissuedOnRefusal = true,
+                Status = "campaign_compiled_declare_rules_ready",
+                StatusLabel = "32 Live/Issuer · 512 World · 28-84d Notice · Bond Before Write · Born Activated",
+                AdvisoryNote = "Compiled campaign declarations cap each declarer at 32 live operations (512 world) with 28-to-84 IC day notice windows, place the bond hold before writing an Activated operation, and never reissue a minted ID after refusal.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new CampaignCompiledDeclareRuleRow { Id = "born_activated_only_after_bond_hold_places_on_declarers_account", Label = "Operation Born Activated Only After Bond Hold Places On Declarer Account", ValueText = "Object or Organization declarer · Bond hold placed first -> Activated", Detail = "Compiled-owner declaration validates accounts and stakes, freezes terms with the consent hash, places the bond hold on the declarer's own account first, and writes the operation born Activated so no funded operation stands Declared without a hold." });
+            plan.Rules.Add(new CampaignCompiledDeclareRuleRow { Id = "issuer_cap_world_cap_and_notice_window_band_bounds", Label = "Enforces 32 Live Ops/Issuer, 512 World Cap & 28-84 IC Day Notice Band", ValueText = "Max 32 live/issuer · Max 512 world · Notice 28..=84 IC days · Window >= 1 s", Detail = "Every compiled declaration enforces the 32-operation live per-issuer cap, 512-operation world limit with terminal pruning, 28-to-84 IC day defender notice band, and a minimum 1-second active window." });
+            plan.Rules.Add(new CampaignCompiledDeclareRuleRow { Id = "monotonic_allocator_persists_on_refusal_and_never_writes_unfunded_ops", Label = "Refusal Writes Zero Operation Record While Persisting Monotonic Allocator", ValueText = "Unfunded or invalid terms write nothing · Minted OperationId never reissued", Detail = "If terms, bond accounts, stakes, or economy placement fail, declare_and_activate writes no operation document while keeping the advanced allocator on disk so a minted OperationId is never reissued." });
+            return plan;
+        }
+
+        public static HousingHomeInvariantRulesPlan BuildHousingHomeInvariantRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingHomeInvariantRulesPlan
+            {
+                EnclosingRoomOutcomesCount = 3,
+                GuestsNeverHomedOnActivate = true,
+                OutsideHomeCarveOutPreservesSecondLease = true,
+                CycleOrDepthOverflowFailsClosedToAnchorForClear = true,
+                Status = "housing_home_invariant_rules_ready",
+                StatusLabel = "Tenants-Only Home · Guests Never Homed · Outside-Lease Safe · Cycle Fails Closed",
+                AdvisoryNote = "Housing enforces a 1:1 Obj.home invariant so destroy dispersal never returns evicted tenants to a former home: only tenants are homed on Active, end sweeps spare outside second leases, and container cycles fail closed to clear.",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new HousingHomeInvariantRuleRow { Id = "tenants_only_homed_on_activate_never_guests", Label = "Obj.home Follows Tenancy 1:1 - Only Tenants Homed On Activate, Never Guests", ValueText = "homed_on_activate = tenants only · Guests hold invitations, never residence", Detail = "Because destroy dispersal bypasses access hooks via raw move_to, housing points Obj.home at the property anchor strictly for tenants on Active and never homes guests onto someone else's residence." });
+            plan.Rules.Add(new HousingHomeInvariantRuleRow { Id = "tenancy_end_sweep_clears_inside_pointers_while_sparing_second_leases", Label = "End Sweep Clears Anchor & Room Pointers While Sparing Outside Second Leases", ValueText = "Anchor always counts inside (even GOING) · Outside carve-out keeps other leases", Detail = "On tenancy end, to_unhome_on_end clears every tracked homed pointer and roster member resolving inside the anchor or property rooms while leaving intact pointers already homed outside on a second live lease." });
+            plan.Rules.Add(new HousingHomeInvariantRuleRow { Id = "transitive_container_walk_fails_closed_on_cycle_or_depth_overflow", Label = "Transitive Container Walk Fails Closed On Cycle Or Depth Overflow", ValueText = "3 enclosing outcomes (Room, Unlocated, LimitOrCycle) · LimitOrCycle -> anchor clear", Detail = "Resolving effective_home_room walks enclosing containers to catch items homed in spare rooms or boxes, treating cycles or depth overflows as inside-anchor must-clear so departing items disperse to Limbo." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53160,5 +53205,54 @@ namespace TacSim.UI
         public string CheckRelayPairCommand = "+relaypair";
         public string CheckRelayFleetCommand = "+relayfleet";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class CampaignCompiledDeclareRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignCompiledDeclareRulesPlan
+    {
+        public int MaxOperationsPerIssuer = 32;
+        public int MaxWorldOperations = 512;
+        public int NoticeMinDaysIc = 28;
+        public int NoticeMaxDaysIc = 84;
+        public int MinWindowSecs = 1;
+        public bool BornActivatedOnlyAfterBondPlaced = true;
+        public bool AllocatorPersistedAndNeverReissuedOnRefusal = true;
+        public List<CampaignCompiledDeclareRuleRow> Rules { get; } = new List<CampaignCompiledDeclareRuleRow>();
+        public string Status = "campaign_compiled_declare_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class HousingHomeInvariantRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingHomeInvariantRulesPlan
+    {
+        public int EnclosingRoomOutcomesCount = 3;
+        public bool GuestsNeverHomedOnActivate = true;
+        public bool OutsideHomeCarveOutPreservesSecondLease = true;
+        public bool CycleOrDepthOverflowFailsClosedToAnchorForClear = true;
+        public List<HousingHomeInvariantRuleRow> Rules { get; } = new List<HousingHomeInvariantRuleRow>();
+        public string Status = "housing_home_invariant_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
     }
 }

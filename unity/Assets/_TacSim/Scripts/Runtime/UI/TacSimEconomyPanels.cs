@@ -3154,6 +3154,12 @@ namespace TacSim.UI
         private Button _prpDspPairBtn;
         private Button _prpDspFleetBtn;
         private Button _prpDspPlansBtn;
+        private Button _cmpDclPlansBtn;
+        private Button _cmpDclCoopBtn;
+        private Button _cmpDclCreditBtn;
+        private Button _hsgHomCoopBtn;
+        private Button _hsgHomCreditBtn;
+        private Button _hsgHomShipBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3252,6 +3258,8 @@ namespace TacSim.UI
         public RollRegistryRecallFenceRulesPlan LatestRollRegistryRecallFenceRules { get; private set; }
         public HousingAccessPredicateRulesPlan LatestHousingAccessPredicateRules { get; private set; }
         public PropagationDispatchQueueRulesPlan LatestPropagationDispatchQueueRules { get; private set; }
+        public CampaignCompiledDeclareRulesPlan LatestCampaignCompiledDeclareRules { get; private set; }
+        public HousingHomeInvariantRulesPlan LatestHousingHomeInvariantRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6196,6 +6204,12 @@ namespace TacSim.UI
                 "prp_dsp_pair" => _prpDspPairBtn,
                 "prp_dsp_fleet" => _prpDspFleetBtn,
                 "prp_dsp_plans" => _prpDspPlansBtn,
+                "cmp_dcl_plans" => _cmpDclPlansBtn,
+                "cmp_dcl_coop" => _cmpDclCoopBtn,
+                "cmp_dcl_credit" => _cmpDclCreditBtn,
+                "hsg_hom_coop" => _hsgHomCoopBtn,
+                "hsg_hom_credit" => _hsgHomCreditBtn,
+                "hsg_hom_ship" => _hsgHomShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9867,6 +9881,14 @@ namespace TacSim.UI
             _prpDspPairBtn = null;
             _prpDspFleetBtn = null;
             _prpDspPlansBtn = null;
+            LatestCampaignCompiledDeclareRules = null;
+            LatestHousingHomeInvariantRules = null;
+            _cmpDclPlansBtn = null;
+            _cmpDclCoopBtn = null;
+            _cmpDclCreditBtn = null;
+            _hsgHomCoopBtn = null;
+            _hsgHomCreditBtn = null;
+            _hsgHomShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -17065,6 +17087,14 @@ namespace TacSim.UI
             _prpDspPairBtn = null;
             _prpDspFleetBtn = null;
             _prpDspPlansBtn = null;
+            LatestCampaignCompiledDeclareRules = null;
+            LatestHousingHomeInvariantRules = null;
+            _cmpDclPlansBtn = null;
+            _cmpDclCoopBtn = null;
+            _cmpDclCreditBtn = null;
+            _hsgHomCoopBtn = null;
+            _hsgHomCreditBtn = null;
+            _hsgHomShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -28319,6 +28349,36 @@ namespace TacSim.UI
                 SetRect(_prpDspFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prpDspPlansBtn = CreateButton(dspcZu.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dspPlansCmdZu));
                 SetRect(_prpDspPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCampaignCompiledDeclareRules = TacSimEconomyParsers.BuildCampaignCompiledDeclareRulesAdvisor(tradeForIndustry);
+                var dclZv = LatestCampaignCompiledDeclareRules;
+                var dclcZv = CreateCardRow(_industryOrderCardsRoot, "CampaignCompiledDeclareRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var dcllZv = CreateText(dclcZv.transform, $"[OP DCL: {dclZv.StatusLabel}] {dclZv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dcllZv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dclPlansCmdZv = dclZv.CheckPlansCommand;
+                string dclCoopCmdZv = dclZv.CheckCoopCommand;
+                string dclCreditCmdZv = dclZv.CheckCreditCommand;
+                _cmpDclPlansBtn = CreateButton(dclcZv.transform, "PLANS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(dclPlansCmdZv));
+                SetRect(_cmpDclPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cmpDclCoopBtn = CreateButton(dclcZv.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dclCoopCmdZv));
+                SetRect(_cmpDclCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cmpDclCreditBtn = CreateButton(dclcZv.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dclCreditCmdZv));
+                SetRect(_cmpDclCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHousingHomeInvariantRules = TacSimEconomyParsers.BuildHousingHomeInvariantRulesAdvisor(tradeForIndustry);
+                var homZv = LatestHousingHomeInvariantRules;
+                var homcZv = CreateCardRow(_industryOrderCardsRoot, "HousingHomeInvariantRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var homlZv = CreateText(homcZv.transform, $"[HOM INV: {homZv.StatusLabel}] {homZv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(homlZv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string homCoopCmdZv = homZv.CheckCoopCommand;
+                string homCreditCmdZv = homZv.CheckCreditCommand;
+                string homShipCmdZv = homZv.CheckShipCommand;
+                _hsgHomCoopBtn = CreateButton(homcZv.transform, "COOP", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(homCoopCmdZv));
+                SetRect(_hsgHomCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hsgHomCreditBtn = CreateButton(homcZv.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(homCreditCmdZv));
+                SetRect(_hsgHomCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hsgHomShipBtn = CreateButton(homcZv.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(homShipCmdZv));
+                SetRect(_hsgHomShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

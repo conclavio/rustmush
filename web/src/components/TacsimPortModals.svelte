@@ -722,6 +722,8 @@
     buildRollRegistryRecallFenceRulesAdvisor,
     buildHousingAccessPredicateRulesAdvisor,
     buildPropagationDispatchQueueRulesAdvisor,
+    buildCampaignCompiledDeclareRulesAdvisor,
+    buildHousingHomeInvariantRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4800,6 +4802,12 @@
   );
   const livePropagationDispatchQueueRules = $derived(
     buildPropagationDispatchQueueRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignCompiledDeclareRules = $derived(
+    buildCampaignCompiledDeclareRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingHomeInvariantRules = $derived(
+    buildHousingHomeInvariantRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27335,6 +27343,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationDispatchQueueRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Compiled-Owner Declare-and-Activate Operation Bond (32/Issuer · 28-84d Notice)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignCompiledDeclareRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignCompiledDeclareRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignCompiledDeclareRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign compiled owner declare and activate max 32 live operations per issuer 512 world cap 28 to 84 ic day notice band bond placed before write and monotonic allocator never reissued">
+                  <div class="order-card-head">
+                    <strong>Compiled Operation Declare</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignCompiledDeclareRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignCompiledDeclareRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Housing Obj.home 1:1 Tenancy Invariant &amp; Dispersal (Tenants Only · Cycle Safe)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingHomeInvariantRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingHomeInvariantRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingHomeInvariantRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing obj home one to one tenancy invariant tenants only homed on activate guests never homed outside second lease carve out and container cycle fails closed to clear">
+                  <div class="order-card-head">
+                    <strong>Tenancy Home Invariant</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingHomeInvariantRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingHomeInvariantRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
