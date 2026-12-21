@@ -1,7 +1,8 @@
 // Unity Content Studio Cast Pack Audit, Lore-Pool Coverage Matrix & Pack-Wide
-// Interface Command Synchronizer — parity with web/src/lib/content/cast-pack-audit.ts (PR 39).
+// Interface Command Synchronizer — parity with web/src/lib/content/cast-pack-audit.ts (PR 39 + PR 253).
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -1284,6 +1285,379 @@ namespace TacSim.UI
                     ? $"Healed cast pack ({totalActions} action(s): Grade {before.Grade} {before.ReadinessScore}% -> Grade {after.Grade} {after.ReadinessScore}%)."
                     : "Cast pack already satisfies all auto-fixable release gates.",
             };
+        }
+
+        public sealed class StudioCatalogHubStaffingRow
+        {
+            public string PackId = string.Empty;
+            public string StationName = string.Empty;
+            public bool HasPort;
+            public int RoomCount;
+            public int StorefrontCount;
+            public int NpcCount;
+            public int StationRoleCount;
+            public int CrewCount;
+            public int PassengerCount;
+            public int QuestGiverCount;
+            public int CodeBoundCount;
+            public double StaffingRatio;
+            public string Status = "staffed"; // "unstaffed" | "understaffed" | "staffed"
+            public string RecommendedAction = string.Empty;
+        }
+
+        public sealed class StudioCatalogCastCoverageFinding
+        {
+            public string Severity = "warning";
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioCatalogCastCoverageReport
+        {
+            public int TotalStations;
+            public int StaffedStationCount;
+            public int UnstaffedStationCount;
+            public int UnderstaffedStationCount;
+            public int UnstaffedPortHubCount;
+            public int StationCoveragePct = 100;
+            public int TotalNpcs;
+            public int StationRoleNpcs;
+            public int CrewNpcs;
+            public int PassengerNpcs;
+            public int QuestGiverNpcs;
+            public int CodeBoundNpcs;
+            public int ErrorCount;
+            public int WarningCount;
+            public int CoverageScore = 100;
+            public string Grade = "A";
+            public bool ReadyForRelease = true;
+            public readonly List<StudioCatalogHubStaffingRow> Hubs = new List<StudioCatalogHubStaffingRow>();
+            public readonly List<StudioCatalogCastCoverageFinding> Findings = new List<StudioCatalogCastCoverageFinding>();
+            public string Summary = string.Empty;
+            public string Markdown = string.Empty;
+        }
+
+        private static int HubStatusRank(string status)
+        {
+            if (status == "unstaffed") return 0;
+            if (status == "understaffed") return 1;
+            return 2;
+        }
+
+        /// <summary>
+        /// Audit NPC & Hub staffing coverage across the entire Content Studio catalog.
+        /// </summary>
+        public static StudioCatalogCastCoverageReport AuditCatalogCastCoverage(ContentStudioCatalog catalog)
+        {
+            var rep = new StudioCatalogCastCoverageReport();
+            var stations = catalog != null && catalog.Stations != null ? catalog.Stations : new List<StudioStationEntry>();
+            var ports = catalog != null && catalog.Ports != null ? catalog.Ports : new List<StudioPortEntry>();
+            var npcs = catalog != null && catalog.Npcs != null ? catalog.Npcs : new List<StudioNpcCatalogEntry>();
+
+            var portStationIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < ports.Count; i++)
+            {
+                string area = (ports[i].Area ?? string.Empty).Trim();
+                string venue = (ports[i].Venue ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(area)) portStationIds.Add(area);
+                if (!string.IsNullOrEmpty(venue)) portStationIds.Add(venue);
+            }
+
+            var stationRoomsByPack = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < stations.Count; i++)
+            {
+                string pk = (stations[i].PackId ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(pk)) continue;
+                var set = new HashSet<string>(StringComparer.Ordinal);
+                for (int r = 0; r < stations[i].Rooms.Count; r++)
+                {
+                    string rid = (stations[i].Rooms[r].Id ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(rid)) set.Add(rid);
+                }
+                stationRoomsByPack[pk] = set;
+            }
+
+            var npcsByStation = new Dictionary<string, List<StudioNpcCatalogEntry>>(StringComparer.Ordinal);
+            var entryIdsByNormName = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                var npc = npcs[i];
+                string role = (npc.Role ?? "station").Trim();
+                if (role == "crew") rep.CrewNpcs++;
+                else if (role == "passenger") rep.PassengerNpcs++;
+                else rep.StationRoleNpcs++;
+
+                bool isQuestGiver = npc.QuestCount > 0 || npc.Interfaces.Contains("quest");
+                if (isQuestGiver) rep.QuestGiverNpcs++;
+                if (npc.CodeBound) rep.CodeBoundNpcs++;
+
+                string rp = (npc.RoomPack ?? string.Empty).Trim();
+                string rm = (npc.Room ?? string.Empty).Trim();
+                string entryId = !string.IsNullOrWhiteSpace(npc.EntryId) ? npc.EntryId.Trim() : "npc.unknown";
+
+                if (!string.IsNullOrEmpty(rp))
+                {
+                    if (!npcsByStation.TryGetValue(rp, out var bucket))
+                    {
+                        bucket = new List<StudioNpcCatalogEntry>();
+                        npcsByStation[rp] = bucket;
+                    }
+                    bucket.Add(npc);
+                }
+
+                if (stations.Count > 0 && !string.IsNullOrEmpty(rp))
+                {
+                    if (!stationRoomsByPack.TryGetValue(rp, out var roomSet))
+                    {
+                        rep.Findings.Add(new StudioCatalogCastCoverageFinding
+                        {
+                            Severity = "error",
+                            Code = "ORPHAN_NPC_STATION",
+                            TargetId = entryId,
+                            Message = $"Cast member '{entryId}' references unknown station pack '{rp}'.",
+                        });
+                    }
+                    else if (roomSet.Count > 0 && !string.IsNullOrEmpty(rm))
+                    {
+                        string stripped = rm.StartsWith(rp + ".", StringComparison.Ordinal)
+                            ? rm.Substring(rp.Length + 1)
+                            : rm;
+                        if (!roomSet.Contains(rm) && !roomSet.Contains(stripped))
+                        {
+                            rep.Findings.Add(new StudioCatalogCastCoverageFinding
+                            {
+                                Severity = "error",
+                                Code = "ORPHAN_NPC_ROOM",
+                                TargetId = entryId,
+                                Message = $"Cast member '{entryId}' references missing room '{rm}' on '{rp}'.",
+                            });
+                        }
+                    }
+                }
+
+                string normName = (npc.Name ?? string.Empty).Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(normName))
+                {
+                    if (!entryIdsByNormName.TryGetValue(normName, out var ids))
+                    {
+                        ids = new List<string>();
+                        entryIdsByNormName[normName] = ids;
+                    }
+                    ids.Add(entryId);
+                }
+            }
+
+            foreach (var kv in entryIdsByNormName)
+            {
+                if (kv.Value.Count >= 2)
+                {
+                    var sortedIds = new List<string>(kv.Value);
+                    sortedIds.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioCatalogCastCoverageFinding
+                    {
+                        Severity = "warning",
+                        Code = "DUPLICATE_NPC_NAME",
+                        TargetId = kv.Key,
+                        Message = $"Duplicate NPC display name '{kv.Key}' shared by {string.Join(", ", sortedIds)}.",
+                    });
+                }
+            }
+
+            for (int i = 0; i < stations.Count; i++)
+            {
+                var st = stations[i];
+                string packId = (st.PackId ?? string.Empty).Trim();
+                string stationName = !string.IsNullOrWhiteSpace(st.Name) ? st.Name.Trim() : packId;
+                bool hasPort = portStationIds.Contains(packId);
+                int roomCount = st.Rooms.Count;
+                int storefrontCount = st.Items.Count;
+                npcsByStation.TryGetValue(packId, out var stNpcs);
+                int npcCount = stNpcs != null ? stNpcs.Count : 0;
+
+                int stRole = 0, stCrew = 0, stPax = 0, stQuest = 0, stCode = 0;
+                if (stNpcs != null)
+                {
+                    for (int ni = 0; ni < stNpcs.Count; ni++)
+                    {
+                        var n = stNpcs[ni];
+                        string r = (n.Role ?? "station").Trim();
+                        if (r == "crew") stCrew++;
+                        else if (r == "passenger") stPax++;
+                        else stRole++;
+                        if (n.QuestCount > 0 || n.Interfaces.Contains("quest")) stQuest++;
+                        if (n.CodeBound) stCode++;
+                    }
+                }
+
+                double staffingRatio = roomCount > 0
+                    ? Math.Round((double)npcCount / roomCount, 2, MidpointRounding.AwayFromZero)
+                    : 0.0;
+
+                string status;
+                if (npcCount == 0)
+                {
+                    status = "unstaffed";
+                    rep.UnstaffedStationCount++;
+                    if (hasPort)
+                    {
+                        rep.UnstaffedPortHubCount++;
+                        rep.Findings.Add(new StudioCatalogCastCoverageFinding
+                        {
+                            Severity = "error",
+                            Code = "UNSTAFFED_PORT_HUB",
+                            TargetId = packId,
+                            Message = $"Active trade port station '{packId}' has zero cast NPCs.",
+                        });
+                    }
+                    else
+                    {
+                        rep.Findings.Add(new StudioCatalogCastCoverageFinding
+                        {
+                            Severity = "warning",
+                            Code = "UNSTAFFED_STATION",
+                            TargetId = packId,
+                            Message = $"Station '{packId}' has zero cast NPCs.",
+                        });
+                    }
+                }
+                else if ((hasPort && npcCount < 2) || (npcCount == 1 && roomCount >= 4))
+                {
+                    status = "understaffed";
+                    rep.StaffedStationCount++;
+                    rep.UnderstaffedStationCount++;
+                    if (hasPort)
+                    {
+                        rep.Findings.Add(new StudioCatalogCastCoverageFinding
+                        {
+                            Severity = "warning",
+                            Code = "UNDERSTAFFED_PORT_HUB",
+                            TargetId = packId,
+                            Message = $"Trade port station '{packId}' has only {npcCount} cast NPC (recommended 2+).",
+                        });
+                    }
+                }
+                else
+                {
+                    status = "staffed";
+                    rep.StaffedStationCount++;
+                }
+
+                string recAction;
+                if (status == "unstaffed")
+                    recAction = hasPort ? "Author cast pack for active trade port hub" : "Add station regulars to populate rooms";
+                else if (status == "understaffed")
+                    recAction = hasPort ? "Add second cast regular / broker for port traffic" : "Add another NPC to balance multi-room coverage";
+                else if (stQuest == 0 && hasPort)
+                    recAction = "Wire a quest giver for port arrival guidance";
+                else
+                    recAction = "Hub cast coverage met";
+
+                rep.Hubs.Add(new StudioCatalogHubStaffingRow
+                {
+                    PackId = packId,
+                    StationName = stationName,
+                    HasPort = hasPort,
+                    RoomCount = roomCount,
+                    StorefrontCount = storefrontCount,
+                    NpcCount = npcCount,
+                    StationRoleCount = stRole,
+                    CrewCount = stCrew,
+                    PassengerCount = stPax,
+                    QuestGiverCount = stQuest,
+                    CodeBoundCount = stCode,
+                    StaffingRatio = staffingRatio,
+                    Status = status,
+                    RecommendedAction = recAction,
+                });
+            }
+
+            if (stations.Count > 0 && rep.CrewNpcs == 0)
+            {
+                rep.Findings.Add(new StudioCatalogCastCoverageFinding
+                {
+                    Severity = "warning",
+                    Code = "MISSING_CREW_POOL",
+                    TargetId = "catalog",
+                    Message = "Catalog has zero hireable crew-role NPCs.",
+                });
+            }
+            if (stations.Count > 0 && rep.PassengerNpcs == 0)
+            {
+                rep.Findings.Add(new StudioCatalogCastCoverageFinding
+                {
+                    Severity = "warning",
+                    Code = "MISSING_PASSENGER_POOL",
+                    TargetId = "catalog",
+                    Message = "Catalog has zero charter passenger-role NPCs.",
+                });
+            }
+
+            rep.Findings.Sort((a, b) =>
+            {
+                int sev = (a.Severity == "error" ? 0 : 1).CompareTo(b.Severity == "error" ? 0 : 1);
+                if (sev != 0) return sev;
+                int c = string.CompareOrdinal(a.Code, b.Code);
+                if (c != 0) return c;
+                int t = string.CompareOrdinal(a.TargetId, b.TargetId);
+                if (t != 0) return t;
+                return string.CompareOrdinal(a.Message, b.Message);
+            });
+
+            rep.Hubs.Sort((a, b) =>
+            {
+                int sr = HubStatusRank(a.Status).CompareTo(HubStatusRank(b.Status));
+                if (sr != 0) return sr;
+                if (a.HasPort != b.HasPort) return a.HasPort ? -1 : 1;
+                int nc = a.NpcCount.CompareTo(b.NpcCount);
+                if (nc != 0) return nc;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            rep.TotalStations = rep.Hubs.Count;
+            rep.TotalNpcs = npcs.Count;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") rep.ErrorCount++;
+                else rep.WarningCount++;
+            }
+
+            if (rep.TotalStations == 0 && rep.TotalNpcs == 0)
+            {
+                rep.StationCoveragePct = 100;
+                rep.CoverageScore = 100;
+                rep.Grade = "A";
+                rep.ReadyForRelease = true;
+                rep.Summary = "No stations or NPCs in catalog to audit.";
+            }
+            else
+            {
+                rep.StationCoveragePct = rep.TotalStations > 0
+                    ? (int)Math.Round((rep.StaffedStationCount * 100.0) / rep.TotalStations, MidpointRounding.AwayFromZero)
+                    : 100;
+                int rawScore = Math.Max(0, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6);
+                rep.CoverageScore = rep.ErrorCount > 0 ? Math.Min(rawScore, 74) : rawScore;
+                rep.Grade = GradeForCastScore(rep.CoverageScore);
+                rep.ReadyForRelease = rep.ErrorCount == 0 && rep.CoverageScore >= 80;
+                rep.Summary = $"Catalog Cast Coverage {rep.Grade} ({rep.CoverageScore}%): {rep.TotalNpcs} NPC(s) ({rep.StationRoleNpcs} station / {rep.CrewNpcs} crew / {rep.PassengerNpcs} pax) across {rep.StaffedStationCount}/{rep.TotalStations} station(s) · {rep.ErrorCount} err / {rep.WarningCount} warn.";
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("### Catalog NPC & Hub Staffing Coverage Matrix\n\n");
+            sb.Append(rep.Summary);
+            if (rep.Hubs.Count > 0)
+            {
+                sb.Append("\n\n| Station | Port | Rooms | NPCs | Quest Givers | Status | Next Action |\n");
+                sb.Append("| --- | :---: | ---: | ---: | ---: | :---: | --- |");
+                for (int i = 0; i < rep.Hubs.Count; i++)
+                {
+                    var h = rep.Hubs[i];
+                    sb.Append($"\n| {h.PackId} | {(h.HasPort ? "yes" : "no")} | {h.RoomCount} | {h.NpcCount} | {h.QuestGiverCount} | {h.Status} | {h.RecommendedAction} |");
+                }
+            }
+            rep.Markdown = sb.ToString();
+            return rep;
         }
     }
 }

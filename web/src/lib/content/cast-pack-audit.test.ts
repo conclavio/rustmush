@@ -3,11 +3,12 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { extractLorePools, extractNpcModels } from "./npc-editor";
-import { emptyCatalog } from "./store";
+import { emptyCatalog, type CatalogData } from "./store";
 import {
   analyzeCastPackReleaseGate,
   analyzeCastTokenAndLoreBudget,
   auditCastPack,
+  auditCatalogCastCoverage,
   healCastPackFull,
   healCastPackHygieneAndBudget,
   syncAllPackCommands,
@@ -317,5 +318,60 @@ describe("cast-pack-audit", () => {
       expect(res.afterReadiness.errorCount, file).toBe(0);
       expect(healCastPackFull(res.doc, null).changed, file).toBe(false);
     }
+  });
+
+  it("audits catalog-wide NPC & Hub staffing coverage, unstaffed ports, and role pools (PR 253)", () => {
+    const empty = auditCatalogCastCoverage(null);
+    expect(empty.readyForRelease).toBe(true);
+    expect(empty.coverageScore).toBe(100);
+    expect(empty.totalStations).toBe(0);
+
+    const cat = {
+      ports: [
+        { id: "ceres", venue: "neighborhood.ceres_freeport", location: "ceres", area: "neighborhood.ceres_freeport", rooms: {}, orgs: [], vendors: [] },
+        { id: "empty_port", venue: "neighborhood.empty_port", location: "empty", area: "neighborhood.empty_port", rooms: {}, orgs: [], vendors: [] },
+      ],
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          name: "Ceres Freeport",
+          version: 4,
+          latched_version: 4,
+          rooms: [{ id: "room.c01", name: "Berth", zone: "docks", tags: [], details: [] }],
+        },
+        {
+          pack_id: "neighborhood.empty_port",
+          name: "Empty Port",
+          version: 1,
+          latched_version: null,
+          rooms: [{ id: "room.e01", name: "Dock", zone: "docks", tags: [], details: [] }],
+        },
+      ],
+      npcs: [
+        {
+          pack_id: "tacsim.cast.ceres",
+          entry_id: "npc.a",
+          name: "Kessler",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.c01",
+          tier: "minor",
+          role: "station",
+          interfaces: [],
+          command_refs: [],
+          tags: [],
+          quest_count: 0,
+          code_bound: false,
+          code_bindings: [],
+          latched: false,
+        },
+      ],
+    } as unknown as CatalogData;
+
+    const rep = auditCatalogCastCoverage(cat);
+    expect(rep.unstaffedPortHubCount).toBe(1);
+    expect(rep.understaffedStationCount).toBe(1);
+    expect(rep.findings.some((f) => f.code === "UNSTAFFED_PORT_HUB")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "MISSING_CREW_POOL")).toBe(true);
+    expect(rep.markdown).toContain("### Catalog NPC & Hub Staffing Coverage Matrix");
   });
 });

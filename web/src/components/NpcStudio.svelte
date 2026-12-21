@@ -43,6 +43,7 @@
     analyzeCastPackReleaseGate,
     analyzeCastTokenAndLoreBudget,
     auditCastPack,
+    auditCatalogCastCoverage,
     healCastPackFull,
     healCastPackHygieneAndBudget,
     syncAllPackCommands,
@@ -91,6 +92,7 @@
   const castReleaseGate = $derived(
     analyzeCastPackReleaseGate(documentJson, catalog, castTokenCap),
   );
+  const catalogCastCoverage = $derived(auditCatalogCastCoverage(catalog));
   const castBudget = $derived(castReleaseGate.budget);
   const charterReadiness = $derived(
     analyzeCharterPackReadiness(documentJson, catalog.ports),
@@ -609,6 +611,22 @@
           </button>
         {/if}
       </div>
+
+      {#if catalogCastCoverage.totalStations > 0 || catalogCastCoverage.totalNpcs > 0}
+        <div class="cast-audit-head" data-testid="catalog-cast-coverage-bar">
+          <strong>
+            Catalog Cast Coverage: Grade {catalogCastCoverage.grade} ({catalogCastCoverage.coverageScore}%)
+          </strong>
+          <span class="cast-audit-meta">
+            {catalogCastCoverage.staffedStationCount}/{catalogCastCoverage.totalStations} stations staffed ·
+            {catalogCastCoverage.stationRoleNpcs} station / {catalogCastCoverage.crewNpcs} crew / {catalogCastCoverage.passengerNpcs} pax
+            {#if catalogCastCoverage.unstaffedPortHubCount > 0}
+              · {catalogCastCoverage.unstaffedPortHubCount} unstaffed port(s)
+            {/if}
+            · {catalogCastCoverage.errorCount}e/{catalogCastCoverage.warningCount}w
+          </span>
+        </div>
+      {/if}
 
       {#if castAudit.loreCoverage.length > 0}
         <div class="lore-matrix">

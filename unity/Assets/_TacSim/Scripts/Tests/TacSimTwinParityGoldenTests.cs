@@ -10481,6 +10481,70 @@ namespace TacSim.Tests
                 AssertRddDiff(rddSec["expectedPromoted"], TacSimReleaseDossierModel.CompareReleaseDossiers(rddBaseSnap, rddCandSnap));
                 AssertRddDiff(rddSec["expectedRegressed"], TacSimReleaseDossierModel.CompareReleaseDossiers(rddCandSnap, rddRegrSnap));
             }
+
+            // Catalog-Wide NPC & Hub Staffing Coverage Matrix (engine #135)
+            {
+                var cccSec = fx["catalogCastCoverageMatrix"];
+                void AssertCccReport(JsonNode expCcc, TacSimCastPackAuditModel.StudioCatalogCastCoverageReport actCcc)
+                {
+                    Assert.AreEqual(expCcc.Int("totalStations", -1), actCcc.TotalStations);
+                    Assert.AreEqual(expCcc.Int("staffedStationCount", -1), actCcc.StaffedStationCount);
+                    Assert.AreEqual(expCcc.Int("unstaffedStationCount", -1), actCcc.UnstaffedStationCount);
+                    Assert.AreEqual(expCcc.Int("understaffedStationCount", -1), actCcc.UnderstaffedStationCount);
+                    Assert.AreEqual(expCcc.Int("unstaffedPortHubCount", -1), actCcc.UnstaffedPortHubCount);
+                    Assert.AreEqual(expCcc.Int("stationCoveragePct", -1), actCcc.StationCoveragePct);
+                    Assert.AreEqual(expCcc.Int("totalNpcs", -1), actCcc.TotalNpcs);
+                    Assert.AreEqual(expCcc.Int("stationRoleNpcs", -1), actCcc.StationRoleNpcs);
+                    Assert.AreEqual(expCcc.Int("crewNpcs", -1), actCcc.CrewNpcs);
+                    Assert.AreEqual(expCcc.Int("passengerNpcs", -1), actCcc.PassengerNpcs);
+                    Assert.AreEqual(expCcc.Int("questGiverNpcs", -1), actCcc.QuestGiverNpcs);
+                    Assert.AreEqual(expCcc.Int("codeBoundNpcs", -1), actCcc.CodeBoundNpcs);
+                    Assert.AreEqual(expCcc.Int("errorCount", -1), actCcc.ErrorCount);
+                    Assert.AreEqual(expCcc.Int("warningCount", -1), actCcc.WarningCount);
+                    Assert.AreEqual(expCcc.Int("coverageScore", -1), actCcc.CoverageScore);
+                    Assert.AreEqual(expCcc.Str("grade", ""), actCcc.Grade);
+                    Assert.AreEqual(expCcc.Bool("readyForRelease", false), actCcc.ReadyForRelease);
+                    Assert.AreEqual(expCcc.Str("summary", ""), actCcc.Summary);
+                    Assert.AreEqual(expCcc.Str("markdown", ""), actCcc.Markdown);
+
+                    var expHubs = expCcc["hubs"].AsArray();
+                    Assert.AreEqual(expHubs.Count, actCcc.Hubs.Count);
+                    for (int hi = 0; hi < expHubs.Count; hi++)
+                    {
+                        var eh = expHubs[hi];
+                        var ah = actCcc.Hubs[hi];
+                        Assert.AreEqual(eh.Str("packId", ""), ah.PackId);
+                        Assert.AreEqual(eh.Str("stationName", ""), ah.StationName);
+                        Assert.AreEqual(eh.Bool("hasPort", false), ah.HasPort);
+                        Assert.AreEqual(eh.Int("roomCount", -1), ah.RoomCount);
+                        Assert.AreEqual(eh.Int("storefrontCount", -1), ah.StorefrontCount);
+                        Assert.AreEqual(eh.Int("npcCount", -1), ah.NpcCount);
+                        Assert.AreEqual(eh.Int("stationRoleCount", -1), ah.StationRoleCount);
+                        Assert.AreEqual(eh.Int("crewCount", -1), ah.CrewCount);
+                        Assert.AreEqual(eh.Int("passengerCount", -1), ah.PassengerCount);
+                        Assert.AreEqual(eh.Int("questGiverCount", -1), ah.QuestGiverCount);
+                        Assert.AreEqual(eh.Int("codeBoundCount", -1), ah.CodeBoundCount);
+                        Assert.AreEqual(eh.Double("staffingRatio", -1), ah.StaffingRatio, 1e-6);
+                        Assert.AreEqual(eh.Str("status", ""), ah.Status);
+                        Assert.AreEqual(eh.Str("recommendedAction", ""), ah.RecommendedAction);
+                    }
+
+                    var expFind = expCcc["findings"].AsArray();
+                    Assert.AreEqual(expFind.Count, actCcc.Findings.Count);
+                    for (int fi = 0; fi < expFind.Count; fi++)
+                    {
+                        var ef = expFind[fi];
+                        var af = actCcc.Findings[fi];
+                        Assert.AreEqual(ef.Str("severity", ""), af.Severity);
+                        Assert.AreEqual(ef.Str("code", ""), af.Code);
+                        Assert.AreEqual(ef.Str("targetId", ""), af.TargetId);
+                        Assert.AreEqual(ef.Str("message", ""), af.Message);
+                    }
+                }
+
+                AssertCccReport(cccSec["expectedGapped"], TacSimCastPackAuditModel.AuditCatalogCastCoverage(ContentStudioCatalog.Parse(cccSec["gappedCatalog"])));
+                AssertCccReport(cccSec["expectedHealthy"], TacSimCastPackAuditModel.AuditCatalogCastCoverage(ContentStudioCatalog.Parse(cccSec["healthyCatalog"])));
+            }
         }
     }
 }

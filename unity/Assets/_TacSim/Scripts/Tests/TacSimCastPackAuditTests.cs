@@ -285,5 +285,49 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void QuestNpcView_PopulatesCatalogCastCoverageMatrix()
+        {
+            var cat = ContentStudioCatalog.Empty();
+            cat.Ports.Add(new StudioPortEntry { Id = "ceres", Area = "neighborhood.ceres_freeport", Venue = "neighborhood.ceres_freeport" });
+            cat.Ports.Add(new StudioPortEntry { Id = "phobos", Area = "neighborhood.phobos_depot", Venue = "neighborhood.phobos_depot" });
+
+            var s1 = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Name = "Ceres Freeport" };
+            s1.Rooms.Add(new StudioRoomEntry { Id = "room.c01", Name = "Berth" });
+            cat.Stations.Add(s1);
+
+            var s2 = new StudioStationEntry { PackId = "neighborhood.phobos_depot", Name = "Phobos Depot" };
+            s2.Rooms.Add(new StudioRoomEntry { Id = "room.p01", Name = "Dock" });
+            cat.Stations.Add(s2);
+
+            cat.Npcs.Add(new StudioNpcCatalogEntry { PackId = "tacsim.cast.ceres", EntryId = "npc.a", Name = "Kessler", RoomPack = "neighborhood.ceres_freeport", Room = "room.c01", Role = "station" });
+            cat.Npcs.Add(new StudioNpcCatalogEntry { PackId = "tacsim.cast.ceres", EntryId = "npc.b", Name = "Sora", RoomPack = "neighborhood.ceres_freeport", Room = "room.c01", Role = "crew" });
+
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.cast.ceres"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""npc.a"": { ""kind"": ""npc"", ""def"": { ""name"": ""Kessler"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c01"", ""tier"": ""minor"", ""profile"": { ""persona"": ""Veteran dock clerk."", ""speech_style"": ""Dry."", ""fallback"": [""Ready.""] } } }
+                }
+            }");
+
+            var host = new GameObject("CatalogCastCovHost");
+            try
+            {
+                var view = new TacSimQuestNpcView(host.transform, null, null, _ => { }, () => { });
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.ceres", doc, "npc.a", cat);
+                Assert.IsNotNull(view.LastCatalogCastCoverage);
+                Assert.AreEqual(2, view.LastCatalogCastCoverage.TotalStations);
+                Assert.AreEqual(1, view.LastCatalogCastCoverage.UnstaffedPortHubCount);
+                Assert.AreEqual(1, view.LastCatalogCastCoverage.CrewNpcs);
+                Assert.AreEqual(0, view.LastCatalogCastCoverage.PassengerNpcs);
+                Assert.IsTrue(view.LastCatalogCastCoverage.Findings.Exists(f => f.Code == "UNSTAFFED_PORT_HUB"));
+                Assert.IsTrue(view.LastCatalogCastCoverage.Findings.Exists(f => f.Code == "MISSING_PASSENGER_POOL"));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

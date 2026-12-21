@@ -1380,3 +1380,373 @@ export function healCastPackFull(
     summary,
   };
 }
+
+export type CatalogHubStaffingStatus = "unstaffed" | "understaffed" | "staffed";
+
+export interface CatalogHubStaffingRow {
+  packId: string;
+  stationName: string;
+  hasPort: boolean;
+  roomCount: number;
+  storefrontCount: number;
+  npcCount: number;
+  stationRoleCount: number;
+  crewCount: number;
+  passengerCount: number;
+  questGiverCount: number;
+  codeBoundCount: number;
+  staffingRatio: number;
+  status: CatalogHubStaffingStatus;
+  recommendedAction: string;
+}
+
+export interface CatalogCastCoverageFinding {
+  severity: "error" | "warning";
+  code:
+    | "UNSTAFFED_PORT_HUB"
+    | "UNSTAFFED_STATION"
+    | "UNDERSTAFFED_PORT_HUB"
+    | "ORPHAN_NPC_STATION"
+    | "ORPHAN_NPC_ROOM"
+    | "DUPLICATE_NPC_NAME"
+    | "MISSING_CREW_POOL"
+    | "MISSING_PASSENGER_POOL";
+  targetId: string;
+  message: string;
+}
+
+export interface CatalogCastCoverageReport {
+  totalStations: number;
+  staffedStationCount: number;
+  unstaffedStationCount: number;
+  understaffedStationCount: number;
+  unstaffedPortHubCount: number;
+  stationCoveragePct: number;
+  totalNpcs: number;
+  stationRoleNpcs: number;
+  crewNpcs: number;
+  passengerNpcs: number;
+  questGiverNpcs: number;
+  codeBoundNpcs: number;
+  errorCount: number;
+  warningCount: number;
+  coverageScore: number;
+  grade: CastOpsReadinessGrade;
+  readyForRelease: boolean;
+  hubs: CatalogHubStaffingRow[];
+  findings: CatalogCastCoverageFinding[];
+  summary: string;
+  markdown: string;
+}
+
+function hubStatusRank(status: CatalogHubStaffingStatus): number {
+  if (status === "unstaffed") return 0;
+  if (status === "understaffed") return 1;
+  return 2;
+}
+
+function round2Cast(val: number): number {
+  return roundAwayFromZeroCast(val * 100) / 100;
+}
+
+/**
+ * Audit NPC & Hub staffing coverage across the entire Content Studio catalog:
+ * detects unstaffed trade ports, understaffed hubs, orphan station/room placements,
+ * duplicate display names, and missing hireable crew or charter passenger pools.
+ */
+export function auditCatalogCastCoverage(
+  catalog: CatalogData | null | undefined,
+): CatalogCastCoverageReport {
+  const stations = catalog?.stations ?? [];
+  const ports = catalog?.ports ?? [];
+  const npcs = catalog?.npcs ?? [];
+
+  const portStationIds = new Set<string>();
+  for (const p of ports) {
+    const area = (p.area ?? "").trim();
+    const venue = (p.venue ?? "").trim();
+    if (area) portStationIds.add(area);
+    if (venue) portStationIds.add(venue);
+  }
+
+  const stationRoomsByPack = new Map<string, Set<string>>();
+  for (const st of stations) {
+    const pk = (st.pack_id ?? "").trim();
+    if (!pk) continue;
+    const set = new Set<string>();
+    for (const rm of st.rooms ?? []) {
+      const rid = (rm.id ?? "").trim();
+      if (rid) set.add(rid);
+    }
+    stationRoomsByPack.set(pk, set);
+  }
+
+  const findings: CatalogCastCoverageFinding[] = [];
+  const npcsByStation = new Map<string, typeof npcs>();
+  const entryIdsByNormName = new Map<string, string[]>();
+
+  let stationRoleNpcs = 0;
+  let crewNpcs = 0;
+  let passengerNpcs = 0;
+  let questGiverNpcs = 0;
+  let codeBoundNpcs = 0;
+
+  for (const npc of npcs) {
+    const role = (npc.role ?? "station").trim();
+    if (role === "crew") crewNpcs++;
+    else if (role === "passenger") passengerNpcs++;
+    else stationRoleNpcs++;
+
+    const isQuestGiver =
+      (npc.quest_count ?? 0) > 0 || (npc.interfaces ?? []).includes("quest");
+    if (isQuestGiver) questGiverNpcs++;
+    if (npc.code_bound) codeBoundNpcs++;
+
+    const rp = (npc.room_pack ?? "").trim();
+    const rm = (npc.room ?? "").trim();
+    const entryId = (npc.entry_id ?? "").trim() || "npc.unknown";
+
+    if (rp) {
+      const bucket = npcsByStation.get(rp) ?? [];
+      bucket.push(npc);
+      npcsByStation.set(rp, bucket);
+    }
+
+    if (stations.length > 0 && rp) {
+      const roomSet = stationRoomsByPack.get(rp);
+      if (!roomSet) {
+        findings.push({
+          severity: "error",
+          code: "ORPHAN_NPC_STATION",
+          targetId: entryId,
+          message: `Cast member '${entryId}' references unknown station pack '${rp}'.`,
+        });
+      } else if (roomSet.size > 0 && rm) {
+        const stripped = rm.startsWith(`${rp}.`) ? rm.slice(rp.length + 1) : rm;
+        if (!roomSet.has(rm) && !roomSet.has(stripped)) {
+          findings.push({
+            severity: "error",
+            code: "ORPHAN_NPC_ROOM",
+            targetId: entryId,
+            message: `Cast member '${entryId}' references missing room '${rm}' on '${rp}'.`,
+          });
+        }
+      }
+    }
+
+    const normName = (npc.name ?? "").trim().toLowerCase();
+    if (normName) {
+      const ids = entryIdsByNormName.get(normName) ?? [];
+      ids.push(entryId);
+      entryIdsByNormName.set(normName, ids);
+    }
+  }
+
+  for (const [normName, ids] of entryIdsByNormName.entries()) {
+    if (ids.length >= 2) {
+      const sortedIds = [...ids].sort(compareOrdinalCast);
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_NPC_NAME",
+        targetId: normName,
+        message: `Duplicate NPC display name '${normName}' shared by ${sortedIds.join(", ")}.`,
+      });
+    }
+  }
+
+  const hubs: CatalogHubStaffingRow[] = [];
+  let staffedStationCount = 0;
+  let unstaffedStationCount = 0;
+  let understaffedStationCount = 0;
+  let unstaffedPortHubCount = 0;
+
+  for (const st of stations) {
+    const packId = (st.pack_id ?? "").trim();
+    const stationName = (st.name ?? "").trim() || packId;
+    const hasPort = portStationIds.has(packId);
+    const roomCount = (st.rooms ?? []).length;
+    const storefrontCount = (st.items ?? []).length;
+    const stNpcs = npcsByStation.get(packId) ?? [];
+
+    let stRole = 0;
+    let stCrew = 0;
+    let stPax = 0;
+    let stQuest = 0;
+    let stCode = 0;
+    for (const n of stNpcs) {
+      const r = (n.role ?? "station").trim();
+      if (r === "crew") stCrew++;
+      else if (r === "passenger") stPax++;
+      else stRole++;
+      if ((n.quest_count ?? 0) > 0 || (n.interfaces ?? []).includes("quest")) stQuest++;
+      if (n.code_bound) stCode++;
+    }
+
+    const npcCount = stNpcs.length;
+    const staffingRatio = roomCount > 0 ? round2Cast(npcCount / roomCount) : 0;
+    let status: CatalogHubStaffingStatus;
+    if (npcCount === 0) {
+      status = "unstaffed";
+      unstaffedStationCount++;
+      if (hasPort) {
+        unstaffedPortHubCount++;
+        findings.push({
+          severity: "error",
+          code: "UNSTAFFED_PORT_HUB",
+          targetId: packId,
+          message: `Active trade port station '${packId}' has zero cast NPCs.`,
+        });
+      } else {
+        findings.push({
+          severity: "warning",
+          code: "UNSTAFFED_STATION",
+          targetId: packId,
+          message: `Station '${packId}' has zero cast NPCs.`,
+        });
+      }
+    } else if ((hasPort && npcCount < 2) || (npcCount === 1 && roomCount >= 4)) {
+      status = "understaffed";
+      staffedStationCount++;
+      understaffedStationCount++;
+      if (hasPort) {
+        findings.push({
+          severity: "warning",
+          code: "UNDERSTAFFED_PORT_HUB",
+          targetId: packId,
+          message: `Trade port station '${packId}' has only ${npcCount} cast NPC (recommended 2+).`,
+        });
+      }
+    } else {
+      status = "staffed";
+      staffedStationCount++;
+    }
+
+    let recommendedAction: string;
+    if (status === "unstaffed") {
+      recommendedAction = hasPort
+        ? "Author cast pack for active trade port hub"
+        : "Add station regulars to populate rooms";
+    } else if (status === "understaffed") {
+      recommendedAction = hasPort
+        ? "Add second cast regular / broker for port traffic"
+        : "Add another NPC to balance multi-room coverage";
+    } else if (stQuest === 0 && hasPort) {
+      recommendedAction = "Wire a quest giver for port arrival guidance";
+    } else {
+      recommendedAction = "Hub cast coverage met";
+    }
+
+    hubs.push({
+      packId,
+      stationName,
+      hasPort,
+      roomCount,
+      storefrontCount,
+      npcCount,
+      stationRoleCount: stRole,
+      crewCount: stCrew,
+      passengerCount: stPax,
+      questGiverCount: stQuest,
+      codeBoundCount: stCode,
+      staffingRatio,
+      status,
+      recommendedAction,
+    });
+  }
+
+  if (stations.length > 0 && crewNpcs === 0) {
+    findings.push({
+      severity: "warning",
+      code: "MISSING_CREW_POOL",
+      targetId: "catalog",
+      message: "Catalog has zero hireable crew-role NPCs.",
+    });
+  }
+  if (stations.length > 0 && passengerNpcs === 0) {
+    findings.push({
+      severity: "warning",
+      code: "MISSING_PASSENGER_POOL",
+      targetId: "catalog",
+      message: "Catalog has zero charter passenger-role NPCs.",
+    });
+  }
+
+  findings.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      compareOrdinalCast(a.code, b.code) ||
+      compareOrdinalCast(a.targetId, b.targetId) ||
+      compareOrdinalCast(a.message, b.message),
+  );
+
+  hubs.sort(
+    (a, b) =>
+      hubStatusRank(a.status) - hubStatusRank(b.status) ||
+      (a.hasPort === b.hasPort ? 0 : a.hasPort ? -1 : 1) ||
+      a.npcCount - b.npcCount ||
+      compareOrdinalCast(a.packId, b.packId),
+  );
+
+  const totalStations = hubs.length;
+  const totalNpcs = npcs.length;
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity === "warning").length;
+
+  let stationCoveragePct = 100;
+  let coverageScore = 100;
+  let grade: CastOpsReadinessGrade = "A";
+  let readyForRelease = true;
+  let summary = "No stations or NPCs in catalog to audit.";
+
+  if (totalStations > 0 || totalNpcs > 0) {
+    stationCoveragePct =
+      totalStations > 0 ? roundAwayFromZeroCast((staffedStationCount * 100) / totalStations) : 100;
+    const rawScore = Math.max(0, 100 - errorCount * 18 - warningCount * 6);
+    coverageScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
+    grade = gradeForCastScore(coverageScore);
+    readyForRelease = errorCount === 0 && coverageScore >= 80;
+    summary = `Catalog Cast Coverage ${grade} (${coverageScore}%): ${totalNpcs} NPC(s) (${stationRoleNpcs} station / ${crewNpcs} crew / ${passengerNpcs} pax) across ${staffedStationCount}/${totalStations} station(s) · ${errorCount} err / ${warningCount} warn.`;
+  }
+
+  const mdLines: string[] = [
+    "### Catalog NPC & Hub Staffing Coverage Matrix",
+    "",
+    summary,
+  ];
+  if (hubs.length > 0) {
+    mdLines.push(
+      "",
+      "| Station | Port | Rooms | NPCs | Quest Givers | Status | Next Action |",
+      "| --- | :---: | ---: | ---: | ---: | :---: | --- |",
+    );
+    for (const h of hubs) {
+      mdLines.push(
+        `| ${h.packId} | ${h.hasPort ? "yes" : "no"} | ${h.roomCount} | ${h.npcCount} | ${h.questGiverCount} | ${h.status} | ${h.recommendedAction} |`,
+      );
+    }
+  }
+
+  return {
+    totalStations,
+    staffedStationCount,
+    unstaffedStationCount,
+    understaffedStationCount,
+    unstaffedPortHubCount,
+    stationCoveragePct,
+    totalNpcs,
+    stationRoleNpcs,
+    crewNpcs,
+    passengerNpcs,
+    questGiverNpcs,
+    codeBoundNpcs,
+    errorCount,
+    warningCount,
+    coverageScore,
+    grade,
+    readyForRelease,
+    hubs,
+    findings,
+    summary,
+    markdown: mdLines.join("\n"),
+  };
+}
