@@ -661,6 +661,8 @@ import {
   buildRollDependentParentRightsRulesAdvisor,
   buildOrgMutationPlanRulesAdvisor,
   buildOrgBootPolarityRulesAdvisor,
+  buildHousingAssessTickRulesAdvisor,
+  buildCampaignOperationsTickRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14462,5 +14464,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bot.checkCoopCommand).toBe("+coop");
     expect(bot.checkCrewCommand).toBe("+sortie/crew");
     expect(bot.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave AAC: exposes Housing Assess Pull-Tick and Campaign Operations Four-Arm Tick rules", () => {
+    // 1. Housing Coarse Pull-Tick & Idle Short-Circuit
+    const htk = buildHousingAssessTickRulesAdvisor({});
+    expect(htk.status).toBe("housing_assess_tick_rules_ready");
+    expect(htk.tickTag).toBe("housing.assess");
+    expect(htk.tickPeriodSecs).toBe(30);
+    expect(htk.maxVisitedPerFire).toBe(256);
+    expect(htk.maxWorkedPerFire).toBe(128);
+    expect(htk.oneAssessedPeriodMaxPerTenancyRegardlessOfDowntime).toBe(true);
+    expect(htk.idleShortCircuitKeyedOnPopulationVersionAndCadences).toBe(true);
+    expect(htk.rules).toHaveLength(3);
+    expect(htk.checkCreditCommand).toBe("+credit");
+    expect(htk.checkCoopCommand).toBe("+coop");
+    expect(htk.checkMarketCommand).toBe("+market");
+
+    // 2. Campaign Operations 15-Second Four-Arm Pull-Tick
+    const ctk = buildCampaignOperationsTickRulesAdvisor({});
+    expect(ctk.status).toBe("campaign_operations_tick_rules_ready");
+    expect(ctk.tickTag).toBe("campaign.operations");
+    expect(ctk.tickPeriodSecs).toBe(15);
+    expect(ctk.maxVisitedPerFire).toBe(64);
+    expect(ctk.maxWorkedPerFire).toBe(16);
+    expect(ctk.maxSeatsPerFire).toBe(32);
+    expect(ctk.independentPullArmsCount).toBe(4);
+    expect(ctk.makesZeroAuthoritativeSubmissionsAvoidingCadenceCollisions).toBe(true);
+    expect(ctk.rules).toHaveLength(3);
+    expect(ctk.checkPlansCommand).toBe("+sortie/plans");
+    expect(ctk.checkCrewCommand).toBe("+sortie/crew");
+    expect(ctk.checkCoopCommand).toBe("+coop");
   });
 });

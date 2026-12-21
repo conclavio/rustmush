@@ -3196,6 +3196,12 @@ namespace TacSim.UI
         private Button _orgBotCoopBtn;
         private Button _orgBotCrewBtn;
         private Button _orgBotPlansBtn;
+        private Button _hsgTikCreditBtn;
+        private Button _hsgTikCoopBtn;
+        private Button _hsgTikMarketBtn;
+        private Button _cmpTikPlansBtn;
+        private Button _cmpTikCrewBtn;
+        private Button _cmpTikCoopBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3308,6 +3314,8 @@ namespace TacSim.UI
         public RollDependentParentRightsRulesPlan LatestRollDependentParentRightsRules { get; private set; }
         public OrgMutationPlanRulesPlan LatestOrgMutationPlanRules { get; private set; }
         public OrgBootPolarityRulesPlan LatestOrgBootPolarityRules { get; private set; }
+        public HousingAssessTickRulesPlan LatestHousingAssessTickRules { get; private set; }
+        public CampaignOperationsTickRulesPlan LatestCampaignOperationsTickRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6294,6 +6302,12 @@ namespace TacSim.UI
                 "org_bot_coop" => _orgBotCoopBtn,
                 "org_bot_crew" => _orgBotCrewBtn,
                 "org_bot_plans" => _orgBotPlansBtn,
+                "hsg_tik_credit" => _hsgTikCreditBtn,
+                "hsg_tik_coop" => _hsgTikCoopBtn,
+                "hsg_tik_market" => _hsgTikMarketBtn,
+                "cmp_tik_plans" => _cmpTikPlansBtn,
+                "cmp_tik_crew" => _cmpTikCrewBtn,
+                "cmp_tik_coop" => _cmpTikCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -10021,6 +10035,14 @@ namespace TacSim.UI
             _orgBotCoopBtn = null;
             _orgBotCrewBtn = null;
             _orgBotPlansBtn = null;
+            LatestHousingAssessTickRules = null;
+            LatestCampaignOperationsTickRules = null;
+            _hsgTikCreditBtn = null;
+            _hsgTikCoopBtn = null;
+            _hsgTikMarketBtn = null;
+            _cmpTikPlansBtn = null;
+            _cmpTikCrewBtn = null;
+            _cmpTikCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -17275,6 +17297,14 @@ namespace TacSim.UI
             _orgBotCoopBtn = null;
             _orgBotCrewBtn = null;
             _orgBotPlansBtn = null;
+            LatestHousingAssessTickRules = null;
+            LatestCampaignOperationsTickRules = null;
+            _hsgTikCreditBtn = null;
+            _hsgTikCoopBtn = null;
+            _hsgTikMarketBtn = null;
+            _cmpTikPlansBtn = null;
+            _cmpTikCrewBtn = null;
+            _cmpTikCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -28739,6 +28769,36 @@ namespace TacSim.UI
                 SetRect(_orgBotCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _orgBotPlansBtn = CreateButton(botcAab.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(botPlansCmdAab));
                 SetRect(_orgBotPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHousingAssessTickRules = TacSimEconomyParsers.BuildHousingAssessTickRulesAdvisor(tradeForIndustry);
+                var htkAac = LatestHousingAssessTickRules;
+                var htkcAac = CreateCardRow(_industryOrderCardsRoot, "HousingAssessTickRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var htklAac = CreateText(htkcAac.transform, $"[HSG TIK: {htkAac.StatusLabel}] {htkAac.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(htklAac.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string htkCreditCmdAac = htkAac.CheckCreditCommand;
+                string htkCoopCmdAac = htkAac.CheckCoopCommand;
+                string htkMarketCmdAac = htkAac.CheckMarketCommand;
+                _hsgTikCreditBtn = CreateButton(htkcAac.transform, "CREDIT", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(htkCreditCmdAac));
+                SetRect(_hsgTikCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hsgTikCoopBtn = CreateButton(htkcAac.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(htkCoopCmdAac));
+                SetRect(_hsgTikCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hsgTikMarketBtn = CreateButton(htkcAac.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(htkMarketCmdAac));
+                SetRect(_hsgTikMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCampaignOperationsTickRules = TacSimEconomyParsers.BuildCampaignOperationsTickRulesAdvisor(tradeForIndustry);
+                var ctkAac = LatestCampaignOperationsTickRules;
+                var ctkcAac = CreateCardRow(_industryOrderCardsRoot, "CampaignOperationsTickRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var ctklAac = CreateText(ctkcAac.transform, $"[CMP TIK: {ctkAac.StatusLabel}] {ctkAac.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ctklAac.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ctkPlansCmdAac = ctkAac.CheckPlansCommand;
+                string ctkCrewCmdAac = ctkAac.CheckCrewCommand;
+                string ctkCoopCmdAac = ctkAac.CheckCoopCommand;
+                _cmpTikPlansBtn = CreateButton(ctkcAac.transform, "PLANS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(ctkPlansCmdAac));
+                SetRect(_cmpTikPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cmpTikCrewBtn = CreateButton(ctkcAac.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ctkCrewCmdAac));
+                SetRect(_cmpTikCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cmpTikCoopBtn = CreateButton(ctkcAac.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ctkCoopCmdAac));
+                SetRect(_cmpTikCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

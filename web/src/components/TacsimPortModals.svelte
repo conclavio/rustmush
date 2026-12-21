@@ -736,6 +736,8 @@
     buildRollDependentParentRightsRulesAdvisor,
     buildOrgMutationPlanRulesAdvisor,
     buildOrgBootPolarityRulesAdvisor,
+    buildHousingAssessTickRulesAdvisor,
+    buildCampaignOperationsTickRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4856,6 +4858,12 @@
   );
   const liveOrgBootPolarityRules = $derived(
     buildOrgBootPolarityRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingAssessTickRules = $derived(
+    buildHousingAssessTickRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignOperationsTickRules = $derived(
+    buildCampaignOperationsTickRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27727,6 +27735,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgBootPolarityRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Housing Coarse Pull-Tick &amp; Idle Short-Circuit (30 s · 256/128 Budgets)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingAssessTickRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingAssessTickRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingAssessTickRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing assess thirty second coarse pull tick 256 visited 128 worked rotation cursor constant time idle short circuit zero clone before due check and one assessed period max after downtime">
+                  <div class="order-card-head">
+                    <strong>Housing Assess Tick</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingAssessTickRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingAssessTickRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Campaign Operations 15-Second Four-Arm Pull-Tick (64/16/32 Budgets)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignOperationsTickRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignOperationsTickRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignOperationsTickRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign operations fifteen second pull tick four independent arms 64 visited 16 worked 32 seats zero authoritative submissions one consumer per op per fire and dual cursor meta persistence">
+                  <div class="order-card-head">
+                    <strong>Campaign Operations Tick</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignOperationsTickRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignOperationsTickRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

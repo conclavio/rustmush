@@ -36560,6 +36560,53 @@ namespace TacSim.UI
             plan.Rules.Add(new OrgBootPolarityRuleRow { Id = "monotonic_allocator_floor_counts_kept_and_dropped_parsed_ids", Label = "Monotonic Allocator Floor Covers All Parsed IDs Including Dropped Orphans", ValueText = "Floored at max parsed ID + 1 · Audit ledger rehydrated from KV chunks", Detail = "After restoring the audit ledger from KV chunks, every org entity allocator floors at one past the maximum parsed ID across both kept and dropped records so purged IDs are never re-minted." });
             return plan;
         }
+
+        public static HousingAssessTickRulesPlan BuildHousingAssessTickRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingAssessTickRulesPlan
+            {
+                TickTag = "housing.assess",
+                TickPeriodSecs = 30,
+                MaxVisitedPerFire = 256,
+                MaxWorkedPerFire = 128,
+                OneAssessedPeriodMaxPerTenancyRegardlessOfDowntime = true,
+                IdleShortCircuitKeyedOnPopulationVersionAndCadences = true,
+                Status = "housing_assess_tick_rules_ready",
+                StatusLabel = "housing.assess (30 s) · 256 Visited / 128 Worked · Idle Short-Circuit · 1 Period/Fire",
+                AdvisoryNote = "The 30-second housing.assess pull-tick enforces independent 256-visit and 128-work rotation budgets, short-circuits in constant time between cadence boundaries, avoids cloning until due, and assesses at most one period even after downtime.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new HousingAssessTickRuleRow { Id = "thirty_second_pull_tick_with_independent_visit_and_work_budgets", Label = "30-Second Pull-Tick With Independent 256-Visit & 128-Work Rotation Budgets", ValueText = "Tag housing.assess (30 s) · Max 256 visited · Max 128 worked · Advances past skipped", Detail = "Housing pulls cadence positions on a 30-second coarse tick without subscribing inside the economy sweep, enforcing independent 256-visit and 128-work budgets while advancing its rotation cursor past skipped tenancies too." });
+            plan.Rules.Add(new HousingAssessTickRuleRow { Id = "idle_short_circuit_and_zero_cloning_before_due_check", Label = "Idle Short-Circuit (Constant-Time) & Zero Cloning Before Due Check", ValueText = "Keyed on (population_version, cadence_fingerprint) · Clones only due tenancies", Detail = "After a clean complete sweep, subsequent fires short-circuit in constant time while population_version and cadence positions stay unchanged, and non-due or quarantined tenancies are read by borrow without cloning." });
+            plan.Rules.Add(new HousingAssessTickRuleRow { Id = "one_assessed_period_max_per_fire_even_after_extended_downtime", Label = "At Most One Assessed Period Per Fire Even After Extended Downtime", ValueText = "Never charges downtime backlog · Quarantined skipped · Pending leases keep catch-up active", Detail = "Even if a cadence jumped dozens of periods across downtime, each tenancy advances at most one assessed period per fire so a restart never drains the 3-period delinquency ladder while a player was asleep." });
+            return plan;
+        }
+
+        public static CampaignOperationsTickRulesPlan BuildCampaignOperationsTickRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignOperationsTickRulesPlan
+            {
+                TickTag = "campaign.operations",
+                TickPeriodSecs = 15,
+                MaxVisitedPerFire = 64,
+                MaxWorkedPerFire = 16,
+                MaxSeatsPerFire = 32,
+                IndependentPullArmsCount = 4,
+                MakesZeroAuthoritativeSubmissionsAvoidingCadenceCollisions = true,
+                Status = "campaign_operations_tick_rules_ready",
+                StatusLabel = "campaign.operations (15 s) · 4 Arms · 64 Visit / 16 Work / 32 Seats · Zero Auth Submit",
+                AdvisoryNote = "The 15-second campaign.operations pull-tick budgets four independent arms (64 visited, 16 worked, 32 seats, recovery sweep), makes zero authoritative submissions to avoid drain collisions, and persists both cursors cleanly.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCrewCommand = "+sortie/crew",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new CampaignOperationsTickRuleRow { Id = "fifteen_second_coarse_pull_tick_with_four_independently_budgeted_arms", Label = "15-Second Coarse Pull-Tick Runs Four Independently Budgeted Pull Arms", ValueText = "Tag campaign.operations (15 s) · 64 visited · 16 worked · 32 seats · 4 arms", Detail = "One 15-second pull-tick drives seat activation observation, seat grant expiry (32 per fire), loaner recovery sweep, and operations rotation (64 visited, 16 worked) under separate budgets so no lane starves settlement." });
+            plan.Rules.Add(new CampaignOperationsTickRuleRow { Id = "zero_authoritative_submissions_prevent_tick_cadence_drain_collisions", Label = "Zero Authoritative Submissions Prevent Tick-Cadence Drain Collisions", ValueText = "Exempt workflow docs, economy carve-out & canon · Zero submit_authoritative calls", Detail = "Making zero authoritative submissions guarantees campaign.operations can never collide in a deferred drain with 1-second sim.domain_pulse or 2-second propagation.detection regardless of fire alignment." });
+            plan.Rules.Add(new CampaignOperationsTickRuleRow { Id = "one_consumer_per_op_paused_skip_and_dual_cursor_persistence", Label = "One Consumer/Op/Fire, Paused-Subject Skip & Dual-Cursor Meta Persistence", ValueText = "Max 1 consumer/op/fire · Paused ops skip cleanly · Persists campaign_meta on cursor move", Detail = "Resolving operations advance at most one idempotent consumer per fire, paused operations skip without starving neighboring fan-out, and campaign_meta persists whenever either the operations or recovery cursor moves." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53814,5 +53861,56 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class HousingAssessTickRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingAssessTickRulesPlan
+    {
+        public string TickTag = "housing.assess";
+        public int TickPeriodSecs = 30;
+        public int MaxVisitedPerFire = 256;
+        public int MaxWorkedPerFire = 128;
+        public bool OneAssessedPeriodMaxPerTenancyRegardlessOfDowntime = true;
+        public bool IdleShortCircuitKeyedOnPopulationVersionAndCadences = true;
+        public List<HousingAssessTickRuleRow> Rules { get; } = new List<HousingAssessTickRuleRow>();
+        public string Status = "housing_assess_tick_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class CampaignOperationsTickRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignOperationsTickRulesPlan
+    {
+        public string TickTag = "campaign.operations";
+        public int TickPeriodSecs = 15;
+        public int MaxVisitedPerFire = 64;
+        public int MaxWorkedPerFire = 16;
+        public int MaxSeatsPerFire = 32;
+        public int IndependentPullArmsCount = 4;
+        public bool MakesZeroAuthoritativeSubmissionsAvoidingCadenceCollisions = true;
+        public List<CampaignOperationsTickRuleRow> Rules { get; } = new List<CampaignOperationsTickRuleRow>();
+        public string Status = "campaign_operations_tick_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckCoopCommand = "+coop";
     }
 }
