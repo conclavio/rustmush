@@ -354,6 +354,7 @@ namespace TacSim.Tests
             modal.Workspace.StageEdit("tacsim.tool.scanner_mk1", "tools/scanner_mk1.json", null, scannerDoc);
 
             var exec = modal.AuditWorkspaceExecutiveMatrix();
+            Assert.AreEqual(15, exec.TotalSupportedDomains);
             Assert.AreEqual(1, exec.EvaluatedDomainCount);
             Assert.AreEqual(3, exec.TotalStagedFiles);
             Assert.AreEqual("CONDITIONAL", exec.Verdict);
@@ -361,15 +362,20 @@ namespace TacSim.Tests
             Assert.GreaterOrEqual(exec.ExecutiveScore, 90);
             Assert.AreEqual(0, exec.TotalErrors);
             Assert.Greater(exec.TotalWarnings, 0);
+            Assert.Greater(exec.RemediationPlan.Count, 0);
+            Assert.AreEqual(exec.RemediationPlan.Count, exec.AutoHealableActionCount + exec.ManualActionCount);
             Assert.AreSame(exec, modal.LastWorkspaceExecutiveMatrix);
             StringAssert.Contains("Executive Catalog Matrix:", modal.StatusMessage);
 
             string md = modal.ExportWorkspaceExecutiveDossierMarkdown();
             StringAssert.Contains("## Content Studio Executive Catalog Matrix Dossier", md);
             StringAssert.Contains("Surface Mining & Field-Ops Suite", md);
+            StringAssert.Contains("### Prioritized Remediation Plan", md);
 
             var empty = TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(null, null);
+            Assert.AreEqual(15, empty.TotalSupportedDomains);
             Assert.AreEqual(0, empty.EvaluatedDomainCount);
+            Assert.AreEqual(0, empty.RemediationPlan.Count);
             Assert.AreEqual("NO_MATRIX_DOMAINS", empty.Verdict);
             Assert.AreEqual("F", empty.Grade);
         }

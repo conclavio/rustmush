@@ -1458,9 +1458,11 @@ namespace TacSim.UI
         }
 
         // -------------------------------------------------------------------
-        // Unified 10-Domain Cross-Pack Executive Catalog Matrix & Release Dossier
-        // (Engine #160 — parity with workspace-quality-rollup.ts)
+        // Unified 15-Domain Cross-Pack Executive Catalog Matrix, Release Dossier &
+        // Prioritized Cross-Domain Remediation Plan (Engines #160 / #161)
         // -------------------------------------------------------------------
+
+        public const int ExecutiveMatrixTotalDomains = 15;
 
         public sealed class StudioExecutiveDomainScoreRow
         {
@@ -1485,8 +1487,20 @@ namespace TacSim.UI
             public string Message = string.Empty;
         }
 
+        public sealed class StudioExecutiveRemediationAction
+        {
+            public string Priority = "medium";
+            public string DomainId = string.Empty;
+            public string DomainLabel = string.Empty;
+            public string TargetId = string.Empty;
+            public string Code = string.Empty;
+            public bool AutoHealable;
+            public string RecommendedStep = string.Empty;
+        }
+
         public sealed class StudioWorkspaceCatalogExecutiveMatrixReport
         {
+            public int TotalSupportedDomains = ExecutiveMatrixTotalDomains;
             public int TotalStagedFiles;
             public int EvaluatedDomainCount;
             public int PassingDomainCount;
@@ -1501,8 +1515,81 @@ namespace TacSim.UI
             public string Verdict = "NO_MATRIX_DOMAINS";
             public readonly List<StudioExecutiveDomainScoreRow> Domains = new List<StudioExecutiveDomainScoreRow>();
             public readonly List<StudioExecutiveBlockerRow> TopBlockers = new List<StudioExecutiveBlockerRow>();
+            public readonly List<StudioExecutiveRemediationAction> RemediationPlan = new List<StudioExecutiveRemediationAction>();
+            public int AutoHealableActionCount;
+            public int ManualActionCount;
             public string Summary = string.Empty;
             public string MarkdownDossier = string.Empty;
+        }
+
+        private static bool IsArenaPackDocForMatrix(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            foreach (var kv in entries.AsObject())
+            {
+                var v = kv.Value;
+                if (v != null && v.IsObject && v.Str("kind", string.Empty) == "arena" && v["def"] != null && v["def"].IsObject)
+                    return true;
+            }
+            return false;
+        }
+
+        private static string ClassifyMindFileRoleForMatrix(JsonNode doc, string repoPath)
+        {
+            string pathLower = (repoPath ?? string.Empty).Trim().ToLowerInvariant().Replace('\\', '/');
+            if (pathLower.EndsWith(".rhai", StringComparison.Ordinal) ||
+                (doc != null && doc.IsObject && doc.Str("kind", string.Empty) == "mind_script"))
+                return "script";
+            string dom = DetectPackDomain(doc, repoPath);
+            if (dom == "mind_envelope") return "envelope";
+            if (dom == "mind_manifest") return "manifest";
+            return null;
+        }
+
+        private static string NormalizeMindBundleStemForMatrix(string raw)
+        {
+            string norm = (raw ?? string.Empty).Trim().Replace('\\', '/');
+            int lastSlash = norm.LastIndexOf('/');
+            string b = lastSlash >= 0 ? norm.Substring(lastSlash + 1) : norm;
+            string lower = b.ToLowerInvariant();
+            if (lower.EndsWith(".manifest.json", StringComparison.Ordinal)) b = b.Substring(0, b.Length - ".manifest.json".Length);
+            else if (lower.EndsWith(".envelope.json", StringComparison.Ordinal)) b = b.Substring(0, b.Length - ".envelope.json".Length);
+            else if (lower.EndsWith(".rhai", StringComparison.Ordinal)) b = b.Substring(0, b.Length - ".rhai".Length);
+            else if (lower.EndsWith(".json", StringComparison.Ordinal)) b = b.Substring(0, b.Length - ".json".Length);
+            b = b.Trim();
+            return string.IsNullOrEmpty(b) ? "doctrine" : b;
+        }
+
+        private static bool IsExecutiveFindingAutoHealable(string code)
+        {
+            string c = (code ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(c)) return false;
+            if (c.EndsWith("_NOT_READY", StringComparison.Ordinal)) return true;
+            return c == "ABI_DRIFT"
+                || c == "MIND_ABI_DRIFT"
+                || c == "THEME_VIOLATION"
+                || c == "PROSE_THEME_VIOLATION"
+                || c == "MISSING_FALLBACK";
+        }
+
+        private static string BuildRecommendedRemediationStep(
+            string domainLabel,
+            string code,
+            string targetId,
+            bool autoHealable,
+            string message)
+        {
+            if (autoHealable)
+                return $"Run 1-click Workspace Heal on '{targetId}' ({domainLabel}) to auto-repair {code}.";
+            if (code.StartsWith("DUPLICATE_", StringComparison.Ordinal))
+                return $"Deduplicate conflicting ID '{targetId}' across staged {domainLabel} packs ({code}).";
+            if (code.StartsWith("MISSING_", StringComparison.Ordinal) ||
+                code.StartsWith("UNCOVERED_", StringComparison.Ordinal) ||
+                code.StartsWith("NARROW_", StringComparison.Ordinal))
+                return $"Author or stage missing {domainLabel} coverage for '{targetId}' ({code}).";
+            return $"Resolve cross-pack {domainLabel} finding {code} on '{targetId}': {message}";
         }
 
         private static string ExecutiveStatusFor(int score, int errorCount, int warningCount)
@@ -1829,6 +1916,106 @@ namespace TacSim.UI
                     addBlocker("field_ops", "Surface Mining & Field-Ops Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
 
+            // 11. Quest Campaign & Port Coverage
+            var questPacks = new List<TacSimQuestIntegrityModel.StudioQuestSuitePackInput>();
+            for (int i = 0; i < validFiles.Count; i++)
+            {
+                var qs = TacSimContentStudioModel.ExtractQuestModels(validFiles[i].CurrentDoc);
+                if (qs != null && qs.Count > 0)
+                {
+                    var qp = new TacSimQuestIntegrityModel.StudioQuestSuitePackInput { PackId = validFiles[i].Id ?? string.Empty };
+                    qp.Quests.AddRange(qs);
+                    questPacks.Add(qp);
+                }
+            }
+            if (questPacks.Count > 0)
+            {
+                var rep = TacSimQuestIntegrityModel.AuditCatalogQuestCoverage(questPacks, catalog);
+                addDomain("quest_campaign", "Quest Campaign & Port Coverage", rep.PackCount, rep.Score, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("quest_campaign", "Quest Campaign & Port Coverage", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 12. Region & Biome Atlas
+            bool hasRegions = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimRegionBiomeAuditModel.IsRegionBiomePackDoc(validFiles[i].CurrentDoc)) { hasRegions = true; break; }
+            if (hasRegions)
+            {
+                var inputs = new List<TacSimRegionBiomeAuditModel.StudioRegionAtlasPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimRegionBiomeAuditModel.StudioRegionAtlasPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimRegionBiomeAuditModel.AuditCatalogRegionAtlas(inputs);
+                addDomain("region_atlas", "Region & Biome Atlas", rep.TotalPacks, rep.AtlasScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("region_atlas", "Region & Biome Atlas", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 13. Mind Doctrines & ABI Fleet
+            var mindByStem = new Dictionary<string, TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput>(StringComparer.Ordinal);
+            for (int i = 0; i < validFiles.Count; i++)
+            {
+                var f = validFiles[i];
+                string role = ClassifyMindFileRoleForMatrix(f.CurrentDoc, f.RepoPath);
+                if (role == null) continue;
+                string stem = NormalizeMindBundleStemForMatrix(!string.IsNullOrEmpty(f.RepoPath) ? f.RepoPath : f.Id);
+                if (!mindByStem.TryGetValue(stem, out var existing))
+                {
+                    existing = new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput { Id = stem };
+                    mindByStem[stem] = existing;
+                }
+                if (role == "manifest" && existing.ManifestDoc == null)
+                    existing.ManifestDoc = f.CurrentDoc;
+                else if (role == "envelope" && existing.EnvelopeDoc == null)
+                    existing.EnvelopeDoc = f.CurrentDoc;
+                else if (role == "script" && existing.ScriptSource == null)
+                {
+                    var srcNode = f.CurrentDoc != null && f.CurrentDoc.IsObject ? f.CurrentDoc["source"] : null;
+                    if (srcNode != null && srcNode.Kind == JsonKind.String) existing.ScriptSource = srcNode.AsString(string.Empty);
+                }
+            }
+            if (mindByStem.Count > 0)
+            {
+                var stems = new List<string>(mindByStem.Keys);
+                stems.Sort(StringComparer.Ordinal);
+                var bundles = new List<TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput>(stems.Count);
+                for (int i = 0; i < stems.Count; i++) bundles.Add(mindByStem[stems[i]]);
+                var rep = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(bundles);
+                addDomain("mind_doctrines", "Mind Doctrines & ABI Fleet", rep.TotalDoctrines, rep.FleetScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("mind_doctrines", "Mind Doctrines & ABI Fleet", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].DoctrineId, rep.Findings[i].Message);
+            }
+
+            // 14. Encounters & Proving Suite
+            bool hasEncounters = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimEncounterStudioModel.DetectEncounterSuiteKind(validFiles[i].CurrentDoc) != "unknown") { hasEncounters = true; break; }
+            if (hasEncounters)
+            {
+                var inputs = new List<TacSimEncounterStudioModel.StudioEncounterCatalogPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(inputs, catalog);
+                addDomain("encounters_proving", "Encounters & Proving Suite", rep.TotalPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("encounters_proving", "Encounters & Proving Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 15. Tactical Arena Playlist
+            bool hasArenas = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (IsArenaPackDocForMatrix(validFiles[i].CurrentDoc)) { hasArenas = true; break; }
+            if (hasArenas)
+            {
+                var inputs = new List<TacSimArenaRouteAuditModel.StudioArenaSuitePackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimArenaRouteAuditModel.StudioArenaSuitePackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimArenaRouteAuditModel.BenchmarkArenaSuite(inputs);
+                addDomain("arena_playlist", "Tactical Arena Playlist", rep.TotalMaps, rep.PlaylistScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("arena_playlist", "Tactical Arena Playlist", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].ArenaId, rep.Findings[i].Message);
+            }
+
             domains.Sort((a, b) =>
             {
                 int sr = ExecutiveStatusRank(a.Status).CompareTo(ExecutiveStatusRank(b.Status));
@@ -1854,6 +2041,35 @@ namespace TacSim.UI
                 if (tg != 0) return tg;
                 return string.CompareOrdinal(a.Message, b.Message);
             });
+
+            var domainStatusById = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < domains.Count; i++) domainStatusById[domains[i].DomainId] = domains[i].Status;
+
+            var remediationPlan = new List<StudioExecutiveRemediationAction>();
+            var seenRemKeys = new HashSet<string>(StringComparer.Ordinal);
+            int autoHealableCount = 0;
+            int manualCount = 0;
+            for (int i = 0; i < allBlockers.Count && remediationPlan.Count < 15; i++)
+            {
+                var b = allBlockers[i];
+                string dedupKey = b.DomainId + "|" + b.TargetId + "|" + b.Code;
+                if (!seenRemKeys.Add(dedupKey)) continue;
+                string domStatus = domainStatusById.TryGetValue(b.DomainId, out var ds) ? ds : "warn";
+                string priority = b.Severity == "error" ? "critical" : (domStatus == "blocked" ? "high" : "medium");
+                bool autoHeal = IsExecutiveFindingAutoHealable(b.Code);
+                if (autoHeal) autoHealableCount++;
+                else manualCount++;
+                remediationPlan.Add(new StudioExecutiveRemediationAction
+                {
+                    Priority = priority,
+                    DomainId = b.DomainId,
+                    DomainLabel = b.DomainLabel,
+                    TargetId = b.TargetId,
+                    Code = b.Code,
+                    AutoHealable = autoHeal,
+                    RecommendedStep = BuildRecommendedRemediationStep(b.DomainLabel, b.Code, b.TargetId, autoHeal, b.Message),
+                });
+            }
 
             int evaluatedDomainCount = domains.Count;
             int passingDomainCount = 0;
@@ -1897,11 +2113,12 @@ namespace TacSim.UI
 
             string vLabel = ExecutiveVerdictLabel(verdict);
             string summary = evaluatedDomainCount == 0
-                ? $"Executive Catalog Matrix: 0/10 domain matrices matched across {validFiles.Count} staged pack(s)."
-                : $"Executive Catalog Matrix: Grade {grade} ({executiveScore}% · {vLabel}) — {evaluatedDomainCount}/10 domains ({passingDomainCount} ready, {warningDomainCount} warn, {blockedDomainCount} blocked · {totalErrors}e/{totalWarnings}w).";
+                ? $"Executive Catalog Matrix: 0/{ExecutiveMatrixTotalDomains} domain matrices matched across {validFiles.Count} staged pack(s)."
+                : $"Executive Catalog Matrix: Grade {grade} ({executiveScore}% · {vLabel}) — {evaluatedDomainCount}/{ExecutiveMatrixTotalDomains} domains ({passingDomainCount} ready, {warningDomainCount} warn, {blockedDomainCount} blocked · {totalErrors}e/{totalWarnings}w).";
 
             var result = new StudioWorkspaceCatalogExecutiveMatrixReport
             {
+                TotalSupportedDomains = ExecutiveMatrixTotalDomains,
                 TotalStagedFiles = validFiles.Count,
                 EvaluatedDomainCount = evaluatedDomainCount,
                 PassingDomainCount = passingDomainCount,
@@ -1914,16 +2131,19 @@ namespace TacSim.UI
                 ExecutiveScore = executiveScore,
                 Grade = grade,
                 Verdict = verdict,
+                AutoHealableActionCount = autoHealableCount,
+                ManualActionCount = manualCount,
                 Summary = summary,
             };
             result.Domains.AddRange(domains);
             int topCount = Math.Min(12, allBlockers.Count);
             for (int i = 0; i < topCount; i++) result.TopBlockers.Add(allBlockers[i]);
+            result.RemediationPlan.AddRange(remediationPlan);
 
             var md = new StringBuilder();
             md.Append("## Content Studio Executive Catalog Matrix Dossier\n\n");
             md.Append($"- **Verdict:** {vLabel} (Grade {grade} · {executiveScore}%)\n");
-            md.Append($"- **Domains Evaluated:** {evaluatedDomainCount}/10 ({passingDomainCount} ready, {warningDomainCount} warn, {blockedDomainCount} blocked) across {validFiles.Count} staged pack(s)\n");
+            md.Append($"- **Domains Evaluated:** {evaluatedDomainCount}/{ExecutiveMatrixTotalDomains} ({passingDomainCount} ready, {warningDomainCount} warn, {blockedDomainCount} blocked) across {validFiles.Count} staged pack(s)\n");
             md.Append($"- **Cross-Pack Findings:** {totalErrors} error(s), {totalWarnings} warning(s)\n");
             md.Append($"- **Score Profile:** average {averageDomainScore}%, lowest {lowestDomainScore}%");
 
@@ -1947,6 +2167,16 @@ namespace TacSim.UI
                 {
                     var b = result.TopBlockers[i];
                     md.Append($"\n- **[{b.Severity}] `{b.DomainId}` / `{b.Code}` (`{b.TargetId}`):** {b.Message}");
+                }
+            }
+
+            if (result.RemediationPlan.Count > 0)
+            {
+                md.Append($"\n\n### Prioritized Remediation Plan ({result.RemediationPlan.Count} action(s): {result.AutoHealableActionCount} auto-healable, {result.ManualActionCount} manual)\n");
+                for (int i = 0; i < result.RemediationPlan.Count; i++)
+                {
+                    var a = result.RemediationPlan[i];
+                    md.Append($"\n- **[{a.Priority} · {(a.AutoHealable ? "auto-heal" : "manual")}] `{a.DomainId}` (`{a.TargetId}`):** {a.RecommendedStep}");
                 }
             }
 

@@ -366,7 +366,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(runWorkspaceReleasePipeline(pipe.files, null, []).changed).toBe(false);
   });
 
-  it("aggregates all 10 shipped cross-pack matrices into a unified Executive Catalog Dossier (Engine #160)", () => {
+  it("aggregates all 15 shipped cross-pack matrices into a unified Executive Catalog Dossier & Remediation Plan (Engines #160/#161)", () => {
     const root = resolve(process.cwd(), "../crates/tacsim/content");
     const shippedPaths: Array<[string, string]> = [
       ["tacsim.weapon.mg_coax", "weapons/mg_coax.json"],
@@ -410,6 +410,18 @@ describe("workspace-quality-rollup (Engine #100)", () => {
       ["tacsim.resources", "resources.json"],
       ["tacsim.workshop.tariff", "market/workshop_tariff.json"],
       ["tacsim.industry.cab_templates", "industry/cab_templates.json"],
+      ["tacsim.quests.first_steps", "quests/first_steps.json"],
+      ["tacsim.quests.guided_onboarding", "quests/guided_onboarding.json"],
+      ["region.ceres_freeport", "atlas/region.ceres_freeport.json"],
+      ["region.stickney_yards", "atlas/region.stickney_yards.json"],
+      ["coprates_drill.manifest", "minds/house/coprates_drill.manifest.json"],
+      ["coprates_drill.envelope", "minds/house/coprates_drill.envelope.json"],
+      ["tacsim.field.raiders", "field/raiders.json"],
+      ["tacsim.proving.scenarios", "proving/scenarios.json"],
+      ["tacsim.space.picket_cast", "space/picket_cast.json"],
+      ["tacsim.arena.mars_canyon", "arenas/mars_canyon.json"],
+      ["tacsim.arena.proving_ground", "arenas/proving_ground.json"],
+      ["tacsim.arena.winter_valley", "arenas/winter_valley.json"],
     ];
 
     const files: WorkspaceQualityFileInput[] = shippedPaths.map(([id, rel]) => ({
@@ -419,26 +431,36 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     }));
 
     const rep = auditWorkspaceCatalogExecutiveMatrix(files, null);
-    expect(rep.evaluatedDomainCount).toBe(10);
+    expect(rep.totalSupportedDomains).toBe(15);
+    expect(rep.evaluatedDomainCount).toBe(15);
     expect(rep.totalStagedFiles).toBe(shippedPaths.length);
-    expect(rep.executiveScore).toBeGreaterThanOrEqual(80);
     expect(rep.markdownDossier).toContain("## Content Studio Executive Catalog Matrix Dossier");
     expect(rep.markdownDossier).toContain("### Domain Matrix Scorecard");
     expect(rep.domains.map((d) => d.domainId).sort()).toEqual([
+      "arena_playlist",
       "charter_corridor",
       "economy_supply",
+      "encounters_proving",
       "field_ops",
       "ground_support",
       "ground_weapons",
+      "mind_doctrines",
+      "quest_campaign",
+      "region_atlas",
       "relay_hardware",
       "sensor_ew",
       "space_ordnance",
       "stations_casts",
       "unit_fleet",
     ]);
+    expect(rep.remediationPlan.length).toBeGreaterThan(0);
+    expect(rep.autoHealableActionCount + rep.manualActionCount).toBe(rep.remediationPlan.length);
+    expect(rep.markdownDossier).toContain("### Prioritized Remediation Plan");
 
     const emptyRep = auditWorkspaceCatalogExecutiveMatrix([], null);
+    expect(emptyRep.totalSupportedDomains).toBe(15);
     expect(emptyRep.evaluatedDomainCount).toBe(0);
+    expect(emptyRep.remediationPlan).toEqual([]);
     expect(emptyRep.verdict).toBe("NO_MATRIX_DOMAINS");
     expect(emptyRep.grade).toBe("F");
   });

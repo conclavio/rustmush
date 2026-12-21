@@ -12662,13 +12662,11 @@ namespace TacSim.Tests
                     TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(ParseFosPacks(fosSec["resourcesOnlyHalf"]), null, null));
             }
 
-            // Unified 10-Domain Cross-Pack Executive Catalog Matrix & Release Dossier (engine #160)
+            // Unified 15-Domain Cross-Pack Executive Catalog Matrix, Release Dossier & Remediation Plan (engines #160/#161)
             {
                 var ecmSec = fx["workspaceCatalogExecutiveMatrix"];
-                List<StagedContentFile> ParseEcmPackSuites(params JsonNode[] suiteArrays)
+                void AppendEcmPackSuites(List<StagedContentFile> dst, HashSet<string> seen, params JsonNode[] suiteArrays)
                 {
-                    var seen = new HashSet<string>(StringComparer.Ordinal);
-                    var list = new List<StagedContentFile>();
                     for (int si = 0; si < suiteArrays.Length; si++)
                     {
                         var arr = suiteArrays[si].AsArray();
@@ -12677,7 +12675,7 @@ namespace TacSim.Tests
                             var it = arr[ei];
                             string pid = it.Str("packId", "");
                             if (!seen.Add(pid)) continue;
-                            list.Add(new StagedContentFile
+                            dst.Add(new StagedContentFile
                             {
                                 Id = pid,
                                 RepoPath = "",
@@ -12685,28 +12683,70 @@ namespace TacSim.Tests
                             });
                         }
                     }
-                    return list;
                 }
-                List<StagedContentFile> ParseEcmFiles(JsonNode arrNode)
+                void AppendEcmFiles(List<StagedContentFile> dst, HashSet<string> seen, JsonNode arrNode)
                 {
                     var arr = arrNode.AsArray();
-                    var list = new List<StagedContentFile>(arr.Count);
                     for (int ei = 0; ei < arr.Count; ei++)
                     {
                         var it = arr[ei];
-                        list.Add(new StagedContentFile
+                        string pid = it.Str("id", "");
+                        if (!seen.Add(pid)) continue;
+                        dst.Add(new StagedContentFile
                         {
-                            Id = it.Str("id", ""),
+                            Id = pid,
                             RepoPath = it.Str("repoPath", ""),
                             CurrentDoc = it["currentDoc"],
                         });
                     }
-                    return list;
+                }
+                void AppendEcmMindBundles(List<StagedContentFile> dst, HashSet<string> seen, JsonNode bundlesNode)
+                {
+                    var arr = bundlesNode.AsArray();
+                    for (int bi = 0; bi < arr.Count; bi++)
+                    {
+                        var b = arr[bi];
+                        string bid = b.Str("id", "");
+                        var man = b["manifestDoc"];
+                        if (man != null && !man.IsNull && seen.Add(bid + ".manifest"))
+                        {
+                            dst.Add(new StagedContentFile
+                            {
+                                Id = bid + ".manifest",
+                                RepoPath = "minds/" + bid + ".manifest.json",
+                                CurrentDoc = man,
+                            });
+                        }
+                        var env = b["envelopeDoc"];
+                        if (env != null && !env.IsNull && seen.Add(bid + ".envelope"))
+                        {
+                            dst.Add(new StagedContentFile
+                            {
+                                Id = bid + ".envelope",
+                                RepoPath = "minds/" + bid + ".envelope.json",
+                                CurrentDoc = env,
+                            });
+                        }
+                        var src = b["scriptSource"];
+                        if (src != null && src.Kind == JsonKind.String && seen.Add(bid + ".script"))
+                        {
+                            var sObj = JsonNode.NewObject();
+                            sObj["kind"] = JsonNode.FromString("mind_script");
+                            sObj["source"] = JsonNode.FromString(src.AsString(""));
+                            dst.Add(new StagedContentFile
+                            {
+                                Id = bid + ".script",
+                                RepoPath = "minds/" + bid + ".rhai",
+                                CurrentDoc = sObj,
+                            });
+                        }
+                    }
                 }
                 void AssertEcmReport(
                     JsonNode expEcm,
                     TacSimWorkspaceQualityRollupModel.StudioWorkspaceCatalogExecutiveMatrixReport actEcm)
                 {
+                    Assert.AreEqual(expEcm.Int("totalSupportedDomains", -1), actEcm.TotalSupportedDomains);
                     Assert.AreEqual(expEcm.Int("totalStagedFiles", -1), actEcm.TotalStagedFiles);
                     Assert.AreEqual(expEcm.Int("evaluatedDomainCount", -1), actEcm.EvaluatedDomainCount);
                     Assert.AreEqual(expEcm.Int("passingDomainCount", -1), actEcm.PassingDomainCount);
@@ -12719,6 +12759,8 @@ namespace TacSim.Tests
                     Assert.AreEqual(expEcm.Int("executiveScore", -1), actEcm.ExecutiveScore);
                     Assert.AreEqual(expEcm.Str("grade", ""), actEcm.Grade);
                     Assert.AreEqual(expEcm.Str("verdict", ""), actEcm.Verdict);
+                    Assert.AreEqual(expEcm.Int("autoHealableActionCount", -1), actEcm.AutoHealableActionCount);
+                    Assert.AreEqual(expEcm.Int("manualActionCount", -1), actEcm.ManualActionCount);
                     Assert.AreEqual(expEcm.Str("summary", ""), actEcm.Summary);
                     Assert.AreEqual(expEcm.Str("markdownDossier", ""), actEcm.MarkdownDossier);
 
@@ -12752,9 +12794,26 @@ namespace TacSim.Tests
                         Assert.AreEqual(eb.Str("targetId", ""), ab.TargetId);
                         Assert.AreEqual(eb.Str("message", ""), ab.Message);
                     }
+
+                    var expRems = expEcm["remediationPlan"].AsArray();
+                    Assert.AreEqual(expRems.Count, actEcm.RemediationPlan.Count);
+                    for (int ri = 0; ri < expRems.Count; ri++)
+                    {
+                        var er = expRems[ri];
+                        var ar = actEcm.RemediationPlan[ri];
+                        Assert.AreEqual(er.Str("priority", ""), ar.Priority);
+                        Assert.AreEqual(er.Str("domainId", ""), ar.DomainId);
+                        Assert.AreEqual(er.Str("domainLabel", ""), ar.DomainLabel);
+                        Assert.AreEqual(er.Str("targetId", ""), ar.TargetId);
+                        Assert.AreEqual(er.Str("code", ""), ar.Code);
+                        Assert.AreEqual(er.Bool("autoHealable", false), ar.AutoHealable);
+                        Assert.AreEqual(er.Str("recommendedStep", ""), ar.RecommendedStep);
+                    }
                 }
 
-                var ecmAllTen = ParseEcmPackSuites(
+                var ecmAllFifteen = new List<StagedContentFile>();
+                var seen15 = new HashSet<string>(StringComparer.Ordinal);
+                AppendEcmPackSuites(ecmAllFifteen, seen15,
                     fx["catalogWeaponArsenalMatrix"]["balancedArsenal"],
                     fx["catalogSensorEwSuiteMatrix"]["shippedTriadPacks"],
                     fx["catalogUnitFleetMatrix"]["representativeSixClassFleet"],
@@ -12765,20 +12824,40 @@ namespace TacSim.Tests
                     fx["catalogRelayHardwareEcosystemMatrix"]["shippedInfrastructure"],
                     fx["catalogCharterPortfolioMatrix"]["shippedPortfolio"],
                     fx["catalogFieldOpsSuiteMatrix"]["shippedFieldOpsSuite"]);
-                var ecmReady = ParseEcmPackSuites(
+                AppendEcmFiles(ecmAllFifteen, seen15, ecmSec["sampleQuestFiles"]);
+                AppendEcmPackSuites(ecmAllFifteen, seen15, fx["catalogRegionAtlasMatrix"]["diverseHealthyPacks"]);
+                AppendEcmMindBundles(ecmAllFifteen, seen15, fx["mindDoctrineFleetMatrix"]["healthyBundles"]);
+                AppendEcmPackSuites(ecmAllFifteen, seen15,
+                    fx["encounterPortfolioMatrix"]["healthyPortfolio"],
+                    fx["arenaSuiteBenchmark"]["diverseHealthyPacks"]);
+
+                var ecmReady = new List<StagedContentFile>();
+                var seenReady = new HashSet<string>(StringComparer.Ordinal);
+                AppendEcmPackSuites(ecmReady, seenReady,
                     fx["catalogSensorEwSuiteMatrix"]["shippedTriadPacks"],
                     fx["catalogUnitFleetMatrix"]["representativeSixClassFleet"],
-                    fx["catalogSpaceOrdnanceSuiteMatrix"]["shippedSpaceOrdnance"]);
-                var ecmCond = ParseEcmPackSuites(
+                    fx["catalogSpaceOrdnanceSuiteMatrix"]["shippedSpaceOrdnance"],
+                    fx["arenaSuiteBenchmark"]["diverseHealthyPacks"]);
+
+                var ecmCond = new List<StagedContentFile>();
+                var seenCond = new HashSet<string>(StringComparer.Ordinal);
+                AppendEcmPackSuites(ecmCond, seenCond,
                     fx["catalogWeaponArsenalMatrix"]["balancedArsenal"],
                     fx["catalogSensorEwSuiteMatrix"]["partialSightOnlyPacks"]);
-                var ecmBlocked = ParseEcmPackSuites(
+
+                var ecmBlocked = new List<StagedContentFile>();
+                var seenBlocked = new HashSet<string>(StringComparer.Ordinal);
+                AppendEcmPackSuites(ecmBlocked, seenBlocked,
                     fx["catalogWeaponArsenalMatrix"]["degradedArsenal"],
                     fx["catalogFieldOpsSuiteMatrix"]["degradedFieldOpsSuite"]);
+                AppendEcmMindBundles(ecmBlocked, seenBlocked, fx["mindDoctrineFleetMatrix"]["driftedBundles"]);
+
+                var ecmEmpty = new List<StagedContentFile>();
+                AppendEcmFiles(ecmEmpty, new HashSet<string>(StringComparer.Ordinal), ecmSec["noMatrixFiles"]);
 
                 AssertEcmReport(
-                    ecmSec["expectedMultiDomainAllTen"],
-                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmAllTen, null));
+                    ecmSec["expectedMultiDomainAllFifteen"],
+                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmAllFifteen, null));
                 AssertEcmReport(
                     ecmSec["expectedCleanReady"],
                     TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmReady, null));
@@ -12790,7 +12869,7 @@ namespace TacSim.Tests
                     TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmBlocked, null));
                 AssertEcmReport(
                     ecmSec["expectedNoMatrix"],
-                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ParseEcmFiles(ecmSec["noMatrixFiles"]), null));
+                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmEmpty, null));
             }
         }
     }

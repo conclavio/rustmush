@@ -36,7 +36,9 @@ import {
 import { extractQuestModels } from "./quest-editor";
 import {
   analyzeQuestPackCampaignReadiness,
+  auditCatalogQuestCoverage,
   healQuestPackIntegrity,
+  type QuestCoveragePackInput,
 } from "./quest-integrity-audit";
 import {
   analyzeLookVisualReadiness,
@@ -65,11 +67,15 @@ import {
 } from "./resource-tool-audit";
 import {
   analyzeEncounterSuiteReadiness,
+  auditEncounterCatalogMatrix,
+  detectEncounterSuiteKind,
   healEncounterSuite,
 } from "./encounter-studio";
 import {
   analyzeMindSuiteReadiness,
+  auditMindDoctrineFleetMatrix,
   healMindSuite,
+  type MindDoctrineBundleInput,
 } from "./mind-envelope-studio";
 import {
   analyzeCorridorServiceReadiness,
@@ -99,6 +105,7 @@ import {
 } from "./relay-conduct-studio";
 import {
   analyzeArenaReadiness,
+  benchmarkArenaSuite,
   healArenaFull,
 } from "./arena-route-audit";
 import {
@@ -144,7 +151,9 @@ import {
 } from "./cast-pack-audit";
 import {
   analyzeRegionBiomeReadiness,
+  auditCatalogRegionAtlas,
   healRegionBiomePack,
+  isRegionBiomePackDoc,
 } from "./region-biome-audit";
 import {
   analyzeRelayCoverageReadiness,
@@ -1800,9 +1809,11 @@ export function runWorkspaceReleasePipeline(
 }
 
 // ---------------------------------------------------------------------------
-// Unified 10-Domain Cross-Pack Executive Catalog Matrix & Release Dossier
-// (Engine #160 — Content Studio PR 278)
+// Unified 15-Domain Cross-Pack Executive Catalog Matrix, Release Dossier &
+// Prioritized Cross-Domain Remediation Plan (Engines #160 / #161 — PR 278/279)
 // ---------------------------------------------------------------------------
+
+export const EXECUTIVE_MATRIX_TOTAL_DOMAINS = 15;
 
 export type ExecutiveMatrixDomainId =
   | "ground_weapons"
@@ -1814,7 +1825,12 @@ export type ExecutiveMatrixDomainId =
   | "ground_support"
   | "relay_hardware"
   | "charter_corridor"
-  | "field_ops";
+  | "field_ops"
+  | "quest_campaign"
+  | "region_atlas"
+  | "mind_doctrines"
+  | "encounters_proving"
+  | "arena_playlist";
 
 export type ExecutiveDomainStatus = "ready" | "warn" | "blocked";
 
@@ -1823,6 +1839,8 @@ export type ExecutiveReleaseVerdict =
   | "BLOCKED"
   | "CONDITIONAL"
   | "RELEASE_READY";
+
+export type ExecutiveRemediationPriority = "critical" | "high" | "medium";
 
 export interface ExecutiveDomainScoreRow {
   domainId: ExecutiveMatrixDomainId;
@@ -1845,7 +1863,18 @@ export interface ExecutiveBlockerRow {
   message: string;
 }
 
+export interface ExecutiveRemediationAction {
+  priority: ExecutiveRemediationPriority;
+  domainId: ExecutiveMatrixDomainId;
+  domainLabel: string;
+  targetId: string;
+  code: string;
+  autoHealable: boolean;
+  recommendedStep: string;
+}
+
 export interface WorkspaceCatalogExecutiveMatrixReport {
+  totalSupportedDomains: number;
   totalStagedFiles: number;
   evaluatedDomainCount: number;
   passingDomainCount: number;
@@ -1860,8 +1889,81 @@ export interface WorkspaceCatalogExecutiveMatrixReport {
   verdict: ExecutiveReleaseVerdict;
   domains: ExecutiveDomainScoreRow[];
   topBlockers: ExecutiveBlockerRow[];
+  remediationPlan: ExecutiveRemediationAction[];
+  autoHealableActionCount: number;
+  manualActionCount: number;
   summary: string;
   markdownDossier: string;
+}
+
+function isArenaPackDocForMatrix(doc: JsonValue | null | undefined): boolean {
+  if (!isObj(doc) || !isObj(doc.entries)) return false;
+  for (const val of Object.values(doc.entries)) {
+    if (isObj(val) && val.kind === "arena" && isObj(val.def)) return true;
+  }
+  return false;
+}
+
+function classifyMindFileRoleForMatrix(
+  doc: JsonValue,
+  repoPath: string,
+): "manifest" | "envelope" | "script" | null {
+  const pathLower = (repoPath ?? "").trim().toLowerCase().replace(/\\/g, "/");
+  if (pathLower.endsWith(".rhai") || (isObj(doc) && doc.kind === "mind_script")) {
+    return "script";
+  }
+  const dom = detectWorkspacePackDomain(doc, repoPath);
+  if (dom === "mind_envelope") return "envelope";
+  if (dom === "mind_manifest") return "manifest";
+  return null;
+}
+
+function normalizeMindBundleStemForMatrix(raw: string): string {
+  const norm = (raw ?? "").trim().replace(/\\/g, "/");
+  const lastSlash = norm.lastIndexOf("/");
+  let base = lastSlash >= 0 ? norm.slice(lastSlash + 1) : norm;
+  const lower = base.toLowerCase();
+  if (lower.endsWith(".manifest.json")) base = base.slice(0, base.length - ".manifest.json".length);
+  else if (lower.endsWith(".envelope.json")) base = base.slice(0, base.length - ".envelope.json".length);
+  else if (lower.endsWith(".rhai")) base = base.slice(0, base.length - ".rhai".length);
+  else if (lower.endsWith(".json")) base = base.slice(0, base.length - ".json".length);
+  return base.trim() || "doctrine";
+}
+
+function isExecutiveFindingAutoHealable(code: string): boolean {
+  const c = (code ?? "").trim();
+  if (!c) return false;
+  if (c.endsWith("_NOT_READY")) return true;
+  return (
+    c === "ABI_DRIFT" ||
+    c === "MIND_ABI_DRIFT" ||
+    c === "THEME_VIOLATION" ||
+    c === "PROSE_THEME_VIOLATION" ||
+    c === "MISSING_FALLBACK"
+  );
+}
+
+function buildRecommendedRemediationStep(
+  domainLabel: string,
+  code: string,
+  targetId: string,
+  autoHealable: boolean,
+  message: string,
+): string {
+  if (autoHealable) {
+    return `Run 1-click Workspace Heal on '${targetId}' (${domainLabel}) to auto-repair ${code}.`;
+  }
+  if (code.startsWith("DUPLICATE_")) {
+    return `Deduplicate conflicting ID '${targetId}' across staged ${domainLabel} packs (${code}).`;
+  }
+  if (
+    code.startsWith("MISSING_") ||
+    code.startsWith("UNCOVERED_") ||
+    code.startsWith("NARROW_")
+  ) {
+    return `Author or stage missing ${domainLabel} coverage for '${targetId}' (${code}).`;
+  }
+  return `Resolve cross-pack ${domainLabel} finding ${code} on '${targetId}': ${message}`;
 }
 
 function executiveStatusFor(
@@ -2187,6 +2289,122 @@ export function auditWorkspaceCatalogExecutiveMatrix(
     );
   }
 
+  // 11. Quest Campaign & Port Coverage
+  const questPacks: QuestCoveragePackInput[] = [];
+  for (const f of validFiles) {
+    const qs = extractQuestModels(f.currentDoc);
+    if (qs.length > 0) {
+      questPacks.push({ packId: f.id, quests: qs });
+    }
+  }
+  if (questPacks.length > 0) {
+    const rep = auditCatalogQuestCoverage(questPacks, catalog);
+    pushDomain(
+      "quest_campaign",
+      "Quest Campaign & Port Coverage",
+      rep.packCount,
+      rep.score,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 12. Region & Biome Atlas
+  if (validFiles.some((f) => isRegionBiomePackDoc(f.currentDoc))) {
+    const rep = auditCatalogRegionAtlas(packInputs);
+    pushDomain(
+      "region_atlas",
+      "Region & Biome Atlas",
+      rep.totalPacks,
+      rep.atlasScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 13. Mind Doctrines & ABI Fleet
+  const mindBundlesByStem = new Map<string, MindDoctrineBundleInput>();
+  for (const f of validFiles) {
+    const role = classifyMindFileRoleForMatrix(f.currentDoc, f.repoPath);
+    if (!role) continue;
+    const stem = normalizeMindBundleStemForMatrix(f.repoPath || f.id);
+    const existing = mindBundlesByStem.get(stem) ?? { id: stem };
+    if (role === "manifest" && !existing.manifestDoc) {
+      existing.manifestDoc = f.currentDoc;
+    } else if (role === "envelope" && !existing.envelopeDoc) {
+      existing.envelopeDoc = f.currentDoc;
+    } else if (role === "script" && !existing.scriptSource) {
+      const src = isObj(f.currentDoc) && typeof f.currentDoc.source === "string" ? f.currentDoc.source : null;
+      if (src !== null) existing.scriptSource = src;
+    }
+    mindBundlesByStem.set(stem, existing);
+  }
+  if (mindBundlesByStem.size > 0) {
+    const mindBundles = Array.from(mindBundlesByStem.keys())
+      .sort(cmpOrdinal)
+      .map((stem) => mindBundlesByStem.get(stem)!);
+    const rep = auditMindDoctrineFleetMatrix(mindBundles);
+    pushDomain(
+      "mind_doctrines",
+      "Mind Doctrines & ABI Fleet",
+      rep.totalDoctrines,
+      rep.fleetScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings.map((mf) => ({
+        severity: mf.severity,
+        code: mf.code,
+        targetId: mf.doctrineId,
+        message: mf.message,
+      })),
+    );
+  }
+
+  // 14. Encounters & Proving Suite
+  if (validFiles.some((f) => detectEncounterSuiteKind(f.currentDoc) !== "unknown")) {
+    const rep = auditEncounterCatalogMatrix(packInputs, catalog);
+    pushDomain(
+      "encounters_proving",
+      "Encounters & Proving Suite",
+      rep.totalPacks,
+      rep.portfolioScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 15. Tactical Arena Playlist
+  if (validFiles.some((f) => isArenaPackDocForMatrix(f.currentDoc))) {
+    const rep = benchmarkArenaSuite(packInputs);
+    pushDomain(
+      "arena_playlist",
+      "Tactical Arena Playlist",
+      rep.totalMaps,
+      rep.playlistScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings.map((af) => ({
+        severity: af.severity,
+        code: af.code,
+        targetId: af.arenaId,
+        message: af.message,
+      })),
+    );
+  }
+
   domains.sort(
     (a, b) =>
       executiveStatusRank(a.status) - executiveStatusRank(b.status) ||
@@ -2205,6 +2423,41 @@ export function auditWorkspaceCatalogExecutiveMatrix(
       cmpOrdinal(a.message, b.message),
   );
   const topBlockers = allBlockers.slice(0, 12);
+
+  const domainStatusById = new Map<ExecutiveMatrixDomainId, ExecutiveDomainStatus>();
+  for (const d of domains) domainStatusById.set(d.domainId, d.status);
+
+  const remediationPlan: ExecutiveRemediationAction[] = [];
+  const seenRemediationKeys = new Set<string>();
+  let autoHealableActionCount = 0;
+  let manualActionCount = 0;
+  for (const b of allBlockers) {
+    if (remediationPlan.length >= 15) break;
+    const dedupKey = `${b.domainId}|${b.targetId}|${b.code}`;
+    if (seenRemediationKeys.has(dedupKey)) continue;
+    seenRemediationKeys.add(dedupKey);
+    const domStatus = domainStatusById.get(b.domainId) ?? "warn";
+    const priority: ExecutiveRemediationPriority =
+      b.severity === "error" ? "critical" : domStatus === "blocked" ? "high" : "medium";
+    const autoHealable = isExecutiveFindingAutoHealable(b.code);
+    if (autoHealable) autoHealableActionCount += 1;
+    else manualActionCount += 1;
+    remediationPlan.push({
+      priority,
+      domainId: b.domainId,
+      domainLabel: b.domainLabel,
+      targetId: b.targetId,
+      code: b.code,
+      autoHealable,
+      recommendedStep: buildRecommendedRemediationStep(
+        b.domainLabel,
+        b.code,
+        b.targetId,
+        autoHealable,
+        b.message,
+      ),
+    });
+  }
 
   const evaluatedDomainCount = domains.length;
   let passingDomainCount = 0;
@@ -2246,14 +2499,14 @@ export function auditWorkspaceCatalogExecutiveMatrix(
   const vLabel = executiveVerdictLabel(verdict);
   const summary =
     evaluatedDomainCount === 0
-      ? `Executive Catalog Matrix: 0/10 domain matrices matched across ${validFiles.length} staged pack(s).`
-      : `Executive Catalog Matrix: Grade ${grade} (${executiveScore}% · ${vLabel}) — ${evaluatedDomainCount}/10 domains (${passingDomainCount} ready, ${warningDomainCount} warn, ${blockedDomainCount} blocked · ${totalErrors}e/${totalWarnings}w).`;
+      ? `Executive Catalog Matrix: 0/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} domain matrices matched across ${validFiles.length} staged pack(s).`
+      : `Executive Catalog Matrix: Grade ${grade} (${executiveScore}% · ${vLabel}) — ${evaluatedDomainCount}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} domains (${passingDomainCount} ready, ${warningDomainCount} warn, ${blockedDomainCount} blocked · ${totalErrors}e/${totalWarnings}w).`;
 
   const mdLines: string[] = [
     "## Content Studio Executive Catalog Matrix Dossier",
     "",
     `- **Verdict:** ${vLabel} (Grade ${grade} · ${executiveScore}%)`,
-    `- **Domains Evaluated:** ${evaluatedDomainCount}/10 (${passingDomainCount} ready, ${warningDomainCount} warn, ${blockedDomainCount} blocked) across ${validFiles.length} staged pack(s)`,
+    `- **Domains Evaluated:** ${evaluatedDomainCount}/${EXECUTIVE_MATRIX_TOTAL_DOMAINS} (${passingDomainCount} ready, ${warningDomainCount} warn, ${blockedDomainCount} blocked) across ${validFiles.length} staged pack(s)`,
     `- **Cross-Pack Findings:** ${totalErrors} error(s), ${totalWarnings} warning(s)`,
     `- **Score Profile:** average ${averageDomainScore}%, lowest ${lowestDomainScore}%`,
   ];
@@ -2283,7 +2536,21 @@ export function auditWorkspaceCatalogExecutiveMatrix(
     }
   }
 
+  if (remediationPlan.length > 0) {
+    mdLines.push(
+      "",
+      `### Prioritized Remediation Plan (${remediationPlan.length} action(s): ${autoHealableActionCount} auto-healable, ${manualActionCount} manual)`,
+      "",
+    );
+    for (const a of remediationPlan) {
+      mdLines.push(
+        `- **[${a.priority} · ${a.autoHealable ? "auto-heal" : "manual"}] \`${a.domainId}\` (\`${a.targetId}\`):** ${a.recommendedStep}`,
+      );
+    }
+  }
+
   return {
+    totalSupportedDomains: EXECUTIVE_MATRIX_TOTAL_DOMAINS,
     totalStagedFiles: validFiles.length,
     evaluatedDomainCount,
     passingDomainCount,
@@ -2298,6 +2565,9 @@ export function auditWorkspaceCatalogExecutiveMatrix(
     verdict,
     domains,
     topBlockers,
+    remediationPlan,
+    autoHealableActionCount,
+    manualActionCount,
     summary,
     markdownDossier: mdLines.join("\n"),
   };
