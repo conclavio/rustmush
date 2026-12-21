@@ -55102,3 +55102,131 @@ export function buildInventoryHaulCarriageRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface TacticsFieldEngineeringRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsFieldEngineeringRulesPlan {
+  defaultMaxTenderServiceDistanceCm: number;
+  defaultSparePartsKgPerStructuralPoint: number;
+  defaultUnjamSparePartsKg: number;
+  maxFieldTenders: number;
+  maxFieldEngineeringLogs: number;
+  refusesDestroyedSectionsDestroyedComponentsAndIrrecoverableWrecks: boolean;
+  tenderMustBeOperationalOrUnarmedOutsideCombat: boolean;
+  rules: TacticsFieldEngineeringRuleRow[];
+  status: "tactics_field_engineering_tender_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkBayCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildTacticsFieldEngineeringRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsFieldEngineeringRulesPlan {
+  const rules: TacticsFieldEngineeringRuleRow[] = [
+    {
+      id: "field_triage_allows_unjam_structural_patch_and_ammo_charge_resupply",
+      label: "Field Triage Allows Unjamming, Patching & Ammo/Charge Resupply",
+      valueText: "1,000 cm (10 m) default tender reach · 10 kg spare parts/unjam · 25 kg/structural point · Ammo & CU transfer",
+      detail: "Outside active combat and within 1,000 centimeters default reach, an operational or unarmed field tender can unjam components (10 kg spares), patch non-destroyed structural points (25 kg spares/point), and transfer ammunition rounds or power charge.",
+    },
+    {
+      id: "workshop_boundary_refuses_destroyed_sections_destroyed_parts_and_wrecks",
+      label: "Field vs Workshop Boundary Refuses Destroyed Sections & Parts",
+      valueText: "RequiresWorkshopFacility refuses Destroyed sections, Destroyed/stripped parts & Irrecoverable wrecks",
+      detail: "Field engineering cannot reconstruct destroyed sections, repair or replace destroyed or stripped components, or service irrecoverable wrecks; those heavy overhauls require a hangar or carrier bay workshop.",
+    },
+    {
+      id: "bounded_tender_ledger_256_tenders_2048_audit_logs_and_expense_policy",
+      label: "Bounded Engineering Book (256 Tenders, 2,048 Logs) & Expense Billing",
+      valueText: "Max 256 tenders · Max 2,048 audit log entries · Optional UnitExpensePolicy consumable billing",
+      detail: "FieldEngineeringBook caps live tracking at 256 mobile tenders and 2,048 monotonic audit entries, optionally attributing field ammunition and power resupply costs through UnitExpensePolicy.",
+    },
+  ];
+  return {
+    defaultMaxTenderServiceDistanceCm: 1000,
+    defaultSparePartsKgPerStructuralPoint: 25,
+    defaultUnjamSparePartsKg: 10,
+    maxFieldTenders: 256,
+    maxFieldEngineeringLogs: 2048,
+    refusesDestroyedSectionsDestroyedComponentsAndIrrecoverableWrecks: true,
+    tenderMustBeOperationalOrUnarmedOutsideCombat: true,
+    rules,
+    status: "tactics_field_engineering_tender_rules_ready",
+    statusLabel: "10 m Tender Reach · 10 kg Unjam · 25 kg/Pt Patch · Destroyed Needs Workshop",
+    advisoryNote:
+      "Mobile engineering tenders (up to 256 tracked, 2,048 logs) service friendly units outside combat within 1,000 centimeters—unjamming for 10 kg spares, patching intact/damaged sections for 25 kg/point, and resupplying ammo/CU—while refusing destroyed sections, destroyed/stripped parts, and irrecoverable wrecks.",
+    checkTvCommand: "+tv",
+    checkBayCommand: "+bay ship",
+    checkWorksCommand: "+works",
+  };
+}
+
+export interface TacticsTowRecoveryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsTowRecoveryRulesPlan {
+  maxTowMassRatioPermille: number;
+  defaultMaxAttachDistanceCm: number;
+  maxRecoveryOperations: number;
+  requiresNonZeroDryMassAndPositiveDimensions: boolean;
+  totalLadenMassIncludesDryPlusRetainedCargo: boolean;
+  rules: TacticsTowRecoveryRuleRow[];
+  status: "tactics_tow_recovery_coupling_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildTacticsTowRecoveryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsTowRecoveryRulesPlan {
+  const rules: TacticsTowRecoveryRuleRow[] = [
+    {
+      id: "two_x_casualty_to_tug_mass_ratio_and_10m_attach_load_reach",
+      label: "2.0x Casualty-to-Tug Mass Ratio & 1,000 cm (10 m) Coupling Reach",
+      valueText: "MAX_TOW_MASS_RATIO_PERMILLE = 2,000 (2.0x) · Default attach/bay-loading reach 1,000 cm (10 m)",
+      detail: "Universal tow coupling scales speed by tonnage differential up to a hard 2,000 permille (2.0x) inclusive casualty-to-tug laden mass ceiling, requiring units within 1,000 centimeters default reach to couple or load into a carrier bay.",
+    },
+    {
+      id: "validated_unit_mass_and_dimensional_envelope_for_bay_fit",
+      label: "Validated Laden Mass & Hull Dimensional Envelope for Carrier Bays",
+      valueText: "total_mass = dry_mass_kg (>0) + cargo_mass_kg · Positive width_cm & height_cm · Cargo liters tracked",
+      detail: "Every recovery profile validates non-zero dry chassis mass, positive width and height in centimeters, overflow-checked total laden mass (dry plus retained cargo), and onboard cargo volume in liters before clearing carrier bay capacity.",
+    },
+    {
+      id: "durable_recovery_book_capped_at_1024_operations_with_close_checks",
+      label: "Durable RecoveryBook Capped at 1,024 Operations With Close Validation",
+      valueText: "Max 1,024 retained recovery ops · Validates FieldCloseOutcome against unit OperationalState",
+      detail: "RecoveryBook persists up to 1,024 active and historical tow/recovery operations, enforcing close-outcome validation so recoverable field hulls close cleanly only upon carrier or hangar recovery.",
+    },
+  ];
+  return {
+    maxTowMassRatioPermille: 2000,
+    defaultMaxAttachDistanceCm: 1000,
+    maxRecoveryOperations: 1024,
+    requiresNonZeroDryMassAndPositiveDimensions: true,
+    totalLadenMassIncludesDryPlusRetainedCargo: true,
+    rules,
+    status: "tactics_tow_recovery_coupling_rules_ready",
+    statusLabel: "2.0x Max Tow Ratio · 10 m Attach/Bay Reach · 1,024 Ops · Laden Envelope Checked",
+    advisoryNote:
+      "Universal tow recovery enforces an inclusive 2,000 permille (2.0x) casualty-to-tug laden mass ratio, 1,000-centimeter default attach and carrier-bay loading reach, validated dry+cargo mass and width/height envelopes, and up to 1,024 durable recovery operations.",
+    checkSalvageCommand: "+salvage",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+  };
+}

@@ -2787,6 +2787,15 @@ namespace TacSim.UI
         private Button _invCarChartBtn;
         public InventoryBayPartCustodyRulesPlan LatestInventoryBayPartCustodyRules { get; private set; }
         public InventoryHaulCarriageRulesPlan LatestInventoryHaulCarriageRules { get; private set; }
+        // Wave XQ (PR 256): Field Engineering Tenders & Workshop Boundary + Universal Tow Recovery
+        private Button _tacEngTvBtn;
+        private Button _tacEngBayBtn;
+        private Button _tacEngWorksBtn;
+        private Button _tacTowSalvageBtn;
+        private Button _tacTowTvBtn;
+        private Button _tacTowShipBtn;
+        public TacticsFieldEngineeringRulesPlan LatestTacticsFieldEngineeringRules { get; private set; }
+        public TacticsTowRecoveryRulesPlan LatestTacticsTowRecoveryRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5389,6 +5398,12 @@ namespace TacSim.UI
                 "inv_car_ship" => _invCarShipBtn,
                 "inv_car_market" => _invCarMarketBtn,
                 "inv_car_chart" => _invCarChartBtn,
+                "tac_eng_tv" => _tacEngTvBtn,
+                "tac_eng_bay" => _tacEngBayBtn,
+                "tac_eng_works" => _tacEngWorksBtn,
+                "tac_tow_salvage" => _tacTowSalvageBtn,
+                "tac_tow_tv" => _tacTowTvBtn,
+                "tac_tow_ship" => _tacTowShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8604,6 +8619,14 @@ namespace TacSim.UI
             _invCarShipBtn = null;
             _invCarMarketBtn = null;
             _invCarChartBtn = null;
+            LatestTacticsFieldEngineeringRules = null;
+            LatestTacticsTowRecoveryRules = null;
+            _tacEngTvBtn = null;
+            _tacEngBayBtn = null;
+            _tacEngWorksBtn = null;
+            _tacTowSalvageBtn = null;
+            _tacTowTvBtn = null;
+            _tacTowShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15346,6 +15369,14 @@ namespace TacSim.UI
             _invCarShipBtn = null;
             _invCarMarketBtn = null;
             _invCarChartBtn = null;
+            LatestTacticsFieldEngineeringRules = null;
+            LatestTacticsTowRecoveryRules = null;
+            _tacEngTvBtn = null;
+            _tacEngBayBtn = null;
+            _tacEngWorksBtn = null;
+            _tacTowSalvageBtn = null;
+            _tacTowTvBtn = null;
+            _tacTowShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24890,6 +24921,36 @@ namespace TacSim.UI
                 SetRect(_invCarMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _invCarChartBtn = CreateButton(carcXp.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(carChartCmdXp));
                 SetRect(_invCarChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsFieldEngineeringRules = TacSimEconomyParsers.BuildTacticsFieldEngineeringRulesAdvisor(tradeForIndustry);
+                var engXq = LatestTacticsFieldEngineeringRules;
+                var engcXq = CreateCardRow(_industryOrderCardsRoot, "TacticsFieldEngineeringRulesCard", new Color(0.22f, 0.26f, 0.25f, 0.96f), 40f);
+                var englXq = CreateText(engcXq.transform, $"[FIELD ENG: {engXq.StatusLabel}] {engXq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(englXq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string engTvCmdXq = engXq.CheckTvCommand;
+                string engBayCmdXq = engXq.CheckBayCommand;
+                string engWorksCmdXq = engXq.CheckWorksCommand;
+                _tacEngTvBtn = CreateButton(engcXq.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(engTvCmdXq));
+                SetRect(_tacEngTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacEngBayBtn = CreateButton(engcXq.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(engBayCmdXq));
+                SetRect(_tacEngBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacEngWorksBtn = CreateButton(engcXq.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(engWorksCmdXq));
+                SetRect(_tacEngWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsTowRecoveryRules = TacSimEconomyParsers.BuildTacticsTowRecoveryRulesAdvisor(tradeForIndustry);
+                var towXq = LatestTacticsTowRecoveryRules;
+                var towcXq = CreateCardRow(_industryOrderCardsRoot, "TacticsTowRecoveryRulesCard", new Color(0.25f, 0.22f, 0.23f, 0.96f), 40f);
+                var towlXq = CreateText(towcXq.transform, $"[TOW RECOVERY: {towXq.StatusLabel}] {towXq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(towlXq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string towSalvageCmdXq = towXq.CheckSalvageCommand;
+                string towTvCmdXq = towXq.CheckTvCommand;
+                string towShipCmdXq = towXq.CheckShipCommand;
+                _tacTowSalvageBtn = CreateButton(towcXq.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(towSalvageCmdXq));
+                SetRect(_tacTowSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacTowTvBtn = CreateButton(towcXq.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(towTvCmdXq));
+                SetRect(_tacTowTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacTowShipBtn = CreateButton(towcXq.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(towShipCmdXq));
+                SetRect(_tacTowShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
