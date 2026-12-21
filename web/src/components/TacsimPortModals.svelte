@@ -656,6 +656,8 @@
     buildSimStructuralTransitionDriverRulesAdvisor,
     buildSimDomainPulseStandingOrdersRulesAdvisor,
     buildIndustryFacilityCapacityBookRulesAdvisor,
+    buildMarketQuoteDrawCutoffsRulesAdvisor,
+    buildMarketPublicDepthProjectionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4536,6 +4538,12 @@
   );
   const liveIndustryFacilityCapacityBookRules = $derived(
     buildIndustryFacilityCapacityBookRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketQuoteDrawCutoffsRules = $derived(
+    buildMarketQuoteDrawCutoffsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketPublicDepthProjectionRules = $derived(
+    buildMarketPublicDepthProjectionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25487,6 +25495,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryFacilityCapacityBookRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Market Quote Expiry, Draw Cutoffs &amp; Whole-Lot Sales (1h/24h · 600s)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketQuoteDrawCutoffsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketQuoteDrawCutoffsRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketQuoteDrawCutoffsRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="market buyer as issuer quotes 1h live 24h remote expiry 32 lapsed sweep 1h draw window 600s settle cutoff max 4 open sells per vendor and whole lot rules">
+                  <div class="order-card-head">
+                    <strong>Quotes &amp; Draw Cutoff</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketQuoteDrawCutoffsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketQuoteDrawCutoffsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Viewer-Free Public Market Depth &amp; Privacy Bucketing (8 Buckets · Step 10)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketPublicDepthProjectionRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketPublicDepthProjectionRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketPublicDepthProjectionRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="viewer free public market depth projection 8 price buckets floored to 10 unit steps 7 day verified settled contract window and filter then take 256 cap rules">
+                  <div class="order-card-head">
+                    <strong>Public Depth Privacy</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketPublicDepthProjectionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketPublicDepthProjectionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

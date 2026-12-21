@@ -581,6 +581,8 @@ import {
   buildSimStructuralTransitionDriverRulesAdvisor,
   buildSimDomainPulseStandingOrdersRulesAdvisor,
   buildIndustryFacilityCapacityBookRulesAdvisor,
+  buildMarketQuoteDrawCutoffsRulesAdvisor,
+  buildMarketPublicDepthProjectionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13074,5 +13076,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fac.checkWorksCommand).toBe("+works");
     expect(fac.checkYardCommand).toBe("+yard");
     expect(fac.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave YO: exposes buyer-as-issuer quote & Draw cutoffs (1h/24h TTL, 600s margin, whole-lot only) and viewer-free public depth projection (8 buckets, step 10, 7d settled, filter-then-take 256) rules", () => {
+    // 1. Buyer-As-Issuer Market Quotes, Draw Cutoffs & Whole-Lot Sales
+    const trd = buildMarketQuoteDrawCutoffsRulesAdvisor({});
+    expect(trd.status).toBe("market_quote_draw_cutoff_rules_ready");
+    expect(trd.quoteTtlLiveSecs).toBe(3600);
+    expect(trd.quoteTtlRemoteSecs).toBe(86400);
+    expect(trd.maxLapsedSweepPerCall).toBe(32);
+    expect(trd.dealWindowSecs).toBe(86400);
+    expect(trd.drawWindowSecs).toBe(3600);
+    expect(trd.drawSettleMarginSecs).toBe(600);
+    expect(trd.maxOpenSellsPerVendor).toBe(4);
+    expect(trd.quotesReserveNothingUntilContractActivation).toBe(true);
+    expect(trd.exactLotSellsWholeOnlyAndStaleQuoteRefusalByteIdentical).toBe(true);
+    expect(trd.rules).toHaveLength(3);
+    expect(trd.checkMarketCommand).toBe("+market");
+    expect(trd.checkVendorsCommand).toBe("+market/vendors");
+    expect(trd.checkCreditCommand).toBe("+credit");
+
+    // 2. Viewer-Free Public Market Depth & Privacy Bucketing
+    const prj = buildMarketPublicDepthProjectionRulesAdvisor({});
+    expect(prj.status).toBe("market_public_depth_projection_rules_ready");
+    expect(prj.depthBucketsCount).toBe(8);
+    expect(prj.projectionWindowSecs).toBe(604800);
+    expect(prj.depthQuantityStep).toBe(10);
+    expect(prj.projectionVisitCap).toBe(256);
+    expect(prj.viewerArgumentFreeGuaranteesByteIdenticalPublicOutput).toBe(true);
+    expect(prj.onlyPublicListingsAndVerifiedSettledContractsCount).toBe(true);
+    expect(prj.rules).toHaveLength(3);
+    expect(prj.checkMarketCommand).toBe("+market");
+    expect(prj.checkVendorsCommand).toBe("+market/vendors");
+    expect(prj.checkChartCommand).toBe("+chart");
   });
 });
