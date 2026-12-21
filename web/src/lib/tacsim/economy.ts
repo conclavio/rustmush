@@ -64300,3 +64300,135 @@ export function buildHousingAccessHooksRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface PropagationSensorPolicyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationSensorPolicyRulesPlan {
+  holdsContactStateHandle: boolean;
+  kernelBlocksCrossOwnerWrites: boolean;
+  injectedWithoutTacticsPropagationEdge: boolean;
+  usesScratchStoreCloneForPureRead: boolean;
+  respectsMaxObservationsPerPassCap: boolean;
+  rules: PropagationSensorPolicyRuleRow[];
+  status: "propagation_sensor_policy_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayFleetCommand: string;
+  checkRelayPairCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildPropagationSensorPolicyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationSensorPolicyRulesPlan {
+  const rules: PropagationSensorPolicyRuleRow[] = [
+    {
+      id: "read_only_sensor_policy_and_kernel_key_isolation",
+      label: "Read-Only Sensor Policy & Kernel Cross-Owner Isolation",
+      valueText: "No ContactState handle · checked_key refuses cross-owner writes",
+      detail:
+        "Propagation sensor policy states only which observation intents are due, holds no tactics contact state handle or validator, and relies on kernel checked-key ownership so propagation cannot forge tactics contacts.",
+    },
+    {
+      id: "trait_injection_without_cross_crate_edge",
+      label: "Trait Injection Without Tactics-To-Propagation Dependency",
+      valueText: "Core SensorPolicy trait · TacticsModule.with_sensor_policy wiring",
+      detail:
+        "Server wiring installs the policy through the shared core SensorPolicy trait into TacticsModule, keeping tactics decoupled from propagation while serving live sensor schedule adapters.",
+    },
+    {
+      id: "scratch_clone_determinism_and_pass_cap",
+      label: "Scratch-Clone Determinism & Per-Pass Observation Cap",
+      valueText: "Cloned scratch PropagationStore · ContactLedgerState · MAX_OBSERVATIONS_PER_PASS",
+      detail:
+        "Each due query runs detection_pass over a scratch clone of PropagationStore with SpatialState and leak-safe ContactLedgerState capped by MAX_OBSERVATIONS_PER_PASS, yielding identical ordered intents on unchanged worlds without mutating durable sighting logs.",
+    },
+  ];
+  return {
+    holdsContactStateHandle: false,
+    kernelBlocksCrossOwnerWrites: true,
+    injectedWithoutTacticsPropagationEdge: true,
+    usesScratchStoreCloneForPureRead: true,
+    respectsMaxObservationsPerPassCap: true,
+    rules,
+    status: "propagation_sensor_policy_rules_ready",
+    statusLabel: "SensorPolicy Seam · Scratch-Clone Read · Zero Tactics Edge · Kernel Guard",
+    advisoryNote:
+      "Propagation sensor policy holds no contact handle, runs deterministic detection passes on a scratch clone capped at MAX_OBSERVATIONS_PER_PASS, and stays decoupled from tactics under kernel cross-owner write guards.",
+    checkRelayFleetCommand: "+relayfleet",
+    checkRelayPairCommand: "+relaypair",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface FactionControlWriteRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FactionControlWriteRulesPlan {
+  deFactoIsExclusivePerRegion: boolean;
+  pluralHoldKindsCount: number;
+  maxFactionsCap: number;
+  defaultHoldStrength: number;
+  preservesSinceIcOnRepeatedHoldWrite: boolean;
+  contestControlNonTogglingAndRefusesSelfContest: boolean;
+  rules: FactionControlWriteRuleRow[];
+  status: "faction_control_write_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildFactionControlWriteRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FactionControlWriteRulesPlan {
+  const rules: FactionControlWriteRuleRow[] = [
+    {
+      id: "exclusive_de_facto_and_plural_hold_kinds",
+      label: "Exclusive DeFacto Control & Plural Secondary Holds",
+      valueText: "At most 1 DeFacto holder · DeJure, Covert, Economic plural per (faction, kind)",
+      detail:
+        "Writing a de facto hold displaces any prior de facto ruler in that region, while de jure, covert, and economic holds remain plural per faction and kind without touching unrelated holds.",
+    },
+    {
+      id: "world_clock_since_ic_preservation_and_default_strength",
+      label: "World Clock Hold Dates & Preserved Tenure On Updates",
+      valueText: "World game_now_unix clock · Default strength 1 · Existing since_ic preserved",
+      detail:
+        "New holds stamp since_ic from the world game clock rather than system wall time and default to strength 1, while updating strength or visibility for an existing holder preserves its original since_ic tenure.",
+    },
+    {
+      id: "idempotent_seeding_4096_faction_cap_and_non_toggling_contest",
+      label: "Idempotent Seeding, 4,096 Faction Cap & Non-Toggling Contests",
+      valueText: "Max 4,096 factions · Non-toggling contest_control · Refuses self-contest",
+      detail:
+        "Region and faction seeding helpers find-or-create without overwriting later flips up to 4,096 factions, while contest writes refuse unknown or self-challengers, never toggle contests off, and leave canon commits to callers.",
+    },
+  ];
+  return {
+    deFactoIsExclusivePerRegion: true,
+    pluralHoldKindsCount: 3,
+    maxFactionsCap: 4096,
+    defaultHoldStrength: 1,
+    preservesSinceIcOnRepeatedHoldWrite: true,
+    contestControlNonTogglingAndRefusesSelfContest: true,
+    rules,
+    status: "faction_control_write_rules_ready",
+    statusLabel: "Exclusive DeFacto · 3 Plural Kinds · 4,096 Cap · Preserved since_ic",
+    advisoryNote:
+      "Region control writes enforce exclusive de facto holders alongside plural de jure, covert, and economic holds, stamp and preserve world-clock since_ic tenure, cap factions at 4,096, and apply non-toggling contests that refuse self-contests.",
+    checkChartCommand: "+chart",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}

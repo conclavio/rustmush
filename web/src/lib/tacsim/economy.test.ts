@@ -671,6 +671,8 @@ import {
   buildPropagationLinkScheduleRulesAdvisor,
   buildCampaignBoundaryFactRulesAdvisor,
   buildHousingAccessHooksRulesAdvisor,
+  buildPropagationSensorPolicyRulesAdvisor,
+  buildFactionControlWriteRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14624,5 +14626,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hok.checkCoopCommand).toBe("+coop");
     expect(hok.checkCreditCommand).toBe("+credit");
     expect(hok.checkShipCommand).toBe("+ship");
+  });
+
+  it("builds Wave AAH propagation sensor policy and faction control write rules advisors", () => {
+    const pol = buildPropagationSensorPolicyRulesAdvisor({});
+    expect(pol.status).toBe("propagation_sensor_policy_rules_ready");
+    expect(pol.holdsContactStateHandle).toBe(false);
+    expect(pol.kernelBlocksCrossOwnerWrites).toBe(true);
+    expect(pol.injectedWithoutTacticsPropagationEdge).toBe(true);
+    expect(pol.usesScratchStoreCloneForPureRead).toBe(true);
+    expect(pol.respectsMaxObservationsPerPassCap).toBe(true);
+    expect(pol.rules).toHaveLength(3);
+    expect(pol.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(pol.checkRelayPairCommand).toBe("+relaypair");
+    expect(pol.checkChartCommand).toBe("+chart");
+
+    const ctl = buildFactionControlWriteRulesAdvisor({});
+    expect(ctl.status).toBe("faction_control_write_rules_ready");
+    expect(ctl.deFactoIsExclusivePerRegion).toBe(true);
+    expect(ctl.pluralHoldKindsCount).toBe(3);
+    expect(ctl.maxFactionsCap).toBe(4096);
+    expect(ctl.defaultHoldStrength).toBe(1);
+    expect(ctl.preservesSinceIcOnRepeatedHoldWrite).toBe(true);
+    expect(ctl.contestControlNonTogglingAndRefusesSelfContest).toBe(true);
+    expect(ctl.rules).toHaveLength(3);
+    expect(ctl.checkChartCommand).toBe("+chart");
+    expect(ctl.checkCoopCommand).toBe("+coop");
+    expect(ctl.checkMarketCommand).toBe("+market");
   });
 });
