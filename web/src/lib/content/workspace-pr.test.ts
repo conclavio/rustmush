@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   ContentWorkspace,
   buildOfflinePrBundle,
@@ -318,6 +319,82 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(restored.list()).toEqual(ws.list());
     // The limit still holds where it belongs.
     expect(verifyPrFilePayloads(restored.buildPrFiles()).readyToSubmit).toBe(false);
+  });
+
+  const packDoc = (id: string, version: number, requires: Array<[string, number]>, note = ""): JsonValue => ({
+    manifest: {
+      id,
+      version,
+      requires: requires.map(([req, v]) => ({ id: req, version: v })),
+      digest: "0".repeat(64),
+    },
+    entries: { note },
+  });
+  const cascadeEntry = (pack: JsonValue, baseline: JsonValue, digest: string): JsonValue => {
+    const id = (pack as { manifest: { id: string } }).manifest.id;
+    return { id, repo_path: `cast/${id}.json`, version: 2, digest, pack, baseline };
+  };
+  const manifestIn = (ws: ContentWorkspace, id: string) =>
+    (ws.get(id)!.currentDoc as { manifest: { version: number; requires: Array<{ id: string; version: number }> } })
+      .manifest;
+
+  it("B-047: keeps the pins that an earlier cascade raised when a second pack is checked", () => {
+    const ws = new ContentWorkspace();
+    const dep = packDoc("dep", 1, [["left", 1], ["right", 1]]);
+    ws.stageEdit("left", "atlas/left.json", packDoc("left", 1, []), packDoc("left", 2, []));
+    ws.stageEdit("right", "atlas/right.json", packDoc("right", 1, []), packDoc("right", 2, []));
+    ws.markChecked("left", "atlas/left.json", packDoc("left", 2, []), "l", [], [
+      cascadeEntry(packDoc("dep", 2, [["left", 2], ["right", 1]]), dep, "d1"),
+    ]);
+    // The server knows only the shipped text, so its second answer still has the old `left` pin.
+    ws.markChecked("right", "atlas/right.json", packDoc("right", 2, []), "r", [], [
+      cascadeEntry(packDoc("dep", 2, [["left", 1], ["right", 2]]), dep, "d2"),
+    ]);
+    expect(manifestIn(ws, "dep").requires).toEqual([
+      { id: "left", version: 2 },
+      { id: "right", version: 2 },
+    ]);
+    expect(manifestIn(ws, "dep").version).toBe(2);
+    // No server has signed this text yet, so it must not look signed.
+    expect(ws.get("dep")!.checked).toBe(false);
+    // The check that follows signs it, and a repeat of an answer then changes nothing.
+    ws.markChecked("dep", "cast/dep.json", ws.get("dep")!.currentDoc, "d3", [], []);
+    ws.markChecked("left", "atlas/left.json", packDoc("left", 2, []), "l", [], [
+      cascadeEntry(packDoc("dep", 2, [["left", 2], ["right", 1]]), dep, "d1"),
+    ]);
+    expect(ws.get("dep")).toMatchObject({ checked: true, digest: "d3" });
+  });
+
+  it("B-047: carries a raised version on to the staged packs that pin it", () => {
+    const ws = new ContentWorkspace();
+    const mid = packDoc("mid", 1, [["root", 1]]);
+    const top = packDoc("top", 5, [["mid", 1]]);
+    ws.stageEdit("root", "atlas/root.json", packDoc("root", 1, []), packDoc("root", 2, []));
+    ws.stageEdit("top", "cast/top.json", top, packDoc("top", 5, [["mid", 1]], "author's text"));
+    ws.markChecked("root", "atlas/root.json", packDoc("root", 2, []), "r", [], [
+      cascadeEntry(packDoc("mid", 2, [["root", 2]]), mid, "m"),
+    ]);
+    expect(ws.get("mid")!.checked).toBe(true);
+    expect(manifestIn(ws, "top")).toMatchObject({ version: 6, requires: [{ id: "mid", version: 2 }] });
+    expect((ws.get("top")!.currentDoc as { entries: { note: string } }).entries.note).toBe("author's text");
+    expect(ws.get("top")!.checked).toBe(false);
+  });
+
+  it("B-048: drops a check's answer when the pack was edited after the check was sent", () => {
+    const ws = new ContentWorkspace();
+    ws.stageEdit("a", "units/a.json", { n: 0 }, { n: 1 });
+    const sent = ws.revisionOf("a");
+    ws.stageEdit("a", "units/a.json", { n: 0 }, { n: 2 });
+    expect(ws.markChecked("a", "units/a.json", { n: 1 }, "old", [], [], sent)).toBe(false);
+    expect(ws.get("a")).toMatchObject({ currentDoc: { n: 2 }, checked: false, digest: null });
+
+    // A revert and a new edit do not bring an old count back.
+    const again = ws.revisionOf("a");
+    ws.revert("a");
+    ws.stageEdit("a", "units/a.json", { n: 0 }, { n: 3 });
+    expect(ws.markChecked("a", "units/a.json", { n: 2 }, "old", [], [], again)).toBe(false);
+    expect(ws.markChecked("a", "units/a.json", { n: 3 }, "new", [], [], ws.revisionOf("a"))).toBe(true);
+    expect(ws.get("a")).toMatchObject({ currentDoc: { n: 3 }, checked: true, digest: "new" });
   });
 
   it("verifies PR file payloads, detects security/syntax violations, sanitizes idempotently, and verifies offline PR bundles (PR 240)", () => {

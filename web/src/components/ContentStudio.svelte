@@ -68,6 +68,16 @@
   let baselineJson = $state<JsonValue | null>(null);
   let documentJson = $state<JsonValue | null>(null);
   let rawEditorText = $state<string>("");
+  // Set while the raw editor holds text that does not parse, and so is not in the document.
+  const rawSyntaxError = $derived.by(() => {
+    if (documentJson === null) return "";
+    try {
+      JSON.parse(rawEditorText);
+      return "";
+    } catch (err) {
+      return err instanceof Error ? err.message : "Invalid JSON";
+    }
+  });
 
   const workspace = new ContentWorkspace();
   let stagedFiles = $state<StagedWorkspaceFile[]>([]);
@@ -695,6 +705,23 @@
     syncWorkspaceSnapshot();
   }
 
+  /** Show the staged copy of the open document after something other than its editor changed it. */
+  function showActiveStagedCopy(): void {
+    const staged = workspace.get(selectedPackId);
+    if (!staged) return;
+    documentJson = JSON.parse(JSON.stringify(staged.currentDoc)) as JsonValue;
+    computedDigest = staged.digest;
+    // Half-typed raw text is in no staged copy, so it must not be written over.
+    if (!rawSyntaxError) rawEditorText = JSON.stringify(staged.currentDoc, null, 2);
+  }
+
+  /** The raw editor's text is what the author sees, so no other text is signed or published. */
+  function refuseUnparsedRawText(): boolean {
+    if (!rawSyntaxError) return false;
+    errorMessage = `JSON syntax: ${rawSyntaxError}. Correct the raw JSON first: it is not part of the document yet.`;
+    return true;
+  }
+
   function syncHistoryFlags(): void {
     canUndo = history.canUndo;
     canRedo = history.canRedo;
@@ -737,6 +764,8 @@
       }
       syncHistoryFlags();
     } catch (err) {
+      // A check already sent must not sign the document as if this text were in it.
+      if (selectedPackId) workspace.touch(selectedPackId);
       errorMessage = err instanceof Error ? `JSON syntax: ${err.message}` : "Invalid JSON";
     }
   }
@@ -778,9 +807,11 @@
     }
   }
 
-  async function checkAndSign(): Promise<void> {
-    if (!rpc || !documentJson) return;
+  /** Check and sign the open document. Returns whether it is now signed as it stands. */
+  async function checkAndSign(): Promise<boolean> {
+    if (!rpc || !documentJson || refuseUnparsedRawText()) return false;
     const targetId = selectedPackId;
+    const sentRevision = workspace.revisionOf(targetId);
     checking = true;
     errorMessage = "";
     statusMessage = "";
@@ -796,95 +827,119 @@
       if (selectedPackId === targetId) {
         errorMessage = res.message;
       }
-      return;
+      return false;
     }
-    if (res.status === "checked") {
-      workspace.markChecked(
-        res.id,
-        res.repo_path,
-        res.pack,
-        res.digest,
-        res.refusals,
-        res.cascade,
-      );
-      syncWorkspaceSnapshot();
-      // B-72: only mutate the active editor when the reply matches the currently selected document.
-      if (res.id === selectedPackId) {
-        refusals = res.refusals;
-        computedDigest = res.digest;
-        cascadePacks = res.cascade;
-        if (res.pack !== null) {
-          documentJson = res.pack;
-          rawEditorText = JSON.stringify(res.pack, null, 2);
-          statusMessage = res.digest
-            ? `Signed ${res.repo_path} (digest ${res.digest.slice(0, 12)}…)`
-            : `Validated ${res.repo_path}`;
-        }
-      }
+    if (res.status !== "checked") return false;
+    const applied = workspace.markChecked(
+      targetId,
+      res.repo_path,
+      res.pack,
+      res.digest,
+      res.refusals,
+      res.cascade,
+      sentRevision,
+    );
+    if (!applied) {
+      statusMessage = `${targetId} changed while it was checked, so it is not signed. Check it again.`;
+      return false;
     }
+    syncWorkspaceSnapshot();
+    // B-72: only mutate the active editor when the reply matches the currently selected document.
+    if (selectedPackId !== targetId) {
+      // The open document may still be one that this check's cascade changed.
+      showActiveStagedCopy();
+      return false;
+    }
+    refusals = res.refusals;
+    computedDigest = res.digest;
+    cascadePacks = res.cascade;
+    if (res.pack !== null) {
+      documentJson = res.pack;
+      rawEditorText = JSON.stringify(res.pack, null, 2);
+      statusMessage = res.digest
+        ? `Signed ${res.repo_path} (digest ${res.digest.slice(0, 12)}…)`
+        : `Validated ${res.repo_path}`;
+    }
+    showActiveStagedCopy();
+    const staged = workspace.get(targetId);
+    if (staged && !staged.checked && res.refusals.length === 0) {
+      statusMessage = `${targetId} now pins the staged version of a pack it requires. Check it again to sign it.`;
+      return false;
+    }
+    return res.refusals.length === 0;
+  }
+
+  /** Every staged pack that `want` picks, each after the staged packs it requires. */
+  function stagedCheckOrder(want: (file: StagedWorkspaceFile) => boolean): string[] {
+    const files = workspace.list();
+    // B-69: check in topological dependency order so upstream bumps update dependent requires pins before dependents are signed.
+    const dag = buildPackDependencyDag(files, catalog.packs);
+    const ordered = new Set([...dag.publishOrder, ...files.map((f) => f.id)]);
+    return [...ordered].filter((id) => {
+      const file = workspace.get(id);
+      return file !== undefined && want(file);
+    });
   }
 
   async function checkAllStaged(): Promise<void> {
-    if (!rpc) return;
-    const files = workspace.list();
-    if (files.length === 0) return;
+    if (!rpc || workspace.size === 0 || refuseUnparsedRawText()) return;
     checkingAll = true;
     errorMessage = "";
-    // B-69: check in topological dependency order so upstream bumps update dependent requires pins before dependents are signed.
-    const dag = buildPackDependencyDag(files, catalog.packs);
-    const orderedIds: string[] = [];
-    const seen = new Set<string>();
-    for (const id of dag.publishOrder) {
-      if (workspace.get(id) && !seen.has(id)) {
-        seen.add(id);
-        orderedIds.push(id);
-      }
-    }
-    for (const f of files) {
-      if (!seen.has(f.id)) {
-        seen.add(f.id);
-        orderedIds.push(f.id);
-      }
-    }
-    let okCount = 0;
-    let errCount = 0;
-    for (const packId of orderedIds) {
-      const latest = workspace.get(packId);
-      if (!latest) continue;
-      const res = await rpc.request({
-        op: "check",
-        id: latest.id,
-        content: latest.currentDoc,
-        live_check: true,
-      });
-      if (res.status === "checked") {
-        workspace.markChecked(
-          res.id,
+    const outcomes = new Map<string, "signed" | "refused" | "changed">();
+    // Signing one pack can raise a pin in another that this pass has signed already, so passes
+    // repeat until every pack is signed or refused. Each pack is raised once at most, which bounds
+    // them; the limit is for an author who goes on typing.
+    let queue = stagedCheckOrder(() => true);
+    for (let pass = 0; queue.length > 0 && pass <= workspace.size + 1; pass++) {
+      for (const packId of queue) {
+        const latest = workspace.get(packId);
+        if (!latest || (packId === selectedPackId && rawSyntaxError)) continue;
+        const sentRevision = workspace.revisionOf(packId);
+        const res = await rpc.request({
+          op: "check",
+          id: latest.id,
+          content: latest.currentDoc,
+          live_check: true,
+        });
+        if (res.status === "error") {
+          outcomes.set(packId, "refused");
+          errorMessage = res.message;
+          continue;
+        }
+        if (res.status !== "checked") continue;
+        const applied = workspace.markChecked(
+          packId,
           res.repo_path,
           res.pack,
           res.digest,
           res.refusals,
           res.cascade,
+          sentRevision,
         );
-        if (res.id === selectedPackId) {
-          refusals = res.refusals;
-          computedDigest = res.digest;
-          cascadePacks = res.cascade;
-          if (res.pack !== null) {
-            documentJson = res.pack;
-            rawEditorText = JSON.stringify(res.pack, null, 2);
-          }
+        if (!applied) {
+          outcomes.set(packId, "changed");
+          continue;
         }
-        if (res.refusals.length === 0) okCount++;
-        else errCount++;
-      } else if (res.status === "error") {
-        errCount++;
-        errorMessage = res.message;
+        outcomes.set(packId, res.refusals.length === 0 ? "signed" : "refused");
+        syncWorkspaceSnapshot();
+        if (packId === selectedPackId) {
+          refusals = res.refusals;
+          cascadePacks = res.cascade;
+        }
+        showActiveStagedCopy();
       }
+      queue = stagedCheckOrder(
+        (f) => !f.checked && f.refusals.length === 0 && outcomes.get(f.id) !== "refused",
+      );
     }
     checkingAll = false;
     syncWorkspaceSnapshot();
-    statusMessage = `Batch Check complete: ${okCount} signed, ${errCount} refused.`;
+    for (const id of queue) outcomes.set(id, "changed");
+    const count = (kind: string): number => [...outcomes.values()].filter((o) => o === kind).length;
+    const changed = count("changed");
+    statusMessage = `Batch Check complete: ${count("signed")} signed, ${count("refused")} refused${
+      changed > 0 ? `, ${changed} changed meanwhile and not signed` : ""
+    }.`;
   }
 
   function revertStagedFile(packId: string): void {
@@ -911,8 +966,9 @@
   }
 
   async function publishToWorld(): Promise<void> {
-    if (!rpc || !documentJson) return;
+    if (!rpc || !documentJson || refuseUnparsedRawText()) return;
     const targetId = selectedPackId;
+    const sentRevision = workspace.revisionOf(targetId);
     const targetPath = repoPath;
     const targetDigest = computedDigest;
     publishing = true;
@@ -933,26 +989,31 @@
       return;
     }
     if (res.status === "published") {
-      if (res.pack !== null && targetId) {
-        workspace.markChecked(
+      let applied = workspace.revisionOf(targetId) === sentRevision;
+      if (applied && res.pack !== null && targetId) {
+        applied = workspace.markChecked(
           targetId,
           targetPath,
           res.pack,
           targetDigest,
           res.refusals,
           [],
+          sentRevision,
         );
         syncWorkspaceSnapshot();
       }
       // B-72: apply active editor state only if the user has not switched to another pack.
       if (selectedPackId === targetId) {
         refusals = res.refusals;
-        statusMessage = res.summary;
-        if (res.pack !== null) {
+        statusMessage = applied
+          ? res.summary
+          : `${res.summary} Your later edits are kept and are not published yet.`;
+        if (applied && res.pack !== null) {
           documentJson = res.pack;
           rawEditorText = JSON.stringify(res.pack, null, 2);
         }
       }
+      showActiveStagedCopy();
       const catRes = await rpc.request({ op: "catalog" });
       if (catRes.status === "catalog") {
         catalog = parseCatalog(catRes.catalog);
@@ -980,8 +1041,7 @@
   }
 
   async function downloadForRepo(): Promise<void> {
-    await checkAndSign();
-    if (refusals.length > 0 || errorMessage || !documentJson) return;
+    if (!(await checkAndSign()) || !documentJson) return;
     downloadFile(repoPath, formatStagedFileContent(repoPath, documentJson));
     if (liveIncrementExport && baselineJson && latchedVersion !== null) {
       const snapPath = historicalSnapshotPath(repoPath, latchedVersion);

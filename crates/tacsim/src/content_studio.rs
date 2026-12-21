@@ -3482,69 +3482,96 @@ fn resolve_pack_version(content_state: Option<&mush_content::ContentState>, pack
     1
 }
 
-/// Compute any dependent shipped packs whose `requires` pins `pack.manifest().id()`
-/// at an older version when `pack`'s version is bumped (e.g. `lane` -> `luna_ceres`).
+/// Every shipped pack that must change with `pack`'s new version: those that pin it at another
+/// version (e.g. `lane` -> `luna_ceres`), those that pin one of these, and so on. Raising a
+/// dependent makes the pins of its own dependents wrong, so one level alone would leave a set that
+/// does not load. Each pack is raised once and carries all its new pins.
 fn compute_cascade(pack: &mush_content::Pack) -> Vec<Value> {
-    let mut cascade = Vec::new();
-    let target_id = pack.manifest().id();
-    let target_version = pack.manifest().version();
+    struct Dependent {
+        id: &'static str,
+        repo_path: &'static str,
+        baseline: Value,
+        doc: Value,
+        raised: bool,
+    }
+    let target_id = pack.manifest().id().as_str();
+    let mut dependents: Vec<Dependent> = shipped_docs()
+        .into_iter()
+        .filter(|spec| spec.id != target_id)
+        .filter_map(|spec| {
+            let doc = serde_json::from_str::<Value>(spec.bytes).ok()?;
+            doc.get("manifest")?.get("requires")?.as_array()?;
+            Some(Dependent {
+                id: spec.id,
+                repo_path: spec.repo_path,
+                baseline: doc.clone(),
+                doc,
+                raised: false,
+            })
+        })
+        .collect();
 
-    for spec in shipped_docs() {
-        if spec.id == target_id.as_str() {
-            continue;
-        }
-        let Ok(mut dep_val) = serde_json::from_str::<Value>(spec.bytes) else {
-            continue;
-        };
-        let baseline_val = dep_val.clone();
-        let Some(reqs) = dep_val
-            .get_mut("manifest")
-            .and_then(|m| m.get_mut("requires"))
-            .and_then(Value::as_array_mut)
-        else {
-            continue;
-        };
-        let mut pinned_old = false;
-        for req in reqs.iter_mut() {
-            if req.get("id").and_then(Value::as_str) == Some(target_id.as_str())
-                && req
-                    .get("version")
-                    .and_then(Value::as_u64)
-                    .is_some_and(|v| v != u64::from(target_version))
-            {
-                if let Some(obj) = req.as_object_mut() {
-                    obj.insert("version".to_string(), json!(target_version));
+    let mut versions: BTreeMap<String, u64> = BTreeMap::new();
+    versions.insert(target_id.to_owned(), u64::from(pack.manifest().version()));
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for dep in &mut dependents {
+            let Some(manifest) = dep.doc.get_mut("manifest").and_then(Value::as_object_mut) else {
+                continue;
+            };
+            let Some(reqs) = manifest.get_mut("requires").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            let mut repinned = false;
+            for req in reqs.iter_mut().filter_map(Value::as_object_mut) {
+                let new_version = req
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| versions.get(id))
+                    .copied();
+                let pinned = req.get("version").and_then(Value::as_u64);
+                if let (Some(new_version), Some(pinned)) = (new_version, pinned)
+                    && new_version != pinned
+                {
+                    req.insert("version".to_owned(), json!(new_version));
+                    repinned = true;
                 }
-                pinned_old = true;
             }
-        }
-        if pinned_old {
-            // Bump dependent pack version by 1 and re-sign
-            if let Some(manifest) = dep_val.get_mut("manifest").and_then(Value::as_object_mut) {
-                let next_ver = manifest
+            if repinned && !dep.raised {
+                dep.raised = true;
+                changed = true;
+                let next = manifest
                     .get("version")
                     .and_then(Value::as_u64)
                     .unwrap_or(1)
                     .saturating_add(1);
-                manifest.insert("version".to_string(), json!(next_ver));
-                manifest.insert("digest".to_string(), Value::String("0".repeat(64)));
+                manifest.insert("version".to_owned(), json!(next));
+                versions.entry(dep.id.to_owned()).or_insert(next);
             }
-            if let Ok(unsigned) = serde_json::from_value::<mush_content::Pack>(dep_val.clone())
-                && let Ok(digest) = unsigned.computed_digest()
-            {
-                let hex = digest.to_hex();
-                if let Some(manifest) = dep_val.get_mut("manifest").and_then(Value::as_object_mut) {
-                    manifest.insert("digest".to_string(), Value::String(hex.clone()));
-                }
-                cascade.push(json!({
-                    "id": spec.id,
-                    "repo_path": spec.repo_path,
-                    "version": unsigned.manifest().version(),
-                    "digest": hex,
-                    "pack": dep_val,
-                    "baseline": baseline_val,
-                }));
+        }
+    }
+
+    let mut cascade = Vec::new();
+    for mut dep in dependents.into_iter().filter(|dep| dep.raised) {
+        if let Some(manifest) = dep.doc.get_mut("manifest").and_then(Value::as_object_mut) {
+            manifest.insert("digest".to_owned(), Value::String("0".repeat(64)));
+        }
+        if let Ok(unsigned) = serde_json::from_value::<mush_content::Pack>(dep.doc.clone())
+            && let Ok(digest) = unsigned.computed_digest()
+        {
+            let hex = digest.to_hex();
+            if let Some(manifest) = dep.doc.get_mut("manifest").and_then(Value::as_object_mut) {
+                manifest.insert("digest".to_owned(), Value::String(hex.clone()));
             }
+            cascade.push(json!({
+                "id": dep.id,
+                "repo_path": dep.repo_path,
+                "version": unsigned.manifest().version(),
+                "digest": hex,
+                "pack": dep.doc,
+                "baseline": dep.baseline,
+            }));
         }
     }
     cascade
@@ -6600,6 +6627,70 @@ mod tests {
             "expected at least 17 hull kits, got {kit_count}"
         );
 
+        Ok(())
+    }
+
+    /// 53a, B-047: raising the region raises the station that pins it, so the packs that pin the
+    /// station must follow in the same answer; the set would not load without them.
+    #[test]
+    fn a_cascade_reaches_every_dependent_and_leaves_no_old_pin()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let target = "region.ceres_freeport";
+        let shipped: BTreeMap<&str, Value> = shipped_docs()
+            .into_iter()
+            .filter_map(|spec| Some((spec.id, serde_json::from_str(spec.bytes).ok()?)))
+            .collect();
+        let mut doc = shipped.get(target).ok_or("the region ships")?.clone();
+        let version = doc
+            .pointer("/manifest/version")
+            .and_then(Value::as_u64)
+            .ok_or("the region has a version")?;
+        *doc.pointer_mut("/manifest/version").ok_or("version")? = json!(version + 1);
+        let pack: mush_content::Pack = serde_json::from_value(doc.clone())?;
+        let cascade = compute_cascade(&pack);
+
+        let mut after = shipped.clone();
+        after.insert(target, doc);
+        let mut changed = BTreeSet::from([target.to_owned()]);
+        for dep in &cascade {
+            let id = dep.get("id").and_then(Value::as_str).ok_or("id")?;
+            let (key, before) = shipped.get_key_value(id).ok_or("a shipped pack")?;
+            check!(changed.insert(id.to_owned()), "{id} is in the answer once");
+            check_eq!(dep.get("baseline"), Some(before));
+            let signed = dep.get("pack").ok_or("pack")?.clone();
+            mush_content::load_pack(&signed.to_string())?;
+            after.insert(*key, signed);
+        }
+        let pins = |docs: &BTreeMap<&str, Value>, id: &str| -> Vec<(String, u64)> {
+            docs.get(id)
+                .and_then(|doc| doc.pointer("/manifest/requires")?.as_array().cloned())
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|req| {
+                    Some((
+                        req.get("id")?.as_str()?.to_owned(),
+                        req.get("version")?.as_u64()?,
+                    ))
+                })
+                .collect()
+        };
+        for id in shipped.keys() {
+            for (needs, pinned) in pins(&after, id) {
+                if changed.contains(&needs) {
+                    let now = after
+                        .get(needs.as_str())
+                        .and_then(|doc| doc.pointer("/manifest/version")?.as_u64());
+                    check_eq!(Some(pinned), now, "{id} pins {needs}");
+                }
+            }
+        }
+        // At least one of them does not pin the region itself.
+        check!(
+            changed
+                .iter()
+                .any(|id| id != target && pins(&shipped, id).iter().all(|(n, _)| n != target)),
+            "no second level in {changed:?}"
+        );
         Ok(())
     }
 }

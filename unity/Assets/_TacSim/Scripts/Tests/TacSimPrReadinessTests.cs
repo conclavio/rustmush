@@ -366,5 +366,24 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(modalGo);
             }
         }
+
+        [Test]
+        public void B047_PinThatMissesAStagedVersionBlocks()
+        {
+            StudioPrReadinessGate Gate(int pin)
+            {
+                var ws = new ContentWorkspaceChangeSet();
+                ws.StageEdit("tacsim.lane.up", "lane/up.json",
+                    JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.lane.up"",""version"":1,""requires"":[]}}"),
+                    JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.lane.up"",""version"":2,""requires"":[]}}"));
+                ws.StageEdit("tacsim.cast.dep", "cast/dep.json",
+                    JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.dep"",""version"":1,""requires"":[{""id"":""tacsim.lane.up"",""version"":1}]}}"),
+                    JsonNode.Parse($@"{{""manifest"":{{""id"":""tacsim.cast.dep"",""version"":2,""requires"":[{{""id"":""tacsim.lane.up"",""version"":{pin}}}]}}}}"));
+                return TacSimPrReadinessModel.Evaluate(ws.GetAllFiles()).Gates.Find(g => g.Id == "dag");
+            }
+            Assert.AreEqual("block", Gate(1).Status);
+            Assert.That(Gate(1).Detail, Does.Contain("tacsim.cast.dep pins tacsim.lane.up@1, staged is 2"));
+            Assert.AreEqual("pass", Gate(2).Status);
+        }
     }
 }

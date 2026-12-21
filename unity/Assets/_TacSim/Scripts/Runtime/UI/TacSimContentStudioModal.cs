@@ -204,6 +204,12 @@ namespace TacSim.UI
             public string AssistFamily;
             public string AssistScope;
             public float SentAtRealtime;
+            // The workspace's edit count of TargetId when the request left, and the text that pack was
+            // loaded as (null when it is not the open document).
+            public long Revision;
+            public JsonNode Baseline;
+            // Sent by Check & Sign All, which goes on with what is still unsigned after the last reply.
+            public bool CheckAll;
         }
 
         private MushWsClient _ws;
@@ -213,6 +219,8 @@ namespace TacSim.UI
         private GameObject _windowRoot;
 
         private readonly Dictionary<ulong, PendingStudioRequest> _pending = new Dictionary<ulong, PendingStudioRequest>();
+        private readonly HashSet<string> _checkAllFailed = new HashSet<string>(StringComparer.Ordinal);
+        private int _checkAllPassesLeft;
         private readonly List<string> _refusals = new List<string>();
         private readonly List<CascadePackEntry> _cascadePacks = new List<CascadePackEntry>();
         private readonly List<string> _relocateNpcIds = new List<string>();
@@ -2001,7 +2009,7 @@ namespace TacSim.UI
             ShowRawJson = visible;
             UpdateRightPaneVisibility();
             if (visible && _rawJsonInput != null && ActiveDocument != null)
-                _rawJsonInput.SetTextWithoutNotify(ActiveDocument.ToPrettyJson());
+                ShowFieldText(_rawJsonInput, SelectedDocumentId, ActiveDocument.ToPrettyJson());
         }
 
         public void SetQuestNpcGraphVisible(bool visible)
@@ -2146,6 +2154,27 @@ namespace TacSim.UI
 
         public int RequestCheckAllStaged()
         {
+            // Signing one pack can raise a pin in another that is signed already, so passes repeat until
+            // every pack is signed or refused. Each pack is raised once at most, which bounds them; the
+            // limit is for an author who goes on editing.
+            _checkAllPassesLeft = Workspace.Count + 1;
+            _checkAllFailed.Clear();
+            return SendCheckAllPass(onlyUnsigned: false);
+        }
+
+        private void ContinueCheckAll(PendingStudioRequest answered, bool failed)
+        {
+            if (answered == null || !answered.CheckAll) return;
+            if (failed) _checkAllFailed.Add(answered.TargetId);
+            foreach (var waiting in _pending.Values)
+                if (waiting.CheckAll) return;
+            if (_checkAllPassesLeft <= 0) return;
+            _checkAllPassesLeft--;
+            SendCheckAllPass(onlyUnsigned: true);
+        }
+
+        private int SendCheckAllPass(bool onlyUnsigned)
+        {
             var staged = Workspace.GetAllFiles();
             // B-69: dispatch checks in topological publish order so upstream packs precede dependents.
             var dag = TacSimPackDependencyDagModel.BuildDag(staged, Catalog?.Packs);
@@ -2167,8 +2196,11 @@ namespace TacSim.UI
             {
                 var f = Workspace.Get(orderedIds[i]);
                 if (f == null || f.CurrentDoc == null) continue;
-                if (RequestCheckForDocument(f.Id, f.CurrentDoc, liveCheck: true) > 0)
-                    sent++;
+                if (onlyUnsigned && (f.IsChecked || f.Refusals.Count > 0 || _checkAllFailed.Contains(f.Id))) continue;
+                ulong id = RequestCheckForDocument(f.Id, f.CurrentDoc, liveCheck: true);
+                if (id == 0) continue;
+                _pending[id].CheckAll = true;
+                sent++;
             }
             if (sent > 0)
             {
@@ -2359,6 +2391,8 @@ namespace TacSim.UI
                 Op = PendingOp.Check,
                 TargetId = documentId,
                 SentAtRealtime = Time.realtimeSinceStartup,
+                Revision = Workspace.RevisionOf(documentId),
+                Baseline = string.Equals(documentId, SelectedDocumentId, StringComparison.Ordinal) ? BaselineDocument : null,
             };
             return id;
         }
@@ -2387,6 +2421,7 @@ namespace TacSim.UI
                 Op = PendingOp.Publish,
                 TargetId = SelectedDocumentId,
                 SentAtRealtime = Time.realtimeSinceStartup,
+                Revision = Workspace.RevisionOf(SelectedDocumentId),
             };
             ErrorMessage = string.Empty;
             StatusMessage = $"Publishing {SelectedDocumentId} to live world...";
@@ -2483,6 +2518,12 @@ namespace TacSim.UI
                     {
                         break;
                     }
+                    if (Workspace.Get(docId) != null)
+                    {
+                        // Staged while the read was on its way: the server's text is older.
+                        RequestRead(docId);
+                        return;
+                    }
                     SelectedDocumentId = docId;
                     SelectedRepoPath = result.Str("repo_path", string.Empty);
                     LatchedVersion = result.ContainsKey("latched_version") && !result["latched_version"].IsNull
@@ -2532,7 +2573,12 @@ namespace TacSim.UI
                     string checkedRepo = result.Str("repo_path", SelectedRepoPath);
                     string dig = result.ContainsKey("digest") && !result["digest"].IsNull ? result.Str("digest", string.Empty) : string.Empty;
                     JsonNode signedPack = result["pack"].IsObject ? result["pack"].Clone() : null;
-                    Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, checkedRefusals, checkedCascade);
+                    if (!Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, checkedRefusals, checkedCascade, req?.Revision, req?.Baseline))
+                    {
+                        ErrorMessage = string.Empty;
+                        StatusMessage = $"{checkedId} changed while it was checked, so it is not signed. Check it again.";
+                        break;
+                    }
 
                     bool isActive = string.Equals(checkedId, SelectedDocumentId, StringComparison.Ordinal);
                     if (isActive)
@@ -2542,9 +2588,8 @@ namespace TacSim.UI
                         _cascadePacks.Clear();
                         _cascadePacks.AddRange(checkedCascade);
                         ComputedDigest = dig;
-                        if (signedPack != null)
-                            ActiveDocument = signedPack.Clone();
                     }
+                    ShowActiveStagedCopy();
 
                     if (checkedRefusals.Count > 0)
                     {
@@ -2568,15 +2613,14 @@ namespace TacSim.UI
                     ContentStudioCatalog.ReadStringList(result["refusals"], pubRefusals);
                     string pubId = result.Str("id", req != null && !string.IsNullOrEmpty(req.TargetId) ? req.TargetId : SelectedDocumentId);
                     JsonNode pubPack = result["pack"].IsObject ? result["pack"].Clone() : null;
-                    if (pubPack != null)
-                        Workspace.MarkPublished(pubId, pubPack);
+                    bool kept = pubPack != null && !Workspace.MarkPublished(pubId, pubPack, null, req?.Revision);
 
                     // B-72: only update active editor fields when publish reply matches the selected document.
                     if (string.Equals(pubId, SelectedDocumentId, StringComparison.Ordinal))
                     {
                         _refusals.Clear();
                         _refusals.AddRange(pubRefusals);
-                        if (pubPack != null)
+                        if (pubPack != null && !kept)
                             ActiveDocument = pubPack.Clone();
                         if (_refusals.Count > 0)
                         {
@@ -2586,7 +2630,8 @@ namespace TacSim.UI
                         else
                         {
                             ErrorMessage = string.Empty;
-                            StatusMessage = result.Str("summary", $"Published {pubId}.");
+                            StatusMessage = result.Str("summary", $"Published {pubId}.") +
+                                (kept ? " Your later edits are kept and are not published yet." : string.Empty);
                         }
                     }
                     break;
@@ -2609,7 +2654,18 @@ namespace TacSim.UI
                 }
             }
 
-            RefreshAllViews();
+            ContinueCheckAll(req, string.Equals(status, "error", StringComparison.Ordinal));
+            RefreshAllViews(keepTypedText: !string.Equals(status, "document", StringComparison.Ordinal));
+        }
+
+        // Show the staged copy of the open document after a reply changed it, also when it is only a
+        // dependent of the pack that was checked.
+        private void ShowActiveStagedCopy()
+        {
+            var staged = Workspace.Get(SelectedDocumentId);
+            if (staged == null || staged.CurrentDoc == null) return;
+            ActiveDocument = staged.CurrentDoc.Clone();
+            ComputedDigest = staged.Digest ?? string.Empty;
         }
 
         private void ApplyAssistPatch(string family, string scope, JsonNode patch)
@@ -3319,9 +3375,8 @@ namespace TacSim.UI
                 (packId, repoPath, companionDoc, msg) =>
                 {
                     var existing = Workspace.Get(packId);
-                    JsonNode baseline = existing != null && !string.IsNullOrEmpty(existing.BaselinePrettyJson)
-                        ? JsonNode.Parse(existing.BaselinePrettyJson)
-                        : companionDoc;
+                    // Without a loaded baseline there is none: the edited text would hide what it changes.
+                    JsonNode baseline = existing != null ? TryParseBaselineObject(existing.BaselinePrettyJson) : null;
                     Workspace.StageEdit(packId, repoPath, baseline, companionDoc);
                     StatusMessage = msg;
                     RefreshBanner();
@@ -3432,8 +3487,13 @@ namespace TacSim.UI
 
         // ---- UI Refresh ----
 
-        private void RefreshAllViews()
+        /// <summary>
+        /// Refresh everything shown. With <paramref name="keepTypedText"/>, for a server reply that the
+        /// author did not wait for, text typed in a field but not applied yet stays in it.
+        /// </summary>
+        private void RefreshAllViews(bool keepTypedText = false)
         {
+            _keepTypedText = keepTypedText;
             RefreshTabsAndToolbar();
             RefreshBanner();
             RefreshPackList();
@@ -3442,7 +3502,25 @@ namespace TacSim.UI
             RefreshInspector();
             Sync3DPreview();
             if (ShowRawJson && _rawJsonInput != null && ActiveDocument != null)
-                _rawJsonInput.SetTextWithoutNotify(ActiveDocument.ToPrettyJson());
+                ShowFieldText(_rawJsonInput, SelectedDocumentId, ActiveDocument.ToPrettyJson());
+            _keepTypedText = false;
+        }
+
+        // What each input was last given and for which entry, to tell typed text from shown text.
+        private readonly Dictionary<InputField, (string subject, string text)> _shownFieldText =
+            new Dictionary<InputField, (string subject, string text)>();
+        private bool _keepTypedText;
+
+        private void ShowFieldText(InputField field, string subject, string text)
+        {
+            if (field == null) return;
+            bool typed = _keepTypedText &&
+                _shownFieldText.TryGetValue(field, out var shown) &&
+                string.Equals(shown.subject, subject, StringComparison.Ordinal) &&
+                !string.Equals(shown.text, field.text, StringComparison.Ordinal);
+            _shownFieldText[field] = (subject, text ?? string.Empty);
+            if (!typed)
+                field.SetTextWithoutNotify(text ?? string.Empty);
         }
 
         private void RefreshTabsAndToolbar()
@@ -3968,10 +4046,11 @@ namespace TacSim.UI
 
         private void SetFieldValues(string a, string b, string c, string body)
         {
-            if (_fieldAInput != null) _fieldAInput.SetTextWithoutNotify(a ?? string.Empty);
-            if (_fieldBInput != null) _fieldBInput.SetTextWithoutNotify(b ?? string.Empty);
-            if (_fieldCInput != null) _fieldCInput.SetTextWithoutNotify(c ?? string.Empty);
-            if (_bodyInput != null) _bodyInput.SetTextWithoutNotify(body ?? string.Empty);
+            string subject = $"{ActiveTab}|{SelectedDocumentId}|{SelectedEntryId}";
+            ShowFieldText(_fieldAInput, subject, a);
+            ShowFieldText(_fieldBInput, subject, b);
+            ShowFieldText(_fieldCInput, subject, c);
+            ShowFieldText(_bodyInput, subject, body);
         }
 
         private static double ParseDoubleOr(string raw, double fallback)

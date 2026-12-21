@@ -389,13 +389,27 @@ export function evaluatePrReadiness(
     });
   }
 
-  // Gate 2: Dependency Graph & Requires Pins
+  // Gate 2: Dependency Graph & Requires Pins. A pin that misses a pack staged beside it would put
+  // two files that contradict each other into one pull request, so that drift blocks.
+  const stagedNodeIds = new Set(dag.nodes.filter((n) => n.staged).map((n) => n.id));
+  const stagedDrift = dag.edges.filter(
+    (e) => e.status === "version_drift" && stagedNodeIds.has(e.toPackId),
+  );
   if (dag.cyclePackIds.length > 0) {
     gates.push({
       id: "dag",
       label: "Dependencies",
       status: "block",
       detail: `Circular manifest dependency detected (${dag.cyclePackIds.join(", ")}).`,
+    });
+  } else if (stagedDrift.length > 0) {
+    gates.push({
+      id: "dag",
+      label: "Dependencies",
+      status: "block",
+      detail: `${stagedDrift.length} pin(s) do not match the staged version: ${stagedDrift
+        .map((e) => `${e.fromPackId} pins ${e.toPackId}@${e.requiredVersion}, staged is ${e.actualVersion}`)
+        .join("; ")}. Run Check & Sign All.`,
     });
   } else if (dag.driftCount > 0 || dag.missingCount > 0) {
     gates.push({

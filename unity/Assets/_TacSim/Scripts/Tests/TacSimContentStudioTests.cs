@@ -812,5 +812,153 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        // --- 53a, unit CS.7: a slow reply does not undo the author's work ---
+
+        private const string CrewPack = "tacsim.crew.ceres";
+
+        private static string CrewJson(string name) =>
+            $@"{{""manifest"":{{""id"":""{CrewPack}"",""version"":1,""kind"":""campaign_seed"",""requires"":[]}},""entries"":{{""npc.kessler"":{{""kind"":""npc"",""def"":{{""name"":""{name}"",""room"":""room.c10"",""room_pack"":""neighborhood.ceres_freeport"",""profile"":{{""persona"":""Veteran.""}}}}}}}}}}";
+
+        private static void Reply(MushWsClient ws, ulong id, string resultJson)
+        {
+            ws.InjectSyntheticEnvelope(new MushEnvelope
+            {
+                Seq = 1,
+                EventType = "invoke_result",
+                Data = JsonNode.Parse($@"{{""id"":{id},""result"":{{""service"":""content_studio"",""result"":{resultJson}}}}}"),
+            });
+            ws.PumpMainThread();
+        }
+
+        private static string CheckedReply(string id, string packJson, string cascadeJson = "[]") =>
+            $@"{{""status"":""checked"",""id"":""{id}"",""repo_path"":""cast/{id}.json"",""refusals"":[],""digest"":""{new string('1', 64)}"",""pack"":{packJson},""cascade"":{cascadeJson}}}";
+
+        private static UnityEngine.UI.InputField Field(TacSimContentStudioModal modal, string name) =>
+            typeof(TacSimContentStudioModal)
+                .GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetValue(modal) as UnityEngine.UI.InputField;
+
+        private static void WithOpenCrew(System.Action<TacSimContentStudioModal, MushWsClient> body)
+        {
+            var go = new GameObject("StudioSlowReplyHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    ulong read = modal.RequestRead(CrewPack);
+                    Assert.Greater(read, 0UL);
+                    Reply(ws, read, $@"{{""status"":""document"",""id"":""{CrewPack}"",""repo_path"":""crew/ceres.json"",""latched_version"":1,""retired"":false,""content"":{CrewJson("Kessler")}}}");
+                    Assert.AreEqual(CrewPack, modal.SelectedDocumentId);
+                    body(modal, ws);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void B048_EditMadeDuringACheckOrPublishSurvivesTheReply()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("First")));
+                ulong check = modal.RequestCheck(true);
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Second")));
+                Reply(ws, check, CheckedReply(CrewPack, CrewJson("First")));
+                Assert.AreEqual("Second", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.IsFalse(modal.Workspace.Get(CrewPack).IsChecked);
+                Assert.That(modal.StatusMessage, Does.Contain("changed while it was checked"));
+
+                ulong publish = modal.RequestPublish();
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Third")));
+                Reply(ws, publish, $@"{{""status"":""published"",""id"":""{CrewPack}"",""version"":2,""summary"":""Published."",""refusals"":[],""pack"":{CrewJson("Second")}}}");
+                Assert.AreEqual("Third", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.AreEqual("Third", modal.Workspace.Get(CrewPack).CurrentDoc["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.That(modal.StatusMessage, Does.Contain("later edits are kept"));
+            });
+        }
+
+        [Test]
+        public void B048_TextTypedButNotAppliedSurvivesAReply()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                modal.SelectTab(ContentStudioTab.Npcs);
+                modal.SetRawJsonVisible(true);
+                var raw = Field(modal, "_rawJsonInput");
+                var name = Field(modal, "_fieldAInput");
+                Assert.AreEqual("Kessler", name.text);
+                ulong check = modal.RequestCheck(true);
+                raw.text = "{ half typed";
+                name.text = "Kessler the El";
+                Reply(ws, check, CheckedReply(CrewPack, CrewJson("Kessler")));
+                Assert.AreEqual("{ half typed", raw.text);
+                Assert.AreEqual("Kessler the El", name.text);
+
+                // The author's own next edit still refreshes both.
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Second")));
+                Assert.That(raw.text, Does.Contain("Second"));
+                Assert.AreEqual("Second", name.text);
+            });
+        }
+
+        [Test]
+        public void B054_CheckingAnUneditedPackKeepsTheTextItWasLoadedAs()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("Kessler")));
+                Assert.That(modal.Workspace.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
+            });
+        }
+
+        [Test]
+        public void B047_CheckAllGoesOnUntilAChainOfDependentsIsSigned()
+        {
+            string Pack(string id, int version, string requires) =>
+                $@"{{""manifest"":{{""id"":""{id}"",""version"":{version},""digest"":"""",""requires"":[{requires}]}},""entries"":{{}}}}";
+            WithOpenCrew((modal, ws) =>
+            {
+                while (ws.TryDequeueOutbound(out _)) { }
+                modal.Workspace.StageEdit("z_root", "cast/z_root.json", JsonNode.Parse(Pack("z_root", 1, "")), JsonNode.Parse(Pack("z_root", 2, "")));
+                string pinsMid = @"{""id"":""mid"",""version"":1}";
+                modal.Workspace.StageEdit("a_top", "cast/a_top.json", JsonNode.Parse(Pack("a_top", 5, pinsMid)), JsonNode.Parse(Pack("a_top", 6, pinsMid)));
+                Assert.AreEqual(2, modal.RequestCheckAllStaged());
+
+                string cascade = $@"[{{""id"":""mid"",""repo_path"":""cast/mid.json"",""version"":2,""digest"":""m"",""pack"":{Pack("mid", 2, @"{""id"":""z_root"",""version"":2}")},""baseline"":{Pack("mid", 1, @"{""id"":""z_root"",""version"":1}")}}}]";
+                int answered = 0;
+                while (ws.TryDequeueOutbound(out string wire))
+                {
+                    var d = JsonNode.Parse(wire)["d"];
+                    var request = FindCheckRequest(d);
+                    string id = request.Str("id");
+                    Reply(ws, d.ULong("id"), CheckedReply(id, request["content"].ToJson(), id == "z_root" ? cascade : "[]"));
+                    Assert.Less(++answered, 20, "The passes must end.");
+                }
+                foreach (var file in modal.Workspace.GetAllFiles())
+                    Assert.IsTrue(file.IsChecked, file.Id);
+                Assert.AreEqual(2, modal.Workspace.Get("a_top").CurrentDoc["manifest"]["requires"][0].Int("version"));
+                Assert.AreEqual(3, answered);
+            });
+        }
+
+        // The invoke envelope nests the request; find it by its `content`.
+        private static JsonNode FindCheckRequest(JsonNode node)
+        {
+            if (node == null || !node.IsObject) return null;
+            if (node.ContainsKey("content")) return node;
+            foreach (var child in node.AsObject().Values)
+            {
+                var found = FindCheckRequest(child);
+                if (found != null) return found;
+            }
+            return null;
+        }
     }
 }

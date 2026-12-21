@@ -329,8 +329,58 @@ describe("ContentStudio.svelte", () => {
     );
     await fireEvent.click(screen.getByRole("button", { name: "Show Raw JSON" }));
   };
+  const lastInvoke = (client: FakeStudioClient, op: string): PendingInvoke =>
+    client.invokes.filter((i) => i.request.op === op).at(-1)!;
   const stagedInStorage = (): Array<{ id: string; checked: boolean; currentDoc: JsonValue; baselineDoc: JsonValue | null }> =>
     JSON.parse(globalThis.localStorage.getItem(AUTOSAVE_KEY) ?? '{"files":[]}').files;
+
+  it("B-048: keeps what was typed while a check or a publish was on its way", async () => {
+    for (const [button, op, reply] of [
+      ["Check & Sign", "check", { status: "checked", digest: "1".repeat(64), cascade: [] }],
+      ["Publish to Running World", "publish", { status: "published", version: 2, summary: "Published." }],
+    ] as const) {
+      globalThis.localStorage.clear();
+      const client = new FakeStudioClient();
+      client.autoRespond = answerReads(SAMPLE_DOCS);
+      await openRawCrew(client);
+      await fireEvent.input(rawEditor(), { target: { value: crewNamed("First") } });
+      await fireEvent.click(screen.getByRole("button", { name: button }));
+      const sent = lastInvoke(client, op);
+      await fireEvent.input(rawEditor(), { target: { value: crewNamed("Second") } });
+      client.reply(sent.id, {
+        ...reply, id: "tacsim.crew.ceres", repo_path: "crew/ceres.json", refusals: [], pack: JSON.parse(crewNamed("First")),
+      } as unknown as ContentStudioResponse);
+      await waitFor(() => expect(screen.getByText(/changed while it was checked|later edits are kept/)).toBeTruthy());
+      expect(rawEditor().value, op).toBe(crewNamed("Second"));
+      expect(stagedInStorage()[0], op).toMatchObject({ checked: false, currentDoc: JSON.parse(crewNamed("Second")) });
+      cleanup();
+    }
+  });
+
+  it("B-048: does not sign, publish or write over raw text that does not parse yet", async () => {
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("First") } });
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    const sent = lastInvoke(client, "check");
+    const half = crewNamed("Second").slice(0, -1);
+    await fireEvent.input(rawEditor(), { target: { value: half } });
+    client.reply(sent.id, {
+      status: "checked", id: "tacsim.crew.ceres", repo_path: "crew/ceres.json", refusals: [],
+      pack: JSON.parse(crewNamed("First")), digest: "1".repeat(64), cascade: [],
+    });
+    await waitFor(() => expect(screen.getByText(/changed while it was checked/)).toBeTruthy());
+    expect(rawEditor().value).toBe(half);
+
+    const before = client.invokes.length;
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Publish to Running World" }));
+    await fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    expect(client.invokes.length).toBe(before);
+    expect(screen.getByRole("alert").textContent).toContain("JSON syntax");
+    expect(rawEditor().value).toBe(half);
+  });
 
   it("B-046: keeps a saved workspace that it cannot read, and says so", async () => {
     globalThis.localStorage.setItem(AUTOSAVE_KEY, '{"files": [{"id": "half a sna');
@@ -366,5 +416,129 @@ describe("ContentStudio.svelte", () => {
     }
     await fireEvent.input(rawEditor(), { target: { value: crewNamed("Third") } });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  const STATION = "neighborhood.ceres_freeport";
+  const CAST = "tacsim.cast.ceres_freeport";
+  const STATION_DOC: JsonValue = {
+    manifest: { id: STATION, kind: "neighborhood", version: 4, requires: [], digest: "0".repeat(64) },
+    entries: {
+      "structure.hub": {
+        kind: "structure",
+        def: { floors: [{ index: 1, name: "Public Deck", height_m: 4.5, z_offset_m: 0 }] },
+      },
+      "room.c01_berth": {
+        kind: "room",
+        def: {
+          name: "Berth Gallery", short_desc: "Gallery.", desc: "Long gallery.", kind: "indoor",
+          surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[0, 0], [20, 20]] }, details: {},
+        },
+      },
+    },
+  };
+  const CAST_DOC: JsonValue = {
+    manifest: { id: CAST, kind: "campaign_seed", version: 7, requires: [], digest: "0".repeat(64) },
+    entries: {
+      "npc.kessler": {
+        kind: "npc",
+        def: { name: "Kessler", tier: "minor", room_pack: STATION, room: "room.c01_berth", profile: { persona: "Old." } },
+      },
+    },
+  };
+  const packRow = (id: string, repo_path: string, version: number) => ({
+    id, repo_path, family: "station", kind: "campaign_seed", version, entry_count: 1, latched_version: version, retired: false,
+  });
+
+  it("B-013 & B-054: an NPC added on the map outlives another tab and a reload, with its baseline", async () => {
+    const catalog = {
+      ...(SAMPLE_CATALOG as Record<string, JsonValue>),
+      packs: [
+        ...((SAMPLE_CATALOG as { packs: JsonValue[] }).packs),
+        { ...packRow(STATION, "atlas/neighborhood.ceres_freeport.json", 4), kind: "neighborhood" },
+        packRow(CAST, "cast/ceres_freeport.json", 7),
+      ],
+    } as JsonValue;
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(
+      { ...SAMPLE_DOCS, [STATION]: ["atlas/neighborhood.ceres_freeport.json", STATION_DOC], [CAST]: ["cast/ceres_freeport.json", CAST_DOC] },
+      catalog,
+    );
+    const openStation = async (): Promise<void> => {
+      await waitFor(() => expect(client.invokes.some((i) => i.request.op === "read")).toBe(true));
+      await waitFor(() => expect(screen.getByRole("tab", { name: /Stations/ })).toBeTruthy());
+      await fireEvent.click(screen.getByRole("tab", { name: /Stations/ }));
+      await waitFor(() => expect(screen.getByRole("button", { name: /^NPCs \(/ })).toBeTruthy());
+      await fireEvent.click(screen.getByRole("button", { name: /^NPCs \(/ }));
+      await waitFor(() => expect(screen.getByText("Kessler")).toBeTruthy());
+    };
+    const addNpc = async (name: string): Promise<void> => {
+      await fireEvent.input(screen.getByPlaceholderText("e.g. Mira Chen"), { target: { value: name } });
+      await fireEvent.click(screen.getByRole("button", { name: "Add NPC to Room" }));
+    };
+
+    const first = render(ContentStudio, { props: { app: makeFakeApp(client) } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download for Repo (crew/ceres.json)" })).toBeTruthy());
+    await openStation();
+    await addNpc("Mira Chen");
+    expect(stagedInStorage()[0]).toMatchObject({ id: CAST, baselineDoc: CAST_DOC });
+
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    await openStation();
+    expect(screen.getByText("Mira Chen")).toBeTruthy();
+
+    first.unmount();
+    render(ContentStudio, { props: { app: makeFakeApp(client) } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download for Repo (crew/ceres.json)" })).toBeTruthy());
+    await openStation();
+    expect(screen.getByText("Mira Chen")).toBeTruthy();
+    await addNpc("Second Hand");
+    const names = Object.values((stagedInStorage()[0]!.currentDoc as { entries: Record<string, { def: { name: string } }> }).entries)
+      .map((e) => e.def.name);
+    expect(names.sort()).toEqual(["Kessler", "Mira Chen", "Second Hand"]);
+  });
+
+  it("B-047: Check & Sign All goes on until a whole chain of dependents is signed", async () => {
+    const pack = (id: string, version: number, requires: Array<[string, number]>, note = ""): JsonValue => ({
+      manifest: { id, version, kind: "campaign_seed", digest: "0".repeat(64), requires: requires.map(([r, v]) => ({ id: r, version: v })) },
+      entries: { note },
+    });
+    const file = (id: string, baselineDoc: JsonValue, currentDoc: JsonValue) => ({
+      id, repoPath: `cast/${id}.json`, baselineDoc, currentDoc, checked: false, digest: null, refusals: [],
+      cascade: false, latchedVersion: null, preserveHistorical: false,
+    });
+    // `mid` is not staged and arrives with the answer for `z_root`, after `a_top` was put in the queue.
+    globalThis.localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({
+      schema: 1,
+      kind: "rustmush_content_workspace_snapshot",
+      files: [
+        file("z_root", pack("z_root", 1, []), pack("z_root", 2, [])),
+        file("a_top", pack("a_top", 5, [["mid", 1]]), pack("a_top", 5, [["mid", 1]], "edited")),
+      ],
+    }));
+    const client = new FakeStudioClient();
+    const reads = answerReads(SAMPLE_DOCS);
+    const asked: string[] = [];
+    client.autoRespond = (req) => {
+      if (req.op !== "check") return reads(req);
+      asked.push(req.id);
+      return {
+        status: "checked", id: req.id, repo_path: `cast/${req.id}.json`, refusals: [], pack: req.content, digest: `d-${req.id}`,
+        cascade: req.id === "z_root"
+          ? [{ id: "mid", repo_path: "cast/mid.json", version: 2, digest: "d-mid", pack: pack("mid", 2, [["z_root", 2]]), baseline: pack("mid", 1, [["z_root", 1]]) }]
+          : [],
+      };
+    };
+    render(ContentStudio, { props: { app: makeFakeApp(client) } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download for Repo (crew/ceres.json)" })).toBeTruthy());
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    await fireEvent.click(screen.getAllByRole("button", { name: /Check & Sign All|Check All/ })[0]!);
+    await waitFor(() => expect(screen.getByText(/Batch Check complete/)).toBeTruthy());
+
+    expect(asked[0]).toBe("a_top");
+    expect(asked.at(-1)).toBe("a_top");
+    const staged = stagedInStorage();
+    expect(staged.map((f) => [f.id, f.checked]).sort()).toEqual([["a_top", true], ["mid", true], ["z_root", true]]);
+    const top = staged.find((f) => f.id === "a_top")!.currentDoc as { manifest: { version: number; requires: unknown } };
+    expect(top.manifest).toMatchObject({ version: 6, requires: [{ id: "mid", version: 2 }] });
   });
 });

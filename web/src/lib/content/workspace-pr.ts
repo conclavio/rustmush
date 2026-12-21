@@ -449,6 +449,18 @@ export function computeUnifiedDiff(
 /** Multi-file staged workspace shared across all Content Studio tabs. */
 export class ContentWorkspace {
   #files = new Map<string, StagedWorkspaceFile>();
+  /** Counts the edits of each pack, and outlives its staged entry so that no count repeats. */
+  #revisions = new Map<string, number>();
+
+  /** The edit count of a pack. A request notes it, and `markChecked` compares it with the reply. */
+  revisionOf(id: string): number {
+    return this.#revisions.get(id) ?? 0;
+  }
+
+  /** Note that the author changed a pack in a way that cannot be staged (half-typed raw JSON). */
+  touch(id: string): void {
+    this.#revisions.set(id, this.revisionOf(id) + 1);
+  }
 
   stageEdit(
     id: string,
@@ -458,6 +470,7 @@ export class ContentWorkspace {
     latchedVersion: number | null = null,
   ): void {
     const existing = this.#files.get(id);
+    this.touch(id);
     this.#files.set(id, {
       id,
       repoPath,
@@ -472,6 +485,11 @@ export class ContentWorkspace {
     });
   }
 
+  /**
+   * Take the server's answer to a check or a publish. `sentRevision` is `revisionOf(id)` from when
+   * the request left: if the author has edited the pack since, the answer is about older text, so it
+   * is dropped and the pack stays unsigned. Returns whether the answer was taken.
+   */
   markChecked(
     id: string,
     repoPath: string,
@@ -479,57 +497,104 @@ export class ContentWorkspace {
     digest: string | null,
     refusals: string[],
     cascadePacks: JsonValue[],
-  ): void {
+    sentRevision?: number,
+  ): boolean {
+    if (sentRevision !== undefined && sentRevision !== this.revisionOf(id)) return false;
     const existing = this.#files.get(id);
     if (existing) {
       if (signedDoc !== null) {
-        existing.currentDoc = JSON.parse(JSON.stringify(signedDoc)) as JsonValue;
+        existing.currentDoc = cloneJson(signedDoc);
       }
       existing.checked = refusals.length === 0;
       existing.digest = digest;
       existing.refusals = [...refusals];
+      if (serverPathApplies(existing, repoPath)) existing.repoPath = repoPath;
     }
-    for (const rawDep of cascadePacks) {
-      if (!rawDep || typeof rawDep !== "object" || Array.isArray(rawDep)) continue;
-      const dep = rawDep as Record<string, unknown>;
-      const depId = typeof dep.id === "string" ? dep.id : "";
-      const depPath = typeof dep.repo_path === "string" ? dep.repo_path : "";
-      const depDigest = typeof dep.digest === "string" ? dep.digest : null;
-      const depPack = dep.pack as JsonValue | undefined;
-      const depBaseline =
-        dep.baseline && typeof dep.baseline === "object"
-          ? (JSON.parse(JSON.stringify(dep.baseline)) as JsonValue)
-          : null;
-      if (!depId || !depPath || !depPack) continue;
-      const prev = this.#files.get(depId);
-      if (prev && !prev.cascade) {
-        // B-69: preserve author's staged edits on dependent pack; only merge the bumped
-        // requires pin and version floor from the cascade entry, then mark unsigned so it
-        // is re-signed with the author's edits intact.
-        const merged = mergeCascadeRequiresIntoDraft(prev.currentDoc, depPack, id);
-        this.#files.set(depId, {
-          ...prev,
-          repoPath: prev.repoPath || depPath,
-          baselineDoc: prev.baselineDoc ?? depBaseline,
-          currentDoc: merged,
-          checked: false,
-          digest: null,
-          refusals: [],
-          cascade: false,
-        });
-      } else {
-        this.#files.set(depId, {
-          id: depId,
-          repoPath: depPath,
-          baselineDoc: prev?.baselineDoc ?? depBaseline,
-          currentDoc: JSON.parse(JSON.stringify(depPack)) as JsonValue,
+    const cascade = parseCascadeEntries(cascadePacks);
+    // Every pack whose version this answer raises: the checked one and each pack in its cascade.
+    const raisedIds = new Set([id, ...cascade.map((dep) => dep.id)]);
+    for (const dep of cascade) {
+      const prev = this.#files.get(dep.id);
+      if (!prev) {
+        this.#files.set(dep.id, {
+          id: dep.id,
+          repoPath: dep.repoPath,
+          baselineDoc: dep.baseline,
+          currentDoc: cloneJson(dep.pack),
           checked: true,
-          digest: depDigest,
+          digest: dep.digest,
           refusals: [],
           cascade: true,
-          latchedVersion: prev?.latchedVersion ?? null,
-          preserveHistorical: prev?.preserveHistorical ?? false,
+          latchedVersion: null,
+          preserveHistorical: false,
         });
+        continue;
+      }
+      // B-69: the server builds a cascade from the shipped text, which knows neither the author's
+      // edits nor the pins that an earlier cascade raised, so only the new pins are taken over.
+      this.#files.set(dep.id, {
+        ...prev,
+        repoPath: prev.repoPath || dep.repoPath,
+        baselineDoc: prev.baselineDoc ?? dep.baseline,
+      });
+      this.#rewriteDependent(dep.id, mergeCascadeRequiresIntoDraft(prev.currentDoc, dep.pack, raisedIds));
+    }
+    if (refusals.length === 0) this.#settlePins();
+    // A dependent that ends just as the server built it keeps the server's signature.
+    for (const dep of cascade) {
+      const entry = this.#files.get(dep.id);
+      if (entry && !entry.checked && sameApartFromDigest(entry.currentDoc, dep.pack)) {
+        entry.currentDoc = cloneJson(dep.pack);
+        entry.checked = true;
+        entry.digest = dep.digest;
+      }
+    }
+    return true;
+  }
+
+  /** Replace a dependent's text and drop its signature, unless nothing but the digest differs. */
+  #rewriteDependent(id: string, nextDoc: JsonValue): boolean {
+    const entry = this.#files.get(id);
+    if (!entry || sameApartFromDigest(entry.currentDoc, nextDoc)) return false;
+    this.touch(id);
+    this.#files.set(id, { ...entry, currentDoc: nextDoc, checked: false, digest: null, refusals: [] });
+    return true;
+  }
+
+  /**
+   * Hold every staged pack's pins to the staged versions of the packs it requires. A pack that
+   * changes for this gets a version above its baseline's, which its own dependents must then pin,
+   * so this runs until nothing changes. Each pack is raised at most once, so it ends.
+   */
+  #settlePins(): void {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const versions = new Map<string, number>();
+      for (const f of this.#files.values()) {
+        const manifest = manifestOf(f.currentDoc);
+        if (typeof manifest?.version === "number") versions.set(manifestId(manifest, f.id), manifest.version);
+      }
+      for (const f of [...this.#files.values()]) {
+        const nextDoc = cloneJson(f.currentDoc);
+        const manifest = manifestOf(nextDoc);
+        if (!manifest || !Array.isArray(manifest.requires)) continue;
+        const ownId = manifestId(manifest, f.id);
+        let drifted = false;
+        for (const req of manifest.requires as Array<Record<string, unknown> | null>) {
+          const staged = typeof req?.id === "string" && req.id !== ownId ? versions.get(req.id) : undefined;
+          if (req && staged !== undefined && req.version !== staged) {
+            req.version = staged;
+            drifted = true;
+          }
+        }
+        if (!drifted) continue;
+        const shipped = manifestOf(f.baselineDoc)?.version;
+        if (typeof shipped === "number" && typeof manifest.version === "number" && manifest.version <= shipped) {
+          manifest.version = shipped + 1;
+        }
+        manifest.digest = "0".repeat(64);
+        if (this.#rewriteDependent(f.id, nextDoc)) changed = true;
       }
     }
   }
@@ -541,11 +606,12 @@ export class ContentWorkspace {
 
   revert(id: string): StagedWorkspaceFile | null {
     const entry = this.#files.get(id) ?? null;
-    this.#files.delete(id);
+    if (this.#files.delete(id)) this.touch(id);
     return entry;
   }
 
   clear(): void {
+    for (const id of this.#files.keys()) this.touch(id);
     this.#files.clear();
   }
 
@@ -655,8 +721,11 @@ export class ContentWorkspace {
           preserveHistorical: Boolean(f.preserveHistorical),
         });
       }
-      this.#files.clear();
-      for (const [k, v] of next.entries()) this.#files.set(k, v);
+      this.clear();
+      for (const [k, v] of next.entries()) {
+        this.touch(k);
+        this.#files.set(k, v);
+      }
       return { ok: true, count: this.#files.size };
     } catch (err) {
       return {
@@ -667,10 +736,75 @@ export class ContentWorkspace {
   }
 }
 
+function cloneJson<T extends JsonValue>(doc: T): T {
+  return JSON.parse(JSON.stringify(doc)) as T;
+}
+
+function manifestOf(doc: JsonValue | null): Record<string, unknown> | null {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
+  const manifest = (doc as Record<string, unknown>).manifest;
+  return manifest && typeof manifest === "object" && !Array.isArray(manifest)
+    ? (manifest as Record<string, unknown>)
+    : null;
+}
+
+function manifestId(manifest: Record<string, unknown>, fallback: string): string {
+  return typeof manifest.id === "string" && manifest.id ? manifest.id : fallback;
+}
+
+function sameApartFromDigest(a: JsonValue, b: JsonValue): boolean {
+  const plain = (doc: JsonValue): string => {
+    const copy = cloneJson(doc);
+    const manifest = manifestOf(copy);
+    if (manifest) delete manifest.digest;
+    return stableStringify(copy);
+  };
+  return plain(a) === plain(b);
+}
+
+/**
+ * Whether the server's path for a checked pack replaces the staged one. For a document it has read
+ * out, the server knows the file. For a new pack it only guesses from the id, so the guess may
+ * correct a file name but not move the pack to another folder.
+ */
+function serverPathApplies(file: StagedWorkspaceFile, serverPath: string): boolean {
+  if (!serverPath.trim()) return false;
+  const folder = (p: string): string => fullRepoPath(p).replace(/[^/]*$/, "");
+  return file.baselineDoc !== null || folder(file.repoPath) === folder(serverPath);
+}
+
+interface CascadeEntry {
+  id: string;
+  repoPath: string;
+  digest: string | null;
+  pack: JsonValue;
+  baseline: JsonValue | null;
+}
+
+function parseCascadeEntries(cascadePacks: JsonValue[]): CascadeEntry[] {
+  const out: CascadeEntry[] = [];
+  for (const raw of cascadePacks) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const dep = raw as Record<string, unknown>;
+    if (typeof dep.id !== "string" || !dep.id || typeof dep.repo_path !== "string" || !dep.repo_path || !dep.pack) {
+      continue;
+    }
+    out.push({
+      id: dep.id,
+      repoPath: dep.repo_path,
+      digest: typeof dep.digest === "string" ? dep.digest : null,
+      pack: dep.pack as JsonValue,
+      baseline:
+        dep.baseline && typeof dep.baseline === "object" ? cloneJson(dep.baseline as JsonValue) : null,
+    });
+  }
+  return out;
+}
+
 function mergeCascadeRequiresIntoDraft(
   existingDoc: JsonValue,
   cascadeDoc: JsonValue,
-  checkedPackId: string,
+  raisedIds: ReadonlySet<string>,
 ): JsonValue {
   const merged = JSON.parse(JSON.stringify(existingDoc)) as JsonValue;
   if (
@@ -705,7 +839,7 @@ function mergeCascadeRequiresIntoDraft(
     if (!r || typeof r !== "object" || Array.isArray(r)) continue;
     const ro = r as Record<string, unknown>;
     if (typeof ro.id === "string" && typeof ro.version === "number" && Number.isFinite(ro.version)) {
-      if (!checkedPackId || ro.id === checkedPackId) {
+      if (raisedIds.has(ro.id)) {
         pinUpdates.set(ro.id, ro.version);
       }
     }

@@ -835,7 +835,20 @@ namespace TacSim.UI
         private readonly Dictionary<string, StagedContentFile> _files =
             new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
 
+        // Counts the edits of each pack, and outlives its staged entry so that no count repeats.
+        private readonly Dictionary<string, long> _revisions =
+            new Dictionary<string, long>(StringComparer.Ordinal);
+
         public int Count => _files.Count;
+
+        /// <summary>
+        /// The edit count of a pack. A request notes it, and MarkChecked and MarkPublished compare
+        /// it with the count when the reply arrives.
+        /// </summary>
+        public long RevisionOf(string id) =>
+            !string.IsNullOrEmpty(id) && _revisions.TryGetValue(id, out long r) ? r : 0L;
+
+        private void Touch(string id) => _revisions[id] = RevisionOf(id) + 1;
 
         public IReadOnlyList<StagedContentFile> GetAllFiles()
         {
@@ -864,6 +877,7 @@ namespace TacSim.UI
                 };
                 _files[id] = entry;
             }
+            Touch(id);
             if (!string.IsNullOrEmpty(repoPath))
                 entry.RepoPath = repoPath;
             if (latchedVersion.HasValue)
@@ -882,25 +896,36 @@ namespace TacSim.UI
                 entry.PreserveHistorical = preserve;
         }
 
-        public void MarkChecked(
+        /// <summary>
+        /// Take the server's answer to a check. If the author has edited the pack since
+        /// <paramref name="sentRevision"/>, the answer is about older text, so it is dropped and the
+        /// pack stays unsigned. <paramref name="baselineDoc"/> is what a pack that was not staged
+        /// before was loaded as. Returns whether the answer was taken.
+        /// </summary>
+        public bool MarkChecked(
             string id,
             string repoPath,
             JsonNode signedDoc,
             string digest,
             IReadOnlyList<string> refusals,
-            IReadOnlyList<CascadePackEntry> cascade = null)
+            IReadOnlyList<CascadePackEntry> cascade = null,
+            long? sentRevision = null,
+            JsonNode baselineDoc = null)
         {
-            if (string.IsNullOrWhiteSpace(id)) return;
+            if (string.IsNullOrWhiteSpace(id)) return false;
+            if (sentRevision.HasValue && sentRevision.Value != RevisionOf(id)) return false;
             if (!_files.TryGetValue(id, out StagedContentFile entry))
             {
                 entry = new StagedContentFile
                 {
                     Id = id,
                     RepoPath = repoPath ?? string.Empty,
+                    BaselinePrettyJson = baselineDoc != null ? baselineDoc.ToPrettyJson() : string.Empty,
                 };
                 _files[id] = entry;
             }
-            entry.RepoPath = !string.IsNullOrEmpty(repoPath) ? repoPath : entry.RepoPath;
+            if (ServerPathApplies(entry, repoPath))
+                entry.RepoPath = repoPath;
             entry.Refusals.Clear();
             if (refusals != null)
                 entry.Refusals.AddRange(refusals);
@@ -910,56 +935,178 @@ namespace TacSim.UI
                 entry.CurrentDoc = signedDoc.Clone();
             entry.IsChecked = entry.Refusals.Count == 0 && signedDoc != null;
 
+            var deps = new List<CascadePackEntry>();
+            // Every pack whose version this answer raises: the checked one and each in its cascade.
+            var raisedIds = new HashSet<string>(StringComparer.Ordinal) { id };
             if (cascade != null)
             {
                 for (int i = 0; i < cascade.Count; i++)
                 {
                     var dep = cascade[i];
                     if (dep == null || string.IsNullOrWhiteSpace(dep.Id) || dep.Pack == null) continue;
-                    string depBaseJson = dep.Baseline != null && !dep.Baseline.IsNull
-                        ? dep.Baseline.ToPrettyJson()
-                        : string.Empty;
-                    if (_files.TryGetValue(dep.Id, out StagedContentFile prev) && !prev.IsCascade && prev.CurrentDoc != null)
+                    deps.Add(dep);
+                    raisedIds.Add(dep.Id);
+                }
+            }
+            for (int i = 0; i < deps.Count; i++)
+            {
+                var dep = deps[i];
+                string depBaseJson = dep.Baseline != null && !dep.Baseline.IsNull
+                    ? dep.Baseline.ToPrettyJson()
+                    : string.Empty;
+                if (_files.TryGetValue(dep.Id, out StagedContentFile prev) && prev.CurrentDoc != null)
+                {
+                    // B-69: the server builds a cascade from the shipped text, which knows neither the
+                    // author's edits nor the pins that an earlier cascade raised, so only the new pins
+                    // are taken over.
+                    if (string.IsNullOrEmpty(prev.BaselinePrettyJson))
+                        prev.BaselinePrettyJson = depBaseJson;
+                    if (string.IsNullOrEmpty(prev.RepoPath))
+                        prev.RepoPath = dep.RepoPath ?? string.Empty;
+                    RewriteDependent(prev, MergeCascadeRequiresIntoDraft(prev.CurrentDoc, dep.Pack, raisedIds));
+                }
+                else
+                {
+                    _files[dep.Id] = new StagedContentFile
                     {
-                        // B-69: preserve author's staged edits on dependent pack; merge only the bumped requires pin
-                        // and version floor, then mark unsigned so it gets re-signed with the author's edits intact.
-                        prev.CurrentDoc = MergeCascadeRequiresIntoDraft(prev.CurrentDoc, dep.Pack, id);
-                        if (string.IsNullOrEmpty(prev.BaselinePrettyJson) && !string.IsNullOrEmpty(depBaseJson))
-                            prev.BaselinePrettyJson = depBaseJson;
-                        if (string.IsNullOrEmpty(prev.RepoPath))
-                            prev.RepoPath = dep.RepoPath ?? string.Empty;
-                        prev.SignedDoc = null;
-                        prev.Digest = string.Empty;
-                        prev.IsChecked = false;
-                        prev.IsCascade = false;
-                        prev.Refusals.Clear();
-                    }
-                    else
+                        Id = dep.Id,
+                        RepoPath = dep.RepoPath ?? string.Empty,
+                        BaselinePrettyJson = depBaseJson,
+                        CurrentDoc = dep.Pack.Clone(),
+                        SignedDoc = dep.Pack.Clone(),
+                        Digest = dep.Digest ?? string.Empty,
+                        IsChecked = true,
+                        IsCascade = true,
+                    };
+                }
+            }
+            if (entry.Refusals.Count == 0)
+                SettlePins();
+            // A dependent that ends just as the server built it keeps the server's signature.
+            for (int i = 0; i < deps.Count; i++)
+            {
+                var dep = deps[i];
+                var staged = _files[dep.Id];
+                if (staged.IsChecked || !SameApartFromDigest(staged.CurrentDoc, dep.Pack)) continue;
+                staged.CurrentDoc = dep.Pack.Clone();
+                staged.SignedDoc = dep.Pack.Clone();
+                staged.Digest = dep.Digest ?? string.Empty;
+                staged.IsChecked = true;
+            }
+            return true;
+        }
+
+        // For a document it has read out, the server knows the file. For a new pack it only guesses
+        // from the id, so the guess may correct a file name but not move the pack to another folder.
+        private static bool ServerPathApplies(StagedContentFile file, string serverPath)
+        {
+            if (string.IsNullOrWhiteSpace(serverPath)) return false;
+            if (!string.IsNullOrEmpty(file.BaselinePrettyJson) || string.IsNullOrEmpty(file.RepoPath)) return true;
+            return string.Equals(FolderOf(file.RepoPath), FolderOf(serverPath), StringComparison.Ordinal);
+        }
+
+        private static string FolderOf(string repoPath)
+        {
+            string full = TacSimContentPrCoordinator.FullRepoPath(repoPath);
+            return full.Substring(0, full.LastIndexOf('/') + 1);
+        }
+
+        private static bool SameApartFromDigest(JsonNode a, JsonNode b)
+        {
+            return string.Equals(TextWithoutDigest(a), TextWithoutDigest(b), StringComparison.Ordinal);
+        }
+
+        private static string TextWithoutDigest(JsonNode doc)
+        {
+            var copy = doc.Clone();
+            if (copy.IsObject && copy["manifest"].IsObject)
+                copy["manifest"].RemoveKey("digest");
+            return TacSimContentPrCoordinator.SortJsonKeysDeep(copy).ToJson();
+        }
+
+        // Replace a dependent's text and drop its signature, unless nothing but the digest differs.
+        private bool RewriteDependent(StagedContentFile entry, JsonNode nextDoc)
+        {
+            if (SameApartFromDigest(entry.CurrentDoc, nextDoc)) return false;
+            Touch(entry.Id);
+            entry.CurrentDoc = nextDoc;
+            entry.SignedDoc = null;
+            entry.Digest = string.Empty;
+            entry.IsChecked = false;
+            entry.Refusals.Clear();
+            return true;
+        }
+
+        private static string ManifestId(StagedContentFile file)
+        {
+            string id = file.CurrentDoc["manifest"].Str("id", string.Empty);
+            return string.IsNullOrEmpty(id) ? file.Id : id;
+        }
+
+        /// <summary>
+        /// Hold every staged pack's pins to the staged versions of the packs it requires. A pack that
+        /// changes for this gets a version above its baseline's, which its own dependents must then
+        /// pin, so this runs until nothing changes. Each pack is raised at most once, so it ends.
+        /// </summary>
+        private void SettlePins()
+        {
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                var staged = GetAllFiles();
+                var versions = new Dictionary<string, long>(StringComparer.Ordinal);
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    var f = staged[i];
+                    if (f.CurrentDoc != null && f.CurrentDoc["manifest"]["version"].IsNumber)
+                        versions[ManifestId(f)] = f.CurrentDoc["manifest"].Long("version");
+                }
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    var f = staged[i];
+                    if (f.CurrentDoc == null || !f.CurrentDoc["manifest"]["requires"].IsArray) continue;
+                    string ownId = ManifestId(f);
+                    var nextDoc = f.CurrentDoc.Clone();
+                    var manifest = nextDoc["manifest"];
+                    var requires = manifest["requires"].AsArray();
+                    bool drifted = false;
+                    for (int r = 0; r < requires.Count; r++)
                     {
-                        string keepBase = prev != null && !string.IsNullOrEmpty(prev.BaselinePrettyJson)
-                            ? prev.BaselinePrettyJson
-                            : depBaseJson;
-                        int? keepLatch = prev != null ? prev.LatchedVersion : null;
-                        bool keepHist = prev != null && prev.PreserveHistorical;
-                        _files[dep.Id] = new StagedContentFile
+                        string reqId = requires[r].Str("id", string.Empty);
+                        if (string.Equals(reqId, ownId, StringComparison.Ordinal) ||
+                            !versions.TryGetValue(reqId, out long version) ||
+                            requires[r].Long("version") == version)
                         {
-                            Id = dep.Id,
-                            RepoPath = dep.RepoPath ?? string.Empty,
-                            BaselinePrettyJson = keepBase,
-                            CurrentDoc = dep.Pack.Clone(),
-                            SignedDoc = dep.Pack.Clone(),
-                            Digest = dep.Digest ?? string.Empty,
-                            IsChecked = true,
-                            IsCascade = true,
-                            LatchedVersion = keepLatch,
-                            PreserveHistorical = keepHist,
-                        };
+                            continue;
+                        }
+                        requires[r]["version"] = JsonNode.FromLong(version);
+                        drifted = true;
                     }
+                    if (!drifted) continue;
+                    long shipped = BaselineVersion(f);
+                    if (shipped > 0 && manifest.Long("version") <= shipped)
+                        manifest["version"] = JsonNode.FromLong(shipped + 1);
+                    manifest["digest"] = JsonNode.FromString(new string('0', 64));
+                    if (RewriteDependent(f, nextDoc)) changed = true;
                 }
             }
         }
 
-        private static JsonNode MergeCascadeRequiresIntoDraft(JsonNode existingDoc, JsonNode cascadeDoc, string checkedPackId)
+        private static long BaselineVersion(StagedContentFile file)
+        {
+            if (string.IsNullOrWhiteSpace(file.BaselinePrettyJson)) return 0L;
+            try
+            {
+                return JsonNode.Parse(file.BaselinePrettyJson)["manifest"].Long("version", 0);
+            }
+            catch (FormatException)
+            {
+                return 0L; // a script's baseline is its source text, which has no manifest
+            }
+        }
+
+        private static JsonNode MergeCascadeRequiresIntoDraft(JsonNode existingDoc, JsonNode cascadeDoc, HashSet<string> raisedIds)
         {
             var merged = existingDoc.Clone();
             if (!merged.IsObject || cascadeDoc == null || !cascadeDoc.IsObject) return merged;
@@ -977,8 +1124,7 @@ namespace TacSim.UI
                     if (!r.IsObject) continue;
                     string rid = r.Str("id", string.Empty);
                     long rver = r.Long("version", 0);
-                    if (!string.IsNullOrEmpty(rid) && rver > 0 &&
-                        (string.IsNullOrEmpty(checkedPackId) || string.Equals(rid, checkedPackId, StringComparison.Ordinal)))
+                    if (rver > 0 && raisedIds.Contains(rid))
                     {
                         pinUpdates[rid] = rver;
                     }
@@ -1029,9 +1175,14 @@ namespace TacSim.UI
             return merged;
         }
 
-        public void MarkPublished(string id, JsonNode publishedDoc, int? latchedVersion = null)
+        /// <summary>
+        /// Take the server's answer to a publish, under the same rule as MarkChecked: text that the
+        /// author has edited since <paramref name="sentRevision"/> stays as it is.
+        /// </summary>
+        public bool MarkPublished(string id, JsonNode publishedDoc, int? latchedVersion = null, long? sentRevision = null)
         {
-            if (string.IsNullOrWhiteSpace(id)) return;
+            if (string.IsNullOrWhiteSpace(id)) return false;
+            if (sentRevision.HasValue && sentRevision.Value != RevisionOf(id)) return false;
             if (_files.TryGetValue(id, out StagedContentFile entry))
             {
                 entry.IsPublished = true;
@@ -1043,11 +1194,21 @@ namespace TacSim.UI
                     entry.SignedDoc = publishedDoc.Clone();
                 }
             }
+            return true;
         }
 
-        public bool Remove(string id) => !string.IsNullOrEmpty(id) && _files.Remove(id);
+        public bool Remove(string id)
+        {
+            if (string.IsNullOrEmpty(id) || !_files.Remove(id)) return false;
+            Touch(id);
+            return true;
+        }
 
-        public void Clear() => _files.Clear();
+        public void Clear()
+        {
+            foreach (var staged in _files.Keys) Touch(staged);
+            _files.Clear();
+        }
 
         public string BuildDigestPinSummary()
         {
@@ -1175,8 +1336,12 @@ namespace TacSim.UI
                 ContentStudioCatalog.ReadStringList(f["refusals"], restored.Refusals);
                 next[id] = restored;
             }
-            _files.Clear();
-            foreach (var kv in next) _files[kv.Key] = kv.Value;
+            Clear();
+            foreach (var kv in next)
+            {
+                Touch(kv.Key);
+                _files[kv.Key] = kv.Value;
+            }
             restoredCount = _files.Count;
             return true;
         }

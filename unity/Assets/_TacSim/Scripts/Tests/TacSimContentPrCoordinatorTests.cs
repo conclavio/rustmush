@@ -317,6 +317,19 @@ namespace TacSim.Tests
 
         // --- 53a, unit CS.7: the workspace keeps the author's work ---
 
+        private static JsonNode PackDoc(string id, int version, string requires, string note = "")
+        {
+            return JsonNode.Parse($@"{{""manifest"":{{""id"":""{id}"",""version"":{version},""requires"":[{requires}],""digest"":""{new string('0', 64)}""}},""entries"":{{""note"":""{note}""}}}}");
+        }
+
+        private static string Pin(string id, int version) => $@"{{""id"":""{id}"",""version"":{version}}}";
+
+        private static CascadePackEntry Cascade(JsonNode pack, JsonNode baseline, string digest)
+        {
+            string id = pack["manifest"].Str("id");
+            return new CascadePackEntry { Id = id, RepoPath = $"cast/{id}.json", Digest = digest, Pack = pack, Baseline = baseline };
+        }
+
         [Test]
         public void B044_PrSubmissionSendsTheBaselineAndTheOfflineBundleDoesNot()
         {
@@ -345,6 +358,62 @@ namespace TacSim.Tests
             Assert.IsTrue(restored.ImportSnapshotJson(ws.ExportSnapshotJson(), out int count, out string error), error);
             Assert.AreEqual(40, count);
             Assert.AreEqual(ws.ExportSnapshotJson(), restored.ExportSnapshotJson());
+        }
+
+        [Test]
+        public void B047_SecondCascadeKeepsThePinsOfTheFirst()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var dep = PackDoc("dep", 1, Pin("left", 1) + "," + Pin("right", 1));
+            ws.StageEdit("left", "atlas/left.json", PackDoc("left", 1, ""), PackDoc("left", 2, ""));
+            ws.StageEdit("right", "atlas/right.json", PackDoc("right", 1, ""), PackDoc("right", 2, ""));
+            ws.MarkChecked("left", "atlas/left.json", PackDoc("left", 2, ""), "l", null,
+                new[] { Cascade(PackDoc("dep", 2, Pin("left", 2) + "," + Pin("right", 1)), dep, "d1") });
+            // The server knows only the shipped text, so its second answer still has the old `left` pin.
+            ws.MarkChecked("right", "atlas/right.json", PackDoc("right", 2, ""), "r", null,
+                new[] { Cascade(PackDoc("dep", 2, Pin("left", 1) + "," + Pin("right", 2)), dep, "d2") });
+
+            var manifest = ws.Get("dep").CurrentDoc["manifest"];
+            Assert.AreEqual(2, manifest["requires"][0].Int("version"));
+            Assert.AreEqual(2, manifest["requires"][1].Int("version"));
+            Assert.AreEqual(2, manifest.Int("version"));
+            Assert.IsFalse(ws.Get("dep").IsChecked, "No server has signed this text yet.");
+        }
+
+        [Test]
+        public void B047_RaisedVersionIsCarriedToTheStagedPacksThatPinIt()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("root", "atlas/root.json", PackDoc("root", 1, ""), PackDoc("root", 2, ""));
+            ws.StageEdit("top", "cast/top.json", PackDoc("top", 5, Pin("mid", 1)), PackDoc("top", 5, Pin("mid", 1), "author's text"));
+            ws.MarkChecked("root", "atlas/root.json", PackDoc("root", 2, ""), "r", null,
+                new[] { Cascade(PackDoc("mid", 2, Pin("root", 2)), PackDoc("mid", 1, Pin("root", 1)), "m") });
+
+            Assert.IsTrue(ws.Get("mid").IsChecked);
+            var top = ws.Get("top");
+            Assert.AreEqual(6, top.CurrentDoc["manifest"].Int("version"));
+            Assert.AreEqual(2, top.CurrentDoc["manifest"]["requires"][0].Int("version"));
+            Assert.AreEqual("author's text", top.CurrentDoc["entries"].Str("note"));
+            Assert.IsFalse(top.IsChecked);
+        }
+
+        [Test]
+        public void B048_AnswerToAnOlderTextIsDropped()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var baseline = PackDoc("a", 1, "", "loaded");
+            ws.StageEdit("a", "units/a.json", baseline, PackDoc("a", 2, "", "first"));
+            long sent = ws.RevisionOf("a");
+            ws.StageEdit("a", "units/a.json", baseline, PackDoc("a", 2, "", "second"));
+
+            Assert.IsFalse(ws.MarkChecked("a", "units/a.json", PackDoc("a", 2, "", "first"), "old", null, null, sent));
+            Assert.IsFalse(ws.MarkPublished("a", PackDoc("a", 2, "", "first"), null, sent));
+            Assert.AreEqual("second", ws.Get("a").CurrentDoc["entries"].Str("note"));
+            Assert.IsFalse(ws.Get("a").IsChecked);
+            Assert.IsFalse(ws.Get("a").IsPublished);
+
+            Assert.IsTrue(ws.MarkChecked("a", "units/a.json", PackDoc("a", 2, "", "second"), "new", null, null, ws.RevisionOf("a")));
+            Assert.IsTrue(ws.Get("a").IsChecked);
         }
     }
 }
