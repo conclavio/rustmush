@@ -871,6 +871,23 @@ namespace TacSim.UI
                 heavyHullUnit));
         }
 
+        public void CreateNewCastPackFromWizard(
+            string slug = "vesta_hub",
+            string label = "Vesta Hub",
+            string archetype = "station_operations",
+            string stationPackId = null,
+            string primaryRoom = null,
+            string secondaryRoom = null)
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewCastPackDraft(
+                slug,
+                label,
+                archetype,
+                stationPackId,
+                primaryRoom,
+                secondaryRoom));
+        }
+
         public void CreateNewLookFromWizard(
             string slug = "vanguard_tank",
             string label = "Vanguard Tank",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNewArenaDraft,
+  buildNewCastPackDraft,
   buildNewComponentDraft,
   buildNewCorridorDraft,
   buildNewEncounterDraft,
@@ -11,6 +12,7 @@ import {
   previewWizardDraftQuality,
   sanitizeSlug,
   type ArenaArchetype,
+  type CastPackArchetype,
   type ComponentArchetype,
   type CorridorArchetype,
   type EncounterArchetype,
@@ -18,6 +20,7 @@ import {
   type StationArchetype,
   type UnitArchetype,
 } from "./studio-wizards";
+import { analyzeCastPackReleaseGate } from "./cast-pack-audit";
 import { analyzeArenaReadiness } from "./arena-route-audit";
 import {
   analyzeEncounterSuiteReadiness,
@@ -472,6 +475,41 @@ describe("studio-wizards", () => {
       expect(readiness.readinessScore).toBe(100);
       expect(readiness.totalErrors).toBe(0);
       expect(readiness.totalWarnings).toBe(0);
+    }
+  });
+
+  it("generates standalone Cast + Lore packs scoring Grade A 100% across Cast Release Gate and pre-stage gates (PR 254)", () => {
+    const archetypes: CastPackArchetype[] = [
+      "station_operations",
+      "trade_consortium",
+      "frontier_garrison",
+    ];
+    for (const archetype of archetypes) {
+      const draft = buildNewCastPackDraft({
+        slug: `hub_${archetype}`,
+        label: `Hub ${archetype}`,
+        archetype,
+        stationPackId: "neighborhood.ceres_freeport",
+        primaryRoom: "room.c04_concourse",
+        secondaryRoom: "room.c06_exchange",
+      });
+      expect(draft.primary.id).toBe(`tacsim.cast.hub_${archetype}`);
+      expect(draft.primary.repoPath).toBe(`cast/hub_${archetype}.json`);
+      expect(draft.primary.tab).toBe("npcs");
+
+      const gate = analyzeCastPackReleaseGate(draft.primary.doc, null);
+      expect(gate.readyForRelease).toBe(true);
+      expect(gate.grade).toBe("A");
+      expect(gate.readinessScore).toBe(100);
+      expect(gate.errorCount).toBe(0);
+      expect(gate.warningCount).toBe(0);
+      expect(gate.npcCount).toBe(3);
+      expect(gate.lorePoolCount).toBe(1);
+
+      const preview = previewWizardDraftQuality(draft, null);
+      expect(preview.readyToStage).toBe(true);
+      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.rollup.overallScore).toBe(100);
     }
   });
 });

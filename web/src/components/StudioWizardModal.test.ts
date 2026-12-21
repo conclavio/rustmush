@@ -343,4 +343,29 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.primary.id).toBe("tacsim.field.belt_raiders");
     expect(res.summary).toContain("3 waves, 13 hulls");
   });
+
+  it("switches to New Cast Pack domain, pre-fills live catalog station/rooms for Grade A 100% preview, and stages cast pack (PR 254)", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      onGenerate,
+      onClose: vi.fn(),
+      catalog: sampleCatalog(),
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Cast Pack" }));
+    expect(screen.getByLabelText("Cast Pack Archetype")).toBeTruthy();
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.change(screen.getByLabelText("Cast Pack Archetype"), {
+      target: { value: "trade_consortium" },
+    });
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.tab).toBe("npcs");
+    expect(res.primary.repoPath).toMatch(/^cast\/.+\.json$/);
+    expect(res.summary).toContain("3 cast members, 1 lore pool");
+  });
 });

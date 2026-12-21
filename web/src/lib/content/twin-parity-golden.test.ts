@@ -269,12 +269,14 @@ import {
 } from "./region-biome-audit";
 import {
   buildNewArenaDraft,
+  buildNewCastPackDraft,
   buildNewCorridorDraft,
   buildNewEncounterDraft,
   buildNewQuestPackDraft,
   buildNewStationDraft,
   previewWizardDraftQuality,
   type ArenaArchetype,
+  type CastPackArchetype,
   type CorridorArchetype,
   type EncounterArchetype,
   type QuestPackArchetype,
@@ -10880,6 +10882,66 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const cccSec = FIXTURE.catalogCastCoverageMatrix;
       expect(auditCatalogCastCoverage(cccSec.gappedCatalog)).toEqual(cccSec.expectedGapped);
       expect(auditCatalogCastCoverage(cccSec.healthyCatalog)).toEqual(cccSec.expectedHealthy);
+    }
+
+    // Visual Standalone Cast Pack Creation Wizard (engine #136)
+    {
+      const cpwSec = FIXTURE.castPackCreationWizard;
+      for (const tc of cpwSec.cases as Array<{
+        slug: string;
+        label: string;
+        archetype: CastPackArchetype;
+        stationPackId: string;
+        primaryRoom: string;
+        secondaryRoom: string;
+        expected: {
+          packId: string;
+          repoPath: string;
+          summary: string;
+          npcCount: number;
+          lorePoolCount: number;
+          loreTag: string;
+          npcEntryIds: string[];
+          releaseGrade: string;
+          releaseScore: number;
+          errorCount: number;
+          warningCount: number;
+          previewGrade: string;
+          previewScore: number;
+          readyToStage: boolean;
+        };
+      }>) {
+        const draft = buildNewCastPackDraft({
+          slug: tc.slug,
+          label: tc.label,
+          archetype: tc.archetype,
+          stationPackId: tc.stationPackId,
+          primaryRoom: tc.primaryRoom,
+          secondaryRoom: tc.secondaryRoom,
+        });
+        expect(draft.primary.id).toBe(tc.expected.packId);
+        expect(draft.primary.repoPath).toBe(tc.expected.repoPath);
+        expect(draft.summary).toBe(tc.expected.summary);
+
+        const gate = analyzeCastPackReleaseGate(draft.primary.doc, null);
+        expect(gate.npcCount).toBe(tc.expected.npcCount);
+        expect(gate.lorePoolCount).toBe(tc.expected.lorePoolCount);
+        expect(gate.grade).toBe(tc.expected.releaseGrade);
+        expect(gate.readinessScore).toBe(tc.expected.releaseScore);
+        expect(gate.errorCount).toBe(tc.expected.errorCount);
+        expect(gate.warningCount).toBe(tc.expected.warningCount);
+        expect(gate.audit.loreCoverage[0]?.tag).toBe(tc.expected.loreTag);
+        expect(
+          Object.keys((draft.primary.doc as { entries: Record<string, unknown> }).entries)
+            .filter((k) => k.startsWith("npc."))
+            .sort(),
+        ).toEqual(tc.expected.npcEntryIds);
+
+        const prev = previewWizardDraftQuality(draft, null);
+        expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
+        expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
+        expect(prev.readyToStage).toBe(tc.expected.readyToStage);
+      }
     }
   });
 });

@@ -15273,5 +15273,93 @@
       ],
       "findings": []
     }
+  },
+  "castPackCreationWizard": {
+    "cases": [
+      {
+        "slug": "vesta_ops",
+        "label": "Vesta Ops",
+        "archetype": "station_operations",
+        "stationPackId": "neighborhood.vesta_ops",
+        "primaryRoom": "room.v01_berth",
+        "secondaryRoom": "room.v02_exchange",
+        "expected": {
+          "packId": "tacsim.cast.vesta_ops",
+          "repoPath": "cast/vesta_ops.json",
+          "summary": "Generated station_operations cast pack Vesta Ops (cast/vesta_ops.json, 3 cast members, 1 lore pool).",
+          "npcCount": 3,
+          "lorePoolCount": 1,
+          "loreTag": "hub_vesta_ops",
+          "npcEntryIds": [
+            "npc.vesta_ops_dispatcher",
+            "npc.vesta_ops_dockmaster",
+            "npc.vesta_ops_quartermaster"
+          ],
+          "releaseGrade": "A",
+          "releaseScore": 100,
+          "errorCount": 0,
+          "warningCount": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      },
+      {
+        "slug": "pallas_trade",
+        "label": "Pallas Trade",
+        "archetype": "trade_consortium",
+        "stationPackId": "neighborhood.pallas_trade",
+        "primaryRoom": "room.p01_gallery",
+        "secondaryRoom": "room.p02_assay",
+        "expected": {
+          "packId": "tacsim.cast.pallas_trade",
+          "repoPath": "cast/pallas_trade.json",
+          "summary": "Generated trade_consortium cast pack Pallas Trade (cast/pallas_trade.json, 3 cast members, 1 lore pool).",
+          "npcCount": 3,
+          "lorePoolCount": 1,
+          "loreTag": "hub_pallas_trade",
+          "npcEntryIds": [
+            "npc.pallas_trade_assayer",
+            "npc.pallas_trade_clerk",
+            "npc.pallas_trade_factor"
+          ],
+          "releaseGrade": "A",
+          "releaseScore": 100,
+          "errorCount": 0,
+          "warningCount": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      },
+      {
+        "slug": "juno_watch",
+        "label": "Juno Watch",
+        "archetype": "frontier_garrison",
+        "stationPackId": "neighborhood.juno_watch",
+        "primaryRoom": "room.j01_ops",
+        "secondaryRoom": "room.j02_airlock",
+        "expected": {
+          "packId": "tacsim.cast.juno_watch",
+          "repoPath": "cast/juno_watch.json",
+          "summary": "Generated frontier_garrison cast pack Juno Watch (cast/juno_watch.json, 3 cast members, 1 lore pool).",
+          "npcCount": 3,
+          "lorePoolCount": 1,
+          "loreTag": "hub_juno_watch",
+          "npcEntryIds": [
+            "npc.juno_watch_commander",
+            "npc.juno_watch_liaison",
+            "npc.juno_watch_warden"
+          ],
+          "releaseGrade": "A",
+          "releaseScore": 100,
+          "errorCount": 0,
+          "warningCount": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      }
+    ]
   }
 }
