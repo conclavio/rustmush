@@ -145,5 +145,24 @@ namespace TacSim.Tests
             var fix2 = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(ContentStudioCatalog.Empty(), ws);
             Assert.IsFalse(fix2.Applied);
         }
+
+        [Test]
+        public void AuthoringBacklogPlan_PrioritizesMissingScaffoldsAndClearsOnUnloadedCatalog()
+        {
+            var plan = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(ContentStudioCatalog.Empty(), new ContentWorkspaceChangeSet());
+            Assert.Greater(plan.TotalItems, 0);
+            Assert.Greater(plan.WizardLaunchCount, 0);
+            Assert.IsTrue(plan.Items.Exists(i => i.WizardDomain == "station"));
+            Assert.IsTrue(plan.Items.Exists(i => i.WizardDomain == "corridor"));
+            Assert.IsTrue(plan.Items.Exists(i => i.WizardDomain == "quest"));
+            Assert.IsTrue(plan.Items.Exists(i => i.WizardDomain == "arena"));
+            Assert.IsTrue(plan.Items.Exists(i => i.WizardDomain == "encounter"));
+            Assert.That(plan.MarkdownPlan, Does.Contain("## Studio Authoring Backlog Plan"));
+
+            var unloaded = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(null, new ContentWorkspaceChangeSet());
+            Assert.AreEqual(0, unloaded.TotalItems);
+            Assert.AreEqual(100, unloaded.CoverageScore);
+            Assert.AreEqual("A", unloaded.CoverageGrade);
+        }
     }
 }

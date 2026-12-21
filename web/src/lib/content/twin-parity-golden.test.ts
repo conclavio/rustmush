@@ -350,6 +350,7 @@ import {
   type StorefrontVendorPresetId,
 } from "./storefront-economics";
 import {
+  buildAuthoringBacklogPlan,
   buildLiveStudioCommandCenter,
   buildStudioTriageQueue,
   executeLiveStudioOneClickFix,
@@ -10730,6 +10731,31 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           totalWarnings: readiness.totalWarnings,
         }).toEqual(tc.expected);
       }
+    }
+
+    // Executive Studio Authoring Backlog Prioritizer & Wizard Action Router (engine #128)
+    {
+      const abpSec = FIXTURE.authoringBacklogPrioritizer;
+      const abpStaged: StagedWorkspaceFile[] = [
+        {
+          id: "region.test_belt",
+          repoPath: "atlas/region.test_belt.json",
+          baselineDoc: null,
+          currentDoc: abpSec.gappedStagedRegionDoc,
+          checked: true,
+          digest: "r1",
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+      ];
+      expect(buildAuthoringBacklogPlan(abpSec.gappedCatalog, abpStaged)).toEqual(
+        abpSec.expectedGapped,
+      );
+      expect(buildAuthoringBacklogPlan(abpSec.completeCatalog, [])).toEqual(
+        abpSec.expectedComplete,
+      );
     }
   });
 });

@@ -998,6 +998,368 @@ namespace TacSim.UI
             res.UpdatedDocs.AddRange(updatedDocs);
             return res;
         }
+
+        private static int BacklogPriorityRank(string p)
+        {
+            if (p == "critical") return 0;
+            if (p == "high") return 1;
+            if (p == "medium") return 2;
+            return 3;
+        }
+
+        public static StudioAuthoringBacklogPlan BuildAuthoringBacklogPlan(
+            ContentStudioCatalog catalog,
+            ContentWorkspaceChangeSet workspace)
+        {
+            var staged = workspace != null ? workspace.GetAllFiles() : new List<StagedContentFile>();
+            return BuildAuthoringBacklogPlan(catalog, staged, workspace);
+        }
+
+        public static StudioAuthoringBacklogPlan BuildAuthoringBacklogPlan(
+            ContentStudioCatalog catalog,
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentWorkspaceChangeSet existingWorkspace = null)
+        {
+            var commandCenter = BuildLiveCommandCenter(catalog, stagedFiles, existingWorkspace);
+            var items = new List<StudioAuthoringBacklogItem>();
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
+
+            void PushItem(StudioAuthoringBacklogItem item)
+            {
+                if (item == null || string.IsNullOrEmpty(item.Id) || !seenIds.Add(item.Id)) return;
+                items.Add(item);
+            }
+
+            // 1. 1-Click Automated Workspace Remediation
+            if (commandCenter.OneClickFixAvailable)
+            {
+                PushItem(new StudioAuthoringBacklogItem
+                {
+                    Id = "heal:workspace",
+                    Priority = commandCenter.BlockerCount > 0 ? "critical" : "high",
+                    ImpactScore = Math.Min(100, 70 + commandCenter.AutoFixableTotal * 5),
+                    PillarId = "workspace",
+                    ActionKind = "auto_heal",
+                    WizardDomain = string.Empty,
+                    TargetPackId = string.Empty,
+                    TargetEntityId = string.Empty,
+                    EstimatedMinutes = 1,
+                    Title = "Run 1-Click Workspace Healer",
+                    Rationale = commandCenter.OneClickFixSummary,
+                });
+            }
+
+            // 2. Top Blocker & High-Urgency Live Hotspots (capped at 6)
+            int hotspotCount = 0;
+            for (int i = 0; i < commandCenter.LiveHotspots.Count; i++)
+            {
+                var spot = commandCenter.LiveHotspots[i];
+                if (spot.SeverityTier != "blocker" && spot.SeverityTier != "high") continue;
+                if (hotspotCount >= 6) break;
+                hotspotCount++;
+                PushItem(new StudioAuthoringBacklogItem
+                {
+                    Id = "pack:" + spot.PackId,
+                    Priority = spot.SeverityTier == "blocker" ? "critical" : "high",
+                    ImpactScore = Math.Min(98, 45 + spot.UrgencyScore),
+                    PillarId = spot.PillarId,
+                    ActionKind = "inspect_pack",
+                    WizardDomain = string.Empty,
+                    TargetPackId = spot.PackId,
+                    TargetEntityId = string.Empty,
+                    EstimatedMinutes = spot.SeverityTier == "blocker" ? 8 : 5,
+                    Title = "Resolve " + spot.PackId,
+                    Rationale = spot.TopMessage,
+                });
+            }
+
+            // 3. Catalog Pillar Scaffolds & Missing Asset Coverage (when catalog is loaded)
+            if (catalog != null)
+            {
+                var stations = catalog.Stations;
+                var ports = catalog.Ports;
+                var packs = catalog.Packs;
+                var units = catalog.Units;
+                var looks = catalog.Looks;
+
+                if (stations.Count == 0)
+                {
+                    PushItem(new StudioAuthoringBacklogItem
+                    {
+                        Id = "wizard:station:initial",
+                        Priority = "high",
+                        ImpactScore = 80,
+                        PillarId = "stations",
+                        ActionKind = "open_wizard",
+                        WizardDomain = "station",
+                        TargetPackId = string.Empty,
+                        TargetEntityId = "orbital_hub",
+                        EstimatedMinutes = 10,
+                        Title = "Scaffold starter station hub",
+                        Rationale = "No stations are authored in the catalog yet.",
+                    });
+                }
+
+                if (ports.Count == 0)
+                {
+                    PushItem(new StudioAuthoringBacklogItem
+                    {
+                        Id = "wizard:corridor:initial",
+                        Priority = "high",
+                        ImpactScore = 78,
+                        PillarId = "corridor",
+                        ActionKind = "open_wizard",
+                        WizardDomain = "corridor",
+                        TargetPackId = string.Empty,
+                        TargetEntityId = "belt_trade_spur",
+                        EstimatedMinutes = 10,
+                        Title = "Scaffold Solar Corridor trade lane",
+                        Rationale = "No orbital ports or trade lanes are authored yet.",
+                    });
+                }
+                else
+                {
+                    var sortedPorts = new List<StudioPortEntry>(ports);
+                    sortedPorts.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                    int unstaffedAdded = 0;
+                    for (int i = 0; i < sortedPorts.Count; i++)
+                    {
+                        var p = sortedPorts[i];
+                        if (p.Vendors.Count > 0) continue;
+                        if (unstaffedAdded >= 3) break;
+                        unstaffedAdded++;
+                        PushItem(new StudioAuthoringBacklogItem
+                        {
+                            Id = "wizard:storefront:" + p.Id,
+                            Priority = "medium",
+                            ImpactScore = 62,
+                            PillarId = "corridor",
+                            ActionKind = "open_wizard",
+                            WizardDomain = "storefront",
+                            TargetPackId = string.Empty,
+                            TargetEntityId = p.Id,
+                            EstimatedMinutes = 6,
+                            Title = "Add storefront bundle at " + p.Id,
+                            Rationale = $"Port '{p.Id}' has 0 active trade vendors.",
+                        });
+                    }
+                }
+
+                bool hasQuestPack = false;
+                bool hasArenaPack = false;
+                bool hasEncounterPack = false;
+                for (int i = 0; i < packs.Count; i++)
+                {
+                    var pk = packs[i];
+                    string rp = (pk.RepoPath ?? string.Empty).Replace('\\', '/').ToLowerInvariant();
+                    string pid = (pk.Id ?? string.Empty).ToLowerInvariant();
+                    if (string.Equals(pk.Family, "quests", StringComparison.Ordinal) ||
+                        rp.StartsWith("quests/", StringComparison.Ordinal) ||
+                        pid.Contains("quest"))
+                        hasQuestPack = true;
+                    if (string.Equals(pk.Kind, "arena", StringComparison.Ordinal) ||
+                        rp.StartsWith("arenas/", StringComparison.Ordinal))
+                        hasArenaPack = true;
+                    if (rp.StartsWith("field/", StringComparison.Ordinal) || rp.Contains("raiders"))
+                        hasEncounterPack = true;
+                }
+
+                if (!hasQuestPack)
+                {
+                    PushItem(new StudioAuthoringBacklogItem
+                    {
+                        Id = "wizard:quest:initial",
+                        Priority = "medium",
+                        ImpactScore = 60,
+                        PillarId = "cast",
+                        ActionKind = "open_wizard",
+                        WizardDomain = "quest",
+                        TargetPackId = string.Empty,
+                        TargetEntityId = "station_onboarding",
+                        EstimatedMinutes = 8,
+                        Title = "Create starter Quest Pack",
+                        Rationale = "No quest packs exist in the catalog yet.",
+                    });
+                }
+
+                if (!hasArenaPack)
+                {
+                    PushItem(new StudioAuthoringBacklogItem
+                    {
+                        Id = "wizard:arena:initial",
+                        Priority = "low",
+                        ImpactScore = 46,
+                        PillarId = "units",
+                        ActionKind = "open_wizard",
+                        WizardDomain = "arena",
+                        TargetPackId = string.Empty,
+                        TargetEntityId = "crossroads_skirmish",
+                        EstimatedMinutes = 8,
+                        Title = "Create Tactical Arena map",
+                        Rationale = "No tactical arena packs exist in the catalog yet.",
+                    });
+                }
+
+                if (!hasEncounterPack)
+                {
+                    PushItem(new StudioAuthoringBacklogItem
+                    {
+                        Id = "wizard:encounter:initial",
+                        Priority = "low",
+                        ImpactScore = 44,
+                        PillarId = "units",
+                        ActionKind = "open_wizard",
+                        WizardDomain = "encounter",
+                        TargetPackId = string.Empty,
+                        TargetEntityId = "frontier_skirmish",
+                        EstimatedMinutes = 8,
+                        Title = "Create Frontier Raider encounter table",
+                        Rationale = "No frontier raider encounter packs exist in the catalog yet.",
+                    });
+                }
+
+                // Missing canonical fleet roster roles -> Unit Wizard
+                var fleetCoverage = TacSimFleetBalanceModel.AuditRosterCoverage(
+                    TacSimFleetBalanceModel.BuildReport(units, null));
+                for (int i = 0; i < fleetCoverage.Roles.Count; i++)
+                {
+                    var role = fleetCoverage.Roles[i];
+                    if (role.Covered) continue;
+                    PushItem(new StudioAuthoringBacklogItem
+                    {
+                        Id = "wizard:unit:" + role.RecommendedWizardArchetype,
+                        Priority = units.Count == 0 ? "high" : "medium",
+                        ImpactScore = units.Count == 0 ? 74 : 58,
+                        PillarId = "units",
+                        ActionKind = "open_wizard",
+                        WizardDomain = "unit",
+                        TargetPackId = string.Empty,
+                        TargetEntityId = role.RecommendedWizardArchetype,
+                        EstimatedMinutes = 7,
+                        Title = $"Author {role.Label} ({role.RecommendedWizardArchetype})",
+                        Rationale = $"Campaign fleet roster is missing the {role.Label} role.",
+                    });
+                }
+
+                // Ground units missing pixel Look bindings -> Look Wizard (capped at 4)
+                var boundUnitIds = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < looks.Count; i++)
+                    for (int j = 0; j < looks[i].Units.Count; j++)
+                        boundUnitIds.Add(looks[i].Units[j]);
+
+                var unboundGround = new List<StudioUnitCatalogEntry>();
+                for (int i = 0; i < units.Count; i++)
+                    if (!units[i].IsShip && !boundUnitIds.Contains(units[i].UnitId))
+                        unboundGround.Add(units[i]);
+                unboundGround.Sort((a, b) => string.CompareOrdinal(a.UnitId, b.UnitId));
+
+                int lookCap = Math.Min(4, unboundGround.Count);
+                for (int i = 0; i < lookCap; i++)
+                {
+                    var u = unboundGround[i];
+                    PushItem(new StudioAuthoringBacklogItem
+                    {
+                        Id = "wizard:look:" + u.UnitId,
+                        Priority = "medium",
+                        ImpactScore = 64,
+                        PillarId = "units",
+                        ActionKind = "open_wizard",
+                        WizardDomain = "look",
+                        TargetPackId = string.Empty,
+                        TargetEntityId = u.UnitId,
+                        EstimatedMinutes = 6,
+                        Title = "Author pixel Look for " + u.UnitId,
+                        Rationale = $"Ground combat unit '{u.UnitId}' has no bound pixel Look.",
+                    });
+                }
+
+                // Stations with rooms lacking examine detail prose (capped at 3)
+                var sortedStations = new List<StudioStationEntry>(stations);
+                sortedStations.Sort((a, b) => string.CompareOrdinal(a.PackId, b.PackId));
+                int emptyDetailStations = 0;
+                for (int i = 0; i < sortedStations.Count; i++)
+                {
+                    if (emptyDetailStations >= 3) break;
+                    var st = sortedStations[i];
+                    if (seenIds.Contains("pack:" + st.PackId)) continue;
+                    int emptyCount = 0;
+                    for (int r = 0; r < st.Rooms.Count; r++)
+                        if (st.Rooms[r].Details.Count == 0) emptyCount++;
+                    if (emptyCount == 0) continue;
+                    emptyDetailStations++;
+                    PushItem(new StudioAuthoringBacklogItem
+                    {
+                        Id = "pack:" + st.PackId,
+                        Priority = "low",
+                        ImpactScore = 42,
+                        PillarId = "stations",
+                        ActionKind = "inspect_pack",
+                        WizardDomain = string.Empty,
+                        TargetPackId = st.PackId,
+                        TargetEntityId = string.Empty,
+                        EstimatedMinutes = 4,
+                        Title = "Enrich room details in " + st.PackId,
+                        Rationale = $"{emptyCount} room(s) lack examine detail prose.",
+                    });
+                }
+            }
+
+            items.Sort((a, b) =>
+            {
+                int cmp = BacklogPriorityRank(a.Priority).CompareTo(BacklogPriorityRank(b.Priority));
+                if (cmp != 0) return cmp;
+                cmp = b.ImpactScore.CompareTo(a.ImpactScore);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.Id, b.Id);
+            });
+
+            var plan = new StudioAuthoringBacklogPlan();
+            plan.Items.AddRange(items);
+            plan.TotalItems = items.Count;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var it = items[i];
+                if (it.Priority == "critical") plan.CriticalCount++;
+                else if (it.Priority == "high") plan.HighCount++;
+                else if (it.Priority == "medium") plan.MediumCount++;
+                else plan.LowCount++;
+
+                if (it.ActionKind == "open_wizard") plan.WizardLaunchCount++;
+                else if (it.ActionKind == "inspect_pack") plan.InspectPackCount++;
+                else plan.AutoHealCount++;
+
+                plan.EstimatedTotalMinutes += it.EstimatedMinutes;
+            }
+
+            plan.CoverageScore = ClampScore(
+                100 - plan.CriticalCount * 20 - plan.HighCount * 10 - plan.MediumCount * 5 - plan.LowCount * 2);
+            plan.CoverageGrade = QualityGradeForScore(plan.CoverageScore);
+            plan.NextRecommendedActionId = items.Count > 0 ? items[0].Id : string.Empty;
+            plan.Summary = items.Count == 0
+                ? "Backlog clear (Grade A 100%) — all catalog pillars & workspace gates covered."
+                : $"Backlog Grade {plan.CoverageGrade} ({plan.CoverageScore}%) · {items.Count} action(s) ({plan.CriticalCount} critical, {plan.WizardLaunchCount} wizard, {plan.InspectPackCount} inspect) · ~{plan.EstimatedTotalMinutes} min";
+
+            var sb = new StringBuilder();
+            sb.Append("## Studio Authoring Backlog Plan\n\n");
+            sb.Append($"- **Coverage:** Grade {plan.CoverageGrade} ({plan.CoverageScore}%)\n");
+            sb.Append($"- **Actions:** {items.Count} total ({plan.CriticalCount} critical, {plan.HighCount} high, {plan.MediumCount} medium, {plan.LowCount} low)\n");
+            sb.Append($"- **Routes:** {plan.AutoHealCount} auto-heal · {plan.InspectPackCount} inspect · {plan.WizardLaunchCount} wizard (~{plan.EstimatedTotalMinutes} min)");
+            if (items.Count > 0)
+            {
+                sb.Append("\n\n| Priority | Action | Target | Est. | Rationale |\n");
+                sb.Append("| :---: | :--- | :--- | :---: | :--- |");
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var it = items[i];
+                    string target = it.ActionKind == "open_wizard"
+                        ? $"wizard:{it.WizardDomain}{(!string.IsNullOrEmpty(it.TargetEntityId) ? $" ({it.TargetEntityId})" : string.Empty)}"
+                        : (it.ActionKind == "inspect_pack" ? $"`{it.TargetPackId}`" : "workspace");
+                    sb.Append($"\n| {it.Priority} | {(it.Title ?? string.Empty).Replace("|", "/")} | {target.Replace("|", "/")} | {it.EstimatedMinutes}m | {(it.Rationale ?? string.Empty).Replace("|", "/")} |");
+                }
+            }
+            plan.MarkdownPlan = sb.ToString();
+            return plan;
+        }
     }
 
     public sealed class StudioLiveHotspot
@@ -1087,5 +1449,39 @@ namespace TacSim.UI
         public string ReleaseGateStatus = "ship_ready";
         public int EstimatedTriageMinutes;
         public string MarkdownSummary = string.Empty;
+    }
+
+    public sealed class StudioAuthoringBacklogItem
+    {
+        public string Id = string.Empty;
+        public string Priority = "low";
+        public int ImpactScore;
+        public string PillarId = "workspace";
+        public string ActionKind = "inspect_pack";
+        public string WizardDomain = string.Empty;
+        public string TargetPackId = string.Empty;
+        public string TargetEntityId = string.Empty;
+        public int EstimatedMinutes;
+        public string Title = string.Empty;
+        public string Rationale = string.Empty;
+    }
+
+    public sealed class StudioAuthoringBacklogPlan
+    {
+        public int TotalItems;
+        public int CriticalCount;
+        public int HighCount;
+        public int MediumCount;
+        public int LowCount;
+        public int WizardLaunchCount;
+        public int InspectPackCount;
+        public int AutoHealCount;
+        public int EstimatedTotalMinutes;
+        public int CoverageScore = 100;
+        public string CoverageGrade = "A";
+        public string NextRecommendedActionId = string.Empty;
+        public readonly List<StudioAuthoringBacklogItem> Items = new List<StudioAuthoringBacklogItem>();
+        public string Summary = string.Empty;
+        public string MarkdownPlan = string.Empty;
     }
 }

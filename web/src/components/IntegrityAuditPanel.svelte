@@ -13,8 +13,10 @@
     type AuditPillarFilter,
   } from "$lib/content/integrity-audit";
   import {
+    buildAuthoringBacklogPlan,
     buildLiveStudioCommandCenter,
     executeLiveStudioOneClickFix,
+    type AuthoringBacklogWizardDomain,
   } from "$lib/content/studio-health-dashboard";
 
   let {
@@ -22,6 +24,7 @@
     stagedFiles,
     onOpenPack,
     onApplyWorkspaceFixes,
+    onLaunchWizard,
   }: {
     catalog: CatalogData | null;
     stagedFiles: readonly StagedWorkspaceFile[];
@@ -30,6 +33,7 @@
       updates: Array<{ id: string; nextDoc: JsonValue }>,
       summary: string,
     ) => void;
+    onLaunchWizard?: (domain: Exclude<AuthoringBacklogWizardDomain, "">) => void;
   } = $props();
 
   let filter = $state<"all" | "error" | "warning" | "drift">("all");
@@ -40,6 +44,7 @@
   const report = $derived(evaluateProjectAudit(catalog, stagedFiles));
   const driftSyncPlan = $derived(planLiveWorldDriftSync(report, stagedFiles));
   const commandCenter = $derived(buildLiveStudioCommandCenter(catalog, stagedFiles));
+  const backlogPlan = $derived(buildAuthoringBacklogPlan(catalog, stagedFiles));
   const triageScorecard = $derived(commandCenter.scorecard);
   const dashboard = $derived(triageScorecard.dashboard);
 
@@ -246,6 +251,65 @@
           {/each}
         </div>
       {/if}
+    </div>
+  {/if}
+
+  {#if backlogPlan.totalItems > 0}
+    <div class="triage-box" data-testid="studio-authoring-backlog">
+      <div class="audit-head">
+        <strong>{backlogPlan.summary}</strong>
+      </div>
+      <div class="triage-rows">
+        {#each backlogPlan.items.slice(0, 6) as item (item.id)}
+          <div
+            class="audit-row"
+            class:is-error={item.priority === "critical"}
+            data-testid="backlog-action-row"
+            title={item.rationale}
+          >
+            <div class="row-body">
+              <div class="row-meta">
+                <span class="sev-badge" class:err={item.priority === "critical"}>{item.priority}</span>
+                <span class="cat-badge">{item.pillarId}</span>
+                <strong>{item.title}</strong>
+                <span class="audit-sub">
+                  Impact {item.impactScore} · ~{item.estimatedMinutes}m
+                </span>
+              </div>
+            </div>
+            {#if item.actionKind === "auto_heal" && onApplyWorkspaceFixes}
+              <button
+                type="button"
+                class="jump-btn priority-btn"
+                data-testid="backlog-autoheal-btn"
+                onclick={runOneClickCommandCenterFix}
+              >
+                Auto-Heal
+              </button>
+            {:else if item.actionKind === "open_wizard" && item.wizardDomain && onLaunchWizard}
+              <button
+                type="button"
+                class="jump-btn"
+                data-testid="backlog-wizard-btn"
+                onclick={() => {
+                  if (item.wizardDomain) onLaunchWizard(item.wizardDomain);
+                }}
+              >
+                Open {item.wizardDomain} Wizard
+              </button>
+            {:else if item.actionKind === "inspect_pack" && item.targetPackId}
+              <button
+                type="button"
+                class="jump-btn"
+                data-testid="backlog-inspect-btn"
+                onclick={() => onOpenPack(item.targetPackId)}
+              >
+                Inspect Pack
+              </button>
+            {/if}
+          </div>
+        {/each}
+      </div>
     </div>
   {/if}
 

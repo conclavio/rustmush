@@ -216,4 +216,23 @@ describe("IntegrityAuditPanel Executive Health Dashboard (PR 50)", () => {
     expect(updates[0].id).toBe("region.test_belt");
     expect(summary).toContain("Command Center fixed 1 file(s)");
   });
+
+  it("renders Executive Studio Authoring Backlog and routes wizard launches directly into Content Studio wizards (PR 246)", async () => {
+    const onLaunchWizard = vi.fn();
+    const { getByTestId, getAllByTestId } = render(IntegrityAuditPanel, {
+      props: {
+        catalog: emptyCatalog(),
+        stagedFiles: [],
+        onOpenPack: vi.fn(),
+        onLaunchWizard,
+      },
+    });
+
+    const backlog = getByTestId("studio-authoring-backlog");
+    expect(backlog.textContent).toContain("Scaffold starter station hub");
+    const wizardButtons = getAllByTestId("backlog-wizard-btn");
+    expect(wizardButtons.length).toBeGreaterThan(0);
+    await fireEvent.click(wizardButtons[0]!);
+    expect(onLaunchWizard).toHaveBeenCalledWith("station");
+  });
 });

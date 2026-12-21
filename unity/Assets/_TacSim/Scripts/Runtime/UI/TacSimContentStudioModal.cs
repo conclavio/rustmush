@@ -2056,6 +2056,7 @@ namespace TacSim.UI
         public StudioExecutiveDashboardReport LastExecutiveDashboard { get; private set; }
         public StudioReleaseScorecard LastReleaseScorecard { get; private set; }
         public StudioLiveCommandCenterReport LastLiveCommandCenter { get; private set; }
+        public StudioAuthoringBacklogPlan LastAuthoringBacklogPlan { get; private set; }
 
         public StudioExecutiveDashboardReport RunExecutiveDashboard()
         {
@@ -2075,7 +2076,14 @@ namespace TacSim.UI
             LastLiveCommandCenter = TacSimStudioHealthDashboardModel.BuildLiveCommandCenter(Catalog, Workspace);
             LastReleaseScorecard = LastLiveCommandCenter.Scorecard;
             LastExecutiveDashboard = LastReleaseScorecard.Dashboard;
+            LastAuthoringBacklogPlan = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(Catalog, Workspace);
             return LastLiveCommandCenter;
+        }
+
+        public StudioAuthoringBacklogPlan BuildAuthoringBacklogPlan()
+        {
+            LastAuthoringBacklogPlan = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(Catalog, Workspace);
+            return LastAuthoringBacklogPlan;
         }
 
         public StudioLiveOneClickFixResult TriggerLiveCommandCenterOneClickFix()

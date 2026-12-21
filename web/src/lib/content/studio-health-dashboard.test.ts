@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { emptyCatalog, type CatalogData } from "./store";
-import { buildStudioExecutiveDashboard } from "./studio-health-dashboard";
+import {
+  buildAuthoringBacklogPlan,
+  buildStudioExecutiveDashboard,
+} from "./studio-health-dashboard";
 
 describe("buildStudioExecutiveDashboard", () => {
   it("computes 6 domain health pillars, detects uncovered looks & empty room details, and surfaces top priority jump", () => {
@@ -226,5 +229,23 @@ describe("buildStudioExecutiveDashboard", () => {
     const dash = buildStudioExecutiveDashboard(cat);
     const stPillar = dash.pillars.find((p) => p.id === "stations")!;
     expect(stPillar.focusPackId).toBe("neighborhood.second_three_empty");
+  });
+
+  it("synthesizes prioritized Studio Authoring Backlog with Wizard & Editor routes and scores clear catalog at Grade A 100% (PR 246)", () => {
+    const emptyPlan = buildAuthoringBacklogPlan(emptyCatalog(), []);
+    expect(emptyPlan.totalItems).toBeGreaterThan(0);
+    expect(emptyPlan.wizardLaunchCount).toBeGreaterThan(0);
+    expect(emptyPlan.items.some((i) => i.wizardDomain === "station")).toBe(true);
+    expect(emptyPlan.items.some((i) => i.wizardDomain === "corridor")).toBe(true);
+    expect(emptyPlan.items.some((i) => i.wizardDomain === "quest")).toBe(true);
+    expect(emptyPlan.items.some((i) => i.wizardDomain === "arena")).toBe(true);
+    expect(emptyPlan.items.some((i) => i.wizardDomain === "encounter")).toBe(true);
+    expect(emptyPlan.markdownPlan).toContain("## Studio Authoring Backlog Plan");
+
+    // Null catalog with clean workspace yields clean backlog without false missing-scaffold noise
+    const unloaded = buildAuthoringBacklogPlan(null, []);
+    expect(unloaded.totalItems).toBe(0);
+    expect(unloaded.coverageScore).toBe(100);
+    expect(unloaded.coverageGrade).toBe("A");
   });
 });

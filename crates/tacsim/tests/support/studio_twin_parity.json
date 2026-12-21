@@ -13021,5 +13021,522 @@
         }
       }
     ]
+  },
+  "authoringBacklogPrioritizer": {
+    "gappedCatalog": {
+      "ports": [
+        {
+          "id": "ahuna_port",
+          "venue": "Ahuna Outpost",
+          "location": "ahuna",
+          "area": "neighborhood.ahuna",
+          "rooms": {},
+          "orgs": [],
+          "vendors": []
+        }
+      ],
+      "stations": [
+        {
+          "pack_id": "neighborhood.ceres_freeport",
+          "name": "Ceres Freeport",
+          "version": 1,
+          "latched_version": null,
+          "rooms": [
+            {
+              "id": "room.c01_berth",
+              "name": "Berth",
+              "zone": "docks",
+              "tags": [],
+              "details": []
+            }
+          ]
+        }
+      ],
+      "npcs": [],
+      "lore_pools": [],
+      "goods": [],
+      "units": [
+        {
+          "pack_id": "tacsim.pack.line_tank",
+          "repo_path": "units/line_tank.json",
+          "unit_id": "tacsim.unit.line_tank",
+          "label": "Line Tank",
+          "class": "armour",
+          "is_ship": false,
+          "total_armor": 600,
+          "total_internals": 200,
+          "section_count": 2,
+          "weapon_count": 2,
+          "interior_room_count": 0,
+          "dry_mass_t": 45
+        }
+      ],
+      "looks": [],
+      "models": [],
+      "interfaces": [
+        "hire",
+        "passenger",
+        "quest",
+        "help"
+      ],
+      "command_refs": [
+        "+crew",
+        "+passage",
+        "+ship",
+        "+quest",
+        "+market",
+        "+coop"
+      ],
+      "space_clusters": [],
+      "outer_bodies": [],
+      "packs": [
+        {
+          "id": "neighborhood.ceres_freeport",
+          "repo_path": "atlas/neighborhood.ceres_freeport.json",
+          "family": "stations",
+          "kind": "neighborhood",
+          "version": 1,
+          "entry_count": 2,
+          "latched_version": null,
+          "retired": false
+        }
+      ]
+    },
+    "gappedStagedRegionDoc": {
+      "manifest": {
+        "id": "region.test_belt",
+        "kind": "atlas_region",
+        "version": 1,
+        "requires": []
+      },
+      "entries": {}
+    },
+    "completeCatalog": {
+      "ports": [
+        {
+          "id": "ceres_port",
+          "venue": "Ceres Freeport",
+          "location": "ceres",
+          "area": "neighborhood.ceres_freeport",
+          "rooms": {},
+          "orgs": [
+            "freeport_exchange"
+          ],
+          "vendors": [
+            "freeport_exchange"
+          ]
+        }
+      ],
+      "stations": [
+        {
+          "pack_id": "neighborhood.ceres_freeport",
+          "name": "Ceres Freeport",
+          "version": 1,
+          "latched_version": null,
+          "rooms": [
+            {
+              "id": "room.c01_berth",
+              "name": "Berth",
+              "zone": "docks",
+              "tags": [],
+              "details": [
+                "manifest board"
+              ]
+            }
+          ]
+        }
+      ],
+      "npcs": [],
+      "lore_pools": [],
+      "goods": [],
+      "units": [
+        {
+          "pack_id": "tacsim.pack.dray",
+          "repo_path": "units/dray.json",
+          "unit_id": "tacsim.unit.dray",
+          "label": "Dray Bulk Hauler",
+          "class": "hauler",
+          "is_ship": true,
+          "total_armor": 400,
+          "total_internals": 600,
+          "section_count": 4,
+          "weapon_count": 0,
+          "interior_room_count": 4,
+          "dry_mass_t": 400
+        },
+        {
+          "pack_id": "tacsim.pack.corvette",
+          "repo_path": "units/corvette.json",
+          "unit_id": "tacsim.unit.corvette",
+          "label": "Customs Corvette",
+          "class": "capital",
+          "is_ship": true,
+          "total_armor": 1200,
+          "total_internals": 800,
+          "section_count": 6,
+          "weapon_count": 4,
+          "interior_room_count": 5,
+          "dry_mass_t": 650
+        },
+        {
+          "pack_id": "tacsim.pack.line_tank",
+          "repo_path": "units/line_tank.json",
+          "unit_id": "tacsim.unit.line_tank",
+          "label": "Line Tank",
+          "class": "armour",
+          "is_ship": false,
+          "total_armor": 750,
+          "total_internals": 300,
+          "section_count": 2,
+          "weapon_count": 2,
+          "interior_room_count": 0,
+          "dry_mass_t": 52
+        },
+        {
+          "pack_id": "tacsim.pack.scout_car",
+          "repo_path": "units/scout_car.json",
+          "unit_id": "tacsim.unit.scout_car",
+          "label": "Scout Car",
+          "class": "vehicle",
+          "is_ship": false,
+          "total_armor": 150,
+          "total_internals": 140,
+          "section_count": 1,
+          "weapon_count": 1,
+          "interior_room_count": 0,
+          "dry_mass_t": 14
+        },
+        {
+          "pack_id": "tacsim.pack.biped_mk1",
+          "repo_path": "units/biped_mk1.json",
+          "unit_id": "tacsim.unit.biped_mk1",
+          "label": "Assault Biped",
+          "class": "walker",
+          "is_ship": false,
+          "total_armor": 520,
+          "total_internals": 260,
+          "section_count": 4,
+          "weapon_count": 2,
+          "interior_room_count": 0,
+          "dry_mass_t": 38
+        },
+        {
+          "pack_id": "tacsim.pack.drone_mk1",
+          "repo_path": "units/drone_mk1.json",
+          "unit_id": "tacsim.unit.drone_mk1",
+          "label": "Field Drone",
+          "class": "drone",
+          "is_ship": false,
+          "total_armor": 140,
+          "total_internals": 80,
+          "section_count": 1,
+          "weapon_count": 1,
+          "interior_room_count": 0,
+          "dry_mass_t": 4
+        }
+      ],
+      "looks": [
+        {
+          "id": "look.ground_pack",
+          "repo_path": "looks/ground_pack.json",
+          "label": "Ground Pack",
+          "short": "GRD",
+          "model": "",
+          "has_doll": true,
+          "doll_view": "top",
+          "has_sprites": true,
+          "size_cm": [
+            350,
+            240
+          ],
+          "doll_size": [
+            8,
+            8
+          ],
+          "units": [
+            "tacsim.unit.line_tank",
+            "tacsim.unit.scout_car",
+            "tacsim.unit.biped_mk1",
+            "tacsim.unit.drone_mk1"
+          ]
+        }
+      ],
+      "models": [],
+      "interfaces": [
+        "hire",
+        "passenger",
+        "quest",
+        "help"
+      ],
+      "command_refs": [
+        "+crew",
+        "+passage",
+        "+ship",
+        "+quest",
+        "+market",
+        "+coop"
+      ],
+      "space_clusters": [],
+      "outer_bodies": [],
+      "packs": [
+        {
+          "id": "neighborhood.ceres_freeport",
+          "repo_path": "atlas/neighborhood.ceres_freeport.json",
+          "family": "stations",
+          "kind": "neighborhood",
+          "version": 1,
+          "entry_count": 2,
+          "latched_version": null,
+          "retired": false
+        },
+        {
+          "id": "tacsim.quests.onboarding",
+          "repo_path": "quests/onboarding.json",
+          "family": "quests",
+          "kind": "campaign_seed",
+          "version": 1,
+          "entry_count": 2,
+          "latched_version": null,
+          "retired": false
+        },
+        {
+          "id": "tacsim.pack.proving_ground",
+          "repo_path": "arenas/proving_ground.json",
+          "family": "arenas",
+          "kind": "arena",
+          "version": 1,
+          "entry_count": 1,
+          "latched_version": null,
+          "retired": false
+        },
+        {
+          "id": "tacsim.field.raiders",
+          "repo_path": "field/raiders.json",
+          "family": "encounters",
+          "kind": "raiders_table",
+          "version": 1,
+          "entry_count": 2,
+          "latched_version": null,
+          "retired": false
+        }
+      ]
+    },
+    "expectedGapped": {
+      "totalItems": 14,
+      "criticalCount": 3,
+      "highCount": 0,
+      "mediumCount": 8,
+      "lowCount": 3,
+      "wizardLaunchCount": 10,
+      "inspectPackCount": 3,
+      "autoHealCount": 1,
+      "estimatedTotalMinutes": 92,
+      "coverageScore": 0,
+      "coverageGrade": "F",
+      "nextRecommendedActionId": "heal:workspace",
+      "items": [
+        {
+          "id": "heal:workspace",
+          "priority": "critical",
+          "impactScore": 75,
+          "pillarId": "workspace",
+          "actionKind": "auto_heal",
+          "wizardDomain": "",
+          "targetPackId": "",
+          "targetEntityId": "",
+          "estimatedMinutes": 1,
+          "title": "Run 1-Click Workspace Healer",
+          "rationale": "Fix 1 auto-healable issue(s) (1 domain heal + 0 cross-pack sync)"
+        },
+        {
+          "id": "pack:region.test_belt",
+          "priority": "critical",
+          "impactScore": 75,
+          "pillarId": "stations",
+          "actionKind": "inspect_pack",
+          "wizardDomain": "",
+          "targetPackId": "region.test_belt",
+          "targetEntityId": "",
+          "estimatedMinutes": 8,
+          "title": "Resolve region.test_belt",
+          "rationale": "Region pack contains no region entry."
+        },
+        {
+          "id": "pack:tacsim.lane.ceres_phobos",
+          "priority": "critical",
+          "impactScore": 75,
+          "pillarId": "stations",
+          "actionKind": "inspect_pack",
+          "wizardDomain": "",
+          "targetPackId": "tacsim.lane.ceres_phobos",
+          "targetEntityId": "",
+          "estimatedMinutes": 8,
+          "title": "Resolve tacsim.lane.ceres_phobos",
+          "rationale": "Port ahuna_port references unknown neighborhood neighborhood.ahuna."
+        },
+        {
+          "id": "wizard:look:tacsim.unit.line_tank",
+          "priority": "medium",
+          "impactScore": 64,
+          "pillarId": "units",
+          "actionKind": "open_wizard",
+          "wizardDomain": "look",
+          "targetPackId": "",
+          "targetEntityId": "tacsim.unit.line_tank",
+          "estimatedMinutes": 6,
+          "title": "Author pixel Look for tacsim.unit.line_tank",
+          "rationale": "Ground combat unit 'tacsim.unit.line_tank' has no bound pixel Look."
+        },
+        {
+          "id": "wizard:storefront:ahuna_port",
+          "priority": "medium",
+          "impactScore": 62,
+          "pillarId": "corridor",
+          "actionKind": "open_wizard",
+          "wizardDomain": "storefront",
+          "targetPackId": "",
+          "targetEntityId": "ahuna_port",
+          "estimatedMinutes": 6,
+          "title": "Add storefront bundle at ahuna_port",
+          "rationale": "Port 'ahuna_port' has 0 active trade vendors."
+        },
+        {
+          "id": "wizard:quest:initial",
+          "priority": "medium",
+          "impactScore": 60,
+          "pillarId": "cast",
+          "actionKind": "open_wizard",
+          "wizardDomain": "quest",
+          "targetPackId": "",
+          "targetEntityId": "station_onboarding",
+          "estimatedMinutes": 8,
+          "title": "Create starter Quest Pack",
+          "rationale": "No quest packs exist in the catalog yet."
+        },
+        {
+          "id": "wizard:unit:assault_biped",
+          "priority": "medium",
+          "impactScore": 58,
+          "pillarId": "units",
+          "actionKind": "open_wizard",
+          "wizardDomain": "unit",
+          "targetPackId": "",
+          "targetEntityId": "assault_biped",
+          "estimatedMinutes": 7,
+          "title": "Author Assault Walker (assault_biped)",
+          "rationale": "Campaign fleet roster is missing the Assault Walker role."
+        },
+        {
+          "id": "wizard:unit:bulk_hauler",
+          "priority": "medium",
+          "impactScore": 58,
+          "pillarId": "units",
+          "actionKind": "open_wizard",
+          "wizardDomain": "unit",
+          "targetPackId": "",
+          "targetEntityId": "bulk_hauler",
+          "estimatedMinutes": 7,
+          "title": "Author Bulk Freighter (bulk_hauler)",
+          "rationale": "Campaign fleet roster is missing the Bulk Freighter role."
+        },
+        {
+          "id": "wizard:unit:corvette",
+          "priority": "medium",
+          "impactScore": 58,
+          "pillarId": "units",
+          "actionKind": "open_wizard",
+          "wizardDomain": "unit",
+          "targetPackId": "",
+          "targetEntityId": "corvette",
+          "estimatedMinutes": 7,
+          "title": "Author Orbital Escort (corvette)",
+          "rationale": "Campaign fleet roster is missing the Orbital Escort role."
+        },
+        {
+          "id": "wizard:unit:drone",
+          "priority": "medium",
+          "impactScore": 58,
+          "pillarId": "units",
+          "actionKind": "open_wizard",
+          "wizardDomain": "unit",
+          "targetPackId": "",
+          "targetEntityId": "drone",
+          "estimatedMinutes": 7,
+          "title": "Author Autonomous Drone (drone)",
+          "rationale": "Campaign fleet roster is missing the Autonomous Drone role."
+        },
+        {
+          "id": "wizard:unit:scout_recon",
+          "priority": "medium",
+          "impactScore": 58,
+          "pillarId": "units",
+          "actionKind": "open_wizard",
+          "wizardDomain": "unit",
+          "targetPackId": "",
+          "targetEntityId": "scout_recon",
+          "estimatedMinutes": 7,
+          "title": "Author Light Recon (scout_recon)",
+          "rationale": "Campaign fleet roster is missing the Light Recon role."
+        },
+        {
+          "id": "wizard:arena:initial",
+          "priority": "low",
+          "impactScore": 46,
+          "pillarId": "units",
+          "actionKind": "open_wizard",
+          "wizardDomain": "arena",
+          "targetPackId": "",
+          "targetEntityId": "crossroads_skirmish",
+          "estimatedMinutes": 8,
+          "title": "Create Tactical Arena map",
+          "rationale": "No tactical arena packs exist in the catalog yet."
+        },
+        {
+          "id": "wizard:encounter:initial",
+          "priority": "low",
+          "impactScore": 44,
+          "pillarId": "units",
+          "actionKind": "open_wizard",
+          "wizardDomain": "encounter",
+          "targetPackId": "",
+          "targetEntityId": "frontier_skirmish",
+          "estimatedMinutes": 8,
+          "title": "Create Frontier Raider encounter table",
+          "rationale": "No frontier raider encounter packs exist in the catalog yet."
+        },
+        {
+          "id": "pack:neighborhood.ceres_freeport",
+          "priority": "low",
+          "impactScore": 42,
+          "pillarId": "stations",
+          "actionKind": "inspect_pack",
+          "wizardDomain": "",
+          "targetPackId": "neighborhood.ceres_freeport",
+          "targetEntityId": "",
+          "estimatedMinutes": 4,
+          "title": "Enrich room details in neighborhood.ceres_freeport",
+          "rationale": "1 room(s) lack examine detail prose."
+        }
+      ],
+      "summary": "Backlog Grade F (0%) · 14 action(s) (3 critical, 10 wizard, 3 inspect) · ~92 min",
+      "markdownPlan": "## Studio Authoring Backlog Plan\n\n- **Coverage:** Grade F (0%)\n- **Actions:** 14 total (3 critical, 0 high, 8 medium, 3 low)\n- **Routes:** 1 auto-heal · 3 inspect · 10 wizard (~92 min)\n\n| Priority | Action | Target | Est. | Rationale |\n| :---: | :--- | :--- | :---: | :--- |\n| critical | Run 1-Click Workspace Healer | workspace | 1m | Fix 1 auto-healable issue(s) (1 domain heal + 0 cross-pack sync) |\n| critical | Resolve region.test_belt | `region.test_belt` | 8m | Region pack contains no region entry. |\n| critical | Resolve tacsim.lane.ceres_phobos | `tacsim.lane.ceres_phobos` | 8m | Port ahuna_port references unknown neighborhood neighborhood.ahuna. |\n| medium | Author pixel Look for tacsim.unit.line_tank | wizard:look (tacsim.unit.line_tank) | 6m | Ground combat unit 'tacsim.unit.line_tank' has no bound pixel Look. |\n| medium | Add storefront bundle at ahuna_port | wizard:storefront (ahuna_port) | 6m | Port 'ahuna_port' has 0 active trade vendors. |\n| medium | Create starter Quest Pack | wizard:quest (station_onboarding) | 8m | No quest packs exist in the catalog yet. |\n| medium | Author Assault Walker (assault_biped) | wizard:unit (assault_biped) | 7m | Campaign fleet roster is missing the Assault Walker role. |\n| medium | Author Bulk Freighter (bulk_hauler) | wizard:unit (bulk_hauler) | 7m | Campaign fleet roster is missing the Bulk Freighter role. |\n| medium | Author Orbital Escort (corvette) | wizard:unit (corvette) | 7m | Campaign fleet roster is missing the Orbital Escort role. |\n| medium | Author Autonomous Drone (drone) | wizard:unit (drone) | 7m | Campaign fleet roster is missing the Autonomous Drone role. |\n| medium | Author Light Recon (scout_recon) | wizard:unit (scout_recon) | 7m | Campaign fleet roster is missing the Light Recon role. |\n| low | Create Tactical Arena map | wizard:arena (crossroads_skirmish) | 8m | No tactical arena packs exist in the catalog yet. |\n| low | Create Frontier Raider encounter table | wizard:encounter (frontier_skirmish) | 8m | No frontier raider encounter packs exist in the catalog yet. |\n| low | Enrich room details in neighborhood.ceres_freeport | `neighborhood.ceres_freeport` | 4m | 1 room(s) lack examine detail prose. |"
+    },
+    "expectedComplete": {
+      "totalItems": 0,
+      "criticalCount": 0,
+      "highCount": 0,
+      "mediumCount": 0,
+      "lowCount": 0,
+      "wizardLaunchCount": 0,
+      "inspectPackCount": 0,
+      "autoHealCount": 0,
+      "estimatedTotalMinutes": 0,
+      "coverageScore": 100,
+      "coverageGrade": "A",
+      "nextRecommendedActionId": "",
+      "items": [],
+      "summary": "Backlog clear (Grade A 100%) — all catalog pillars & workspace gates covered.",
+      "markdownPlan": "## Studio Authoring Backlog Plan\n\n- **Coverage:** Grade A (100%)\n- **Actions:** 0 total (0 critical, 0 high, 0 medium, 0 low)\n- **Routes:** 0 auto-heal · 0 inspect · 0 wizard (~0 min)"
+    }
   }
 }
