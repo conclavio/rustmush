@@ -33064,6 +33064,50 @@ namespace TacSim.UI
             plan.Rules.Add(new PortSeizedGoodsRuleRow { Id = "enforcing_authority_tracks_active_polity_payee_and_port_control_flips", Label = "Enforcing Authority Follows Active Polity Terms Payee & Port Governance", ValueText = "Picket terms row payee (Freeport Registry -> Republic customs on control flip) · Port authority for buyer reports", Detail = "Who receives and re-offers confiscated goods follows the live crossing terms payee (routing from Freeport Registry to Republic customs if approach control flips) or the local port governing authority on buyer-reported contraband." });
             return plan;
         }
+
+        public static RigBayBoardingRulesPlan BuildRigBayBoardingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RigBayBoardingRulesPlan
+            {
+                RequiredHelmConsolesCount = 1,
+                RequiresUnitInCarrierVehicleBayUnquarantined = true,
+                BlocksLeaveWhileFlightOpenAndRequestsControlRelease = true,
+                SanctionedInteriorPlacementRejectsExitlessMove = true,
+                Status = "port_rig_bay_boarding_rules_ready",
+                StatusLabel = "Actual Carrier Bay Slot · 1 Physical Helm Console · Open-Flight Leave Guard · Sanctioned Sim Move",
+                AdvisoryNote = "Physical rig boarding verifies the unit sits unquarantined in the carrier's actual vehicle bay with exactly 1 anchored helm console (free of conflicting billets), blocks leaving during open flights, and moves occupants exclusively via sanctioned Sim interior placement and control release.",
+                CheckShipCommand = "+ship",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new RigBayBoardingRuleRow { Id = "unit_must_sit_in_carrier_actual_vehicle_bay_unquarantined_with_one_helm", Label = "Unit Must Sit Unquarantined in Carrier Vehicle Bay With Exactly 1 Physical Helm Console", ValueText = "Checks SpatialParent::Interior bay slot · Zero quarantine or held assignment · Armed rigs carry helm + sensors + fire on 1 console", Detail = "Rig boarding verifies the unit physically occupies the carrier's vehicle bay slot without quarantine or a held assignment, and resolves exactly one authored helm console anchored to the moving unit (refusing if another occupant still holds the billet)." });
+            plan.Rules.Add(new RigBayBoardingRuleRow { Id = "blocks_leaving_while_flight_is_open_and_releases_crew_control_cleanly", Label = "Blocks Leaving During Open Flights & Releases Active Crew Control Before Exit", ValueText = "Checks SortieHandles head/flight phase · Requests control release via Sim station before vacating seat", Detail = "Leaving a rig refuses whenever an open sortie flight is still active (requiring return confirmation or cancellation first), then checks live crew control ownership and requests Sim station control release cleanly before stepping out." });
+            plan.Rules.Add(new RigBayBoardingRuleRow { Id = "uses_sanctioned_sim_interior_placement_and_deferred_move_event", Label = "Moves Occupants Strictly Through Sanctioned Sim Interior Placement", ValueText = "mush_sim::place_interior + WorldEvent::Moved · Generic exit-less moves reject placed occupants", Detail = "Because generic exit-less MUSH moves intentionally reject placed Sim occupants, rig boarding and leaving route solely through sanctioned place_interior writers paired with deferred Moved world events." });
+            return plan;
+        }
+
+        public static MarketPriceHistoryRulesPlan BuildMarketPriceHistoryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketPriceHistoryRulesPlan
+            {
+                PeriodIcSeconds = 604800,
+                HistoryPeriodsWindow = 24,
+                MaxPriceSeries = 1024,
+                FactorFloorPermille = 500,
+                FactorCeilingPermille = 2000,
+                RepostedListingsResumeFromLastFactor = true,
+                Status = "market_price_history_series_rules_ready",
+                StatusLabel = "24 IC-Week Window · 1,024 Series Cap · 50%–200% Factor Memory · Rising Periods Enforced",
+                AdvisoryNote = "Market price history persists up to 1,024 per-venue/good series across 24 IC-week periods (604,800 IC s each) apart from the trade tape, preserving 500–2,000 permille price factors as durable memory so re-posted listings never snap back to authored base prices.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new MarketPriceHistoryRuleRow { Id = "twenty_four_ic_week_bounded_series_separate_from_global_trade_tape", Label = "24 IC-Week Window (604,800 IC s/Period) Across Up to 1,024 Bounded Price Series", ValueText = "market:history:{venue}:{ruleset}:{code} · 24 periods (~1 real week at 24:1) · Written only on period close", Detail = "Venue NPC ask/bid history is stored separately from the global settled trade tape ring in up to 1,024 bounded series of at most 24 IC-week periods (604,800 IC seconds each), writing rows only when a period closes." });
+            plan.Rules.Add(new MarketPriceHistoryRuleRow { Id = "fifty_to_two_hundred_percent_factor_band_acts_as_pricing_rule_memory", Label = "50%–200% (500–2,000‰) Factor Band Serves as Durable Pricing Rule Memory", ValueText = "FACTOR_FLOOR = 500 · FACTOR_CEILING = 2,000 · Re-posted listings resume from last factor, never snapping to base", Detail = "Each SidePoint records both posted unit price and the pricing rule's factor within 500–2,000 permille so re-posted venue listings continue seamlessly from the last recorded factor instead of resetting to authored base price." });
+            plan.Rules.Add(new MarketPriceHistoryRuleRow { Id = "wire_validation_enforces_strictly_rising_periods_and_positive_bounded_points", Label = "Strict Decode Invariants Enforce Rising Periods, Positive Prices & Factor Bounds", ValueText = "Rejects >24 periods, duplicate/non-rising periods, non-positive prices, or out-of-band factors on load", Detail = "SeriesWire validation rejects malformed history documents carrying more than 24 periods, non-monotonic period numbers, zero/negative prices, or factors outside the 500–2,000 permille band." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46529,6 +46573,54 @@ namespace TacSim.UI
         public bool AutoRegistersAuthorityVaultAndVendorOnFirstUse = true;
         public List<PortSeizedGoodsRuleRow> Rules { get; } = new List<PortSeizedGoodsRuleRow>();
         public string Status = "port_seized_goods_reoffer_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class RigBayBoardingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RigBayBoardingRulesPlan
+    {
+        public int RequiredHelmConsolesCount = 1;
+        public bool RequiresUnitInCarrierVehicleBayUnquarantined = true;
+        public bool BlocksLeaveWhileFlightOpenAndRequestsControlRelease = true;
+        public bool SanctionedInteriorPlacementRejectsExitlessMove = true;
+        public List<RigBayBoardingRuleRow> Rules { get; } = new List<RigBayBoardingRuleRow>();
+        public string Status = "port_rig_bay_boarding_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class MarketPriceHistoryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketPriceHistoryRulesPlan
+    {
+        public int PeriodIcSeconds = 604800;
+        public int HistoryPeriodsWindow = 24;
+        public int MaxPriceSeries = 1024;
+        public int FactorFloorPermille = 500;
+        public int FactorCeilingPermille = 2000;
+        public bool RepostedListingsResumeFromLastFactor = true;
+        public List<MarketPriceHistoryRuleRow> Rules { get; } = new List<MarketPriceHistoryRuleRow>();
+        public string Status = "market_price_history_series_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckMarketCommand = "+market";

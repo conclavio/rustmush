@@ -517,6 +517,8 @@ import {
   buildBayScrapCeilingRulesAdvisor,
   buildPortFacilitySaleRulesAdvisor,
   buildPortSeizedGoodsRulesAdvisor,
+  buildRigBayBoardingRulesAdvisor,
+  buildMarketPriceHistoryRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11974,5 +11976,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(szd.checkMarketCommand).toBe("+market");
     expect(szd.checkVendorsCommand).toBe("+market/vendors");
     expect(szd.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave XI: exposes physical rig bay boarding (1 helm console, open-flight guard) and venue price history (24 IC weeks, 1,024 series, 500-2,000 permille) rules", () => {
+    // 1. Physical Rig Bay Boarding
+    const brd = buildRigBayBoardingRulesAdvisor({});
+    expect(brd.status).toBe("port_rig_bay_boarding_rules_ready");
+    expect(brd.requiredHelmConsolesCount).toBe(1);
+    expect(brd.requiresUnitInCarrierVehicleBayUnquarantined).toBe(true);
+    expect(brd.blocksLeaveWhileFlightOpenAndRequestsControlRelease).toBe(true);
+    expect(brd.sanctionedInteriorPlacementRejectsExitlessMove).toBe(true);
+    expect(brd.rules).toHaveLength(3);
+    expect(brd.checkShipCommand).toBe("+ship");
+    expect(brd.checkTvCommand).toBe("+tv");
+    expect(brd.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Venue Price History Series
+    const hst = buildMarketPriceHistoryRulesAdvisor({});
+    expect(hst.status).toBe("market_price_history_series_rules_ready");
+    expect(hst.periodIcSeconds).toBe(604800);
+    expect(hst.historyPeriodsWindow).toBe(24);
+    expect(hst.maxPriceSeries).toBe(1024);
+    expect(hst.factorFloorPermille).toBe(500);
+    expect(hst.factorCeilingPermille).toBe(2000);
+    expect(hst.repostedListingsResumeFromLastFactor).toBe(true);
+    expect(hst.rules).toHaveLength(3);
+    expect(hst.checkMarketCommand).toBe("+market");
+    expect(hst.checkVendorsCommand).toBe("+market/vendors");
+    expect(hst.checkChartCommand).toBe("+chart");
   });
 });
