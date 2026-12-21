@@ -33818,6 +33818,58 @@ namespace TacSim.UI
             plan.Rules.Add(new SimPersonnelCaptureRuleRow { Id = "refuses_going_dependencies_duplicate_placements_and_plan_retire", Label = "Refuses GOING Objects, Duplicate Placements & Placement Substitutes", ValueText = "Rejects GOING dependencies, duplicate set_placements & non-empty retire · Never substitutes placement for presence", Detail = "Capture refuses plans referencing GOING objects, duplicate placement records, or unsupported retire sets, overlaying only the admitted plan's exact projections rather than treating placement as continuous aboard evidence." });
             return plan;
         }
+
+        public static EconomyMoneyCensusRulesPlan BuildEconomyMoneyCensusRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyMoneyCensusRulesPlan
+            {
+                CensusSchemaVersion = 1,
+                IcDaySecs = 86400,
+                MaxRowsPerInstrument = 168,
+                MaxTrackedInstruments = 4,
+                MaxAccountsScannedPerReading = 262144,
+                MaxSystemAccountsNamed = 256,
+                HoldingClassesCount = 5,
+                DefaultShownRows = 7,
+                MaxShownRows = 28,
+                ZeroSumHoldingsPlusSystemBalancesIdentity = true,
+                Status = "economy_money_census_rules_ready",
+                StatusLabel = "168 IC-Day Window · 4 Currencies · 262k Scan Cap · Zero-Sum Mint/Sink Identity",
+                AdvisoryNote = "The money census snapshots daily IC balances across up to 4 currencies and 168 rows (1 real week at 24:1, 262,144-account scan cap), classifying holdings across 5 classes while verifying zero-sum net system mint against holdings change.",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyMoneyCensusRuleRow { Id = "daily_ic_balance_diff_measures_sources_sinks_and_zero_sum_drift", Label = "Daily IC Balance Readings Track Net Mint, Sinks & Zero-Sum Drift", ValueText = "86,400 IC s/day · System balance fall = net mint, rise = fee sink · Holdings + System = 0", Detail = "Because journal entries carry wall stamps while the IC clock can re-anchor across restarts, the money census diffs daily balance readings so every currency keeps zero-sum identity (net system mint equals holdings change, drift 0 unless scan-capped)." });
+            plan.Rules.Add(new EconomyMoneyCensusRuleRow { Id = "bounded_168_row_history_4_instruments_262144_scan_and_256_system_cap", Label = "Bounded 168-Row Week Window, 4 Currencies & 262,144-Account Scan Cap", ValueText = "Schema v1 · 168 rows (1 real week at 24:1) · Up to 4 currencies · 262,144 scan · 256 system accounts", Detail = "The census document stores up to 168 daily rows across at most 4 currency instruments, scanning up to 262,144 accounts on day rollover and naming up to 256 system accounts (summing any excess) with 7 default / 28 max displayed rows." });
+            plan.Rules.Add(new EconomyMoneyCensusRuleRow { Id = "five_holding_classes_separate_system_flows_from_lane_house_org_player", Label = "5 Holding Classes Separate System Flows From Lane, House, Org & Players", ValueText = "Classes: lane, house, org, player, other · System principals are flows only, never holdings", Detail = "MoneyCensusHook classifies organizations into lane institutions, Houses, or general organizations alongside players and other objects, while system principals always report as flow sources or sinks rather than holdings." });
+            return plan;
+        }
+
+        public static EconomyEscalationLadderRulesPlan BuildEconomyEscalationLadderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyEscalationLadderRulesPlan
+            {
+                LadderLevelsCount = 4,
+                EscalationKindsCount = 9,
+                MaxEscalationContextBytes = 1024,
+                MaxRecommendedCommands = 4,
+                EscalationGcAfterRealSecs = 604800,
+                MaxBootEscalations = 16,
+                Level2SuspendsOnlyAffectedSubjectNeverWholeWorld = true,
+                UnreadableLeafEscalationSkippedLoudlyAtBoot = true,
+                Status = "economy_escalation_ladder_rules_ready",
+                StatusLabel = "4-Level Ladder · 9 Kinds · Subject-Only Level-2 Pause · 16 Boot Cap · 7d GC",
+                AdvisoryNote = "The graded 4-level escalation ladder handles 9 fault kinds by resolving determinable outcomes automatically, suspending only the affected subject at level 2 (max 16 boot alerts, 1,024-byte context, 4 prefilled commands, 7-day GC after acknowledgment), and reserving level-3 freezes for journal integrity faults.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyEscalationLadderRuleRow { Id = "four_level_graded_ladder_resolves_locally_and_isolates_fault_subjects", Label = "4-Level Escalation Ladder Isolates Local Faults From World Freezes", ValueText = "Level 0 resolve · Level 1 inform · Level 2 page & suspend subject only · Level 3 whole-economy freeze", Detail = "The economy auto-resolves determinable outcomes at level 0, logs informational notes at level 1, suspends only the single affected subject at level 2 (never halting unrelated players), and reserves level-3 whole-economy freeze for untrusted journal integrity." });
+            plan.Rules.Add(new EconomyEscalationLadderRuleRow { Id = "nine_escalation_kinds_per_subject_dedupe_and_separate_announcement_subject", Label = "9 Typed Escalation Kinds With Per-Subject Deduplication", ValueText = "9 kinds (SettlementRefused..AllocatorExhausted) · Per-subject dedupe · Dropped notices never mask freeze", Detail = "All nine escalation kinds deduplicate one open alert per subject across obligations, holds, contracts, housing, and cadences, keeping dropped announcements on their own subject so they can never suppress a level-3 freeze record." });
+            plan.Rules.Add(new EconomyEscalationLadderRuleRow { Id = "bounded_1kib_diagnosis_4_commands_16_boot_cap_and_7_day_gc", Label = "1 KiB Diagnosis, Up to 4 Prefilled Commands, 16 Boot Cap & 7-Day GC", ValueText = "Max 1,024B context · Up to 4 prefilled commands · Max 16 boot alerts · Acknowledged records GC after 7 real days", Detail = "Level-2 and level-3 leaf records cap context at 1,024 bytes, attach up to 4 ready-to-run commands, cap boot-time alerts at 16 (still suspending excess broken subjects), skip unreadable leaf docs loudly without failing boot, and expire 7 real days after acknowledgment." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48106,5 +48158,61 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class EconomyMoneyCensusRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyMoneyCensusRulesPlan
+    {
+        public int CensusSchemaVersion = 1;
+        public int IcDaySecs = 86400;
+        public int MaxRowsPerInstrument = 168;
+        public int MaxTrackedInstruments = 4;
+        public int MaxAccountsScannedPerReading = 262144;
+        public int MaxSystemAccountsNamed = 256;
+        public int HoldingClassesCount = 5;
+        public int DefaultShownRows = 7;
+        public int MaxShownRows = 28;
+        public bool ZeroSumHoldingsPlusSystemBalancesIdentity = true;
+        public List<EconomyMoneyCensusRuleRow> Rules { get; } = new List<EconomyMoneyCensusRuleRow>();
+        public string Status = "economy_money_census_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyEscalationLadderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyEscalationLadderRulesPlan
+    {
+        public int LadderLevelsCount = 4;
+        public int EscalationKindsCount = 9;
+        public int MaxEscalationContextBytes = 1024;
+        public int MaxRecommendedCommands = 4;
+        public int EscalationGcAfterRealSecs = 604800;
+        public int MaxBootEscalations = 16;
+        public bool Level2SuspendsOnlyAffectedSubjectNeverWholeWorld = true;
+        public bool UnreadableLeafEscalationSkippedLoudlyAtBoot = true;
+        public List<EconomyEscalationLadderRuleRow> Rules { get; } = new List<EconomyEscalationLadderRuleRow>();
+        public string Status = "economy_escalation_ladder_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
     }
 }

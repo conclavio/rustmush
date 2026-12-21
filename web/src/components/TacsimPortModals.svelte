@@ -624,6 +624,8 @@
     buildSimControlHandoffRulesAdvisor,
     buildSimRouteLegHazardsRulesAdvisor,
     buildSimPersonnelCaptureRulesAdvisor,
+    buildEconomyMoneyCensusRulesAdvisor,
+    buildEconomyEscalationLadderRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4408,6 +4410,12 @@
   );
   const liveSimPersonnelCaptureRules = $derived(
     buildSimPersonnelCaptureRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyMoneyCensusRules = $derived(
+    buildEconomyMoneyCensusRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyEscalationLadderRules = $derived(
+    buildEconomyEscalationLadderRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24591,6 +24599,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimPersonnelCaptureRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Zero-Sum Money Census (168 IC Days · 5 Holding Classes)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyMoneyCensusRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyMoneyCensusRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyMoneyCensusRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="zero sum money census 168 ic day window 4 currencies 262144 account scan cap 5 holding classes and net mint sink drift identity rules">
+                  <div class="order-card-head">
+                    <strong>Money Census</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyMoneyCensusRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyMoneyCensusRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Graded 4-Level Economy Escalation Ladder (9 Kinds · Subject Isolation)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyEscalationLadderRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyEscalationLadderRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyEscalationLadderRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="graded 4 level economy escalation ladder 9 kinds per subject deduplication 16 boot cap 1 kib diagnosis and 7 day acknowledgment gc rules">
+                  <div class="order-card-head">
+                    <strong>Escalation Ladder</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyEscalationLadderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyEscalationLadderRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
