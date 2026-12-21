@@ -2908,6 +2908,12 @@ namespace TacSim.UI
         private Button _simCstBayBtn;
         private Button _simCstShipBtn;
         private Button _simCstMarketBtn;
+        private Button _ecnMtbCoreBtn;
+        private Button _ecnMtbBayBtn;
+        private Button _ecnMtbCreditBtn;
+        private Button _ecnEngCreditBtn;
+        private Button _ecnEngMarketBtn;
+        private Button _ecnEngCoopBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -2924,6 +2930,8 @@ namespace TacSim.UI
         public EconomyAssetOpOrdinalsRulesPlan LatestEconomyAssetOpOrdinalsRules { get; private set; }
         public SimActiveStationFocusRulesPlan LatestSimActiveStationFocusRules { get; private set; }
         public SimSpatialInteriorCustodyRulesPlan LatestSimSpatialInteriorCustodyRules { get; private set; }
+        public EconomyManagedTitleBirthRulesPlan LatestEconomyManagedTitleBirthRules { get; private set; }
+        public EconomyPostingEngineBoundsRulesPlan LatestEconomyPostingEngineBoundsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5622,6 +5630,12 @@ namespace TacSim.UI
                 "sim_cst_bay" => _simCstBayBtn,
                 "sim_cst_ship" => _simCstShipBtn,
                 "sim_cst_market" => _simCstMarketBtn,
+                "ecn_mtb_core" => _ecnMtbCoreBtn,
+                "ecn_mtb_bay" => _ecnMtbBayBtn,
+                "ecn_mtb_credit" => _ecnMtbCreditBtn,
+                "ecn_eng_credit" => _ecnEngCreditBtn,
+                "ecn_eng_market" => _ecnEngMarketBtn,
+                "ecn_eng_coop" => _ecnEngCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8965,6 +8979,14 @@ namespace TacSim.UI
             _simCstBayBtn = null;
             _simCstShipBtn = null;
             _simCstMarketBtn = null;
+            LatestEconomyManagedTitleBirthRules = null;
+            LatestEconomyPostingEngineBoundsRules = null;
+            _ecnMtbCoreBtn = null;
+            _ecnMtbBayBtn = null;
+            _ecnMtbCreditBtn = null;
+            _ecnEngCreditBtn = null;
+            _ecnEngMarketBtn = null;
+            _ecnEngCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15835,6 +15857,14 @@ namespace TacSim.UI
             _simCstBayBtn = null;
             _simCstShipBtn = null;
             _simCstMarketBtn = null;
+            LatestEconomyManagedTitleBirthRules = null;
+            LatestEconomyPostingEngineBoundsRules = null;
+            _ecnMtbCoreBtn = null;
+            _ecnMtbBayBtn = null;
+            _ecnMtbCreditBtn = null;
+            _ecnEngCreditBtn = null;
+            _ecnEngMarketBtn = null;
+            _ecnEngCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25859,6 +25889,36 @@ namespace TacSim.UI
                 SetRect(_simCstShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _simCstMarketBtn = CreateButton(cstcYf.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cstMarketCmdYf));
                 SetRect(_simCstMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyManagedTitleBirthRules = TacSimEconomyParsers.BuildEconomyManagedTitleBirthRulesAdvisor(tradeForIndustry);
+                var mtbYg = LatestEconomyManagedTitleBirthRules;
+                var mtbcYg = CreateCardRow(_industryOrderCardsRoot, "EconomyManagedTitleBirthRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var mtblYg = CreateText(mtbcYg.transform, $"[MANAGED: {mtbYg.StatusLabel}] {mtbYg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mtblYg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mtbCoreCmdYg = mtbYg.CheckCoreCommand;
+                string mtbBayCmdYg = mtbYg.CheckBayCommand;
+                string mtbCreditCmdYg = mtbYg.CheckCreditCommand;
+                _ecnMtbCoreBtn = CreateButton(mtbcYg.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mtbCoreCmdYg));
+                SetRect(_ecnMtbCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecnMtbBayBtn = CreateButton(mtbcYg.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mtbBayCmdYg));
+                SetRect(_ecnMtbBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecnMtbCreditBtn = CreateButton(mtbcYg.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mtbCreditCmdYg));
+                SetRect(_ecnMtbCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyPostingEngineBoundsRules = TacSimEconomyParsers.BuildEconomyPostingEngineBoundsRulesAdvisor(tradeForIndustry);
+                var engYg = LatestEconomyPostingEngineBoundsRules;
+                var engcYg = CreateCardRow(_industryOrderCardsRoot, "EconomyPostingEngineBoundsRulesCard", new Color(0.20f, 0.26f, 0.24f, 0.96f), 40f);
+                var englYg = CreateText(engcYg.transform, $"[ENGINE: {engYg.StatusLabel}] {engYg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(englYg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string engCreditCmdYg = engYg.CheckCreditCommand;
+                string engMarketCmdYg = engYg.CheckMarketCommand;
+                string engCoopCmdYg = engYg.CheckCoopCommand;
+                _ecnEngCreditBtn = CreateButton(engcYg.transform, "CREDIT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(engCreditCmdYg));
+                SetRect(_ecnEngCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecnEngMarketBtn = CreateButton(engcYg.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(engMarketCmdYg));
+                SetRect(_ecnEngMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecnEngCoopBtn = CreateButton(engcYg.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(engCoopCmdYg));
+                SetRect(_ecnEngCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
