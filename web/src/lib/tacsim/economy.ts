@@ -51920,3 +51920,129 @@ export function buildMatchRecordLifecycleRulesAdvisor(
     checkQuestCommand: "+quest",
   };
 }
+
+// ── Wave WR (PR 231): Atomic Lobby Selection Pin Retention + Authenticated Original Access Lens ──
+
+export interface MatchSelectionPinRetentionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MatchSelectionPinRetentionRulesPlan {
+  activeChoiceStatesCount: number;
+  referenceRecordPrefixesCount: number;
+  followUsesOwnerRetainedHeadNoExtraRoot: boolean;
+  synchronousAtomicPublishAfterValidation: boolean;
+  dedupesSharedRevisionsAcrossHullsIncludingRom: boolean;
+  rules: MatchSelectionPinRetentionRuleRow[];
+  status: "match_selection_pin_retention_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildMatchSelectionPinRetentionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MatchSelectionPinRetentionRulesPlan {
+  const rules: MatchSelectionPinRetentionRuleRow[] = [
+    {
+      id: "selection_and_boarding_pin_roots_with_follow_zero_extra_root",
+      label: "Selection & Boarding Publish slot/ and fill/ Pin Roots (Follow Adds Zero Extra Root)",
+      valueText: "2 choice states (Selection, Boarding) · 2 key scopes (slot/<pilot>, fill/<team>) · Follow stays owner-retained",
+      detail: "Volatile lobby mind pins publish Selection retention roots strictly during Selection and Boarding across slot/<pilot> and fill/<team> records while releasing stale roots automatically; Follow selections add no extra root because the saved head remains owner-retained until checkout.",
+    },
+    {
+      id: "synchronous_atomic_publish_after_persist_delegation_check",
+      label: "Synchronous Atomic Publish After Layout Admission & Persistence Delegation Check",
+      valueText: "Validates Roll persistence delegation before mutating · Publishes roots & center state synchronously",
+      detail: "After full layout admission, prepare_reference_batch computes exact replacements and releases, verifies tacsim-to-Roll persistence delegation, and commits both retention roots and updated center state synchronously so no validation ever trails a write.",
+    },
+    {
+      id: "deduplicates_exact_revisions_across_hulls_including_rom_fallback",
+      label: "Deduplicates Shared Revision References Across Hulls Including ROM Provenance",
+      valueText: "Collects effective & requested origins into a sorted set · Shared mind across hulls counts once",
+      detail: "Revision collection records both effective and requested provenance—preserving requested revisions even when a hull runs on ROM—and deduplicates across hulls so one revision shared by several vehicles consumes a single bounded retention target.",
+    },
+  ];
+  return {
+    activeChoiceStatesCount: 2,
+    referenceRecordPrefixesCount: 2,
+    followUsesOwnerRetainedHeadNoExtraRoot: true,
+    synchronousAtomicPublishAfterValidation: true,
+    dedupesSharedRevisionsAcrossHullsIncludingRom: true,
+    rules,
+    status: "match_selection_pin_retention_rules_ready",
+    statusLabel: "2 Choice States · slot/ + fill/ Pins · Follow Needs Zero Extra Root · Atomic Roll Publish · Deduped Revisions",
+    advisoryNote:
+      "Lobby mind pin retention publishes slot/<pilot> and fill/<team> selection roots strictly during Selection and Boarding (while Follow relies on the owner's saved head with zero extra root), verifies Roll persistence delegation before publishing synchronously, and deduplicates shared revisions across hulls including ROM fallbacks.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface MatchOriginalAccessLensRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MatchOriginalAccessLensRulesPlan {
+  ownerReadSeamsCount: number;
+  zeroWorldCacheOfCommercialAuthority: boolean;
+  personalPaidAdmitsSealedPinOnly: boolean;
+  detachedLegacyContextCannotAuthorizeFiled: boolean;
+  checkoutBuildsFreshAccessFromCurrentRoster: boolean;
+  rules: MatchOriginalAccessLensRuleRow[];
+  status: "match_original_access_lens_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildMatchOriginalAccessLensRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MatchOriginalAccessLensRulesPlan {
+  const rules: MatchOriginalAccessLensRuleRow[] = [
+    {
+      id: "four_authenticated_owner_read_handles_zero_world_cache",
+      label: "4 Authenticated Roll Owner-Read Handles — Zero World Cache of Commercial Authority",
+      valueText: "OriginalOwner, PersonalFiled, Entitlement & House readers · Tacsim namespace only · Live HookReadContext",
+      detail: "Commercial holding verification registers four typed Roll owner-read handles strictly under the Tacsim namespace and stores zero cached projections on World—every check borrows the dispatch's live immutable HookReadContext.",
+    },
+    {
+      id: "personal_paid_sealed_pin_only_never_installs_ic_claim_or_source",
+      label: "Personal-Paid Admits Original Sealed Pin Only — Never Installs IC Claim or Exposes Source",
+      valueText: "Sealed Pin product only · Zero IC claim installation · Source text never exposed through holding reads",
+      detail: "Explicit personal-paid OOC composition admits only the current original Sealed Pin product; neither original nor personal-paid holding lenses ever install an IC claim or expose authored mind source.",
+    },
+    {
+      id: "fresh_checkout_lens_and_detached_legacy_cannot_authorize_filed",
+      label: "Fresh Checkout Lens From Live Roster & Detached Legacy Context Cannot Authorize Filed",
+      valueText: "Checkout builds fresh HoldingAccess from current slots/leads · Legacy World-only helper has actor = None",
+      detail: "Final checkout creates a fresh authenticated HoldingAccess lens and derives subjects strictly from the live slot and lead roster, while legacy detached World-only diagnostic helpers hold no actor and can never authorize a filed choice.",
+    },
+  ];
+  return {
+    ownerReadSeamsCount: 4,
+    zeroWorldCacheOfCommercialAuthority: true,
+    personalPaidAdmitsSealedPinOnly: true,
+    detachedLegacyContextCannotAuthorizeFiled: true,
+    checkoutBuildsFreshAccessFromCurrentRoster: true,
+    rules,
+    status: "match_original_access_lens_rules_ready",
+    statusLabel: "4 Owner-Read Handles · Zero World Cache · Sealed Pin Only · Fresh Checkout Lens · Legacy Cannot Authorize Filed",
+    advisoryNote:
+      "Authenticated OOC holding verification wires four Tacsim-scoped Roll owner-read handles with zero World authority cache, restricts personal-paid admission to the current original Sealed Pin without exposing source or installing IC claims, builds a fresh checkout lens from the live roster, and denies filed authorization on detached legacy contexts.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkMarketCommand: "+market",
+  };
+}
