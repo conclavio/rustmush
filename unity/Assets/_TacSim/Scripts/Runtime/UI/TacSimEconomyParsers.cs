@@ -36427,6 +36427,49 @@ namespace TacSim.UI
             plan.Rules.Add(new RollAuthorWithdrawalFenceRuleRow { Id = "withdrawal_fence_rechecks_economy_readiness_latch_and_title_revision", Label = "WithdrawalFence Re-Checks Composition Economy Readiness Latch & Title Revision", ValueText = "Process-local EconomyReadiness latch · Refuses already withdrawn/recalled · Rechecks title", Detail = "Refusing revisions already withdrawn or recalled, WithdrawalFence rechecks the composition-captured economy initial_filing readiness latch, commit token, filed ID, and live title_revision during prepare." });
             return plan;
         }
+
+        public static RollRegistryRevocationFenceRulesPlan BuildRollRegistryRevocationFenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollRegistryRevocationFenceRulesPlan
+            {
+                RevocationCapability = "roll.registry.revoke",
+                RequiredReason = "RegistryReview",
+                RevocableTermPhasesCount = 2,
+                OldEvidenceAndCapturedSortiesStayImmutable = true,
+                NewTermRequiresNormalFreshAdmission = true,
+                Status = "roll_registry_revocation_fence_rules_ready",
+                StatusLabel = "roll.registry.revoke · Active/Grace Only · Immutable Sorties · Fresh Admission",
+                AdvisoryNote = "Registry license revocation requires live Org authorization on roll.registry.revoke with reason RegistryReview during Active or Grace phases, leaves captured sorties and old evidence immutable, and requires normal fresh admission for any new term.",
+                CheckMindsCommand = "+minds",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new RollRegistryRevocationFenceRuleRow { Id = "sanctions_one_accepted_term_while_keeping_evidence_and_sorties_immutable", Label = "Sanctions One Accepted License Term; Old Evidence & Sorties Stay Immutable", ValueText = "Capability roll.registry.revoke · Reason RegistryReview · Fresh admission for new terms", Detail = "Registry revocation sanctions a single accepted license term while preserving historical evidence and captured sorties as immutable; obtaining any later term requires full normal fresh admission." });
+            plan.Rules.Add(new RollRegistryRevocationFenceRuleRow { Id = "revocation_fence_requires_active_or_grace_term_phase_at_world_ic_now", Label = "RevocationFence Requires Live Active Or Grace Term Phase At World IC Time", ValueText = "2 revocable phases (Active, Grace) · NotEffective or Lapsed returns Stale", Detail = "At prepare, RevocationFence evaluates the term window at current world IC seconds and admits revocation solely during Active or Grace phases, refusing stale or already-lapsed terms." });
+            plan.Rules.Add(new RollRegistryRevocationFenceRuleRow { Id = "live_org_authority_recheck_with_pending_and_resale_root_tracking", Label = "Re-Checks Live Org Authority & Preserves Charter-Pending / Paid-Resale Roots", ValueText = "Self-actor & empty targets · Rechecks action, commit, actor, license ID & Org grant", Detail = "RevocationFence re-parses the canonical numeric license ID, re-verifies live Org standing on roll.registry.revoke at the IC timestamp, and retains optional charter-pending and paid-resale root tracking." });
+            return plan;
+        }
+
+        public static RollClosedServiceGuardsRulesPlan BuildRollClosedServiceGuardsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollClosedServiceGuardsRulesPlan
+            {
+                GuardKind = "Capability",
+                ClosedServiceBranchesCount = 4,
+                EachBranchAcceptsOnlyOwnRetainedOpaqueIntent = true,
+                NoExtensibleValidatorListOrGenericBypass = true,
+                Status = "roll_closed_service_guards_rules_ready",
+                StatusLabel = "Closed Capability Guard · 4 Active Services · Own Opaque Intent · Zero Generic Bypass",
+                AdvisoryNote = "Roll registers one closed AuthorityGuardKind::Capability validator across exactly four active services (facts, rating recall, charter_pending, paid_resale), where each branch accepts only its own retained opaque intent with zero generic bypass.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new RollClosedServiceGuardsRuleRow { Id = "single_closed_capability_guard_validator_across_four_active_services", Label = "Single Closed Capability Guard Validator Covers Exactly Four Active Services", ValueText = "AuthorityGuardKind::Capability · 4 branches (facts, rating recall, charter_pending, paid_resale)", Detail = "Roll registers one closed AuthorityGuardKind::Capability validator enumerating exactly four active service branches (facts, rating reconformance recall, charter_pending, and paid_resale) with no extensible plugin list." });
+            plan.Rules.Add(new RollClosedServiceGuardsRuleRow { Id = "each_branch_accepts_only_its_own_retained_opaque_intent", Label = "Each Service Branch Accepts Strictly Its Own Retained Opaque Intent", ValueText = "Exact opaque-intent match per branch · Zero cross-service intent reuse", Detail = "Every service branch validates only its own retained opaque intent record so a guard artifact minted for one Roll workflow can never validate or substitute inside another branch." });
+            plan.Rules.Add(new RollClosedServiceGuardsRuleRow { Id = "zero_generic_service_authority_or_current_rights_bypass", Label = "Zero Generic Service Authority Or Current-Rights Bypass Path", ValueText = "No wildcard service authority · No current-rights bypass · Fail-closed check", Detail = "Refusing any generic service authority or current-rights shortcut ensures every Roll capability guard fails closed unless the exact underlying workflow intent remains live." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53536,5 +53579,52 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class RollRegistryRevocationFenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollRegistryRevocationFenceRulesPlan
+    {
+        public string RevocationCapability = "roll.registry.revoke";
+        public string RequiredReason = "RegistryReview";
+        public int RevocableTermPhasesCount = 2;
+        public bool OldEvidenceAndCapturedSortiesStayImmutable = true;
+        public bool NewTermRequiresNormalFreshAdmission = true;
+        public List<RollRegistryRevocationFenceRuleRow> Rules { get; } = new List<RollRegistryRevocationFenceRuleRow>();
+        public string Status = "roll_registry_revocation_fence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class RollClosedServiceGuardsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollClosedServiceGuardsRulesPlan
+    {
+        public string GuardKind = "Capability";
+        public int ClosedServiceBranchesCount = 4;
+        public bool EachBranchAcceptsOnlyOwnRetainedOpaqueIntent = true;
+        public bool NoExtensibleValidatorListOrGenericBypass = true;
+        public List<RollClosedServiceGuardsRuleRow> Rules { get; } = new List<RollClosedServiceGuardsRuleRow>();
+        public string Status = "roll_closed_service_guards_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
     }
 }
