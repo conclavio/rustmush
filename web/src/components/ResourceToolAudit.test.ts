@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
 import type { JsonValue } from "$lib/proto";
+import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
 import {
   analyzeMiningToolReadiness,
   analyzeResourceTableReadiness,
@@ -154,5 +155,47 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     const healedTool = analyzeMiningToolReadiness(onChangeTool.mock.calls[0]![0] as JsonValue);
     expect(healedTool.readinessScore).toBe(100);
     expect(healedTool.readyForRelease).toBe(true);
+  });
+
+  it("renders multi-pack Field-Ops Suite Matrix across staged battery/drill/scanner/resources packs and copies Markdown", async () => {
+    const batDoc: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.battery_mk1",
+      label: "Mk1 rig battery",
+      role: { battery: { capacity_cu: 100000, bay_recharge_cu_per_ic_hour: 50000, drive_cu_per_nominal_cell: 15, reserve_permille: 50 } },
+    };
+    const drillDoc: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.drill_core_mk1",
+      label: "Mk1 core drill",
+      role: { drill: { cycle_s: 1800, rock_factor: 2, energy_cu: 2000, yield_t: { lean: 1, fair: 2, rich: 3 } } },
+    };
+    const scanDoc: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.scanner_mk1",
+      label: "Mk1 survey mast",
+      role: { scanner: { scan_s: 600, scan_radius_cells: 48, mast_cm: 250, scan_cu: 1000, sound_s: 1200, sound_radius_cells: 16, quiet_radius_cells: 8, sound_cu: 2000 } },
+    };
+    const resDoc: JsonValue = {
+      version: 1,
+      resources: [{ id: "tacsim.metals", family: "metals", code: "MET", label: "Metals", scale: 0 }],
+    };
+    const stagedFiles: StagedWorkspaceFile[] = [
+      { id: "tacsim.tool.drill_core_mk1", repoPath: "tools/drill_core_mk1.json", baselineDoc: null, currentDoc: drillDoc, checked: true, digest: "a", refusals: [], cascade: false, latchedVersion: 1, preserveHistorical: false },
+      { id: "tacsim.tool.scanner_mk1", repoPath: "tools/scanner_mk1.json", baselineDoc: null, currentDoc: scanDoc, checked: true, digest: "b", refusals: [], cascade: false, latchedVersion: 1, preserveHistorical: false },
+      { id: "resources", repoPath: "resources.json", baselineDoc: null, currentDoc: resDoc, checked: true, digest: "c", refusals: [], cascade: false, latchedVersion: 1, preserveHistorical: false },
+    ];
+
+    const { getByTestId } = render(CatalogStudio, {
+      props: { documentJson: batDoc, catalog: null, stagedFiles, onChange: vi.fn() },
+    });
+
+    const bar = getByTestId("catalog-field-ops-suite-bar");
+    expect(bar.textContent).toContain("Field-Ops Suite Matrix");
+    expect(bar.textContent).toContain("4/4 packs");
+    expect(bar.textContent).toContain("Tools 3/3");
+    expect(bar.textContent).toContain("Paired 47 cycles / 141t (23.5h)");
+    await fireEvent.click(getByTestId("copy-field-ops-suite-md-btn"));
+    expect(getByTestId("field-ops-suite-copy-note").textContent).toContain("Field-Ops Suite (.md)");
   });
 });

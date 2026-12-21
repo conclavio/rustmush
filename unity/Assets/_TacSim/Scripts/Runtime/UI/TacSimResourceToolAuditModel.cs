@@ -1610,5 +1610,521 @@ namespace TacSim.UI
                 Summary = summary,
             };
         }
+
+        // =========================================================================
+        // Multi-Pack Surface Mining Triad, Resource Table & Workshop/Cab Field-Ops
+        // Suite Matrix (PR 277 / Engine #159)
+        // =========================================================================
+
+        public sealed class StudioFieldOpsSuitePackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioFieldOpsSuiteFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioFieldOpsPackSummaryRow
+        {
+            public string PackId = string.Empty;
+            public string Role = string.Empty;
+            public string SubKind = string.Empty;
+            public int ItemCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public sealed class StudioCatalogFieldOpsSuiteReport
+        {
+            public int TotalFieldOpsPacks;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int ToolPackCount;
+            public int ResourceTableCount;
+            public int WorkshopTariffCount;
+            public int CabTemplatesCount;
+            public readonly List<string> CoveredToolRoles = new List<string>();
+            public readonly List<string> MissingToolRoles = new List<string>();
+            public int TotalResourcesDefined;
+            public int TemplatedGroundUnits;
+            public int PairedBatteryUsableCu;
+            public int PairedDrillCycles;
+            public int PairedRichOrePerSortieT;
+            public double PairedSortieHours;
+            public int PairedScansPerBattery;
+            public int PairedSoundingsPerBattery;
+            public int WorkshopMaxRefitCr;
+            public bool WorkshopWithinBayCeiling = true;
+            public int ErrorCount;
+            public int WarningCount;
+            public int SuiteScore;
+            public string Grade = "F";
+            public readonly List<StudioFieldOpsPackSummaryRow> Packs = new List<StudioFieldOpsPackSummaryRow>();
+            public readonly List<StudioFieldOpsSuiteFinding> Findings = new List<StudioFieldOpsSuiteFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] CanonicalToolRoles = { "battery", "drill", "scanner" };
+
+        private static double RoundTenthAwayRt(double val)
+        {
+            double scaled = val * 10.0;
+            double rounded = scaled >= 0.0 ? Math.Floor(scaled + 0.5) : -Math.Floor(-scaled + 0.5);
+            return rounded / 10.0;
+        }
+
+        public static string ClassifyFieldOpsPackRole(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return null;
+            if (doc["role"] != null && doc["role"].IsObject && (doc["entries"] == null || doc["entries"].Kind == JsonKind.Null))
+                return "mining_tool";
+            if (doc["resources"] != null && doc["resources"].IsArray)
+                return "resource_table";
+            if (doc["tariff"] != null && doc["tariff"].IsObject)
+                return "workshop_tariff";
+            if (doc["templates"] != null && doc["templates"].IsObject)
+                return "cab_templates";
+            return null;
+        }
+
+        public static bool IsFieldOpsSuitePackDoc(JsonNode doc)
+        {
+            return ClassifyFieldOpsPackRole(doc) != null;
+        }
+
+        public static StudioCatalogFieldOpsSuiteReport AuditCatalogFieldOpsSuite(
+            IReadOnlyList<StudioFieldOpsSuitePackInput> inputs,
+            IReadOnlyList<StudioGoodEntry> goods = null,
+            IReadOnlyList<StudioUnitCatalogEntry> units = null)
+        {
+            var rep = new StudioCatalogFieldOpsSuiteReport();
+            int toolPackCount = 0;
+            int resourceTableCount = 0;
+            int workshopTariffCount = 0;
+            int cabTemplatesCount = 0;
+            int totalResourcesDefined = 0;
+            int templatedGroundUnits = 0;
+            int workshopMaxRefitCr = 0;
+            bool workshopWithinBayCeiling = true;
+
+            var toolRoleSeen = new HashSet<string>(StringComparer.Ordinal);
+            var toolIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+            int bestBatteryUsableCu = 0;
+            var drillSpecs = new List<(string packId, string toolId, int energyCu, int cycleS, int richYieldT)>();
+            var scannerSpecs = new List<(string packId, string toolId, int scanCu, int soundCu)>();
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var inp = inputs[i];
+                    if (inp == null || inp.Doc == null) continue;
+                    string role = ClassifyFieldOpsPackRole(inp.Doc);
+                    if (role == null) continue;
+
+                    string trimmedPackId = (inp.PackId ?? string.Empty).Trim();
+                    string docId = inp.Doc.Str("id", string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(docId) ? docId : $"fieldops_{i + 1}");
+
+                    if (role == "mining_tool")
+                    {
+                        toolPackCount++;
+                        var ready = AnalyzeMiningToolReadiness(inp.Doc, 8);
+                        string rk = ready.Sortie.RoleKind;
+                        if (rk == "battery" || rk == "drill" || rk == "scanner")
+                            toolRoleSeen.Add(rk);
+                        if (!string.IsNullOrEmpty(docId))
+                        {
+                            if (!toolIdOwners.TryGetValue(docId, out var owners))
+                            {
+                                owners = new List<string>();
+                                toolIdOwners[docId] = owners;
+                            }
+                            owners.Add(packId);
+                        }
+
+                        if (!ready.ReadyForRelease)
+                        {
+                            rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                            {
+                                Severity = "error",
+                                Code = "MINING_TOOL_NOT_READY",
+                                TargetId = packId,
+                                Message = $"Mining tool pack '{packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
+                            });
+                        }
+
+                        var roleObj = inp.Doc["role"];
+                        if (rk == "battery")
+                        {
+                            int usableCu = (int)ready.Sortie.UsableCapacityCu;
+                            if (usableCu > bestBatteryUsableCu)
+                                bestBatteryUsableCu = usableCu;
+                        }
+                        else if (rk == "drill" && roleObj != null && roleObj.IsObject && roleObj["drill"].IsObject)
+                        {
+                            var dObj = roleObj["drill"];
+                            var yObj = dObj["yield_t"];
+                            int energyCu = Math.Max(0, dObj.Int("energy_cu", 0));
+                            int cycleS = Math.Max(0, dObj.Int("cycle_s", 0));
+                            int richYieldT = yObj != null && yObj.IsObject ? Math.Max(0, yObj.Int("rich", 0)) : 0;
+                            drillSpecs.Add((packId, !string.IsNullOrEmpty(docId) ? docId : packId, energyCu, cycleS, richYieldT));
+                        }
+                        else if (rk == "scanner" && roleObj != null && roleObj.IsObject && roleObj["scanner"].IsObject)
+                        {
+                            var sObj = roleObj["scanner"];
+                            int scanCu = Math.Max(0, sObj.Int("scan_cu", 0));
+                            int soundCu = Math.Max(0, sObj.Int("sound_cu", 0));
+                            scannerSpecs.Add((packId, !string.IsNullOrEmpty(docId) ? docId : packId, scanCu, soundCu));
+                        }
+
+                        rep.Packs.Add(new StudioFieldOpsPackSummaryRow
+                        {
+                            PackId = packId,
+                            Role = role,
+                            SubKind = rk,
+                            ItemCount = 1,
+                            ReadinessScore = ready.ReadinessScore,
+                            Grade = ready.Grade,
+                            ReadyForRelease = ready.ReadyForRelease,
+                            ErrorCount = ready.TotalErrors,
+                            WarningCount = ready.TotalWarnings,
+                        });
+                    }
+                    else if (role == "resource_table")
+                    {
+                        resourceTableCount++;
+                        var ready = AnalyzeResourceTableReadiness(inp.Doc, goods);
+                        totalResourcesDefined += ready.ResourceCount;
+                        if (!ready.ReadyForRelease)
+                        {
+                            rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                            {
+                                Severity = "error",
+                                Code = "RESOURCE_TABLE_NOT_READY",
+                                TargetId = packId,
+                                Message = $"Resource table '{packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
+                            });
+                        }
+                        rep.Packs.Add(new StudioFieldOpsPackSummaryRow
+                        {
+                            PackId = packId,
+                            Role = role,
+                            SubKind = "resources",
+                            ItemCount = ready.ResourceCount,
+                            ReadinessScore = ready.ReadinessScore,
+                            Grade = ready.Grade,
+                            ReadyForRelease = ready.ReadyForRelease,
+                            ErrorCount = ready.TotalErrors,
+                            WarningCount = ready.TotalWarnings,
+                        });
+                    }
+                    else if (role == "workshop_tariff")
+                    {
+                        workshopTariffCount++;
+                        var ready = TacSimWorkshopCabAuditModel.AnalyzeWorkshopTariffReadiness(inp.Doc);
+                        int maxRefitRounded = (int)Math.Round(ready.Audit.RefitMaxCr, MidpointRounding.AwayFromZero);
+                        if (maxRefitRounded > workshopMaxRefitCr) workshopMaxRefitCr = maxRefitRounded;
+                        if (ready.Audit.ExceedsBayCeiling) workshopWithinBayCeiling = false;
+                        if (!ready.ReadyForRelease)
+                        {
+                            rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                            {
+                                Severity = "error",
+                                Code = "WORKSHOP_TARIFF_NOT_READY",
+                                TargetId = packId,
+                                Message = $"Workshop tariff '{packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.Audit.ErrorCount}e/{ready.Audit.WarningCount}w).",
+                            });
+                        }
+                        rep.Packs.Add(new StudioFieldOpsPackSummaryRow
+                        {
+                            PackId = packId,
+                            Role = role,
+                            SubKind = "tariff",
+                            ItemCount = 1,
+                            ReadinessScore = ready.ReadinessScore,
+                            Grade = ready.Grade,
+                            ReadyForRelease = ready.ReadyForRelease,
+                            ErrorCount = ready.Audit.ErrorCount,
+                            WarningCount = ready.Audit.WarningCount,
+                        });
+                    }
+                    else if (role == "cab_templates")
+                    {
+                        cabTemplatesCount++;
+                        var ready = TacSimWorkshopCabAuditModel.AnalyzeCabTemplatesReadiness(inp.Doc, units);
+                        templatedGroundUnits += ready.Audit.CoveredUnitCount;
+                        if (!ready.ReadyForRelease)
+                        {
+                            rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                            {
+                                Severity = "error",
+                                Code = "CAB_TEMPLATES_NOT_READY",
+                                TargetId = packId,
+                                Message = $"Cab templates pack '{packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.Audit.ErrorCount}e/{ready.Audit.WarningCount}w).",
+                            });
+                        }
+                        rep.Packs.Add(new StudioFieldOpsPackSummaryRow
+                        {
+                            PackId = packId,
+                            Role = role,
+                            SubKind = "cabs",
+                            ItemCount = ready.Audit.TemplateCount,
+                            ReadinessScore = ready.ReadinessScore,
+                            Grade = ready.Grade,
+                            ReadyForRelease = ready.ReadyForRelease,
+                            ErrorCount = ready.Audit.ErrorCount,
+                            WarningCount = ready.Audit.WarningCount,
+                        });
+                    }
+                }
+            }
+
+            var sortedToolIds = new List<string>(toolIdOwners.Keys);
+            sortedToolIds.Sort(StringComparer.Ordinal);
+            for (int ti = 0; ti < sortedToolIds.Count; ti++)
+            {
+                string tid = sortedToolIds[ti];
+                var owners = toolIdOwners[tid];
+                if (owners.Count > 1)
+                {
+                    var sortedOwners = new List<string>(owners);
+                    sortedOwners.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                    {
+                        Severity = "error",
+                        Code = "DUPLICATE_MINING_TOOL_ID",
+                        TargetId = tid,
+                        Message = $"Duplicate mining tool ID '{tid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                    });
+                }
+            }
+
+            drillSpecs.Sort((a, b) => string.CompareOrdinal(a.packId, b.packId));
+            scannerSpecs.Sort((a, b) => string.CompareOrdinal(a.packId, b.packId));
+
+            int pairedDrillCycles = 0;
+            int pairedRichOrePerSortieT = 0;
+            double pairedSortieHours = 0.0;
+            int pairedScansPerBattery = 0;
+            int pairedSoundingsPerBattery = 0;
+
+            if (bestBatteryUsableCu > 0)
+            {
+                for (int i = 0; i < drillSpecs.Count; i++)
+                {
+                    var d = drillSpecs[i];
+                    if (d.energyCu > bestBatteryUsableCu)
+                    {
+                        rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "TOOL_BATTERY_ENERGY_INCOMPATIBLE",
+                            TargetId = d.packId,
+                            Message = $"Drill '{d.toolId}' energy draw ({d.energyCu} cu) exceeds best battery usable capacity ({bestBatteryUsableCu} cu).",
+                        });
+                    }
+                }
+                for (int i = 0; i < scannerSpecs.Count; i++)
+                {
+                    var s = scannerSpecs[i];
+                    if (s.scanCu > bestBatteryUsableCu || s.soundCu > bestBatteryUsableCu)
+                    {
+                        rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "TOOL_BATTERY_ENERGY_INCOMPATIBLE",
+                            TargetId = s.packId,
+                            Message = $"Scanner '{s.toolId}' survey draw exceeds best battery usable capacity ({bestBatteryUsableCu} cu).",
+                        });
+                    }
+                }
+                if (drillSpecs.Count > 0 && drillSpecs[0].energyCu > 0)
+                {
+                    var pd = drillSpecs[0];
+                    pairedDrillCycles = bestBatteryUsableCu / pd.energyCu;
+                    pairedRichOrePerSortieT = pairedDrillCycles * pd.richYieldT;
+                    pairedSortieHours = RoundTenthAwayRt(((double)(pairedDrillCycles * pd.cycleS)) / 3600.0);
+                }
+                if (scannerSpecs.Count > 0)
+                {
+                    var ps = scannerSpecs[0];
+                    if (ps.scanCu > 0) pairedScansPerBattery = bestBatteryUsableCu / ps.scanCu;
+                    if (ps.soundCu > 0) pairedSoundingsPerBattery = bestBatteryUsableCu / ps.soundCu;
+                }
+            }
+
+            int totalFieldOpsPacks = rep.Packs.Count;
+            int readyPackCount = 0;
+            for (int i = 0; i < rep.Packs.Count; i++)
+                if (rep.Packs[i].ReadyForRelease) readyPackCount++;
+            int blockedPackCount = totalFieldOpsPacks - readyPackCount;
+
+            for (int i = 0; i < CanonicalToolRoles.Length; i++)
+            {
+                string r = CanonicalToolRoles[i];
+                if (toolRoleSeen.Contains(r)) rep.CoveredToolRoles.Add(r);
+                else rep.MissingToolRoles.Add(r);
+            }
+
+            if (totalFieldOpsPacks == 0)
+            {
+                rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_FIELD_OPS_SUITE",
+                    TargetId = "suite",
+                    Message = "No valid mining tool, resource table, workshop tariff, or cab template packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                if (toolPackCount > 0)
+                {
+                    for (int i = 0; i < rep.MissingToolRoles.Count; i++)
+                    {
+                        string mr = rep.MissingToolRoles[i];
+                        rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_MINING_TOOL_ROLE",
+                            TargetId = mr,
+                            Message = $"Surface mining tool suite is missing a '{mr}' pack to complete the Doc 20 triad.",
+                        });
+                    }
+                    if (resourceTableCount == 0)
+                    {
+                        rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_RESOURCE_TABLE_PACK",
+                            TargetId = "resources",
+                            Message = "Mining tool packs are staged without a mineral resource table pack.",
+                        });
+                    }
+                }
+                else if (resourceTableCount > 0)
+                {
+                    rep.Findings.Add(new StudioFieldOpsSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_MINING_TOOL_SUITE",
+                        TargetId = "tools",
+                        Message = "Mineral resource table is staged without any Doc 20 mining tool packs.",
+                    });
+                }
+            }
+
+            rep.Packs.Sort((a, b) =>
+            {
+                int c = (a.ReadyForRelease ? 1 : 0).CompareTo(b.ReadyForRelease ? 1 : 0);
+                if (c != 0) return c;
+                c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            rep.Findings.Sort((a, b) =>
+            {
+                int c = (string.Equals(a.Severity, "error", StringComparison.Ordinal) ? 0 : 1)
+                    .CompareTo(string.Equals(b.Severity, "error", StringComparison.Ordinal) ? 0 : 1);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.Code, b.Code);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.TargetId, b.TargetId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.Message, b.Message);
+            });
+
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (string.Equals(rep.Findings[i].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            int suiteScore = totalFieldOpsPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
+            string grade = GradeFromScore(suiteScore);
+
+            rep.TotalFieldOpsPacks = totalFieldOpsPacks;
+            rep.ReadyPackCount = readyPackCount;
+            rep.BlockedPackCount = blockedPackCount;
+            rep.ToolPackCount = toolPackCount;
+            rep.ResourceTableCount = resourceTableCount;
+            rep.WorkshopTariffCount = workshopTariffCount;
+            rep.CabTemplatesCount = cabTemplatesCount;
+            rep.TotalResourcesDefined = totalResourcesDefined;
+            rep.TemplatedGroundUnits = templatedGroundUnits;
+            rep.PairedBatteryUsableCu = bestBatteryUsableCu;
+            rep.PairedDrillCycles = pairedDrillCycles;
+            rep.PairedRichOrePerSortieT = pairedRichOrePerSortieT;
+            rep.PairedSortieHours = pairedSortieHours;
+            rep.PairedScansPerBattery = pairedScansPerBattery;
+            rep.PairedSoundingsPerBattery = pairedSoundingsPerBattery;
+            rep.WorkshopMaxRefitCr = workshopMaxRefitCr;
+            rep.WorkshopWithinBayCeiling = workshopWithinBayCeiling;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.SuiteScore = suiteScore;
+            rep.Grade = grade;
+
+            string hoursStr = pairedSortieHours.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            rep.Summary = $"Field-Ops Suite Matrix Grade {grade} ({suiteScore}%) · {readyPackCount}/{totalFieldOpsPacks} packs · Tools {rep.CoveredToolRoles.Count}/3 · Paired {pairedDrillCycles} cycles / {pairedRichOrePerSortieT}t ({hoursStr}h) · {totalResourcesDefined} resources · {templatedGroundUnits} cabs · {errorCount}e/{warningCount}w";
+
+            string rolesStr = rep.CoveredToolRoles.Count > 0 ? string.Join(", ", rep.CoveredToolRoles) : "none";
+            string workshopStatusStr = workshopTariffCount == 0
+                ? "no tariff"
+                : (workshopWithinBayCeiling ? "within ceiling" : "exceeds ceiling");
+
+            var md = new StringBuilder();
+            md.Append("## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix\n\n");
+            md.Append($"- **Score:** Grade {grade} ({suiteScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalFieldOpsPacks} field-ops pack(s) ({readyPackCount}/{totalFieldOpsPacks} release-ready) · {toolPackCount} tool(s) ({rep.CoveredToolRoles.Count}/3 roles: {rolesStr}) / {resourceTableCount} resource table(s) / {workshopTariffCount} workshop tariff(s) / {cabTemplatesCount} cab template pack(s)\n");
+            md.Append($"- **Paired Rig Endurance:** Battery {bestBatteryUsableCu} cu usable · {pairedDrillCycles} drill cycles ({pairedRichOrePerSortieT} t rich ore, {hoursStr} h) · {pairedScansPerBattery} scans / {pairedSoundingsPerBattery} soundings\n");
+            md.Append($"- **Extraction & Bay Support:** {totalResourcesDefined} resource definition(s) · {templatedGroundUnits} cab-templated unit(s) · Workshop max refit {workshopMaxRefitCr} cr ({workshopStatusStr})");
+
+            if (rep.Packs.Count > 0)
+            {
+                md.Append("\n\n### Field-Ops Packs (Weakest First)\n\n");
+                md.Append("| Pack | Role | Sub-Kind | Items | Readiness | Status |\n");
+                md.Append("| :--- | :--- | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var pr = rep.Packs[i];
+                    md.Append($"\n| `{pr.PackId}` | {pr.Role} | {pr.SubKind} | {pr.ItemCount} | {pr.Grade} ({pr.ReadinessScore}%) | {(pr.ReadyForRelease ? "ready" : "blocked")} |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
+        }
     }
 }

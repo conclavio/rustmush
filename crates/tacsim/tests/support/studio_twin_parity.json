@@ -35707,5 +35707,766 @@
       "summary": "Charter Portfolio Matrix Grade A (90%) · 1/1 packs (0 hist) · 3 crew (3/4 duties) · 0 passengers (100% return, 0 cr) · 0e/2w",
       "markdownReport": "## Multi-Pack Passenger, Crew & Corridor Charter Portfolio Matrix\n\n- **Score:** Grade A (90%) — 0 error(s), 2 warning(s)\n- **Packs:** 1 charter pack(s) (1 active, 0 historical, 1/1 release-ready) · 1 corridor pack(s) linked\n- **Workforce & Travel:** 3 active crew (3/4 duties: combat, mining, recovery) · 0 active passenger(s) (0 cr total funding, 100% return symmetry)\n- **Corridor Reach:** 1 active port(s) (ceres) · 0 routable / 0 unroutable legs\n\n### Charter Packs (Weakest First)\n\n| Pack | Version | Crew | Passengers | Funding (cr) | Score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `crew/ceres.json` | v2 | 3 | 0 | 0 | A (100%) | ready |\n\n### Findings\n\n- **[WARNING / MISSING_CREW_DUTY_COVERAGE]** Crew roster has zero active 'technician' duty offers across the portfolio.\n- **[WARNING / MISSING_PASSENGER_CHARTER_PACK]** Charter portfolio defines crew offers without any active passenger charter packs."
     }
+  },
+  "catalogFieldOpsSuiteMatrix": {
+    "shippedFieldOpsSuite": [
+      {
+        "packId": "tools/battery_mk1.json",
+        "doc": {
+          "version": 1,
+          "id": "tacsim.tool.battery_mk1",
+          "label": "Mk1 rig battery",
+          "role": {
+            "battery": {
+              "capacity_cu": 100000,
+              "bay_recharge_cu_per_ic_hour": 50000,
+              "drive_cu_per_nominal_cell": 15,
+              "reserve_permille": 50
+            }
+          },
+          "note": "Doc 20 section 4.1's charge, as data: one cu is four watt-hours, and a full battery is 100,000 cu. The bay's umbilical puts back 50,000 cu an IC hour, so a 600 IC s unload regains 8,300 cu. Driving draws 15 cu per cell of nominal locomotion cost 100, so a regolith cell (150) is 22.5 cu and a kilometre of regolith 2,250 cu. The reserve rule is 5 %: no act may leave less than 5,000 cu after the trip home. It has no radius; every radius a tool names is per axis, a square."
+        }
+      },
+      {
+        "packId": "tools/drill_core_mk1.json",
+        "doc": {
+          "version": 1,
+          "id": "tacsim.tool.drill_core_mk1",
+          "label": "Mk1 core drill",
+          "role": {
+            "drill": {
+              "cycle_s": 1800,
+              "rock_factor": 2,
+              "energy_cu": 2000,
+              "yield_t": {
+                "lean": 1,
+                "fair": 2,
+                "rich": 3
+              }
+            }
+          },
+          "note": "Doc 20 section 4.1's drill: one cycle is half an hour on the block under the rig and draws 2,000 cu from the battery; rock_factor 2 is the bit's rating, which the mining cut (SM.7) reads against the ground. A cycle lifts whole tonnes by the block's richness, 1 lean, 2 fair, 3 rich, into the hopper; a barren block lifts nothing. It works only the cell it stands on, so it has no radius; every radius a tool names is per axis, a square."
+        }
+      },
+      {
+        "packId": "tools/scanner_mk1.json",
+        "doc": {
+          "version": 1,
+          "id": "tacsim.tool.scanner_mk1",
+          "label": "Mk1 survey mast",
+          "role": {
+            "scanner": {
+              "scan_s": 600,
+              "scan_radius_cells": 48,
+              "mast_cm": 250,
+              "scan_cu": 1000,
+              "sound_s": 1200,
+              "sound_radius_cells": 16,
+              "quiet_radius_cells": 8,
+              "sound_cu": 2000
+            }
+          },
+          "note": "Doc 20 section 4.1's mast: a scan takes ten minutes and 1,000 cu and reads the ground 48 cells out from a 250 cm mast, the nine fields around the rig's own from its middle; a sounding takes twenty minutes and 2,000 cu and reads 16 cells out, a whole field, and the quiet sounding 8, a quarter. Every radius is per axis, a square of 2r + 1 cells a side, the site grid's own metric."
+        }
+      },
+      {
+        "packId": "resources.json",
+        "doc": {
+          "version": 1,
+          "resources": [
+            {
+              "id": "tacsim.metals",
+              "family": "metals",
+              "code": "MET",
+              "label": "Metals",
+              "scale": 0,
+              "note": "Doc 10 S4A, raw. The corridor's ore, before the one refinery at Phobos."
+            },
+            {
+              "id": "tacsim.volatiles",
+              "family": "volatiles",
+              "code": "VOL",
+              "label": "Volatiles",
+              "scale": 0,
+              "note": "Doc 10 S4A, raw. Water and its gases: what Occator extracts at Ceres and what the Dry Decade was about."
+            },
+            {
+              "id": "tacsim.carbon_feedstock",
+              "family": "carbon_feedstock",
+              "code": "CAR",
+              "label": "Carbon feedstock",
+              "scale": 0,
+              "note": "Doc 10 S4A, raw. The Venus Aerostat Compact's export and, since doc 19 cut A.8, the Titan Concession's billet; the input to composites."
+            },
+            {
+              "id": "tacsim.strategic_elements",
+              "family": "strategic_elements",
+              "code": "STR",
+              "label": "Strategic elements",
+              "scale": 0,
+              "note": "Doc 10 S4A, raw. The scarce end of the periodic table; Vesta and Pallas."
+            },
+            {
+              "id": "tacsim.structural_alloys",
+              "family": "structural_alloys",
+              "code": "ALY",
+              "label": "Structural alloys",
+              "scale": 0,
+              "note": "Doc 10 S4A, refined. The output of alloy_smelt@1, the corridor fixture's one recipe."
+            },
+            {
+              "id": "tacsim.composites",
+              "family": "composites",
+              "code": "CMP",
+              "label": "Composites",
+              "scale": 0,
+              "note": "Doc 10 S4A, refined."
+            },
+            {
+              "id": "tacsim.electronics",
+              "family": "electronics",
+              "code": "ELE",
+              "label": "Electronics",
+              "scale": 0,
+              "note": "Doc 10 S4A, refined. Compute is scarce (doc 11, the Interval), and this is the family that says so."
+            },
+            {
+              "id": "tacsim.propellant",
+              "family": "propellant",
+              "code": "PRP",
+              "label": "Propellant",
+              "scale": 0,
+              "note": "Doc 10 S4A, refined. Settles per journey or sortie."
+            },
+            {
+              "id": "tacsim.industrial_parts",
+              "family": "industrial_parts",
+              "code": "PRT",
+              "label": "Industrial parts",
+              "scale": 0,
+              "note": "Doc 10 S4A, operational. Maintenance and spares aggregate per operational period."
+            },
+            {
+              "id": "tacsim.munitions",
+              "family": "munitions",
+              "code": "MUN",
+              "label": "Munitions",
+              "scale": 0,
+              "note": "Doc 10 S4A, operational. Economic at magazine, rack and lot scale; a weapon tracks its own shots internally, which is what the line_tank's ammo cell is. Nothing in cut C consumes a unit of it."
+            }
+          ]
+        }
+      },
+      {
+        "packId": "market/workshop_tariff.json",
+        "doc": {
+          "version": 1,
+          "tariff": {
+            "cost_per_structural_point_repair": 100,
+            "duration_ic_per_structural_point_repair": 36,
+            "base_cost_reconstruct_section": 80000,
+            "base_duration_ic_reconstruct_section": 28800,
+            "cost_repair_component": 20000,
+            "duration_ic_repair_component": 7200,
+            "labor_cost_replace_component": 40000,
+            "duration_ic_replace_component": 14400,
+            "cost_per_ammo_round": 25,
+            "duration_ic_rearm_component": 1800,
+            "min_multiplier_permille": 500,
+            "max_multiplier_permille": 2000
+          },
+          "note": "Doc 36 cut GC.7 (Q-36-31), provisional under the owner's economy rule of 2026-10-24. Costs are centicredits, durations IC seconds. The basis is one IC hour of bay labour at 100 cr, the core-fitting fee (hardware's fitting_minor): a structural point takes 36 s, 100 points an IC hour, so 1 cr a point; a component repair is two IC hours, 200 cr; a replacement or a bay refit is four IC hours (the bay's BAY_WORK_UNITS), 400 cr; a section rebuilt from its shell is eight IC hours, 800 cr, before its points; loading a round is 0.25 cr and a rearm half an IC hour. The matter a point of repair draws is each design's own (doc 39 cut IN.8: its mass budget), never the tariff's; the tariff keeps labour and time only. Operators scale costs between half and twice the schedule; the bay's 1,000 cr fee ceiling holds a refit at the full 2x."
+        }
+      },
+      {
+        "packId": "industry/cab_templates.json",
+        "doc": {
+          "version": 1,
+          "note": "Doc 39 cut IN.9b (§4.13, §4.7; Q-39-14, Q-39-20, Q-39-35): the class templates a buildable simulator design takes at the catalogue build, so the yard can lay it up and a carrier can carry it. A templated design keeps its field-ops dry mass (the structural-point measure); dry_mass_t is that mass rounded up to whole tonnes for the readouts that print tonnes. The drone, the carrier, the target, the relay station and the capital hulls take none (Q-39-20, Q-39-35).",
+          "templates": {
+            "armour_cab": {
+              "applies": [
+                "tacsim.unit.line_tank",
+                "tacsim.unit.line_tank_ecm",
+                "tacsim.unit.line_tank_eccm",
+                "tacsim.unit.line_tank_laser",
+                "tacsim.unit.line_tank_thermal",
+                "tacsim.unit.heavy_mk1",
+                "tacsim.unit.scout_mk1"
+              ],
+              "logistics": {
+                "stowage": {
+                  "locker": {
+                    "accepts": [
+                      "stow.provisions"
+                    ],
+                    "limits": {
+                      "si.mass_kg": 120,
+                      "si.volume_l": 300
+                    }
+                  }
+                },
+                "berths": 1,
+                "occupant_allowance_kg": 100,
+                "payload_ceiling_kg": 220
+              },
+              "interior": {
+                "space": "cab",
+                "store": "locker",
+                "berths_slot": {
+                  "id": "berths",
+                  "maximum_items": 1
+                },
+                "rooms": [
+                  {
+                    "id": "cab",
+                    "name": "Cab",
+                    "kind": "walkable",
+                    "short_desc": "A tank's fighting cab: the drive yokes, the sight and the grips at one seat.",
+                    "desc": "The fighting cab of a yard-built tank: one seat under the turret ring, the drive yokes at the knees, a hooded sight at the brow and the trigger grips on the seat's arms. A Stickney Yards build plate is riveted beside the sight with the hull's mark stamped into it. The air smells of fresh paint and cold metal.",
+                    "details": {
+                      "plate": "STICKNEY YARDS, PHOBOS. A build plate with the hull's registry mark, the yard's order number and the date she left the slipway."
+                    }
+                  },
+                  {
+                    "id": "locker",
+                    "name": "Locker",
+                    "kind": "store",
+                    "desc": "A bolted kit locker behind the seat: rations, a first-aid pack and a spare headset. Not a place anyone walks."
+                  }
+                ],
+                "exits": [],
+                "gauges": {
+                  "locker": [
+                    "cab"
+                  ]
+                }
+              }
+            },
+            "walker_cab": {
+              "applies": [
+                "tacsim.unit.biped_mk1",
+                "tacsim.unit.biped_mk2"
+              ],
+              "logistics": {
+                "stowage": {
+                  "locker": {
+                    "accepts": [
+                      "stow.provisions"
+                    ],
+                    "limits": {
+                      "si.mass_kg": 120,
+                      "si.volume_l": 300
+                    }
+                  }
+                },
+                "berths": 1,
+                "occupant_allowance_kg": 100,
+                "payload_ceiling_kg": 220
+              },
+              "interior": {
+                "space": "cab",
+                "store": "locker",
+                "berths_slot": {
+                  "id": "berths",
+                  "maximum_items": 1
+                },
+                "rooms": [
+                  {
+                    "id": "cab",
+                    "name": "Cab",
+                    "kind": "walkable",
+                    "short_desc": "A walker's pilot cab, slung high in the hips, the gait pedals at the feet.",
+                    "desc": "The pilot's cab of a yard-built walker, slung high between the hips: one harnessed seat, the gait pedals at the feet, the balance stick at the right hand and the sight and the grips at the brow. Every stride rocks it a hand's breadth. A Stickney Yards build plate is riveted to the frame with the hull's mark stamped into it.",
+                    "details": {
+                      "plate": "STICKNEY YARDS, PHOBOS. A build plate with the hull's registry mark, the yard's order number and the date she walked off the slipway."
+                    }
+                  },
+                  {
+                    "id": "locker",
+                    "name": "Locker",
+                    "kind": "store",
+                    "desc": "A bolted kit locker under the seat: rations, a first-aid pack and a spare headset. Not a place anyone walks."
+                  }
+                ],
+                "exits": [],
+                "gauges": {
+                  "locker": [
+                    "cab"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "degradedFieldOpsSuite": [
+      {
+        "packId": "tools/tiny_battery.json",
+        "doc": {
+          "version": 1,
+          "id": "tacsim.tool.dup_cell",
+          "label": "Tiny Battery",
+          "role": {
+            "battery": {
+              "capacity_cu": 1500,
+              "bay_recharge_cu_per_ic_hour": 500,
+              "drive_cu_per_nominal_cell": 15,
+              "reserve_permille": 100
+            }
+          }
+        }
+      },
+      {
+        "packId": "tools/heavy_drill.json",
+        "doc": {
+          "version": 1,
+          "id": "tacsim.tool.dup_cell",
+          "label": "Overdraw Drill",
+          "role": {
+            "drill": {
+              "cycle_s": 1800,
+              "rock_factor": 2,
+              "energy_cu": 3000,
+              "yield_t": {
+                "lean": 1,
+                "fair": 2,
+                "rich": 3
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "resources_broken.json",
+        "doc": {
+          "version": 1,
+          "resources": [
+            {
+              "id": "tacsim.bad",
+              "family": "metals",
+              "code": "BADCODE",
+              "label": "",
+              "scale": 9
+            }
+          ]
+        }
+      },
+      {
+        "packId": "market/bad_tariff.json",
+        "doc": {
+          "version": 1,
+          "tariff": {
+            "cost_per_structural_point_repair": 100,
+            "duration_ic_per_structural_point_repair": 36,
+            "base_cost_reconstruct_section": 80000,
+            "base_duration_ic_reconstruct_section": 28800,
+            "cost_repair_component": 20000,
+            "duration_ic_repair_component": 7200,
+            "labor_cost_replace_component": 90000,
+            "duration_ic_replace_component": 14400,
+            "cost_per_ammo_round": 25,
+            "duration_ic_rearm_component": 1800,
+            "min_multiplier_permille": 500,
+            "max_multiplier_permille": 2000
+          }
+        }
+      },
+      {
+        "packId": "industry/bad_cabs.json",
+        "doc": {
+          "version": 1,
+          "templates": {
+            "armour_cab": {
+              "applies": [],
+              "logistics": {
+                "berths": 1,
+                "occupant_allowance_kg": 300,
+                "payload_ceiling_kg": 150
+              },
+              "interior": {
+                "rooms": []
+              }
+            }
+          }
+        }
+      }
+    ],
+    "resourcesOnlyHalf": [
+      {
+        "packId": "resources.json",
+        "doc": {
+          "version": 1,
+          "resources": [
+            {
+              "id": "tacsim.metals",
+              "family": "metals",
+              "code": "MET",
+              "label": "Metals",
+              "scale": 0,
+              "note": "Doc 10 S4A, raw. The corridor's ore, before the one refinery at Phobos."
+            },
+            {
+              "id": "tacsim.volatiles",
+              "family": "volatiles",
+              "code": "VOL",
+              "label": "Volatiles",
+              "scale": 0,
+              "note": "Doc 10 S4A, raw. Water and its gases: what Occator extracts at Ceres and what the Dry Decade was about."
+            },
+            {
+              "id": "tacsim.carbon_feedstock",
+              "family": "carbon_feedstock",
+              "code": "CAR",
+              "label": "Carbon feedstock",
+              "scale": 0,
+              "note": "Doc 10 S4A, raw. The Venus Aerostat Compact's export and, since doc 19 cut A.8, the Titan Concession's billet; the input to composites."
+            },
+            {
+              "id": "tacsim.strategic_elements",
+              "family": "strategic_elements",
+              "code": "STR",
+              "label": "Strategic elements",
+              "scale": 0,
+              "note": "Doc 10 S4A, raw. The scarce end of the periodic table; Vesta and Pallas."
+            },
+            {
+              "id": "tacsim.structural_alloys",
+              "family": "structural_alloys",
+              "code": "ALY",
+              "label": "Structural alloys",
+              "scale": 0,
+              "note": "Doc 10 S4A, refined. The output of alloy_smelt@1, the corridor fixture's one recipe."
+            },
+            {
+              "id": "tacsim.composites",
+              "family": "composites",
+              "code": "CMP",
+              "label": "Composites",
+              "scale": 0,
+              "note": "Doc 10 S4A, refined."
+            },
+            {
+              "id": "tacsim.electronics",
+              "family": "electronics",
+              "code": "ELE",
+              "label": "Electronics",
+              "scale": 0,
+              "note": "Doc 10 S4A, refined. Compute is scarce (doc 11, the Interval), and this is the family that says so."
+            },
+            {
+              "id": "tacsim.propellant",
+              "family": "propellant",
+              "code": "PRP",
+              "label": "Propellant",
+              "scale": 0,
+              "note": "Doc 10 S4A, refined. Settles per journey or sortie."
+            },
+            {
+              "id": "tacsim.industrial_parts",
+              "family": "industrial_parts",
+              "code": "PRT",
+              "label": "Industrial parts",
+              "scale": 0,
+              "note": "Doc 10 S4A, operational. Maintenance and spares aggregate per operational period."
+            },
+            {
+              "id": "tacsim.munitions",
+              "family": "munitions",
+              "code": "MUN",
+              "label": "Munitions",
+              "scale": 0,
+              "note": "Doc 10 S4A, operational. Economic at magazine, rack and lot scale; a weapon tracks its own shots internally, which is what the line_tank's ammo cell is. Nothing in cut C consumes a unit of it."
+            }
+          ]
+        }
+      }
+    ],
+    "expectedShipped": {
+      "totalFieldOpsPacks": 6,
+      "readyPackCount": 6,
+      "blockedPackCount": 0,
+      "toolPackCount": 3,
+      "resourceTableCount": 1,
+      "workshopTariffCount": 1,
+      "cabTemplatesCount": 1,
+      "coveredToolRoles": [
+        "battery",
+        "drill",
+        "scanner"
+      ],
+      "missingToolRoles": [],
+      "totalResourcesDefined": 10,
+      "templatedGroundUnits": 9,
+      "pairedBatteryUsableCu": 95000,
+      "pairedDrillCycles": 47,
+      "pairedRichOrePerSortieT": 141,
+      "pairedSortieHours": 23.5,
+      "pairedScansPerBattery": 95,
+      "pairedSoundingsPerBattery": 47,
+      "workshopMaxRefitCr": 800,
+      "workshopWithinBayCeiling": true,
+      "errorCount": 0,
+      "warningCount": 0,
+      "suiteScore": 100,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "industry/cab_templates.json",
+          "role": "cab_templates",
+          "subKind": "cabs",
+          "itemCount": 2,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "market/workshop_tariff.json",
+          "role": "workshop_tariff",
+          "subKind": "tariff",
+          "itemCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "resources.json",
+          "role": "resource_table",
+          "subKind": "resources",
+          "itemCount": 10,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "tools/battery_mk1.json",
+          "role": "mining_tool",
+          "subKind": "battery",
+          "itemCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "tools/drill_core_mk1.json",
+          "role": "mining_tool",
+          "subKind": "drill",
+          "itemCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "tools/scanner_mk1.json",
+          "role": "mining_tool",
+          "subKind": "scanner",
+          "itemCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [],
+      "summary": "Field-Ops Suite Matrix Grade A (100%) · 6/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 0e/0w",
+      "markdownReport": "## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Packs:** 6 field-ops pack(s) (6/6 release-ready) · 3 tool(s) (3/3 roles: battery, drill, scanner) / 1 resource table(s) / 1 workshop tariff(s) / 1 cab template pack(s)\n- **Paired Rig Endurance:** Battery 95000 cu usable · 47 drill cycles (141 t rich ore, 23.5 h) · 95 scans / 47 soundings\n- **Extraction & Bay Support:** 10 resource definition(s) · 9 cab-templated unit(s) · Workshop max refit 800 cr (within ceiling)\n\n### Field-Ops Packs (Weakest First)\n\n| Pack | Role | Sub-Kind | Items | Readiness | Status |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n| `industry/cab_templates.json` | cab_templates | cabs | 2 | A (100%) | ready |\n| `market/workshop_tariff.json` | workshop_tariff | tariff | 1 | A (100%) | ready |\n| `resources.json` | resource_table | resources | 10 | A (100%) | ready |\n| `tools/battery_mk1.json` | mining_tool | battery | 1 | A (100%) | ready |\n| `tools/drill_core_mk1.json` | mining_tool | drill | 1 | A (100%) | ready |\n| `tools/scanner_mk1.json` | mining_tool | scanner | 1 | A (100%) | ready |"
+    },
+    "expectedDegraded": {
+      "totalFieldOpsPacks": 5,
+      "readyPackCount": 1,
+      "blockedPackCount": 4,
+      "toolPackCount": 2,
+      "resourceTableCount": 1,
+      "workshopTariffCount": 1,
+      "cabTemplatesCount": 1,
+      "coveredToolRoles": [
+        "battery",
+        "drill"
+      ],
+      "missingToolRoles": [
+        "scanner"
+      ],
+      "totalResourcesDefined": 1,
+      "templatedGroundUnits": 0,
+      "pairedBatteryUsableCu": 1350,
+      "pairedDrillCycles": 0,
+      "pairedRichOrePerSortieT": 0,
+      "pairedSortieHours": 0,
+      "pairedScansPerBattery": 0,
+      "pairedSoundingsPerBattery": 0,
+      "workshopMaxRefitCr": 1800,
+      "workshopWithinBayCeiling": false,
+      "errorCount": 6,
+      "warningCount": 1,
+      "suiteScore": 0,
+      "grade": "F",
+      "packs": [
+        {
+          "packId": "resources_broken.json",
+          "role": "resource_table",
+          "subKind": "resources",
+          "itemCount": 1,
+          "readinessScore": 64,
+          "grade": "D",
+          "readyForRelease": false,
+          "errorCount": 2,
+          "warningCount": 1
+        },
+        {
+          "packId": "industry/bad_cabs.json",
+          "role": "cab_templates",
+          "subKind": "cabs",
+          "itemCount": 1,
+          "readinessScore": 64,
+          "grade": "D",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 1
+        },
+        {
+          "packId": "market/bad_tariff.json",
+          "role": "workshop_tariff",
+          "subKind": "tariff",
+          "itemCount": 1,
+          "readinessScore": 70,
+          "grade": "C",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 0
+        },
+        {
+          "packId": "tools/tiny_battery.json",
+          "role": "mining_tool",
+          "subKind": "battery",
+          "itemCount": 1,
+          "readinessScore": 82,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 0
+        },
+        {
+          "packId": "tools/heavy_drill.json",
+          "role": "mining_tool",
+          "subKind": "drill",
+          "itemCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "CAB_TEMPLATES_NOT_READY",
+          "targetId": "industry/bad_cabs.json",
+          "message": "Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_MINING_TOOL_ID",
+          "targetId": "tacsim.tool.dup_cell",
+          "message": "Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json."
+        },
+        {
+          "severity": "error",
+          "code": "MINING_TOOL_NOT_READY",
+          "targetId": "tools/tiny_battery.json",
+          "message": "Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "RESOURCE_TABLE_NOT_READY",
+          "targetId": "resources_broken.json",
+          "message": "Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "TOOL_BATTERY_ENERGY_INCOMPATIBLE",
+          "targetId": "tools/heavy_drill.json",
+          "message": "Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu)."
+        },
+        {
+          "severity": "error",
+          "code": "WORKSHOP_TARIFF_NOT_READY",
+          "targetId": "market/bad_tariff.json",
+          "message": "Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w)."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_MINING_TOOL_ROLE",
+          "targetId": "scanner",
+          "message": "Surface mining tool suite is missing a 'scanner' pack to complete the Doc 20 triad."
+        }
+      ],
+      "summary": "Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w",
+      "markdownReport": "## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix\n\n- **Score:** Grade F (0%) — 6 error(s), 1 warning(s)\n- **Packs:** 5 field-ops pack(s) (1/5 release-ready) · 2 tool(s) (2/3 roles: battery, drill) / 1 resource table(s) / 1 workshop tariff(s) / 1 cab template pack(s)\n- **Paired Rig Endurance:** Battery 1350 cu usable · 0 drill cycles (0 t rich ore, 0 h) · 0 scans / 0 soundings\n- **Extraction & Bay Support:** 1 resource definition(s) · 0 cab-templated unit(s) · Workshop max refit 1800 cr (exceeds ceiling)\n\n### Field-Ops Packs (Weakest First)\n\n| Pack | Role | Sub-Kind | Items | Readiness | Status |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n| `resources_broken.json` | resource_table | resources | 1 | D (64%) | blocked |\n| `industry/bad_cabs.json` | cab_templates | cabs | 1 | D (64%) | blocked |\n| `market/bad_tariff.json` | workshop_tariff | tariff | 1 | C (70%) | blocked |\n| `tools/tiny_battery.json` | mining_tool | battery | 1 | B (82%) | blocked |\n| `tools/heavy_drill.json` | mining_tool | drill | 1 | A (100%) | ready |\n\n### Findings\n\n- **[ERROR / CAB_TEMPLATES_NOT_READY]** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[ERROR / DUPLICATE_MINING_TOOL_ID]** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[ERROR / MINING_TOOL_NOT_READY]** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[ERROR / RESOURCE_TABLE_NOT_READY]** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[ERROR / TOOL_BATTERY_ENERGY_INCOMPATIBLE]** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[ERROR / WORKSHOP_TARIFF_NOT_READY]** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[WARNING / MISSING_MINING_TOOL_ROLE]** Surface mining tool suite is missing a 'scanner' pack to complete the Doc 20 triad."
+    },
+    "expectedResourcesOnly": {
+      "totalFieldOpsPacks": 1,
+      "readyPackCount": 1,
+      "blockedPackCount": 0,
+      "toolPackCount": 0,
+      "resourceTableCount": 1,
+      "workshopTariffCount": 0,
+      "cabTemplatesCount": 0,
+      "coveredToolRoles": [],
+      "missingToolRoles": [
+        "battery",
+        "drill",
+        "scanner"
+      ],
+      "totalResourcesDefined": 10,
+      "templatedGroundUnits": 0,
+      "pairedBatteryUsableCu": 0,
+      "pairedDrillCycles": 0,
+      "pairedRichOrePerSortieT": 0,
+      "pairedSortieHours": 0,
+      "pairedScansPerBattery": 0,
+      "pairedSoundingsPerBattery": 0,
+      "workshopMaxRefitCr": 0,
+      "workshopWithinBayCeiling": true,
+      "errorCount": 0,
+      "warningCount": 1,
+      "suiteScore": 95,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "resources.json",
+          "role": "resource_table",
+          "subKind": "resources",
+          "itemCount": 10,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "MISSING_MINING_TOOL_SUITE",
+          "targetId": "tools",
+          "message": "Mineral resource table is staged without any Doc 20 mining tool packs."
+        }
+      ],
+      "summary": "Field-Ops Suite Matrix Grade A (95%) · 1/1 packs · Tools 0/3 · Paired 0 cycles / 0t (0h) · 10 resources · 0 cabs · 0e/1w",
+      "markdownReport": "## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 1 field-ops pack(s) (1/1 release-ready) · 0 tool(s) (0/3 roles: none) / 1 resource table(s) / 0 workshop tariff(s) / 0 cab template pack(s)\n- **Paired Rig Endurance:** Battery 0 cu usable · 0 drill cycles (0 t rich ore, 0 h) · 0 scans / 0 soundings\n- **Extraction & Bay Support:** 10 resource definition(s) · 0 cab-templated unit(s) · Workshop max refit 0 cr (no tariff)\n\n### Field-Ops Packs (Weakest First)\n\n| Pack | Role | Sub-Kind | Items | Readiness | Status |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n| `resources.json` | resource_table | resources | 10 | A (100%) | ready |\n\n### Findings\n\n- **[WARNING / MISSING_MINING_TOOL_SUITE]** Mineral resource table is staged without any Doc 20 mining tool packs."
+    }
   }
 }

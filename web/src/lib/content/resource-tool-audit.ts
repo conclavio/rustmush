@@ -1,7 +1,11 @@
 // Pure DOM-free Mineral Resource Table Cross-Reference Auditor and
 // Doc 20 Mining Tool Sortie Endurance & Coverage Calculator (Content Studio PR 48).
 import type { JsonValue } from "../proto";
-import type { GoodCatalogEntry } from "./store";
+import type { GoodCatalogEntry, UnitCatalogEntry } from "./store";
+import {
+  analyzeCabTemplatesReadiness,
+  analyzeWorkshopTariffReadiness,
+} from "./workshop-cab-audit";
 
 export type ResourceAuditFindingCode =
   | "DUPLICATE_RESOURCE_ID"
@@ -1740,5 +1744,482 @@ export function healMiningTool(
     gradeBefore: before.grade,
     gradeAfter: after.grade,
     summary,
+  };
+}
+
+// =========================================================================
+// Multi-Pack Surface Mining Triad, Resource Table & Workshop/Cab Field-Ops
+// Suite Matrix (PR 277 / Engine #159)
+// =========================================================================
+
+export type FieldOpsPackRole =
+  | "mining_tool"
+  | "resource_table"
+  | "workshop_tariff"
+  | "cab_templates";
+
+export type FieldOpsSuiteFindingCode =
+  | "EMPTY_FIELD_OPS_SUITE"
+  | "MINING_TOOL_NOT_READY"
+  | "RESOURCE_TABLE_NOT_READY"
+  | "WORKSHOP_TARIFF_NOT_READY"
+  | "CAB_TEMPLATES_NOT_READY"
+  | "DUPLICATE_MINING_TOOL_ID"
+  | "TOOL_BATTERY_ENERGY_INCOMPATIBLE"
+  | "MISSING_MINING_TOOL_ROLE"
+  | "MISSING_RESOURCE_TABLE_PACK"
+  | "MISSING_MINING_TOOL_SUITE";
+
+export interface FieldOpsSuitePackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface FieldOpsSuiteFinding {
+  severity: "error" | "warning";
+  code: FieldOpsSuiteFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface FieldOpsPackSummaryRow {
+  packId: string;
+  role: FieldOpsPackRole;
+  subKind: string;
+  itemCount: number;
+  readinessScore: number;
+  grade: ResourceToolReadinessGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+}
+
+export interface CatalogFieldOpsSuiteReport {
+  totalFieldOpsPacks: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  toolPackCount: number;
+  resourceTableCount: number;
+  workshopTariffCount: number;
+  cabTemplatesCount: number;
+  coveredToolRoles: string[];
+  missingToolRoles: string[];
+  totalResourcesDefined: number;
+  templatedGroundUnits: number;
+  pairedBatteryUsableCu: number;
+  pairedDrillCycles: number;
+  pairedRichOrePerSortieT: number;
+  pairedSortieHours: number;
+  pairedScansPerBattery: number;
+  pairedSoundingsPerBattery: number;
+  workshopMaxRefitCr: number;
+  workshopWithinBayCeiling: boolean;
+  errorCount: number;
+  warningCount: number;
+  suiteScore: number;
+  grade: ResourceToolReadinessGrade;
+  packs: FieldOpsPackSummaryRow[];
+  findings: FieldOpsSuiteFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const CANONICAL_TOOL_ROLES: readonly string[] = ["battery", "drill", "scanner"];
+
+/** Classifies a document into its surface field-ops pack role, or null if unrelated. */
+export function classifyFieldOpsPackRole(
+  doc: JsonValue | null | undefined,
+): FieldOpsPackRole | null {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
+  const root = doc as Record<string, unknown>;
+  if (root.role && typeof root.role === "object" && !Array.isArray(root.role) && !root.entries) {
+    return "mining_tool";
+  }
+  if (Array.isArray(root.resources)) {
+    return "resource_table";
+  }
+  if (root.tariff && typeof root.tariff === "object" && !Array.isArray(root.tariff)) {
+    return "workshop_tariff";
+  }
+  if (root.templates && typeof root.templates === "object" && !Array.isArray(root.templates)) {
+    return "cab_templates";
+  }
+  return null;
+}
+
+/** Returns true if `doc` belongs to the surface mining tools, resource table, workshop tariff, or cab templates suite. */
+export function isFieldOpsSuitePackDoc(doc: JsonValue | null | undefined): boolean {
+  return classifyFieldOpsPackRole(doc) !== null;
+}
+
+function roundTenthAwayRt(val: number): number {
+  const scaled = val * 10;
+  const rounded = scaled >= 0 ? Math.floor(scaled + 0.5) : -Math.floor(-scaled + 0.5);
+  return rounded / 10;
+}
+
+/**
+ * Cross-audits multi-pack surface mining tool triads (`tools/*.json`), mineral
+ * resource tables (`resources.json`), workshop tariffs (`market/workshop_tariff.json`),
+ * and ground cab templates (`industry/cab_templates.json`), simulating paired battery
+ * + drill + scanner sortie endurance directly from the staged tool specs.
+ */
+export function auditCatalogFieldOpsSuite(
+  inputs: readonly FieldOpsSuitePackInput[],
+  goodsCatalog: readonly GoodCatalogEntry[] = [],
+  unitsCatalog: readonly UnitCatalogEntry[] = [],
+): CatalogFieldOpsSuiteReport {
+  const packRows: FieldOpsPackSummaryRow[] = [];
+  const findings: FieldOpsSuiteFinding[] = [];
+
+  let toolPackCount = 0;
+  let resourceTableCount = 0;
+  let workshopTariffCount = 0;
+  let cabTemplatesCount = 0;
+  let totalResourcesDefined = 0;
+  let templatedGroundUnits = 0;
+  let workshopMaxRefitCr = 0;
+  let workshopWithinBayCeiling = true;
+
+  const toolRoleSeen = new Set<string>();
+  const toolIdOwners = new Map<string, string[]>();
+
+  let bestBatteryUsableCu = 0;
+  const drillSpecs: Array<{ packId: string; toolId: string; energyCu: number; cycleS: number; richYieldT: number }> = [];
+  const scannerSpecs: Array<{ packId: string; toolId: string; scanCu: number; soundCu: number }> = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const inp = inputs[i];
+    if (!inp || !inp.doc) continue;
+    const role = classifyFieldOpsPackRole(inp.doc);
+    if (!role) continue;
+
+    const root = asRecord(inp.doc);
+    const trimmedPackId = (inp.packId ?? "").trim();
+    const docId = typeof root.id === "string" ? root.id.trim() : "";
+    const packId = trimmedPackId || docId || `fieldops_${i + 1}`;
+
+    if (role === "mining_tool") {
+      toolPackCount += 1;
+      const ready = analyzeMiningToolReadiness(inp.doc, 8);
+      const rk = ready.sortie.roleKind;
+      if (rk === "battery" || rk === "drill" || rk === "scanner") {
+        toolRoleSeen.add(rk);
+      }
+      if (docId) {
+        const owners = toolIdOwners.get(docId) ?? [];
+        owners.push(packId);
+        toolIdOwners.set(docId, owners);
+      }
+
+      if (!ready.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "MINING_TOOL_NOT_READY",
+          targetId: packId,
+          message: `Mining tool pack '${packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
+        });
+      }
+
+      const roleObj = asRecord(root.role);
+      if (rk === "battery") {
+        if (ready.sortie.usableCapacityCu > bestBatteryUsableCu) {
+          bestBatteryUsableCu = ready.sortie.usableCapacityCu;
+        }
+      } else if (rk === "drill") {
+        const dObj = asRecord(roleObj.drill);
+        const yObj = asRecord(dObj.yield_t);
+        const energyCu = Math.max(0, Number(dObj.energy_cu ?? 0));
+        const cycleS = Math.max(0, Number(dObj.cycle_s ?? 0));
+        const richYieldT = Math.max(0, Number(yObj.rich ?? 0));
+        drillSpecs.push({ packId, toolId: docId || packId, energyCu, cycleS, richYieldT });
+      } else if (rk === "scanner") {
+        const sObj = asRecord(roleObj.scanner);
+        const scanCu = Math.max(0, Number(sObj.scan_cu ?? 0));
+        const soundCu = Math.max(0, Number(sObj.sound_cu ?? 0));
+        scannerSpecs.push({ packId, toolId: docId || packId, scanCu, soundCu });
+      }
+
+      packRows.push({
+        packId,
+        role,
+        subKind: rk,
+        itemCount: 1,
+        readinessScore: ready.readinessScore,
+        grade: ready.grade,
+        readyForRelease: ready.readyForRelease,
+        errorCount: ready.totalErrors,
+        warningCount: ready.totalWarnings,
+      });
+    } else if (role === "resource_table") {
+      resourceTableCount += 1;
+      const ready = analyzeResourceTableReadiness(inp.doc, goodsCatalog);
+      totalResourcesDefined += ready.resourceCount;
+      if (!ready.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "RESOURCE_TABLE_NOT_READY",
+          targetId: packId,
+          message: `Resource table '${packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
+        });
+      }
+      packRows.push({
+        packId,
+        role,
+        subKind: "resources",
+        itemCount: ready.resourceCount,
+        readinessScore: ready.readinessScore,
+        grade: ready.grade,
+        readyForRelease: ready.readyForRelease,
+        errorCount: ready.totalErrors,
+        warningCount: ready.totalWarnings,
+      });
+    } else if (role === "workshop_tariff") {
+      workshopTariffCount += 1;
+      const ready = analyzeWorkshopTariffReadiness(inp.doc);
+      if (ready.audit.refitMaxCr > workshopMaxRefitCr) {
+        workshopMaxRefitCr = Math.round(ready.audit.refitMaxCr);
+      }
+      if (ready.audit.exceedsBayCeiling) {
+        workshopWithinBayCeiling = false;
+      }
+      if (!ready.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "WORKSHOP_TARIFF_NOT_READY",
+          targetId: packId,
+          message: `Workshop tariff '${packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.audit.errorCount}e/${ready.audit.warnCount}w).`,
+        });
+      }
+      packRows.push({
+        packId,
+        role,
+        subKind: "tariff",
+        itemCount: 1,
+        readinessScore: ready.readinessScore,
+        grade: ready.grade,
+        readyForRelease: ready.readyForRelease,
+        errorCount: ready.audit.errorCount,
+        warningCount: ready.audit.warnCount,
+      });
+    } else if (role === "cab_templates") {
+      cabTemplatesCount += 1;
+      const ready = analyzeCabTemplatesReadiness(inp.doc, unitsCatalog);
+      templatedGroundUnits += ready.audit.coveredUnitCount;
+      if (!ready.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "CAB_TEMPLATES_NOT_READY",
+          targetId: packId,
+          message: `Cab templates pack '${packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.audit.errorCount}e/${ready.audit.warnCount}w).`,
+        });
+      }
+      packRows.push({
+        packId,
+        role,
+        subKind: "cabs",
+        itemCount: ready.audit.templateCount,
+        readinessScore: ready.readinessScore,
+        grade: ready.grade,
+        readyForRelease: ready.readyForRelease,
+        errorCount: ready.audit.errorCount,
+        warningCount: ready.audit.warnCount,
+      });
+    }
+  }
+
+  for (const [tid, owners] of [...toolIdOwners.entries()].sort(([a], [b]) => ordinalCompareRt(a, b))) {
+    if (owners.length > 1) {
+      const sortedOwners = [...owners].sort(ordinalCompareRt);
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_MINING_TOOL_ID",
+        targetId: tid,
+        message: `Duplicate mining tool ID '${tid}' declared across packs: ${sortedOwners.join(", ")}.`,
+      });
+    }
+  }
+
+  drillSpecs.sort((a, b) => ordinalCompareRt(a.packId, b.packId));
+  scannerSpecs.sort((a, b) => ordinalCompareRt(a.packId, b.packId));
+
+  let pairedDrillCycles = 0;
+  let pairedRichOrePerSortieT = 0;
+  let pairedSortieHours = 0;
+  let pairedScansPerBattery = 0;
+  let pairedSoundingsPerBattery = 0;
+
+  if (bestBatteryUsableCu > 0) {
+    for (const d of drillSpecs) {
+      if (d.energyCu > bestBatteryUsableCu) {
+        findings.push({
+          severity: "error",
+          code: "TOOL_BATTERY_ENERGY_INCOMPATIBLE",
+          targetId: d.packId,
+          message: `Drill '${d.toolId}' energy draw (${d.energyCu} cu) exceeds best battery usable capacity (${bestBatteryUsableCu} cu).`,
+        });
+      }
+    }
+    for (const s of scannerSpecs) {
+      if (s.scanCu > bestBatteryUsableCu || s.soundCu > bestBatteryUsableCu) {
+        findings.push({
+          severity: "error",
+          code: "TOOL_BATTERY_ENERGY_INCOMPATIBLE",
+          targetId: s.packId,
+          message: `Scanner '${s.toolId}' survey draw exceeds best battery usable capacity (${bestBatteryUsableCu} cu).`,
+        });
+      }
+    }
+    const primaryDrill = drillSpecs[0];
+    if (primaryDrill && primaryDrill.energyCu > 0) {
+      pairedDrillCycles = Math.floor(bestBatteryUsableCu / primaryDrill.energyCu);
+      pairedRichOrePerSortieT = pairedDrillCycles * primaryDrill.richYieldT;
+      pairedSortieHours = roundTenthAwayRt((pairedDrillCycles * primaryDrill.cycleS) / 3600);
+    }
+    const primaryScanner = scannerSpecs[0];
+    if (primaryScanner) {
+      if (primaryScanner.scanCu > 0) {
+        pairedScansPerBattery = Math.floor(bestBatteryUsableCu / primaryScanner.scanCu);
+      }
+      if (primaryScanner.soundCu > 0) {
+        pairedSoundingsPerBattery = Math.floor(bestBatteryUsableCu / primaryScanner.soundCu);
+      }
+    }
+  }
+
+  const totalFieldOpsPacks = packRows.length;
+  const readyPackCount = packRows.filter((p) => p.readyForRelease).length;
+  const blockedPackCount = totalFieldOpsPacks - readyPackCount;
+  const coveredToolRoles = CANONICAL_TOOL_ROLES.filter((r) => toolRoleSeen.has(r));
+  const missingToolRoles = CANONICAL_TOOL_ROLES.filter((r) => !toolRoleSeen.has(r));
+
+  if (totalFieldOpsPacks === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_FIELD_OPS_SUITE",
+      targetId: "suite",
+      message: "No valid mining tool, resource table, workshop tariff, or cab template packs were supplied to audit.",
+    });
+  } else {
+    if (toolPackCount > 0) {
+      for (const mr of missingToolRoles) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_MINING_TOOL_ROLE",
+          targetId: mr,
+          message: `Surface mining tool suite is missing a '${mr}' pack to complete the Doc 20 triad.`,
+        });
+      }
+      if (resourceTableCount === 0) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_RESOURCE_TABLE_PACK",
+          targetId: "resources",
+          message: "Mining tool packs are staged without a mineral resource table pack.",
+        });
+      }
+    } else if (resourceTableCount > 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_MINING_TOOL_SUITE",
+        targetId: "tools",
+        message: "Mineral resource table is staged without any Doc 20 mining tool packs.",
+      });
+    }
+  }
+
+  packRows.sort(
+    (a, b) =>
+      (a.readyForRelease ? 1 : 0) - (b.readyForRelease ? 1 : 0) ||
+      a.readinessScore - b.readinessScore ||
+      b.errorCount - a.errorCount ||
+      ordinalCompareRt(a.packId, b.packId),
+  );
+
+  findings.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      ordinalCompareRt(a.code, b.code) ||
+      ordinalCompareRt(a.targetId, b.targetId) ||
+      ordinalCompareRt(a.message, b.message),
+  );
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.length - errorCount;
+  const suiteScore =
+    totalFieldOpsPacks === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
+  const grade = rtGradeFromScore(suiteScore);
+
+  const summary = `Field-Ops Suite Matrix Grade ${grade} (${suiteScore}%) · ${readyPackCount}/${totalFieldOpsPacks} packs · Tools ${coveredToolRoles.length}/3 · Paired ${pairedDrillCycles} cycles / ${pairedRichOrePerSortieT}t (${pairedSortieHours}h) · ${totalResourcesDefined} resources · ${templatedGroundUnits} cabs · ${errorCount}e/${warningCount}w`;
+
+  const rolesStr = coveredToolRoles.length > 0 ? coveredToolRoles.join(", ") : "none";
+  const workshopStatusStr =
+    workshopTariffCount === 0
+      ? "no tariff"
+      : workshopWithinBayCeiling
+        ? "within ceiling"
+        : "exceeds ceiling";
+
+  const mdLines: string[] = [
+    "## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalFieldOpsPacks} field-ops pack(s) (${readyPackCount}/${totalFieldOpsPacks} release-ready) · ${toolPackCount} tool(s) (${coveredToolRoles.length}/3 roles: ${rolesStr}) / ${resourceTableCount} resource table(s) / ${workshopTariffCount} workshop tariff(s) / ${cabTemplatesCount} cab template pack(s)`,
+    `- **Paired Rig Endurance:** Battery ${bestBatteryUsableCu} cu usable · ${pairedDrillCycles} drill cycles (${pairedRichOrePerSortieT} t rich ore, ${pairedSortieHours} h) · ${pairedScansPerBattery} scans / ${pairedSoundingsPerBattery} soundings`,
+    `- **Extraction & Bay Support:** ${totalResourcesDefined} resource definition(s) · ${templatedGroundUnits} cab-templated unit(s) · Workshop max refit ${workshopMaxRefitCr} cr (${workshopStatusStr})`,
+  ];
+
+  if (packRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Field-Ops Packs (Weakest First)",
+      "",
+      "| Pack | Role | Sub-Kind | Items | Readiness | Status |",
+      "| :--- | :--- | :---: | :---: | :---: | :---: |",
+    );
+    for (const pr of packRows) {
+      mdLines.push(
+        `| \`${pr.packId}\` | ${pr.role} | ${pr.subKind} | ${pr.itemCount} | ${pr.grade} (${pr.readinessScore}%) | ${pr.readyForRelease ? "ready" : "blocked"} |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalFieldOpsPacks,
+    readyPackCount,
+    blockedPackCount,
+    toolPackCount,
+    resourceTableCount,
+    workshopTariffCount,
+    cabTemplatesCount,
+    coveredToolRoles,
+    missingToolRoles,
+    totalResourcesDefined,
+    templatedGroundUnits,
+    pairedBatteryUsableCu: bestBatteryUsableCu,
+    pairedDrillCycles,
+    pairedRichOrePerSortieT,
+    pairedSortieHours,
+    pairedScansPerBattery,
+    pairedSoundingsPerBattery,
+    workshopMaxRefitCr,
+    workshopWithinBayCeiling,
+    errorCount,
+    warningCount,
+    suiteScore,
+    grade,
+    packs: packRows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
   };
 }

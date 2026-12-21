@@ -12569,6 +12569,98 @@ namespace TacSim.Tests
                     cpmSec["expectedCrewOnly"],
                     TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(ParseCpmPacks(cpmSec["crewOnlyHalf"]), null));
             }
+
+            // Multi-Pack Surface Mining Triad, Resource Table & Workshop/Cab Field-Ops Suite Matrix (engine #159)
+            {
+                var fosSec = fx["catalogFieldOpsSuiteMatrix"];
+                List<TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput> ParseFosPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertFosStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertFosReport(JsonNode expFos, TacSimResourceToolAuditModel.StudioCatalogFieldOpsSuiteReport actFos)
+                {
+                    Assert.AreEqual(expFos.Int("totalFieldOpsPacks", -1), actFos.TotalFieldOpsPacks);
+                    Assert.AreEqual(expFos.Int("readyPackCount", -1), actFos.ReadyPackCount);
+                    Assert.AreEqual(expFos.Int("blockedPackCount", -1), actFos.BlockedPackCount);
+                    Assert.AreEqual(expFos.Int("toolPackCount", -1), actFos.ToolPackCount);
+                    Assert.AreEqual(expFos.Int("resourceTableCount", -1), actFos.ResourceTableCount);
+                    Assert.AreEqual(expFos.Int("workshopTariffCount", -1), actFos.WorkshopTariffCount);
+                    Assert.AreEqual(expFos.Int("cabTemplatesCount", -1), actFos.CabTemplatesCount);
+                    AssertFosStringList(expFos["coveredToolRoles"], actFos.CoveredToolRoles);
+                    AssertFosStringList(expFos["missingToolRoles"], actFos.MissingToolRoles);
+                    Assert.AreEqual(expFos.Int("totalResourcesDefined", -1), actFos.TotalResourcesDefined);
+                    Assert.AreEqual(expFos.Int("templatedGroundUnits", -1), actFos.TemplatedGroundUnits);
+                    Assert.AreEqual(expFos.Int("pairedBatteryUsableCu", -1), actFos.PairedBatteryUsableCu);
+                    Assert.AreEqual(expFos.Int("pairedDrillCycles", -1), actFos.PairedDrillCycles);
+                    Assert.AreEqual(expFos.Int("pairedRichOrePerSortieT", -1), actFos.PairedRichOrePerSortieT);
+                    Assert.AreEqual(expFos.Double("pairedSortieHours", -1.0), actFos.PairedSortieHours, 0.001);
+                    Assert.AreEqual(expFos.Int("pairedScansPerBattery", -1), actFos.PairedScansPerBattery);
+                    Assert.AreEqual(expFos.Int("pairedSoundingsPerBattery", -1), actFos.PairedSoundingsPerBattery);
+                    Assert.AreEqual(expFos.Int("workshopMaxRefitCr", -1), actFos.WorkshopMaxRefitCr);
+                    Assert.AreEqual(expFos.Bool("workshopWithinBayCeiling", false), actFos.WorkshopWithinBayCeiling);
+                    Assert.AreEqual(expFos.Int("errorCount", -1), actFos.ErrorCount);
+                    Assert.AreEqual(expFos.Int("warningCount", -1), actFos.WarningCount);
+                    Assert.AreEqual(expFos.Int("suiteScore", -1), actFos.SuiteScore);
+                    Assert.AreEqual(expFos.Str("grade", ""), actFos.Grade);
+                    Assert.AreEqual(expFos.Str("summary", ""), actFos.Summary);
+                    Assert.AreEqual(expFos.Str("markdownReport", ""), actFos.MarkdownReport);
+
+                    var expPacks = expFos["packs"].AsArray();
+                    Assert.AreEqual(expPacks.Count, actFos.Packs.Count);
+                    for (int pi = 0; pi < expPacks.Count; pi++)
+                    {
+                        var ep = expPacks[pi];
+                        var ap = actFos.Packs[pi];
+                        Assert.AreEqual(ep.Str("packId", ""), ap.PackId);
+                        Assert.AreEqual(ep.Str("role", ""), ap.Role);
+                        Assert.AreEqual(ep.Str("subKind", ""), ap.SubKind);
+                        Assert.AreEqual(ep.Int("itemCount", -1), ap.ItemCount);
+                        Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
+                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
+                        Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
+                        Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
+                        Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
+                    }
+
+                    var expFinds = expFos["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actFos.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actFos.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actFos.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actFos.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actFos.Findings[fi].Message);
+                    }
+                }
+
+                AssertFosReport(
+                    fosSec["expectedShipped"],
+                    TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(ParseFosPacks(fosSec["shippedFieldOpsSuite"]), null, null));
+                AssertFosReport(
+                    fosSec["expectedDegraded"],
+                    TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(ParseFosPacks(fosSec["degradedFieldOpsSuite"]), null, null));
+                AssertFosReport(
+                    fosSec["expectedResourcesOnly"],
+                    TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(ParseFosPacks(fosSec["resourcesOnlyHalf"]), null, null));
+            }
         }
     }
 }
