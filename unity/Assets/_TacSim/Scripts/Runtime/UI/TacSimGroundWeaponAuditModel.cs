@@ -2,6 +2,7 @@
 // Mirrors crates/tacsim/src/definitions/weapon.rs loader checks and Web ground-weapon-audit.ts.
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -677,6 +678,431 @@ namespace TacSim.UI
             res.AfterScore = after.ReadinessScore;
             res.Summary = $"Healed ground weapon arsenal ({string.Join(", ", summaryParts)}): {beforeScore}% -> {after.ReadinessScore}% (Grade {after.Grade}).";
             return res;
+        }
+
+        // =========================================================================
+        // Multi-Pack Ground Weapon Arsenal Balance, Thermal Envelope & Range-Band
+        // Coverage Matrix (PR 267 / Engine #149)
+        // =========================================================================
+
+        public sealed class StudioGroundWeaponCatalogPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioGroundWeaponArsenalFinding
+        {
+            public string Severity = "error";
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioGroundWeaponArsenalRow
+        {
+            public string PackId = string.Empty;
+            public string EntryId = string.Empty;
+            public string Label = string.Empty;
+            public string Delivery = "direct";
+            public string RangeBracket = "close";
+            public int MaxRangeM;
+            public long CycleMs;
+            public double RoundsPerMinute;
+            public double HeatPerMinute;
+            public bool ThermalSustainable;
+            public string Ammunition = string.Empty;
+            public int HealthScore;
+            public int PackReadinessScore;
+            public bool PackReady;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public sealed class StudioCatalogWeaponArsenalReport
+        {
+            public int TotalPacks;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int TotalWeapons;
+            public int DirectCount;
+            public int BeamCount;
+            public int ThermalSustainableCount;
+            public int ThermalLimitedCount;
+            public int CloseRangeCount;
+            public int MediumRangeCount;
+            public int LongRangeCount;
+            public readonly List<string> CoveredRangeBrackets = new List<string>();
+            public readonly List<string> MissingRangeBrackets = new List<string>();
+            public readonly List<string> DistinctAmmunitionIds = new List<string>();
+            public int MinArsenalRangeM;
+            public int MaxArsenalRangeM;
+            public int AverageHealthScore;
+            public int ErrorCount;
+            public int WarningCount;
+            public int ArsenalScore;
+            public string Grade = "F";
+            public readonly List<StudioGroundWeaponArsenalRow> Weapons = new List<StudioGroundWeaponArsenalRow>();
+            public readonly List<StudioGroundWeaponArsenalFinding> Findings = new List<StudioGroundWeaponArsenalFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] AllRangeBrackets = { "close", "medium", "long" };
+
+        private static string ClassifyWeaponRangeBracket(int maxRangeM)
+        {
+            if (maxRangeM <= 1500) return "close";
+            if (maxRangeM <= 2500) return "medium";
+            return "long";
+        }
+
+        private static int RoundIntAwayArsenal(double v)
+        {
+            return v >= 0.0 ? (int)Math.Floor(v + 0.5) : -(int)Math.Floor(-v + 0.5);
+        }
+
+        private static string ComputeArsenalGrade(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        public static bool IsGroundWeaponPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            foreach (var kv in entries.AsObject())
+            {
+                if (kv.Value != null && kv.Value.IsObject &&
+                    kv.Value.Str("kind", string.Empty) == "weapon" &&
+                    kv.Value["def"].IsObject)
+                    return true;
+            }
+            return false;
+        }
+
+        private sealed class WeaponPackMeta
+        {
+            public string PackId = string.Empty;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool Ready;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public static StudioCatalogWeaponArsenalReport AuditCatalogWeaponArsenal(
+            IReadOnlyList<StudioGroundWeaponCatalogPackInput> inputs,
+            IReadOnlyList<string> knownAmmoIds = null)
+        {
+            var rep = new StudioCatalogWeaponArsenalReport();
+            var allAmmo = new HashSet<string>(StringComparer.Ordinal);
+            var weaponIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var labelOwners = new Dictionary<string, (string display, List<string> ids)>(StringComparer.Ordinal);
+            var packMetas = new List<WeaponPackMeta>();
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || !IsGroundWeaponPackDoc(input.Doc)) continue;
+
+                    var entriesObj = input.Doc["entries"].AsObject();
+                    var manifest = input.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : $"weapons_{i + 1}");
+
+                    var packReadiness = AnalyzePackReadiness(input.Doc, knownAmmoIds);
+                    packMetas.Add(new WeaponPackMeta
+                    {
+                        PackId = packId,
+                        ReadinessScore = packReadiness.ReadinessScore,
+                        Grade = packReadiness.Grade,
+                        Ready = packReadiness.ReadyForRelease,
+                        ErrorCount = packReadiness.WeaponErrorCount,
+                        WarningCount = packReadiness.WeaponWarningCount,
+                    });
+
+                    var weaponIds = new List<string>();
+                    foreach (var kv in entriesObj)
+                    {
+                        if (kv.Value != null && kv.Value.IsObject &&
+                            kv.Value.Str("kind", string.Empty) == "weapon" &&
+                            kv.Value["def"].IsObject)
+                            weaponIds.Add(kv.Key);
+                    }
+                    weaponIds.Sort(StringComparer.Ordinal);
+
+                    for (int wi = 0; wi < weaponIds.Count; wi++)
+                    {
+                        string eid = weaponIds[wi];
+                        var def = entriesObj[eid]["def"];
+                        var audit = Analyze(def);
+                        string rawLabel = def.Str("label", string.Empty).Trim();
+                        string label = string.IsNullOrEmpty(rawLabel) ? eid : rawLabel;
+                        string ammo = def.Str("ammunition", string.Empty).Trim();
+                        string bracket = ClassifyWeaponRangeBracket(audit.MaxRangeM);
+
+                        if (bracket == "close") rep.CloseRangeCount++;
+                        else if (bracket == "medium") rep.MediumRangeCount++;
+                        else rep.LongRangeCount++;
+
+                        if (!string.IsNullOrEmpty(ammo)) allAmmo.Add(ammo);
+
+                        if (!weaponIdOwners.TryGetValue(eid, out var idBucket))
+                        {
+                            idBucket = new List<string>();
+                            weaponIdOwners[eid] = idBucket;
+                        }
+                        idBucket.Add(packId);
+
+                        string lowerLabel = label.ToLowerInvariant();
+                        if (!labelOwners.TryGetValue(lowerLabel, out var lblBucket))
+                        {
+                            lblBucket = (label, new List<string>());
+                            labelOwners[lowerLabel] = lblBucket;
+                        }
+                        lblBucket.ids.Add(eid);
+
+                        rep.Weapons.Add(new StudioGroundWeaponArsenalRow
+                        {
+                            PackId = packId,
+                            EntryId = eid,
+                            Label = label,
+                            Delivery = audit.Delivery,
+                            RangeBracket = bracket,
+                            MaxRangeM = audit.MaxRangeM,
+                            CycleMs = audit.CycleMs,
+                            RoundsPerMinute = audit.RoundsPerMinute,
+                            HeatPerMinute = audit.HeatPerMinute,
+                            ThermalSustainable = audit.ThermalSustainable,
+                            Ammunition = ammo,
+                            HealthScore = audit.HealthScore,
+                            PackReadinessScore = packReadiness.ReadinessScore,
+                            PackReady = packReadiness.ReadyForRelease,
+                            ErrorCount = audit.ErrorCount,
+                            WarningCount = audit.WarningCount,
+                        });
+                    }
+                }
+            }
+
+            // Sort weakest-first deterministically
+            rep.Weapons.Sort((a, b) =>
+            {
+                int c = a.HealthScore.CompareTo(b.HealthScore);
+                if (c != 0) return c;
+                c = a.PackReadinessScore.CompareTo(b.PackReadinessScore);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.EntryId, b.EntryId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            packMetas.Sort((a, b) =>
+            {
+                int c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            int minRange = int.MaxValue;
+            int maxRange = 0;
+            int sumHealth = 0;
+            for (int i = 0; i < rep.Weapons.Count; i++)
+            {
+                var w = rep.Weapons[i];
+                if (w.Delivery == "beam") rep.BeamCount++;
+                else rep.DirectCount++;
+                if (w.ThermalSustainable) rep.ThermalSustainableCount++;
+                else rep.ThermalLimitedCount++;
+                if (w.MaxRangeM < minRange) minRange = w.MaxRangeM;
+                if (w.MaxRangeM > maxRange) maxRange = w.MaxRangeM;
+                sumHealth += w.HealthScore;
+            }
+
+            rep.TotalPacks = packMetas.Count;
+            for (int i = 0; i < packMetas.Count; i++)
+                if (packMetas[i].Ready) rep.ReadyPackCount++;
+            rep.BlockedPackCount = rep.TotalPacks - rep.ReadyPackCount;
+            rep.TotalWeapons = rep.Weapons.Count;
+            rep.MinArsenalRangeM = rep.TotalWeapons == 0 ? 0 : minRange;
+            rep.MaxArsenalRangeM = rep.TotalWeapons == 0 ? 0 : maxRange;
+            rep.AverageHealthScore = rep.TotalWeapons == 0 ? 0 : RoundIntAwayArsenal(sumHealth / (double)rep.TotalWeapons);
+
+            int BracketCount(string b) => b == "close" ? rep.CloseRangeCount : b == "medium" ? rep.MediumRangeCount : rep.LongRangeCount;
+            for (int i = 0; i < AllRangeBrackets.Length; i++)
+            {
+                string b = AllRangeBrackets[i];
+                if (BracketCount(b) > 0) rep.CoveredRangeBrackets.Add(b);
+                else rep.MissingRangeBrackets.Add(b);
+            }
+
+            rep.DistinctAmmunitionIds.AddRange(allAmmo);
+            rep.DistinctAmmunitionIds.Sort(StringComparer.Ordinal);
+
+            if (rep.TotalWeapons == 0)
+            {
+                rep.Findings.Add(new StudioGroundWeaponArsenalFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_WEAPON_ARSENAL",
+                    TargetId = "arsenal",
+                    Message = "No valid ground weapon packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < packMetas.Count; i++)
+                {
+                    var pm = packMetas[i];
+                    if (!pm.Ready)
+                    {
+                        rep.Findings.Add(new StudioGroundWeaponArsenalFinding
+                        {
+                            Severity = "error",
+                            Code = "WEAPON_PACK_NOT_READY",
+                            TargetId = pm.PackId,
+                            Message = $"Weapon pack '{pm.PackId}' is not release-ready (Grade {pm.Grade} {pm.ReadinessScore}%, {pm.ErrorCount}e/{pm.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedWids = new List<string>(weaponIdOwners.Keys);
+                sortedWids.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedWids.Count; i++)
+                {
+                    string wid = sortedWids[i];
+                    var owners = weaponIdOwners[wid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioGroundWeaponArsenalFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_WEAPON_ID",
+                            TargetId = wid,
+                            Message = $"Duplicate weapon entry '{wid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedLbls = new List<string>(labelOwners.Keys);
+                sortedLbls.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedLbls.Count; i++)
+                {
+                    string lk = sortedLbls[i];
+                    var bucket = labelOwners[lk];
+                    if (bucket.ids.Count > 1)
+                    {
+                        var sortedIds = new List<string>(bucket.ids);
+                        sortedIds.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioGroundWeaponArsenalFinding
+                        {
+                            Severity = "warning",
+                            Code = "DUPLICATE_WEAPON_LABEL",
+                            TargetId = sortedIds.Count > 0 ? sortedIds[0] : lk,
+                            Message = $"Duplicate weapon label '{bucket.display}' shared by: {string.Join(", ", sortedIds)}.",
+                        });
+                    }
+                }
+
+                if (rep.TotalWeapons >= 2)
+                {
+                    for (int i = 0; i < rep.MissingRangeBrackets.Count; i++)
+                    {
+                        string mb = rep.MissingRangeBrackets[i];
+                        rep.Findings.Add(new StudioGroundWeaponArsenalFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_RANGE_BRACKET",
+                            TargetId = mb,
+                            Message = $"Ground weapon arsenal has zero '{mb}' range-bracket weapons.",
+                        });
+                    }
+
+                    if (rep.DirectCount == 0 || rep.BeamCount == 0)
+                    {
+                        string present = rep.DirectCount > 0 ? "direct" : "beam";
+                        string absent = rep.DirectCount > 0 ? "beam" : "direct";
+                        rep.Findings.Add(new StudioGroundWeaponArsenalFinding
+                        {
+                            Severity = "warning",
+                            Code = "SINGLE_DELIVERY_ARSENAL",
+                            TargetId = "arsenal",
+                            Message = $"Ground weapon arsenal fields only '{present}' delivery mounts; add a '{absent}' weapon for tactical diversity.",
+                        });
+                    }
+                }
+
+                if (rep.ThermalSustainableCount == 0)
+                {
+                    rep.Findings.Add(new StudioGroundWeaponArsenalFinding
+                    {
+                        Severity = "warning",
+                        Code = "NO_THERMALLY_SUSTAINABLE_WEAPON",
+                        TargetId = "arsenal",
+                        Message = "Every ground weapon in the arsenal is heat-limited; include at least one thermally sustainable mount.",
+                    });
+                }
+            }
+
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") rep.ErrorCount++;
+                else rep.WarningCount++;
+            }
+
+            rep.ArsenalScore = rep.TotalWeapons == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
+            rep.Grade = ComputeArsenalGrade(rep.ArsenalScore);
+
+            rep.Summary = $"Weapon Arsenal Grade {rep.Grade} ({rep.ArsenalScore}%) · {rep.TotalWeapons} weapon(s) in {rep.TotalPacks} pack(s) · {rep.DirectCount} direct / {rep.BeamCount} beam · {rep.CoveredRangeBrackets.Count}/3 ranges · {rep.DistinctAmmunitionIds.Count} ammo · {rep.ErrorCount}e/{rep.WarningCount}w";
+
+            var sb = new StringBuilder();
+            sb.Append("## Ground Weapon Arsenal Balance & Range-Band Matrix\n\n");
+            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.ArsenalScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Arsenal:** {rep.TotalWeapons} weapon(s) across {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} release-ready) · avg health {rep.AverageHealthScore}%\n");
+            sb.Append($"- **Delivery & Thermal:** {rep.DirectCount} direct / {rep.BeamCount} beam · {rep.ThermalSustainableCount} thermally sustained / {rep.ThermalLimitedCount} heat-limited\n");
+            sb.Append($"- **Range Coverage:** {rep.CoveredRangeBrackets.Count}/3 ({(rep.CoveredRangeBrackets.Count > 0 ? string.Join(", ", rep.CoveredRangeBrackets) : "none")}) · span {rep.MinArsenalRangeM}–{rep.MaxArsenalRangeM} m\n");
+            sb.Append($"- **Ammunition Lines:** {rep.DistinctAmmunitionIds.Count} ({(rep.DistinctAmmunitionIds.Count > 0 ? string.Join(", ", rep.DistinctAmmunitionIds) : "none")})");
+
+            if (rep.Weapons.Count > 0)
+            {
+                sb.Append("\n\n### Weapon Matrix (Weakest First)\n\n");
+                sb.Append("| Weapon | Delivery | Bracket | Max Range | Cycle | Thermal | Ammo | Health |\n");
+                sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |");
+                for (int i = 0; i < rep.Weapons.Count; i++)
+                {
+                    var w = rep.Weapons[i];
+                    string ammoCol = string.IsNullOrEmpty(w.Ammunition) ? "none" : w.Ammunition;
+                    sb.Append($"\n| `{w.EntryId}` ({w.Label}) | {w.Delivery} | {w.RangeBracket} | {w.MaxRangeM} m | {w.CycleMs} ms | {(w.ThermalSustainable ? "Sustained" : "Heat-limited")} | {ammoCol} | {w.HealthScore}% |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                sb.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    sb.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = sb.ToString();
+            return rep;
         }
     }
 }

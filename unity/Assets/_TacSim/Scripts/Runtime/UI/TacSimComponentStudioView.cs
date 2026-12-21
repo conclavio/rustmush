@@ -71,6 +71,7 @@ namespace TacSim.UI
         public TacSimSpaceMountBallisticsModel.StudioSpaceMountPackReadinessReport LastSpaceMountPackReadiness { get; private set; }
         public StudioGroundWeaponAuditReport LastGroundWeaponAudit { get; private set; }
         public TacSimGroundWeaponAuditModel.StudioGroundWeaponPackReadinessReport LastGroundWeaponPackReadiness { get; private set; }
+        public TacSimGroundWeaponAuditModel.StudioCatalogWeaponArsenalReport LastCatalogWeaponArsenal { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
         public TacSimSensorEwMatrixModel.StudioSensorEwPackReadinessReport LastSensorEwPackReadiness { get; private set; }
         public TacSimSensorEwMatrixModel.StudioSensorEnvelopeReport LastSensorEnvelope { get; private set; }
@@ -532,6 +533,15 @@ namespace TacSim.UI
                 var wAudit = TacSimGroundWeaponAuditModel.Analyze(def);
                 LastGroundWeaponAudit = wAudit;
                 LastGroundWeaponPackReadiness = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(_doc);
+                string activeWeaponPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_weapons") : "active_weapons";
+                LastCatalogWeaponArsenal = TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(new[]
+                {
+                    new TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput
+                    {
+                        PackId = string.IsNullOrEmpty(activeWeaponPackId) ? "active_weapons" : activeWeaponPackId,
+                        Doc = _doc,
+                    },
+                });
                 LastWeaponComparison = TacSimWeaponCompareModel.CompareWeaponDefs(
                     def,
                     def.Str("label", _entryId),
@@ -554,7 +564,7 @@ namespace TacSim.UI
                 _telemetryText.text =
                     $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m ({wAudit.ArenaDiagonalPct}% arena)  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
                     $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms ({wAudit.EngagedPulsesPerCycle:0.#} pulses){loadPart}  |  Health: {wAudit.HealthScore}%{arsenalPart}" +
-                    cmpPart + thermalPart;
+                    cmpPart + thermalPart + $"\n{LastCatalogWeaponArsenal.Summary}";
                 _chartTitleText.text = "WEAPON 1-SIGMA DISPERSION & HIT PROBABILITY BY RANGE BAND";
                 double maxDisp = 1.0;
                 for (int i = 0; i < bal.Bands.Count; i++)

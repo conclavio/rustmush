@@ -214,12 +214,33 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, view.LastGroundWeaponPackReadiness.ReadinessScore);
                 Assert.AreEqual("A", view.LastGroundWeaponPackReadiness.Grade);
                 Assert.IsTrue(view.LastGroundWeaponPackReadiness.ReadyForRelease);
+                Assert.IsNotNull(view.LastCatalogWeaponArsenal);
+                Assert.AreEqual(1, view.LastCatalogWeaponArsenal.TotalWeapons);
+                Assert.AreEqual(1, view.LastCatalogWeaponArsenal.BeamCount);
                 Assert.IsFalse(view.TriggerHealGroundWeaponArsenal().Changed);
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
+        }
+
+        [Test]
+        public void AuditCatalogWeaponArsenal_ReportsEmptyWhenNoWeaponPacks()
+        {
+            var empty = TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(new[]
+            {
+                new TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput
+                {
+                    PackId = "other.json",
+                    Doc = JsonNode.Parse(@"{""manifest"":{""id"":""x""},""entries"":{}}"),
+                },
+            });
+            Assert.AreEqual(0, empty.TotalWeapons);
+            Assert.AreEqual(0, empty.ArsenalScore);
+            Assert.AreEqual("F", empty.Grade);
+            Assert.AreEqual(1, empty.ErrorCount);
+            Assert.AreEqual("EMPTY_WEAPON_ARSENAL", empty.Findings[0].Code);
         }
     }
 }

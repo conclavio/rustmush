@@ -810,3 +810,400 @@ export function healGroundWeaponPack(
     summary: `Healed ground weapon arsenal (${summaryParts.join(", ")}): ${beforeScore}% -> ${after.readinessScore}% (Grade ${after.grade}).`,
   };
 }
+
+// =========================================================================
+// Multi-Pack Ground Weapon Arsenal Balance, Thermal Envelope & Range-Band
+// Coverage Matrix (PR 267 / Engine #149)
+// =========================================================================
+
+export type GroundWeaponRangeBracket = "close" | "medium" | "long";
+
+export type GroundWeaponArsenalFindingCode =
+  | "EMPTY_WEAPON_ARSENAL"
+  | "WEAPON_PACK_NOT_READY"
+  | "DUPLICATE_WEAPON_ID"
+  | "DUPLICATE_WEAPON_LABEL"
+  | "MISSING_RANGE_BRACKET"
+  | "SINGLE_DELIVERY_ARSENAL"
+  | "NO_THERMALLY_SUSTAINABLE_WEAPON";
+
+export interface GroundWeaponCatalogPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface GroundWeaponArsenalFinding {
+  severity: "error" | "warning";
+  code: GroundWeaponArsenalFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface GroundWeaponArsenalRow {
+  packId: string;
+  entryId: string;
+  label: string;
+  delivery: "direct" | "beam";
+  rangeBracket: GroundWeaponRangeBracket;
+  maxRangeM: number;
+  cycleMs: number;
+  roundsPerMinute: number;
+  heatPerMinute: number;
+  thermalSustainable: boolean;
+  ammunition: string;
+  healthScore: number;
+  packReadinessScore: number;
+  packReady: boolean;
+  errorCount: number;
+  warningCount: number;
+}
+
+export interface CatalogWeaponArsenalReport {
+  totalPacks: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  totalWeapons: number;
+  directCount: number;
+  beamCount: number;
+  thermalSustainableCount: number;
+  thermalLimitedCount: number;
+  rangeBracketCounts: Record<GroundWeaponRangeBracket, number>;
+  coveredRangeBrackets: GroundWeaponRangeBracket[];
+  missingRangeBrackets: GroundWeaponRangeBracket[];
+  distinctAmmunitionIds: string[];
+  minArsenalRangeM: number;
+  maxArsenalRangeM: number;
+  averageHealthScore: number;
+  errorCount: number;
+  warningCount: number;
+  arsenalScore: number;
+  grade: GroundWeaponArsenalGrade;
+  weapons: GroundWeaponArsenalRow[];
+  findings: GroundWeaponArsenalFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const ALL_RANGE_BRACKETS: readonly GroundWeaponRangeBracket[] = ["close", "medium", "long"];
+
+function classifyWeaponRangeBracket(maxRangeM: number): GroundWeaponRangeBracket {
+  if (maxRangeM <= 1500) return "close";
+  if (maxRangeM <= 2500) return "medium";
+  return "long";
+}
+
+function roundIntAwayArsenal(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function arsenalGradeForScore(score: number): GroundWeaponArsenalGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+/** Returns true if `doc` contains at least one `kind: "weapon"` rules entry. */
+export function isGroundWeaponPackDoc(doc: JsonValue | null | undefined): boolean {
+  const root = asRecord(doc);
+  const entries = asRecord(root?.entries);
+  if (!entries) return false;
+  for (const val of Object.values(entries)) {
+    const rec = asRecord(val);
+    if (rec && String(rec.kind ?? "") === "weapon" && asRecord(rec.def)) return true;
+  }
+  return false;
+}
+
+/**
+ * Audits a multi-pack ground weapon arsenal across range brackets
+ * (`close` <= 1500 m, `medium` 1501..2500 m, `long` > 2500 m), delivery modes
+ * (`direct` vs `beam`), thermal sustainability, ammunition diversity,
+ * cross-pack duplicate weapon IDs/labels, and pack readiness.
+ */
+export function auditCatalogWeaponArsenal(
+  inputs: readonly GroundWeaponCatalogPackInput[],
+  knownAmmoIds: ReadonlyArray<string> = [],
+): CatalogWeaponArsenalReport {
+  const weapons: GroundWeaponArsenalRow[] = [];
+  const rangeBracketCounts: Record<GroundWeaponRangeBracket, number> = {
+    close: 0,
+    medium: 0,
+    long: 0,
+  };
+  const allAmmo = new Set<string>();
+  const weaponIdOwners = new Map<string, string[]>();
+  const labelOwners = new Map<string, { display: string; ids: string[] }>();
+
+  interface PackMeta {
+    packId: string;
+    readinessScore: number;
+    grade: string;
+    ready: boolean;
+    errorCount: number;
+    warningCount: number;
+  }
+  const packMetas: PackMeta[] = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (!input || !isGroundWeaponPackDoc(input.doc)) continue;
+
+    const root = asRecord(input.doc)!;
+    const entriesObj = asRecord(root.entries)!;
+    const manifest = asRecord(root.manifest);
+    const manifestId = manifest && typeof manifest.id === "string" ? manifest.id.trim() : "";
+    const trimmedPackId = (input.packId ?? "").trim();
+    const packId = trimmedPackId || manifestId || `weapons_${i + 1}`;
+
+    const packReadiness = analyzeGroundWeaponPackReadiness(input.doc, knownAmmoIds);
+    packMetas.push({
+      packId,
+      readinessScore: packReadiness.readinessScore,
+      grade: packReadiness.grade,
+      ready: packReadiness.readyForRelease,
+      errorCount: packReadiness.weaponErrorCount,
+      warningCount: packReadiness.weaponWarningCount,
+    });
+
+    const weaponIds = Object.keys(entriesObj)
+      .filter((eid) => {
+        const rec = asRecord(entriesObj[eid]);
+        return rec !== null && String(rec.kind ?? "") === "weapon" && asRecord(rec.def) !== null;
+      })
+      .sort(compareWeaponOrdinal);
+
+    for (const eid of weaponIds) {
+      const def = asRecord(asRecord(entriesObj[eid])?.def)!;
+      const audit = auditGroundWeaponDef(def as JsonValue);
+      const rawLabel = typeof def.label === "string" ? def.label.trim() : "";
+      const label = rawLabel || eid;
+      const ammo = typeof def.ammunition === "string" ? def.ammunition.trim() : "";
+      const bracket = classifyWeaponRangeBracket(audit.maxRangeM);
+
+      rangeBracketCounts[bracket] += 1;
+      if (ammo) allAmmo.add(ammo);
+
+      const idBucket = weaponIdOwners.get(eid) ?? [];
+      idBucket.push(packId);
+      weaponIdOwners.set(eid, idBucket);
+
+      const lowerLabel = label.toLowerCase();
+      const lblBucket = labelOwners.get(lowerLabel) ?? { display: label, ids: [] };
+      lblBucket.ids.push(eid);
+      labelOwners.set(lowerLabel, lblBucket);
+
+      weapons.push({
+        packId,
+        entryId: eid,
+        label,
+        delivery: audit.delivery,
+        rangeBracket: bracket,
+        maxRangeM: audit.maxRangeM,
+        cycleMs: audit.cycleMs,
+        roundsPerMinute: audit.roundsPerMinute,
+        heatPerMinute: audit.heatPerMinute,
+        thermalSustainable: audit.thermalSustainable,
+        ammunition: ammo,
+        healthScore: audit.healthScore,
+        packReadinessScore: packReadiness.readinessScore,
+        packReady: packReadiness.readyForRelease,
+        errorCount: audit.errorCount,
+        warningCount: audit.warningCount,
+      });
+    }
+  }
+
+  // Sort weakest-first deterministically
+  weapons.sort(
+    (a, b) =>
+      a.healthScore - b.healthScore ||
+      a.packReadinessScore - b.packReadinessScore ||
+      compareWeaponOrdinal(a.entryId, b.entryId) ||
+      compareWeaponOrdinal(a.packId, b.packId),
+  );
+
+  packMetas.sort(
+    (a, b) => a.readinessScore - b.readinessScore || compareWeaponOrdinal(a.packId, b.packId),
+  );
+
+  let directCount = 0;
+  let beamCount = 0;
+  let thermalSustainableCount = 0;
+  let thermalLimitedCount = 0;
+  let minRange = Number.POSITIVE_INFINITY;
+  let maxRange = 0;
+  let sumHealth = 0;
+
+  for (const w of weapons) {
+    if (w.delivery === "beam") beamCount += 1;
+    else directCount += 1;
+    if (w.thermalSustainable) thermalSustainableCount += 1;
+    else thermalLimitedCount += 1;
+    if (w.maxRangeM < minRange) minRange = w.maxRangeM;
+    if (w.maxRangeM > maxRange) maxRange = w.maxRangeM;
+    sumHealth += w.healthScore;
+  }
+
+  const totalPacks = packMetas.length;
+  const readyPackCount = packMetas.filter((p) => p.ready).length;
+  const blockedPackCount = totalPacks - readyPackCount;
+  const totalWeapons = weapons.length;
+  const minArsenalRangeM = totalWeapons === 0 ? 0 : minRange;
+  const maxArsenalRangeM = totalWeapons === 0 ? 0 : maxRange;
+  const averageHealthScore =
+    totalWeapons === 0 ? 0 : roundIntAwayArsenal(sumHealth / totalWeapons);
+
+  const coveredRangeBrackets = ALL_RANGE_BRACKETS.filter((b) => rangeBracketCounts[b] > 0);
+  const missingRangeBrackets = ALL_RANGE_BRACKETS.filter((b) => rangeBracketCounts[b] === 0);
+  const distinctAmmunitionIds = Array.from(allAmmo).sort(compareWeaponOrdinal);
+
+  const findings: GroundWeaponArsenalFinding[] = [];
+  if (totalWeapons === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_WEAPON_ARSENAL",
+      targetId: "arsenal",
+      message: "No valid ground weapon packs were supplied to audit.",
+    });
+  } else {
+    for (const pm of packMetas) {
+      if (!pm.ready) {
+        findings.push({
+          severity: "error",
+          code: "WEAPON_PACK_NOT_READY",
+          targetId: pm.packId,
+          message: `Weapon pack '${pm.packId}' is not release-ready (Grade ${pm.grade} ${pm.readinessScore}%, ${pm.errorCount}e/${pm.warningCount}w).`,
+        });
+      }
+    }
+
+    const sortedWeaponIds = Array.from(weaponIdOwners.keys()).sort(compareWeaponOrdinal);
+    for (const wid of sortedWeaponIds) {
+      const owners = weaponIdOwners.get(wid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(compareWeaponOrdinal);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_WEAPON_ID",
+          targetId: wid,
+          message: `Duplicate weapon entry '${wid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    const sortedLabels = Array.from(labelOwners.keys()).sort(compareWeaponOrdinal);
+    for (const lk of sortedLabels) {
+      const bucket = labelOwners.get(lk)!;
+      if (bucket.ids.length > 1) {
+        const sortedIds = [...bucket.ids].sort(compareWeaponOrdinal);
+        findings.push({
+          severity: "warning",
+          code: "DUPLICATE_WEAPON_LABEL",
+          targetId: sortedIds[0] ?? lk,
+          message: `Duplicate weapon label '${bucket.display}' shared by: ${sortedIds.join(", ")}.`,
+        });
+      }
+    }
+
+    if (totalWeapons >= 2) {
+      for (const mb of missingRangeBrackets) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_RANGE_BRACKET",
+          targetId: mb,
+          message: `Ground weapon arsenal has zero '${mb}' range-bracket weapons.`,
+        });
+      }
+      if (directCount === 0 || beamCount === 0) {
+        const present = directCount > 0 ? "direct" : "beam";
+        const absent = directCount > 0 ? "beam" : "direct";
+        findings.push({
+          severity: "warning",
+          code: "SINGLE_DELIVERY_ARSENAL",
+          targetId: "arsenal",
+          message: `Ground weapon arsenal fields only '${present}' delivery mounts; add a '${absent}' weapon for tactical diversity.`,
+        });
+      }
+    }
+
+    if (thermalSustainableCount === 0) {
+      findings.push({
+        severity: "warning",
+        code: "NO_THERMALLY_SUSTAINABLE_WEAPON",
+        targetId: "arsenal",
+        message:
+          "Every ground weapon in the arsenal is heat-limited; include at least one thermally sustainable mount.",
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const arsenalScore =
+    totalWeapons === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
+  const grade = arsenalGradeForScore(arsenalScore);
+
+  const summary = `Weapon Arsenal Grade ${grade} (${arsenalScore}%) · ${totalWeapons} weapon(s) in ${totalPacks} pack(s) · ${directCount} direct / ${beamCount} beam · ${coveredRangeBrackets.length}/3 ranges · ${distinctAmmunitionIds.length} ammo · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Ground Weapon Arsenal Balance & Range-Band Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${arsenalScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Arsenal:** ${totalWeapons} weapon(s) across ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready) · avg health ${averageHealthScore}%`,
+    `- **Delivery & Thermal:** ${directCount} direct / ${beamCount} beam · ${thermalSustainableCount} thermally sustained / ${thermalLimitedCount} heat-limited`,
+    `- **Range Coverage:** ${coveredRangeBrackets.length}/3 (${coveredRangeBrackets.length > 0 ? coveredRangeBrackets.join(", ") : "none"}) · span ${minArsenalRangeM}–${maxArsenalRangeM} m`,
+    `- **Ammunition Lines:** ${distinctAmmunitionIds.length} (${distinctAmmunitionIds.length > 0 ? distinctAmmunitionIds.join(", ") : "none"})`,
+  ];
+
+  if (weapons.length > 0) {
+    mdLines.push(
+      "",
+      "### Weapon Matrix (Weakest First)",
+      "",
+      "| Weapon | Delivery | Bracket | Max Range | Cycle | Thermal | Ammo | Health |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |",
+    );
+    for (const w of weapons) {
+      mdLines.push(
+        `| \`${w.entryId}\` (${w.label}) | ${w.delivery} | ${w.rangeBracket} | ${w.maxRangeM} m | ${w.cycleMs} ms | ${w.thermalSustainable ? "Sustained" : "Heat-limited"} | ${w.ammunition || "none"} | ${w.healthScore}% |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalPacks,
+    readyPackCount,
+    blockedPackCount,
+    totalWeapons,
+    directCount,
+    beamCount,
+    thermalSustainableCount,
+    thermalLimitedCount,
+    rangeBracketCounts,
+    coveredRangeBrackets,
+    missingRangeBrackets,
+    distinctAmmunitionIds,
+    minArsenalRangeM,
+    maxArsenalRangeM,
+    averageHealthScore,
+    errorCount,
+    warningCount,
+    arsenalScore,
+    grade,
+    weapons,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

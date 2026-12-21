@@ -11547,6 +11547,100 @@ namespace TacSim.Tests
                     wpwSec["expectedCyclic"],
                     TacSimPrReadinessModel.PlanWorkspacePrWaves(ParseWpwFiles(wpwSec["cyclicRefusedOversizedFiles"]), maxFilesPerWave: 2, splitByDomain: true));
             }
+
+            // Multi-Pack Ground Weapon Arsenal Balance, Thermal Envelope & Range-Band Coverage Matrix (engine #149)
+            {
+                var gwaSec = fx["catalogWeaponArsenalMatrix"];
+                List<TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput> ParseGwaPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertGwaStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertGwaReport(JsonNode expGwa, TacSimGroundWeaponAuditModel.StudioCatalogWeaponArsenalReport actGwa)
+                {
+                    Assert.AreEqual(expGwa.Int("totalPacks", -1), actGwa.TotalPacks);
+                    Assert.AreEqual(expGwa.Int("readyPackCount", -1), actGwa.ReadyPackCount);
+                    Assert.AreEqual(expGwa.Int("blockedPackCount", -1), actGwa.BlockedPackCount);
+                    Assert.AreEqual(expGwa.Int("totalWeapons", -1), actGwa.TotalWeapons);
+                    Assert.AreEqual(expGwa.Int("directCount", -1), actGwa.DirectCount);
+                    Assert.AreEqual(expGwa.Int("beamCount", -1), actGwa.BeamCount);
+                    Assert.AreEqual(expGwa.Int("thermalSustainableCount", -1), actGwa.ThermalSustainableCount);
+                    Assert.AreEqual(expGwa.Int("thermalLimitedCount", -1), actGwa.ThermalLimitedCount);
+                    Assert.AreEqual(expGwa["rangeBracketCounts"].Int("close", -1), actGwa.CloseRangeCount);
+                    Assert.AreEqual(expGwa["rangeBracketCounts"].Int("medium", -1), actGwa.MediumRangeCount);
+                    Assert.AreEqual(expGwa["rangeBracketCounts"].Int("long", -1), actGwa.LongRangeCount);
+                    AssertGwaStringList(expGwa["coveredRangeBrackets"], actGwa.CoveredRangeBrackets);
+                    AssertGwaStringList(expGwa["missingRangeBrackets"], actGwa.MissingRangeBrackets);
+                    AssertGwaStringList(expGwa["distinctAmmunitionIds"], actGwa.DistinctAmmunitionIds);
+                    Assert.AreEqual(expGwa.Int("minArsenalRangeM", -1), actGwa.MinArsenalRangeM);
+                    Assert.AreEqual(expGwa.Int("maxArsenalRangeM", -1), actGwa.MaxArsenalRangeM);
+                    Assert.AreEqual(expGwa.Int("averageHealthScore", -1), actGwa.AverageHealthScore);
+                    Assert.AreEqual(expGwa.Int("errorCount", -1), actGwa.ErrorCount);
+                    Assert.AreEqual(expGwa.Int("warningCount", -1), actGwa.WarningCount);
+                    Assert.AreEqual(expGwa.Int("arsenalScore", -1), actGwa.ArsenalScore);
+                    Assert.AreEqual(expGwa.Str("grade", ""), actGwa.Grade);
+                    Assert.AreEqual(expGwa.Str("summary", ""), actGwa.Summary);
+                    Assert.AreEqual(expGwa.Str("markdownReport", ""), actGwa.MarkdownReport);
+
+                    var expWpns = expGwa["weapons"].AsArray();
+                    Assert.AreEqual(expWpns.Count, actGwa.Weapons.Count);
+                    for (int wi = 0; wi < expWpns.Count; wi++)
+                    {
+                        var ew = expWpns[wi];
+                        var aw = actGwa.Weapons[wi];
+                        Assert.AreEqual(ew.Str("packId", ""), aw.PackId);
+                        Assert.AreEqual(ew.Str("entryId", ""), aw.EntryId);
+                        Assert.AreEqual(ew.Str("label", ""), aw.Label);
+                        Assert.AreEqual(ew.Str("delivery", ""), aw.Delivery);
+                        Assert.AreEqual(ew.Str("rangeBracket", ""), aw.RangeBracket);
+                        Assert.AreEqual(ew.Int("maxRangeM", -1), aw.MaxRangeM);
+                        Assert.AreEqual(ew.Long("cycleMs", -1), aw.CycleMs);
+                        Assert.AreEqual(ew.Double("roundsPerMinute", -1), aw.RoundsPerMinute, 1e-6);
+                        Assert.AreEqual(ew.Double("heatPerMinute", -1), aw.HeatPerMinute, 1e-6);
+                        Assert.AreEqual(ew.Bool("thermalSustainable", false), aw.ThermalSustainable);
+                        Assert.AreEqual(ew.Str("ammunition", ""), aw.Ammunition);
+                        Assert.AreEqual(ew.Int("healthScore", -1), aw.HealthScore);
+                        Assert.AreEqual(ew.Int("packReadinessScore", -1), aw.PackReadinessScore);
+                        Assert.AreEqual(ew.Bool("packReady", false), aw.PackReady);
+                        Assert.AreEqual(ew.Int("errorCount", -1), aw.ErrorCount);
+                        Assert.AreEqual(ew.Int("warningCount", -1), aw.WarningCount);
+                    }
+
+                    var expFinds = expGwa["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actGwa.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actGwa.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actGwa.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actGwa.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actGwa.Findings[fi].Message);
+                    }
+                }
+
+                AssertGwaReport(
+                    gwaSec["expectedBalanced"],
+                    TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(ParseGwaPacks(gwaSec["balancedArsenal"])));
+                AssertGwaReport(
+                    gwaSec["expectedDegraded"],
+                    TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(ParseGwaPacks(gwaSec["degradedArsenal"])));
+            }
         }
     }
 }
