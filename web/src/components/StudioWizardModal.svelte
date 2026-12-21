@@ -10,6 +10,7 @@
     buildNewCorridorDraft,
     buildNewEncounterDraft,
     buildNewLookDraft,
+    buildNewMindDoctrineDraft,
     buildNewQuestPackDraft,
     buildNewRegionBiomeDraft,
     buildNewStationDraft,
@@ -21,6 +22,7 @@
     type ComponentArchetype,
     type CorridorArchetype,
     type EncounterArchetype,
+    type MindDoctrineArchetype,
     type QuestPackArchetype,
     type RegionBiomeArchetype,
     type StationArchetype,
@@ -49,7 +51,8 @@
     | "arena"
     | "encounter"
     | "cast"
-    | "region";
+    | "region"
+    | "mind";
 
   interface GoodDraftRow {
     id: number;
@@ -140,6 +143,10 @@
   let regionArchetype = $state<RegionBiomeArchetype>("regolith_crater_basin");
   let regionBody = $state<string>("vesta");
   let regionResolutionCm = $state<number>(1000);
+
+  // Mind Doctrine Triad fields
+  let mindArchetype = $state<MindDoctrineArchetype>("skirmish_picket");
+  let mindPublisher = $state<string>("house");
 
   // Unit Look fields
   let lookUnitId = $state<string>("tacsim.unit.vanguard_tank");
@@ -266,7 +273,9 @@
                         ? "vesta_hub"
                         : domain === "region"
                           ? "vesta_basin"
-                          : "custom_component",
+                          : domain === "mind"
+                            ? "iron_picket"
+                            : "custom_component",
     );
     if (domain === "station") {
       const files = [
@@ -367,6 +376,25 @@
           id: `region.${clean}`,
           repoPath: `atlas/region.${clean}.json`,
           exists: isExisting(`region.${clean}`, `atlas/region.${clean}.json`),
+        },
+      ];
+    }
+    if (domain === "mind") {
+      return [
+        {
+          id: `tacsim.mind.${clean}`,
+          repoPath: `minds/house/${clean}.manifest.json`,
+          exists: isExisting(`tacsim.mind.${clean}`, `minds/house/${clean}.manifest.json`),
+        },
+        {
+          id: `tacsim.mind.${clean}.envelope`,
+          repoPath: `minds/house/${clean}.envelope.json`,
+          exists: isExisting(`tacsim.mind.${clean}.envelope`, `minds/house/${clean}.envelope.json`),
+        },
+        {
+          id: `tacsim.mind.${clean}.script`,
+          repoPath: `minds/house/${clean}.rhai`,
+          exists: isExisting(`tacsim.mind.${clean}.script`, `minds/house/${clean}.rhai`),
         },
       ];
     }
@@ -483,6 +511,13 @@
           archetype: regionArchetype,
           body: regionBody,
           groundResolutionCm: regionResolutionCm,
+        });
+      } else if (domain === "mind") {
+        result = buildNewMindDoctrineDraft({
+          slug,
+          label: title,
+          archetype: mindArchetype,
+          publisher: mindPublisher,
         });
       } else {
         result = buildNewComponentDraft({
@@ -642,6 +677,11 @@
       regionArchetype = "regolith_crater_basin";
       regionBody = "vesta";
       regionResolutionCm = 1000;
+    } else if (next === "mind") {
+      slug = "iron_picket";
+      title = "Iron Picket";
+      mindArchetype = "skirmish_picket";
+      mindPublisher = "house";
     } else {
       slug = "rail_75";
       title = "75 mm railgun";
@@ -772,6 +812,15 @@
           groundResolutionCm: regionResolutionCm,
         }),
       );
+    } else if (domain === "mind") {
+      onGenerate(
+        buildNewMindDoctrineDraft({
+          slug,
+          label: title,
+          archetype: mindArchetype,
+          publisher: mindPublisher,
+        }),
+      );
     } else {
       onGenerate(
         buildNewComponentDraft({
@@ -878,6 +927,14 @@
       onclick={() => switchDomain("region")}
     >
       New Region Biome
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={domain === "mind"}
+      onclick={() => switchDomain("mind")}
+    >
+      New Mind Doctrine
     </button>
   </div>
 
@@ -1281,6 +1338,19 @@
       <label class="field-label">
         <span>Ground Resolution (cm)</span>
         <input type="number" min="50" max="10000" step="50" bind:value={regionResolutionCm} />
+      </label>
+    {:else if domain === "mind"}
+      <label class="field-label">
+        <span>Mind Doctrine Archetype</span>
+        <select bind:value={mindArchetype}>
+          <option value="skirmish_picket">Skirmish Picket (Class I · 1500 ops · 2 presets)</option>
+          <option value="armored_vanguard">Armored Vanguard (Class II · 3000 ops · 3 presets)</option>
+          <option value="command_overwatch">Command Overwatch (Class III · 4500 ops · 4 presets)</option>
+        </select>
+      </label>
+      <label class="field-label">
+        <span>Publisher Namespace</span>
+        <input type="text" bind:value={mindPublisher} />
       </label>
     {:else}
       <label class="field-label">

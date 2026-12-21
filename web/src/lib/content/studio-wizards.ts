@@ -22,6 +22,7 @@ import {
   CANONICAL_2350_BANNED_TERMS,
   CANONICAL_2350_POV_RULES,
 } from "./region-biome-audit";
+import { CANONICAL_MIND_ABI, sha256HexUtf8 } from "./mind-envelope-studio";
 import {
   applySpriteSheetToDoc,
   buildStarterSpriteSheet,
@@ -49,6 +50,7 @@ export type ArenaArchetype = "crossroads_skirmish" | "twin_ridge_assault" | "pro
 export type EncounterArchetype = "frontier_skirmish" | "convoy_interdiction" | "heavy_raider_gauntlet";
 export type CastPackArchetype = "station_operations" | "trade_consortium" | "frontier_garrison";
 export type RegionBiomeArchetype = "regolith_crater_basin" | "orbital_belt_cluster" | "canyon_ice_shelf";
+export type MindDoctrineArchetype = "skirmish_picket" | "armored_vanguard" | "command_overwatch";
 
 export interface WizardGeneratedFile {
   id: string;
@@ -2725,6 +2727,412 @@ export function buildNewRegionBiomeDraft(opts: {
     },
     companions: [],
     summary: `Generated ${arch} region biome ${label} (${repoPath}, ${localities.length} localities, ${areaKm2} km2).`,
+  };
+}
+
+/**
+ * Generate a complete, canonical-ABI, SHA-256-synced 3-file Tactical Mind Doctrine
+ * triad (`minds/house/<slug>.manifest.json` + `<slug>.envelope.json` + `<slug>.rhai`)
+ * across Core Class I (`skirmish_picket`, 1500 ops), Class II (`armored_vanguard`,
+ * 3000 ops), and Class III (`command_overwatch`, 4500 ops) that scores Grade A 100%
+ * across Mind Suite Readiness, Triad Auditor, Fleet Matrix, and Wizard Quality Preview
+ * (PR 261 / Engine #143).
+ */
+export function buildNewMindDoctrineDraft(opts: {
+  slug: string;
+  label: string;
+  archetype: MindDoctrineArchetype;
+  publisher?: string;
+}): WizardResult {
+  const slug = sanitizeSlug(opts.slug, "iron_picket");
+  const label = opts.label.trim() || "Iron Picket";
+  const publisher = sanitizeSlug(opts.publisher ?? "house", "house");
+  const arch: MindDoctrineArchetype =
+    opts.archetype === "armored_vanguard" || opts.archetype === "command_overwatch"
+      ? opts.archetype
+      : "skirmish_picket";
+
+  const packId = `tacsim.mind.${slug}`;
+  const manifestPath = `minds/house/${slug}.manifest.json`;
+  const envelopePath = `minds/house/${slug}.envelope.json`;
+  const scriptPath = `minds/house/${slug}.rhai`;
+  const contentId = `${publisher}.${slug}`;
+
+  const declaredClass =
+    arch === "command_overwatch" ? "III" : arch === "armored_vanguard" ? "II" : "I";
+  const opsCeiling =
+    arch === "command_overwatch" ? 4500 : arch === "armored_vanguard" ? 3000 : 1500;
+
+  let scriptSource: string;
+  let functions: string[];
+  let memoryKeys: string[];
+  let profiles: Array<{ name: string; behavior: string }>;
+  let envelopeDoc: JsonValue;
+
+  if (arch === "command_overwatch") {
+    functions = ["select_contact", "execute_fire", "think"];
+    memoryKeys = ["phase", "salvos"];
+    profiles = [
+      { name: "Command", behavior: "Balanced long-range engagement with stealth emission control." },
+      { name: "Overwatch", behavior: "Extended sensor watch and long stand-off firing discipline." },
+      { name: "Reserve", behavior: "Conservative single-round defense at maximum stand-off." },
+      { name: "Suppress", behavior: "High-cadence four-round salvos with active sensors." },
+    ];
+    scriptSource = [
+      "fn select_contact(v, max_range) {",
+      "    let foe = best_hostile(v);",
+      "    if foe != () && range_to(v, foe.id) <= max_range {",
+      "        return foe;",
+      "    }",
+      "    return ();",
+      "}",
+      "",
+      "fn execute_fire(v, foe, stand_off, burst_cap) {",
+      "    lock(foe.id);",
+      "    let goal = stand_off_cell(v, foe.id, stand_off);",
+      "    if goal != () { goto(goal); }",
+      "    if !would_overheat(v) {",
+      "        this.salvos = burst_cap;",
+      "        fire(0, burst_cap);",
+      "        trace(\"overwatch_fire\");",
+      "    }",
+      "}",
+      "",
+      "fn think(v, c) {",
+      "    let max_range = c.get(\"engage_range_m\");",
+      "    let stand_off = c.get(\"stand_off_m\");",
+      "    let burst_cap = c.get(\"burst_cap\");",
+      "    let stealth = c.get(\"use_emcon\");",
+      "    let foe = select_contact(v, max_range);",
+      "    if foe != () {",
+      "        emcon(stealth);",
+      "        this.phase = \"engage\";",
+      "        execute_fire(v, foe, stand_off, burst_cap);",
+      "        return;",
+      "    }",
+      "    emcon(false);",
+      "    this.phase = \"overwatch\";",
+      "    hold();",
+      "}",
+    ].join("\n");
+    envelopeDoc = {
+      declared_class: "III",
+      mind_abi: CANONICAL_MIND_ABI,
+      presets: {
+        Command: { burst_cap: 2, engage_range_m: 1000, stand_off_m: 500, use_emcon: true },
+        Overwatch: { burst_cap: 2, engage_range_m: 1400, stand_off_m: 700, use_emcon: true },
+        Reserve: { burst_cap: 1, engage_range_m: 700, stand_off_m: 800, use_emcon: true },
+        Suppress: { burst_cap: 4, engage_range_m: 1100, stand_off_m: 400, use_emcon: false },
+      },
+      schema: {
+        sections: [
+          {
+            fields: [
+              {
+                id: "engage_range_m",
+                label: "Engagement Range",
+                widget: {
+                  default: 1000,
+                  help: "Maximum target distance to initiate lock and fire.",
+                  kind: "slider",
+                  max: 1600,
+                  min: 300,
+                  scale: 1,
+                  step: 50,
+                  unit: "m",
+                },
+              },
+              {
+                id: "stand_off_m",
+                label: "Stand-Off Distance",
+                widget: {
+                  default: 500,
+                  help: "Desired maneuvering distance from locked contact.",
+                  kind: "slider",
+                  max: 900,
+                  min: 150,
+                  scale: 1,
+                  step: 50,
+                  unit: "m",
+                },
+              },
+            ],
+            id: "helm",
+            label: "Positioning & Range",
+            station: "helm",
+          },
+          {
+            fields: [
+              {
+                id: "burst_cap",
+                label: "Salvo Burst Cap",
+                widget: {
+                  default: 2,
+                  help: "Maximum rounds fired per thermal cycle.",
+                  kind: "slider",
+                  max: 4,
+                  min: 1,
+                  scale: 1,
+                  step: 1,
+                  unit: "rds",
+                },
+              },
+              {
+                id: "use_emcon",
+                label: "Stealth Emission Control",
+                widget: {
+                  default: true,
+                  help: "Suppress active emissions during engagement.",
+                  kind: "toggle",
+                },
+              },
+            ],
+            id: "weapons",
+            label: "Fire Control & Sensors",
+            station: "weapons",
+          },
+        ],
+      },
+    };
+  } else if (arch === "armored_vanguard") {
+    functions = ["engage_foe", "think"];
+    memoryKeys = ["phase", "salvos"];
+    profiles = [
+      { name: "Assault", behavior: "Close-range three-round push against frontline armor." },
+      { name: "Guard", behavior: "Single-round standoff defense holding ground." },
+      { name: "Vanguard", behavior: "Balanced two-round maneuver drill at mid range." },
+    ];
+    scriptSource = [
+      "fn engage_foe(v, foe, stand_off, burst_cap) {",
+      "    lock(foe.id);",
+      "    let goal = stand_off_cell(v, foe.id, stand_off);",
+      "    if goal != () { goto(goal); }",
+      "    if !would_overheat(v) {",
+      "        this.salvos = burst_cap;",
+      "        fire(0, burst_cap);",
+      "        trace(\"vanguard_salvo\");",
+      "    }",
+      "}",
+      "",
+      "fn think(v, c) {",
+      "    let max_range = c.get(\"engage_range_m\");",
+      "    let stand_off = c.get(\"stand_off_m\");",
+      "    let burst_cap = c.get(\"burst_cap\");",
+      "    let foe = best_hostile(v);",
+      "    if foe != () && range_to(v, foe.id) <= max_range {",
+      "        this.phase = \"engage\";",
+      "        engage_foe(v, foe, stand_off, burst_cap);",
+      "        return;",
+      "    }",
+      "    this.phase = \"hold\";",
+      "    hold();",
+      "}",
+    ].join("\n");
+    envelopeDoc = {
+      declared_class: "II",
+      mind_abi: CANONICAL_MIND_ABI,
+      presets: {
+        Assault: { burst_cap: 3, engage_range_m: 900, stand_off_m: 200 },
+        Guard: { burst_cap: 1, engage_range_m: 600, stand_off_m: 450 },
+        Vanguard: { burst_cap: 2, engage_range_m: 750, stand_off_m: 300 },
+      },
+      schema: {
+        sections: [
+          {
+            fields: [
+              {
+                id: "engage_range_m",
+                label: "Engagement Range",
+                widget: {
+                  default: 750,
+                  help: "Maximum hostile distance to initiate engagement.",
+                  kind: "slider",
+                  max: 1200,
+                  min: 200,
+                  scale: 1,
+                  step: 50,
+                  unit: "m",
+                },
+              },
+              {
+                id: "stand_off_m",
+                label: "Stand-Off Distance",
+                widget: {
+                  default: 300,
+                  help: "Preferred fighting separation from hostile hull.",
+                  kind: "slider",
+                  max: 700,
+                  min: 100,
+                  scale: 1,
+                  step: 50,
+                  unit: "m",
+                },
+              },
+            ],
+            id: "helm",
+            label: "Positioning & Range",
+            station: "helm",
+          },
+          {
+            fields: [
+              {
+                id: "burst_cap",
+                label: "Salvo Burst Cap",
+                widget: {
+                  default: 2,
+                  help: "Maximum rounds fired per volley.",
+                  kind: "slider",
+                  max: 3,
+                  min: 1,
+                  scale: 1,
+                  step: 1,
+                  unit: "rds",
+                },
+              },
+            ],
+            id: "weapons",
+            label: "Fire Control",
+            station: "weapons",
+          },
+        ],
+      },
+    };
+  } else {
+    functions = ["pick_target", "think"];
+    memoryKeys = ["phase"];
+    profiles = [
+      { name: "Picket", behavior: "Compact Class I perimeter watch with disciplined single-round fire." },
+      { name: "Screen", behavior: "Wider screening reach with deeper stand-off margin." },
+    ];
+    scriptSource = [
+      "fn pick_target(v, max_range) {",
+      "    let foe = best_hostile(v);",
+      "    if foe != () && range_to(v, foe.id) <= max_range {",
+      "        return foe;",
+      "    }",
+      "    return ();",
+      "}",
+      "",
+      "fn think(v, c) {",
+      "    let max_range = c.get(\"engage_range_m\");",
+      "    let stand_off = c.get(\"stand_off_m\");",
+      "    let foe = pick_target(v, max_range);",
+      "    if foe != () {",
+      "        this.phase = \"engage\";",
+      "        lock(foe.id);",
+      "        let goal = stand_off_cell(v, foe.id, stand_off);",
+      "        if goal != () { goto(goal); }",
+      "        if !would_overheat(v) { fire(0, 1); }",
+      "        trace(\"picket_fire\");",
+      "        return;",
+      "    }",
+      "    this.phase = \"watch\";",
+      "    hold();",
+      "}",
+    ].join("\n");
+    envelopeDoc = {
+      declared_class: "I",
+      mind_abi: CANONICAL_MIND_ABI,
+      presets: {
+        Picket: { engage_range_m: 600, stand_off_m: 350 },
+        Screen: { engage_range_m: 800, stand_off_m: 450 },
+      },
+      schema: {
+        sections: [
+          {
+            fields: [
+              {
+                id: "engage_range_m",
+                label: "Engagement Range",
+                widget: {
+                  default: 600,
+                  help: "Maximum hostile distance to lock and engage.",
+                  kind: "slider",
+                  max: 1000,
+                  min: 200,
+                  scale: 1,
+                  step: 50,
+                  unit: "m",
+                },
+              },
+              {
+                id: "stand_off_m",
+                label: "Stand-Off Distance",
+                widget: {
+                  default: 350,
+                  help: "Desired maneuvering separation from locked target.",
+                  kind: "slider",
+                  max: 600,
+                  min: 100,
+                  scale: 1,
+                  step: 50,
+                  unit: "m",
+                },
+              },
+            ],
+            id: "helm",
+            label: "Positioning & Range",
+            station: "helm",
+          },
+        ],
+      },
+    };
+  }
+
+  const sourceBytes = new TextEncoder().encode(scriptSource).length;
+  const sourceSha256 = sha256HexUtf8(scriptSource);
+  const envelopeCanonicalText = JSON.stringify(envelopeDoc, null, 2) + "\n";
+  const envelopeSha256 = sha256HexUtf8(envelopeCanonicalText);
+
+  const manifestDoc: JsonValue = {
+    name: label,
+    content_id: contentId,
+    content_version: 1,
+    status: "unfiled_combat_content",
+    declared_class: declaredClass,
+    ops_ceiling: opsCeiling,
+    mind_abi: CANONICAL_MIND_ABI,
+    source_sha256: sourceSha256,
+    source_bytes: sourceBytes,
+    envelope_sha256: envelopeSha256,
+    profiles,
+    memory_keys: memoryKeys,
+    functions,
+    authoring_choices: `Provisional ${label} Class ${declaredClass} tactical doctrine defaults generated by Content Studio.`,
+    authority: "Source, envelope, and manifest draft only; requires house review and filing prior to live distribution.",
+  };
+
+  const scriptDoc: JsonValue = {
+    kind: "mind_script",
+    repo_path: scriptPath,
+    source: scriptSource,
+  };
+
+  return {
+    primary: {
+      id: packId,
+      repoPath: manifestPath,
+      tab: "components",
+      doc: manifestDoc,
+      registrationSnippet: newPackRegistrationSnippet(packId, manifestPath),
+    },
+    companions: [
+      {
+        id: `${packId}.envelope`,
+        repoPath: envelopePath,
+        tab: "components",
+        doc: envelopeDoc,
+        registrationSnippet: newPackRegistrationSnippet(`${packId}.envelope`, envelopePath),
+      },
+      {
+        id: `${packId}.script`,
+        repoPath: scriptPath,
+        tab: "components",
+        doc: scriptDoc,
+        registrationSnippet: newPackRegistrationSnippet(`${packId}.script`, scriptPath),
+      },
+    ],
+    summary: `Generated ${arch} mind doctrine triad ${label} (Class ${declaredClass}, ${opsCeiling} ops, ${profiles.length} presets, 3 files).`,
   };
 }
 

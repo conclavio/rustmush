@@ -393,4 +393,30 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.primary.repoPath).toBe("atlas/region.vesta_basin.json");
     expect(res.summary).toContain("2 localities");
   });
+
+  it("switches to New Mind Doctrine domain, previews Grade A 100%, and stages 3-file triad (PR 261)", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      onGenerate,
+      onClose: vi.fn(),
+      catalog: sampleCatalog(),
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Mind Doctrine" }));
+    expect(screen.getByLabelText("Mind Doctrine Archetype")).toBeTruthy();
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.change(screen.getByLabelText("Mind Doctrine Archetype"), {
+      target: { value: "command_overwatch" },
+    });
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.tab).toBe("components");
+    expect(res.primary.repoPath).toBe("minds/house/iron_picket.manifest.json");
+    expect(res.companions).toHaveLength(2);
+    expect(res.summary).toContain("Class III, 4500 ops, 4 presets, 3 files");
+  });
 });

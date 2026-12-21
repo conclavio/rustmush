@@ -18146,5 +18146,103 @@
       "summary": "Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w",
       "markdownMatrix": "## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n- **Score:** Grade F (0%) — 5 error(s), 5 warning(s)\n- **Canonical ABI:** `rhai=1.26.0;api=10;stock=3` (1/2 aligned, 1 drifted)\n- **Triads & Readiness:** 0/2 complete triad(s) · 0/2 fleet-ready · avg readiness 76%\n- **Core Class Coverage:** 1/3 (missing: Class I, Class III)\n\n### Core Class Tier Coverage\n\n| Class | Ops Cap | Doctrines | Status |\n| :---: | :---: | :---: | :---: |\n| Class I | 1500 | 0 | Missing |\n| Class II | 3000 | 2 | Covered |\n| Class III | 4500 | 0 | Missing |\n\n### Doctrine Matrix (Weakest First)\n\n| Doctrine | Class | Ops | ABI | Triad | Presets | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `broken_beta` | II | 9000 | OK | Partial | 0 | C (66%) |\n| `legacy_alpha` | II | 3000 | Drifted | Partial | 1 | B (85%) |\n\n### Findings\n\n- **[WARNING / PARTIAL_TRIAD_BUNDLE]** Doctrine 'broken_beta' is missing triad sibling(s): envelope, script.\n- **[ERROR / DOCTRINE_READINESS_ERRORS]** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[ERROR / ABI_VERSION_DRIFT]** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[ERROR / CLASS_MISMATCH_IN_BUNDLE]** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[WARNING / PARTIAL_TRIAD_BUNDLE]** Doctrine 'legacy_alpha' is missing triad sibling(s): script.\n- **[ERROR / DOCTRINE_READINESS_ERRORS]** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[ERROR / DUPLICATE_CONTENT_ID]** Duplicate content_id 'house.dup_id' shared by broken_beta, legacy_alpha.\n- **[WARNING / DUPLICATE_DOCTRINE_NAME]** Duplicate doctrine name shared by broken_beta, legacy_alpha.\n- **[WARNING / MISSING_CLASS_TIER_COVERAGE]** Fleet mind catalog has zero Class I (1500 ops) doctrines.\n- **[WARNING / MISSING_CLASS_TIER_COVERAGE]** Fleet mind catalog has zero Class III (4500 ops) doctrines."
     }
+  },
+  "mindDoctrineCreationWizard": {
+    "cases": [
+      {
+        "slug": "iron_picket",
+        "label": "Iron Picket",
+        "archetype": "skirmish_picket",
+        "publisher": "house",
+        "expected": {
+          "packId": "tacsim.mind.iron_picket",
+          "repoPath": "minds/house/iron_picket.manifest.json",
+          "envelopeRepoPath": "minds/house/iron_picket.envelope.json",
+          "scriptRepoPath": "minds/house/iron_picket.rhai",
+          "summary": "Generated skirmish_picket mind doctrine triad Iron Picket (Class I, 1500 ops, 2 presets, 3 files).",
+          "declaredClass": "I",
+          "opsCeiling": 1500,
+          "sourceBytes": 610,
+          "sourceSha256": "150198725959f3869a83f023791ecaf331695ba702ac9f4eda2d82a511ad75ac",
+          "envelopeSha256": "271fd16023dc584465d10fba8d18a43037d249a97ce0aa58eb0d562cc2589608",
+          "manifestReadinessScore": 100,
+          "manifestGrade": "A",
+          "manifestErrors": 0,
+          "manifestWarnings": 0,
+          "envelopeReadinessScore": 100,
+          "scriptReadinessScore": 100,
+          "triadScore": 100,
+          "triadErrors": 0,
+          "triadWarnings": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      },
+      {
+        "slug": "cobalt_vanguard",
+        "label": "Cobalt Vanguard",
+        "archetype": "armored_vanguard",
+        "publisher": "meridiani",
+        "expected": {
+          "packId": "tacsim.mind.cobalt_vanguard",
+          "repoPath": "minds/house/cobalt_vanguard.manifest.json",
+          "envelopeRepoPath": "minds/house/cobalt_vanguard.envelope.json",
+          "scriptRepoPath": "minds/house/cobalt_vanguard.rhai",
+          "summary": "Generated armored_vanguard mind doctrine triad Cobalt Vanguard (Class II, 3000 ops, 3 presets, 3 files).",
+          "declaredClass": "II",
+          "opsCeiling": 3000,
+          "sourceBytes": 653,
+          "sourceSha256": "2589fdfe5e1ce2b3518021052af1463770f97a10d400307f70599e63787f5f5c",
+          "envelopeSha256": "431516990fbf5b94acec7a6a0e3c853eb2406f7ef0213403c214c09161352775",
+          "manifestReadinessScore": 100,
+          "manifestGrade": "A",
+          "manifestErrors": 0,
+          "manifestWarnings": 0,
+          "envelopeReadinessScore": 100,
+          "scriptReadinessScore": 100,
+          "triadScore": 100,
+          "triadErrors": 0,
+          "triadWarnings": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      },
+      {
+        "slug": "aegis_overwatch",
+        "label": "Aegis Overwatch",
+        "archetype": "command_overwatch",
+        "publisher": "tycho",
+        "expected": {
+          "packId": "tacsim.mind.aegis_overwatch",
+          "repoPath": "minds/house/aegis_overwatch.manifest.json",
+          "envelopeRepoPath": "minds/house/aegis_overwatch.envelope.json",
+          "scriptRepoPath": "minds/house/aegis_overwatch.rhai",
+          "summary": "Generated command_overwatch mind doctrine triad Aegis Overwatch (Class III, 4500 ops, 4 presets, 3 files).",
+          "declaredClass": "III",
+          "opsCeiling": 4500,
+          "sourceBytes": 883,
+          "sourceSha256": "1d75627ff8f472a901ceeb987f3789c6de9542f0d8dfafb46948d9f809668637",
+          "envelopeSha256": "8c520b07253e8c48c1cb857290814f6b0085236b6e8b0a0ccf210bfad838c23e",
+          "manifestReadinessScore": 100,
+          "manifestGrade": "A",
+          "manifestErrors": 0,
+          "manifestWarnings": 0,
+          "envelopeReadinessScore": 100,
+          "scriptReadinessScore": 100,
+          "triadScore": 100,
+          "triadErrors": 0,
+          "triadWarnings": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      }
+    ],
+    "expectedCombinedFleetSummary": "Mind Fleet Grade A (100%) · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w",
+    "expectedCombinedFleetScore": 100,
+    "expectedCombinedFleetGrade": "A",
+    "expectedCombinedCoveredClasses": 3
   }
 }
