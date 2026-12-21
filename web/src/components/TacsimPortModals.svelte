@@ -652,6 +652,8 @@
     buildInventoryPoolGuardRulesAdvisor,
     buildTacticsUnitBoundsRulesAdvisor,
     buildTacticsUnitViewProjectionRulesAdvisor,
+    buildSimMovementCustodyPreimageRulesAdvisor,
+    buildSimStructuralTransitionDriverRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4520,6 +4522,12 @@
   );
   const liveTacticsUnitViewProjectionRules = $derived(
     buildTacticsUnitViewProjectionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimMovementCustodyPreimageRules = $derived(
+    buildSimMovementCustodyPreimageRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimStructuralTransitionDriverRules = $derived(
+    buildSimStructuralTransitionDriverRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25375,6 +25383,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsUnitViewProjectionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Movement Custody Preimage Read (512 Objects · 128 KiB Digest)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimMovementCustodyPreimageRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimMovementCustodyPreimageRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimMovementCustodyPreimageRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics to sim movement custody preimage read 512 objects 4096 records 128 kib digest 4 custody flags sim only requester and guard state digest verification rules">
+                  <div class="order-card-head">
+                    <strong>Movement Custody Read</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimMovementCustodyPreimageRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimMovementCustodyPreimageRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>7 Structural Transitions &amp; 16 Boot-Registered Domain Drivers</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimStructuralTransitionDriverRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimStructuralTransitionDriverRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimStructuralTransitionDriverRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sim 7 structural transitions plan before apply sealed moving carrier subtrees exclusive en route vs placed state and max 16 boot registered domain drivers rules">
+                  <div class="order-card-head">
+                    <strong>Transitions &amp; Drivers</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimStructuralTransitionDriverRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimStructuralTransitionDriverRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

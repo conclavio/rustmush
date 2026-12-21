@@ -577,6 +577,8 @@ import {
   buildInventoryPoolGuardRulesAdvisor,
   buildTacticsUnitBoundsRulesAdvisor,
   buildTacticsUnitViewProjectionRulesAdvisor,
+  buildSimMovementCustodyPreimageRulesAdvisor,
+  buildSimStructuralTransitionDriverRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13004,5 +13006,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(viw.checkTvCommand).toBe("+tv");
     expect(viw.checkShipCommand).toBe("+ship");
     expect(viw.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave YM: exposes Tactics->Sim movement custody preimage (512 objects, 4,096 records, 128 KiB, 4 flags) and 7 structural transitions + 16 domain drivers rules", () => {
+    // 1. Tactics-to-Sim Movement Custody Preimage Read
+    const mcv = buildSimMovementCustodyPreimageRulesAdvisor({});
+    expect(mcv.status).toBe("sim_movement_custody_preimage_rules_ready");
+    expect(mcv.maxMovementCustodyObjects).toBe(512);
+    expect(mcv.maxMovementCustodyRecords).toBe(4096);
+    expect(mcv.maxMovementCustodyBytes).toBe(131072);
+    expect(mcv.factBooleanFieldsCount).toBe(4);
+    expect(mcv.maxTextBudgetBytes).toBe(65536);
+    expect(mcv.maxSingleStringBytes).toBe(1024);
+    expect(mcv.restrictedStrictlyToSimRequesterWithGuardDigestCheck).toBe(true);
+    expect(mcv.refusesHeldOocDeployedOrIcCustodiedObjects).toBe(true);
+    expect(mcv.rules).toHaveLength(3);
+    expect(mcv.checkShipCommand).toBe("+ship");
+    expect(mcv.checkTvCommand).toBe("+tv");
+    expect(mcv.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Structural Transition Plan-Apply & 16 Domain Drivers
+    const trn = buildSimStructuralTransitionDriverRulesAdvisor({});
+    expect(trn.status).toBe("sim_structural_transition_driver_rules_ready");
+    expect(trn.transitionKindsCount).toBe(7);
+    expect(trn.maxDomainDrivers).toBe(16);
+    expect(trn.planBeforeApplyGuaranteesZeroMutationOnRefusal).toBe(true);
+    expect(trn.movingCarrierSubtreeSealedAgainstBoundaryCrossings).toBe(true);
+    expect(trn.passiveDriverReservedAndDuplicateRegistrationRefused).toBe(true);
+    expect(trn.rules).toHaveLength(3);
+    expect(trn.checkShipCommand).toBe("+ship");
+    expect(trn.checkTvCommand).toBe("+tv");
+    expect(trn.checkChartCommand).toBe("+chart");
   });
 });
