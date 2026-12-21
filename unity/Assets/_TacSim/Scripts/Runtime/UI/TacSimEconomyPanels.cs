@@ -2022,6 +2022,15 @@ namespace TacSim.UI
         private Button _rlyBilCoopBtn;
         public UnderwritingPreMoneyCapacityRulesPlan LatestUnderwritingPreMoneyCapacityRules { get; private set; }
         public RelayBillingGraceRulesPlan LatestRelayBillingGraceRules { get; private set; }
+        // Wave UJ (PR 171): Underwriting Precommit Custody Fence + Conduct Qualification Proof
+        private Button _uwFncShipBtn;
+        private Button _uwFncCreditBtn;
+        private Button _uwFncMarketBtn;
+        private Button _uwQlfMindsBtn;
+        private Button _uwQlfShipBtn;
+        private Button _uwQlfMarketBtn;
+        public UnderwritingPrecommitFenceRulesPlan LatestUnderwritingPrecommitFenceRules { get; private set; }
+        public UnderwritingConductQualificationRulesPlan LatestUnderwritingConductQualificationRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4114,6 +4123,12 @@ namespace TacSim.UI
                 "rly_bil_fleet" => _rlyBilFleetBtn,
                 "rly_bil_credit" => _rlyBilCreditBtn,
                 "rly_bil_coop" => _rlyBilCoopBtn,
+                "uw_fnc_ship" => _uwFncShipBtn,
+                "uw_fnc_credit" => _uwFncCreditBtn,
+                "uw_fnc_market" => _uwFncMarketBtn,
+                "uw_qlf_minds" => _uwQlfMindsBtn,
+                "uw_qlf_ship" => _uwQlfShipBtn,
+                "uw_qlf_market" => _uwQlfMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6649,6 +6664,14 @@ namespace TacSim.UI
             _rlyBilFleetBtn = null;
             _rlyBilCreditBtn = null;
             _rlyBilCoopBtn = null;
+            LatestUnderwritingPrecommitFenceRules = null;
+            LatestUnderwritingConductQualificationRules = null;
+            _uwFncShipBtn = null;
+            _uwFncCreditBtn = null;
+            _uwFncMarketBtn = null;
+            _uwQlfMindsBtn = null;
+            _uwQlfShipBtn = null;
+            _uwQlfMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12711,6 +12734,14 @@ namespace TacSim.UI
             _rlyBilFleetBtn = null;
             _rlyBilCreditBtn = null;
             _rlyBilCoopBtn = null;
+            LatestUnderwritingPrecommitFenceRules = null;
+            LatestUnderwritingConductQualificationRules = null;
+            _uwFncShipBtn = null;
+            _uwFncCreditBtn = null;
+            _uwFncMarketBtn = null;
+            _uwQlfMindsBtn = null;
+            _uwQlfShipBtn = null;
+            _uwQlfMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19627,6 +19658,37 @@ namespace TacSim.UI
                 SetRect(_rlyBilCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rlyBilCoopBtn = CreateButton(bilcUi.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bilCoopCmdUi));
                 SetRect(_rlyBilCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UJ (PR 171): Underwriting Precommit Custody Fence + Conduct Qualification Proof
+                LatestUnderwritingPrecommitFenceRules = TacSimEconomyParsers.BuildUnderwritingPrecommitFenceRulesAdvisor(tradeForIndustry);
+                var fncUj = LatestUnderwritingPrecommitFenceRules;
+                var fnccUj = CreateCardRow(_industryOrderCardsRoot, "UnderwritingPrecommitFenceCard", new Color(0.24f, 0.18f, 0.24f, 0.96f), 40f);
+                var fnclUj = CreateText(fnccUj.transform, $"[PRECOMMIT FENCE: {fncUj.StatusLabel}] {fncUj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fnclUj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string fncShipCmdUj = fncUj.CheckShipCommand;
+                string fncCreditCmdUj = fncUj.CheckCreditCommand;
+                string fncMarketCmdUj = fncUj.CheckMarketCommand;
+                _uwFncShipBtn = CreateButton(fnccUj.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fncShipCmdUj));
+                SetRect(_uwFncShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _uwFncCreditBtn = CreateButton(fnccUj.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fncCreditCmdUj));
+                SetRect(_uwFncCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _uwFncMarketBtn = CreateButton(fnccUj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fncMarketCmdUj));
+                SetRect(_uwFncMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestUnderwritingConductQualificationRules = TacSimEconomyParsers.BuildUnderwritingConductQualificationRulesAdvisor(tradeForIndustry);
+                var qlfUj = LatestUnderwritingConductQualificationRules;
+                var qlfcUj = CreateCardRow(_industryOrderCardsRoot, "UnderwritingConductQualificationCard", new Color(0.18f, 0.22f, 0.28f, 0.96f), 40f);
+                var qlflUj = CreateText(qlfcUj.transform, $"[CONDUCT QUAL: {qlfUj.StatusLabel}] {qlfUj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(qlflUj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string qlfMindsCmdUj = qlfUj.CheckMindsCommand;
+                string qlfShipCmdUj = qlfUj.CheckShipCommand;
+                string qlfMarketCmdUj = qlfUj.CheckMarketCommand;
+                _uwQlfMindsBtn = CreateButton(qlfcUj.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(qlfMindsCmdUj));
+                SetRect(_uwQlfMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _uwQlfShipBtn = CreateButton(qlfcUj.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qlfShipCmdUj));
+                SetRect(_uwQlfShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _uwQlfMarketBtn = CreateButton(qlfcUj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qlfMarketCmdUj));
+                SetRect(_uwQlfMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

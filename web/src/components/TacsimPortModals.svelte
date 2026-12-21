@@ -438,6 +438,8 @@
     buildUnderwritingPolicyChainRulesAdvisor,
     buildUnderwritingPreMoneyCapacityRulesAdvisor,
     buildRelayBillingGraceRulesAdvisor,
+    buildUnderwritingPrecommitFenceRulesAdvisor,
+    buildUnderwritingConductQualificationRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3664,6 +3666,12 @@
   );
   const liveRelayBillingGraceRules = $derived(
     buildRelayBillingGraceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnderwritingPrecommitFenceRules = $derived(
+    buildUnderwritingPrecommitFenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnderwritingConductQualificationRules = $derived(
+    buildUnderwritingConductQualificationRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19383,6 +19391,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayBillingGraceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Underwriting Precommit Custody &amp; Current-Issuer Fence</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnderwritingPrecommitFenceRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingPrecommitFenceRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingPrecommitFenceRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="underwriting precommit fence three intents refusal only stale gate live departure close custody issuer readiness and conduct proof rules">
+                  <div class="order-card-head">
+                    <strong>Precommit Custody Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnderwritingPrecommitFenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingPrecommitFenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Underwriting Conduct Qualification &amp; Single-Profile Proof</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnderwritingConductQualificationRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingConductQualificationRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingConductQualificationRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="underwriting conduct qualification sixteen selectors escort transit roles roll proof and single governed scripted profile rules">
+                  <div class="order-card-head">
+                    <strong>Conduct Qualification Proof</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnderwritingConductQualificationRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingConductQualificationRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

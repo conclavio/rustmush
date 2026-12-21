@@ -44116,3 +44116,127 @@ export function buildRelayBillingGraceRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface UnderwritingPrecommitFenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnderwritingPrecommitFenceRulesPlan {
+  checkedIntentVariantsCount: number;
+  refusalOnlyReturnsStaleOnDrift: boolean;
+  rechecksDepartureOrCloseLiveAtPrecommit: boolean;
+  verifiesIssuerReferencesAndPayerAccountsFresh: boolean;
+  rechecksCurrentConductTrialProofWhenPresent: boolean;
+  rules: UnderwritingPrecommitFenceRuleRow[];
+  status: "underwriting_precommit_fence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildUnderwritingPrecommitFenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnderwritingPrecommitFenceRulesPlan {
+  const rules: UnderwritingPrecommitFenceRuleRow[] = [
+    {
+      id: "refusal_only_precommit_intent_and_token_match",
+      label: "Refusal-Only HostCheck Verifies Action, Commit Token, Actor & 3 Intent Variants",
+      valueText: "3 intents (Quote, Bind, Terminal) · exact host.lookup pointer & fields · returns Stale on any drift",
+      detail: "Captured privately inside Roll owner preparation, HostCheck verifies that the prepared action, commit_token, actor, and live host lookup still match the captured Quote, Bind, or Terminal intent identically—returning PublicationError::Stale on any drift.",
+    },
+    {
+      id: "live_departure_and_close_custody_recheck_at_precommit",
+      label: "Live Departure & Close Custody Recheck Before Commit Lands",
+      valueText: "Quote/Bind -> departure.recheck(world) · Terminal -> close.recheck(world) · stale transitions blocked",
+      detail: "At precommit, Quote and Bind intents re-verify live departure custody against the world while Terminal intents re-verify the audited close proof so superseded or invalidated transitions can never commit.",
+    },
+    {
+      id: "fresh_issuer_references_payer_account_and_conduct_proof_check",
+      label: "Fresh Issuer Readiness, Hull/Zone References, Payer Account & Conduct Proof",
+      valueText: "Re-validates issuer, hull/zone defs, payer accounts, and proof.check_current(ctx) atomically",
+      detail: "Before clearing precommit, HostCheck re-validates current issuer readiness, referenced hull and zone definitions, live payer account standing, and any attached ConductTrialProof against the current context.",
+    },
+  ];
+  return {
+    checkedIntentVariantsCount: 3,
+    refusalOnlyReturnsStaleOnDrift: true,
+    rechecksDepartureOrCloseLiveAtPrecommit: true,
+    verifiesIssuerReferencesAndPayerAccountsFresh: true,
+    rechecksCurrentConductTrialProofWhenPresent: true,
+    rules,
+    status: "underwriting_precommit_fence_rules_ready",
+    statusLabel: "3 Intents (Quote/Bind/Terminal) · Refusal-Only Stale Gate · Live Departure/Close & Issuer Recheck",
+    advisoryNote:
+      "Underwriting installs a refusal-only HostCheck fence inside Roll owner preparation that rejects stale action/token/intent drift across Quote, Bind, and Terminal transitions, re-checks live departure or close custody, and re-verifies issuer readiness, hull/zone definitions, payer accounts, and active conduct trial proofs.",
+    checkShipCommand: "+ship",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface UnderwritingConductQualificationRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnderwritingConductQualificationRulesPlan {
+  maxProductSelectionsAndApprovalsPerProduct: number;
+  safeConductRolesCount: number;
+  requiresSingleSelectedGovernedScriptedProfile: boolean;
+  decodedApprovalAloneNeverPublishesWithoutRollProof: boolean;
+  multiProfileCatalogPresenceInsufficient: boolean;
+  rules: UnderwritingConductQualificationRuleRow[];
+  status: "underwriting_conduct_qualification_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildUnderwritingConductQualificationRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnderwritingConductQualificationRulesPlan {
+  const rules: UnderwritingConductQualificationRuleRow[] = [
+    {
+      id: "bounded_sixteen_product_and_trial_selectors_with_roll_proof",
+      label: "Bounded 1..=16 Product & Trial Selectors Requiring Real Roll ConductReader Proof",
+      valueText: "Max 16 products & 16 unique trials/product · exact 1:1 keys · decoded approvals alone cannot publish",
+      detail: "Conduct qualification caps configurations at 16 approved products and 16 distinct trial tokens per product with exact 1:1 product digest keys; decoded approval records are inert data until backed by opaque historical/current proofs from ConductReader.",
+    },
+    {
+      id: "full_approved_identity_and_two_safe_conduct_roles",
+      label: "Full Approved Identity Verification Across 2 Safe-Conduct Roles (Escort & Transit)",
+      valueText: "Matches charter, line, filed, revision, certification receipt, trial digest, profile, manifest & role",
+      detail: "Both publication and retained boot checks verify charter, line, filed, revision, certification receipt digest, role trial digest, profile name, manifest, and safe-conduct role (Escort or Transit) identically.",
+    },
+    {
+      id: "single_selected_governed_scripted_profile_execution_proof",
+      label: "Single Selected Governed Scripted Profile Required — Multi-Profile Catalog Rejected",
+      valueText: "governed && SealEngine::Scripted && identity == requested && cards.selected.len() == 1",
+      detail: "Launch qualification inspects the actual departure seal and demands a governed Scripted mind whose identity matches the requested mind with exactly 1 selected profile matching the approval—a matching profile sitting inside a multi-profile catalog never qualifies.",
+    },
+  ];
+  return {
+    maxProductSelectionsAndApprovalsPerProduct: 16,
+    safeConductRolesCount: 2,
+    requiresSingleSelectedGovernedScriptedProfile: true,
+    decodedApprovalAloneNeverPublishesWithoutRollProof: true,
+    multiProfileCatalogPresenceInsufficient: true,
+    rules,
+    status: "underwriting_conduct_qualification_rules_ready",
+    statusLabel: "Max 16 Selectors · 2 Roles (Escort/Transit) · Real Roll Proof · Single Governed Scripted Profile",
+    advisoryNote:
+      "Underwriting conduct qualification caps selectors at 16 products and 16 unique trials per product across Escort and Transit roles, refuses decoded approvals lacking real Roll ConductReader proofs, and requires a governed Scripted departure seal with exactly 1 selected matching profile (multi-profile catalogs do not qualify).",
+    checkMindsCommand: "+minds",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}
