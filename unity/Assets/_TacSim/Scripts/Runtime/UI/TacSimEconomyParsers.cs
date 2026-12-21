@@ -35378,6 +35378,62 @@ namespace TacSim.UI
             plan.Rules.Add(new InventoryIndivisibleLotHoldRuleRow { Id = "only_matching_holder_may_release_relocate_or_consume_held_lot", Label = "Only Matching Holder May Release, Relocate (Same ID) or Consume Held Lot", ValueText = "3 holder-only ops (release_lot, relocate_held, consume_held) · Relocate preserves exact LotId", Detail = "No external path can steal or split a held lot: only the recorded holder may release it in place, relocate it to a buyer preserving its exact LotId on sale, or consume it during component fitting." });
             return plan;
         }
+
+        public static IndustryCompositionSeamsRulesPlan BuildIndustryCompositionSeamsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryCompositionSeamsRulesPlan
+            {
+                CompositionSeamsCount = 4,
+                MaxTenureClaimsPerBlock = 4,
+                MaxTenureSummaryBytes = 200,
+                MaxTenureGameBytes = 1024,
+                ReceiptMaxBytes = 96,
+                UnwiredSeamsFailClosedOrNoOp = true,
+                HandleCellCarriesCapabilityNeverAuthority = true,
+                SystemOpeningReserveStaysStaffOnly = true,
+                Status = "industry_composition_seams_rules_ready",
+                StatusLabel = "4 Fail-Closed Seams · 4 Claims/Block · 200B/1,024B Tenure · 96B Receipt",
+                AdvisoryNote = "Industry's 4 composition seams (SystemOpener, ExternalDraws, JurisdictionAuthority, TenureAuthority) fail closed when unwired, capping block tenure acts at 4 claims, 200B summary, 1,024B game payload, and 1..=96B replay receipts while keeping reserves staff-only.",
+                CheckSurveyCommand = "+survey",
+                CheckWorksCommand = "+works",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new IndustryCompositionSeamsRuleRow { Id = "four_composition_seams_fail_closed_or_noop_when_unwired", Label = "Four Composition Seams Fail Closed Or Stay No-Op When Unwired", ValueText = "4 seams (SystemOpener, ExternalDraws, JurisdictionAuthority, TenureAuthority) · ExternalUnwired quarantine", Detail = "Without SystemOpener deposit openings remain staff-only; without ExternalDraws external deposits quarantine ExternalUnwired if initial reserve minus pool mismatches drawn; default ActsForJurisdiction enforces recorded jurisdiction; unwired TenureAuthority offers zero tenure acts." });
+            plan.Rules.Add(new IndustryCompositionSeamsRuleRow { Id = "tenure_acts_cap_four_claims_per_block_with_96b_replay_receipt", Label = "Surface Block Tenure Acts Cap 4 Claims, 200B Summary & 1,024B Game Payload", ValueText = "Max 4 claims/block · 200B summary · 1,024B game payload · 1..=96B receipt guard", Detail = "Each server-authored TenureAct covers one surface block holding at most 4 opened ore-family deposits, carrying a fixed receipt choice (1..=96 bytes of [a-z0-9_./-]) that submissions cannot overwrite." });
+            plan.Rules.Add(new IndustryCompositionSeamsRuleRow { Id = "handle_cell_grants_capability_only_and_system_reserve_stays_staff_only", Label = "IndustryHandleCell Grants Capability Only & System Reserve Never Leaks", ValueText = "Writes still require owner transaction or delegation · SystemOpening reserve hidden from outcomes", Detail = "IndustryHandleCell shares typed family handles across composition providers without conferring write authority, and server-authored SystemOpening keeps initial reserve quantities staff-only so outcomes never leak hidden seam totals." });
+            return plan;
+        }
+
+        public static IndustryPreparedProviderRulesPlan BuildIndustryPreparedProviderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryPreparedProviderRulesPlan
+            {
+                ActionVerbsCount = 16,
+                OutcomeSchemaId = "industry_result",
+                MaxDepositChoices = 64,
+                MaxContestEncumbrances = 256,
+                MaxCommodityBytes = 64,
+                MaxWoOfferFacilities = 16,
+                MaxWoOfferEndpoints = 16,
+                MaxWoOfferAccounts = 16,
+                MaxOfferedRecipes = 96,
+                MaxWoOfferBookBytes = 16384,
+                MaxCurveBytes = 256,
+                LiveOfferRegenerationEnforcesFogAndLegality = true,
+                DeterministicYieldCurveZeroAmbientRng = true,
+                CheckedRevisionsReverifiedBeforeWrite = true,
+                Status = "industry_prepared_provider_rules_ready",
+                StatusLabel = "16 Verbs (industry_result) · 64 Deposits · 96 Recipes (16 KiB) · Zero Randomness",
+                AdvisoryNote = "All 16 prepared industry actions share industry_result with live fog-of-war offer regeneration, capping offers at 64 deposits, 256 contest encumbrances, 16 facilities/endpoints/accounts, 96 recipes (16 KiB), and 256B yield curves under checked-revision verification.",
+                CheckWorksCommand = "+works",
+                CheckSurveyCommand = "+survey",
+                CheckYardCommand = "+yard"
+            };
+            plan.Rules.Add(new IndustryPreparedProviderRuleRow { Id = "sixteen_industry_verbs_share_one_outcome_schema_and_live_fog_offers", Label = "16 Industry Action Verbs Share industry_result & Live Existence-Hiding Fog", ValueText = "16 IndustryVerb actions · Shared industry_result schema · Unworkable bodies refuse identically", Detail = "All 16 prepared deposit, claim, extraction, tenure, and work-order actions share one industry_result schema and regenerate Choice offers right before prepare so expired licenses, suspended claims, or unsurveyed bodies refuse identically without leaking existence." });
+            plan.Rules.Add(new IndustryPreparedProviderRuleRow { Id = "bounded_deposit_contest_and_work_order_offer_books", Label = "Bounded Deposit (64), Contest (256) & Work-Order Offer Books (16/96/16 KiB)", ValueText = "64 deposit choices · 256 contest IDs · 16 facilities/endpoints/accounts · 96 recipes · 16 KiB book · 256B curve", Detail = "Projected offers enforce tight per-field ceilings—64 ore-body choices, 256 encumbered contest claim IDs, 64B commodities, 16 facilities/endpoints/accounts, 96 recipes inside a 16,384B recipe book, and 256B curve text." });
+            plan.Rules.Add(new IndustryPreparedProviderRuleRow { Id = "zero_ambient_rng_yield_curve_walk_and_checked_revision_reverification", Label = "Zero Ambient Randomness & Checked-Revision Re-Read Before Every Write", ValueText = "Monotone checked-integer YieldCurve::at walk · Claim, run & deposit revisions verified before write", Detail = "Extraction cycles never invoke ambient randomness—YieldCurve::at executes a fixed-order checked-integer walk so every replay hits—and prepare re-reads claim, run, and deposit families under checked revisions before mutating state." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51350,5 +51406,65 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckMarketCommand = "+market";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class IndustryCompositionSeamsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryCompositionSeamsRulesPlan
+    {
+        public int CompositionSeamsCount = 4;
+        public int MaxTenureClaimsPerBlock = 4;
+        public int MaxTenureSummaryBytes = 200;
+        public int MaxTenureGameBytes = 1024;
+        public int ReceiptMaxBytes = 96;
+        public bool UnwiredSeamsFailClosedOrNoOp = true;
+        public bool HandleCellCarriesCapabilityNeverAuthority = true;
+        public bool SystemOpeningReserveStaysStaffOnly = true;
+        public List<IndustryCompositionSeamsRuleRow> Rules { get; } = new List<IndustryCompositionSeamsRuleRow>();
+        public string Status = "industry_composition_seams_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckWorksCommand = "+works";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class IndustryPreparedProviderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryPreparedProviderRulesPlan
+    {
+        public int ActionVerbsCount = 16;
+        public string OutcomeSchemaId = "industry_result";
+        public int MaxDepositChoices = 64;
+        public int MaxContestEncumbrances = 256;
+        public int MaxCommodityBytes = 64;
+        public int MaxWoOfferFacilities = 16;
+        public int MaxWoOfferEndpoints = 16;
+        public int MaxWoOfferAccounts = 16;
+        public int MaxOfferedRecipes = 96;
+        public int MaxWoOfferBookBytes = 16384;
+        public int MaxCurveBytes = 256;
+        public bool LiveOfferRegenerationEnforcesFogAndLegality = true;
+        public bool DeterministicYieldCurveZeroAmbientRng = true;
+        public bool CheckedRevisionsReverifiedBeforeWrite = true;
+        public List<IndustryPreparedProviderRuleRow> Rules { get; } = new List<IndustryPreparedProviderRuleRow>();
+        public string Status = "industry_prepared_provider_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckSurveyCommand = "+survey";
+        public string CheckYardCommand = "+yard";
     }
 }

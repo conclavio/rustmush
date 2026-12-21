@@ -686,6 +686,8 @@
     buildEconomyMindHolderScopeRulesAdvisor,
     buildEconomyCheckpointDriftRulesAdvisor,
     buildInventoryIndivisibleLotHoldRulesAdvisor,
+    buildIndustryCompositionSeamsRulesAdvisor,
+    buildIndustryPreparedProviderRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4656,6 +4658,12 @@
   );
   const liveInventoryIndivisibleLotHoldRules = $derived(
     buildInventoryIndivisibleLotHoldRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryCompositionSeamsRules = $derived(
+    buildIndustryCompositionSeamsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryPreparedProviderRules = $derived(
+    buildIndustryPreparedProviderRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26327,6 +26335,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryIndivisibleLotHoldRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Industry Composition Seams &amp; Block Tenure Acts (4 Seams · 4 Claims/Block · 96B)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryCompositionSeamsRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryCompositionSeamsRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryCompositionSeamsRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="industry composition seams fail closed unwired four block tenure claims 200b summary 1024b game payload 96b receipt guard and staff only reserve">
+                  <div class="order-card-head">
+                    <strong>Industry Seams &amp; Tenure</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryCompositionSeamsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryCompositionSeamsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Prepared Industry Provider &amp; Fog-of-War Choice Bounds (16 Verbs · 96 Recipes · 16 KiB)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryPreparedProviderRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryPreparedProviderRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryPreparedProviderRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="prepared industry provider sixteen verbs industry result schema live fog offer regeneration sixty four deposit choices ninety six recipes sixteen kib book and deterministic yield curve">
+                  <div class="order-card-head">
+                    <strong>Prepared Industry Provider</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryPreparedProviderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryPreparedProviderRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

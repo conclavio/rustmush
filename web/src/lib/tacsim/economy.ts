@@ -60382,3 +60382,151 @@ export function buildInventoryIndivisibleLotHoldRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface IndustryCompositionSeamsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryCompositionSeamsRulesPlan {
+  compositionSeamsCount: number;
+  maxTenureClaimsPerBlock: number;
+  maxTenureSummaryBytes: number;
+  maxTenureGameBytes: number;
+  receiptMaxBytes: number;
+  unwiredSeamsFailClosedOrNoOp: boolean;
+  handleCellCarriesCapabilityNeverAuthority: boolean;
+  systemOpeningReserveStaysStaffOnly: boolean;
+  rules: IndustryCompositionSeamsRuleRow[];
+  status: "industry_composition_seams_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkWorksCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildIndustryCompositionSeamsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryCompositionSeamsRulesPlan {
+  const rules: IndustryCompositionSeamsRuleRow[] = [
+    {
+      id: "four_composition_seams_fail_closed_or_noop_when_unwired",
+      label: "Four Composition Seams Fail Closed Or Stay No-Op When Unwired",
+      valueText: "4 seams (SystemOpener, ExternalDraws, JurisdictionAuthority, TenureAuthority) · ExternalUnwired quarantine",
+      detail: "Without SystemOpener deposit openings remain staff-only; without ExternalDraws external deposits quarantine ExternalUnwired if initial reserve minus pool mismatches drawn; default ActsForJurisdiction enforces recorded jurisdiction; unwired TenureAuthority offers zero tenure acts.",
+    },
+    {
+      id: "tenure_acts_cap_four_claims_per_block_with_96b_replay_receipt",
+      label: "Surface Block Tenure Acts Cap 4 Claims, 200B Summary & 1,024B Game Payload",
+      valueText: "Max 4 claims/block · 200B summary · 1,024B game payload · 1..=96B receipt guard",
+      detail: "Each server-authored TenureAct covers one surface block holding at most 4 opened ore-family deposits, carrying a fixed receipt choice (1..=96 bytes of [a-z0-9_./-]) that submissions cannot overwrite.",
+    },
+    {
+      id: "handle_cell_grants_capability_only_and_system_reserve_stays_staff_only",
+      label: "IndustryHandleCell Grants Capability Only & System Reserve Never Leaks",
+      valueText: "Writes still require owner transaction or delegation · SystemOpening reserve hidden from outcomes",
+      detail: "IndustryHandleCell shares typed family handles across composition providers without conferring write authority, and server-authored SystemOpening keeps initial reserve quantities staff-only so outcomes never leak hidden seam totals.",
+    },
+  ];
+  return {
+    compositionSeamsCount: 4,
+    maxTenureClaimsPerBlock: 4,
+    maxTenureSummaryBytes: 200,
+    maxTenureGameBytes: 1024,
+    receiptMaxBytes: 96,
+    unwiredSeamsFailClosedOrNoOp: true,
+    handleCellCarriesCapabilityNeverAuthority: true,
+    systemOpeningReserveStaysStaffOnly: true,
+    rules,
+    status: "industry_composition_seams_rules_ready",
+    statusLabel: "4 Fail-Closed Seams · 4 Claims/Block · 200B/1,024B Tenure · 96B Receipt",
+    advisoryNote:
+      "Industry's 4 composition seams (SystemOpener, ExternalDraws, JurisdictionAuthority, TenureAuthority) fail closed when unwired, capping block tenure acts at 4 claims, 200B summary, 1,024B game payload, and 1..=96B replay receipts while keeping reserves staff-only.",
+    checkSurveyCommand: "+survey",
+    checkWorksCommand: "+works",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface IndustryPreparedProviderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryPreparedProviderRulesPlan {
+  actionVerbsCount: number;
+  outcomeSchemaId: string;
+  maxDepositChoices: number;
+  maxContestEncumbrances: number;
+  maxCommodityBytes: number;
+  maxWoOfferFacilities: number;
+  maxWoOfferEndpoints: number;
+  maxWoOfferAccounts: number;
+  maxOfferedRecipes: number;
+  maxWoOfferBookBytes: number;
+  maxCurveBytes: number;
+  liveOfferRegenerationEnforcesFogAndLegality: boolean;
+  deterministicYieldCurveZeroAmbientRng: boolean;
+  checkedRevisionsReverifiedBeforeWrite: boolean;
+  rules: IndustryPreparedProviderRuleRow[];
+  status: "industry_prepared_provider_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkSurveyCommand: string;
+  checkYardCommand: string;
+}
+
+export function buildIndustryPreparedProviderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryPreparedProviderRulesPlan {
+  const rules: IndustryPreparedProviderRuleRow[] = [
+    {
+      id: "sixteen_industry_verbs_share_one_outcome_schema_and_live_fog_offers",
+      label: "16 Industry Action Verbs Share industry_result & Live Existence-Hiding Fog",
+      valueText: "16 IndustryVerb actions · Shared industry_result schema · Unworkable bodies refuse identically",
+      detail: "All 16 prepared deposit, claim, extraction, tenure, and work-order actions share one industry_result schema and regenerate Choice offers right before prepare so expired licenses, suspended claims, or unsurveyed bodies refuse identically without leaking existence.",
+    },
+    {
+      id: "bounded_deposit_contest_and_work_order_offer_books",
+      label: "Bounded Deposit (64), Contest (256) & Work-Order Offer Books (16/96/16 KiB)",
+      valueText: "64 deposit choices · 256 contest IDs · 16 facilities/endpoints/accounts · 96 recipes · 16 KiB book · 256B curve",
+      detail: "Projected offers enforce tight per-field ceilings—64 ore-body choices, 256 encumbered contest claim IDs, 64B commodities, 16 facilities/endpoints/accounts, 96 recipes inside a 16,384B recipe book, and 256B curve text.",
+    },
+    {
+      id: "zero_ambient_rng_yield_curve_walk_and_checked_revision_reverification",
+      label: "Zero Ambient Randomness & Checked-Revision Re-Read Before Every Write",
+      valueText: "Monotone checked-integer YieldCurve::at walk · Claim, run & deposit revisions verified before write",
+      detail: "Extraction cycles never invoke ambient randomness—YieldCurve::at executes a fixed-order checked-integer walk so every replay hits—and prepare re-reads claim, run, and deposit families under checked revisions before mutating state.",
+    },
+  ];
+  return {
+    actionVerbsCount: 16,
+    outcomeSchemaId: "industry_result",
+    maxDepositChoices: 64,
+    maxContestEncumbrances: 256,
+    maxCommodityBytes: 64,
+    maxWoOfferFacilities: 16,
+    maxWoOfferEndpoints: 16,
+    maxWoOfferAccounts: 16,
+    maxOfferedRecipes: 96,
+    maxWoOfferBookBytes: 16384,
+    maxCurveBytes: 256,
+    liveOfferRegenerationEnforcesFogAndLegality: true,
+    deterministicYieldCurveZeroAmbientRng: true,
+    checkedRevisionsReverifiedBeforeWrite: true,
+    rules,
+    status: "industry_prepared_provider_rules_ready",
+    statusLabel: "16 Verbs (industry_result) · 64 Deposits · 96 Recipes (16 KiB) · Zero Randomness",
+    advisoryNote:
+      "All 16 prepared industry actions share industry_result with live fog-of-war offer regeneration, capping offers at 64 deposits, 256 contest encumbrances, 16 facilities/endpoints/accounts, 96 recipes (16 KiB), and 256B yield curves under checked-revision verification.",
+    checkWorksCommand: "+works",
+    checkSurveyCommand: "+survey",
+    checkYardCommand: "+yard",
+  };
+}
