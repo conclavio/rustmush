@@ -35237,6 +35237,54 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyManagedOriginalPurchaseRuleRow { Id = "source_free_non_deserializable_input_requires_live_players_and_v1_or_v2_action", Label = "Source-Free Input Requires Live Players & Pinned purchase_original_mind v1/v2", ValueText = "Not Deserialize · Rejects frozen store or GOING buyer/seller/charter · Pinned action v1 or v2", Detail = "OriginalPurchase is deliberately not deserializable from commands, verifying unfrozen store state, purchase_original_mind v1 or v2, active non-GOING players and charter, and live world clock strictly within [quoted, expires)." });
             return plan;
         }
+
+        public static MarketPersonalSellerStandingRulesPlan BuildMarketPersonalSellerStandingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketPersonalSellerStandingRulesPlan
+            {
+                PersonalListingTtlSecs = 1209600,
+                MaxListingsPerSeller = 32,
+                MaxStoreListings = 1024,
+                MaxQuantity = 100000,
+                PersonalListingModesCount = 3,
+                TradesWhileSellerAwayViaStandingAcceptance = true,
+                BulkBidsReceiveIntoVaultNeverHold = true,
+                PrivateOffersRefusedToNonCounterparty = true,
+                Status = "market_personal_seller_standing_rules_ready",
+                StatusLabel = "3 Modes (Ask/Bid/Private) · 32/Seller · 14d TTL (1,209,600s) · Standing Acceptance",
+                AdvisoryNote = "Personal sellers post up to 32 asks, escrowed bids (one per good per venue, into vaults), or private offers (default 14 real days / 1,209,600s) without vendor rows, settling while away via standing acceptance until withdrawn.",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new MarketPersonalSellerStandingRuleRow { Id = "personal_asks_bids_and_private_offers_trade_while_away_up_to_32_per_seller", Label = "Personal Asks, Escrowed Bids & Private Offers Trade While Away (Max 32/Seller)", ValueText = "3 personal modes · Max 32 listings/seller (1,024 store cap) · 14 real-day default TTL (1,209,600s)", Detail = "Any principal with an account and tradable endpoint posts up to 32 personal asks, escrowed bids, or private offers without using vendor rows, defaulting to 14 real days (1,209,600s / 336 IC days) and settling while away through standing acceptance." });
+            plan.Rules.Add(new MarketPersonalSellerStandingRuleRow { Id = "exact_lot_asks_avoid_7_day_cutoff_and_bids_escrow_into_vaults_one_per_good", Label = "Exact-Lot Asks Hold Full Window; Standing Bids Escrow Into Vaults (1/Good/Venue)", ValueText = "Lot hold has no 7-day cutoff · Bids escrow price x qty · Max 1 bid/good/venue · Vault destination only", Detail = "Exact-lot asks hold for the full listing window rather than a 7-IC-day cap, while standing bids escrow full value at posting, allow at most one bid per good per venue, and receive bulk goods into a vault rather than a ship hold." });
+            plan.Rules.Add(new MarketPersonalSellerStandingRuleRow { Id = "private_offers_hide_from_others_and_withdrawal_revokes_standing_acceptance", Label = "Private Offers Lock to Named Counterparty & Withdrawal Revokes Acceptance", ValueText = "Hidden & refused to non-counterparties · System principals cannot sell · Withdraw revokes instantly", Detail = "Private offers are visible only to seller, named counterparty, and staff (refusing everyone else at quote and accept), while withdrawing deletes the listing and immediately revokes standing debit authority." });
+            return plan;
+        }
+
+        public static EconomyUnitAuthorityFactsRulesPlan BuildEconomyUnitAuthorityFactsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyUnitAuthorityFactsRulesPlan
+            {
+                BayGrantCapability = "unit.maintain_refit",
+                IndependentAxesCount = 4,
+                ZeroAuthorityFactsCachedBetweenEvaluations = true,
+                BayHullTitleMustBeActiveUnfrozenUnstolenUnencumbered = true,
+                EquipmentLeaseRecomputesConsentHashAndEncumbrance = true,
+                SystemIssuerDeniedAsOperationalActor = true,
+                Status = "economy_unit_authority_facts_rules_ready",
+                StatusLabel = "Zero Cache · Journal Parity · unit.maintain_refit Bay Gate · Verified Lease Hash",
+                AdvisoryNote = "Unit authority reads live journal-backed title facts with zero caching, requires clean Active/unfrozen/unstolen/unencumbered hulls (owner or org unit.maintain_refit) for bay work, and re-verifies equipment lease consent hashes and encumbrances.",
+                CheckShipCommand = "+ship",
+                CheckBayCommand = "+bay ship",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyUnitAuthorityFactsRuleRow { Id = "live_borrowed_journal_backed_title_facts_never_cache_between_evaluations", Label = "Live Borrowed Journal-Backed Title Facts Never Cache Between Checks", ValueText = "Zero caching · Asset projection must match journal_assets & lineage seq · System principals denied", Detail = "EconomyUnitAuthorityFacts reads live world and Economy store state on every query without caching, verifying journal field parity, title lineage sequence, unfrozen store/asset, active owner, and coherent org scope." });
+            plan.Rules.Add(new EconomyUnitAuthorityFactsRuleRow { Id = "bay_hull_title_stands_requires_unfrozen_unstolen_active_unencumbered_or_org_grant", Label = "Bay Hull Standing Requires Clean Active Title or Org unit.maintain_refit Grant", ValueText = "Owner (no scope) OR org unit.maintain_refit · Unfrozen · Unstolen · Active · Zero encumbrances", Detail = "Both Economy and Industry evaluate bay_hull_title_stands identically: the hull must be Active, unfrozen, unstolen, and unencumbered, held personally or by an organization granting unit.maintain_refit to the requester." });
+            plan.Rules.Add(new EconomyUnitAuthorityFactsRuleRow { Id = "equipment_lease_recomputes_consent_hash_and_keeps_four_axes_independent", Label = "Equipment Lease Re-Verifies Consent Hash & Keeps 4 Axes Strictly Independent", ValueText = "4 independent axes (assignment, custody, ownership, collateral) · Live Active contract + Lease encumbrance", Detail = "Assignment, custody, object ownership, and generic collateral grant zero operational capability; equipment leases succeed only with an Active org-issued contract whose recomputed consent_hash, tenant party, and Lease encumbrance all match." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51056,5 +51104,57 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class MarketPersonalSellerStandingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketPersonalSellerStandingRulesPlan
+    {
+        public int PersonalListingTtlSecs = 1209600;
+        public int MaxListingsPerSeller = 32;
+        public int MaxStoreListings = 1024;
+        public int MaxQuantity = 100000;
+        public int PersonalListingModesCount = 3;
+        public bool TradesWhileSellerAwayViaStandingAcceptance = true;
+        public bool BulkBidsReceiveIntoVaultNeverHold = true;
+        public bool PrivateOffersRefusedToNonCounterparty = true;
+        public List<MarketPersonalSellerStandingRuleRow> Rules { get; } = new List<MarketPersonalSellerStandingRuleRow>();
+        public string Status = "market_personal_seller_standing_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class EconomyUnitAuthorityFactsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyUnitAuthorityFactsRulesPlan
+    {
+        public string BayGrantCapability = "unit.maintain_refit";
+        public int IndependentAxesCount = 4;
+        public bool ZeroAuthorityFactsCachedBetweenEvaluations = true;
+        public bool BayHullTitleMustBeActiveUnfrozenUnstolenUnencumbered = true;
+        public bool EquipmentLeaseRecomputesConsentHashAndEncumbrance = true;
+        public bool SystemIssuerDeniedAsOperationalActor = true;
+        public List<EconomyUnitAuthorityFactsRuleRow> Rules { get; } = new List<EconomyUnitAuthorityFactsRuleRow>();
+        public string Status = "economy_unit_authority_facts_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckCoopCommand = "+coop";
     }
 }

@@ -59992,3 +59992,135 @@ export function buildEconomyManagedOriginalPurchaseRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface MarketPersonalSellerStandingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketPersonalSellerStandingRulesPlan {
+  personalListingTtlSecs: number;
+  maxListingsPerSeller: number;
+  maxStoreListings: number;
+  maxQuantity: number;
+  personalListingModesCount: number;
+  tradesWhileSellerAwayViaStandingAcceptance: boolean;
+  bulkBidsReceiveIntoVaultNeverHold: boolean;
+  privateOffersRefusedToNonCounterparty: boolean;
+  rules: MarketPersonalSellerStandingRuleRow[];
+  status: "market_personal_seller_standing_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildMarketPersonalSellerStandingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketPersonalSellerStandingRulesPlan {
+  const rules: MarketPersonalSellerStandingRuleRow[] = [
+    {
+      id: "personal_asks_bids_and_private_offers_trade_while_away_up_to_32_per_seller",
+      label: "Personal Asks, Escrowed Bids & Private Offers Trade While Away (Max 32/Seller)",
+      valueText: "3 personal modes · Max 32 listings/seller (1,024 store cap) · 14 real-day default TTL (1,209,600s)",
+      detail: "Any principal with an account and tradable endpoint posts up to 32 personal asks, escrowed bids, or private offers without using vendor rows, defaulting to 14 real days (1,209,600s / 336 IC days) and settling while away through standing acceptance.",
+    },
+    {
+      id: "exact_lot_asks_avoid_7_day_cutoff_and_bids_escrow_into_vaults_one_per_good",
+      label: "Exact-Lot Asks Hold Full Window; Standing Bids Escrow Into Vaults (1/Good/Venue)",
+      valueText: "Lot hold has no 7-day cutoff · Bids escrow price x qty · Max 1 bid/good/venue · Vault destination only",
+      detail: "Exact-lot asks hold for the full listing window rather than a 7-IC-day cap, while standing bids escrow full value at posting, allow at most one bid per good per venue, and receive bulk goods into a vault rather than a ship hold.",
+    },
+    {
+      id: "private_offers_hide_from_others_and_withdrawal_revokes_standing_acceptance",
+      label: "Private Offers Lock to Named Counterparty & Withdrawal Revokes Acceptance",
+      valueText: "Hidden & refused to non-counterparties · System principals cannot sell · Withdraw revokes instantly",
+      detail: "Private offers are visible only to seller, named counterparty, and staff (refusing everyone else at quote and accept), while withdrawing deletes the listing and immediately revokes standing debit authority.",
+    },
+  ];
+  return {
+    personalListingTtlSecs: 1209600,
+    maxListingsPerSeller: 32,
+    maxStoreListings: 1024,
+    maxQuantity: 100000,
+    personalListingModesCount: 3,
+    tradesWhileSellerAwayViaStandingAcceptance: true,
+    bulkBidsReceiveIntoVaultNeverHold: true,
+    privateOffersRefusedToNonCounterparty: true,
+    rules,
+    status: "market_personal_seller_standing_rules_ready",
+    statusLabel: "3 Modes (Ask/Bid/Private) · 32/Seller · 14d TTL (1,209,600s) · Standing Acceptance",
+    advisoryNote:
+      "Personal sellers post up to 32 asks, escrowed bids (one per good per venue, into vaults), or private offers (default 14 real days / 1,209,600s) without vendor rows, settling while away via standing acceptance until withdrawn.",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface EconomyUnitAuthorityFactsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyUnitAuthorityFactsRulesPlan {
+  bayGrantCapability: string;
+  independentAxesCount: number;
+  zeroAuthorityFactsCachedBetweenEvaluations: boolean;
+  bayHullTitleMustBeActiveUnfrozenUnstolenUnencumbered: boolean;
+  equipmentLeaseRecomputesConsentHashAndEncumbrance: boolean;
+  systemIssuerDeniedAsOperationalActor: boolean;
+  rules: EconomyUnitAuthorityFactsRuleRow[];
+  status: "economy_unit_authority_facts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkBayCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyUnitAuthorityFactsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyUnitAuthorityFactsRulesPlan {
+  const rules: EconomyUnitAuthorityFactsRuleRow[] = [
+    {
+      id: "live_borrowed_journal_backed_title_facts_never_cache_between_evaluations",
+      label: "Live Borrowed Journal-Backed Title Facts Never Cache Between Checks",
+      valueText: "Zero caching · Asset projection must match journal_assets & lineage seq · System principals denied",
+      detail: "EconomyUnitAuthorityFacts reads live world and Economy store state on every query without caching, verifying journal field parity, title lineage sequence, unfrozen store/asset, active owner, and coherent org scope.",
+    },
+    {
+      id: "bay_hull_title_stands_requires_unfrozen_unstolen_active_unencumbered_or_org_grant",
+      label: "Bay Hull Standing Requires Clean Active Title or Org unit.maintain_refit Grant",
+      valueText: "Owner (no scope) OR org unit.maintain_refit · Unfrozen · Unstolen · Active · Zero encumbrances",
+      detail: "Both Economy and Industry evaluate bay_hull_title_stands identically: the hull must be Active, unfrozen, unstolen, and unencumbered, held personally or by an organization granting unit.maintain_refit to the requester.",
+    },
+    {
+      id: "equipment_lease_recomputes_consent_hash_and_keeps_four_axes_independent",
+      label: "Equipment Lease Re-Verifies Consent Hash & Keeps 4 Axes Strictly Independent",
+      valueText: "4 independent axes (assignment, custody, ownership, collateral) · Live Active contract + Lease encumbrance",
+      detail: "Assignment, custody, object ownership, and generic collateral grant zero operational capability; equipment leases succeed only with an Active org-issued contract whose recomputed consent_hash, tenant party, and Lease encumbrance all match.",
+    },
+  ];
+  return {
+    bayGrantCapability: "unit.maintain_refit",
+    independentAxesCount: 4,
+    zeroAuthorityFactsCachedBetweenEvaluations: true,
+    bayHullTitleMustBeActiveUnfrozenUnstolenUnencumbered: true,
+    equipmentLeaseRecomputesConsentHashAndEncumbrance: true,
+    systemIssuerDeniedAsOperationalActor: true,
+    rules,
+    status: "economy_unit_authority_facts_rules_ready",
+    statusLabel: "Zero Cache · Journal Parity · unit.maintain_refit Bay Gate · Verified Lease Hash",
+    advisoryNote:
+      "Unit authority reads live journal-backed title facts with zero caching, requires clean Active/unfrozen/unstolen/unencumbered hulls (owner or org unit.maintain_refit) for bay work, and re-verifies equipment lease consent hashes and encumbrances.",
+    checkShipCommand: "+ship",
+    checkBayCommand: "+bay ship",
+    checkCoopCommand: "+coop",
+  };
+}

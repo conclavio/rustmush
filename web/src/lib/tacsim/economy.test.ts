@@ -605,6 +605,8 @@ import {
   buildInventoryPreparedProviderRulesAdvisor,
   buildEconomyBayRefitFeeRulesAdvisor,
   buildEconomyManagedOriginalPurchaseRulesAdvisor,
+  buildMarketPersonalSellerStandingRulesAdvisor,
+  buildEconomyUnitAuthorityFactsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13531,5 +13533,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mpu.checkMindsCommand).toBe("+minds");
     expect(mpu.checkMarketCommand).toBe("+market");
     expect(mpu.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave ZA: exposes Personal Seller Standing Orders/Private Offers and Live Journal-Backed Unit Authority rules", () => {
+    // 1. Personal Seller Asks, Escrowed Bids & Private Offer Rules
+    const sel = buildMarketPersonalSellerStandingRulesAdvisor({});
+    expect(sel.status).toBe("market_personal_seller_standing_rules_ready");
+    expect(sel.personalListingTtlSecs).toBe(1209600);
+    expect(sel.maxListingsPerSeller).toBe(32);
+    expect(sel.maxStoreListings).toBe(1024);
+    expect(sel.maxQuantity).toBe(100000);
+    expect(sel.personalListingModesCount).toBe(3);
+    expect(sel.tradesWhileSellerAwayViaStandingAcceptance).toBe(true);
+    expect(sel.bulkBidsReceiveIntoVaultNeverHold).toBe(true);
+    expect(sel.privateOffersRefusedToNonCounterparty).toBe(true);
+    expect(sel.rules).toHaveLength(3);
+    expect(sel.checkMarketCommand).toBe("+market");
+    expect(sel.checkCreditCommand).toBe("+credit");
+    expect(sel.checkShipCommand).toBe("+ship");
+
+    // 2. Live Journal-Backed Unit Authority & Bay Hull Title Standing
+    const uau = buildEconomyUnitAuthorityFactsRulesAdvisor({});
+    expect(uau.status).toBe("economy_unit_authority_facts_rules_ready");
+    expect(uau.bayGrantCapability).toBe("unit.maintain_refit");
+    expect(uau.independentAxesCount).toBe(4);
+    expect(uau.zeroAuthorityFactsCachedBetweenEvaluations).toBe(true);
+    expect(uau.bayHullTitleMustBeActiveUnfrozenUnstolenUnencumbered).toBe(true);
+    expect(uau.equipmentLeaseRecomputesConsentHashAndEncumbrance).toBe(true);
+    expect(uau.systemIssuerDeniedAsOperationalActor).toBe(true);
+    expect(uau.rules).toHaveLength(3);
+    expect(uau.checkShipCommand).toBe("+ship");
+    expect(uau.checkBayCommand).toBe("+bay ship");
+    expect(uau.checkCoopCommand).toBe("+coop");
   });
 });
