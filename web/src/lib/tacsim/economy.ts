@@ -62642,3 +62642,129 @@ export function buildRollRegistryRecallFenceRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface HousingAccessPredicateRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingAccessPredicateRulesPlan {
+  accessFootingsCount: number;
+  inspectionModesCount: number;
+  noImpliedLandlordEntryTitleNeverAdmits: boolean;
+  carryMirrorsEnterIdenticallyByConstruction: boolean;
+  strictestCombinatorAlwaysFavorsRefused: boolean;
+  rules: HousingAccessPredicateRuleRow[];
+  status: "housing_access_predicate_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildHousingAccessPredicateRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingAccessPredicateRulesPlan {
+  const rules: HousingAccessPredicateRuleRow[] = [
+    {
+      id: "tenants_and_guests_enter_at_every_live_status_with_no_implied_landlord_entry",
+      label: "Tenants & Guests Always Enter Live Homes; Title Never Implies Landlord Entry",
+      valueText: "5 footings: Refused < Inspection < Guest < Tenant < Staff · No lockouts on delinquency",
+      detail: "Tenants and tenant-managed guests enter at every live status (including Delinquent), while holding property title grants zero physical entry unless an explicit written inspection term names the inspector.",
+    },
+    {
+      id: "while_delinquent_inspection_requires_past_stamp_and_strictest_favors_refused",
+      label: "WhileDelinquent Requires Past Delinquency Stamp & Strictest Favors Refused",
+      valueText: "2 inspection modes (Always, WhileDelinquent) · Access::strictest keeps narrowest answer",
+      detail: "WhileDelinquent admits an inspector only while the tenancy is behind with a delinquency stamp already in the past, and Access::strictest combines multiple policies so Refused always wins over any permissive answer.",
+    },
+    {
+      id: "carry_mirrors_enter_identically_across_move_and_carry_hooks",
+      label: "Carry Mirrors Enter Identically By Construction Across Move & Carry Hooks",
+      valueText: "may_take delegates directly to may_enter · Fail-closed default · Staff cleanup bypass",
+      detail: "Anyone refused entry to a let room is also refused reaching in to take from it because may_take delegates directly to may_enter, with every unmatched case defaulting to Refused and Staff as the sole post-end bypass.",
+    },
+  ];
+  return {
+    accessFootingsCount: 5,
+    inspectionModesCount: 2,
+    noImpliedLandlordEntryTitleNeverAdmits: true,
+    carryMirrorsEnterIdenticallyByConstruction: true,
+    strictestCombinatorAlwaysFavorsRefused: true,
+    rules,
+    status: "housing_access_predicate_rules_ready",
+    statusLabel: "Fail-Closed 5 Footings · No Implied Landlord Entry · Carry == Enter · Strictest Refuses",
+    advisoryNote:
+      "Housing access fails closed across 5 footings (Refused < Inspection < Guest < Tenant < Staff): tenants and guests enter at every live status, building title never implies entry, WhileDelinquent requires a past stamp, and carry mirrors enter identically.",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface PropagationDispatchQueueRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationDispatchQueueRulesPlan {
+  maxDispatches: number;
+  maxAcceptPerTick: number;
+  shortMessageBytes: number;
+  maxContentBytes: number;
+  maxDispatchKeyBytes: number;
+  withdrawalIsSourceDurableAcknowledgment: boolean;
+  rules: PropagationDispatchQueueRuleRow[];
+  status: "propagation_dispatch_queue_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildPropagationDispatchQueueRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationDispatchQueueRulesPlan {
+  const rules: PropagationDispatchQueueRuleRow[] = [
+    {
+      id: "bounded_cross_owner_dispatch_queue_and_per_tick_acceptance_cap",
+      label: "Bounded Dispatch Queue (Max 256 Active · Max 16 Accepted/Tick)",
+      valueText: "Max 256 dispatches · Max 16/tick acceptance · Content 1..=66,048 B",
+      detail: "Cross-owner dispatch reconciliation caps active Mail and Channel envelopes at 256 total and accepts at most 16 new dispatches per delivery tick ordered deterministically by issued timestamp and key.",
+    },
+    {
+      id: "versioned_dispatch_ref_validation_and_key_constraints",
+      label: "Versioned DispatchRef Carries Frozen Endpoints & Key Rules (<= 96 B)",
+      valueText: "Version 1 · Key <= 96 ASCII alnum/:/_ · Short threshold 1,024 B · Detachment prefix dt:",
+      detail: "DispatchRef freezes accounting and endpoint inputs without carrying content or read authority, validating version 1, 1..=96-byte ASCII keys, 1..=66,048-byte payloads, and dt: keys with empty origin/fallback for detachments.",
+    },
+    {
+      id: "source_withdrawal_is_durable_acknowledgment_and_unavailable_retains_receipts",
+      label: "Source Withdrawal Acts As Durable Acknowledgment; Unavailable Retains Receipts",
+      valueText: "Sources hold intents until terminal envelope · Unavailable snapshot retains all receipts",
+      detail: "Envelopes retain terminal receipts until the source withdraws its intent (the durable acknowledgment for completion or cancellation), and any unavailable source snapshot leaves every existing receipt untouched.",
+    },
+  ];
+  return {
+    maxDispatches: 256,
+    maxAcceptPerTick: 16,
+    shortMessageBytes: 1024,
+    maxContentBytes: 66048,
+    maxDispatchKeyBytes: 96,
+    withdrawalIsSourceDurableAcknowledgment: true,
+    rules,
+    status: "propagation_dispatch_queue_rules_ready",
+    statusLabel: "Max 256 Dispatches · 16/Tick · 66,048 B Max · 96 B Key · Withdrawal Ack",
+    advisoryNote:
+      "Cross-owner propagation dispatch caps active queues at 256 envelopes and 16 accepted per delivery tick (keys <= 96 B, payloads <= 66,048 B), retaining every receipt on unavailable snapshots until source withdrawal acknowledges completion.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkPlansCommand: "+sortie/plans",
+  };
+}

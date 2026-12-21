@@ -720,6 +720,8 @@
     buildRollAuthoredForkQuotaRulesAdvisor,
     buildRollGrossProceedsSplitRulesAdvisor,
     buildRollRegistryRecallFenceRulesAdvisor,
+    buildHousingAccessPredicateRulesAdvisor,
+    buildPropagationDispatchQueueRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4792,6 +4794,12 @@
   );
   const liveRollRegistryRecallFenceRules = $derived(
     buildRollRegistryRecallFenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingAccessPredicateRules = $derived(
+    buildHousingAccessPredicateRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationDispatchQueueRules = $derived(
+    buildPropagationDispatchQueueRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27279,6 +27287,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRollRegistryRecallFenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Fail-Closed Tenancy Access &amp; Inspection Footing (5 Footings · Carry == Enter)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingAccessPredicateRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingAccessPredicateRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingAccessPredicateRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing fail closed access predicate five footings no implied landlord entry while delinquent requires past stamp strictest favors refused and carry mirrors enter identically">
+                  <div class="order-card-head">
+                    <strong>Tenancy Access Footing</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingAccessPredicateRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingAccessPredicateRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Durable Cross-Owner Dispatch Queue &amp; Reconciliation (256 Max · 16/Tick)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationDispatchQueueRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationDispatchQueueRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationDispatchQueueRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation cross owner dispatch queue max 256 active dispatches 16 accepted per tick 66048 byte content cap 96 byte key cap and source withdrawal durable acknowledgment">
+                  <div class="order-card-head">
+                    <strong>Dispatch Queue &amp; Handoff</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationDispatchQueueRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationDispatchQueueRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
