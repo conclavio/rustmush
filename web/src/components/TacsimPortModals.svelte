@@ -694,6 +694,8 @@
     buildEconomyEventObserverRulesAdvisor,
     buildEconomyJournalFoldRulesAdvisor,
     buildEconomyBootReplayRulesAdvisor,
+    buildEconomyLiveContractSeamRulesAdvisor,
+    buildTacticsMovementCustodyReaderRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4688,6 +4690,12 @@
   );
   const liveEconomyBootReplayRules = $derived(
     buildEconomyBootReplayRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyLiveContractSeamRules = $derived(
+    buildEconomyLiveContractSeamRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsMovementCustodyReaderRules = $derived(
+    buildTacticsMovementCustodyReaderRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26551,6 +26559,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyBootReplayRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Live Contract Escrow &amp; Sealer Standing Seam (3 Terminal Keys · 4-Role SealerGate)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyLiveContractSeamRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyLiveContractSeamRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyLiveContractSeamRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy live contract seam independent debit authority contract auth only system escrow three deterministic terminal keys pending terminal recovery existence hiding and four role sealer gate">
+                  <div class="order-card-head">
+                    <strong>Live Contract Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyLiveContractSeamRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyLiveContractSeamRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Tactics Movement Custody Read Service (sim-Only · 4 Flags · 1,024B/64 KiB)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsMovementCustodyReaderRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsMovementCustodyReaderRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsMovementCustodyReaderRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics movement custody read service scoped exclusively to sim four custody flags 1024b field limit 64 kib text budget canonical preimage digest and fail closed held record latch">
+                  <div class="order-card-head">
+                    <strong>Movement Custody Reader</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsMovementCustodyReaderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsMovementCustodyReaderRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

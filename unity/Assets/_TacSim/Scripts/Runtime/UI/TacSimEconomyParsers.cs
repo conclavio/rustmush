@@ -35576,6 +35576,53 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyBootReplayRuleRow { Id = "durable_freeze_latch_and_allocator_floors_persisted_every_boot", Label = "Durable Freeze Latch & Allocator Floors Persisted At End Of Every Boot", ValueText = "Stored freeze OR-ed with new faults · Allocators floored past journal & approval/obligation/contract keys", Detail = "Because healing drift on boot would otherwise make the next reboot look clean, stored meta.frozen ORs with new boot faults and persists every boot alongside monotonic allocator floors so only staff unfreeze clears the latch." });
             return plan;
         }
+
+        public static EconomyLiveContractSeamRulesPlan BuildEconomyLiveContractSeamRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyLiveContractSeamRulesPlan
+            {
+                TerminalKeyPrefixesCount = 3,
+                StandingNamedRolesCount = 4,
+                DebitAuthorityProvedIndependentlyOfAcceptRight = true,
+                EscrowBelongsToContractSystemBeneficiaryContractAuthOnly = true,
+                PlanLandsBeforeStateChangeWithPendingTerminalRecovery = true,
+                UnviewableAndNonexistentRenderIdenticalNoSuchContract = true,
+                Status = "economy_live_contract_seam_rules_ready",
+                StatusLabel = "Independent Debit · ContractAuth Escrow · 3 Terminal Keys · 4-Role SealerGate",
+                AdvisoryNote = "Live contract transitions prove debit authority independently of contract acceptance, lock escrow under ContractAuth-only System holds, execute plan-first via 3 deterministic keys with PendingTerminal recovery, and enforce existence hiding plus 4-role SealerGate checks.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new EconomyLiveContractSeamRuleRow { Id = "independent_debit_proof_and_contract_auth_only_escrow", Label = "Independent Debit Proof & ContractAuth-Only Escrow Holds (System Beneficiary)", ValueText = "contract.accept never implies economy.account.post · WorldAuth refuses every op on HoldPurpose::Escrow", Detail = "Accepting a contract posts consideration through WorldAuth independently of acceptance rights so an org member without debit authority escrows nothing; escrow holds belong to the contract under a System beneficiary that only live ContractAuth can capture or release." });
+            plan.Rules.Add(new EconomyLiveContractSeamRuleRow { Id = "plan_lands_first_under_deterministic_terminal_keys_with_pending_recovery", Label = "Plan-First Terminal Transitions (3 Keys: settle/refund/forfeit) & PendingTerminal", ValueText = "3 deterministic terminal keys · PendingTerminal lets sweep & boot finish half-done transitions", Detail = "Terminal transitions post first under deterministic settle_key, refund_key, or forfeit_key before writing contract state, recording PendingTerminal so sweep and boot heal crashes without panicking; refunds lift custody locks in the same bundle." });
+            plan.Rules.Add(new EconomyLiveContractSeamRuleRow { Id = "existence_hiding_view_standing_and_sealer_gate_conflict_check", Label = "Existence-Hiding View Standing & 4-Role SealerGate Independence Check", ValueText = "Identical No such contract text · Named attestors always view · stands_in_contract checks 4 named roles", Detail = "Unviewable and nonexistent contracts render identically as No such contract while named attestors always see what they attest; stands_in_contract inspects creator, parties, and 4 named roles (author, payer, representative, facilitator) so no sealer stands inside its own contract." });
+            return plan;
+        }
+
+        public static TacticsMovementCustodyReaderRulesPlan BuildTacticsMovementCustodyReaderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsMovementCustodyReaderRulesPlan
+            {
+                AllowedCallerOwnerId = "sim",
+                DigestDomain = "tactics.movement.custody_preimage.v1",
+                MaxSingleTextFieldBytes = 1024,
+                TotalTextBudgetBytes = 65536,
+                FactFlagsCount = 4,
+                OpaqueUnitCellsAndHistoryNeverLeaveService = true,
+                ActiveUnitRecordMismatchMarksHeldRecordFailClosed = true,
+                Status = "tactics_movement_custody_reader_rules_ready",
+                StatusLabel = "sim-Only Read · 4 Custody Flags · 1,024B/64 KiB Budget · Fail-Closed held_record",
+                AdvisoryNote = "Tactics MovementCustodyReader serves 4 bounded custody flags exclusively to sim under a 1,024B field cap, 64 KiB text budget, and tactics.movement.custody_preimage.v1 digest, keeping opaque unit cells private and latching held_record fail-closed on any mismatch.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new TacticsMovementCustodyReaderRuleRow { Id = "owner_read_service_exclusively_granted_to_sim_hiding_opaque_unit_cells", Label = "Tactics OwnerReadService Scoped Exclusively To sim; Opaque Cells Never Leak", ValueText = "Caller whitelist: sim only · 4 boolean flags (active_unit, held_record, ooc_deployed, ic_custodied)", Detail = "MovementCustodyReader exposes only 4 bounded boolean custody flags per object exclusively to the sim owner, keeping opaque unit cells, checkout snapshots, and historical custody records private inside Tactics." });
+            plan.Rules.Add(new TacticsMovementCustodyReaderRuleRow { Id = "strict_per_field_1024b_and_total_64kib_text_budget_with_canonical_preimage", Label = "1,024B Field Limit, 64 KiB Text Budget & Canonical Preimage Digest", ValueText = "Max 1,024B per text field · 65,536B total budget · Domain tactics.movement.custody_preimage.v1", Detail = "Every inspected record key and arena marker charges against a 1,024-byte per-field cap and 65,536-byte total text budget before hashing the full preimage under tactics.movement.custody_preimage.v1." });
+            plan.Rules.Add(new TacticsMovementCustodyReaderRuleRow { Id = "fail_closed_held_record_flag_on_any_active_unit_or_record_disagreement", Label = "Fail-Closed held_record Latch On Any Active-Unit Or Duplicate-Record Disagreement", ValueText = "Non-active record, duplicate claims, missing claim, or stray claim sets held_record = true", Detail = "If an active unit lacks a matching active record, an inactive object still carries a claim, or multiple records reference one object, MovementCustodyReader latches held_record true so Sim blocks movement fail-closed." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51762,5 +51809,56 @@ namespace TacSim.UI
         public string CheckCreditCommand = "+credit";
         public string CheckCoopCommand = "+coop";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class EconomyLiveContractSeamRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyLiveContractSeamRulesPlan
+    {
+        public int TerminalKeyPrefixesCount = 3;
+        public int StandingNamedRolesCount = 4;
+        public bool DebitAuthorityProvedIndependentlyOfAcceptRight = true;
+        public bool EscrowBelongsToContractSystemBeneficiaryContractAuthOnly = true;
+        public bool PlanLandsBeforeStateChangeWithPendingTerminalRecovery = true;
+        public bool UnviewableAndNonexistentRenderIdenticalNoSuchContract = true;
+        public List<EconomyLiveContractSeamRuleRow> Rules { get; } = new List<EconomyLiveContractSeamRuleRow>();
+        public string Status = "economy_live_contract_seam_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class TacticsMovementCustodyReaderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsMovementCustodyReaderRulesPlan
+    {
+        public string AllowedCallerOwnerId = "sim";
+        public string DigestDomain = "tactics.movement.custody_preimage.v1";
+        public int MaxSingleTextFieldBytes = 1024;
+        public int TotalTextBudgetBytes = 65536;
+        public int FactFlagsCount = 4;
+        public bool OpaqueUnitCellsAndHistoryNeverLeaveService = true;
+        public bool ActiveUnitRecordMismatchMarksHeldRecordFailClosed = true;
+        public List<TacticsMovementCustodyReaderRuleRow> Rules { get; } = new List<TacticsMovementCustodyReaderRuleRow>();
+        public string Status = "tactics_movement_custody_reader_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckBayCommand = "+bay ship";
     }
 }

@@ -619,6 +619,8 @@ import {
   buildEconomyEventObserverRulesAdvisor,
   buildEconomyJournalFoldRulesAdvisor,
   buildEconomyBootReplayRulesAdvisor,
+  buildEconomyLiveContractSeamRulesAdvisor,
+  buildTacticsMovementCustodyReaderRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13772,5 +13774,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bot.checkCreditCommand).toBe("+credit");
     expect(bot.checkCoopCommand).toBe("+coop");
     expect(bot.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave ZH: exposes Economy Live Contract Seam and Tactics Movement Custody Reader rules", () => {
+    // 1. Live Contract Escrow & Sealer Standing Seam
+    const clv = buildEconomyLiveContractSeamRulesAdvisor({});
+    expect(clv.status).toBe("economy_live_contract_seam_rules_ready");
+    expect(clv.terminalKeyPrefixesCount).toBe(3);
+    expect(clv.standingNamedRolesCount).toBe(4);
+    expect(clv.debitAuthorityProvedIndependentlyOfAcceptRight).toBe(true);
+    expect(clv.escrowBelongsToContractSystemBeneficiaryContractAuthOnly).toBe(true);
+    expect(clv.planLandsBeforeStateChangeWithPendingTerminalRecovery).toBe(true);
+    expect(clv.unviewableAndNonexistentRenderIdenticalNoSuchContract).toBe(true);
+    expect(clv.rules).toHaveLength(3);
+    expect(clv.checkCreditCommand).toBe("+credit");
+    expect(clv.checkCoopCommand).toBe("+coop");
+    expect(clv.checkMarketCommand).toBe("+market");
+
+    // 2. Tactics Movement Custody Read Service
+    const mvc = buildTacticsMovementCustodyReaderRulesAdvisor({});
+    expect(mvc.status).toBe("tactics_movement_custody_reader_rules_ready");
+    expect(mvc.allowedCallerOwnerId).toBe("sim");
+    expect(mvc.digestDomain).toBe("tactics.movement.custody_preimage.v1");
+    expect(mvc.maxSingleTextFieldBytes).toBe(1024);
+    expect(mvc.totalTextBudgetBytes).toBe(65536);
+    expect(mvc.factFlagsCount).toBe(4);
+    expect(mvc.opaqueUnitCellsAndHistoryNeverLeaveService).toBe(true);
+    expect(mvc.activeUnitRecordMismatchMarksHeldRecordFailClosed).toBe(true);
+    expect(mvc.rules).toHaveLength(3);
+    expect(mvc.checkShipCommand).toBe("+ship");
+    expect(mvc.checkChartCommand).toBe("+chart");
+    expect(mvc.checkBayCommand).toBe("+bay ship");
   });
 });
