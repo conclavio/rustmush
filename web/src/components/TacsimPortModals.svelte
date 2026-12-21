@@ -668,6 +668,8 @@
     buildMarketServiceBoardRulesAdvisor,
     buildEconomyManagedEntitlementRulesAdvisor,
     buildEconomyManagedCoverageRulesAdvisor,
+    buildEconomyCharterTransferPendingRulesAdvisor,
+    buildEconomyManagedPaidResaleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4584,6 +4586,12 @@
   );
   const liveEconomyManagedCoverageRules = $derived(
     buildEconomyManagedCoverageRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyCharterTransferPendingRules = $derived(
+    buildEconomyCharterTransferPendingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyManagedPaidResaleRules = $derived(
+    buildEconomyManagedPaidResaleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25823,6 +25831,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedCoverageRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Pending Mind Charter Transfer Owner (4 Roll Actions · 86,400s Offer · Gen 65,537)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyCharterTransferPendingRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCharterTransferPendingRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCharterTransferPendingRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="pending mind charter transfer 4 roll actions 86400s offer 259200s settlement 65537 ownership generation 4k subject 8k contract correlation 32k history">
+                  <div class="order-card-head">
+                    <strong>Charter Transfer Pending</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyCharterTransferPendingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyCharterTransferPendingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Source-Free Paid License Resale Owner (5 Actions · 28h Offer · Revocation Guard)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyManagedPaidResaleRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedPaidResaleRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedPaidResaleRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="source free paid mind license resale 5 market actions 100800s 28h offer 259200s settlement 65537 holder generation roll revocation check and 8k 16k 32k caps">
+                  <div class="order-card-head">
+                    <strong>Paid License Resale</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyManagedPaidResaleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedPaidResaleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

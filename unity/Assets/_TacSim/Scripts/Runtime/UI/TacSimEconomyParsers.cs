@@ -34930,6 +34930,62 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyManagedCoverageRuleRow { Id = "paired_producer_owns_host_proof_while_decoded_receipts_grant_no_authority", Label = "Paired Producer Owns Host Proof; Decoded Receipts Grant Zero Authority", ValueText = "Requests & decoded receipts carry zero authority · Changed terms or evidence refuse cleanly", Detail = "Explicit composition binds the coverage owner to its paired producer for publication, host proof, and retained roots; presenting requests or decoded receipts alone grants no authority and refuses if evidence changes." });
             return plan;
         }
+
+        public static EconomyCharterTransferPendingRulesPlan BuildEconomyCharterTransferPendingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyCharterTransferPendingRulesPlan
+            {
+                Namespace = "roll.charter_pending.v1",
+                CharterActionsCount = 4,
+                MaxSubjectBytes = 4096,
+                MaxOfferSeconds = 86400,
+                MaxSettlementIcSeconds = 259200,
+                MaxOwnershipGeneration = 65537,
+                MaxContractBytes = 8192,
+                MaxCorrelationBytes = 8192,
+                MaxHistoryBytes = 32768,
+                RequiresPairedRollCustodyAndCoreCapacity = true,
+                BuyerFundingUsesExistingEconomyJournal = true,
+                Status = "economy_charter_transfer_pending_rules_ready",
+                StatusLabel = "4 Roll Actions · 86,400s Offer · 259,200s IC Settle · Gen 65,537 · 4K/8K/32K Caps",
+                AdvisoryNote = "Pending mind charter transfers execute 4 Roll actions (offer, fund, settle, refund) under roll.charter_pending.v1 with an 86,400s offer window, 259,200s IC settlement cap, 65,537 generation ceiling, and 4 KiB/8 KiB/32 KiB canonical bounds.",
+                CheckMindsCommand = "+minds",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new EconomyCharterTransferPendingRuleRow { Id = "four_roll_actions_govern_pending_charter_offer_funding_settlement_and_refund", Label = "4 Roll Actions Govern Pending Mind Charter Offer, Funding, Settle & Refund", ValueText = "offer, fund, settle, refund_mind_charter_transfer · Namespace roll.charter_pending.v1", Detail = "Pending mind charter transfers step through 4 version-pinned Roll actions (offer, fund, settle, refund) under roll.charter_pending.v1, using the existing Economy journal for buyer funding and retained terminal history." });
+            plan.Rules.Add(new EconomyCharterTransferPendingRuleRow { Id = "bounded_offer_and_settlement_windows_with_65537_ownership_generation_cap", Label = "86,400s Offer Window, 259,200s IC Settlement Cap & 65,537 Generation Ceiling", ValueText = "Max 86,400s real offer · Max 259,200s IC settlement (3d) · Max 65,537 ownership generation", Detail = "Charter transfer offers expire within 86,400 real seconds, settlement completes within 259,200 IC seconds (3 IC days), and ownership generation counters cap at 65,537 to bound transfer chains." });
+            plan.Rules.Add(new EconomyCharterTransferPendingRuleRow { Id = "canonical_byte_ceilings_and_paired_roll_custody_plus_core_capacity_gate", Label = "Canonical Payload Caps & Paired Roll Custody + Core Capacity Gate", ValueText = "4 KiB subject · 8 KiB contract & correlation · 32 KiB history · Roll custody + Core capacity required", Detail = "Pending charter records cap at 4,096B subject, 8,192B contract and correlation, and 32,768B retained history, requiring paired Roll claim/sanction custody and Core future capacity before exposing production transfer." });
+            return plan;
+        }
+
+        public static EconomyManagedPaidResaleRulesPlan BuildEconomyManagedPaidResaleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyManagedPaidResaleRulesPlan
+            {
+                Namespace = "market.paid_resale.v1",
+                ResaleActionsCount = 5,
+                MaxOfferSeconds = 100800,
+                SettlementIcSeconds = 259200,
+                MaxHolderGeneration = 65537,
+                MaxSubjectBytes = 8192,
+                MaxCorrelationBytes = 16384,
+                MaxContractBytes = 16384,
+                MaxHistoryBytes = 32768,
+                SourceFreeResaleRespectsRegistryTermRevocation = true,
+                OfferFloorSharedWithKernelPlayerWaitAudit = true,
+                Status = "economy_managed_paid_resale_rules_ready",
+                StatusLabel = "5 Resale Actions · 100,800s (28h) Offer · 259,200s IC Settle · Gen 65,537 · 8K/16K/32K",
+                AdvisoryNote = "Source-free paid mind license resales run 5 market actions under market.paid_resale.v1 with a kernel-shared 100,800s (28h) offer cap, 259,200s IC settlement, 65,537 holder generation limit, Roll revocation checks, and 8 KiB/16 KiB/32 KiB bounds.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyManagedPaidResaleRuleRow { Id = "five_market_paid_resale_actions_and_kernel_shared_28_hour_offer_floor", Label = "5 Paid Resale Actions & Kernel-Shared 28-Hour (100,800s) Offer Floor", ValueText = "5 actions (offer, accept, fund, settle, refund) · 100,800s real offer (28h) · 259,200s IC settle", Detail = "Source-free paid license resales step through 5 market actions under market.paid_resale.v1 with a 100,800s (28 real hours / 28 IC days at 24:1) offer ceiling shared directly with the kernel offer audit and a 259,200s IC settlement window." });
+            plan.Rules.Add(new EconomyManagedPaidResaleRuleRow { Id = "holder_generation_65537_cap_and_roll_registry_term_revocation_guard", Label = "65,537 Holder Generation Cap & Roll Registry Term Revocation Guard", ValueText = "Max 65,537 holder generation · Honors roll registry_term_revocation (v1) · Zero standalone authority", Detail = "Resale chains cap holder generations at 65,537 while honoring Roll registry_term_revocation actions; structural resale values alone grant no holder, claim, service, or registry authority without full journal reconstruction." });
+            plan.Rules.Add(new EconomyManagedPaidResaleRuleRow { Id = "canonical_resale_payload_caps_bound_subject_contract_correlation_and_history", Label = "Canonical Paid-Resale Caps Bound Subject, Contract, Correlation & History", ValueText = "8 KiB subject · 16 KiB contract · 16 KiB correlation · 32 KiB retained resale history", Detail = "Every resale artifact enforces deterministic size limits of 8,192B subject, 16,384B contract, 16,384B correlation, and 32,768B retained history across both birth and renewal holder bases." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50418,5 +50474,65 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckCreditCommand = "+credit";
         public string CheckYardCommand = "+yard";
+    }
+
+    public sealed class EconomyCharterTransferPendingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyCharterTransferPendingRulesPlan
+    {
+        public string Namespace = "roll.charter_pending.v1";
+        public int CharterActionsCount = 4;
+        public int MaxSubjectBytes = 4096;
+        public int MaxOfferSeconds = 86400;
+        public int MaxSettlementIcSeconds = 259200;
+        public int MaxOwnershipGeneration = 65537;
+        public int MaxContractBytes = 8192;
+        public int MaxCorrelationBytes = 8192;
+        public int MaxHistoryBytes = 32768;
+        public bool RequiresPairedRollCustodyAndCoreCapacity = true;
+        public bool BuyerFundingUsesExistingEconomyJournal = true;
+        public List<EconomyCharterTransferPendingRuleRow> Rules { get; } = new List<EconomyCharterTransferPendingRuleRow>();
+        public string Status = "economy_charter_transfer_pending_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class EconomyManagedPaidResaleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyManagedPaidResaleRulesPlan
+    {
+        public string Namespace = "market.paid_resale.v1";
+        public int ResaleActionsCount = 5;
+        public int MaxOfferSeconds = 100800;
+        public int SettlementIcSeconds = 259200;
+        public int MaxHolderGeneration = 65537;
+        public int MaxSubjectBytes = 8192;
+        public int MaxCorrelationBytes = 16384;
+        public int MaxContractBytes = 16384;
+        public int MaxHistoryBytes = 32768;
+        public bool SourceFreeResaleRespectsRegistryTermRevocation = true;
+        public bool OfferFloorSharedWithKernelPlayerWaitAudit = true;
+        public List<EconomyManagedPaidResaleRuleRow> Rules { get; } = new List<EconomyManagedPaidResaleRuleRow>();
+        public string Status = "economy_managed_paid_resale_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
     }
 }
