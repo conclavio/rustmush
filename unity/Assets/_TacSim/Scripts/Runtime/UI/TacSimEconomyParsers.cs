@@ -30593,6 +30593,51 @@ namespace TacSim.UI
             plan.Rules.Add(new NpcDailyConsumptionRuleRow { Id = "export_faucet_reimbursement_and_restart_safe_day_ordinal_guard", Label = "tacsim.export Faucet Reimbursement & Restart-Safe Day/Ordinal Replay Guard", ValueText = "Paid from tacsim.export up to export_major_per_ic_day · durable day + ordinal block double-consume", Detail = "Money enters the lane strictly as goods are consumed via tacsim.export reimbursement (capped at export_major_per_ic_day) so house treasuries stay steady for player bids, while durable IC day and monotonic ordinal counters prevent double consumption across restarts." });
             return plan;
         }
+
+        public static NativeStationRuleGrammarRulesPlan BuildNativeStationRuleGrammarRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new NativeStationRuleGrammarRulesPlan
+            {
+                MaxRuleTerms = 4,
+                MaxRuleBytes = 1024,
+                MaxRuleRangeMeters = 10000,
+                MaxRuleSlot = 6,
+                LockSelectorsCount = 5,
+                RefusesBelowCompactFloorNeverSilentlyClamps = true,
+                Status = "native_station_rule_grammar_rules_ready",
+                StatusLabel = "<=4 Terms / 1 KiB / 10 km Range · Slots 1–6 · 5 Lock Selectors · Refuses Below Compact Floor",
+                AdvisoryNote = "Native combat station rules parse strictly against the caller's permitted frame projection (<= 4 predicate terms, <= 1,024 UTF-8 bytes, range <= 10,000 meters, slots 1–6, 5 lock selectors: nearest, best_odds, weakest, flank, newest): unlawful odds below the Compact floor refuse explicitly (never silently clamped), and unidentified contacts cannot be named.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new NativeStationRuleGrammarRuleRow { Id = "bounded_native_grammar_terms_bytes_range_and_six_slots", Label = "Bounded Station-Rule Grammar (<= 4 Terms, 1,024 B, <= 10,000 m, Slots 1–6)", ValueText = "Up to 4 terms · <= 1,024 UTF-8 B · range <= 10,000 m · 1-based slots 1–6 (core may grant fewer)", Detail = "Station standing-rule parsing caps every rule at 4 predicate terms, 1,024 UTF-8 bytes, and 10,000 whole meters across physical slots 1 to 6 (with explicit single-weapon slot enforcement and atomic all-weapon expansion on unnumbered arming)." });
+            plan.Rules.Add(new NativeStationRuleGrammarRuleRow { Id = "compact_floor_strict_refusal_and_identified_contact_projection", Label = "Strict Compact-Floor Refusal (Never Silently Clamped) & Identified-Contact Gate", ValueText = "Sub-floor odds refuse Unlawful · unidentified targets refuse · opaque ContactId never printed", Detail = "Rules asking below the captured Compact odds floor refuse explicitly as Unlawful rather than clamping silently, and target terms admit only classified contacts from the caller's own permitted plot projection without ever printing opaque contact IDs." });
+            plan.Rules.Add(new NativeStationRuleGrammarRuleRow { Id = "five_lock_selectors_and_full_load_percentage_denominators", Label = "5 Lock Selectors & Deterministic Full-Load / Max-Section / Max-Heat Percentages", ValueText = "Selectors: nearest, best_odds, weakest, flank, newest · unknown earned readings evaluate false", Detail = "Auto-lock standing rules support 5 selectors (nearest, best_odds, weakest, flank, newest), evaluate rounds against full ammo capacity, own sections against authored maxima, and heat against system max, treating any unknown earned reading as false." });
+            return plan;
+        }
+
+        public static JammedDamagedPartEffectsRulesPlan BuildJammedDamagedPartEffectsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new JammedDamagedPartEffectsRulesPlan
+            {
+                DerivedSubsystemsCount = 6,
+                JammedOfflineUntilUnjammed = true,
+                DamagedDegradesFromAuthoredNeverCompounds = true,
+                WreckRestoresNothing = true,
+                RelayCapabilityId = "tacsim.relay.mobile",
+                Status = "jammed_damaged_part_effects_rules_ready",
+                StatusLabel = "6 Subsystems (Sight/Pod/Plant/Core/Mount/Relay) · Jammed = Off · Damaged = Authored-Scaled · Wreck Permanent",
+                AdvisoryNote = "Combat part conditions derive live combat rows across 6 subsystems (sight, ECM/ECCM pod, power plant, core, weapon mount, mobile relay) once at admission and after every part hit: jammed disables until unjammed, damaged degrades read-side from preserved authored baselines (never compounding), damaged guns still fire while jammed/missing guns hold rounds off-table, and wrecks never restore.",
+                CheckBayCommand = "+bay ship",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new JammedDamagedPartEffectsRuleRow { Id = "non_compounding_sight_and_plant_read_side_degradation", Label = "Non-Compounding Sight & Power Plant Degradation From Preserved Authored Baselines", ValueText = "Jammed sight drops lock (contacts age out) · jammed plant forces Power Off · damaged scales authored", Detail = "Jammed sensors go offline (dropping lock while contacts age out normally) and damaged sensors scale max range from preserved sensor_authored (going offline if floored to 0), while jammed plants force Power Off and damaged plants scale heat limits read-side without compounding." });
+            plan.Rules.Add(new JammedDamagedPartEffectsRuleRow { Id = "pod_filter_core_class_and_weapon_mount_operational_rules", Label = "Jammer/ECCM Pods, Read-Side Core Class Drop & Weapon Mount Fire-Table Gate", ValueText = "Jammed/damaged pod or filter turns off · core drops class read-side · jammed/missing gun off-table", Detail = "Jammed (and configured damaged) ECM jammers and ECCM filters go offline and recompute field jam bubbles; jammed or damaged cores drop effective class and cut condition slots read-side; jammed, destroyed, or missing guns leave the fire table while preserving loaded rounds." });
+            plan.Rules.Add(new JammedDamagedPartEffectsRuleRow { Id = "mobile_relay_delay_admission_parity_and_permanent_wreck_floor", Label = "Mobile Relay Order Delay (tacsim.relay.mobile), Admission Parity & Permanent Wrecks", ValueText = "Honors bay conditions at admission & after hits · carrier relay gates order delay · wrecks permanent", Detail = "Apply-part-effects runs at both unit admission (honoring bay-left conditions across checkout and join) and post-hit resolution, routes carrier tacsim.relay.mobile conditions into field order delivery delays, and leaves wrecked hulls permanently offline." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41380,5 +41425,54 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckWorksCommand = "+works";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class NativeStationRuleGrammarRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class NativeStationRuleGrammarRulesPlan
+    {
+        public int MaxRuleTerms = 4;
+        public int MaxRuleBytes = 1024;
+        public int MaxRuleRangeMeters = 10000;
+        public int MaxRuleSlot = 6;
+        public int LockSelectorsCount = 5;
+        public bool RefusesBelowCompactFloorNeverSilentlyClamps = true;
+        public List<NativeStationRuleGrammarRuleRow> Rules { get; } = new List<NativeStationRuleGrammarRuleRow>();
+        public string Status = "native_station_rule_grammar_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class JammedDamagedPartEffectsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class JammedDamagedPartEffectsRulesPlan
+    {
+        public int DerivedSubsystemsCount = 6;
+        public bool JammedOfflineUntilUnjammed = true;
+        public bool DamagedDegradesFromAuthoredNeverCompounds = true;
+        public bool WreckRestoresNothing = true;
+        public string RelayCapabilityId = "tacsim.relay.mobile";
+        public List<JammedDamagedPartEffectsRuleRow> Rules { get; } = new List<JammedDamagedPartEffectsRuleRow>();
+        public string Status = "jammed_damaged_part_effects_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
     }
 }

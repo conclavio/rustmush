@@ -486,6 +486,8 @@
     buildSquadDeliberationBoundaryRulesAdvisor,
     buildPortTypedFamiliesRulesAdvisor,
     buildNpcDailyConsumptionRulesAdvisor,
+    buildNativeStationRuleGrammarRulesAdvisor,
+    buildJammedDamagedPartEffectsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3856,6 +3858,12 @@
   );
   const liveNpcDailyConsumptionRules = $derived(
     buildNpcDailyConsumptionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveNativeStationRuleGrammarRules = $derived(
+    buildNativeStationRuleGrammarRulesAdvisor(app.tacsim.trade),
+  );
+  const liveJammedDamagedPartEffectsRules = $derived(
+    buildJammedDamagedPartEffectsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20727,6 +20735,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveNpcDailyConsumptionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Native Station-Rule Grammar (4 Terms / 10 km / Slots 1–6) &amp; Compact Floor</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveNativeStationRuleGrammarRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNativeStationRuleGrammarRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNativeStationRuleGrammarRules.checkCoreCommand)}>
+                      Core Shop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="native station rule grammar four terms 1024 bytes ten kilometer range six slots five lock selectors and strict compact floor refusal rules">
+                  <div class="order-card-head">
+                    <strong>Native Station-Rule Grammar</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveNativeStationRuleGrammarRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNativeStationRuleGrammarRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Jammed vs Damaged Part Effects Across 6 Combat Subsystems</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveJammedDamagedPartEffectsRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveJammedDamagedPartEffectsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveJammedDamagedPartEffectsRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="jammed versus damaged part effects across six combat subsystems non compounding authored scaling mobile relay delay and permanent wrecks rules">
+                  <div class="order-card-head">
+                    <strong>Part Damage &amp; Jam Effects</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveJammedDamagedPartEffectsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveJammedDamagedPartEffectsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
