@@ -2454,6 +2454,15 @@ namespace TacSim.UI
         private Button _shtRolCrewBtn;
         public PilotSheetSchemaRulesPlan LatestPilotSheetSchemaRules { get; private set; }
         public DiceExpressionRollRulesPlan LatestDiceExpressionRollRules { get; private set; }
+        // Wave WF (PR 219): Arena 5-Step Sensor Perception + Bounded Integer A* Pathfinding
+        private Button _arnPrcPlansBtn;
+        private Button _arnPrcTvBtn;
+        private Button _arnPrcShipBtn;
+        private Button _arnPthPlansBtn;
+        private Button _arnPthTvBtn;
+        private Button _arnPthChartBtn;
+        public ArenaSensorPerceptionRulesPlan LatestArenaSensorPerceptionRules { get; private set; }
+        public ArenaBoundedAstarPathfindingRulesPlan LatestArenaBoundedAstarPathfindingRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4834,6 +4843,12 @@ namespace TacSim.UI
                 "sht_rol_quest" => _shtRolQuestBtn,
                 "sht_rol_ship" => _shtRolShipBtn,
                 "sht_rol_crew" => _shtRolCrewBtn,
+                "arn_prc_plans" => _arnPrcPlansBtn,
+                "arn_prc_tv" => _arnPrcTvBtn,
+                "arn_prc_ship" => _arnPrcShipBtn,
+                "arn_pth_plans" => _arnPthPlansBtn,
+                "arn_pth_tv" => _arnPthTvBtn,
+                "arn_pth_chart" => _arnPthChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7753,6 +7768,14 @@ namespace TacSim.UI
             _shtRolQuestBtn = null;
             _shtRolShipBtn = null;
             _shtRolCrewBtn = null;
+            LatestArenaSensorPerceptionRules = null;
+            LatestArenaBoundedAstarPathfindingRules = null;
+            _arnPrcPlansBtn = null;
+            _arnPrcTvBtn = null;
+            _arnPrcShipBtn = null;
+            _arnPthPlansBtn = null;
+            _arnPthTvBtn = null;
+            _arnPthChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14199,6 +14222,14 @@ namespace TacSim.UI
             _shtRolQuestBtn = null;
             _shtRolShipBtn = null;
             _shtRolCrewBtn = null;
+            LatestArenaSensorPerceptionRules = null;
+            LatestArenaBoundedAstarPathfindingRules = null;
+            _arnPrcPlansBtn = null;
+            _arnPrcTvBtn = null;
+            _arnPrcShipBtn = null;
+            _arnPthPlansBtn = null;
+            _arnPthTvBtn = null;
+            _arnPthChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22603,6 +22634,37 @@ namespace TacSim.UI
                 SetRect(_shtRolShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _shtRolCrewBtn = CreateButton(rolcWe.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rolCrewCmdWe));
                 SetRect(_shtRolCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WF (PR 219): Arena 5-Step Sensor Perception + Bounded Integer A* Pathfinding
+                LatestArenaSensorPerceptionRules = TacSimEconomyParsers.BuildArenaSensorPerceptionRulesAdvisor(tradeForIndustry);
+                var prcWf = LatestArenaSensorPerceptionRules;
+                var prccWf = CreateCardRow(_industryOrderCardsRoot, "ArenaSensorPerceptionCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var prclWf = CreateText(prccWf.transform, $"[PERCEPTION: {prcWf.StatusLabel}] {prcWf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prclWf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prcPlansCmdWf = prcWf.CheckPlansCommand;
+                string prcTvCmdWf = prcWf.CheckTvCommand;
+                string prcShipCmdWf = prcWf.CheckShipCommand;
+                _arnPrcPlansBtn = CreateButton(prccWf.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prcPlansCmdWf));
+                SetRect(_arnPrcPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnPrcTvBtn = CreateButton(prccWf.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcTvCmdWf));
+                SetRect(_arnPrcTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnPrcShipBtn = CreateButton(prccWf.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcShipCmdWf));
+                SetRect(_arnPrcShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaBoundedAstarPathfindingRules = TacSimEconomyParsers.BuildArenaBoundedAstarPathfindingRulesAdvisor(tradeForIndustry);
+                var pthWf = LatestArenaBoundedAstarPathfindingRules;
+                var pthcWf = CreateCardRow(_industryOrderCardsRoot, "ArenaBoundedAstarPathfindingCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var pthlWf = CreateText(pthcWf.transform, $"[PATHFINDING: {pthWf.StatusLabel}] {pthWf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pthlWf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pthPlansCmdWf = pthWf.CheckPlansCommand;
+                string pthTvCmdWf = pthWf.CheckTvCommand;
+                string pthChartCmdWf = pthWf.CheckGroundChartCommand;
+                _arnPthPlansBtn = CreateButton(pthcWf.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pthPlansCmdWf));
+                SetRect(_arnPthPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnPthTvBtn = CreateButton(pthcWf.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pthTvCmdWf));
+                SetRect(_arnPthTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnPthChartBtn = CreateButton(pthcWf.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pthChartCmdWf));
+                SetRect(_arnPthChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

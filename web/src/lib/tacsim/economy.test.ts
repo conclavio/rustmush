@@ -459,6 +459,8 @@ import {
   buildLunaStarRelayContentRulesAdvisor,
   buildPilotSheetSchemaRulesAdvisor,
   buildDiceExpressionRollRulesAdvisor,
+  buildArenaSensorPerceptionRulesAdvisor,
+  buildArenaBoundedAstarPathfindingRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11084,5 +11086,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rol.checkQuestCommand).toBe("+quest");
     expect(rol.checkShipCommand).toBe("+ship");
     expect(rol.checkCrewCommand).toBe("+sortie/crew");
+  });
+
+  it("Wave WF: exposes arena 5-step sensor perception (1,000‰ signature, ECM/ECCM) and bounded integer A* pathfinding (65,536 cells, 181/128, 1,024-cell probe) rules", () => {
+    // 1. Arena Sensor Perception & ECM/ECCM
+    const prc = buildArenaSensorPerceptionRulesAdvisor({});
+    expect(prc.status).toBe("arena_sensor_perception_rules_ready");
+    expect(prc.passStepsCount).toBe(5);
+    expect(prc.fullSignaturePermille).toBe(1000);
+    expect(prc.lightWoodsAttenuation).toBe(25);
+    expect(prc.heavyWoodsAttenuation).toBe(60);
+    expect(prc.noCrossObserverCache).toBe(true);
+    expect(prc.passiveOpticsWorkWithoutPower).toBe(true);
+    expect(prc.observerCenteredEcmWithPassiveEccmInverse).toBe(true);
+    expect(prc.rules).toHaveLength(3);
+    expect(prc.checkPlansCommand).toBe("+sortie/plans");
+    expect(prc.checkTvCommand).toBe("+tv");
+    expect(prc.checkShipCommand).toBe("+ship");
+
+    // 2. Arena Bounded Integer A* Pathfinding
+    const pth = buildArenaBoundedAstarPathfindingRulesAdvisor({});
+    expect(pth.status).toBe("arena_bounded_astar_pathfinding_rules_ready");
+    expect(pth.maxBudgetCells).toBe(65536);
+    expect(pth.diagonalNum).toBe(181);
+    expect(pth.diagonalDen).toBe(128);
+    expect(pth.pocketProbeCells).toBe(1024);
+    expect(pth.neighborCount).toBe(8);
+    expect(pth.failureKindsCount).toBe(3);
+    expect(pth.generationStampedReusableScratch).toBe(true);
+    expect(pth.safeDiagonalShoulderMatchesMotion).toBe(true);
+    expect(pth.rules).toHaveLength(3);
+    expect(pth.checkPlansCommand).toBe("+sortie/plans");
+    expect(pth.checkTvCommand).toBe("+tv");
+    expect(pth.checkGroundChartCommand).toBe("+chart/ground");
   });
 });
