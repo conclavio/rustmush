@@ -2589,6 +2589,15 @@ namespace TacSim.UI
         private Button _prtCnsCoopBtn;
         public PortDesignBillRulesPlan LatestPortDesignBillRules { get; private set; }
         public PortHouseConsumeSinkRulesPlan LatestPortHouseConsumeSinkRules { get; private set; }
+        // Wave WU (PR 234): Thin Native Mind Kernel Wrappers + Paid Survey Standing Receipts
+        private Button _mndKrnMindsBtn;
+        private Button _mndKrnPlansBtn;
+        private Button _mndKrnTvBtn;
+        private Button _prtSrvSurveyBtn;
+        private Button _prtSrvCoopBtn;
+        private Button _prtSrvChartBtn;
+        public MindNativeKernelWrappersRulesPlan LatestMindNativeKernelWrappersRules { get; private set; }
+        public SurveyStandingReceiptsRulesPlan LatestSurveyStandingReceiptsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5059,6 +5068,12 @@ namespace TacSim.UI
                 "prt_cns_market" => _prtCnsMarketBtn,
                 "prt_cns_vendors" => _prtCnsVendorsBtn,
                 "prt_cns_coop" => _prtCnsCoopBtn,
+                "mnd_krn_minds" => _mndKrnMindsBtn,
+                "mnd_krn_plans" => _mndKrnPlansBtn,
+                "mnd_krn_tv" => _mndKrnTvBtn,
+                "prt_srv_survey" => _prtSrvSurveyBtn,
+                "prt_srv_coop" => _prtSrvCoopBtn,
+                "prt_srv_chart" => _prtSrvChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8098,6 +8113,14 @@ namespace TacSim.UI
             _prtCnsMarketBtn = null;
             _prtCnsVendorsBtn = null;
             _prtCnsCoopBtn = null;
+            LatestMindNativeKernelWrappersRules = null;
+            LatestSurveyStandingReceiptsRules = null;
+            _mndKrnMindsBtn = null;
+            _mndKrnPlansBtn = null;
+            _mndKrnTvBtn = null;
+            _prtSrvSurveyBtn = null;
+            _prtSrvCoopBtn = null;
+            _prtSrvChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14664,6 +14687,14 @@ namespace TacSim.UI
             _prtCnsMarketBtn = null;
             _prtCnsVendorsBtn = null;
             _prtCnsCoopBtn = null;
+            LatestMindNativeKernelWrappersRules = null;
+            LatestSurveyStandingReceiptsRules = null;
+            _mndKrnMindsBtn = null;
+            _mndKrnPlansBtn = null;
+            _mndKrnTvBtn = null;
+            _prtSrvSurveyBtn = null;
+            _prtSrvCoopBtn = null;
+            _prtSrvChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23533,6 +23564,37 @@ namespace TacSim.UI
                 SetRect(_prtCnsVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtCnsCoopBtn = CreateButton(cnscWt.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cnsCoopCmdWt));
                 SetRect(_prtCnsCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WU (PR 234): Thin Native Mind Kernel Wrappers + Paid Survey Standing Receipts
+                LatestMindNativeKernelWrappersRules = TacSimEconomyParsers.BuildMindNativeKernelWrappersRulesAdvisor(tradeForIndustry);
+                var krnWu = LatestMindNativeKernelWrappersRules;
+                var krncWu = CreateCardRow(_industryOrderCardsRoot, "MindNativeKernelWrappersCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var krnlWu = CreateText(krncWu.transform, $"[MIND KERNELS: {krnWu.StatusLabel}] {krnWu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(krnlWu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string krnMindsCmdWu = krnWu.CheckMindsCommand;
+                string krnPlansCmdWu = krnWu.CheckPlansCommand;
+                string krnTvCmdWu = krnWu.CheckTvCommand;
+                _mndKrnMindsBtn = CreateButton(krncWu.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(krnMindsCmdWu));
+                SetRect(_mndKrnMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndKrnPlansBtn = CreateButton(krncWu.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(krnPlansCmdWu));
+                SetRect(_mndKrnPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndKrnTvBtn = CreateButton(krncWu.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(krnTvCmdWu));
+                SetRect(_mndKrnTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSurveyStandingReceiptsRules = TacSimEconomyParsers.BuildSurveyStandingReceiptsRulesAdvisor(tradeForIndustry);
+                var srvWu = LatestSurveyStandingReceiptsRules;
+                var srvcWu = CreateCardRow(_industryOrderCardsRoot, "SurveyStandingReceiptsCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var srvlWu = CreateText(srvcWu.transform, $"[SURVEY STANDING: {srvWu.StatusLabel}] {srvWu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(srvlWu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string srvSurveyCmdWu = srvWu.CheckSurveyCommand;
+                string srvCoopCmdWu = srvWu.CheckCoopCommand;
+                string srvChartCmdWu = srvWu.CheckChartCommand;
+                _prtSrvSurveyBtn = CreateButton(srvcWu.transform, "SURVEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srvSurveyCmdWu));
+                SetRect(_prtSrvSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtSrvCoopBtn = CreateButton(srvcWu.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srvCoopCmdWu));
+                SetRect(_prtSrvCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtSrvChartBtn = CreateButton(srvcWu.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srvChartCmdWu));
+                SetRect(_prtSrvChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

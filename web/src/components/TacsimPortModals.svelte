@@ -564,6 +564,8 @@
     buildMatchLobbyClassCapsRulesAdvisor,
     buildPortDesignBillRulesAdvisor,
     buildPortHouseConsumeSinkRulesAdvisor,
+    buildMindNativeKernelWrappersRulesAdvisor,
+    buildSurveyStandingReceiptsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4168,6 +4170,12 @@
   );
   const livePortHouseConsumeSinkRules = $derived(
     buildPortHouseConsumeSinkRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindNativeKernelWrappersRules = $derived(
+    buildMindNativeKernelWrappersRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSurveyStandingReceiptsRules = $derived(
+    buildSurveyStandingReceiptsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22911,6 +22919,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortHouseConsumeSinkRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Thin Native Mind Kernel Wrappers (360,000 mdeg &amp; 6 Free Helpers)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindNativeKernelWrappersRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindNativeKernelWrappersRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindNativeKernelWrappersRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="thin native mind kernel wrappers single shared function 360000 millidegrees 6 free integer helpers flat cost contact lookup and zero capture leak rules">
+                  <div class="order-card-head">
+                    <strong>Mind Kernel Wrappers</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindNativeKernelWrappersRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindNativeKernelWrappersRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Paid Survey Standing Receipts &amp; Representative Trust (+10 / +5)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurveyStandingReceiptsRules.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurveyStandingReceiptsRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurveyStandingReceiptsRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="paid survey standing receipts 64 hex terms digest plus 10 trust plus 5 disposition representative excludes cancellations and active public organization rules">
+                  <div class="order-card-head">
+                    <strong>Survey Standing Receipts</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurveyStandingReceiptsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurveyStandingReceiptsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

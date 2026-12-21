@@ -52300,3 +52300,129 @@ export function buildPortHouseConsumeSinkRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+// ── Wave WU (PR 234): Thin Native Mind Kernel Wrappers + Paid Survey Standing Receipts ──
+
+export interface MindNativeKernelWrappersRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindNativeKernelWrappersRulesPlan {
+  fullTurnMillidegrees: number;
+  freeIntegerHelpersCount: number;
+  singleNativeFunctionNoSecondBody: boolean;
+  flatCostContactLookupAndTrackedPickers: boolean;
+  holdHelpersExposeZeroCaptureState: boolean;
+  rules: MindNativeKernelWrappersRuleRow[];
+  status: "mind_native_kernel_wrappers_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildMindNativeKernelWrappersRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindNativeKernelWrappersRulesPlan {
+  const rules: MindNativeKernelWrappersRuleRow[] = [
+    {
+      id: "single_shared_native_function_zero_second_implementation",
+      label: "Single Shared Native Function per Kernel — Zero Duplicate Script-Side Body",
+      valueText: "Every Rhai kernel wraps T1's exact Rust helper · Gate A parity · One fix updates native & scripted",
+      detail: "Each registered combat kernel converts arguments, charges its declared fee, and delegates directly to the single native function called by NativeStockMind—preventing divergent duplicate bodies and keeping fixes synchronized across native and scripted minds.",
+    },
+    {
+      id: "flat_cost_contact_lookup_tracked_pickers_and_six_free_int_helpers",
+      label: "Flat-Cost Contact Lookup, 6 Free Integer Math Helpers & 360,000 mdeg Turn Modulo",
+      valueText: "6 free helpers (sin_m/cos_m/bearing_to/range_to/arc/stand_off_want) · 360,000 mdeg full turn · Tracked pickers",
+      detail: "Scripts look up contacts in flat cost via contact() rather than scanning contact arrays, compute fixed-point geometry through six free integer helpers reduced modulo 360,000 millidegrees, and invoke motor pickers over the public map as tracked hulls.",
+    },
+    {
+      id: "hold_helpers_zero_capture_leak_and_trailing_dynamic_optionals",
+      label: "Public Hold Geometry (Zero Capture Leak) & Trailing Optional Args for Fast Dispatch",
+      valueText: "hold_arrived/contains/advance charge FEE_READ · Zero capture progress leaked · Trailing Dynamic optionals",
+      detail: "Hold objective helpers read only public objective geometry and own-hull position for FEE_READ without ever exposing capture state; required integer arguments enforce strict types while trailing Dynamic optionals keep wildcard dispatch short.",
+    },
+  ];
+  return {
+    fullTurnMillidegrees: 360000,
+    freeIntegerHelpersCount: 6,
+    singleNativeFunctionNoSecondBody: true,
+    flatCostContactLookupAndTrackedPickers: true,
+    holdHelpersExposeZeroCaptureState: true,
+    rules,
+    status: "mind_native_kernel_wrappers_rules_ready",
+    statusLabel: "Single Native Function (No 2nd Body) · 360,000 mdeg Turn · 6 Free Int Helpers · Zero Capture Leak",
+    advisoryNote:
+      "Every scripted mind kernel is a thin wrapper over NativeStockMind's single native Rust helper—never a second body—providing flat-cost contact lookups, tracked motor pickers, six free integer geometry helpers modulo 360,000 millidegrees, and public Hold checks that leak zero capture state.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface SurveyStandingReceiptsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurveyStandingReceiptsRulesPlan {
+  termsDigestHexLength: number;
+  representativeTrustBonus: number;
+  representativeDispositionBonus: number;
+  durableReceiptsRequiredExcludesCancellations: boolean;
+  requiresActivePublicOrganizationAndSingleFaction: boolean;
+  rules: SurveyStandingReceiptsRuleRow[];
+  status: "survey_standing_receipts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkCoopCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildSurveyStandingReceiptsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurveyStandingReceiptsRulesPlan {
+  const rules: SurveyStandingReceiptsRuleRow[] = [
+    {
+      id: "durable_work_and_settlement_receipts_exclude_cancellations",
+      label: "Durable Work & Settlement Receipts Prove Standing — Cancellations Excluded",
+      valueText: "Checks completed work, consent, both acceptances & permanent settlement key · Zero RAM-tail dependency",
+      detail: "Because settled contract status alone includes cancellations, survey standing verifies completed work, original consent, mutual acceptance, and the permanent index's exact settlement key—surviving reboots and journal rotation without transient event tails.",
+    },
+    {
+      id: "sixty_four_hex_domain_separated_terms_digest_and_public_org_gate",
+      label: "64-Hex Domain-Separated Terms Digest & Active Public Organization Gate",
+      valueText: "SHA-256 tacsim.survey_standing.v1 (64 hex chars) · Rejects hidden/inactive orgs or ambiguous factions",
+      detail: "Standing terms hash beneficiary, delta, representative, and secondary effects into a fixed-width 64-hex SHA-256 digest riding inside the economy's accepted fact reference, while refusing hidden or inactive organizations and hidden or duplicate factions.",
+    },
+    {
+      id: "assigned_public_survey_representative_gains_trust_and_disposition",
+      label: "Original Public Survey Representative Gains +10 Trust & +5 Disposition When Paid",
+      valueText: "+10 trust & +5 disposition on paid completion · Applies only while the original representative remains assigned",
+      detail: "Upon paid completion of a commissioned survey, the original assigned public survey representative awards +10 trust and +5 disposition toward the surveyor—only if that representative remains assigned when settlement completes.",
+    },
+  ];
+  return {
+    termsDigestHexLength: 64,
+    representativeTrustBonus: 10,
+    representativeDispositionBonus: 5,
+    durableReceiptsRequiredExcludesCancellations: true,
+    requiresActivePublicOrganizationAndSingleFaction: true,
+    rules,
+    status: "survey_standing_receipts_rules_ready",
+    statusLabel: "64-Hex Terms Digest · +10 Trust / +5 Disp Rep · Excludes Cancellations · Active Public Org Only",
+    advisoryNote:
+      "Survey standing changes require durable completed-work and settlement receipts (excluding cancellations and surviving reboots without RAM tails), anchor terms via a 64-hex domain-separated digest against active public organizations, and award +10 trust and +5 disposition from the original public survey representative while assigned.",
+    checkSurveyCommand: "+survey",
+    checkCoopCommand: "+coop",
+    checkChartCommand: "+chart",
+  };
+}
