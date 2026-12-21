@@ -579,6 +579,8 @@ import {
   buildTacticsUnitViewProjectionRulesAdvisor,
   buildSimMovementCustodyPreimageRulesAdvisor,
   buildSimStructuralTransitionDriverRulesAdvisor,
+  buildSimDomainPulseStandingOrdersRulesAdvisor,
+  buildIndustryFacilityCapacityBookRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13037,5 +13039,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(trn.checkShipCommand).toBe("+ship");
     expect(trn.checkTvCommand).toBe("+tv");
     expect(trn.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave YN: exposes deterministic domain pulse & standing orders (64 units, 64 commits, 4 channels) and facility capacity book (8 live slots, 32 capabilities, 3 holding modes) rules", () => {
+    // 1. Deterministic Domain Pulse Driver & Continuous Standing Orders
+    const pls = buildSimDomainPulseStandingOrdersRulesAdvisor({});
+    expect(pls.status).toBe("sim_domain_pulse_standing_orders_rules_ready");
+    expect(pls.pulseTickSecs).toBe(1);
+    expect(pls.maxDomainsPerPulseFire).toBe(32);
+    expect(pls.maxUnitsPerDomain).toBe(64);
+    expect(pls.maxRetainedTickCommits).toBe(64);
+    expect(pls.maxBoundaryFactsPerTick).toBe(64);
+    expect(pls.maxTickCommitBytes).toBe(262144);
+    expect(pls.maxStandingOrderBytes).toBe(4096);
+    expect(pls.maxReapPerFire).toBe(64);
+    expect(pls.maxReapScanRecords).toBe(256);
+    expect(pls.persistentOrderChannelsCount).toBe(4);
+    expect(pls.clockProviderRegistryFrozenAtComposition).toBe(true);
+    expect(pls.rules).toHaveLength(3);
+    expect(pls.checkTvCommand).toBe("+tv");
+    expect(pls.checkShipCommand).toBe("+ship");
+    expect(pls.checkChartCommand).toBe("+chart");
+
+    // 2. Facility Capacity Book, Holding Modes & Customer Policy
+    const fac = buildIndustryFacilityCapacityBookRulesAdvisor({});
+    expect(fac.status).toBe("industry_facility_capacity_book_rules_ready");
+    expect(fac.maxFacilitySlots).toBe(8);
+    expect(fac.maxFacilityCapabilities).toBe(32);
+    expect(fac.holdingModesCount).toBe(3);
+    expect(fac.customerAccessModesCount).toBe(2);
+    expect(fac.availabilityDerivedLiveFromReservationBookNoActiveSlotsCounter).toBe(true);
+    expect(fac.capacityGuardValidatorOwnerScopedRefusesForeignProviders).toBe(true);
+    expect(fac.rules).toHaveLength(3);
+    expect(fac.checkWorksCommand).toBe("+works");
+    expect(fac.checkYardCommand).toBe("+yard");
+    expect(fac.checkBayCommand).toBe("+bay ship");
   });
 });

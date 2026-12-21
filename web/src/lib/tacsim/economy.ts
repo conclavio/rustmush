@@ -58172,3 +58172,141 @@ export function buildSimStructuralTransitionDriverRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface SimDomainPulseStandingOrdersRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimDomainPulseStandingOrdersRulesPlan {
+  pulseTickSecs: number;
+  maxDomainsPerPulseFire: number;
+  maxUnitsPerDomain: number;
+  maxRetainedTickCommits: number;
+  maxBoundaryFactsPerTick: number;
+  maxTickCommitBytes: number;
+  maxStandingOrderBytes: number;
+  maxReapPerFire: number;
+  maxReapScanRecords: number;
+  persistentOrderChannelsCount: number;
+  clockProviderRegistryFrozenAtComposition: boolean;
+  rules: SimDomainPulseStandingOrdersRuleRow[];
+  status: "sim_domain_pulse_standing_orders_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildSimDomainPulseStandingOrdersRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimDomainPulseStandingOrdersRulesPlan {
+  const rules: SimDomainPulseStandingOrdersRuleRow[] = [
+    {
+      id: "measured_64_unit_domain_cap_64_commit_ring_and_256kib_commit_limit",
+      label: "Measured 64-Unit Domain Cap, 64-Commit Ring & 256 KiB Commit Limit",
+      valueText: "1s pulse · Max 32 domains/fire · 64 units/domain (no truncation) · 64 commits (256 KiB) · 64 facts",
+      detail: "Each pulsing domain enforces a measured 64-unit cap pinned below 60% of bundle ceilings (refusing promotion over 64 rather than truncating), retains a 64-commit ring (256 KiB cap) dropping expired commits in-bundle, and bounds boundary facts at 64 per tick.",
+    },
+    {
+      id: "four_persistent_standing_order_channels_and_4kib_order_doc_cap",
+      label: "4 Persistent Standing-Order Channels (Heading, Thrust, Speed, Posture)",
+      valueText: "4 continuous channels persist until changed · 4 KiB order doc cap · Discrete intents never stored here",
+      detail: "Standing orders persist continuous settings across four channels (Heading, Thrust, Speed, Posture) capped at 4,096 bytes each, while discrete commands like fire, launch, jump, dock, eject, and damage control remain bounded single-tick intents.",
+    },
+    {
+      id: "composition_frozen_clock_registry_and_resumable_64_per_fire_reap_scans",
+      label: "Composition-Frozen Clock Registry & Resumable 64-Record Reap Scans",
+      valueText: "ClockProviderRegistry never mutated at runtime · Max 64 reaps / 256 scanned per fire",
+      detail: "One composition-registered clock provider answers every domain by ID so promotion leaves the ClockProviderRegistry byte-identical, while commit-coupled resumable reap scans clear up to 64 records (256 visited) per fire.",
+    },
+  ];
+  return {
+    pulseTickSecs: 1,
+    maxDomainsPerPulseFire: 32,
+    maxUnitsPerDomain: 64,
+    maxRetainedTickCommits: 64,
+    maxBoundaryFactsPerTick: 64,
+    maxTickCommitBytes: 262144,
+    maxStandingOrderBytes: 4096,
+    maxReapPerFire: 64,
+    maxReapScanRecords: 256,
+    persistentOrderChannelsCount: 4,
+    clockProviderRegistryFrozenAtComposition: true,
+    rules,
+    status: "sim_domain_pulse_standing_orders_rules_ready",
+    statusLabel: "64 Units/Domain · 64-Commit Ring (256 KiB) · 4 Order Channels (4 KiB) · Frozen Clock Registry",
+    advisoryNote:
+      "Deterministic domain pulses run on a 1-second maintenance tick (max 32 domains/fire, measured 64-unit cap without truncation, 64 retained commits up to 256 KiB, 64 boundary facts, resumable 64/256 reap), persisting 4 continuous order channels (4 KiB cap) against a composition-frozen clock registry.",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface IndustryFacilityCapacityBookRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryFacilityCapacityBookRulesPlan {
+  maxFacilitySlots: number;
+  maxFacilityCapabilities: number;
+  holdingModesCount: number;
+  customerAccessModesCount: number;
+  availabilityDerivedLiveFromReservationBookNoActiveSlotsCounter: boolean;
+  capacityGuardValidatorOwnerScopedRefusesForeignProviders: boolean;
+  rules: IndustryFacilityCapacityBookRuleRow[];
+  status: "industry_facility_capacity_book_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkYardCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildIndustryFacilityCapacityBookRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryFacilityCapacityBookRulesPlan {
+  const rules: IndustryFacilityCapacityBookRuleRow[] = [
+    {
+      id: "zero_stored_active_slots_counter_derived_live_from_capacity_book",
+      label: "Max 8 Concurrent Slots & 32 Capabilities — Live Availability Only",
+      valueText: "Max 8 slots · Max 32 capabilities · No stored active_slots counter (held/released, never consumed)",
+      detail: "Each facility caps concurrent production slots at 8 (fitting 10 inputs + capacity + destination holds inside 12 order reservations) and capabilities at 32, omitting any stored active_slots counter so availability is derived live from the authoritative ReservationBook.",
+    },
+    {
+      id: "three_holding_modes_and_two_customer_access_policies_with_revision_pinning",
+      label: "3 Holding Modes (Authored, Owner, OwnerPublic) & 2 Customer Policies",
+      valueText: "Holding: Authored / Owner / OwnerPublic (sold yard stays public) · Customers: OwnerOnly / Public",
+      detail: "Sold facilities preserve owner terms across content updates under Owner or OwnerPublic holding (a sold yard can never close public access), and customer policy changes bump policy_revision so pending work orders re-validate.",
+    },
+    {
+      id: "industry_owner_scoped_capacity_reservation_guard_validator",
+      label: "Owner-Scoped Capacity Reservation Guard Refuses Foreign Providers",
+      valueText: "Keyed (industry, Reservation) · Never collides with inventory guard · Rejects foreign providers",
+      detail: "Industry registers its own Reservation guard validator under the industry owner ID so facility slot holds never collide with inventory holds and any guard naming a foreign provider is refused.",
+    },
+  ];
+  return {
+    maxFacilitySlots: 8,
+    maxFacilityCapabilities: 32,
+    holdingModesCount: 3,
+    customerAccessModesCount: 2,
+    availabilityDerivedLiveFromReservationBookNoActiveSlotsCounter: true,
+    capacityGuardValidatorOwnerScopedRefusesForeignProviders: true,
+    rules,
+    status: "industry_facility_capacity_book_rules_ready",
+    statusLabel: "Max 8 Live-Derived Slots · 32 Capabilities · 3 Holding Modes · Owner-Scoped Guard",
+    advisoryNote:
+      "Facilities cap concurrent work at 8 live-derived slots (zero stored active_slots counter) and 32 capabilities across 3 holding modes (Authored, Owner, OwnerPublic) and 2 customer access policies (OwnerOnly, Public), protected by an industry-scoped reservation guard.",
+    checkWorksCommand: "+works",
+    checkYardCommand: "+yard",
+    checkBayCommand: "+bay ship",
+  };
+}

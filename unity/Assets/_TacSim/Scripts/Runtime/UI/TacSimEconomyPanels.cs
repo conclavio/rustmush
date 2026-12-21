@@ -2950,6 +2950,12 @@ namespace TacSim.UI
         private Button _simTrnShipBtn;
         private Button _simTrnTvBtn;
         private Button _simTrnChartBtn;
+        private Button _simPlsTvBtn;
+        private Button _simPlsShipBtn;
+        private Button _simPlsChartBtn;
+        private Button _indFacWorksBtn;
+        private Button _indFacYardBtn;
+        private Button _indFacBayBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -2980,6 +2986,8 @@ namespace TacSim.UI
         public TacticsUnitViewProjectionRulesPlan LatestTacticsUnitViewProjectionRules { get; private set; }
         public SimMovementCustodyPreimageRulesPlan LatestSimMovementCustodyPreimageRules { get; private set; }
         public SimStructuralTransitionDriverRulesPlan LatestSimStructuralTransitionDriverRules { get; private set; }
+        public SimDomainPulseStandingOrdersRulesPlan LatestSimDomainPulseStandingOrdersRules { get; private set; }
+        public IndustryFacilityCapacityBookRulesPlan LatestIndustryFacilityCapacityBookRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5720,6 +5728,12 @@ namespace TacSim.UI
                 "sim_trn_ship" => _simTrnShipBtn,
                 "sim_trn_tv" => _simTrnTvBtn,
                 "sim_trn_chart" => _simTrnChartBtn,
+                "sim_pls_tv" => _simPlsTvBtn,
+                "sim_pls_ship" => _simPlsShipBtn,
+                "sim_pls_chart" => _simPlsChartBtn,
+                "ind_fac_works" => _indFacWorksBtn,
+                "ind_fac_yard" => _indFacYardBtn,
+                "ind_fac_bay" => _indFacBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9119,6 +9133,14 @@ namespace TacSim.UI
             _simTrnShipBtn = null;
             _simTrnTvBtn = null;
             _simTrnChartBtn = null;
+            LatestSimDomainPulseStandingOrdersRules = null;
+            LatestIndustryFacilityCapacityBookRules = null;
+            _simPlsTvBtn = null;
+            _simPlsShipBtn = null;
+            _simPlsChartBtn = null;
+            _indFacWorksBtn = null;
+            _indFacYardBtn = null;
+            _indFacBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16045,6 +16067,14 @@ namespace TacSim.UI
             _simTrnShipBtn = null;
             _simTrnTvBtn = null;
             _simTrnChartBtn = null;
+            LatestSimDomainPulseStandingOrdersRules = null;
+            LatestIndustryFacilityCapacityBookRules = null;
+            _simPlsTvBtn = null;
+            _simPlsShipBtn = null;
+            _simPlsChartBtn = null;
+            _indFacWorksBtn = null;
+            _indFacYardBtn = null;
+            _indFacBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -26279,6 +26309,36 @@ namespace TacSim.UI
                 SetRect(_simTrnTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _simTrnChartBtn = CreateButton(trncYm.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trnChartCmdYm));
                 SetRect(_simTrnChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimDomainPulseStandingOrdersRules = TacSimEconomyParsers.BuildSimDomainPulseStandingOrdersRulesAdvisor(tradeForIndustry);
+                var plsYn = LatestSimDomainPulseStandingOrdersRules;
+                var plscYn = CreateCardRow(_industryOrderCardsRoot, "SimDomainPulseStandingOrdersRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var plslYn = CreateText(plscYn.transform, $"[PULSE: {plsYn.StatusLabel}] {plsYn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(plslYn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string plsTvCmdYn = plsYn.CheckTvCommand;
+                string plsShipCmdYn = plsYn.CheckShipCommand;
+                string plsChartCmdYn = plsYn.CheckChartCommand;
+                _simPlsTvBtn = CreateButton(plscYn.transform, "TACTICAL", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(plsTvCmdYn));
+                SetRect(_simPlsTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simPlsShipBtn = CreateButton(plscYn.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plsShipCmdYn));
+                SetRect(_simPlsShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simPlsChartBtn = CreateButton(plscYn.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plsChartCmdYn));
+                SetRect(_simPlsChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIndustryFacilityCapacityBookRules = TacSimEconomyParsers.BuildIndustryFacilityCapacityBookRulesAdvisor(tradeForIndustry);
+                var facYn = LatestIndustryFacilityCapacityBookRules;
+                var faccYn = CreateCardRow(_industryOrderCardsRoot, "IndustryFacilityCapacityBookRulesCard", new Color(0.24f, 0.24f, 0.20f, 0.96f), 40f);
+                var faclYn = CreateText(faccYn.transform, $"[FACILITY: {facYn.StatusLabel}] {facYn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(faclYn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string facWorksCmdYn = facYn.CheckWorksCommand;
+                string facYardCmdYn = facYn.CheckYardCommand;
+                string facBayCmdYn = facYn.CheckBayCommand;
+                _indFacWorksBtn = CreateButton(faccYn.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(facWorksCmdYn));
+                SetRect(_indFacWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _indFacYardBtn = CreateButton(faccYn.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(facYardCmdYn));
+                SetRect(_indFacYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _indFacBayBtn = CreateButton(faccYn.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(facBayCmdYn));
+                SetRect(_indFacBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
