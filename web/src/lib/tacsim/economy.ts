@@ -59850,3 +59850,145 @@ export function buildInventoryPreparedProviderRulesAdvisor(
     checkSalvageCommand: "+salvage",
   };
 }
+
+export interface EconomyBayRefitFeeRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyBayRefitFeeRulesPlan {
+  namespace: string;
+  holdPurpose: string;
+  operatorCapability: string;
+  bayRefitActionsCount: number;
+  reservationSeconds: number;
+  maxOrders: number;
+  subjectBytesLimit: number;
+  historyBytesLimit: number;
+  errorVariantsCount: number;
+  neverTouchesHullTitleOrCustody: boolean;
+  catalogLabelsConferNoAuthority: boolean;
+  rules: EconomyBayRefitFeeRuleRow[];
+  status: "economy_bay_refit_fee_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildEconomyBayRefitFeeRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyBayRefitFeeRulesPlan {
+  const rules: EconomyBayRefitFeeRuleRow[] = [
+    {
+      id: "four_bay_refit_fee_actions_gate_offers_on_industry_bay_refit_operator_capability",
+      label: "4 Bay Refit Fee Actions Require industry.bay.refit Operator Capability",
+      valueText: "4 actions (offer, accept, install, cancel) · Org capability industry.bay.refit · Hold industry.bay_refit",
+      detail: "Facility bay refit fees run through 4 actions under industry.bay_refit.v1 where offering operators must hold the industry.bay.refit capability on the bay scope: Accept holds the quoted fee, Install captures to the bay provider, and Cancel releases it.",
+    },
+    {
+      id: "twenty_eight_ic_day_bay_refit_reservation_with_8192_order_and_16_kib_history_caps",
+      label: "28 IC-Day Reservation Floor & 8,192 Order / 16 KiB History Canonical Caps",
+      valueText: "2,419,200s (28d) reservation · Max 8,192 orders · 8 KiB subject · 16 KiB history · 5 BayRefitError arms",
+      detail: "Sharing the refit_twin owner with core refits, bay refit fees honor the kernel-audited 2,419,200s (28 IC-day) reservation window and cap active records at 8,192 orders, 8,192B subjects, and 16,384B histories.",
+    },
+    {
+      id: "fee_plan_never_touches_hull_title_or_custody_and_ignores_catalog_labels",
+      label: "Bay Fee Plan Never Touches Hull Title or Custody; Economy-Only Outputs",
+      valueText: "Zero title or custody mutations · Catalog labels & comparison data confer zero authority",
+      detail: "Only the real Economy participant mints bay funding and terminal outputs; the fee plan never mutates hull title or custody, and retained comparison data or catalog labels confer no authority.",
+    },
+  ];
+  return {
+    namespace: "industry.bay_refit.v1",
+    holdPurpose: "industry.bay_refit",
+    operatorCapability: "industry.bay.refit",
+    bayRefitActionsCount: 4,
+    reservationSeconds: 2419200,
+    maxOrders: 8192,
+    subjectBytesLimit: 8192,
+    historyBytesLimit: 16384,
+    errorVariantsCount: 5,
+    neverTouchesHullTitleOrCustody: true,
+    catalogLabelsConferNoAuthority: true,
+    rules,
+    status: "economy_bay_refit_fee_rules_ready",
+    statusLabel: "4 Bay Fee Actions · industry.bay.refit Cap · 28d Hold · 8,192 Orders · Zero Title Touch",
+    advisoryNote:
+      "Facility bay refit fees enforce the industry.bay.refit org capability across 4 actions under industry.bay_refit.v1 (Accept holds, Install captures, Cancel releases), a 2,419,200s (28 IC-day) reservation, and 8,192 orders without touching hull title or custody.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface EconomyManagedOriginalPurchaseRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyManagedOriginalPurchaseRulesPlan {
+  namespace: string;
+  closedPurchaseNamespacesCount: number;
+  maxPayouts: number;
+  maxQuoteLifetimeSecs: number;
+  admittedActionVersionsCount: number;
+  strictlyAscendingPayoutAccountsExcludingPayer: boolean;
+  nonDeserializableSourceFreeRequest: boolean;
+  payoutSumMustMatchExactPriceIncludingSeller: boolean;
+  rules: EconomyManagedOriginalPurchaseRuleRow[];
+  status: "economy_managed_original_purchase_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildEconomyManagedOriginalPurchaseRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyManagedOriginalPurchaseRulesPlan {
+  const rules: EconomyManagedOriginalPurchaseRuleRow[] = [
+    {
+      id: "three_closed_purchase_namespaces_isolate_managed_contracts_from_public_callbacks",
+      label: "3 Closed Purchase Namespaces Block Public Callbacks From Managed Branch",
+      valueText: "3 closed namespaces (purchase, entitlement, house) · Private ClosedPurchasePlan carrier",
+      detail: "ClosedPurchasePlan binds exact idempotency namespace, Ruleset cause, and before-contract ManagedConsent across all 3 closed mind-purchase namespaces so no public authorization callback or caller boolean can enter the managed engine branch.",
+    },
+    {
+      id: "original_personal_purchase_enforces_600s_quote_ttl_and_strict_3_payout_split",
+      label: "600s Quote Window & Strictly Ascending 3-Payout Split Matching Exact Price",
+      valueText: "1..=600s quote window · Max 3 payouts · Strictly ascending accounts != payer · Exact sum = price",
+      detail: "OriginalPurchase validates quote lifetimes between 1 and 600 seconds, non-self buyer/seller, strictly ascending positive payout accounts excluding the payer, exact sum equal to price, and mandatory seller inclusion.",
+    },
+    {
+      id: "source_free_non_deserializable_input_requires_live_players_and_v1_or_v2_action",
+      label: "Source-Free Input Requires Live Players & Pinned purchase_original_mind v1/v2",
+      valueText: "Not Deserialize · Rejects frozen store or GOING buyer/seller/charter · Pinned action v1 or v2",
+      detail: "OriginalPurchase is deliberately not deserializable from commands, verifying unfrozen store state, purchase_original_mind v1 or v2, active non-GOING players and charter, and live world clock strictly within [quoted, expires).",
+    },
+  ];
+  return {
+    namespace: "market.mind.purchase.v1",
+    closedPurchaseNamespacesCount: 3,
+    maxPayouts: 3,
+    maxQuoteLifetimeSecs: 600,
+    admittedActionVersionsCount: 2,
+    strictlyAscendingPayoutAccountsExcludingPayer: true,
+    nonDeserializableSourceFreeRequest: true,
+    payoutSumMustMatchExactPriceIncludingSeller: true,
+    rules,
+    status: "economy_managed_original_purchase_rules_ready",
+    statusLabel: "3 Closed Namespaces · 600s Quote TTL · Max 3 Ascending Payouts · Source-Free Input",
+    advisoryNote:
+      "Closed original mind purchases isolate 3 managed namespaces inside private ClosedPurchasePlan carriers, enforcing 1..=600s quote lifetimes, up to 3 strictly ascending payouts summing exactly to price (excluding payer, including seller), and live player checks.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}

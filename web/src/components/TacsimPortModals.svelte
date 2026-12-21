@@ -678,6 +678,8 @@
     buildEconomyCoreRefitMoneyRulesAdvisor,
     buildEconomyRegistryFilingParticipantRulesAdvisor,
     buildInventoryPreparedProviderRulesAdvisor,
+    buildEconomyBayRefitFeeRulesAdvisor,
+    buildEconomyManagedOriginalPurchaseRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4624,6 +4626,12 @@
   );
   const liveInventoryPreparedProviderRules = $derived(
     buildInventoryPreparedProviderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyBayRefitFeeRules = $derived(
+    buildEconomyBayRefitFeeRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyManagedOriginalPurchaseRules = $derived(
+    buildEconomyManagedOriginalPurchaseRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26103,6 +26111,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryPreparedProviderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Facility Bay Refit Fee Leg &amp; Operator Capability (4 Actions · 28d · Zero Title Touch)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyBayRefitFeeRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyBayRefitFeeRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyBayRefitFeeRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="facility bay refit fee leg 4 actions industry bay refit capability 28 ic day hold 8192 max orders and zero hull title or custody mutations">
+                  <div class="order-card-head">
+                    <strong>Bay Refit Fee Leg</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyBayRefitFeeRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyBayRefitFeeRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Closed Original Mind Purchase Preparation (3 Namespaces · 600s Quote · 3 Payouts)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyManagedOriginalPurchaseRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedOriginalPurchaseRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedOriginalPurchaseRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="closed original mind purchase preparation 3 managed namespaces 600s quote window max 3 ascending payouts excluding payer and source free non deserializable input">
+                  <div class="order-card-head">
+                    <strong>Original Purchase Prep</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyManagedOriginalPurchaseRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedOriginalPurchaseRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
