@@ -467,6 +467,8 @@ import {
   buildArenaAbsentPlayerMindRulesAdvisor,
   buildDeliberationSquadDealingRulesAdvisor,
   buildDeliberationCostGuardRulesAdvisor,
+  buildMindWorkshopRetirementGateRulesAdvisor,
+  buildMindFiledSourceReaderRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11217,5 +11219,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cst.checkPlansCommand).toBe("+sortie/plans");
     expect(cst.checkMindsCommand).toBe("+minds");
     expect(cst.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave WJ: exposes mind workshop retirement gate (metadata-only, no fallback) and filed source reader (3 seams, <= 200 lines, sync physical conn) rules", () => {
+    // 1. Mind Workshop Retirement Gate
+    const ret = buildMindWorkshopRetirementGateRulesAdvisor({});
+    expect(ret.status).toBe("mind_workshop_retirement_gate_rules_ready");
+    expect(ret.metadataOnlyNeverReadsPaidOrSourceAuthority).toBe(true);
+    expect(ret.markedRefusalNeverFallsBackToLifecycle).toBe(true);
+    expect(ret.rechecksConnectionBindingAndQueueCapacity).toBe(true);
+    expect(ret.observedAuthoritativeSubmissionOnly).toBe(true);
+    expect(ret.rules).toHaveLength(3);
+    expect(ret.checkMindsCommand).toBe("+minds");
+    expect(ret.checkMarketCommand).toBe("+market");
+    expect(ret.checkCreditCommand).toBe("+credit");
+
+    // 2. Connection-Bound Filed Source Reader
+    const src = buildMindFiledSourceReaderRulesAdvisor({});
+    expect(src.status).toBe("mind_filed_source_reader_rules_ready");
+    expect(src.ownerReadSeamsCount).toBe(3);
+    expect(src.maxLinesPerReadSlice).toBe(200);
+    expect(src.firstLineMin).toBe(1);
+    expect(src.synchronousConnectionBoundNeverQueuedAsJob).toBe(true);
+    expect(src.bypassesSessionResumeFeed).toBe(true);
+    expect(src.dependentFailureNeverFallsBackToPaidReader).toBe(true);
+    expect(src.rules).toHaveLength(3);
+    expect(src.checkMindsCommand).toBe("+minds");
+    expect(src.checkMarketCommand).toBe("+market");
+    expect(src.checkPlansCommand).toBe("+sortie/plans");
   });
 });
