@@ -30272,6 +30272,54 @@ namespace TacSim.UI
             plan.Rules.Add(new UnderwritingCoverageWindowRuleRow { Id = "checked_claim_delay_and_post_expiry_liability_retention", Label = "Checked Claim Delay Maturity Past Policy Expiry — Retained Liability Intact", ValueText = "loss_payment_due = loss_at + claim_delay_seconds (checked) · matures past end · liability retained", Detail = "Covered losses compute payment maturity via checked addition of claim_delay_seconds to loss_at and can cross delay_elapsed after the policy expires, ensuring policy expiry never discharges retained claim liability." });
             return plan;
         }
+
+        public static FiniteCoreFittingFamiliesRulesPlan BuildFiniteCoreFittingFamiliesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FiniteCoreFittingFamiliesRulesPlan
+            {
+                ChassisFamiliesCount = 3,
+                RootsPerFamily = 6,
+                TotalCoredRoots = 18,
+                FittingRecipesCount = 2,
+                RecipesNeverDemoteToClassZero = true,
+                SurfaceChassisPreservesBaseLogistics = true,
+                Status = "finite_core_fitting_families_rules_ready",
+                StatusLabel = "3 Chassis Families (Line/Rig/Dray) · 6 Roots Each (18 Total) · 2 Recipes · Zero Class-0 Demotion",
+                AdvisoryNote = "Core fitting spans exactly 3 finite chassis families (Line Tank, Surface Rig, Dray) carrying 6 roots each (Class I/II/III governed plus ungoverned twins = 18 total): chartered core_refit fits governed roots only while core_ungovern fits ungoverned twins only, neither ever strips a hull to Class 0, and every cored root maps back to its base chassis for interior, logistics, and drive rates.",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new FiniteCoreFittingFamiliesRuleRow { Id = "three_finite_chassis_families_and_six_roots_per_chassis", Label = "3 Finite Core Families (Line Tank, Surface Rig, Dray) — 6 Roots Each (18 Total)", ValueText = "Line Tank (replace) · TV Prospector (chassis) · Dray (hull) · Class I/II/III governed & ungoverned", Detail = "Only three chassis families admit cored roots—line tank, terrain vehicle prospector (chassis mount), and Dray (hull mount)—each carrying 6 roots (Class I/II/III governed plus ungoverned twins, 18 total), while shipped rigs and Drays remain coreless Class 0 until fitted." });
+            plan.Rules.Add(new FiniteCoreFittingFamiliesRuleRow { Id = "two_exclusive_fitting_recipes_never_demote_to_class_zero", Label = "2 Exclusive Fitting Recipes (core_refit vs core_ungovern) — Never Demotes to Class 0", ValueText = "core_refit -> governed roots only · core_ungovern -> ungoverned twins only · zero Class-0 strip", Detail = "The chartered core_refit recipe transitions strictly onto governed roots (doctrine/line/command cores) while core_ungovern fits strictly onto ungoverned twins (governor bit off); neither recipe ever strips a cored hull back down to Class 0." });
+            plan.Rules.Add(new FiniteCoreFittingFamiliesRuleRow { Id = "surface_chassis_base_identity_preserves_interior_and_drive_rates", Label = "Base Chassis Identity Preserved — Identical Interior, Logistics & Drive Rates", ValueText = "surface_chassis maps all 18 roots to base chassis · zero change to stowage, interior, or drive law", Detail = "Every fitted root differs from its base chassis strictly in its core mount, so surface_chassis resolves all 18 roots back to Dray, TV Prospector, or Line Tank—keeping interior rooms, stowage bays, and drive rates completely identical." });
+            return plan;
+        }
+
+        public static ScalableSiteAddressGridRulesPlan BuildScalableSiteAddressGridRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ScalableSiteAddressGridRulesPlan
+            {
+                BlocksPerSide = 4,
+                CellsPerPocket = 4,
+                CellsPerField = 32,
+                ShippedSiteSideCells = 256,
+                WidestSiteSideCells = 512,
+                ScanReachCells = 48,
+                SoundingReachCells = 16,
+                QuietSoundingReachCells = 8,
+                Status = "scalable_site_address_grid_rules_ready",
+                StatusLabel = "4x4 Blocks (A–P) · 4-Cell Pockets · 32-Cell Fields · 256/512 Grids · 48/16/8-Cell Instrument Reach",
+                AdvisoryNote = "Surface site addressing uses pure zero-float integer arithmetic over a 4x4 grid of blocks A–P (4-cell 40 m pockets, 32-cell 320 m fields) scaling cleanly from 256-cell shipped sites (256 pockets/block, C-NW fields) to 512-cell sites (1,024 pockets/block, C-NW-SE fields), with per-axis square reach for scans (48 cells), soundings (16 cells / 64 pockets), and quiet soundings (8 cells / 16 pockets).",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ScalableSiteAddressGridRuleRow { Id = "pure_integer_four_by_four_block_grid_scaling_256_to_512", Label = "Pure Integer 4x4 Block Grid (A–P) Scaling From 256 to 512 Cells", ValueText = "10 m cells · 4-cell pockets (40 m) · 32-cell fields (320 m) · 256->256/blk vs 512->1,024/blk", Detail = "Every site lays out 4x4 blocks lettered A–P row-major from the north-west using pure integer arithmetic (zero RNG, zero floating point), scaling pocket numbers from 1..=256 (C-NW fields) at 256 cells up to 1..=1,024 (C-NW-SE fields) at 512 cells." });
+            plan.Rules.Add(new ScalableSiteAddressGridRuleRow { Id = "per_axis_doubled_cell_instrument_reach_squares", Label = "Per-Axis Doubled-Cell Instrument Reach — Scan (48), Sounding (16), Quiet (8)", ValueText = "Scan 48 cells (own + 8 neighbor fields) · Sounding 16 cells (64 pockets) · Quiet 8 cells (16 pockets)", Detail = "Instrument reach evaluates in doubled integer cells on both axes without fractions: scan (radius 48) covers the stand's field plus all 8 neighbors, standard sounding (16) covers 64 pockets (one full field), and quiet sounding (8) covers 16 pockets." });
+            plan.Rules.Add(new ScalableSiteAddressGridRuleRow { Id = "south_west_origin_atlas_parity_and_two_to_five_octant_rule", Label = "South-West Origin Atlas Parity & Integer 2:5 Compass Octant Rule", ValueText = "Origin SW (x east, y north) · cell = (x_cm/1000, y_cm/1000) · exact 2:5 integer bearing octants", Detail = "Grid coordinates anchor at the south-west origin (x east, y north) matching ramp poses and atlas composites directly, and compass bearings classify into exact atlas octant words via the integer 2:5 slope test." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40710,5 +40758,57 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckCreditCommand = "+credit";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class FiniteCoreFittingFamiliesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FiniteCoreFittingFamiliesRulesPlan
+    {
+        public int ChassisFamiliesCount = 3;
+        public int RootsPerFamily = 6;
+        public int TotalCoredRoots = 18;
+        public int FittingRecipesCount = 2;
+        public bool RecipesNeverDemoteToClassZero = true;
+        public bool SurfaceChassisPreservesBaseLogistics = true;
+        public List<FiniteCoreFittingFamiliesRuleRow> Rules { get; } = new List<FiniteCoreFittingFamiliesRuleRow>();
+        public string Status = "finite_core_fitting_families_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class ScalableSiteAddressGridRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ScalableSiteAddressGridRulesPlan
+    {
+        public int BlocksPerSide = 4;
+        public int CellsPerPocket = 4;
+        public int CellsPerField = 32;
+        public int ShippedSiteSideCells = 256;
+        public int WidestSiteSideCells = 512;
+        public int ScanReachCells = 48;
+        public int SoundingReachCells = 16;
+        public int QuietSoundingReachCells = 8;
+        public List<ScalableSiteAddressGridRuleRow> Rules { get; } = new List<ScalableSiteAddressGridRuleRow>();
+        public string Status = "scalable_site_address_grid_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+        public string CheckTvCommand = "+tv";
     }
 }

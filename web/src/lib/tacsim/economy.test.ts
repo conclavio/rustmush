@@ -397,6 +397,8 @@ import {
   buildIsidisOpPageRulesAdvisor,
   buildOnboardingChargenGateRulesAdvisor,
   buildUnderwritingCoverageWindowRulesAdvisor,
+  buildFiniteCoreFittingFamiliesRulesAdvisor,
+  buildScalableSiteAddressGridRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10022,5 +10024,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wnd.checkShipCommand).toBe("+ship");
     expect(wnd.checkCreditCommand).toBe("+credit");
     expect(wnd.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave VA: computes finite core fitting families rules and scalable site address/reach grid rules", () => {
+    // 1. Finite I/II/III Core Fitting Families & Ungoverned Twins
+    const cor = buildFiniteCoreFittingFamiliesRulesAdvisor({});
+    expect(cor.status).toBe("finite_core_fitting_families_rules_ready");
+    expect(cor.chassisFamiliesCount).toBe(3);
+    expect(cor.rootsPerFamily).toBe(6);
+    expect(cor.totalCoredRoots).toBe(18);
+    expect(cor.fittingRecipesCount).toBe(2);
+    expect(cor.recipesNeverDemoteToClassZero).toBe(true);
+    expect(cor.surfaceChassisPreservesBaseLogistics).toBe(true);
+    expect(cor.rules).toHaveLength(3);
+    expect(cor.checkCoreCommand).toBe("+core");
+    expect(cor.checkBayCommand).toBe("+bay ship");
+    expect(cor.checkTvCommand).toBe("+tv");
+
+    // 2. Scalable Site Address Grid (256/512) & Per-Axis Instrument Reach
+    const adr = buildScalableSiteAddressGridRulesAdvisor({});
+    expect(adr.status).toBe("scalable_site_address_grid_rules_ready");
+    expect(adr.blocksPerSide).toBe(4);
+    expect(adr.cellsPerPocket).toBe(4);
+    expect(adr.cellsPerField).toBe(32);
+    expect(adr.shippedSiteSideCells).toBe(256);
+    expect(adr.widestSiteSideCells).toBe(512);
+    expect(adr.scanReachCells).toBe(48);
+    expect(adr.soundingReachCells).toBe(16);
+    expect(adr.quietSoundingReachCells).toBe(8);
+    expect(adr.rules).toHaveLength(3);
+    expect(adr.checkGroundChartCommand).toBe("+chart/ground");
+    expect(adr.checkSurveyCommand).toBe("+survey");
+    expect(adr.checkTvCommand).toBe("+tv");
   });
 });

@@ -472,6 +472,8 @@
     buildIsidisOpPageRulesAdvisor,
     buildOnboardingChargenGateRulesAdvisor,
     buildUnderwritingCoverageWindowRulesAdvisor,
+    buildFiniteCoreFittingFamiliesRulesAdvisor,
+    buildScalableSiteAddressGridRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3800,6 +3802,12 @@
   );
   const liveUnderwritingCoverageWindowRules = $derived(
     buildUnderwritingCoverageWindowRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFiniteCoreFittingFamiliesRules = $derived(
+    buildFiniteCoreFittingFamiliesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveScalableSiteAddressGridRules = $derived(
+    buildScalableSiteAddressGridRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20335,6 +20343,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingCoverageWindowRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Finite I/II/III Core Fitting Families &amp; Ungoverned Twins (Line / Rig / Dray)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFiniteCoreFittingFamiliesRules.checkCoreCommand)}>
+                      Core Shop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFiniteCoreFittingFamiliesRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFiniteCoreFittingFamiliesRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="finite core fitting families line tank surface rig dray eighteen roots governed versus ungoverned recipes and base chassis preservation rules">
+                  <div class="order-card-head">
+                    <strong>Finite Core Fitting Families</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFiniteCoreFittingFamiliesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFiniteCoreFittingFamiliesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Scalable Site Address Grid (256/512) &amp; Per-Axis Instrument Reach</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveScalableSiteAddressGridRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveScalableSiteAddressGridRules.checkSurveyCommand)}>
+                      Survey Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveScalableSiteAddressGridRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="scalable site address grid four by four blocks pockets fields 256 to 512 cells and scan sounding quiet reach rules">
+                  <div class="order-card-head">
+                    <strong>Site Address &amp; Reach Grid</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveScalableSiteAddressGridRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveScalableSiteAddressGridRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
