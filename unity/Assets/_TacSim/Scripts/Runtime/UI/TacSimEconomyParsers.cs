@@ -33979,6 +33979,55 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyConsentContractsRuleRow { Id = "issuer_party_concurrency_caps_8_settle_retries_and_7d_3d_ttl_windows", Label = "16 Open/Issuer, 100 Live/Party, 8 Settle Attempts & 7d/3d Expiry Windows", ValueText = "16 open/issuer · 100 live/party · 8 settle attempts · 7d draft/stale · 3d dispute window", Detail = "Issuers hold at most 16 open offers, each party holds at most 100 live contracts, automatic settlement retries cap at 8 attempts, drafts and stale contracts expire after 7 days (604,800s), and open disputes expire after 3 days (259,200s)." });
             return plan;
         }
+
+        public static EconomyOfflineNoticesRulesPlan BuildEconomyOfflineNoticesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyOfflineNoticesRulesPlan
+            {
+                MaxPendingNotices = 32,
+                MaxNoticeBytes = 240,
+                MaxNoticeHolders = 32,
+                MaxNoticeDeliveriesPerSweep = 32,
+                OfflineRecipientsQueueDurablyWithDedupeAndOldestDrop = true,
+                AboutPrincipalRechecksOrgStandingAtDelivery = true,
+                SystemPrincipalsReceiveNoPlayerNotices = true,
+                Status = "economy_offline_notices_rules_ready",
+                StatusLabel = "32 Pending · 240B Cap · 32 Holders/Sweep · Live Org Standing Re-Check",
+                AdvisoryNote = "Economy notices deliver immediately to online recipients and queue durably for offline players (max 32 pending, 240 bytes per line, 32 holders, 32 deliveries per sweep with deduplication and oldest-drop), re-checking organization standing live at delivery and excluding system principals.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new EconomyOfflineNoticesRuleRow { Id = "bounded_durable_offline_notice_queue_with_dedupe_and_240_byte_cap", Label = "Bounded 32-Entry Durable Offline Queue With 240B Cap & Deduplication", ValueText = "Max 32 pending · Max 240B/notice · Max 32 holders · Max 32 deliveries/sweep", Detail = "Connected recipients receive economy notices immediately while offline players queue durably up to 32 entries (oldest dropped past 32, identical pending lines deduplicated, oversized lines past 240 bytes rejected on load, max 32 holders and 32 deliveries per sweep)." });
+            plan.Rules.Add(new EconomyOfflineNoticesRuleRow { Id = "about_principal_rechecks_org_standing_at_delivery_time", Label = "Organization Standing Re-Checked Live at Delivery Time", ValueText = "Removed org officers never read later org contract transitions · Live standing check", Detail = "Every notice carrying an organization subject re-checks current acting-for authority at delivery time so former officers who lost standing while offline cannot read subsequent organization contract transitions." });
+            plan.Rules.Add(new EconomyOfflineNoticesRuleRow { Id = "system_principals_never_enqueue_player_notices", Label = "System Principals Excluded From Player Notice Queues", ValueText = "System principals receive zero player notices · Player queues stay clean", Detail = "System and house principals never receive or store player notice queues, keeping delivery budgets reserved strictly for player recipients and active organization representatives." });
+            return plan;
+        }
+
+        public static SimIcExclusionRulesPlan BuildSimIcExclusionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimIcExclusionRulesPlan
+            {
+                MaxIcExclusions = 1024,
+                MaxIcExclusionHistory = 8192,
+                MaxIcExclusionBytes = 8192,
+                MaxIcBases = 32,
+                MaxBaseBytes = 4096,
+                AdmissionAnchorKindsCount = 3,
+                ExactlyOneAdmissionAnchorPresentOmittingAbsentWireFields = true,
+                PublicIdentityOrCloseRefNeverGrantsCloseAuthority = true,
+                Status = "sim_ic_exclusion_anchor_rules_ready",
+                StatusLabel = "1,024 Exclusions · 8,192 History · 32 Bases · 1-of-3 Anchor Union · Sealed Close Auth",
+                AdvisoryNote = "In-character custody exclusion caps active records at 1,024 (8,192 history, 8,192-byte record cap, 32 bases at 4,096 bytes each), enforces an exact 1-of-3 admission anchor union (Base, Hangar, or Berth) with absent wire fields omitted, and requires sealed 32-byte digests with fixed-provider close authority.",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new SimIcExclusionRuleRow { Id = "bounded_in_character_custody_exclusion_table_and_base_limits", Label = "Bounded In-Character Custody Exclusions & Base Limits", ValueText = "1,024 exclusions · 8,192 history · 8,192B record cap · 32 bases (4,096B/base)", Detail = "In-character custody exclusion tracks at most 1,024 active exclusions, 8,192 historical records (8,192-byte cap), and 32 registered bases (4,096 bytes each), paired atomically with Roll, Tactics, and Tacsim owners in one commit." });
+            plan.Rules.Add(new SimIcExclusionRuleRow { Id = "mutually_exclusive_three_way_admission_anchor_union", Label = "Exactly 1 of 3 Admission Anchors (Base, Hangar, or Berth)", ValueText = "3 exclusive anchors (Base, Hangar, Berth) · Absent wire fields omitted for digest stability", Detail = "Every admission carries exactly one of three mutually exclusive anchors (Base, Hangar, or Berth), omitting absent wire fields so historical digests remain byte-identical." });
+            plan.Rules.Add(new SimIcExclusionRuleRow { Id = "sealed_identity_digests_and_no_close_authority_from_public_refs", Label = "32-Byte Seal/Custody Digests & Fixed-Provider Close Authority", ValueText = "Non-zero unit/sortie + 32B seal/custody digests · Public close ref never grants close authority", Detail = "Only the fixed Tacsim provider may request this participant, every identity requires non-zero unit, sortie, and 32-byte seal and custody digests, and public knowledge of an identity or close reference never confers close authority." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48440,5 +48489,58 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckCreditCommand = "+credit";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyOfflineNoticesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyOfflineNoticesRulesPlan
+    {
+        public int MaxPendingNotices = 32;
+        public int MaxNoticeBytes = 240;
+        public int MaxNoticeHolders = 32;
+        public int MaxNoticeDeliveriesPerSweep = 32;
+        public bool OfflineRecipientsQueueDurablyWithDedupeAndOldestDrop = true;
+        public bool AboutPrincipalRechecksOrgStandingAtDelivery = true;
+        public bool SystemPrincipalsReceiveNoPlayerNotices = true;
+        public List<EconomyOfflineNoticesRuleRow> Rules { get; } = new List<EconomyOfflineNoticesRuleRow>();
+        public string Status = "economy_offline_notices_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class SimIcExclusionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimIcExclusionRulesPlan
+    {
+        public int MaxIcExclusions = 1024;
+        public int MaxIcExclusionHistory = 8192;
+        public int MaxIcExclusionBytes = 8192;
+        public int MaxIcBases = 32;
+        public int MaxBaseBytes = 4096;
+        public int AdmissionAnchorKindsCount = 3;
+        public bool ExactlyOneAdmissionAnchorPresentOmittingAbsentWireFields = true;
+        public bool PublicIdentityOrCloseRefNeverGrantsCloseAuthority = true;
+        public List<SimIcExclusionRuleRow> Rules { get; } = new List<SimIcExclusionRuleRow>();
+        public string Status = "sim_ic_exclusion_anchor_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

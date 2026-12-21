@@ -555,6 +555,8 @@ import {
   buildEconomySweepTickRulesAdvisor,
   buildEconomyClockDeadlinesRulesAdvisor,
   buildEconomyConsentContractsRulesAdvisor,
+  buildEconomyOfflineNoticesRulesAdvisor,
+  buildSimIcExclusionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12623,5 +12625,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cnt.checkMarketCommand).toBe("+market");
     expect(cnt.checkCreditCommand).toBe("+credit");
     expect(cnt.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave YB: exposes bounded offline economy notices (32 pending, 240B, org standing re-check) and IC custody exclusion (1,024 active, 8,192 history, 32 bases, 3 anchors) rules", () => {
+    // 1. Bounded Offline Economy Notices & Org Standing Re-Check
+    const ntc = buildEconomyOfflineNoticesRulesAdvisor({});
+    expect(ntc.status).toBe("economy_offline_notices_rules_ready");
+    expect(ntc.maxPendingNotices).toBe(32);
+    expect(ntc.maxNoticeBytes).toBe(240);
+    expect(ntc.maxNoticeHolders).toBe(32);
+    expect(ntc.maxNoticeDeliveriesPerSweep).toBe(32);
+    expect(ntc.offlineRecipientsQueueDurablyWithDedupeAndOldestDrop).toBe(true);
+    expect(ntc.aboutPrincipalRechecksOrgStandingAtDelivery).toBe(true);
+    expect(ntc.systemPrincipalsReceiveNoPlayerNotices).toBe(true);
+    expect(ntc.rules).toHaveLength(3);
+    expect(ntc.checkCreditCommand).toBe("+credit");
+    expect(ntc.checkCoopCommand).toBe("+coop");
+    expect(ntc.checkMarketCommand).toBe("+market");
+
+    // 2. Sim IC Mind Custody Exclusion & Admission Anchor Union
+    const icx = buildSimIcExclusionRulesAdvisor({});
+    expect(icx.status).toBe("sim_ic_exclusion_anchor_rules_ready");
+    expect(icx.maxIcExclusions).toBe(1024);
+    expect(icx.maxIcExclusionHistory).toBe(8192);
+    expect(icx.maxIcExclusionBytes).toBe(8192);
+    expect(icx.maxIcBases).toBe(32);
+    expect(icx.maxBaseBytes).toBe(4096);
+    expect(icx.admissionAnchorKindsCount).toBe(3);
+    expect(icx.exactlyOneAdmissionAnchorPresentOmittingAbsentWireFields).toBe(true);
+    expect(icx.publicIdentityOrCloseRefNeverGrantsCloseAuthority).toBe(true);
+    expect(icx.rules).toHaveLength(3);
+    expect(icx.checkTvCommand).toBe("+tv");
+    expect(icx.checkShipCommand).toBe("+ship");
+    expect(icx.checkPlansCommand).toBe("+sortie/plans");
   });
 });

@@ -630,6 +630,8 @@
     buildEconomySweepTickRulesAdvisor,
     buildEconomyClockDeadlinesRulesAdvisor,
     buildEconomyConsentContractsRulesAdvisor,
+    buildEconomyOfflineNoticesRulesAdvisor,
+    buildSimIcExclusionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4432,6 +4434,12 @@
   );
   const liveEconomyConsentContractsRules = $derived(
     buildEconomyConsentContractsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyOfflineNoticesRules = $derived(
+    buildEconomyOfflineNoticesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimIcExclusionRules = $derived(
+    buildSimIcExclusionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24759,6 +24767,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyConsentContractsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bounded Offline Economy Notices &amp; Org Standing Re-Check (32 Cap · 240B)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyOfflineNoticesRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyOfflineNoticesRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyOfflineNoticesRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bounded offline economy notices 32 pending 240 byte cap 32 holders 32 deliveries per sweep live organization standing recheck and system exclusion rules">
+                  <div class="order-card-head">
+                    <strong>Offline Notices</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyOfflineNoticesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyOfflineNoticesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>In-Character Custody Exclusion &amp; 1-of-3 Anchor Union (1,024 Cap · 32 Bases)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimIcExclusionRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimIcExclusionRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimIcExclusionRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sim in character custody exclusion 1024 active 8192 history 32 bases 3 way admission anchor union base hangar berth and sealed close authority rules">
+                  <div class="order-card-head">
+                    <strong>Custody Exclusion</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimIcExclusionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimIcExclusionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
