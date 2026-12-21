@@ -2890,6 +2890,12 @@ namespace TacSim.UI
         private Button _simPhyShipBtn;
         private Button _simPhyTvBtn;
         private Button _simPhyCrewBtn;
+        private Button _simStnShipBtn;
+        private Button _simStnCrewBtn;
+        private Button _simStnTvBtn;
+        private Button _simDepTvBtn;
+        private Button _simDepPlansBtn;
+        private Button _simDepShipBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -2900,6 +2906,8 @@ namespace TacSim.UI
         public SimIcExclusionRulesPlan LatestSimIcExclusionRules { get; private set; }
         public SimDomainPromotionRulesPlan LatestSimDomainPromotionRules { get; private set; }
         public SimPhysicalTransitionsRulesPlan LatestSimPhysicalTransitionsRules { get; private set; }
+        public SimStationTopologyRulesPlan LatestSimStationTopologyRules { get; private set; }
+        public SimDeployedCustodyRulesPlan LatestSimDeployedCustodyRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5580,6 +5588,12 @@ namespace TacSim.UI
                 "sim_phy_ship" => _simPhyShipBtn,
                 "sim_phy_tv" => _simPhyTvBtn,
                 "sim_phy_crew" => _simPhyCrewBtn,
+                "sim_stn_ship" => _simStnShipBtn,
+                "sim_stn_crew" => _simStnCrewBtn,
+                "sim_stn_tv" => _simStnTvBtn,
+                "sim_dep_tv" => _simDepTvBtn,
+                "sim_dep_plans" => _simDepPlansBtn,
+                "sim_dep_ship" => _simDepShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8899,6 +8913,14 @@ namespace TacSim.UI
             _simPhyShipBtn = null;
             _simPhyTvBtn = null;
             _simPhyCrewBtn = null;
+            LatestSimStationTopologyRules = null;
+            LatestSimDeployedCustodyRules = null;
+            _simStnShipBtn = null;
+            _simStnCrewBtn = null;
+            _simStnTvBtn = null;
+            _simDepTvBtn = null;
+            _simDepPlansBtn = null;
+            _simDepShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15745,6 +15767,14 @@ namespace TacSim.UI
             _simPhyShipBtn = null;
             _simPhyTvBtn = null;
             _simPhyCrewBtn = null;
+            LatestSimStationTopologyRules = null;
+            LatestSimDeployedCustodyRules = null;
+            _simStnShipBtn = null;
+            _simStnCrewBtn = null;
+            _simStnTvBtn = null;
+            _simDepTvBtn = null;
+            _simDepPlansBtn = null;
+            _simDepShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25679,6 +25709,36 @@ namespace TacSim.UI
                 SetRect(_simPhyTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _simPhyCrewBtn = CreateButton(phycYc.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(phyCrewCmdYc));
                 SetRect(_simPhyCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimStationTopologyRules = TacSimEconomyParsers.BuildSimStationTopologyRulesAdvisor(tradeForIndustry);
+                var stnYd = LatestSimStationTopologyRules;
+                var stncYd = CreateCardRow(_industryOrderCardsRoot, "SimStationTopologyRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var stnlYd = CreateText(stncYd.transform, $"[STATION: {stnYd.StatusLabel}] {stnYd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(stnlYd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string stnShipCmdYd = stnYd.CheckShipCommand;
+                string stnCrewCmdYd = stnYd.CheckCrewCommand;
+                string stnTvCmdYd = stnYd.CheckTvCommand;
+                _simStnShipBtn = CreateButton(stncYd.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(stnShipCmdYd));
+                SetRect(_simStnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simStnCrewBtn = CreateButton(stncYd.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stnCrewCmdYd));
+                SetRect(_simStnCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simStnTvBtn = CreateButton(stncYd.transform, "TACTICAL", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stnTvCmdYd));
+                SetRect(_simStnTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimDeployedCustodyRules = TacSimEconomyParsers.BuildSimDeployedCustodyRulesAdvisor(tradeForIndustry);
+                var depYd = LatestSimDeployedCustodyRules;
+                var depcYd = CreateCardRow(_industryOrderCardsRoot, "SimDeployedCustodyRulesCard", new Color(0.24f, 0.22f, 0.22f, 0.96f), 40f);
+                var deplYd = CreateText(depcYd.transform, $"[DEPLOYED: {depYd.StatusLabel}] {depYd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(deplYd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string depTvCmdYd = depYd.CheckTvCommand;
+                string depPlansCmdYd = depYd.CheckPlansCommand;
+                string depShipCmdYd = depYd.CheckShipCommand;
+                _simDepTvBtn = CreateButton(depcYd.transform, "TACTICAL", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(depTvCmdYd));
+                SetRect(_simDepTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _simDepPlansBtn = CreateButton(depcYd.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(depPlansCmdYd));
+                SetRect(_simDepPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _simDepShipBtn = CreateButton(depcYd.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(depShipCmdYd));
+                SetRect(_simDepShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
