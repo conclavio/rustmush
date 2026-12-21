@@ -47388,3 +47388,127 @@ export function buildPolityOffenseLedgerRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface FirstTimeTutorialHintsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FirstTimeTutorialHintsRulesPlan {
+  hintPointsCount: number;
+  maxHintLineColumns: number;
+  scopedPerGatewayAccountNeverPerAlt: boolean;
+  zeroInterpolationObserverSafe: boolean;
+  onceMeansOnceToggleNeverRearms: boolean;
+  rules: FirstTimeTutorialHintsRuleRow[];
+  status: "first_time_tutorial_hints_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkQuestCommand: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildFirstTimeTutorialHintsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FirstTimeTutorialHintsRulesPlan {
+  const rules: FirstTimeTutorialHintsRuleRow[] = [
+    {
+      id: "seven_fixed_zero_interpolation_milestone_hints",
+      label: "7 Fixed Zero-Interpolation Milestone Hints Under 120 Columns",
+      valueText: "Seven points (lobby, boarding, panel, power, contact, mind, mind_saved) · zero interpolated names",
+      detail: "Every tutorial hint is one of 7 static sentences under 120 columns prefixed with Hint: without interpolating any unit, pilot, contact designator, or place—preserving observer secrecy by construction and staying strictly off frames, tapes, and ledgers.",
+    },
+    {
+      id: "gateway_account_scoping_and_unmapped_fail_closed",
+      label: "Gateway-Account Scoping (Shared Across Alts) & Unmapped Fail-Closed",
+      valueText: "Keyed per immutable AccountId (tacsim.tutorial record) · unmapped characters fail closed",
+      detail: "Unlike per-character macros, tutorial progress lives per immutable gateway account so alts of the same player never replay already-seen hints; characters lacking a mapped gateway account fail closed without storing hints.",
+    },
+    {
+      id: "actionable_occasion_gate_and_once_means_once_semantics",
+      label: "Actionable Live-Connection Gate & Irreversible Once-Means-Once Delivery",
+      valueText: "Requires live connection & exact working state · refused hints wait · toggling on never re-arms",
+      detail: "A milestone hint consumes only when delivered to a live connection at the exact occasion where the suggested action works; skipped occasions wait cleanly until next time, while delivered points never re-arm even if hints are toggled back on.",
+    },
+  ];
+  return {
+    hintPointsCount: 7,
+    maxHintLineColumns: 120,
+    scopedPerGatewayAccountNeverPerAlt: true,
+    zeroInterpolationObserverSafe: true,
+    onceMeansOnceToggleNeverRearms: true,
+    rules,
+    status: "first_time_tutorial_hints_rules_ready",
+    statusLabel: "7 Milestone Hints · Account-Scoped · Zero Interpolation (<120 cols) · Live-Conn Gate · Once Means Once",
+    advisoryNote:
+      "Simulator tutorial hints fire at 7 first-time milestones (lobby, boarding, panel, power, contact, mind, mind_saved) using fixed zero-interpolation strings (< 120 columns) keyed per gateway account: each hint triggers only when a live connection stands where the named action actually works, never enters frames/tapes/ledgers, and once delivered never re-arms.",
+    checkQuestCommand: "+quest",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface BootMatchResumeRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BootMatchResumeRulesPlan {
+  bootPhasesCount: number;
+  closedResumeRefusalsCount: number;
+  resumesAtMostOncePerSnapshot: boolean;
+  rewindsToLastSnapshotAndTruncatesAbandonedTape: boolean;
+  releasesSeatsToSealedMindOnResume: boolean;
+  rules: BootMatchResumeRuleRow[];
+  status: "boot_match_resume_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkSortieCrewCommand: string;
+}
+
+export function buildBootMatchResumeRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BootMatchResumeRulesPlan {
+  const rules: BootMatchResumeRuleRow[] = [
+    {
+      id: "two_phase_boot_resume_fallible_first_sequencing",
+      label: "2-Phase Boot Resume — Phase A Decides & Phase B Runs Fallible Steps First",
+      valueText: "Phase A (on_world_loaded) checks & voids · Phase B (on_all_loaded) builds ground & decodes first",
+      detail: "Boot reconciliation splits cleanly across two hooks: Phase A validates live records, snapshot heads, physics digests, rosters, and tape sync without decoding arenas, while Phase B executes every fallible ground/decode/task open step before committing records and seats.",
+    },
+    {
+      id: "resume_once_crash_loop_breaker_and_twenty_one_closed_refusals",
+      label: "Resume-Once Crash-Loop Guard & 21 Closed ResumeRefusal Reasons",
+      valueText: "Stamps resumed_from_ms · second crash on same snapshot voids loudly · 14 Phase A + 7 Phase B refusals",
+      detail: "Each resumed live record stamps resumed_from_ms so a second crash before the next snapshot voids the match loudly instead of triggering an infinite restart loop, reporting failure strictly from 21 closed ResumeRefusal variants.",
+    },
+    {
+      id: "snapshot_rewind_abandoned_chunk_truncation_and_mind_release",
+      label: "Snapshot Rewind, Abandoned Tape Truncation & Sealed-Mind Seat Release",
+      valueText: "Rewinds up to snapshot_ms · appends resumed truncation marker · releases seats to sealed minds",
+      detail: "Resuming rewinds arena state to the last durable snapshot—appending a resumed marker so tape readers truncate abandoned post-snapshot chunks—and releases every cockpit seat to its sealed mind while notifying returning pilots clearly.",
+    },
+  ];
+  return {
+    bootPhasesCount: 2,
+    closedResumeRefusalsCount: 21,
+    resumesAtMostOncePerSnapshot: true,
+    rewindsToLastSnapshotAndTruncatesAbandonedTape: true,
+    releasesSeatsToSealedMindOnResume: true,
+    rules,
+    status: "boot_match_resume_rules_ready",
+    statusLabel: "2-Phase Boot Resume · Resume-Once Crash Guard · 21 Closed Refusals · Snapshot Rewind · Mind Seat Release",
+    advisoryNote:
+      "Server boot resumes live matches across 2 phases (Phase A checks and voids only; Phase B runs fallible decodes before mutating records) guarded by 21 closed refusal reasons (14 Phase A, 7 Phase B): matches rewind cleanly to their last snapshot, release seats to sealed minds until pilots re-board, and void rather than crash-loop if already resumed from the same snapshot.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkSortieCrewCommand: "+sortie/crew",
+  };
+}

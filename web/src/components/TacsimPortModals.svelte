@@ -490,6 +490,8 @@
     buildJammedDamagedPartEffectsRulesAdvisor,
     buildServerSyncedAvatarProfilesRulesAdvisor,
     buildPolityOffenseLedgerRulesAdvisor,
+    buildFirstTimeTutorialHintsRulesAdvisor,
+    buildBootMatchResumeRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3872,6 +3874,12 @@
   );
   const livePolityOffenseLedgerRules = $derived(
     buildPolityOffenseLedgerRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFirstTimeTutorialHintsRules = $derived(
+    buildFirstTimeTutorialHintsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBootMatchResumeRules = $derived(
+    buildBootMatchResumeRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20839,6 +20847,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePolityOffenseLedgerRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>First-Time Simulator Tutorial Hints (7 Account-Scoped Milestones)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFirstTimeTutorialHintsRules.checkQuestCommand)}>
+                      Quest Log
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFirstTimeTutorialHintsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFirstTimeTutorialHintsRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="first time simulator tutorial hints seven account scoped milestones zero interpolation under 120 columns live connection gate and once means once rules">
+                  <div class="order-card-head">
+                    <strong>First-Time Tutorial Hints</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFirstTimeTutorialHintsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFirstTimeTutorialHintsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Two-Phase Boot Match Resume, Crash-Loop Guard &amp; 21 Closed Refusals</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBootMatchResumeRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBootMatchResumeRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBootMatchResumeRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="two phase boot match resume resume once crash loop breaker 21 closed refusals snapshot rewind and mind seat release rules">
+                  <div class="order-card-head">
+                    <strong>Boot Match Resume</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBootMatchResumeRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBootMatchResumeRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

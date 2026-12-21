@@ -30684,6 +30684,50 @@ namespace TacSim.UI
             plan.Rules.Add(new PolityOffenseLedgerRuleRow { Id = "three_proof_sources_and_copied_domain_evidence_preservation", Label = "3 Proof Modes (Vacated / Reported / Audit) & Copied Domain Evidence Snapshots", ValueText = "Proof: Vacated, Reported, Audit · Evidence: Site act, Audit hold finding, or Sale Receipt copied", Detail = "Because domain logs like a site's 64-row unlawful ring rotate, proving an offense via contest vacation, witness report, or port audit copies the underlying Site act, Audit hold count, or private-sale Receipt directly into the offense ledger." });
             return plan;
         }
+
+        public static FirstTimeTutorialHintsRulesPlan BuildFirstTimeTutorialHintsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FirstTimeTutorialHintsRulesPlan
+            {
+                HintPointsCount = 7,
+                MaxHintLineColumns = 120,
+                ScopedPerGatewayAccountNeverPerAlt = true,
+                ZeroInterpolationObserverSafe = true,
+                OnceMeansOnceToggleNeverRearms = true,
+                Status = "first_time_tutorial_hints_rules_ready",
+                StatusLabel = "7 Milestone Hints · Account-Scoped · Zero Interpolation (<120 cols) · Live-Conn Gate · Once Means Once",
+                AdvisoryNote = "Simulator tutorial hints fire at 7 first-time milestones (lobby, boarding, panel, power, contact, mind, mind_saved) using fixed zero-interpolation strings (< 120 columns) keyed per gateway account: each hint triggers only when a live connection stands where the named action actually works, never enters frames/tapes/ledgers, and once delivered never re-arms.",
+                CheckQuestCommand = "+quest",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new FirstTimeTutorialHintsRuleRow { Id = "seven_fixed_zero_interpolation_milestone_hints", Label = "7 Fixed Zero-Interpolation Milestone Hints Under 120 Columns", ValueText = "Seven points (lobby, boarding, panel, power, contact, mind, mind_saved) · zero interpolated names", Detail = "Every tutorial hint is one of 7 static sentences under 120 columns prefixed with Hint: without interpolating any unit, pilot, contact designator, or place—preserving observer secrecy by construction and staying strictly off frames, tapes, and ledgers." });
+            plan.Rules.Add(new FirstTimeTutorialHintsRuleRow { Id = "gateway_account_scoping_and_unmapped_fail_closed", Label = "Gateway-Account Scoping (Shared Across Alts) & Unmapped Fail-Closed", ValueText = "Keyed per immutable AccountId (tacsim.tutorial record) · unmapped characters fail closed", Detail = "Unlike per-character macros, tutorial progress lives per immutable gateway account so alts of the same player never replay already-seen hints; characters lacking a mapped gateway account fail closed without storing hints." });
+            plan.Rules.Add(new FirstTimeTutorialHintsRuleRow { Id = "actionable_occasion_gate_and_once_means_once_semantics", Label = "Actionable Live-Connection Gate & Irreversible Once-Means-Once Delivery", ValueText = "Requires live connection & exact working state · refused hints wait · toggling on never re-arms", Detail = "A milestone hint consumes only when delivered to a live connection at the exact occasion where the suggested action works; skipped occasions wait cleanly until next time, while delivered points never re-arm even if hints are toggled back on." });
+            return plan;
+        }
+
+        public static BootMatchResumeRulesPlan BuildBootMatchResumeRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BootMatchResumeRulesPlan
+            {
+                BootPhasesCount = 2,
+                ClosedResumeRefusalsCount = 21,
+                ResumesAtMostOncePerSnapshot = true,
+                RewindsToLastSnapshotAndTruncatesAbandonedTape = true,
+                ReleasesSeatsToSealedMindOnResume = true,
+                Status = "boot_match_resume_rules_ready",
+                StatusLabel = "2-Phase Boot Resume · Resume-Once Crash Guard · 21 Closed Refusals · Snapshot Rewind · Mind Seat Release",
+                AdvisoryNote = "Server boot resumes live matches across 2 phases (Phase A checks and voids only; Phase B runs fallible decodes before mutating records) guarded by 21 closed refusal reasons (14 Phase A, 7 Phase B): matches rewind cleanly to their last snapshot, release seats to sealed minds until pilots re-board, and void rather than crash-loop if already resumed from the same snapshot.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckSortieCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new BootMatchResumeRuleRow { Id = "two_phase_boot_resume_fallible_first_sequencing", Label = "2-Phase Boot Resume — Phase A Decides & Phase B Runs Fallible Steps First", ValueText = "Phase A (on_world_loaded) checks & voids · Phase B (on_all_loaded) builds ground & decodes first", Detail = "Boot reconciliation splits cleanly across two hooks: Phase A validates live records, snapshot heads, physics digests, rosters, and tape sync without decoding arenas, while Phase B executes every fallible ground/decode/task open step before committing records and seats." });
+            plan.Rules.Add(new BootMatchResumeRuleRow { Id = "resume_once_crash_loop_breaker_and_twenty_one_closed_refusals", Label = "Resume-Once Crash-Loop Guard & 21 Closed ResumeRefusal Reasons", ValueText = "Stamps resumed_from_ms · second crash on same snapshot voids loudly · 14 Phase A + 7 Phase B refusals", Detail = "Each resumed live record stamps resumed_from_ms so a second crash before the next snapshot voids the match loudly instead of triggering an infinite restart loop, reporting failure strictly from 21 closed ResumeRefusal variants." });
+            plan.Rules.Add(new BootMatchResumeRuleRow { Id = "snapshot_rewind_abandoned_chunk_truncation_and_mind_release", Label = "Snapshot Rewind, Abandoned Tape Truncation & Sealed-Mind Seat Release", ValueText = "Rewinds up to snapshot_ms · appends resumed truncation marker · releases seats to sealed minds", Detail = "Resuming rewinds arena state to the last durable snapshot—appending a resumed marker so tape readers truncate abandoned post-snapshot chunks—and releases every cockpit seat to its sealed mind while notifying returning pilots clearly." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41570,5 +41614,53 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string CheckCreditCommand = "+credit";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class FirstTimeTutorialHintsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FirstTimeTutorialHintsRulesPlan
+    {
+        public int HintPointsCount = 7;
+        public int MaxHintLineColumns = 120;
+        public bool ScopedPerGatewayAccountNeverPerAlt = true;
+        public bool ZeroInterpolationObserverSafe = true;
+        public bool OnceMeansOnceToggleNeverRearms = true;
+        public List<FirstTimeTutorialHintsRuleRow> Rules { get; } = new List<FirstTimeTutorialHintsRuleRow>();
+        public string Status = "first_time_tutorial_hints_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckQuestCommand = "+quest";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class BootMatchResumeRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BootMatchResumeRulesPlan
+    {
+        public int BootPhasesCount = 2;
+        public int ClosedResumeRefusalsCount = 21;
+        public bool ResumesAtMostOncePerSnapshot = true;
+        public bool RewindsToLastSnapshotAndTruncatesAbandonedTape = true;
+        public bool ReleasesSeatsToSealedMindOnResume = true;
+        public List<BootMatchResumeRuleRow> Rules { get; } = new List<BootMatchResumeRuleRow>();
+        public string Status = "boot_match_resume_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckSortieCrewCommand = "+sortie/crew";
     }
 }

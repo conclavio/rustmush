@@ -2256,6 +2256,15 @@ namespace TacSim.UI
         private Button _ofnLedShipBtn;
         public ServerSyncedAvatarProfilesRulesPlan LatestServerSyncedAvatarProfilesRules { get; private set; }
         public PolityOffenseLedgerRulesPlan LatestPolityOffenseLedgerRules { get; private set; }
+        // Wave VJ (PR 197): First-Time Tutorial Hints + Two-Phase Boot Match Resume
+        private Button _tutHntQuestBtn;
+        private Button _tutHntPlansBtn;
+        private Button _tutHntMindsBtn;
+        private Button _mchRsmPlansBtn;
+        private Button _mchRsmMindsBtn;
+        private Button _mchRsmCrewBtn;
+        public FirstTimeTutorialHintsRulesPlan LatestFirstTimeTutorialHintsRules { get; private set; }
+        public BootMatchResumeRulesPlan LatestBootMatchResumeRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4504,6 +4513,12 @@ namespace TacSim.UI
                 "ofn_led_salvage" => _ofnLedSalvageBtn,
                 "ofn_led_credit" => _ofnLedCreditBtn,
                 "ofn_led_ship" => _ofnLedShipBtn,
+                "tut_hnt_quest" => _tutHntQuestBtn,
+                "tut_hnt_plans" => _tutHntPlansBtn,
+                "tut_hnt_minds" => _tutHntMindsBtn,
+                "mch_rsm_plans" => _mchRsmPlansBtn,
+                "mch_rsm_minds" => _mchRsmMindsBtn,
+                "mch_rsm_crew" => _mchRsmCrewBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7247,6 +7262,14 @@ namespace TacSim.UI
             _ofnLedSalvageBtn = null;
             _ofnLedCreditBtn = null;
             _ofnLedShipBtn = null;
+            LatestFirstTimeTutorialHintsRules = null;
+            LatestBootMatchResumeRules = null;
+            _tutHntQuestBtn = null;
+            _tutHntPlansBtn = null;
+            _tutHntMindsBtn = null;
+            _mchRsmPlansBtn = null;
+            _mchRsmMindsBtn = null;
+            _mchRsmCrewBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13517,6 +13540,14 @@ namespace TacSim.UI
             _ofnLedSalvageBtn = null;
             _ofnLedCreditBtn = null;
             _ofnLedShipBtn = null;
+            LatestFirstTimeTutorialHintsRules = null;
+            LatestBootMatchResumeRules = null;
+            _tutHntQuestBtn = null;
+            _tutHntPlansBtn = null;
+            _tutHntMindsBtn = null;
+            _mchRsmPlansBtn = null;
+            _mchRsmMindsBtn = null;
+            _mchRsmCrewBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21239,6 +21270,37 @@ namespace TacSim.UI
                 SetRect(_ofnLedCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ofnLedShipBtn = CreateButton(ofncVi.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ofnShipCmdVi));
                 SetRect(_ofnLedShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VJ (PR 197): First-Time Tutorial Hints + Two-Phase Boot Match Resume
+                LatestFirstTimeTutorialHintsRules = TacSimEconomyParsers.BuildFirstTimeTutorialHintsRulesAdvisor(tradeForIndustry);
+                var tutVj = LatestFirstTimeTutorialHintsRules;
+                var tutcVj = CreateCardRow(_industryOrderCardsRoot, "FirstTimeTutorialHintsCard", new Color(0.18f, 0.24f, 0.20f, 0.96f), 40f);
+                var tutlVj = CreateText(tutcVj.transform, $"[TUTORIAL HINTS: {tutVj.StatusLabel}] {tutVj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(tutlVj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string tutQuestCmdVj = tutVj.CheckQuestCommand;
+                string tutPlansCmdVj = tutVj.CheckSortiePlansCommand;
+                string tutMindsCmdVj = tutVj.CheckMindsCommand;
+                _tutHntQuestBtn = CreateButton(tutcVj.transform, "QUEST", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(tutQuestCmdVj));
+                SetRect(_tutHntQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tutHntPlansBtn = CreateButton(tutcVj.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tutPlansCmdVj));
+                SetRect(_tutHntPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tutHntMindsBtn = CreateButton(tutcVj.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tutMindsCmdVj));
+                SetRect(_tutHntMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestBootMatchResumeRules = TacSimEconomyParsers.BuildBootMatchResumeRulesAdvisor(tradeForIndustry);
+                var rsmVj = LatestBootMatchResumeRules;
+                var rsmcVj = CreateCardRow(_industryOrderCardsRoot, "BootMatchResumeCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var rsmlVj = CreateText(rsmcVj.transform, $"[MATCH RESUME: {rsmVj.StatusLabel}] {rsmVj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rsmlVj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rsmPlansCmdVj = rsmVj.CheckSortiePlansCommand;
+                string rsmMindsCmdVj = rsmVj.CheckMindsCommand;
+                string rsmCrewCmdVj = rsmVj.CheckSortieCrewCommand;
+                _mchRsmPlansBtn = CreateButton(rsmcVj.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rsmPlansCmdVj));
+                SetRect(_mchRsmPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mchRsmMindsBtn = CreateButton(rsmcVj.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rsmMindsCmdVj));
+                SetRect(_mchRsmMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mchRsmCrewBtn = CreateButton(rsmcVj.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rsmCrewCmdVj));
+                SetRect(_mchRsmCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

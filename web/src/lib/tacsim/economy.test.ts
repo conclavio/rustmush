@@ -415,6 +415,8 @@ import {
   buildJammedDamagedPartEffectsRulesAdvisor,
   buildServerSyncedAvatarProfilesRulesAdvisor,
   buildPolityOffenseLedgerRulesAdvisor,
+  buildFirstTimeTutorialHintsRulesAdvisor,
+  buildBootMatchResumeRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10308,5 +10310,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ofn.checkSalvageCommand).toBe("+salvage");
     expect(ofn.checkCreditCommand).toBe("+credit");
     expect(ofn.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave VJ: computes first-time tutorial hints rules and two-phase boot match resume rules", () => {
+    // 1. First-Time Simulator Tutorial Hints
+    const tut = buildFirstTimeTutorialHintsRulesAdvisor({});
+    expect(tut.status).toBe("first_time_tutorial_hints_rules_ready");
+    expect(tut.hintPointsCount).toBe(7);
+    expect(tut.maxHintLineColumns).toBe(120);
+    expect(tut.scopedPerGatewayAccountNeverPerAlt).toBe(true);
+    expect(tut.zeroInterpolationObserverSafe).toBe(true);
+    expect(tut.onceMeansOnceToggleNeverRearms).toBe(true);
+    expect(tut.rules).toHaveLength(3);
+    expect(tut.checkQuestCommand).toBe("+quest");
+    expect(tut.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(tut.checkMindsCommand).toBe("+minds");
+
+    // 2. Two-Phase Boot Match Resume & Crash-Loop Guard
+    const rsm = buildBootMatchResumeRulesAdvisor({});
+    expect(rsm.status).toBe("boot_match_resume_rules_ready");
+    expect(rsm.bootPhasesCount).toBe(2);
+    expect(rsm.closedResumeRefusalsCount).toBe(21);
+    expect(rsm.resumesAtMostOncePerSnapshot).toBe(true);
+    expect(rsm.rewindsToLastSnapshotAndTruncatesAbandonedTape).toBe(true);
+    expect(rsm.releasesSeatsToSealedMindOnResume).toBe(true);
+    expect(rsm.rules).toHaveLength(3);
+    expect(rsm.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(rsm.checkMindsCommand).toBe("+minds");
+    expect(rsm.checkSortieCrewCommand).toBe("+sortie/crew");
   });
 });
