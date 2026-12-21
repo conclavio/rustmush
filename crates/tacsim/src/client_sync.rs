@@ -1824,6 +1824,7 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         Arc::new(crate::space::commands::SpaceCockpitQuery),
     )?;
     crate::port_industry_feed::register(reg)?;
+    crate::port_finance_feed::register(reg)?;
     Ok(())
 }
 
@@ -2046,7 +2047,7 @@ pub(crate) fn resolve_actor_venue(
     (None, docked_port_hint)
 }
 
-fn format_price(w: &World, instrument: Option<&InstrumentId>, amount: Amount) -> String {
+pub(crate) fn format_price(w: &World, instrument: Option<&InstrumentId>, amount: Amount) -> String {
     if let (Some(economy), Some(inst)) = (w.module_state::<EconomyStore>(), instrument) {
         mush_economy::render_amount(economy.snapshot(), inst, amount)
     } else {

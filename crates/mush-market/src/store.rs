@@ -574,6 +574,16 @@ impl MarketStore {
     pub fn quote_of_contract(&self, contract: ContractId) -> Option<QuoteId> {
         self.by_quote_contract.get(&contract).copied()
     }
+    /// All recorded 24-week price history series for `venue`, in deterministic catalog order.
+    pub fn history_for_venue<'a>(
+        &'a self,
+        venue: &'a MarketId,
+    ) -> impl Iterator<Item = &'a crate::history::PriceSeries> + 'a {
+        self.history
+            .iter()
+            .filter(move |((market, _), _)| market == venue)
+            .map(|(_, series)| series)
+    }
     /// The **settled** quotes of one `(catalog, market)` pair — the trade tape.
     pub fn trades_for<'a>(
         &'a self,

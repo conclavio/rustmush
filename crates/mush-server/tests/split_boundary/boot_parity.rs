@@ -325,6 +325,7 @@ fn expected_panels() -> Vec<&'static str> {
     // Structured graphical client sync port workbench feeds (pull-only,
     // registered in `client_sync::register` right after `space.cockpit`).
     panels.push("port.industry");
+    panels.push("port.finance");
     // 16b cut T.2: the arena's cockpit frame feed, registered by the TacSim LAYER
     // (module `tacsim`) rather than by the sheet (module `pilot`) — hence after
     // `tacsim.sheet` in registration order. It is registered whether or not
