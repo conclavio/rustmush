@@ -62768,3 +62768,129 @@ export function buildPropagationDispatchQueueRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface CampaignCompiledDeclareRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignCompiledDeclareRulesPlan {
+  maxOperationsPerIssuer: number;
+  maxWorldOperations: number;
+  noticeMinDaysIc: number;
+  noticeMaxDaysIc: number;
+  minWindowSecs: number;
+  bornActivatedOnlyAfterBondPlaced: boolean;
+  allocatorPersistedAndNeverReissuedOnRefusal: boolean;
+  rules: CampaignCompiledDeclareRuleRow[];
+  status: "campaign_compiled_declare_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildCampaignCompiledDeclareRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignCompiledDeclareRulesPlan {
+  const rules: CampaignCompiledDeclareRuleRow[] = [
+    {
+      id: "born_activated_only_after_bond_hold_places_on_declarers_account",
+      label: "Operation Born Activated Only After Bond Hold Places On Declarer Account",
+      valueText: "Object or Organization declarer · Bond hold placed first -> Activated",
+      detail: "Compiled-owner declaration validates accounts and stakes, freezes terms with the consent hash, places the bond hold on the declarer's own account first, and writes the operation born Activated so no funded operation stands Declared without a hold.",
+    },
+    {
+      id: "issuer_cap_world_cap_and_notice_window_band_bounds",
+      label: "Enforces 32 Live Ops/Issuer, 512 World Cap & 28-84 IC Day Notice Band",
+      valueText: "Max 32 live/issuer · Max 512 world · Notice 28..=84 IC days · Window >= 1 s",
+      detail: "Every compiled declaration enforces the 32-operation live per-issuer cap, 512-operation world limit with terminal pruning, 28-to-84 IC day defender notice band, and a minimum 1-second active window.",
+    },
+    {
+      id: "monotonic_allocator_persists_on_refusal_and_never_writes_unfunded_ops",
+      label: "Refusal Writes Zero Operation Record While Persisting Monotonic Allocator",
+      valueText: "Unfunded or invalid terms write nothing · Minted OperationId never reissued",
+      detail: "If terms, bond accounts, stakes, or economy placement fail, declare_and_activate writes no operation document while keeping the advanced allocator on disk so a minted OperationId is never reissued.",
+    },
+  ];
+  return {
+    maxOperationsPerIssuer: 32,
+    maxWorldOperations: 512,
+    noticeMinDaysIc: 28,
+    noticeMaxDaysIc: 84,
+    minWindowSecs: 1,
+    bornActivatedOnlyAfterBondPlaced: true,
+    allocatorPersistedAndNeverReissuedOnRefusal: true,
+    rules,
+    status: "campaign_compiled_declare_rules_ready",
+    statusLabel: "32 Live/Issuer · 512 World · 28-84d Notice · Bond Before Write · Born Activated",
+    advisoryNote:
+      "Compiled campaign declarations cap each declarer at 32 live operations (512 world) with 28-to-84 IC day notice windows, place the bond hold before writing an Activated operation, and never reissue a minted ID after refusal.",
+    checkPlansCommand: "+sortie/plans",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface HousingHomeInvariantRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingHomeInvariantRulesPlan {
+  enclosingRoomOutcomesCount: number;
+  guestsNeverHomedOnActivate: boolean;
+  outsideHomeCarveOutPreservesSecondLease: boolean;
+  cycleOrDepthOverflowFailsClosedToAnchorForClear: boolean;
+  rules: HousingHomeInvariantRuleRow[];
+  status: "housing_home_invariant_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildHousingHomeInvariantRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingHomeInvariantRulesPlan {
+  const rules: HousingHomeInvariantRuleRow[] = [
+    {
+      id: "tenants_only_homed_on_activate_never_guests",
+      label: "Obj.home Follows Tenancy 1:1 — Only Tenants Homed On Activate, Never Guests",
+      valueText: "homed_on_activate = tenants only · Guests hold invitations, never residence",
+      detail: "Because destroy dispersal bypasses access hooks via raw move_to, housing points Obj.home at the property anchor strictly for tenants on Active and never homes guests onto someone else's residence.",
+    },
+    {
+      id: "tenancy_end_sweep_clears_inside_pointers_while_sparing_second_leases",
+      label: "End Sweep Clears Anchor & Room Pointers While Sparing Outside Second Leases",
+      valueText: "Anchor always counts inside (even GOING) · Outside carve-out keeps other leases",
+      detail: "On tenancy end, to_unhome_on_end clears every tracked homed pointer and roster member resolving inside the anchor or property rooms while leaving intact pointers already homed outside on a second live lease.",
+    },
+    {
+      id: "transitive_container_walk_fails_closed_on_cycle_or_depth_overflow",
+      label: "Transitive Container Walk Fails Closed On Cycle Or Depth Overflow",
+      valueText: "3 enclosing outcomes (Room, Unlocated, LimitOrCycle) · LimitOrCycle -> anchor clear",
+      detail: "Resolving effective_home_room walks enclosing containers to catch items homed in spare rooms or boxes, treating cycles or depth overflows as inside-anchor must-clear so departing items disperse to Limbo.",
+    },
+  ];
+  return {
+    enclosingRoomOutcomesCount: 3,
+    guestsNeverHomedOnActivate: true,
+    outsideHomeCarveOutPreservesSecondLease: true,
+    cycleOrDepthOverflowFailsClosedToAnchorForClear: true,
+    rules,
+    status: "housing_home_invariant_rules_ready",
+    statusLabel: "Tenants-Only Home · Guests Never Homed · Outside-Lease Safe · Cycle Fails Closed",
+    advisoryNote:
+      "Housing enforces a 1:1 Obj.home invariant so destroy dispersal never returns evicted tenants to a former home: only tenants are homed on Active, end sweeps spare outside second leases, and container cycles fail closed to clear.",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+  };
+}

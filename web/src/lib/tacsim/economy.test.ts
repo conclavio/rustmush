@@ -647,6 +647,8 @@ import {
   buildRollRegistryRecallFenceRulesAdvisor,
   buildHousingAccessPredicateRulesAdvisor,
   buildPropagationDispatchQueueRulesAdvisor,
+  buildCampaignCompiledDeclareRulesAdvisor,
+  buildHousingHomeInvariantRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14247,5 +14249,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(dsp.checkRelayPairCommand).toBe("+relaypair");
     expect(dsp.checkRelayFleetCommand).toBe("+relayfleet");
     expect(dsp.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave ZV: exposes Compiled-Owner Operation Declare and Housing Obj.home Invariant rules", () => {
+    // 1. Compiled-Owner Declare-and-Activate Operation Bond
+    const dcl = buildCampaignCompiledDeclareRulesAdvisor({});
+    expect(dcl.status).toBe("campaign_compiled_declare_rules_ready");
+    expect(dcl.maxOperationsPerIssuer).toBe(32);
+    expect(dcl.maxWorldOperations).toBe(512);
+    expect(dcl.noticeMinDaysIc).toBe(28);
+    expect(dcl.noticeMaxDaysIc).toBe(84);
+    expect(dcl.minWindowSecs).toBe(1);
+    expect(dcl.bornActivatedOnlyAfterBondPlaced).toBe(true);
+    expect(dcl.allocatorPersistedAndNeverReissuedOnRefusal).toBe(true);
+    expect(dcl.rules).toHaveLength(3);
+    expect(dcl.checkPlansCommand).toBe("+sortie/plans");
+    expect(dcl.checkCoopCommand).toBe("+coop");
+    expect(dcl.checkCreditCommand).toBe("+credit");
+
+    // 2. Housing Obj.home 1:1 Tenancy Invariant & Dispersal
+    const hom = buildHousingHomeInvariantRulesAdvisor({});
+    expect(hom.status).toBe("housing_home_invariant_rules_ready");
+    expect(hom.enclosingRoomOutcomesCount).toBe(3);
+    expect(hom.guestsNeverHomedOnActivate).toBe(true);
+    expect(hom.outsideHomeCarveOutPreservesSecondLease).toBe(true);
+    expect(hom.cycleOrDepthOverflowFailsClosedToAnchorForClear).toBe(true);
+    expect(hom.rules).toHaveLength(3);
+    expect(hom.checkCoopCommand).toBe("+coop");
+    expect(hom.checkCreditCommand).toBe("+credit");
+    expect(hom.checkShipCommand).toBe("+ship");
   });
 });
