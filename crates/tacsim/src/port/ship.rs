@@ -1630,7 +1630,7 @@ pub(crate) struct ResolvedActorHull {
     pub charter_contract: Option<mush_economy::ContractId>,
 }
 
-fn standing_for_hull(w: &World, actor: ObjId, hull: ObjId) -> ResolvedActorHull {
+pub(crate) fn standing_for_hull(w: &World, actor: ObjId, hull: ObjId) -> ResolvedActorHull {
     if let Some(charter) = crate::port::coop::live_charter(w, actor)
         && charter.hull == hull
     {

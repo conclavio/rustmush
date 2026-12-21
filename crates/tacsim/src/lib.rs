@@ -113,6 +113,7 @@ pub mod carrier_damage;
 pub mod client_sync;
 pub mod commands;
 pub mod port_finance_feed;
+pub mod port_fleet_feed;
 pub mod port_industry_feed;
 // Doc 50 cut OP.2: the Isidis fronts, the Assembly's monthly vote and a hull's flag.
 pub mod composition;

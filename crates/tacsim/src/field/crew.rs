@@ -499,6 +499,13 @@ impl mush_core::EventHook for HeldGate {
 #[derive(Clone, Debug, Default)]
 pub struct CrewBook(BTreeMap<ObjId, CrewRecord>);
 
+#[cfg(test)]
+impl CrewBook {
+    pub(crate) fn insert_for_test(&mut self, record: CrewRecord) {
+        self.0.insert(record.character, record);
+    }
+}
+
 /// **A character's crew record** — the reader CF.7 calls.
 #[must_use]
 pub fn crew_of(w: &World, who: ObjId) -> Option<&CrewRecord> {
