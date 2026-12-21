@@ -36065,6 +36065,53 @@ namespace TacSim.UI
             plan.Rules.Add(new PropagationFieldTransportRuleRow { Id = "per_actor_pending_field_reply_cap_eight_preserves_sixteen_slot_control_reserve", Label = "Per-Actor Cap Of 8 In-Flight Field Replies Protects The 16-Slot Control Reserve", ValueText = "Max 8 Queued/Transmitted field replies per actor · Strictly below 16-slot global control reserve", Detail = "Capping each actor at 8 simultaneously in-flight field replies strictly below the 16-slot control reserve ensures no single detachment controller can starve unrelated order acknowledgments." });
             return plan;
         }
+
+        public static RollConductTrialBoundsRulesPlan BuildRollConductTrialBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollConductTrialBoundsRulesPlan
+            {
+                JobBytesLimit = 8192,
+                ExecutionBytesLimit = 4096,
+                ResultBytesLimit = 4096,
+                MaxTrials = 4096,
+                MaxResultArtifactBytes = 262144,
+                Repetitions = 60,
+                MaximumSimulationMs = 120000,
+                WireRecordsCannotForgeConductTrialProof = true,
+                Status = "roll_conduct_trial_bounds_rules_ready",
+                StatusLabel = "60 Reps · 120s Sim Cap · 8K/4K/256K Bytes · 4,096 Trials",
+                AdvisoryNote = "Role-trial conduct proofs require the full owner, typed, and source-root join (never forged from wire records) and stay bounded to 4,096 trials, 60 repetitions, 120,000 ms simulation time, and 8 KiB/4 KiB/256 KiB canonical payload caps.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new RollConductTrialBoundsRuleRow { Id = "wire_records_are_historical_only_and_never_mint_conduct_trial_proof", Label = "Wire Records Never Mint ConductTrialProof Without Full Owner Join", ValueText = "Complete owner, typed, and source-root join required · Wire data is structural only", Detail = "Historical wire records are purely structural metadata; only the complete owner, typed, and source-root join can mint an authoritative ConductTrialProof for role-trial publication." });
+            plan.Rules.Add(new RollConductTrialBoundsRuleRow { Id = "canonical_json_payload_and_result_artifact_byte_ceilings", Label = "Canonical JSON Payload & Artifact Byte Ceilings (8 KiB / 4 KiB / 256 KiB)", ValueText = "Job 8,192 B · Execution 4,096 B · Result 4,096 B · Artifact 262,144 B", Detail = "Conduct publication enforces strict canonical byte limits across job (8,192 B), execution (4,096 B), and result (4,096 B) records alongside a 262,144 B (256 KiB) ceiling on stored result artifacts." });
+            plan.Rules.Add(new RollConductTrialBoundsRuleRow { Id = "conduct_trial_capacity_repetitions_and_simulation_runtime_budget", Label = "Bounded Conduct Scale: 4,096 Trials · 60 Repetitions · 120,000 ms Budget", ValueText = "Max 4,096 trials · 60 repetitions · 120,000 ms (120 s) simulation cap", Detail = "Each role-trial suite runs 60 deterministic repetitions capped at 120,000 ms of total simulation time inside a bounded catalog ceiling of 4,096 trial records." });
+            return plan;
+        }
+
+        public static RollRatingScoreTallyRulesPlan BuildRollRatingScoreTallyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollRatingScoreTallyRulesPlan
+            {
+                RatingClassesCount = 3,
+                PermilleScale = 1000,
+                SelectsLowestPassingClassZeroBudgetExceeded = true,
+                CountsOnlyTrialCaseWinsComputedAtRankingTime = true,
+                OrderIndependentMergeableAcrossDisjointOwnerPages = true,
+                Status = "roll_rating_score_tally_rules_ready",
+                StatusLabel = "3 Classes (I-III) · Zero BudgetExceeded · Trial Win Permille · Mergeable Tally",
+                AdvisoryNote = "Procurement rating computes live wins * 1000 / cases permille over a revision's lowest passing class (zero BudgetExceeded faults) from Trial Wins only, folding RatingResultRef pages in any order with checked arithmetic.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new RollRatingScoreTallyRuleRow { Id = "lowest_passing_rating_class_requires_zero_budget_exceeded_faults", Label = "Score Selects Lowest Passing Class (I-III) With Zero BudgetExceeded Faults", ValueText = "3 classes (RatingClass I, II, III) · Any BudgetExceeded faults that class", Detail = "Procurement rating reads RatingResultRef pages over the revision's lowest passing class; any BudgetExceeded fault disqualifies that class so it never passes." });
+            plan.Rules.Add(new RollRatingScoreTallyRuleRow { Id = "trial_win_permille_computed_at_ranking_time_and_never_stored_on_roll", Label = "Trial-Win Permille (wins * 1000 / cases) Computed Live At Ranking Time", ValueText = "Only CaseKind::Trial with TrialOutcome::Win counts · Never stored on Roll", Detail = "Win permille counts only Trial cases ending in Win (ignoring Loss, Draw, Timeout, probe, profile, and kernel rows) and is computed dynamically at ranking time rather than cached on the Roll." });
+            plan.Rules.Add(new RollRatingScoreTallyRuleRow { Id = "rating_tally_folds_pages_in_any_order_and_merges_with_checked_math", Label = "Order-Independent RatingTally Merges Disjoint Bounded Owner Pages", ValueText = "Commutative page fold · Disjoint bounded owner reads · Checked arithmetic", Detail = "RatingTally folds result pages in any order and merges tallies across disjoint bounded owner reads using checked arithmetic so pagination order never perturbs scores." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52780,5 +52827,56 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckRelayFleetCommand = "+relayfleet";
+    }
+
+    public sealed class RollConductTrialBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollConductTrialBoundsRulesPlan
+    {
+        public int JobBytesLimit = 8192;
+        public int ExecutionBytesLimit = 4096;
+        public int ResultBytesLimit = 4096;
+        public int MaxTrials = 4096;
+        public int MaxResultArtifactBytes = 262144;
+        public int Repetitions = 60;
+        public int MaximumSimulationMs = 120000;
+        public bool WireRecordsCannotForgeConductTrialProof = true;
+        public List<RollConductTrialBoundsRuleRow> Rules { get; } = new List<RollConductTrialBoundsRuleRow>();
+        public string Status = "roll_conduct_trial_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class RollRatingScoreTallyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollRatingScoreTallyRulesPlan
+    {
+        public int RatingClassesCount = 3;
+        public int PermilleScale = 1000;
+        public bool SelectsLowestPassingClassZeroBudgetExceeded = true;
+        public bool CountsOnlyTrialCaseWinsComputedAtRankingTime = true;
+        public bool OrderIndependentMergeableAcrossDisjointOwnerPages = true;
+        public List<RollRatingScoreTallyRuleRow> Rules { get; } = new List<RollRatingScoreTallyRuleRow>();
+        public string Status = "roll_rating_score_tally_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
     }
 }

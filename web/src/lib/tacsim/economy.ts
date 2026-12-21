@@ -62260,3 +62260,133 @@ export function buildPropagationFieldTransportRulesAdvisor(
     checkRelayFleetCommand: "+relayfleet",
   };
 }
+
+export interface RollConductTrialBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollConductTrialBoundsRulesPlan {
+  jobBytesLimit: number;
+  executionBytesLimit: number;
+  resultBytesLimit: number;
+  maxTrials: number;
+  maxResultArtifactBytes: number;
+  repetitions: number;
+  maximumSimulationMs: number;
+  wireRecordsCannotForgeConductTrialProof: boolean;
+  rules: RollConductTrialBoundsRuleRow[];
+  status: "roll_conduct_trial_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRollConductTrialBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollConductTrialBoundsRulesPlan {
+  const rules: RollConductTrialBoundsRuleRow[] = [
+    {
+      id: "wire_records_are_historical_only_and_never_mint_conduct_trial_proof",
+      label: "Wire Records Never Mint ConductTrialProof Without Full Owner Join",
+      valueText: "Complete owner, typed, and source-root join required · Wire data is structural only",
+      detail: "Historical wire records are purely structural metadata; only the complete owner, typed, and source-root join can mint an authoritative ConductTrialProof for role-trial publication.",
+    },
+    {
+      id: "canonical_json_payload_and_result_artifact_byte_ceilings",
+      label: "Canonical JSON Payload & Artifact Byte Ceilings (8 KiB / 4 KiB / 256 KiB)",
+      valueText: "Job 8,192 B · Execution 4,096 B · Result 4,096 B · Artifact 262,144 B",
+      detail: "Conduct publication enforces strict canonical byte limits across job (8,192 B), execution (4,096 B), and result (4,096 B) records alongside a 262,144 B (256 KiB) ceiling on stored result artifacts.",
+    },
+    {
+      id: "conduct_trial_capacity_repetitions_and_simulation_runtime_budget",
+      label: "Bounded Conduct Scale: 4,096 Trials · 60 Repetitions · 120,000 ms Budget",
+      valueText: "Max 4,096 trials · 60 repetitions · 120,000 ms (120 s) simulation cap",
+      detail: "Each role-trial suite runs 60 deterministic repetitions capped at 120,000 ms of total simulation time inside a bounded catalog ceiling of 4,096 trial records.",
+    },
+  ];
+  return {
+    jobBytesLimit: 8192,
+    executionBytesLimit: 4096,
+    resultBytesLimit: 4096,
+    maxTrials: 4096,
+    maxResultArtifactBytes: 262144,
+    repetitions: 60,
+    maximumSimulationMs: 120000,
+    wireRecordsCannotForgeConductTrialProof: true,
+    rules,
+    status: "roll_conduct_trial_bounds_rules_ready",
+    statusLabel: "60 Reps · 120s Sim Cap · 8K/4K/256K Bytes · 4,096 Trials",
+    advisoryNote:
+      "Role-trial conduct proofs require the full owner, typed, and source-root join (never forged from wire records) and stay bounded to 4,096 trials, 60 repetitions, 120,000 ms simulation time, and 8 KiB/4 KiB/256 KiB canonical payload caps.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface RollRatingScoreTallyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollRatingScoreTallyRulesPlan {
+  ratingClassesCount: number;
+  permilleScale: number;
+  selectsLowestPassingClassZeroBudgetExceeded: boolean;
+  countsOnlyTrialCaseWinsComputedAtRankingTime: boolean;
+  orderIndependentMergeableAcrossDisjointOwnerPages: boolean;
+  rules: RollRatingScoreTallyRuleRow[];
+  status: "roll_rating_score_tally_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildRollRatingScoreTallyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollRatingScoreTallyRulesPlan {
+  const rules: RollRatingScoreTallyRuleRow[] = [
+    {
+      id: "lowest_passing_rating_class_requires_zero_budget_exceeded_faults",
+      label: "Score Selects Lowest Passing Class (I–III) With Zero BudgetExceeded Faults",
+      valueText: "3 classes (RatingClass I, II, III) · Any BudgetExceeded faults that class",
+      detail: "Procurement rating reads RatingResultRef pages over the revision's lowest passing class; any BudgetExceeded fault disqualifies that class so it never passes.",
+    },
+    {
+      id: "trial_win_permille_computed_at_ranking_time_and_never_stored_on_roll",
+      label: "Trial-Win Permille (wins * 1000 / cases) Computed Live At Ranking Time",
+      valueText: "Only CaseKind::Trial with TrialOutcome::Win counts · Never stored on Roll",
+      detail: "Win permille counts only Trial cases ending in Win (ignoring Loss, Draw, Timeout, probe, profile, and kernel rows) and is computed dynamically at ranking time rather than cached on the Roll.",
+    },
+    {
+      id: "rating_tally_folds_pages_in_any_order_and_merges_with_checked_math",
+      label: "Order-Independent RatingTally Merges Disjoint Bounded Owner Pages",
+      valueText: "Commutative page fold · Disjoint bounded owner reads · Checked arithmetic",
+      detail: "RatingTally folds result pages in any order and merges tallies across disjoint bounded owner reads using checked arithmetic so pagination order never perturbs scores.",
+    },
+  ];
+  return {
+    ratingClassesCount: 3,
+    permilleScale: 1000,
+    selectsLowestPassingClassZeroBudgetExceeded: true,
+    countsOnlyTrialCaseWinsComputedAtRankingTime: true,
+    orderIndependentMergeableAcrossDisjointOwnerPages: true,
+    rules,
+    status: "roll_rating_score_tally_rules_ready",
+    statusLabel: "3 Classes (I-III) · Zero BudgetExceeded · Trial Win Permille · Mergeable Tally",
+    advisoryNote:
+      "Procurement rating computes live wins * 1000 / cases permille over a revision's lowest passing class (zero BudgetExceeded faults) from Trial Wins only, folding RatingResultRef pages in any order with checked arithmetic.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}
