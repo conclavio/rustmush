@@ -676,6 +676,8 @@
     buildEconomyMindRenewalTwinRulesAdvisor,
     buildEconomyCoreIntegrationMoneyRulesAdvisor,
     buildEconomyCoreRefitMoneyRulesAdvisor,
+    buildEconomyRegistryFilingParticipantRulesAdvisor,
+    buildInventoryPreparedProviderRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4616,6 +4618,12 @@
   );
   const liveEconomyCoreRefitMoneyRules = $derived(
     buildEconomyCoreRefitMoneyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyRegistryFilingParticipantRules = $derived(
+    buildEconomyRegistryFilingParticipantRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryPreparedProviderRules = $derived(
+    buildInventoryPreparedProviderRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26047,6 +26055,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyCoreRefitMoneyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Closed Mind-Filing Economy Participant &amp; 16 Opt-In Lanes (Hashed Policy)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyRegistryFilingParticipantRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyRegistryFilingParticipantRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyRegistryFilingParticipantRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="closed mind filing economy participant 4 hashed policy terms 16 opt in product lanes and non deserializable output proof">
+                  <div class="order-card-head">
+                    <strong>Registry Filing Participant</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyRegistryFilingParticipantRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyRegistryFilingParticipantRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Prepared Five-Verb Inventory Provider &amp; Live Endpoint Rules (64 Endpoints · Zero RNG)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryPreparedProviderRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryPreparedProviderRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryPreparedProviderRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="prepared five verb inventory provider move split merge dissolve crystallize inv result 64 endpoint choices 512b merge list pool capacity and move policy">
+                  <div class="order-card-head">
+                    <strong>Inventory Provider Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryPreparedProviderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryPreparedProviderRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

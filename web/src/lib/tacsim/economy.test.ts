@@ -601,6 +601,8 @@ import {
   buildEconomyMindRenewalTwinRulesAdvisor,
   buildEconomyCoreIntegrationMoneyRulesAdvisor,
   buildEconomyCoreRefitMoneyRulesAdvisor,
+  buildEconomyRegistryFilingParticipantRulesAdvisor,
+  buildInventoryPreparedProviderRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13458,5 +13460,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(crf.checkBayCommand).toBe("+bay ship");
     expect(crf.checkCoreCommand).toBe("+core");
     expect(crf.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave YY: exposes Closed Mind-Filing Economy Participant and Prepared Five-Verb Inventory Provider rules", () => {
+    // 1. Closed Mind-Filing Economy Participant & 16 Optional Product Slots
+    const rfl = buildEconomyRegistryFilingParticipantRulesAdvisor({});
+    expect(rfl.status).toBe("economy_registry_filing_participant_rules_ready");
+    expect(rfl.optionalProductSlotsCount).toBe(16);
+    expect(rfl.policyFieldsHashedIntoDefinitionCount).toBe(4);
+    expect(rfl.negativeFilingFeeRefused).toBe(true);
+    expect(rfl.initialFilingOutputNotDeserializable).toBe(true);
+    expect(rfl.ordinaryPostCallersGainNoAuthority).toBe(true);
+    expect(rfl.rules).toHaveLength(3);
+    expect(rfl.checkMindsCommand).toBe("+minds");
+    expect(rfl.checkCreditCommand).toBe("+credit");
+    expect(rfl.checkCoreCommand).toBe("+core");
+
+    // 2. Prepared Five-Verb Inventory Provider & Endpoint Choice Rules
+    const prv = buildInventoryPreparedProviderRulesAdvisor({});
+    expect(prv.status).toBe("inventory_prepared_provider_rules_ready");
+    expect(prv.inventoryVerbsCount).toBe(5);
+    expect(prv.sharedOutcomeId).toBe("inv_result");
+    expect(prv.maxEndpointChoices).toBe(64);
+    expect(prv.maxCommodityBytes).toBe(64);
+    expect(prv.maxLotListBytes).toBe(512);
+    expect(prv.maxLotParents).toBe(16);
+    expect(prv.zeroAmbientRngInProvider).toBe(true);
+    expect(prv.offerRegeneratedBeforePrepareDropsStaleEndpoints).toBe(true);
+    expect(prv.unreadablePoolRefusesNeverReadsAsZero).toBe(true);
+    expect(prv.rules).toHaveLength(3);
+    expect(prv.checkShipCommand).toBe("+ship");
+    expect(prv.checkMarketCommand).toBe("+market");
+    expect(prv.checkSalvageCommand).toBe("+salvage");
   });
 });
