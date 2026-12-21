@@ -61722,3 +61722,137 @@ export function buildHousingTenancyLadderRulesAdvisor(
     checkPassageCommand: "+passage",
   };
 }
+
+export interface HousingQuarantineRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingQuarantineRulesPlan {
+  containerInvariantsCount: number;
+  maxQuarantinePages: number;
+  quarantineKeyPrefix: string;
+  recomputedInMemoryNeverPersisted: boolean;
+  rentSynchronouslySuspendedDuringQuarantine: boolean;
+  noReleaseVerbOnlyInvariantRepairLiftsQuarantine: boolean;
+  rules: HousingQuarantineRuleRow[];
+  status: "housing_quarantine_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildHousingQuarantineRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingQuarantineRulesPlan {
+  const rules: HousingQuarantineRuleRow[] = [
+    {
+      id: "three_cross_record_container_invariants_quarantined_without_halting_world",
+      label: "3 Cross-Record Housing Invariants Fail Closed In-Memory Without Halting World",
+      valueText: "3 conflict kinds (housing.corrupt:room/tenancy/orphan) · Max 16 escalation pages · Never crashes boot",
+      detail: "Boot pass 0 and every write recompute cross-record conflicts in memory—shared rooms, dual live tenancies on one property, or orphaned tenancies—locking affected doors to staff-only without halting the world (capped at 16 pages).",
+    },
+    {
+      id: "synchronous_rent_suspension_prevents_billing_during_quarantine",
+      label: "Synchronous Rent Suspension Guarantees Zero Charges While Home Is Locked",
+      valueText: "mush_economy::suspend_obligation keyed by housing.corrupt:* · Assessment tick skips quarantined leases",
+      detail: "While a conflict stands, exact-mode rent is suspended synchronously in the same boot batch under the conflict's suspension key and the assessment tick skips quarantined tenancies so residents are never billed for locked homes.",
+    },
+    {
+      id: "no_manual_release_verb_only_repairing_invariant_lifts_quarantine",
+      label: "No Override Release Verb — Only Repairing The Invariant Lifts Quarantine & Resumes Rent",
+      valueText: "Re-validated automatically on every housing write · Quarantine clears & rent resumes only when valid",
+      detail: "There is deliberately no bypass release command: mutators that resolve the underlying conflict flow through the module's single write path, automatically lifting quarantine and resuming rent only once all 3 invariants hold.",
+    },
+  ];
+  return {
+    containerInvariantsCount: 3,
+    maxQuarantinePages: 16,
+    quarantineKeyPrefix: "housing.corrupt:",
+    recomputedInMemoryNeverPersisted: true,
+    rentSynchronouslySuspendedDuringQuarantine: true,
+    noReleaseVerbOnlyInvariantRepairLiftsQuarantine: true,
+    rules,
+    status: "housing_quarantine_rules_ready",
+    statusLabel: "3 Invariants (Room/Tenancy/Orphan) · Sync Rent Suspend · 16 Pages · Repair-Only Lift",
+    advisoryNote:
+      "Housing boot pass 0 quarantines 3 cross-record conflicts (room, tenancy, orphan under housing.corrupt:*) in memory without halting the world, synchronously suspending rent and capping alerts at 16 pages until the invariant is repaired.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkPassageCommand: "+passage",
+  };
+}
+
+export interface PropagationRelayRoutingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationRelayRoutingRulesPlan {
+  stateKey: string;
+  maxPendingRoutes: number;
+  maxLinkQueue: number;
+  maxForwardings: number;
+  maxPhysicalLegs: number;
+  bytesPerUnit: number;
+  maxSerializationUnits: number;
+  unknownStrategicLagNeverAssumesZeroLag: boolean;
+  movingCarrierRemainsOneEndpointAcrossInteriorRooms: boolean;
+  rules: PropagationRelayRoutingRuleRow[];
+  status: "propagation_relay_routing_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildPropagationRelayRoutingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationRelayRoutingRulesPlan {
+  const rules: PropagationRelayRoutingRuleRow[] = [
+    {
+      id: "bounded_relay_routes_link_queues_forwardings_and_physical_legs",
+      label: "128 Pending Routes, 64 Link Queue, 4 Forwardings & 8 Physical Legs",
+      valueText: "State key relay_transport · 128 pending routes · 64 link queue · 4 forwardings · 8 physical legs",
+      detail: "Relay transport shares one commit boundary between envelope progress and shared FIFO capacity, capping active work at 128 pending routes, 64 queued envelopes per link, 4 forwardings, and 8 physical legs.",
+    },
+    {
+      id: "unit_serialization_at_128_bytes_per_unit_up_to_eight_units",
+      label: "128 Bytes Per Transmission Unit & 1..=8 Unit Serialization Bounds",
+      valueText: "128B/unit · 1..=8 serialization units · Admitted operators deduplicated & matched to service tickets",
+      detail: "Multi-unit messages serialize in 128-byte units (1..=8 units per transit) under strict operator admission history validation so service tickets can never contradict previously admitted relay operators.",
+    },
+    {
+      id: "unknown_strategic_distance_never_assumes_zero_lag_and_unified_carrier_endpoint",
+      label: "Unknown Strategic Distance Never Assumes Zero Lag & Moving Carriers Stay One Endpoint",
+      valueText: "Measurement::Unknown refuses zero lag · Moving carrier rooms resolve to one receiving endpoint",
+      detail: "Astronomical metric providers distinguish Local, Known(seconds), and Unknown—never collapsing missing strategic telemetry to zero lag—while moving ships resolve all interior rooms as one unified receiving endpoint.",
+    },
+  ];
+  return {
+    stateKey: "relay_transport",
+    maxPendingRoutes: 128,
+    maxLinkQueue: 64,
+    maxForwardings: 4,
+    maxPhysicalLegs: 8,
+    bytesPerUnit: 128,
+    maxSerializationUnits: 8,
+    unknownStrategicLagNeverAssumesZeroLag: true,
+    movingCarrierRemainsOneEndpointAcrossInteriorRooms: true,
+    rules,
+    status: "propagation_relay_routing_rules_ready",
+    statusLabel: "128 Routes · 64 Link Queue · 4 Fwd / 8 Legs · 128B×8 Units · No Zero-Lag Guess",
+    advisoryNote:
+      "Relay routing persists envelope transit and shared FIFO capacity together under relay_transport (128 pending routes, 64 link queue, 4 forwardings, 8 physical legs, 128B units up to 8), refusing zero-lag assumptions on unknown metrics and unifying moving carrier endpoints.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkShipCommand: "+ship",
+  };
+}

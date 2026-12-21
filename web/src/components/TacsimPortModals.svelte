@@ -706,6 +706,8 @@
     buildCampaignOperationTermsHashRulesAdvisor,
     buildHousingSupportAssessmentRulesAdvisor,
     buildHousingTenancyLadderRulesAdvisor,
+    buildHousingQuarantineRulesAdvisor,
+    buildPropagationRelayRoutingRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4736,6 +4738,12 @@
   );
   const liveHousingTenancyLadderRules = $derived(
     buildHousingTenancyLadderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingQuarantineRules = $derived(
+    buildHousingQuarantineRulesAdvisor(app.tacsim.trade),
+  );
+  const livePropagationRelayRoutingRules = $derived(
+    buildPropagationRelayRoutingRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26887,6 +26895,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingTenancyLadderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Housing Boot Quarantine &amp; Automatic Rent Suspension (3 Invariants · 16 Pages)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingQuarantineRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingQuarantineRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingQuarantineRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing boot pass zero quarantine three cross record invariants room tenancy orphan synchronous rent suspension max 16 pages and repair only release">
+                  <div class="order-card-head">
+                    <strong>Housing Quarantine</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingQuarantineRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingQuarantineRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay Stationary Routing, Leg Caps &amp; Serialization (128 Routes · 64 Queue · 8 Legs)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePropagationRelayRoutingRules.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationRelayRoutingRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePropagationRelayRoutingRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="propagation relay routing 128 pending routes 64 link queue 4 forwardings 8 physical legs 128 byte serialization units unknown lag guard and unified moving carrier endpoint">
+                  <div class="order-card-head">
+                    <strong>Relay Routing Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePropagationRelayRoutingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePropagationRelayRoutingRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
