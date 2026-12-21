@@ -608,6 +608,8 @@
     buildTacticsComponentReplacementRulesAdvisor,
     buildInventoryBayPartCustodyRulesAdvisor,
     buildInventoryHaulCarriageRulesAdvisor,
+    buildTacticsFieldEngineeringRulesAdvisor,
+    buildTacticsTowRecoveryRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4344,6 +4346,12 @@
   );
   const liveInventoryHaulCarriageRules = $derived(
     buildInventoryHaulCarriageRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsFieldEngineeringRules = $derived(
+    buildTacticsFieldEngineeringRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsTowRecoveryRules = $derived(
+    buildTacticsTowRecoveryRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24143,6 +24151,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryHaulCarriageRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Engineering Tenders &amp; Workshop Boundary (10 m · 10/25 kg)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsFieldEngineeringRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsFieldEngineeringRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsFieldEngineeringRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics field engineering tender 1000 cm reach 10 kg unjam 25 kg structural patch 256 tenders 2048 logs and workshop boundary rules">
+                  <div class="order-card-head">
+                    <strong>Field Engineering</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsFieldEngineeringRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsFieldEngineeringRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Universal Tow Coupling &amp; Carrier Bay Recovery (2.0x · 10 m)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsTowRecoveryRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsTowRecoveryRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsTowRecoveryRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics universal tow recovery 2000 permille mass ratio 1000 cm attach reach laden envelope and 1024 recovery operations rules">
+                  <div class="order-card-head">
+                    <strong>Tow &amp; Bay Recovery</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsTowRecoveryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsTowRecoveryRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

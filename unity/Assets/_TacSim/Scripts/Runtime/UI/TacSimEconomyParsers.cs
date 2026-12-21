@@ -33440,6 +33440,52 @@ namespace TacSim.UI
             plan.Rules.Add(new InventoryHaulCarriageRuleRow { Id = "caller_derived_transferred_marker_prevents_leg_replay", Label = "Caller-Derived inventory.transferred Marker Prevents Duplicate Legs", ValueText = "One applied marker retained in source ring · Existing marker refuses with AlreadyExists (zero writes on error)", Detail = "Every carriage leg records one caller-derived inventory.transferred marker in the source ring and refuses replays with AlreadyExists while guaranteeing zero writes on any validation or book error." });
             return plan;
         }
+
+        public static TacticsFieldEngineeringRulesPlan BuildTacticsFieldEngineeringRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsFieldEngineeringRulesPlan
+            {
+                DefaultMaxTenderServiceDistanceCm = 1000,
+                DefaultSparePartsKgPerStructuralPoint = 25,
+                DefaultUnjamSparePartsKg = 10,
+                MaxFieldTenders = 256,
+                MaxFieldEngineeringLogs = 2048,
+                RefusesDestroyedSectionsDestroyedComponentsAndIrrecoverableWrecks = true,
+                TenderMustBeOperationalOrUnarmedOutsideCombat = true,
+                Status = "tactics_field_engineering_tender_rules_ready",
+                StatusLabel = "10 m Tender Reach · 10 kg Unjam · 25 kg/Pt Patch · Destroyed Needs Workshop",
+                AdvisoryNote = "Mobile engineering tenders (up to 256 tracked, 2,048 logs) service friendly units outside combat within 1,000 centimeters—unjamming for 10 kg spares, patching intact/damaged sections for 25 kg/point, and resupplying ammo/CU—while refusing destroyed sections, destroyed/stripped parts, and irrecoverable wrecks.",
+                CheckTvCommand = "+tv",
+                CheckBayCommand = "+bay ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new TacticsFieldEngineeringRuleRow { Id = "field_triage_allows_unjam_structural_patch_and_ammo_charge_resupply", Label = "Field Triage Allows Unjamming, Patching & Ammo/Charge Resupply", ValueText = "1,000 cm (10 m) default tender reach · 10 kg spare parts/unjam · 25 kg/structural point · Ammo & CU transfer", Detail = "Outside active combat and within 1,000 centimeters default reach, an operational or unarmed field tender can unjam components (10 kg spares), patch non-destroyed structural points (25 kg spares/point), and transfer ammunition rounds or power charge." });
+            plan.Rules.Add(new TacticsFieldEngineeringRuleRow { Id = "workshop_boundary_refuses_destroyed_sections_destroyed_parts_and_wrecks", Label = "Field vs Workshop Boundary Refuses Destroyed Sections & Parts", ValueText = "RequiresWorkshopFacility refuses Destroyed sections, Destroyed/stripped parts & Irrecoverable wrecks", Detail = "Field engineering cannot reconstruct destroyed sections, repair or replace destroyed or stripped components, or service irrecoverable wrecks; those heavy overhauls require a hangar or carrier bay workshop." });
+            plan.Rules.Add(new TacticsFieldEngineeringRuleRow { Id = "bounded_tender_ledger_256_tenders_2048_audit_logs_and_expense_policy", Label = "Bounded Engineering Book (256 Tenders, 2,048 Logs) & Expense Billing", ValueText = "Max 256 tenders · Max 2,048 audit log entries · Optional UnitExpensePolicy consumable billing", Detail = "FieldEngineeringBook caps live tracking at 256 mobile tenders and 2,048 monotonic audit entries, optionally attributing field ammunition and power resupply costs through UnitExpensePolicy." });
+            return plan;
+        }
+
+        public static TacticsTowRecoveryRulesPlan BuildTacticsTowRecoveryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsTowRecoveryRulesPlan
+            {
+                MaxTowMassRatioPermille = 2000,
+                DefaultMaxAttachDistanceCm = 1000,
+                MaxRecoveryOperations = 1024,
+                RequiresNonZeroDryMassAndPositiveDimensions = true,
+                TotalLadenMassIncludesDryPlusRetainedCargo = true,
+                Status = "tactics_tow_recovery_coupling_rules_ready",
+                StatusLabel = "2.0x Max Tow Ratio · 10 m Attach/Bay Reach · 1,024 Ops · Laden Envelope Checked",
+                AdvisoryNote = "Universal tow recovery enforces an inclusive 2,000 permille (2.0x) casualty-to-tug laden mass ratio, 1,000-centimeter default attach and carrier-bay loading reach, validated dry+cargo mass and width/height envelopes, and up to 1,024 durable recovery operations.",
+                CheckSalvageCommand = "+salvage",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new TacticsTowRecoveryRuleRow { Id = "two_x_casualty_to_tug_mass_ratio_and_10m_attach_load_reach", Label = "2.0x Casualty-to-Tug Mass Ratio & 1,000 cm (10 m) Coupling Reach", ValueText = "MAX_TOW_MASS_RATIO_PERMILLE = 2,000 (2.0x) · Default attach/bay-loading reach 1,000 cm (10 m)", Detail = "Universal tow coupling scales speed by tonnage differential up to a hard 2,000 permille (2.0x) inclusive casualty-to-tug laden mass ceiling, requiring units within 1,000 centimeters default reach to couple or load into a carrier bay." });
+            plan.Rules.Add(new TacticsTowRecoveryRuleRow { Id = "validated_unit_mass_and_dimensional_envelope_for_bay_fit", Label = "Validated Laden Mass & Hull Dimensional Envelope for Carrier Bays", ValueText = "total_mass = dry_mass_kg (>0) + cargo_mass_kg · Positive width_cm & height_cm · Cargo liters tracked", Detail = "Every recovery profile validates non-zero dry chassis mass, positive width and height in centimeters, overflow-checked total laden mass (dry plus retained cargo), and onboard cargo volume in liters before clearing carrier bay capacity." });
+            plan.Rules.Add(new TacticsTowRecoveryRuleRow { Id = "durable_recovery_book_capped_at_1024_operations_with_close_checks", Label = "Durable RecoveryBook Capped at 1,024 Operations With Close Validation", ValueText = "Max 1,024 retained recovery ops · Validates FieldCloseOutcome against unit OperationalState", Detail = "RecoveryBook persists up to 1,024 active and historical tow/recovery operations, enforcing close-outcome validation so recoverable field hulls close cleanly only upon carrier or hangar recovery." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47318,5 +47364,55 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckMarketCommand = "+market";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class TacticsFieldEngineeringRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsFieldEngineeringRulesPlan
+    {
+        public int DefaultMaxTenderServiceDistanceCm = 1000;
+        public int DefaultSparePartsKgPerStructuralPoint = 25;
+        public int DefaultUnjamSparePartsKg = 10;
+        public int MaxFieldTenders = 256;
+        public int MaxFieldEngineeringLogs = 2048;
+        public bool RefusesDestroyedSectionsDestroyedComponentsAndIrrecoverableWrecks = true;
+        public bool TenderMustBeOperationalOrUnarmedOutsideCombat = true;
+        public List<TacticsFieldEngineeringRuleRow> Rules { get; } = new List<TacticsFieldEngineeringRuleRow>();
+        public string Status = "tactics_field_engineering_tender_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class TacticsTowRecoveryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsTowRecoveryRulesPlan
+    {
+        public int MaxTowMassRatioPermille = 2000;
+        public int DefaultMaxAttachDistanceCm = 1000;
+        public int MaxRecoveryOperations = 1024;
+        public bool RequiresNonZeroDryMassAndPositiveDimensions = true;
+        public bool TotalLadenMassIncludesDryPlusRetainedCargo = true;
+        public List<TacticsTowRecoveryRuleRow> Rules { get; } = new List<TacticsTowRecoveryRuleRow>();
+        public string Status = "tactics_tow_recovery_coupling_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
     }
 }

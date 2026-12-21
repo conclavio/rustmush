@@ -533,6 +533,8 @@ import {
   buildTacticsComponentReplacementRulesAdvisor,
   buildInventoryBayPartCustodyRulesAdvisor,
   buildInventoryHaulCarriageRulesAdvisor,
+  buildTacticsFieldEngineeringRulesAdvisor,
+  buildTacticsTowRecoveryRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12238,5 +12240,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(car.checkShipCommand).toBe("+ship");
     expect(car.checkMarketCommand).toBe("+market");
     expect(car.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave XQ: exposes field engineering tenders (10 m reach, 10 kg unjam, 25 kg/pt patch, 256 tenders) and universal tow recovery (2.0x mass ratio, 10 m attach, 1,024 ops) rules", () => {
+    // 1. Field Engineering Tenders & Workshop Boundary
+    const eng = buildTacticsFieldEngineeringRulesAdvisor({});
+    expect(eng.status).toBe("tactics_field_engineering_tender_rules_ready");
+    expect(eng.defaultMaxTenderServiceDistanceCm).toBe(1000);
+    expect(eng.defaultSparePartsKgPerStructuralPoint).toBe(25);
+    expect(eng.defaultUnjamSparePartsKg).toBe(10);
+    expect(eng.maxFieldTenders).toBe(256);
+    expect(eng.maxFieldEngineeringLogs).toBe(2048);
+    expect(eng.refusesDestroyedSectionsDestroyedComponentsAndIrrecoverableWrecks).toBe(true);
+    expect(eng.tenderMustBeOperationalOrUnarmedOutsideCombat).toBe(true);
+    expect(eng.rules).toHaveLength(3);
+    expect(eng.checkTvCommand).toBe("+tv");
+    expect(eng.checkBayCommand).toBe("+bay ship");
+    expect(eng.checkWorksCommand).toBe("+works");
+
+    // 2. Universal Tow Coupling & Carrier Bay Recovery
+    const tow = buildTacticsTowRecoveryRulesAdvisor({});
+    expect(tow.status).toBe("tactics_tow_recovery_coupling_rules_ready");
+    expect(tow.maxTowMassRatioPermille).toBe(2000);
+    expect(tow.defaultMaxAttachDistanceCm).toBe(1000);
+    expect(tow.maxRecoveryOperations).toBe(1024);
+    expect(tow.requiresNonZeroDryMassAndPositiveDimensions).toBe(true);
+    expect(tow.totalLadenMassIncludesDryPlusRetainedCargo).toBe(true);
+    expect(tow.rules).toHaveLength(3);
+    expect(tow.checkSalvageCommand).toBe("+salvage");
+    expect(tow.checkTvCommand).toBe("+tv");
+    expect(tow.checkShipCommand).toBe("+ship");
   });
 });
