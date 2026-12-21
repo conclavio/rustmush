@@ -54,6 +54,7 @@ namespace TacSim.UI
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioSupplyChainBomReport LastSupplyChainBom { get; private set; }
         public StudioSupplyChainResilienceReport LastSupplyChainResilience { get; private set; }
+        public TacSimSupplyChainModel.StudioCatalogEconomyNetworkReport LastCatalogEconomyNetwork { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public TacSimIndustryAuditModel.StudioSupplyBottleneckReport LastSupplyBottlenecks { get; private set; }
         public TacSimIndustryAuditModel.StudioIndustryPackReadinessReport LastIndustryPackReadiness { get; private set; }
@@ -719,6 +720,17 @@ namespace TacSim.UI
                 var supply = indReadiness.Supply;
                 LastSupplyChainGraph = supply;
                 LastSupplyChainResilience = TacSimSupplyChainModel.AuditResilience(supply);
+                string activeRecPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_industry") : "active_industry";
+                LastCatalogEconomyNetwork = TacSimSupplyChainModel.AuditCatalogEconomyNetwork(
+                    new[]
+                    {
+                        new TacSimSupplyChainModel.StudioEconomyNetworkPackInput
+                        {
+                            PackId = string.IsNullOrEmpty(activeRecPackId) ? "active_industry" : activeRecPackId,
+                            Doc = _doc,
+                        },
+                    },
+                    _catalog?.Goods);
                 string primaryOut = econ.Outputs.Count > 0 ? econ.Outputs[0].Commodity : string.Empty;
                 LastSupplyChainBom = !string.IsNullOrEmpty(primaryOut)
                     ? TacSimSupplyChainModel.ExpandBom(supply, primaryOut, 1.0)
@@ -738,8 +750,8 @@ namespace TacSim.UI
                 if (hullAudit.IsHullPack && yardQueue != null)
                     supplyLine += $"\nShipyard Fleet Readiness: Grade {hullReadiness.Grade} ({hullReadiness.ReadinessScore}%) | Coverage: {hullReadiness.FleetCoveragePct}% | Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn) | Queue ({yardQueue.StandardSlipways}s/{yardQueue.HeavySlipways}h): {yardQueue.FleetMakespanDays:0.#}d ({yardQueue.BottleneckTier})";
                 _detailText.text = econ.UnknownCommodities.Count > 0
-                    ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
-                    : supplyLine + "\nAll inputs and outputs matched catalog reference prices.";
+                    ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities) + "\n" + LastCatalogEconomyNetwork.Summary
+                    : supplyLine + "\nAll inputs and outputs matched catalog reference prices.\n" + LastCatalogEconomyNetwork.Summary;
                 SetActionLabels("Add Input", "Add Output", "Work -1", "Work +1");
             }
             else if (kind == "hardware_catalogue")
@@ -1581,6 +1593,15 @@ namespace TacSim.UI
             LastGoodsValueChain = valueChain;
             var densityBench = TacSimGoodsAuditModel.BenchmarkEconomyDensity(_doc);
             LastGoodsEconomyDensity = densityBench;
+            LastCatalogEconomyNetwork = TacSimSupplyChainModel.AuditCatalogEconomyNetwork(
+                new[]
+                {
+                    new TacSimSupplyChainModel.StudioEconomyNetworkPackInput
+                    {
+                        PackId = "market/goods.json",
+                        Doc = _doc,
+                    },
+                });
             _headerText.text = $"{good.Str("label", _entryId)} ({_entryId})  [{stow}]  [Readiness {goodsReadiness.ReadinessScore}% {goodsReadiness.Grade}]";
             string coLoadLine = holdPlan.BestCoLoad != null
                 ? $"\nCo-Load ({holdPlan.HullId}): {holdPlan.BestCoLoad.DenseUnits}x {holdPlan.BestCoLoad.DenseGoodId} + {holdPlan.BestCoLoad.BulkyUnits}x {holdPlan.BestCoLoad.BulkyGoodId} = {holdPlan.BestCoLoad.TotalValueCr} cr (+{holdPlan.BestCoLoad.ValueLiftPct:0.#}% lift, {holdPlan.BestCoLoad.MassFillPct:0.#}%m/{holdPlan.BestCoLoad.VolumeFillPct:0.#}%v)"
@@ -1589,7 +1610,7 @@ namespace TacSim.UI
             _detailText.text =
                 $"Full Dray cargo value: {calc.DrayMaxUnits * price:0} cr  |  Full Dray-P cargo value: {calc.DrayPMaxUnits * price:0} cr\n" +
                 $"Catalog Economy: {goodsAudit.EconomyScore}% ({goodsAudit.TotalGoods} goods, {goodsAudit.StowageClassCount} stowage classes, Top Dray: {goodsAudit.TopHoldGoodLabel} @ {goodsAudit.TopHoldValueCr} cr)" +
-                coLoadLine + vcLine + "\n" + densityBench.Summary;
+                coLoadLine + vcLine + "\n" + densityBench.Summary + "\n" + LastCatalogEconomyNetwork.Summary;
             SetActionLabels("Price +10%", "Price -10%", "Mass +100kg", "Mass -100kg");
         }
 

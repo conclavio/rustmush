@@ -41,9 +41,13 @@
     updateWorkshopTariff,
   } from "$lib/content/catalog-editor";
   import {
+    type EconomyNetworkPackInput,
+    auditCatalogEconomyNetwork,
     auditSupplyChainResilience,
     buildSupplyChainGraph,
     expandSupplyChainBom,
+    isGoodsTableDoc,
+    isRecipePackDoc,
     rebalanceUnderwaterRecipes,
   } from "$lib/content/supply-chain-graph";
   import {
@@ -220,6 +224,7 @@
   let weaponArsenalCopyNote = $state<string>("");
   let sensorEwSuiteCopyNote = $state<string>("");
   let spaceOrdnanceCopyNote = $state<string>("");
+  let economyNetworkCopyNote = $state<string>("");
 
   const catalogWeaponArsenal = $derived.by(() => {
     const packs: GroundWeaponCatalogPackInput[] = [];
@@ -413,6 +418,42 @@
   const supplyResilience = $derived(
     supplyGraph ? auditSupplyChainResilience(supplyGraph) : null,
   );
+  const catalogEconomyNetwork = $derived.by(() => {
+    const packs: EconomyNetworkPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && (isGoodsTableDoc(documentJson) || isRecipePackDoc(documentJson))) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_economy", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || (!isGoodsTableDoc(sf.currentDoc) && !isRecipePackDoc(sf.currentDoc))) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogEconomyNetwork(packs, goodsCatalog) : null;
+  });
+
+  async function copyEconomyNetworkMarkdown(): Promise<void> {
+    if (!catalogEconomyNetwork) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogEconomyNetwork.markdownReport);
+        economyNetworkCopyNote = "Copied Economy Network (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    economyNetworkCopyNote = "Generated Economy Network (.md)";
+  }
 
   const goodsRows = $derived.by(() => {
     if (shape !== "goods_table" || !documentJson || typeof documentJson !== "object") {
@@ -2874,6 +2915,27 @@
                       {supplyResilience.summary}
                     </span>
                   {/if}
+                  {#if catalogEconomyNetwork}
+                    <div class="calc-head" data-testid="catalog-economy-network-bar">
+                      <span>
+                        <strong>
+                          Multi-Pack Economy Network: Grade {catalogEconomyNetwork.grade} ({catalogEconomyNetwork.networkScore}%)
+                        </strong>
+                        · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth} · {catalogEconomyNetwork.chokepointCount} chokepoint(s)
+                      </span>
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        data-testid="copy-economy-network-md-btn"
+                        onclick={copyEconomyNetworkMarkdown}
+                      >
+                        Copy Economy Matrix (.md)
+                      </button>
+                      {#if economyNetworkCopyNote}
+                        <span data-testid="economy-network-copy-note">{economyNetworkCopyNote}</span>
+                      {/if}
+                    </div>
+                  {/if}
                   {#if supplyGraph && supplyGraph.underwaterRecipeIds.length > 0}
                     <button
                       type="button"
@@ -3667,6 +3729,27 @@
               {#if economyDensity.totalBenchmarkedGoods > 0}
                 <div class="card-sub" data-testid="goods-economy-density-bar">
                   {economyDensity.summary} · Top cr/t: {economyDensity.topCrPerTonneGoodId} ({economyDensity.topCrPerTonne}) · Top cr/m3: {economyDensity.topCrPerM3GoodId} ({economyDensity.topCrPerM3})
+                </div>
+              {/if}
+              {#if catalogEconomyNetwork}
+                <div class="calc-head" data-testid="catalog-economy-network-bar">
+                  <span>
+                    <strong>
+                      Multi-Pack Economy Network: Grade {catalogEconomyNetwork.grade} ({catalogEconomyNetwork.networkScore}%)
+                    </strong>
+                    · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth}
+                  </span>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="copy-economy-network-md-btn"
+                    onclick={copyEconomyNetworkMarkdown}
+                  >
+                    Copy Economy Matrix (.md)
+                  </button>
+                  {#if economyNetworkCopyNote}
+                    <span data-testid="economy-network-copy-note">{economyNetworkCopyNote}</span>
+                  {/if}
                 </div>
               {/if}
             </div>
