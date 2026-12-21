@@ -32936,6 +32936,48 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaDefinitionSeamRuleRow { Id = "checkout_seam_crosses_mobility_sensor_and_weapon_rows_once", Label = "Checkout Seam Decodes Mobility Kinematics, Sensor Profile & Weapon Rows Once", ValueText = "Interprets tracked & legged ModeRules in game crate · Arena never decodes packs or holds content registries", Detail = "Because the arena library never reads packs or holds a registry, the checkout seam translates tracked/legged ModeRules, sensor profiles, and weapon rows (deriving tempo alert_range_cm) once as matches launch." });
             return plan;
         }
+
+        public static MatchSideNetsRulesPlan BuildMatchSideNetsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MatchSideNetsRulesPlan
+            {
+                SideNetsCount = 2,
+                ClosedSeeLockHidesDropoutsFromOpponents = true,
+                CallsignIsAliasAndTitleWithZeroSystemTraffic = true,
+                SweptAtCheckoutAndPreservedAcrossLinkDeadDrop = true,
+                Status = "match_closed_side_radio_nets_rules_ready",
+                StatusLabel = "RedNet & BlueNet · Closed + Shut See Lock · Callsign Alias/Title · Auto-Swept on Checkout",
+                AdvisoryNote = "Match radio runs on two closed comsys channels (RedNet and BlueNet) with shut join/see locks hiding dropouts from opponents, human-only callsign aliases and titles immune to jamming, checkout roster sweeps, and link-dead retention across reclaims.",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new MatchSideNetsRuleRow { Id = "two_closed_team_radio_nets_with_shut_join_and_see_locks", Label = "2 Closed Side Radio Nets (RedNet & BlueNet) — Shut Join & See Locks Prevent Leaks", ValueText = "closed = true · join/see shut · speak open · not logged/relayed · Never jammed by electronic warfare", Detail = "RedNet and BlueNet are closed comsys channels whose join and see locks re-assert at boot so opposing teams can never inspect member counts, spot human dropouts, or listen across sides—and electronic warfare never jams them." });
+            plan.Rules.Add(new MatchSideNetsRuleRow { Id = "callsign_alias_and_title_with_zero_system_telemetry_writes", Label = "Callsign Serves as Alias & Title — Zero Automated Telemetry Written to Radio", ValueText = "Lowercase callsign alias (ra, numbered on collision) · Uppercase callsign title · Human pilot lines only", Detail = "Each human pilot joins under their lowercased callsign alias and uppercase callsign title (auto-numbering on existing alias conflict), and the simulator never injects positions, damage, contacts, or orders onto the radio." });
+            plan.Rules.Add(new MatchSideNetsRuleRow { Id = "auto_swept_on_checkout_and_retained_across_temporary_link_dead_drop", Label = "Swept Clean at Every Checkout — Link-Dead Drops Keep Membership for Reclaim", ValueText = "Non-roster members & machine-only sides swept at launch · Seat release removes member · Link-dead keeps seat net", Detail = "Every lobby checkout sweeps stale or non-roster members off each side's net before joining active human pilots, removes members only on explicit seat hand-back, and preserves membership across temporary link-dead disconnects so reclaims need no rejoin." });
+            return plan;
+        }
+
+        public static SimLobbySurfaceRulesPlan BuildSimLobbySurfaceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimLobbySurfaceRulesPlan
+            {
+                LobbySelectorsCount = 16,
+                ContextualCenterRoomsCount = 3,
+                BoardingTickPeriodSeconds = 1,
+                SwitchAndLeadingWordShareOneParserPath = true,
+                Status = "match_sim_lobby_surface_rules_ready",
+                StatusLabel = "16 Unified Selectors · 3 Content-Latch Rooms (+ Pods) · 1 s Boarding Tick · 1 Parser Path",
+                AdvisoryNote = "The simulator lobby unifies 16 selectors across one switch/word parser scoped to 3 content-latch center rooms (plus seated pods), pairing clean outside-center refusal guidance with a 1-second tacsim.board world tick for boarding deadlines.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new SimLobbySurfaceRuleRow { Id = "sixteen_unified_lobby_selectors_sharing_one_switch_and_word_parser", Label = "16 Unified Simulator Selectors — Switch & Leading-Word Spellings Share One Path", ValueText = "team, leave, start, abort, concede, status, ai, unit, history, report, replay, mode, range, mind, tournament, drill", Detail = "All 16 simulator lobby actions—from team claiming, AI fill, chassis, mind, and range drills through history, debrief reports, replays, and ship bay tournaments—register as switches on one command so slash-switch and space-word forms run identical code." });
+            plan.Rules.Add(new SimLobbySurfaceRuleRow { Id = "three_content_latch_center_rooms_plus_pod_context_refusing_outside", Label = "Contextual Dispatch Across 3 Content-Latch Center Rooms & Pods — Refuses Elsewhere", ValueText = "room.simulator_lobby, room.sim_red, room.sim_blue (+ seated pods) · Resolved by pack ID, never mutable room name", Detail = "Dispatch resolves the simulator lobby, red team room, and blue team room through pack content-latch IDs rather than editable room titles—counting seated pods inside their team room while politely directing outside callers toward the center." });
+            plan.Rules.Add(new SimLobbySurfaceRuleRow { Id = "one_second_coarse_world_tick_drives_boarding_deadline_without_arena_clock", Label = "1-Second Coarse World Tick (tacsim.board) Enforces Boarding Timeout Cleanly", ValueText = "1 s period · Checks match.board_timeout_ms before any arena clock exists · Near-zero idle overhead", Detail = "Because Boarding has no live arena task or clock yet, a lightweight 1-second world tick (tacsim.board) polls the boarding deadline against an Option timestamp and closes overdue boarding windows without burning fast-tick cycles." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46266,5 +46308,51 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class MatchSideNetsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MatchSideNetsRulesPlan
+    {
+        public int SideNetsCount = 2;
+        public bool ClosedSeeLockHidesDropoutsFromOpponents = true;
+        public bool CallsignIsAliasAndTitleWithZeroSystemTraffic = true;
+        public bool SweptAtCheckoutAndPreservedAcrossLinkDeadDrop = true;
+        public List<MatchSideNetsRuleRow> Rules { get; } = new List<MatchSideNetsRuleRow>();
+        public string Status = "match_closed_side_radio_nets_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class SimLobbySurfaceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimLobbySurfaceRulesPlan
+    {
+        public int LobbySelectorsCount = 16;
+        public int ContextualCenterRoomsCount = 3;
+        public int BoardingTickPeriodSeconds = 1;
+        public bool SwitchAndLeadingWordShareOneParserPath = true;
+        public List<SimLobbySurfaceRuleRow> Rules { get; } = new List<SimLobbySurfaceRuleRow>();
+        public string Status = "match_sim_lobby_surface_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+        public string CheckMindsCommand = "+minds";
     }
 }

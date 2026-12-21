@@ -511,6 +511,8 @@ import {
   buildStockTankResetRulesAdvisor,
   buildMindHoldingsSeamRulesAdvisor,
   buildArenaDefinitionSeamRulesAdvisor,
+  buildMatchSideNetsRulesAdvisor,
+  buildSimLobbySurfaceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11888,5 +11890,31 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(def.checkChartCommand).toBe("+chart/ground");
     expect(def.checkTvCommand).toBe("+tv");
     expect(def.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave XF: exposes closed side radio nets (RedNet/BlueNet, shut see lock, checkout sweep) and unified simulator lobby surface (16 selectors, 3 rooms, 1 s tick) rules", () => {
+    // 1. Closed Side Radio Nets
+    const net = buildMatchSideNetsRulesAdvisor({});
+    expect(net.status).toBe("match_closed_side_radio_nets_rules_ready");
+    expect(net.sideNetsCount).toBe(2);
+    expect(net.closedSeeLockHidesDropoutsFromOpponents).toBe(true);
+    expect(net.callsignIsAliasAndTitleWithZeroSystemTraffic).toBe(true);
+    expect(net.sweptAtCheckoutAndPreservedAcrossLinkDeadDrop).toBe(true);
+    expect(net.rules).toHaveLength(3);
+    expect(net.checkTvCommand).toBe("+tv");
+    expect(net.checkPlansCommand).toBe("+sortie/plans");
+    expect(net.checkMindsCommand).toBe("+minds");
+
+    // 2. Unified Simulator Lobby Surface
+    const sim = buildSimLobbySurfaceRulesAdvisor({});
+    expect(sim.status).toBe("match_sim_lobby_surface_rules_ready");
+    expect(sim.lobbySelectorsCount).toBe(16);
+    expect(sim.contextualCenterRoomsCount).toBe(3);
+    expect(sim.boardingTickPeriodSeconds).toBe(1);
+    expect(sim.switchAndLeadingWordShareOneParserPath).toBe(true);
+    expect(sim.rules).toHaveLength(3);
+    expect(sim.checkPlansCommand).toBe("+sortie/plans");
+    expect(sim.checkTvCommand).toBe("+tv");
+    expect(sim.checkMindsCommand).toBe("+minds");
   });
 });

@@ -2688,6 +2688,15 @@ namespace TacSim.UI
         private Button _mchDefPlansBtn;
         public MindHoldingsSeamRulesPlan LatestMindHoldingsSeamRules { get; private set; }
         public ArenaDefinitionSeamRulesPlan LatestArenaDefinitionSeamRules { get; private set; }
+        // Wave XF (PR 245 Milestone): Closed Side Radio Nets + Unified 16-Selector Simulator Lobby Surface
+        private Button _mchNetTvBtn;
+        private Button _mchNetPlansBtn;
+        private Button _mchNetMindsBtn;
+        private Button _mchSimPlansBtn;
+        private Button _mchSimTvBtn;
+        private Button _mchSimMindsBtn;
+        public MatchSideNetsRulesPlan LatestMatchSideNetsRules { get; private set; }
+        public SimLobbySurfaceRulesPlan LatestSimLobbySurfaceRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5224,6 +5233,12 @@ namespace TacSim.UI
                 "mch_def_chart" => _mchDefChartBtn,
                 "mch_def_tv" => _mchDefTvBtn,
                 "mch_def_plans" => _mchDefPlansBtn,
+                "mch_net_tv" => _mchNetTvBtn,
+                "mch_net_plans" => _mchNetPlansBtn,
+                "mch_net_minds" => _mchNetMindsBtn,
+                "mch_sim_plans" => _mchSimPlansBtn,
+                "mch_sim_tv" => _mchSimTvBtn,
+                "mch_sim_minds" => _mchSimMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8351,6 +8366,14 @@ namespace TacSim.UI
             _mchDefChartBtn = null;
             _mchDefTvBtn = null;
             _mchDefPlansBtn = null;
+            LatestMatchSideNetsRules = null;
+            LatestSimLobbySurfaceRules = null;
+            _mchNetTvBtn = null;
+            _mchNetPlansBtn = null;
+            _mchNetMindsBtn = null;
+            _mchSimPlansBtn = null;
+            _mchSimTvBtn = null;
+            _mchSimMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15005,6 +15028,14 @@ namespace TacSim.UI
             _mchDefChartBtn = null;
             _mchDefTvBtn = null;
             _mchDefPlansBtn = null;
+            LatestMatchSideNetsRules = null;
+            LatestSimLobbySurfaceRules = null;
+            _mchNetTvBtn = null;
+            _mchNetPlansBtn = null;
+            _mchNetMindsBtn = null;
+            _mchSimPlansBtn = null;
+            _mchSimTvBtn = null;
+            _mchSimMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24215,6 +24246,37 @@ namespace TacSim.UI
                 SetRect(_mchDefTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mchDefPlansBtn = CreateButton(defcXe.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(defPlansCmdXe));
                 SetRect(_mchDefPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XF (PR 245 Milestone): Closed Side Radio Nets + Unified 16-Selector Simulator Lobby Surface
+                LatestMatchSideNetsRules = TacSimEconomyParsers.BuildMatchSideNetsRulesAdvisor(tradeForIndustry);
+                var netXf = LatestMatchSideNetsRules;
+                var netcXf = CreateCardRow(_industryOrderCardsRoot, "MatchSideNetsRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var netlXf = CreateText(netcXf.transform, $"[SIDE NETS: {netXf.StatusLabel}] {netXf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(netlXf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string netTvCmdXf = netXf.CheckTvCommand;
+                string netPlansCmdXf = netXf.CheckPlansCommand;
+                string netMindsCmdXf = netXf.CheckMindsCommand;
+                _mchNetTvBtn = CreateButton(netcXf.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(netTvCmdXf));
+                SetRect(_mchNetTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mchNetPlansBtn = CreateButton(netcXf.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(netPlansCmdXf));
+                SetRect(_mchNetPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mchNetMindsBtn = CreateButton(netcXf.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(netMindsCmdXf));
+                SetRect(_mchNetMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSimLobbySurfaceRules = TacSimEconomyParsers.BuildSimLobbySurfaceRulesAdvisor(tradeForIndustry);
+                var simXf = LatestSimLobbySurfaceRules;
+                var simcXf = CreateCardRow(_industryOrderCardsRoot, "SimLobbySurfaceRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var simlXf = CreateText(simcXf.transform, $"[SIM LOBBY: {simXf.StatusLabel}] {simXf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(simlXf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string simPlansCmdXf = simXf.CheckPlansCommand;
+                string simTvCmdXf = simXf.CheckTvCommand;
+                string simMindsCmdXf = simXf.CheckMindsCommand;
+                _mchSimPlansBtn = CreateButton(simcXf.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(simPlansCmdXf));
+                SetRect(_mchSimPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mchSimTvBtn = CreateButton(simcXf.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(simTvCmdXf));
+                SetRect(_mchSimTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mchSimMindsBtn = CreateButton(simcXf.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(simMindsCmdXf));
+                SetRect(_mchSimMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

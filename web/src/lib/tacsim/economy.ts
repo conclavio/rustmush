@@ -53690,3 +53690,125 @@ export function buildArenaDefinitionSeamRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+// ── Wave XF (PR 245 Milestone): Closed Side Radio Nets + Unified 16-Selector Simulator Lobby Surface ──
+
+export interface MatchSideNetsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MatchSideNetsRulesPlan {
+  sideNetsCount: number;
+  closedSeeLockHidesDropoutsFromOpponents: boolean;
+  callsignIsAliasAndTitleWithZeroSystemTraffic: boolean;
+  sweptAtCheckoutAndPreservedAcrossLinkDeadDrop: boolean;
+  rules: MatchSideNetsRuleRow[];
+  status: "match_closed_side_radio_nets_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildMatchSideNetsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MatchSideNetsRulesPlan {
+  const rules: MatchSideNetsRuleRow[] = [
+    {
+      id: "two_closed_team_radio_nets_with_shut_join_and_see_locks",
+      label: "2 Closed Side Radio Nets (RedNet & BlueNet) — Shut Join & See Locks Prevent Leaks",
+      valueText: "closed = true · join/see shut · speak open · not logged/relayed · Never jammed by electronic warfare",
+      detail: "RedNet and BlueNet are closed comsys channels whose join and see locks re-assert at boot so opposing teams can never inspect member counts, spot human dropouts, or listen across sides—and electronic warfare never jams them.",
+    },
+    {
+      id: "callsign_alias_and_title_with_zero_system_telemetry_writes",
+      label: "Callsign Serves as Alias & Title — Zero Automated Telemetry Written to Radio",
+      valueText: "Lowercase callsign alias (ra, numbered on collision) · Uppercase callsign title · Human pilot lines only",
+      detail: "Each human pilot joins under their lowercased callsign alias and uppercase callsign title (auto-numbering on existing alias conflict), and the simulator never injects positions, damage, contacts, or orders onto the radio.",
+    },
+    {
+      id: "auto_swept_on_checkout_and_retained_across_temporary_link_dead_drop",
+      label: "Swept Clean at Every Checkout — Link-Dead Drops Keep Membership for Reclaim",
+      valueText: "Non-roster members & machine-only sides swept at launch · Seat release removes member · Link-dead keeps seat net",
+      detail: "Every lobby checkout sweeps stale or non-roster members off each side's net before joining active human pilots, removes members only on explicit seat hand-back, and preserves membership across temporary link-dead disconnects so reclaims need no rejoin.",
+    },
+  ];
+  return {
+    sideNetsCount: 2,
+    closedSeeLockHidesDropoutsFromOpponents: true,
+    callsignIsAliasAndTitleWithZeroSystemTraffic: true,
+    sweptAtCheckoutAndPreservedAcrossLinkDeadDrop: true,
+    rules,
+    status: "match_closed_side_radio_nets_rules_ready",
+    statusLabel: "RedNet & BlueNet · Closed + Shut See Lock · Callsign Alias/Title · Auto-Swept on Checkout",
+    advisoryNote:
+      "Match radio runs on two closed comsys channels (RedNet and BlueNet) with shut join/see locks hiding dropouts from opponents, human-only callsign aliases and titles immune to jamming, checkout roster sweeps, and link-dead retention across reclaims.",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface SimLobbySurfaceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimLobbySurfaceRulesPlan {
+  lobbySelectorsCount: number;
+  contextualCenterRoomsCount: number;
+  boardingTickPeriodSeconds: number;
+  switchAndLeadingWordShareOneParserPath: boolean;
+  rules: SimLobbySurfaceRuleRow[];
+  status: "match_sim_lobby_surface_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildSimLobbySurfaceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimLobbySurfaceRulesPlan {
+  const rules: SimLobbySurfaceRuleRow[] = [
+    {
+      id: "sixteen_unified_lobby_selectors_sharing_one_switch_and_word_parser",
+      label: "16 Unified Simulator Selectors — Switch & Leading-Word Spellings Share One Path",
+      valueText: "team, leave, start, abort, concede, status, ai, unit, history, report, replay, mode, range, mind, tournament, drill",
+      detail: "All 16 simulator lobby actions—from team claiming, AI fill, chassis, mind, and range drills through history, debrief reports, replays, and ship bay tournaments—register as switches on one command so slash-switch and space-word forms run identical code.",
+    },
+    {
+      id: "three_content_latch_center_rooms_plus_pod_context_refusing_outside",
+      label: "Contextual Dispatch Across 3 Content-Latch Center Rooms & Pods — Refuses Elsewhere",
+      valueText: "room.simulator_lobby, room.sim_red, room.sim_blue (+ seated pods) · Resolved by pack ID, never mutable room name",
+      detail: "Dispatch resolves the simulator lobby, red team room, and blue team room through pack content-latch IDs rather than editable room titles—counting seated pods inside their team room while politely directing outside callers toward the center.",
+    },
+    {
+      id: "one_second_coarse_world_tick_drives_boarding_deadline_without_arena_clock",
+      label: "1-Second Coarse World Tick (tacsim.board) Enforces Boarding Timeout Cleanly",
+      valueText: "1 s period · Checks match.board_timeout_ms before any arena clock exists · Near-zero idle overhead",
+      detail: "Because Boarding has no live arena task or clock yet, a lightweight 1-second world tick (tacsim.board) polls the boarding deadline against an Option timestamp and closes overdue boarding windows without burning fast-tick cycles.",
+    },
+  ];
+  return {
+    lobbySelectorsCount: 16,
+    contextualCenterRoomsCount: 3,
+    boardingTickPeriodSeconds: 1,
+    switchAndLeadingWordShareOneParserPath: true,
+    rules,
+    status: "match_sim_lobby_surface_rules_ready",
+    statusLabel: "16 Unified Selectors · 3 Content-Latch Rooms (+ Pods) · 1 s Boarding Tick · 1 Parser Path",
+    advisoryNote:
+      "The simulator lobby unifies 16 selectors across one switch/word parser scoped to 3 content-latch center rooms (plus seated pods), pairing clean outside-center refusal guidance with a 1-second tacsim.board world tick for boarding deadlines.",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+    checkMindsCommand: "+minds",
+  };
+}
