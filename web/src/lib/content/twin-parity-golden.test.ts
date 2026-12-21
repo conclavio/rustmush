@@ -200,6 +200,7 @@ import {
 } from "./quest-integrity-audit";
 import {
   analyzeStationReleaseGate,
+  auditCatalogStationPortfolioMatrix,
   healStationReleaseGateFull,
 } from "./station-release-gate";
 import {
@@ -11349,6 +11350,20 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           draftPr: true,
         }),
       ).toEqual(wseSec.expectedBlockedDraftStack);
+    }
+
+    // Multi-Pack Station Portfolio & Cast Room-Placement Cross-Catalog Matrix (engine #155)
+    {
+      const spmSec = FIXTURE.catalogStationPortfolioMatrix;
+      expect(auditCatalogStationPortfolioMatrix(spmSec.healthyHubAndOutpost, null)).toEqual(
+        spmSec.expectedHealthy,
+      );
+      expect(auditCatalogStationPortfolioMatrix(spmSec.degradedPortfolio, null)).toEqual(
+        spmSec.expectedDegraded,
+      );
+      expect(auditCatalogStationPortfolioMatrix(spmSec.stationsOnlyHalf, null)).toEqual(
+        spmSec.expectedStationsOnly,
+      );
     }
   });
 });

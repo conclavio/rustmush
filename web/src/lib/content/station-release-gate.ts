@@ -970,3 +970,488 @@ export function healStationReleaseGateFull(
     summary: `Healed station "${reportAfter.stationName}" (${totalActions} action(s): ${parts.join(", ")}) — Grade ${reportBefore.grade} (${reportBefore.readinessScore}%) -> Grade ${reportAfter.grade} (${reportAfter.readinessScore}%).`,
   };
 }
+
+// =========================================================================
+// Multi-Pack Station Portfolio & Cast Room-Placement Cross-Catalog Matrix
+// (PR 273 / Engine #155)
+// =========================================================================
+
+export type StationPortfolioFindingCode =
+  | "EMPTY_STATION_PORTFOLIO"
+  | "STATION_PACK_NOT_READY"
+  | "DUPLICATE_STATION_PACK_ID"
+  | "DUPLICATE_NPC_ID"
+  | "ORPHAN_NPC_STATION_PACK"
+  | "ORPHAN_NPC_ROOM_ID"
+  | "UNPOPULATED_MAJOR_STATION"
+  | "MISSING_STATION_OR_CAST_HALF";
+
+export interface StationPortfolioPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface StationPortfolioFinding {
+  severity: "error" | "warning";
+  code: StationPortfolioFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface StationPortfolioRow {
+  packId: string;
+  stationPackId: string;
+  stationName: string;
+  roomCount: number;
+  exitCount: number;
+  isMajorHub: boolean;
+  placedNpcCount: number;
+  readinessScore: number;
+  grade: StationReleaseGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+  autoFixableCount: number;
+}
+
+export interface CastPortfolioRow {
+  packId: string;
+  npcCount: number;
+  placedNpcCount: number;
+  orphanNpcCount: number;
+  targetStationPackIds: string[];
+}
+
+export interface CatalogStationPortfolioMatrixReport {
+  totalPacks: number;
+  stationPackCount: number;
+  castPackCount: number;
+  readyStationCount: number;
+  blockedStationCount: number;
+  majorHubCount: number;
+  populatedHubCount: number;
+  outpostCount: number;
+  totalRooms: number;
+  totalExits: number;
+  averageStationScore: number;
+  totalNpcs: number;
+  placedNpcCount: number;
+  orphanNpcCount: number;
+  errorCount: number;
+  warningCount: number;
+  portfolioScore: number;
+  grade: StationReleaseGrade;
+  stations: StationPortfolioRow[];
+  casts: CastPortfolioRow[];
+  findings: StationPortfolioFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const MAJOR_STATION_ROOM_THRESHOLD = 5;
+
+function cmpOrdinalStation(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function roundIntAwayStation(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function isObjStation(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
+/** Returns true if `doc` contains at least one `kind: "room"` rules entry. */
+export function isStationPackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!isObjStation(doc) || !isObjStation(doc.entries)) return false;
+  for (const val of Object.values(doc.entries)) {
+    if (isObjStation(val) && val.kind === "room" && isObjStation(val.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Returns true if `doc` contains at least one `kind: "npc"` rules entry. */
+export function isCastPackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!isObjStation(doc) || !isObjStation(doc.entries)) return false;
+  for (const val of Object.values(doc.entries)) {
+    if (isObjStation(val) && val.kind === "npc" && isObjStation(val.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Cross-audits a multi-pack portfolio of station neighborhood layouts (`atlas/neighborhood.*.json`)
+ * and character cast packs (`cast/*.json`), verifying release-gate readiness across every station,
+ * live cross-pack room-placement integrity for every cast member, major hub population coverage,
+ * and duplicate pack/character IDs.
+ */
+export function auditCatalogStationPortfolioMatrix(
+  inputs: readonly StationPortfolioPackInput[],
+  catalog?: CatalogData | null,
+): CatalogStationPortfolioMatrixReport {
+  interface ValidStationCastPack {
+    packId: string;
+    manifestId: string;
+    doc: JsonValue;
+    hasRooms: boolean;
+    hasNpcs: boolean;
+  }
+
+  const validPacks: ValidStationCastPack[] = [];
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (!input || !input.doc) continue;
+    const hasRooms = isStationPackDoc(input.doc);
+    const hasNpcs = isCastPackDoc(input.doc);
+    if (!hasRooms && !hasNpcs) continue;
+    const root = isObjStation(input.doc) ? input.doc : {};
+    const manifest = isObjStation(root.manifest) ? root.manifest : {};
+    const manifestId = typeof manifest.id === "string" ? manifest.id.trim() : "";
+    const trimmedPackId = (input.packId ?? "").trim();
+    const packId =
+      trimmedPackId || manifestId || (hasRooms ? `station_${i + 1}` : `cast_${i + 1}`);
+    validPacks.push({ packId, manifestId, doc: input.doc, hasRooms, hasNpcs });
+  }
+
+  const stationIdOwners = new Map<string, string[]>();
+  const roomsByStationPack = new Map<string, Set<string>>();
+  const npcCountByStationPack = new Map<string, number>();
+  const stationRows: StationPortfolioRow[] = [];
+
+  // Pass 1: station packs
+  for (const vp of validPacks) {
+    if (!vp.hasRooms) continue;
+    const stationPackKey = vp.manifestId || vp.packId;
+    const owners = stationIdOwners.get(stationPackKey) ?? [];
+    owners.push(vp.packId);
+    stationIdOwners.set(stationPackKey, owners);
+
+    const entries = (vp.doc as Record<string, unknown>).entries as Record<string, unknown>;
+    const roomSet = roomsByStationPack.get(stationPackKey) ?? new Set<string>();
+    for (const [eid, raw] of Object.entries(entries)) {
+      if (isObjStation(raw) && raw.kind === "room" && isObjStation(raw.def)) {
+        roomSet.add(eid);
+      }
+    }
+    roomsByStationPack.set(stationPackKey, roomSet);
+
+    const gate = analyzeStationReleaseGate(vp.doc, catalog ?? null);
+    stationRows.push({
+      packId: vp.packId,
+      stationPackId: stationPackKey,
+      stationName: gate.stationName || stationPackKey,
+      roomCount: gate.roomCount,
+      exitCount: gate.exitCount,
+      isMajorHub: gate.roomCount >= MAJOR_STATION_ROOM_THRESHOLD,
+      placedNpcCount: 0,
+      readinessScore: gate.readinessScore,
+      grade: gate.grade,
+      readyForRelease: gate.readyForRelease,
+      errorCount: gate.errorCount,
+      warningCount: gate.warningCount,
+      autoFixableCount: gate.autoFixableCount,
+    });
+  }
+
+  const hasStations = stationRows.length > 0;
+  const npcIdOwners = new Map<string, string[]>();
+  const castRows: CastPortfolioRow[] = [];
+  const crossNpcFindings: StationPortfolioFinding[] = [];
+  let totalNpcs = 0;
+  let placedNpcCount = 0;
+  let orphanNpcCount = 0;
+
+  // Pass 2: cast packs & cross-pack room resolution
+  for (const vp of validPacks) {
+    if (!vp.hasNpcs) continue;
+    const entries = (vp.doc as Record<string, unknown>).entries as Record<string, unknown>;
+    const npcIds = Object.keys(entries)
+      .filter((k) => {
+        const raw = entries[k];
+        return isObjStation(raw) && raw.kind === "npc" && isObjStation(raw.def);
+      })
+      .sort(cmpOrdinalStation);
+
+    let packPlaced = 0;
+    let packOrphan = 0;
+    const targetStationSet = new Set<string>();
+
+    for (const nid of npcIds) {
+      totalNpcs += 1;
+      const def = (entries[nid] as Record<string, unknown>).def as Record<string, unknown>;
+      const owners = npcIdOwners.get(nid) ?? [];
+      owners.push(vp.packId);
+      npcIdOwners.set(nid, owners);
+
+      const roomPack =
+        typeof def.room_pack === "string" && def.room_pack.trim()
+          ? def.room_pack.trim()
+          : typeof def.station_pack === "string"
+            ? def.station_pack.trim()
+            : "";
+      const roomId =
+        typeof def.room === "string" && def.room.trim()
+          ? def.room.trim()
+          : typeof def.start_room === "string"
+            ? def.start_room.trim()
+            : "";
+
+      if (roomPack) targetStationSet.add(roomPack);
+
+      if (!hasStations) continue;
+
+      const stationRooms = roomPack ? roomsByStationPack.get(roomPack) : undefined;
+      if (!roomPack || !stationRooms) {
+        packOrphan += 1;
+        orphanNpcCount += 1;
+        crossNpcFindings.push({
+          severity: "error",
+          code: "ORPHAN_NPC_STATION_PACK",
+          targetId: nid,
+          message: `Cast entry '${nid}' in '${vp.packId}' targets unknown station pack '${roomPack || "(empty)"}'.`,
+        });
+      } else if (!roomId || !stationRooms.has(roomId)) {
+        packOrphan += 1;
+        orphanNpcCount += 1;
+        crossNpcFindings.push({
+          severity: "error",
+          code: "ORPHAN_NPC_ROOM_ID",
+          targetId: nid,
+          message: `Cast entry '${nid}' in '${vp.packId}' targets missing room '${roomId || "(empty)"}' in '${roomPack}'.`,
+        });
+      } else {
+        packPlaced += 1;
+        placedNpcCount += 1;
+        npcCountByStationPack.set(roomPack, (npcCountByStationPack.get(roomPack) ?? 0) + 1);
+      }
+    }
+
+    castRows.push({
+      packId: vp.packId,
+      npcCount: npcIds.length,
+      placedNpcCount: packPlaced,
+      orphanNpcCount: packOrphan,
+      targetStationPackIds: Array.from(targetStationSet).sort(cmpOrdinalStation),
+    });
+  }
+
+  for (const sr of stationRows) {
+    sr.placedNpcCount = npcCountByStationPack.get(sr.stationPackId) ?? 0;
+  }
+
+  // Sort weakest-first deterministically
+  stationRows.sort(
+    (a, b) =>
+      (a.readyForRelease ? 1 : 0) - (b.readyForRelease ? 1 : 0) ||
+      a.readinessScore - b.readinessScore ||
+      b.errorCount - a.errorCount ||
+      cmpOrdinalStation(a.stationPackId, b.stationPackId) ||
+      cmpOrdinalStation(a.packId, b.packId),
+  );
+
+  castRows.sort(
+    (a, b) =>
+      b.orphanNpcCount - a.orphanNpcCount ||
+      a.npcCount - b.npcCount ||
+      cmpOrdinalStation(a.packId, b.packId),
+  );
+
+  const totalPacks = validPacks.length;
+  const stationPackCount = stationRows.length;
+  const castPackCount = castRows.length;
+  let readyStationCount = 0;
+  let majorHubCount = 0;
+  let populatedHubCount = 0;
+  let totalRooms = 0;
+  let totalExits = 0;
+  let sumStationScore = 0;
+
+  for (const sr of stationRows) {
+    if (sr.readyForRelease) readyStationCount += 1;
+    if (sr.isMajorHub) {
+      majorHubCount += 1;
+      if (sr.placedNpcCount > 0) populatedHubCount += 1;
+    }
+    totalRooms += sr.roomCount;
+    totalExits += sr.exitCount;
+    sumStationScore += sr.readinessScore;
+  }
+
+  const blockedStationCount = stationPackCount - readyStationCount;
+  const outpostCount = stationPackCount - majorHubCount;
+  const averageStationScore =
+    stationPackCount > 0 ? roundIntAwayStation(sumStationScore / stationPackCount) : 0;
+
+  const findings: StationPortfolioFinding[] = [];
+  if (totalPacks === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_STATION_PORTFOLIO",
+      targetId: "portfolio",
+      message: "No valid station neighborhood or cast packs were supplied to audit.",
+    });
+  } else {
+    for (const sr of stationRows) {
+      if (!sr.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "STATION_PACK_NOT_READY",
+          targetId: sr.stationPackId,
+          message: `Station '${sr.stationPackId}' (${sr.stationName}) is not release-ready (Grade ${sr.grade} ${sr.readinessScore}%, ${sr.errorCount}e/${sr.warningCount}w).`,
+        });
+      }
+    }
+
+    const sortedStIds = Array.from(stationIdOwners.keys()).sort(cmpOrdinalStation);
+    for (const sid of sortedStIds) {
+      const owners = stationIdOwners.get(sid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalStation);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_STATION_PACK_ID",
+          targetId: sid,
+          message: `Duplicate station pack ID '${sid}' declared across files: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    const sortedNpcIds = Array.from(npcIdOwners.keys()).sort(cmpOrdinalStation);
+    for (const nid of sortedNpcIds) {
+      const owners = npcIdOwners.get(nid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalStation);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_NPC_ID",
+          targetId: nid,
+          message: `Duplicate cast entry '${nid}' declared across cast packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    crossNpcFindings.sort(
+      (a, b) =>
+        cmpOrdinalStation(a.code, b.code) ||
+        cmpOrdinalStation(a.targetId, b.targetId) ||
+        cmpOrdinalStation(a.message, b.message),
+    );
+    findings.push(...crossNpcFindings);
+
+    if (stationPackCount > 0 && castPackCount > 0) {
+      for (const sr of stationRows) {
+        if (sr.isMajorHub && sr.placedNpcCount === 0) {
+          findings.push({
+            severity: "warning",
+            code: "UNPOPULATED_MAJOR_STATION",
+            targetId: sr.stationPackId,
+            message: `Major hub '${sr.stationPackId}' (${sr.roomCount} rooms) has zero placed cast entries.`,
+          });
+        }
+      }
+    }
+
+    if (stationPackCount > 0 && castPackCount === 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_STATION_OR_CAST_HALF",
+        targetId: "casts",
+        message: "Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement.",
+      });
+    } else if (castPackCount > 0 && stationPackCount === 0) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_STATION_OR_CAST_HALF",
+        targetId: "stations",
+        message: "Cast packs supplied without any station packs; stage atlas/neighborhood.*.json to verify room targets.",
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const baseScore = stationPackCount > 0 ? averageStationScore : 100;
+  const portfolioScore =
+    totalPacks === 0
+      ? 0
+      : Math.max(0, Math.min(100, baseScore - errorCount * 15 - warningCount * 5));
+  const grade = gradeForScore(portfolioScore);
+
+  const summary = `Station Portfolio Grade ${grade} (${portfolioScore}%) · ${readyStationCount}/${stationPackCount} stations (${totalRooms} rooms, ${populatedHubCount}/${majorHubCount} hubs) · ${placedNpcCount}/${totalNpcs} cast placed · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Multi-Pack Station Portfolio & Cast Placement Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${portfolioScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Stations:** ${stationPackCount} pack(s) (${readyStationCount}/${stationPackCount} release-ready · ${majorHubCount} major hubs [${populatedHubCount} populated] / ${outpostCount} outposts · ${totalRooms} rooms · ${totalExits} exits · avg ${averageStationScore}%)`,
+    `- **Cast Roster:** ${totalNpcs} character(s) across ${castPackCount} pack(s) (${placedNpcCount}/${totalNpcs} placed · ${orphanNpcCount} orphan(s))`,
+  ];
+
+  if (stationRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Station Neighborhoods (Weakest First)",
+      "",
+      "| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const sr of stationRows) {
+      mdLines.push(
+        `| \`${sr.stationPackId}\` (${sr.stationName}) | ${sr.isMajorHub ? "hub" : "outpost"} | ${sr.roomCount} / ${sr.exitCount} | ${sr.placedNpcCount} | ${sr.grade} (${sr.readinessScore}%) | ${sr.readyForRelease ? "ready" : "blocked"} |`,
+      );
+    }
+  }
+
+  if (castRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Cast Packs & Room Placement",
+      "",
+      "| Cast Pack | Characters | Placed | Orphans | Target Stations |",
+      "| :--- | :---: | :---: | :---: | :--- |",
+    );
+    for (const cr of castRows) {
+      mdLines.push(
+        `| \`${cr.packId}\` | ${cr.npcCount} | ${cr.placedNpcCount} | ${cr.orphanNpcCount} | ${cr.targetStationPackIds.length > 0 ? cr.targetStationPackIds.join(", ") : "-"} |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalPacks,
+    stationPackCount,
+    castPackCount,
+    readyStationCount,
+    blockedStationCount,
+    majorHubCount,
+    populatedHubCount,
+    outpostCount,
+    totalRooms,
+    totalExits,
+    averageStationScore,
+    totalNpcs,
+    placedNpcCount,
+    orphanNpcCount,
+    errorCount,
+    warningCount,
+    portfolioScore,
+    grade,
+    stations: stationRows,
+    casts: castRows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

@@ -12165,6 +12165,110 @@ namespace TacSim.Tests
                         baseBranch: "main",
                         draftPr: true));
             }
+
+            // Multi-Pack Station Portfolio & Cast Room-Placement Cross-Catalog Matrix (engine #155)
+            {
+                var stpmSec = fx["catalogStationPortfolioMatrix"];
+                List<TacSimStationReleaseGateModel.StudioStationPortfolioPackInput> ParseStpmPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimStationReleaseGateModel.StudioStationPortfolioPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimStationReleaseGateModel.StudioStationPortfolioPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertStpmStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertStpmReport(JsonNode expStpm, TacSimStationReleaseGateModel.StudioCatalogStationPortfolioMatrixReport actStpm)
+                {
+                    Assert.AreEqual(expStpm.Int("totalPacks", -1), actStpm.TotalPacks);
+                    Assert.AreEqual(expStpm.Int("stationPackCount", -1), actStpm.StationPackCount);
+                    Assert.AreEqual(expStpm.Int("castPackCount", -1), actStpm.CastPackCount);
+                    Assert.AreEqual(expStpm.Int("readyStationCount", -1), actStpm.ReadyStationCount);
+                    Assert.AreEqual(expStpm.Int("blockedStationCount", -1), actStpm.BlockedStationCount);
+                    Assert.AreEqual(expStpm.Int("majorHubCount", -1), actStpm.MajorHubCount);
+                    Assert.AreEqual(expStpm.Int("populatedHubCount", -1), actStpm.PopulatedHubCount);
+                    Assert.AreEqual(expStpm.Int("outpostCount", -1), actStpm.OutpostCount);
+                    Assert.AreEqual(expStpm.Int("totalRooms", -1), actStpm.TotalRooms);
+                    Assert.AreEqual(expStpm.Int("totalExits", -1), actStpm.TotalExits);
+                    Assert.AreEqual(expStpm.Int("averageStationScore", -1), actStpm.AverageStationScore);
+                    Assert.AreEqual(expStpm.Int("totalNpcs", -1), actStpm.TotalNpcs);
+                    Assert.AreEqual(expStpm.Int("placedNpcCount", -1), actStpm.PlacedNpcCount);
+                    Assert.AreEqual(expStpm.Int("orphanNpcCount", -1), actStpm.OrphanNpcCount);
+                    Assert.AreEqual(expStpm.Int("errorCount", -1), actStpm.ErrorCount);
+                    Assert.AreEqual(expStpm.Int("warningCount", -1), actStpm.WarningCount);
+                    Assert.AreEqual(expStpm.Int("portfolioScore", -1), actStpm.PortfolioScore);
+                    Assert.AreEqual(expStpm.Str("grade", ""), actStpm.Grade);
+                    Assert.AreEqual(expStpm.Str("summary", ""), actStpm.Summary);
+                    Assert.AreEqual(expStpm.Str("markdownReport", ""), actStpm.MarkdownReport);
+
+                    var expSts = expStpm["stations"].AsArray();
+                    Assert.AreEqual(expSts.Count, actStpm.Stations.Count);
+                    for (int si = 0; si < expSts.Count; si++)
+                    {
+                        var es = expSts[si];
+                        var actSt = actStpm.Stations[si];
+                        Assert.AreEqual(es.Str("packId", ""), actSt.PackId);
+                        Assert.AreEqual(es.Str("stationPackId", ""), actSt.StationPackId);
+                        Assert.AreEqual(es.Str("stationName", ""), actSt.StationName);
+                        Assert.AreEqual(es.Int("roomCount", -1), actSt.RoomCount);
+                        Assert.AreEqual(es.Int("exitCount", -1), actSt.ExitCount);
+                        Assert.AreEqual(es.Bool("isMajorHub", false), actSt.IsMajorHub);
+                        Assert.AreEqual(es.Int("placedNpcCount", -1), actSt.PlacedNpcCount);
+                        Assert.AreEqual(es.Int("readinessScore", -1), actSt.ReadinessScore);
+                        Assert.AreEqual(es.Str("grade", ""), actSt.Grade);
+                        Assert.AreEqual(es.Bool("readyForRelease", false), actSt.ReadyForRelease);
+                        Assert.AreEqual(es.Int("errorCount", -1), actSt.ErrorCount);
+                        Assert.AreEqual(es.Int("warningCount", -1), actSt.WarningCount);
+                        Assert.AreEqual(es.Int("autoFixableCount", -1), actSt.AutoFixableCount);
+                    }
+
+                    var expCasts = expStpm["casts"].AsArray();
+                    Assert.AreEqual(expCasts.Count, actStpm.Casts.Count);
+                    for (int ci = 0; ci < expCasts.Count; ci++)
+                    {
+                        var ec = expCasts[ci];
+                        var ac = actStpm.Casts[ci];
+                        Assert.AreEqual(ec.Str("packId", ""), ac.PackId);
+                        Assert.AreEqual(ec.Int("npcCount", -1), ac.NpcCount);
+                        Assert.AreEqual(ec.Int("placedNpcCount", -1), ac.PlacedNpcCount);
+                        Assert.AreEqual(ec.Int("orphanNpcCount", -1), ac.OrphanNpcCount);
+                        AssertStpmStringList(ec["targetStationPackIds"], ac.TargetStationPackIds);
+                    }
+
+                    var expFinds = expStpm["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actStpm.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actStpm.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actStpm.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actStpm.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actStpm.Findings[fi].Message);
+                    }
+                }
+
+                AssertStpmReport(
+                    stpmSec["expectedHealthy"],
+                    TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(ParseStpmPacks(stpmSec["healthyHubAndOutpost"]), null));
+                AssertStpmReport(
+                    stpmSec["expectedDegraded"],
+                    TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(ParseStpmPacks(stpmSec["degradedPortfolio"]), null));
+                AssertStpmReport(
+                    stpmSec["expectedStationsOnly"],
+                    TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(ParseStpmPacks(stpmSec["stationsOnlyHalf"]), null));
+            }
         }
     }
 }

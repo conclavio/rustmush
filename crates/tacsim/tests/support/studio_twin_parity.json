@@ -28987,5 +28987,1778 @@
       "manifestJson": "{\n  \"schema\": \"tacsim.studio.pr_wave_stack.v1\",\n  \"base_branch\": \"main\",\n  \"remote_name\": \"origin\",\n  \"content_prefix\": \"crates/tacsim/content\",\n  \"draft_pr\": true,\n  \"ready_to_execute\": false,\n  \"total_waves\": 2,\n  \"executable_wave_count\": 1,\n  \"blocked_wave_count\": 1,\n  \"total_files\": 4,\n  \"total_bytes\": 676,\n  \"waves\": [\n    {\n      \"wave_index\": 1,\n      \"wave_id\": \"wave_1\",\n      \"branch\": \"content/wave-1-quest\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 1 — quest (3 files)\",\n      \"commit_message\": \"content(studio): feat(content): wave 1 — quest (3 files)\",\n      \"domains\": [\n        \"quest\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/quests/cycle_a.json\",\n        \"crates/tacsim/content/quests/cycle_b.json\",\n        \"crates/tacsim/content/quests/cycle_c.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": false\n    },\n    {\n      \"wave_index\": 2,\n      \"wave_id\": \"wave_2\",\n      \"branch\": \"content/wave-2-unit\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 2 — unit (tacsim.unit.scout_v2)\",\n      \"commit_message\": \"content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)\",\n      \"domains\": [\n        \"unit\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/units/scout_v2.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    }\n  ]\n}",
       "summary": "PR Wave Stack Export Grade C (72%) · 1/2 executable (2 parallel, 0 stacked) · 4 file(s) · 0 unsigned · 1e/1w"
     }
+  },
+  "catalogStationPortfolioMatrix": {
+    "healthyHubAndOutpost": [
+      {
+        "packId": "atlas/neighborhood.isidis_concession.json",
+        "doc": {
+          "manifest": {
+            "id": "neighborhood.isidis_concession",
+            "version": 1,
+            "kind": "neighborhood",
+            "digest": "e92e100a73027d9f418ef179d03f3f909b0bfa0718d7c4af336fab60a61b0045",
+            "requires": [
+              {
+                "id": "region.isidis_concession",
+                "version": 1
+              }
+            ]
+          },
+          "brief": {
+            "prose": "The Isidis Concession's ground station (doc 50 cut OP.1, Q-50-17): the landing field's gallery, the Factor's office, the tariff-free market, Occator's tank farm counter and its spine. A port of the lane like the moon ports; how a consignment reaches the ground is left to the owner."
+          },
+          "entries": {
+            "neighborhood": {
+              "kind": "neighborhood",
+              "def": {
+                "ambience": [
+                  "A lifter's whine comes down through the roof, holds, and fades toward the pads.",
+                  "The tank farm's pumps start one bank at a time and settle into a long hum.",
+                  "Dust ticks against the field-side glass, fine as smoke and the color of rust.",
+                  "The market's board turns over a line, and two traders at the rail stop talking.",
+                  "A Meridiani patrol crosses the gallery in step, nods to the desk, and goes out.",
+                  "Somewhere a pressure door cycles, and the air in the room moves once.",
+                  "The Factor's clock and the Coprates clock disagree by a minute, as they always do.",
+                  "A crew in field suits comes in off the pads and stands a while by the heaters.",
+                  "The berth board stamps a consignment CONCESSION ENTRY, and nobody at the rail looks up.",
+                  "A Republic survey drone crosses the far edge of the plain, low and slow, and is logged.",
+                  "A tanker crawler grinds past the glass toward the farm, its lights orange in the dust.",
+                  "The heaters tick over, and somebody's field suit drips red water by the door."
+                ],
+                "footprint": [
+                  [
+                    100,
+                    80
+                  ],
+                  [
+                    210,
+                    80
+                  ],
+                  [
+                    210,
+                    190
+                  ],
+                  [
+                    100,
+                    190
+                  ]
+                ],
+                "hydration": {
+                  "enabled": false,
+                  "max_player_sites": 0
+                },
+                "locality": "locality.isidis_concession",
+                "name": "Isidis Concession",
+                "region": "region.isidis_concession",
+                "representation": "authored",
+                "resolution_cm": 100,
+                "room_budget": {
+                  "maximum": 8,
+                  "target": 5
+                },
+                "setting": "station",
+                "theme": {
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "you see",
+                    "shields",
+                    "stardate",
+                    "hangar bay"
+                  ],
+                  "name": "TacSim 2350: the Concession",
+                  "style_guide": "Present tense, no second person, no named NPCs in a room desc. Each room is distinct in sound, light and smell before it is distinct in furniture. The Concession is the Belt on Martian ground: a Freeport administration under a Concord-era treaty, paperwork in the Registry's forms, prices in Freeport credits, and a Republic that claims all of it from across the plain. Mars holds weight here as Phobos never does; dust gets into everything. How consignments come down from orbit is left unsaid. Desc length medium (60 to 120 words); details are one or two sentences, dry, with a fact in them. Exit aliases avoid the kernel words.",
+                  "vocabulary": [
+                    "Concession",
+                    "treaty",
+                    "Factor",
+                    "landing field",
+                    "pad",
+                    "lifter",
+                    "tank farm",
+                    "propellant",
+                    "tariff-free",
+                    "market",
+                    "Meridiani",
+                    "Occator",
+                    "Freeport",
+                    "Registry",
+                    "Coprates",
+                    "Assembly",
+                    "Republic",
+                    "Isidis",
+                    "dust",
+                    "field suit"
+                  ]
+                }
+              }
+            },
+            "site.isidis_field": {
+              "kind": "site",
+              "def": {
+                "footprint": [
+                  [
+                    110,
+                    90
+                  ],
+                  [
+                    200,
+                    90
+                  ],
+                  [
+                    200,
+                    180
+                  ],
+                  [
+                    110,
+                    180
+                  ]
+                ],
+                "name": "Isidis Landing Field",
+                "site_kind": "site.transit"
+              }
+            },
+            "structure.concession_block": {
+              "kind": "structure",
+              "def": {
+                "floors": [
+                  {
+                    "height_m": 5,
+                    "index": 0,
+                    "name": "Field Level",
+                    "z_offset_m": 0
+                  }
+                ],
+                "footprint": [
+                  [
+                    110,
+                    90
+                  ],
+                  [
+                    200,
+                    90
+                  ],
+                  [
+                    200,
+                    180
+                  ],
+                  [
+                    110,
+                    180
+                  ]
+                ],
+                "site": "site.isidis_field"
+              }
+            },
+            "room.i01_landing_field": {
+              "kind": "room",
+              "def": {
+                "desc": "The gallery runs the length of the landing field behind a wall of thick glass. Beyond it the pads lie in two rows on the rust plain, each ringed in painted chevrons and blast-scoured to bare rock, with a lifter cradle at its edge. A berth board on the inner wall lists each consignment by hull and registry, the way the Freeport lists them at Ceres. Mars holds weight here, and the benches are bolted down for comfort rather than for safety. The air smells of filters and fine dust. The market is inward.",
+                "details": {
+                  "berth board": "Hull, registry, agent of record, and a column headed CONCESSION ENTRY that is stamped, never written.",
+                  "pads": "Two rows of six, each numbered in Freeport typeface. The nearest row is kept for consignments; the far row belongs to Meridiani.",
+                  "glass": "Laminated against the dust storms, with a wiper rail along the top that runs at every shift bell."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      110,
+                      90
+                    ],
+                    [
+                      200,
+                      110
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Landing Field Gallery",
+                "short_desc": "A long pressurized gallery along the landing field, pads and lifters beyond the glass.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                },
+                "markers": [
+                  "port.dock"
+                ]
+              }
+            },
+            "room.i02_factor": {
+              "kind": "room",
+              "def": {
+                "desc": "A counter closes off a deep office lined with filing drawers in Registry gray. On the back wall hangs the treaty itself, a framed copy with the Concord's seal and the carriers' signatures, and beside it a map of the Concession's bounds drawn on the plain in red. Two clocks hang over the counter: Freeport time and Coprates standard. A rack holds entry forms in the Registry's numbering, and a stamp sits on a chain at the end of the counter. The office smells of toner and warm dust. The market is out.",
+                "details": {
+                  "treaty": "The Concession instrument of the Dry Decade: a tariff-free enclave for Belt carriers, in return for water and propellant delivered.",
+                  "map": "The Concession's bounds in red on a survey of Isidis Planitia. A second line in pencil, fainter, is the boundary the Assembly says it has.",
+                  "clocks": "Freeport time on the left and Coprates standard on the right. The office keeps the left one."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      110,
+                      110
+                    ],
+                    [
+                      140,
+                      140
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Factor's Office",
+                "short_desc": "The Concession's administration behind a counter, two clocks over it.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                }
+              }
+            },
+            "room.i03_market": {
+              "kind": "room",
+              "def": {
+                "desc": "The market is a broad hall under a low roof, with a single board on its far wall and a rail in front of it where traders lean. The board posts the Concession's lines in Freeport credits, and a strip along its top reads TARIFF-FREE BY TREATY in letters a hand high. Doors open off it on every side: the field gallery, the Factor's office and the tank farm's counter. The floor is swept twice a shift and is still red at the edges. The room is warm, loud and smells of coffee and filters.",
+                "details": {
+                  "board": "The Concession's lines, intake and price, in Freeport credits. Nothing on it carries a duty column.",
+                  "strip": "TARIFF-FREE BY TREATY, repainted every year on the treaty's date. The Republic's inspectors photograph it on each visit.",
+                  "rail": "A brass rail worn bright at elbow height, scratched with hull names."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      140,
+                      110
+                    ],
+                    [
+                      200,
+                      140
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Concession Market",
+                "short_desc": "A tariff-free trading floor under one board, the Belt's prices on Martian ground.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                }
+              }
+            },
+            "room.i04_tank_farm": {
+              "kind": "room",
+              "def": {
+                "desc": "A long counter with a meter bank and a manifest reader fronts a window onto the tank farm, banks of insulated tanks running away across the plain under work lights. A board over the counter posts what the farm takes in and at what price. Occator's mark is on the counter, the window frame and every valve wheel beyond the glass. The deck hums with pumps, and the air is cold and dry and smells of tank steel. The market is out; a hatch in the side wall is stenciled OCCATOR PERSONNEL.",
+                "details": {
+                  "meter bank": "Flow meters for each transfer line, sealed by the Factor's office and read at every shift bell.",
+                  "tanks": "Insulated propellant tanks in banks of four, each with its level painted on a placard that is updated by hand.",
+                  "board": "OCCATOR ISIDIS BUYS PROPELLANT, by the tonne, at the posted price."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      110,
+                      140
+                    ],
+                    [
+                      160,
+                      180
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Tank Farm Counter",
+                "short_desc": "Occator's receiving counter, the tank farm's banks beyond a window.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                }
+              }
+            },
+            "room.i05_spine": {
+              "kind": "room",
+              "def": {
+                "desc": "A service corridor runs behind the counter along the first bank of tanks, cable trays overhead and transfer lines down one wall, each valve tagged with a date and an initial. A wire cage holds the tank farm's intake manifold, the real stock behind the board out front. At the far end a dust lock opens onto the plain. The air is cold and loud with pumps and smells of hydraulic fluid. OCCATOR PERSONNEL ONLY is stenciled every ten meters. The counter hatch is the way out.",
+                "details": {
+                  "cage": "OCCATOR ISIDIS, INTAKE AND STORE. The manifest clipped to the door is the farm's real stock.",
+                  "dust lock": "A two-door lock with a brush curtain between, red to the knee."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      160,
+                      140
+                    ],
+                    [
+                      200,
+                      180
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Tank Farm Spine",
+                "short_desc": "A service corridor behind the tank farm counter, a manifold cage along one wall.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                },
+                "access": "restricted"
+              }
+            },
+            "exit.i01_i03": {
+              "kind": "exit",
+              "def": {
+                "from": "room.i01_landing_field",
+                "names": [
+                  "Market <MK>;mk;market;in",
+                  "Field Gallery <FG>;fg;gallery;field;out"
+                ],
+                "portal": {
+                  "mode": "door"
+                },
+                "to": "room.i03_market"
+              }
+            },
+            "exit.i03_i02": {
+              "kind": "exit",
+              "def": {
+                "from": "room.i03_market",
+                "names": [
+                  "Factor's Office <FO>;fo;factor;office",
+                  "Market <MK>;mk;market;out"
+                ],
+                "portal": {
+                  "mode": "door"
+                },
+                "to": "room.i02_factor"
+              }
+            },
+            "exit.i03_i04": {
+              "kind": "exit",
+              "def": {
+                "from": "room.i03_market",
+                "names": [
+                  "Tank Farm <TF>;tf;tanks;farm",
+                  "Market <MK>;mk;market;out"
+                ],
+                "portal": {
+                  "mode": "door"
+                },
+                "to": "room.i04_tank_farm"
+              }
+            },
+            "exit.i04_i05": {
+              "kind": "exit",
+              "def": {
+                "from": "room.i04_tank_farm",
+                "names": [
+                  "Personnel Hatch <PH>;ph;hatch",
+                  "Counter <CO>;co;counter;out"
+                ],
+                "portal": {
+                  "mode": "hatch",
+                  "visibility": "hidden"
+                },
+                "to": "room.i05_spine",
+                "lock": "staff"
+              }
+            },
+            "item.tank_manifold": {
+              "kind": "item",
+              "def": {
+                "desc": "The tank farm's intake manifold in its wire cage: propellant in from the field lines, each valve tagged with a date and an initial. The manifest on the cage door is Occator's real stock, not the board out front.",
+                "name": "Tank farm intake manifold",
+                "room": "room.i05_spine"
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "atlas/neighborhood.ahuna_flank.json",
+        "doc": {
+          "manifest": {
+            "id": "neighborhood.ahuna_flank",
+            "version": 1,
+            "kind": "neighborhood",
+            "digest": "e30fa62c389ba5492600d9695dc6514e6e47a645a8831449475240de8dcd8bc8",
+            "requires": [
+              {
+                "id": "region.ahuna_flank",
+                "version": 1
+              }
+            ]
+          },
+          "brief": {
+            "prose": "Ahuna Flank is open ground on the lower slope of Ahuna Mons, the lone mountain of Ceres, south of the equator: streaked bright slopes above, a broken apron of rock below, and a Registry pad cut into the gentlest part of it."
+          },
+          "entries": {
+            "neighborhood": {
+              "kind": "neighborhood",
+              "def": {
+                "region": "region.ahuna_flank",
+                "locality": "locality.ahuna_flank",
+                "name": "Ahuna Flank",
+                "setting": "surface",
+                "representation": "authored",
+                "footprint": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    2560,
+                    0
+                  ],
+                  [
+                    2560,
+                    2560
+                  ],
+                  [
+                    0,
+                    2560
+                  ]
+                ],
+                "room_budget": {
+                  "target": 1,
+                  "maximum": 1
+                },
+                "hydration": {
+                  "enabled": false,
+                  "max_player_sites": 0
+                },
+                "resolution_cm": 1000,
+                "theme": {
+                  "name": "TacSim 2350: the sites",
+                  "style_guide": "Present tense, no second person, no named NPCs in a room desc. A site is a Registry pad on open ground: a cleared landing square, tie-down rings, a painted pad number, and the body's own ground around it. Nothing is built here but the pad; the horizon is close and the light is hard. Desc length medium (60-120 words); details are one or two sentences, dry, with a fact in them.",
+                  "vocabulary": [
+                    "pad",
+                    "tie-down",
+                    "regolith",
+                    "ice",
+                    "crater",
+                    "rim",
+                    "Registry",
+                    "survey stake",
+                    "block",
+                    "commons",
+                    "claim",
+                    "Ceres",
+                    "Vesta",
+                    "Freeport",
+                    "horizon"
+                  ],
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "shields",
+                    "stardate",
+                    "hangar bay",
+                    "you see"
+                  ],
+                  "desc_length": "medium",
+                  "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                }
+              }
+            },
+            "room.pad": {
+              "kind": "room",
+              "def": {
+                "name": "Ahuna Flank Pad",
+                "short_desc": "A cleared landing square on the lower slope of Ahuna Mons, the mountain's bright streaks rising to the north.",
+                "desc": "The pad is cut into the slope and leveled with fused regolith, tie-down rings around its edge and the Registry number FR-22 painted in its middle. Uphill to the north the flank of Ahuna Mons climbs steeply, streaked with bright salt that runs down its sides in long fingers. Downhill the ground breaks into blocks and rubble the mountain has shed. The light off the streaks is hard and white. The horizon to the south is close and stony.",
+                "surface": "ground",
+                "footprint": {
+                  "rect": [
+                    [
+                      1260,
+                      1260
+                    ],
+                    [
+                      1300,
+                      1300
+                    ]
+                  ]
+                },
+                "kind": "outdoor",
+                "markers": [
+                  "port.dock"
+                ],
+                "details": {
+                  "bright streaks": "Salt and ice brought up from below and left on the slope. In low sun they shine like wet paint.",
+                  "rubble": "Blocks shed from the mountain's flank, some the size of a cart. The Registry's survey marks the safe lanes between them with orange paint."
+                }
+              }
+            },
+            "feature.crater_1": {
+              "kind": "feature",
+              "def": {
+                "feature_kind": "crater",
+                "surface": "ground",
+                "polygon": [
+                  [
+                    550,
+                    450
+                  ],
+                  [
+                    531,
+                    509
+                  ],
+                  [
+                    481,
+                    545
+                  ],
+                  [
+                    419,
+                    545
+                  ],
+                  [
+                    369,
+                    509
+                  ],
+                  [
+                    350,
+                    450
+                  ],
+                  [
+                    369,
+                    391
+                  ],
+                  [
+                    419,
+                    355
+                  ],
+                  [
+                    481,
+                    355
+                  ],
+                  [
+                    531,
+                    391
+                  ]
+                ],
+                "z_range": [
+                  0,
+                  15
+                ],
+                "blocks": {
+                  "movement": false,
+                  "sight": true
+                }
+              }
+            },
+            "feature.crater_2": {
+              "kind": "feature",
+              "def": {
+                "feature_kind": "crater",
+                "surface": "ground",
+                "polygon": [
+                  [
+                    2225,
+                    1100
+                  ],
+                  [
+                    2211,
+                    1144
+                  ],
+                  [
+                    2173,
+                    1171
+                  ],
+                  [
+                    2127,
+                    1171
+                  ],
+                  [
+                    2089,
+                    1144
+                  ],
+                  [
+                    2075,
+                    1100
+                  ],
+                  [
+                    2089,
+                    1056
+                  ],
+                  [
+                    2127,
+                    1029
+                  ],
+                  [
+                    2173,
+                    1029
+                  ],
+                  [
+                    2211,
+                    1056
+                  ]
+                ],
+                "z_range": [
+                  0,
+                  15
+                ],
+                "blocks": {
+                  "movement": false,
+                  "sight": true
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "cast/isidis_concession.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.cast.isidis_concession",
+            "version": 1,
+            "kind": "campaign_seed",
+            "digest": "10acd6c5c5435f80ad2018307e80b5d848d6925fe643a6432d906b34adb54495",
+            "requires": [
+              {
+                "id": "neighborhood.isidis_concession",
+                "version": 1
+              }
+            ]
+          },
+          "brief": {
+            "prose": "Station cast and lore pools for neighborhood.isidis_concession (doc 50 cut OP.1)."
+          },
+          "entries": {
+            "lore.port_isidis": {
+              "kind": "lore",
+              "def": {
+                "entries": [
+                  {
+                    "subject": "The Concession",
+                    "tier": "public",
+                    "fact": "In the Dry Decade the Concord, unable to guarantee Mars its water, granted Belt carriers a tariff-free treaty enclave at Isidis Planitia, administered by the carriers' own port authority, in return for guaranteed water and propellant deliveries."
+                  },
+                  {
+                    "subject": "The inheritance",
+                    "tier": "public",
+                    "fact": "The Republic inherited the Concession with the Concord's other debts. The Assembly at Coprates claims it; the Freeport claims it by treaty. Both administrations call the other's papers a courtesy."
+                  },
+                  {
+                    "subject": "The review",
+                    "tier": "public",
+                    "fact": "In late 2349 the Assembly voted to review the Concession. The Port Council answered by extending Meridiani Security's contract and stockpiling propellant at the tank farm."
+                  },
+                  {
+                    "subject": "Meridiani",
+                    "tier": "public",
+                    "fact": "Meridiani Security holds the Concession on the Freeport's contract, under a Republic operating license it expects to lose."
+                  },
+                  {
+                    "subject": "The tank farm",
+                    "tier": "public",
+                    "fact": "Occator owns the Isidis tank farm. It buys propellant over what Ceres asks for it and under what Phobos and Deimos ask, so a tonne hauled from Ceres earns and a tonne bought in Mars orbit does not."
+                  }
+                ],
+                "tag": "port_isidis"
+              }
+            },
+            "npc.oyelaran": {
+              "kind": "npc",
+              "def": {
+                "name": "Beatrix Oyelaran",
+                "profile": {
+                  "background": "Factor of the Isidis Concession, the Freeport's officer on Mars, and the defender of record if the Republic moves against the Concession.",
+                  "does_not_know": [
+                    "what the Assembly's committee will vote",
+                    "Meridiani's dispositions beyond what the contract says",
+                    "the tank farm's figures beyond Occator's posted board"
+                  ],
+                  "fallback": [
+                    "The Concession is tariff-free by treaty. The board out there says so.",
+                    "Entry forms are in the rack, in the Registry's numbering.",
+                    "Coprates may say what it likes about the boundary. The map is the treaty's."
+                  ],
+                  "interfaces": [
+                    "atlas"
+                  ],
+                  "knows": [
+                    "the treaty's terms: a tariff-free enclave for Belt carriers, in return for water and propellant delivered",
+                    "that the Republic and the Freeport both claim the Concession",
+                    "that Meridiani Security holds it on the Freeport's contract",
+                    "that Occator's tank farm buys propellant at the counter off the market",
+                    "the layout of the field level"
+                  ],
+                  "persona": "an administrator who has read the treaty more often than anyone alive and expects to have to read it aloud. Courteous, exact, unhurried, and never once willing to concede a word of it.",
+                  "speech_style": "measured and formal; cites the treaty by clause; says \"by treaty\" and \"of record\"; glances at the clocks when Coprates comes up."
+                },
+                "room": "room.i02_factor",
+                "room_pack": "neighborhood.isidis_concession",
+                "tags": [
+                  "corridor_trade",
+                  "port_isidis"
+                ],
+                "tier": "minor"
+              }
+            },
+            "npc.achterberg": {
+              "kind": "npc",
+              "def": {
+                "name": "Ilse Achterberg-Mensah",
+                "profile": {
+                  "background": "Superintendent of Occator's Isidis tank farm, and the Warrant signatory of its standing bid for propellant at the counter.",
+                  "does_not_know": [
+                    "the Port Council's plans for the stockpile",
+                    "the Factor's correspondence with Coprates",
+                    "Meridiani's contract terms"
+                  ],
+                  "fallback": [
+                    "Propellant, by the tonne, at the posted price. The board says how much more the farm takes.",
+                    "Over Ceres' ask and under Phobos'. Haul it from the Belt and it pays.",
+                    "Sign at the counter. The meters are sealed by the Factor's office."
+                  ],
+                  "interfaces": [
+                    "market",
+                    "atlas"
+                  ],
+                  "knows": [
+                    "the tank farm's line: it buys propellant at the counter, by the board's own figures, intake finite and posted",
+                    "that the price sits over what Ceres asks and under what Phobos and Deimos ask, by design",
+                    "that Occator owns the farm and the Freeport administers the ground it stands on",
+                    "the layout of the field level"
+                  ],
+                  "persona": "a superintendent who thinks in tank levels and transfer windows. Blunt, practical, proud of the farm, and indifferent to whose flag flies over it as long as the meters are read.",
+                  "speech_style": "short and practical; tonnes before credits; says \"posted\", \"by the meter\" and \"laid in\"."
+                },
+                "room": "room.i04_tank_farm",
+                "room_pack": "neighborhood.isidis_concession",
+                "tags": [
+                  "corridor_trade",
+                  "port_isidis"
+                ],
+                "tier": "minor"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedHealthy": {
+      "totalPacks": 3,
+      "stationPackCount": 2,
+      "castPackCount": 1,
+      "readyStationCount": 2,
+      "blockedStationCount": 0,
+      "majorHubCount": 1,
+      "populatedHubCount": 1,
+      "outpostCount": 1,
+      "totalRooms": 6,
+      "totalExits": 4,
+      "averageStationScore": 100,
+      "totalNpcs": 2,
+      "placedNpcCount": 2,
+      "orphanNpcCount": 0,
+      "errorCount": 0,
+      "warningCount": 0,
+      "portfolioScore": 100,
+      "grade": "A",
+      "stations": [
+        {
+          "packId": "atlas/neighborhood.ahuna_flank.json",
+          "stationPackId": "neighborhood.ahuna_flank",
+          "stationName": "Ahuna Flank",
+          "roomCount": 1,
+          "exitCount": 0,
+          "isMajorHub": false,
+          "placedNpcCount": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "atlas/neighborhood.isidis_concession.json",
+          "stationPackId": "neighborhood.isidis_concession",
+          "stationName": "Isidis Concession",
+          "roomCount": 5,
+          "exitCount": 4,
+          "isMajorHub": true,
+          "placedNpcCount": 2,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1,
+          "autoFixableCount": 0
+        }
+      ],
+      "casts": [
+        {
+          "packId": "cast/isidis_concession.json",
+          "npcCount": 2,
+          "placedNpcCount": 2,
+          "orphanNpcCount": 0,
+          "targetStationPackIds": [
+            "neighborhood.isidis_concession"
+          ]
+        }
+      ],
+      "findings": [],
+      "summary": "Station Portfolio Grade A (100%) · 2/2 stations (6 rooms, 1/1 hubs) · 2/2 cast placed · 0e/0w",
+      "markdownReport": "## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Stations:** 2 pack(s) (2/2 release-ready · 1 major hubs [1 populated] / 1 outposts · 6 rooms · 4 exits · avg 100%)\n- **Cast Roster:** 2 character(s) across 1 pack(s) (2/2 placed · 0 orphan(s))\n\n### Station Neighborhoods (Weakest First)\n\n| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n| `neighborhood.ahuna_flank` (Ahuna Flank) | outpost | 1 / 0 | 0 | A (100%) | ready |\n| `neighborhood.isidis_concession` (Isidis Concession) | hub | 5 / 4 | 2 | A (100%) | ready |\n\n### Cast Packs & Room Placement\n\n| Cast Pack | Characters | Placed | Orphans | Target Stations |\n| :--- | :---: | :---: | :---: | :--- |\n| `cast/isidis_concession.json` | 2 | 2 | 0 | neighborhood.isidis_concession |"
+    },
+    "degradedPortfolio": [
+      {
+        "packId": "atlas/neighborhood.empty_hub.json",
+        "doc": {
+          "manifest": {
+            "id": "neighborhood.empty_hub",
+            "version": 1,
+            "kind": "atlas_neighborhood"
+          },
+          "brief": {
+            "prose": "The Isidis Concession's ground station (doc 50 cut OP.1, Q-50-17): the landing field's gallery, the Factor's office, the tariff-free market, Occator's tank farm counter and its spine. A port of the lane like the moon ports; how a consignment reaches the ground is left to the owner."
+          },
+          "entries": {
+            "neighborhood": {
+              "kind": "neighborhood",
+              "def": {
+                "ambience": [
+                  "A lifter's whine comes down through the roof, holds, and fades toward the pads.",
+                  "The tank farm's pumps start one bank at a time and settle into a long hum.",
+                  "Dust ticks against the field-side glass, fine as smoke and the color of rust.",
+                  "The market's board turns over a line, and two traders at the rail stop talking.",
+                  "A Meridiani patrol crosses the gallery in step, nods to the desk, and goes out.",
+                  "Somewhere a pressure door cycles, and the air in the room moves once.",
+                  "The Factor's clock and the Coprates clock disagree by a minute, as they always do.",
+                  "A crew in field suits comes in off the pads and stands a while by the heaters.",
+                  "The berth board stamps a consignment CONCESSION ENTRY, and nobody at the rail looks up.",
+                  "A Republic survey drone crosses the far edge of the plain, low and slow, and is logged.",
+                  "A tanker crawler grinds past the glass toward the farm, its lights orange in the dust.",
+                  "The heaters tick over, and somebody's field suit drips red water by the door."
+                ],
+                "footprint": [
+                  [
+                    100,
+                    80
+                  ],
+                  [
+                    210,
+                    80
+                  ],
+                  [
+                    210,
+                    190
+                  ],
+                  [
+                    100,
+                    190
+                  ]
+                ],
+                "hydration": {
+                  "enabled": false,
+                  "max_player_sites": 0
+                },
+                "locality": "locality.isidis_concession",
+                "name": "Isidis Concession",
+                "region": "region.isidis_concession",
+                "representation": "authored",
+                "resolution_cm": 100,
+                "room_budget": {
+                  "maximum": 8,
+                  "target": 5
+                },
+                "setting": "station",
+                "theme": {
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "you see",
+                    "shields",
+                    "stardate",
+                    "hangar bay"
+                  ],
+                  "name": "TacSim 2350: the Concession",
+                  "style_guide": "Present tense, no second person, no named NPCs in a room desc. Each room is distinct in sound, light and smell before it is distinct in furniture. The Concession is the Belt on Martian ground: a Freeport administration under a Concord-era treaty, paperwork in the Registry's forms, prices in Freeport credits, and a Republic that claims all of it from across the plain. Mars holds weight here as Phobos never does; dust gets into everything. How consignments come down from orbit is left unsaid. Desc length medium (60 to 120 words); details are one or two sentences, dry, with a fact in them. Exit aliases avoid the kernel words.",
+                  "vocabulary": [
+                    "Concession",
+                    "treaty",
+                    "Factor",
+                    "landing field",
+                    "pad",
+                    "lifter",
+                    "tank farm",
+                    "propellant",
+                    "tariff-free",
+                    "market",
+                    "Meridiani",
+                    "Occator",
+                    "Freeport",
+                    "Registry",
+                    "Coprates",
+                    "Assembly",
+                    "Republic",
+                    "Isidis",
+                    "dust",
+                    "field suit"
+                  ]
+                }
+              }
+            },
+            "site.isidis_field": {
+              "kind": "site",
+              "def": {
+                "footprint": [
+                  [
+                    110,
+                    90
+                  ],
+                  [
+                    200,
+                    90
+                  ],
+                  [
+                    200,
+                    180
+                  ],
+                  [
+                    110,
+                    180
+                  ]
+                ],
+                "name": "Isidis Landing Field",
+                "site_kind": "site.transit"
+              }
+            },
+            "structure.concession_block": {
+              "kind": "structure",
+              "def": {
+                "floors": [
+                  {
+                    "height_m": 5,
+                    "index": 0,
+                    "name": "Field Level",
+                    "z_offset_m": 0
+                  }
+                ],
+                "footprint": [
+                  [
+                    110,
+                    90
+                  ],
+                  [
+                    200,
+                    90
+                  ],
+                  [
+                    200,
+                    180
+                  ],
+                  [
+                    110,
+                    180
+                  ]
+                ],
+                "site": "site.isidis_field"
+              }
+            },
+            "room.i01_landing_field": {
+              "kind": "room",
+              "def": {
+                "desc": "The gallery runs the length of the landing field behind a wall of thick glass. Beyond it the pads lie in two rows on the rust plain, each ringed in painted chevrons and blast-scoured to bare rock, with a lifter cradle at its edge. A berth board on the inner wall lists each consignment by hull and registry, the way the Freeport lists them at Ceres. Mars holds weight here, and the benches are bolted down for comfort rather than for safety. The air smells of filters and fine dust. The market is inward.",
+                "details": {
+                  "berth board": "Hull, registry, agent of record, and a column headed CONCESSION ENTRY that is stamped, never written.",
+                  "pads": "Two rows of six, each numbered in Freeport typeface. The nearest row is kept for consignments; the far row belongs to Meridiani.",
+                  "glass": "Laminated against the dust storms, with a wiper rail along the top that runs at every shift bell."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      110,
+                      90
+                    ],
+                    [
+                      200,
+                      110
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Landing Field Gallery",
+                "short_desc": "A long pressurized gallery along the landing field, pads and lifters beyond the glass.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                },
+                "markers": [
+                  "port.dock"
+                ]
+              }
+            },
+            "room.i02_factor": {
+              "kind": "room",
+              "def": {
+                "desc": "A counter closes off a deep office lined with filing drawers in Registry gray. On the back wall hangs the treaty itself, a framed copy with the Concord's seal and the carriers' signatures, and beside it a map of the Concession's bounds drawn on the plain in red. Two clocks hang over the counter: Freeport time and Coprates standard. A rack holds entry forms in the Registry's numbering, and a stamp sits on a chain at the end of the counter. The office smells of toner and warm dust. The market is out.",
+                "details": {
+                  "treaty": "The Concession instrument of the Dry Decade: a tariff-free enclave for Belt carriers, in return for water and propellant delivered.",
+                  "map": "The Concession's bounds in red on a survey of Isidis Planitia. A second line in pencil, fainter, is the boundary the Assembly says it has.",
+                  "clocks": "Freeport time on the left and Coprates standard on the right. The office keeps the left one."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      110,
+                      110
+                    ],
+                    [
+                      140,
+                      140
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Factor's Office",
+                "short_desc": "The Concession's administration behind a counter, two clocks over it.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                }
+              }
+            },
+            "room.i03_market": {
+              "kind": "room",
+              "def": {
+                "desc": "The market is a broad hall under a low roof, with a single board on its far wall and a rail in front of it where traders lean. The board posts the Concession's lines in Freeport credits, and a strip along its top reads TARIFF-FREE BY TREATY in letters a hand high. Doors open off it on every side: the field gallery, the Factor's office and the tank farm's counter. The floor is swept twice a shift and is still red at the edges. The room is warm, loud and smells of coffee and filters.",
+                "details": {
+                  "board": "The Concession's lines, intake and price, in Freeport credits. Nothing on it carries a duty column.",
+                  "strip": "TARIFF-FREE BY TREATY, repainted every year on the treaty's date. The Republic's inspectors photograph it on each visit.",
+                  "rail": "A brass rail worn bright at elbow height, scratched with hull names."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      140,
+                      110
+                    ],
+                    [
+                      200,
+                      140
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Concession Market",
+                "short_desc": "A tariff-free trading floor under one board, the Belt's prices on Martian ground.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                }
+              }
+            },
+            "room.i04_tank_farm": {
+              "kind": "room",
+              "def": {
+                "desc": "A long counter with a meter bank and a manifest reader fronts a window onto the tank farm, banks of insulated tanks running away across the plain under work lights. A board over the counter posts what the farm takes in and at what price. Occator's mark is on the counter, the window frame and every valve wheel beyond the glass. The deck hums with pumps, and the air is cold and dry and smells of tank steel. The market is out; a hatch in the side wall is stenciled OCCATOR PERSONNEL.",
+                "details": {
+                  "meter bank": "Flow meters for each transfer line, sealed by the Factor's office and read at every shift bell.",
+                  "tanks": "Insulated propellant tanks in banks of four, each with its level painted on a placard that is updated by hand.",
+                  "board": "OCCATOR ISIDIS BUYS PROPELLANT, by the tonne, at the posted price."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      110,
+                      140
+                    ],
+                    [
+                      160,
+                      180
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Tank Farm Counter",
+                "short_desc": "Occator's receiving counter, the tank farm's banks beyond a window.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                }
+              }
+            },
+            "room.i05_spine": {
+              "kind": "room",
+              "def": {
+                "desc": "A service corridor runs behind the counter along the first bank of tanks, cable trays overhead and transfer lines down one wall, each valve tagged with a date and an initial. A wire cage holds the tank farm's intake manifold, the real stock behind the board out front. At the far end a dust lock opens onto the plain. The air is cold and loud with pumps and smells of hydraulic fluid. OCCATOR PERSONNEL ONLY is stenciled every ten meters. The counter hatch is the way out.",
+                "details": {
+                  "cage": "OCCATOR ISIDIS, INTAKE AND STORE. The manifest clipped to the door is the farm's real stock.",
+                  "dust lock": "A two-door lock with a brush curtain between, red to the knee."
+                },
+                "footprint": {
+                  "rect": [
+                    [
+                      160,
+                      140
+                    ],
+                    [
+                      200,
+                      180
+                    ]
+                  ]
+                },
+                "kind": "indoor",
+                "name": "Tank Farm Spine",
+                "short_desc": "A service corridor behind the tank farm counter, a manifold cage along one wall.",
+                "site": "site.isidis_field",
+                "surface": {
+                  "floor": [
+                    "structure.concession_block",
+                    0
+                  ]
+                },
+                "access": "restricted"
+              }
+            },
+            "exit.i01_i03": {
+              "kind": "exit",
+              "def": {
+                "from": "room.i01_landing_field",
+                "names": [
+                  "Market <MK>;mk;market;in",
+                  "Field Gallery <FG>;fg;gallery;field;out"
+                ],
+                "portal": {
+                  "mode": "door"
+                },
+                "to": "room.i03_market"
+              }
+            },
+            "exit.i03_i02": {
+              "kind": "exit",
+              "def": {
+                "from": "room.i03_market",
+                "names": [
+                  "Factor's Office <FO>;fo;factor;office",
+                  "Market <MK>;mk;market;out"
+                ],
+                "portal": {
+                  "mode": "door"
+                },
+                "to": "room.i02_factor"
+              }
+            },
+            "exit.i03_i04": {
+              "kind": "exit",
+              "def": {
+                "from": "room.i03_market",
+                "names": [
+                  "Tank Farm <TF>;tf;tanks;farm",
+                  "Market <MK>;mk;market;out"
+                ],
+                "portal": {
+                  "mode": "door"
+                },
+                "to": "room.i04_tank_farm"
+              }
+            },
+            "exit.i04_i05": {
+              "kind": "exit",
+              "def": {
+                "from": "room.i04_tank_farm",
+                "names": [
+                  "Personnel Hatch <PH>;ph;hatch",
+                  "Counter <CO>;co;counter;out"
+                ],
+                "portal": {
+                  "mode": "hatch",
+                  "visibility": "hidden"
+                },
+                "to": "room.i05_spine",
+                "lock": "staff"
+              }
+            },
+            "item.tank_manifold": {
+              "kind": "item",
+              "def": {
+                "desc": "The tank farm's intake manifold in its wire cage: propellant in from the field lines, each valve tagged with a date and an initial. The manifest on the cage door is Occator's real stock, not the board out front.",
+                "name": "Tank farm intake manifold",
+                "room": "room.i05_spine"
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "atlas/neighborhood.dup_a.json",
+        "doc": {
+          "manifest": {
+            "id": "neighborhood.dup_outpost",
+            "version": 1,
+            "kind": "atlas_neighborhood"
+          },
+          "entries": {
+            "room.broken_bay": {
+              "kind": "room",
+              "def": {
+                "name": "Broken Bay",
+                "desc": "",
+                "deck": 1,
+                "rect": [
+                  0,
+                  0,
+                  20,
+                  20
+                ],
+                "exits": [],
+                "details": []
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "atlas/neighborhood.dup_b.json",
+        "doc": {
+          "manifest": {
+            "id": "neighborhood.dup_outpost",
+            "version": 1,
+            "kind": "atlas_neighborhood"
+          },
+          "entries": {
+            "room.ok_bay": {
+              "kind": "room",
+              "def": {
+                "name": "Bay One",
+                "desc": "A quiet docking apron beneath pressurized bulkheads and gantry cranes.",
+                "deck": 1,
+                "rect": [
+                  0,
+                  0,
+                  20,
+                  20
+                ],
+                "exits": [],
+                "details": [
+                  {
+                    "keys": [
+                      "gantry"
+                    ],
+                    "text": "Heavy overhead rails span the bay."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "cast/broken_a.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.cast.broken_a",
+            "version": 1,
+            "kind": "cast"
+          },
+          "entries": {
+            "npc.dup_clerk": {
+              "kind": "npc",
+              "def": {
+                "name": "Clerk A",
+                "room_pack": "neighborhood.dup_outpost",
+                "room": "room.missing_office"
+              }
+            },
+            "npc.ghost_station": {
+              "kind": "npc",
+              "def": {
+                "name": "Ghost Pilot",
+                "room_pack": "neighborhood.deleted_station",
+                "room": "room.berth"
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "cast/broken_b.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.cast.broken_b",
+            "version": 1,
+            "kind": "cast"
+          },
+          "entries": {
+            "npc.dup_clerk": {
+              "kind": "npc",
+              "def": {
+                "name": "Clerk B",
+                "room_pack": "neighborhood.dup_outpost",
+                "room": "room.ok_bay"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "totalPacks": 5,
+      "stationPackCount": 3,
+      "castPackCount": 2,
+      "readyStationCount": 1,
+      "blockedStationCount": 2,
+      "majorHubCount": 1,
+      "populatedHubCount": 0,
+      "outpostCount": 2,
+      "totalRooms": 7,
+      "totalExits": 4,
+      "averageStationScore": 93,
+      "totalNpcs": 3,
+      "placedNpcCount": 1,
+      "orphanNpcCount": 2,
+      "errorCount": 6,
+      "warningCount": 1,
+      "portfolioScore": 0,
+      "grade": "F",
+      "stations": [
+        {
+          "packId": "atlas/neighborhood.dup_a.json",
+          "stationPackId": "neighborhood.dup_outpost",
+          "stationName": "neighborhood.dup_outpost",
+          "roomCount": 1,
+          "exitCount": 0,
+          "isMajorHub": false,
+          "placedNpcCount": 1,
+          "readinessScore": 89,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 3,
+          "warningCount": 1,
+          "autoFixableCount": 4
+        },
+        {
+          "packId": "atlas/neighborhood.dup_b.json",
+          "stationPackId": "neighborhood.dup_outpost",
+          "stationName": "neighborhood.dup_outpost",
+          "roomCount": 1,
+          "exitCount": 0,
+          "isMajorHub": false,
+          "placedNpcCount": 1,
+          "readinessScore": 89,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 2,
+          "warningCount": 1,
+          "autoFixableCount": 3
+        },
+        {
+          "packId": "atlas/neighborhood.empty_hub.json",
+          "stationPackId": "neighborhood.empty_hub",
+          "stationName": "Isidis Concession",
+          "roomCount": 5,
+          "exitCount": 4,
+          "isMajorHub": true,
+          "placedNpcCount": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1,
+          "autoFixableCount": 0
+        }
+      ],
+      "casts": [
+        {
+          "packId": "cast/broken_a.json",
+          "npcCount": 2,
+          "placedNpcCount": 0,
+          "orphanNpcCount": 2,
+          "targetStationPackIds": [
+            "neighborhood.deleted_station",
+            "neighborhood.dup_outpost"
+          ]
+        },
+        {
+          "packId": "cast/broken_b.json",
+          "npcCount": 1,
+          "placedNpcCount": 1,
+          "orphanNpcCount": 0,
+          "targetStationPackIds": [
+            "neighborhood.dup_outpost"
+          ]
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "STATION_PACK_NOT_READY",
+          "targetId": "neighborhood.dup_outpost",
+          "message": "Station 'neighborhood.dup_outpost' (neighborhood.dup_outpost) is not release-ready (Grade B 89%, 3e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "STATION_PACK_NOT_READY",
+          "targetId": "neighborhood.dup_outpost",
+          "message": "Station 'neighborhood.dup_outpost' (neighborhood.dup_outpost) is not release-ready (Grade B 89%, 2e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_STATION_PACK_ID",
+          "targetId": "neighborhood.dup_outpost",
+          "message": "Duplicate station pack ID 'neighborhood.dup_outpost' declared across files: atlas/neighborhood.dup_a.json, atlas/neighborhood.dup_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_NPC_ID",
+          "targetId": "npc.dup_clerk",
+          "message": "Duplicate cast entry 'npc.dup_clerk' declared across cast packs: cast/broken_a.json, cast/broken_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "ORPHAN_NPC_ROOM_ID",
+          "targetId": "npc.dup_clerk",
+          "message": "Cast entry 'npc.dup_clerk' in 'cast/broken_a.json' targets missing room 'room.missing_office' in 'neighborhood.dup_outpost'."
+        },
+        {
+          "severity": "error",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "targetId": "npc.ghost_station",
+          "message": "Cast entry 'npc.ghost_station' in 'cast/broken_a.json' targets unknown station pack 'neighborhood.deleted_station'."
+        },
+        {
+          "severity": "warning",
+          "code": "UNPOPULATED_MAJOR_STATION",
+          "targetId": "neighborhood.empty_hub",
+          "message": "Major hub 'neighborhood.empty_hub' (5 rooms) has zero placed cast entries."
+        }
+      ],
+      "summary": "Station Portfolio Grade F (0%) · 1/3 stations (7 rooms, 0/1 hubs) · 1/3 cast placed · 6e/1w",
+      "markdownReport": "## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n- **Score:** Grade F (0%) — 6 error(s), 1 warning(s)\n- **Stations:** 3 pack(s) (1/3 release-ready · 1 major hubs [0 populated] / 2 outposts · 7 rooms · 4 exits · avg 93%)\n- **Cast Roster:** 3 character(s) across 2 pack(s) (1/3 placed · 2 orphan(s))\n\n### Station Neighborhoods (Weakest First)\n\n| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n| `neighborhood.dup_outpost` (neighborhood.dup_outpost) | outpost | 1 / 0 | 1 | B (89%) | blocked |\n| `neighborhood.dup_outpost` (neighborhood.dup_outpost) | outpost | 1 / 0 | 1 | B (89%) | blocked |\n| `neighborhood.empty_hub` (Isidis Concession) | hub | 5 / 4 | 0 | A (100%) | ready |\n\n### Cast Packs & Room Placement\n\n| Cast Pack | Characters | Placed | Orphans | Target Stations |\n| :--- | :---: | :---: | :---: | :--- |\n| `cast/broken_a.json` | 2 | 0 | 2 | neighborhood.deleted_station, neighborhood.dup_outpost |\n| `cast/broken_b.json` | 1 | 1 | 0 | neighborhood.dup_outpost |\n\n### Findings\n\n- **[ERROR / STATION_PACK_NOT_READY]** Station 'neighborhood.dup_outpost' (neighborhood.dup_outpost) is not release-ready (Grade B 89%, 3e/1w).\n- **[ERROR / STATION_PACK_NOT_READY]** Station 'neighborhood.dup_outpost' (neighborhood.dup_outpost) is not release-ready (Grade B 89%, 2e/1w).\n- **[ERROR / DUPLICATE_STATION_PACK_ID]** Duplicate station pack ID 'neighborhood.dup_outpost' declared across files: atlas/neighborhood.dup_a.json, atlas/neighborhood.dup_b.json.\n- **[ERROR / DUPLICATE_NPC_ID]** Duplicate cast entry 'npc.dup_clerk' declared across cast packs: cast/broken_a.json, cast/broken_b.json.\n- **[ERROR / ORPHAN_NPC_ROOM_ID]** Cast entry 'npc.dup_clerk' in 'cast/broken_a.json' targets missing room 'room.missing_office' in 'neighborhood.dup_outpost'.\n- **[ERROR / ORPHAN_NPC_STATION_PACK]** Cast entry 'npc.ghost_station' in 'cast/broken_a.json' targets unknown station pack 'neighborhood.deleted_station'.\n- **[WARNING / UNPOPULATED_MAJOR_STATION]** Major hub 'neighborhood.empty_hub' (5 rooms) has zero placed cast entries."
+    },
+    "stationsOnlyHalf": [
+      {
+        "packId": "atlas/neighborhood.ahuna_flank.json",
+        "doc": {
+          "manifest": {
+            "id": "neighborhood.ahuna_flank",
+            "version": 1,
+            "kind": "neighborhood",
+            "digest": "e30fa62c389ba5492600d9695dc6514e6e47a645a8831449475240de8dcd8bc8",
+            "requires": [
+              {
+                "id": "region.ahuna_flank",
+                "version": 1
+              }
+            ]
+          },
+          "brief": {
+            "prose": "Ahuna Flank is open ground on the lower slope of Ahuna Mons, the lone mountain of Ceres, south of the equator: streaked bright slopes above, a broken apron of rock below, and a Registry pad cut into the gentlest part of it."
+          },
+          "entries": {
+            "neighborhood": {
+              "kind": "neighborhood",
+              "def": {
+                "region": "region.ahuna_flank",
+                "locality": "locality.ahuna_flank",
+                "name": "Ahuna Flank",
+                "setting": "surface",
+                "representation": "authored",
+                "footprint": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    2560,
+                    0
+                  ],
+                  [
+                    2560,
+                    2560
+                  ],
+                  [
+                    0,
+                    2560
+                  ]
+                ],
+                "room_budget": {
+                  "target": 1,
+                  "maximum": 1
+                },
+                "hydration": {
+                  "enabled": false,
+                  "max_player_sites": 0
+                },
+                "resolution_cm": 1000,
+                "theme": {
+                  "name": "TacSim 2350: the sites",
+                  "style_guide": "Present tense, no second person, no named NPCs in a room desc. A site is a Registry pad on open ground: a cleared landing square, tie-down rings, a painted pad number, and the body's own ground around it. Nothing is built here but the pad; the horizon is close and the light is hard. Desc length medium (60-120 words); details are one or two sentences, dry, with a fact in them.",
+                  "vocabulary": [
+                    "pad",
+                    "tie-down",
+                    "regolith",
+                    "ice",
+                    "crater",
+                    "rim",
+                    "Registry",
+                    "survey stake",
+                    "block",
+                    "commons",
+                    "claim",
+                    "Ceres",
+                    "Vesta",
+                    "Freeport",
+                    "horizon"
+                  ],
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "shields",
+                    "stardate",
+                    "hangar bay",
+                    "you see"
+                  ],
+                  "desc_length": "medium",
+                  "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                }
+              }
+            },
+            "room.pad": {
+              "kind": "room",
+              "def": {
+                "name": "Ahuna Flank Pad",
+                "short_desc": "A cleared landing square on the lower slope of Ahuna Mons, the mountain's bright streaks rising to the north.",
+                "desc": "The pad is cut into the slope and leveled with fused regolith, tie-down rings around its edge and the Registry number FR-22 painted in its middle. Uphill to the north the flank of Ahuna Mons climbs steeply, streaked with bright salt that runs down its sides in long fingers. Downhill the ground breaks into blocks and rubble the mountain has shed. The light off the streaks is hard and white. The horizon to the south is close and stony.",
+                "surface": "ground",
+                "footprint": {
+                  "rect": [
+                    [
+                      1260,
+                      1260
+                    ],
+                    [
+                      1300,
+                      1300
+                    ]
+                  ]
+                },
+                "kind": "outdoor",
+                "markers": [
+                  "port.dock"
+                ],
+                "details": {
+                  "bright streaks": "Salt and ice brought up from below and left on the slope. In low sun they shine like wet paint.",
+                  "rubble": "Blocks shed from the mountain's flank, some the size of a cart. The Registry's survey marks the safe lanes between them with orange paint."
+                }
+              }
+            },
+            "feature.crater_1": {
+              "kind": "feature",
+              "def": {
+                "feature_kind": "crater",
+                "surface": "ground",
+                "polygon": [
+                  [
+                    550,
+                    450
+                  ],
+                  [
+                    531,
+                    509
+                  ],
+                  [
+                    481,
+                    545
+                  ],
+                  [
+                    419,
+                    545
+                  ],
+                  [
+                    369,
+                    509
+                  ],
+                  [
+                    350,
+                    450
+                  ],
+                  [
+                    369,
+                    391
+                  ],
+                  [
+                    419,
+                    355
+                  ],
+                  [
+                    481,
+                    355
+                  ],
+                  [
+                    531,
+                    391
+                  ]
+                ],
+                "z_range": [
+                  0,
+                  15
+                ],
+                "blocks": {
+                  "movement": false,
+                  "sight": true
+                }
+              }
+            },
+            "feature.crater_2": {
+              "kind": "feature",
+              "def": {
+                "feature_kind": "crater",
+                "surface": "ground",
+                "polygon": [
+                  [
+                    2225,
+                    1100
+                  ],
+                  [
+                    2211,
+                    1144
+                  ],
+                  [
+                    2173,
+                    1171
+                  ],
+                  [
+                    2127,
+                    1171
+                  ],
+                  [
+                    2089,
+                    1144
+                  ],
+                  [
+                    2075,
+                    1100
+                  ],
+                  [
+                    2089,
+                    1056
+                  ],
+                  [
+                    2127,
+                    1029
+                  ],
+                  [
+                    2173,
+                    1029
+                  ],
+                  [
+                    2211,
+                    1056
+                  ]
+                ],
+                "z_range": [
+                  0,
+                  15
+                ],
+                "blocks": {
+                  "movement": false,
+                  "sight": true
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedStationsOnly": {
+      "totalPacks": 1,
+      "stationPackCount": 1,
+      "castPackCount": 0,
+      "readyStationCount": 1,
+      "blockedStationCount": 0,
+      "majorHubCount": 0,
+      "populatedHubCount": 0,
+      "outpostCount": 1,
+      "totalRooms": 1,
+      "totalExits": 0,
+      "averageStationScore": 100,
+      "totalNpcs": 0,
+      "placedNpcCount": 0,
+      "orphanNpcCount": 0,
+      "errorCount": 0,
+      "warningCount": 1,
+      "portfolioScore": 95,
+      "grade": "A",
+      "stations": [
+        {
+          "packId": "atlas/neighborhood.ahuna_flank.json",
+          "stationPackId": "neighborhood.ahuna_flank",
+          "stationName": "Ahuna Flank",
+          "roomCount": 1,
+          "exitCount": 0,
+          "isMajorHub": false,
+          "placedNpcCount": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        }
+      ],
+      "casts": [],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "MISSING_STATION_OR_CAST_HALF",
+          "targetId": "casts",
+          "message": "Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement."
+        }
+      ],
+      "summary": "Station Portfolio Grade A (95%) · 1/1 stations (1 rooms, 0/0 hubs) · 0/0 cast placed · 0e/1w",
+      "markdownReport": "## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Stations:** 1 pack(s) (1/1 release-ready · 0 major hubs [0 populated] / 1 outposts · 1 rooms · 0 exits · avg 100%)\n- **Cast Roster:** 0 character(s) across 0 pack(s) (0/0 placed · 0 orphan(s))\n\n### Station Neighborhoods (Weakest First)\n\n| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n| `neighborhood.ahuna_flank` (Ahuna Flank) | outpost | 1 / 0 | 0 | A (100%) | ready |\n\n### Findings\n\n- **[WARNING / MISSING_STATION_OR_CAST_HALF]** Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement."
+    }
   }
 }

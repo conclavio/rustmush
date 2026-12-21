@@ -3,6 +3,7 @@
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     type Rect2D,
     type StationBlueprint,
@@ -95,7 +96,11 @@
   } from "$lib/content/station-port-binding-audit";
   import {
     analyzeStationReleaseGate,
+    auditCatalogStationPortfolioMatrix,
     healStationReleaseGateFull,
+    isCastPackDoc,
+    isStationPackDoc,
+    type StationPortfolioPackInput,
     type StationReleaseGateReport,
   } from "$lib/content/station-release-gate";
 
@@ -105,6 +110,7 @@
   let {
     documentJson,
     catalog = null,
+    stagedFiles = [],
     rpc = null,
     onChange,
     onCompanionChange,
@@ -113,6 +119,7 @@
   }: {
     documentJson: JsonValue | null;
     catalog?: CatalogData | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     rpc?: ContentStudioRpc | null;
     onChange: (nextDoc: JsonValue) => void;
     onCompanionChange?: (packId: string, repoPath: string, nextDoc: JsonValue) => void;
@@ -230,6 +237,51 @@
   const releaseGate = $derived<StationReleaseGateReport | null>(
     documentJson ? analyzeStationReleaseGate(documentJson, catalog) : null,
   );
+  let stationPortfolioCopyNote = $state<string>("");
+  const catalogStationPortfolio = $derived.by(() => {
+    const packs: StationPortfolioPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && (isStationPackDoc(documentJson) || isCastPackDoc(documentJson))) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_station", doc: documentJson });
+    }
+    if (castDoc && isCastPackDoc(castDoc)) {
+      const cm = (castDoc as Record<string, unknown>).manifest;
+      const cid =
+        cm && typeof cm === "object" && !Array.isArray(cm)
+          ? String((cm as Record<string, unknown>).id ?? "").trim()
+          : "";
+      packs.push({ packId: cid || "companion_cast", doc: castDoc });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || (!isStationPackDoc(sf.currentDoc) && !isCastPackDoc(sf.currentDoc))) continue;
+      if (sf.currentDoc === documentJson || sf.currentDoc === castDoc) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogStationPortfolioMatrix(packs, catalog) : null;
+  });
+
+  async function copyStationPortfolioMarkdown(): Promise<void> {
+    if (!catalogStationPortfolio) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogStationPortfolio.markdownReport);
+        stationPortfolioCopyNote = "Copied Station Portfolio (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    stationPortfolioCopyNote = "Generated Station Portfolio (.md)";
+  }
   const geometryAudit = $derived<StationGeometryAuditReport | null>(
     documentJson ? auditStationFloorplanGeometry(documentJson) : null,
   );
@@ -1424,6 +1476,30 @@
             {/each}
           </div>
         {/if}
+      </div>
+    {/if}
+
+    {#if catalogStationPortfolio}
+      <div class="prose-lint-drawer" data-testid="catalog-station-portfolio-bar" role="region" aria-label="Multi-pack station portfolio and cast placement matrix">
+        <div class="prose-drawer-head">
+          <span>
+            <strong>
+              Station Portfolio Matrix: Grade {catalogStationPortfolio.grade} ({catalogStationPortfolio.portfolioScore}%)
+            </strong>
+            · {catalogStationPortfolio.readyStationCount}/{catalogStationPortfolio.stationPackCount} stations ({catalogStationPortfolio.totalRooms} rooms, {catalogStationPortfolio.populatedHubCount}/{catalogStationPortfolio.majorHubCount} hubs) · {catalogStationPortfolio.placedNpcCount}/{catalogStationPortfolio.totalNpcs} cast placed
+          </span>
+          <button
+            type="button"
+            class="walk-fix-btn"
+            data-testid="copy-station-portfolio-md-btn"
+            onclick={copyStationPortfolioMarkdown}
+          >
+            Copy Station Portfolio (.md)
+          </button>
+          {#if stationPortfolioCopyNote}
+            <span data-testid="station-portfolio-copy-note">{stationPortfolioCopyNote}</span>
+          {/if}
+        </div>
       </div>
     {/if}
 
