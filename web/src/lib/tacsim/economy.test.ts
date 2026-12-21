@@ -641,6 +641,8 @@ import {
   buildPropagationFieldTransportRulesAdvisor,
   buildRollConductTrialBoundsRulesAdvisor,
   buildRollRatingScoreTallyRulesAdvisor,
+  buildOrgMissionAuthorityBoundsRulesAdvisor,
+  buildRollAuthoredForkQuotaRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14154,5 +14156,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rtg.checkMindsCommand).toBe("+minds");
     expect(rtg.checkMarketCommand).toBe("+market");
     expect(rtg.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave ZS: exposes Org Mission Role-Grant Authority and Authored Paid-Mind Fork Quota rules", () => {
+    // 1. Org Mission Role-Grant Authority & Roster Bounds
+    const mis = buildOrgMissionAuthorityBoundsRulesAdvisor({});
+    expect(mis.status).toBe("org_mission_authority_bounds_rules_ready");
+    expect(mis.maxMissionUnits).toBe(6);
+    expect(mis.maxCrewChecks).toBe(6);
+    expect(mis.exercisedCapability).toBe("CommandAssignedAi");
+    expect(mis.roleGrantIsOrgRowNotAuthorityToken).toBe(true);
+    expect(mis.leaderMustBeLiveMatchingPlayerOrNpcNonGoing).toBe(true);
+    expect(mis.rules).toHaveLength(3);
+    expect(mis.checkCoopCommand).toBe("+coop");
+    expect(mis.checkCrewCommand).toBe("+sortie/crew");
+    expect(mis.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Authored Paid-Mind Fork Quota & Personal Pin
+    const frk = buildRollAuthoredForkQuotaRulesAdvisor({});
+    expect(frk.status).toBe("roll_authored_fork_quota_rules_ready");
+    expect(frk.actionId).toBe("fork_paid_mind");
+    expect(frk.outcomeId).toBe("paid_mind_forked");
+    expect(frk.maxDerivativeDraftsPerCharacter).toBe(64);
+    expect(frk.countsBothActiveAndRetiredDrafts).toBe(true);
+    expect(frk.originalPaidOpenParentOnly).toBe(true);
+    expect(frk.personalPinEditingSeparate).toBe(true);
+    expect(frk.rules).toHaveLength(3);
+    expect(frk.checkMindsCommand).toBe("+minds");
+    expect(frk.checkMarketCommand).toBe("+market");
+    expect(frk.checkCreditCommand).toBe("+credit");
   });
 });
