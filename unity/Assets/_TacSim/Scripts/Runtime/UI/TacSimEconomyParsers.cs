@@ -32715,6 +32715,50 @@ namespace TacSim.UI
             plan.Rules.Add(new MindCanonicalCardSchemaRuleRow { Id = "explicit_stock_compatibility_prevents_silent_cross_schema_aliasing", Label = "Stock Aliases Active Strictly on Complete Stock-Shaped Cards", ValueText = "Custom authored schemas read unit from stock getters · Must use declared field names via .get()", Detail = "Stock compatibility is opt-in by shape: if an authored mind defines an unrelated custom schema, every stock compatibility getter returns unit so scripts explicitly read their declared field names through .get()." });
             return plan;
         }
+
+        public static MindRhaiRunnerRulesPlan BuildMindRhaiRunnerRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindRhaiRunnerRulesPlan
+            {
+                FaultPrecedenceTiersCount = 4,
+                MaxTraceLinesPerThink = 8,
+                DroppedUsesNativeRomStandIn = true,
+                FaultReturnsZeroIntentsAndPriorMemory = true,
+                RecordingClockIsolatedFromArena = true,
+                Status = "mind_rhai_runner_rom_fallback_rules_ready",
+                StatusLabel = "Native ROM Stand-In · 4-Tier Fault Precedence · Atomic Prior-Memory Rollback · 8 Trace Lines",
+                AdvisoryNote = "RhaiRunner routes dropped and Class-0 hulls to the zero-budget native Standard Doctrine ROM, applies 4-tier fault label precedence (panic > refusal > overflow > sandbox) on both clean and error returns, and rolls back faulted thinks to zero intents with exact prior memory.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new MindRhaiRunnerRuleRow { Id = "dropped_or_class_zero_hulls_fall_back_to_native_rom_without_budget_cost", Label = "Dropped & Class-0 Hulls Run Native Standard Doctrine ROM at Zero Budget", ValueText = "3 faults, destroyed core, or no core -> NativeStockMind stand-in · Zero ThinkStat recorded", Detail = "Whenever a hull is dropped (3 consecutive faults, destroyed core, or Class 0 / no core), RhaiRunner answers directly through its native Standard Doctrine stand-in at Class 0 with zero budget charged and a single ROM trace line." });
+            plan.Rules.Add(new MindRhaiRunnerRuleRow { Id = "four_tier_fault_label_precedence_checked_on_both_ok_and_error_paths", Label = "4-Tier Fault Label Precedence Checked on Both Clean & Error Ends", ValueText = "panic > ctx.refused (type/unknown/intents/limit) > ctx.overflowed (intents) > sandbox cause (ops/limit/type/memory)", Detail = "After every think—even on an Ok return—RhaiRunner evaluates fault labels strictly in 4 tiers (panic first, then latched refusal, then intent overflow, then sandbox fault), ensuring uncatchable refusals never land silently." });
+            plan.Rules.Add(new MindRhaiRunnerRuleRow { Id = "atomic_fault_rollback_zero_intents_prior_memory_and_isolated_recording_clock", Label = "Atomic Fault Rollback (Zero Intents, Prior Memory) & Arena-Isolated Timing", ValueText = "Profile mismatch faults 'profile' · Up to 8 unhashed trace lines · Recording timer never reaches ThinkResult", Detail = "Any fault (including unhydrated card or profile-token mismatch) returns zero intents, no rule sample, and the exact incoming memory bytes; optional microsecond wall timing stays strictly off the deterministic arena path." });
+            return plan;
+        }
+
+        public static MindThinkContextRulesPlan BuildMindThinkContextRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindThinkContextRulesPlan
+            {
+                ZeroFeeContextFunctionsCount = 16,
+                RefusalCauseWordsCount = 4,
+                MaxTerrainCallsPerThink = 16,
+                OneThinkPerThreadArcSharedViewAndMap = true,
+                FirstRefusalLatchedUncatchableByTry = true,
+                Status = "mind_think_context_lattice_rules_ready",
+                StatusLabel = "16 Fee-0 Context Calls · 4 Latched Refusal Words · 16 Terrain Reads · Zero-Copy Arc Map",
+                AdvisoryNote = "ThinkContext runs one think per thread over Arc-shared views and maps, exposing 16 zero-fee native context functions never constant-folded into cached ASTs, an independent 16-call terrain cap, and 4 first-latched uncatchable refusal cause words.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new MindThinkContextRuleRow { Id = "sixteen_zero_argument_zero_fee_native_context_functions_never_folded", Label = "16 Zero-Argument, Fee-0 Native Context Functions — Never Folded Into Cached AST", ValueText = "lands_ms, t_ms, decide_ms, repath_ms, cell_cm, leash/station/arrive cells, exposure, slots, blocked, cover", Detail = "Every think exposes 16 zero-argument native functions at fee 0 callable at any helper depth; because Simple optimization never folds native calls at compile time, one cached AST reads fresh per-think clocks and profile slots every tick." });
+            plan.Rules.Add(new MindThinkContextRuleRow { Id = "four_refusal_cause_words_latched_first_and_uncatchable_by_script_try", Label = "4 Refusal Cause Words Latched on First Hit — Uncatchable by Script try Blocks", ValueText = "type, unknown, intents (17th push), limit (extra line_to) · First refusal word preserved · Outside think refuses safely", Detail = "Station and kernel refusals latch the first cause word (type, unknown, intents, or limit) on ThinkContext and raise an uncatchable system error, while calling any context function outside a live think refuses cleanly without panicking." });
+            plan.Rules.Add(new MindThinkContextRuleRow { Id = "one_think_per_thread_arc_sharing_and_independent_terrain_query_cap", Label = "One Think per Thread Sharing Arc View/Map With 16-Call Local Terrain Cap", ValueText = "Zero copy of 65,536-cell map · 16 terrain reads/think · Per-class line_to & slots caps from ThinkJob::profile", Detail = "ThinkContext holds cloned Arc handles to the arena's view and terrain map on the worker thread—avoiding terrain copies while independently tracking draws, line_to calls, and up to 16 charged local public-terrain reads per think." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45799,6 +45843,54 @@ namespace TacSim.UI
         public bool StockGettersRequireStockShapedCard = true;
         public List<MindCanonicalCardSchemaRuleRow> Rules { get; } = new List<MindCanonicalCardSchemaRuleRow>();
         public string Status = "mind_canonical_card_schema_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class MindRhaiRunnerRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindRhaiRunnerRulesPlan
+    {
+        public int FaultPrecedenceTiersCount = 4;
+        public int MaxTraceLinesPerThink = 8;
+        public bool DroppedUsesNativeRomStandIn = true;
+        public bool FaultReturnsZeroIntentsAndPriorMemory = true;
+        public bool RecordingClockIsolatedFromArena = true;
+        public List<MindRhaiRunnerRuleRow> Rules { get; } = new List<MindRhaiRunnerRuleRow>();
+        public string Status = "mind_rhai_runner_rom_fallback_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class MindThinkContextRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindThinkContextRulesPlan
+    {
+        public int ZeroFeeContextFunctionsCount = 16;
+        public int RefusalCauseWordsCount = 4;
+        public int MaxTerrainCallsPerThink = 16;
+        public bool OneThinkPerThreadArcSharedViewAndMap = true;
+        public bool FirstRefusalLatchedUncatchableByTry = true;
+        public List<MindThinkContextRuleRow> Rules { get; } = new List<MindThinkContextRuleRow>();
+        public string Status = "mind_think_context_lattice_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckMindsCommand = "+minds";

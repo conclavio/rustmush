@@ -53058,3 +53058,129 @@ export function buildMindCanonicalCardSchemaRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave XA (PR 240 — X-Series Launch Milestone): Rhai Runner ROM Fallback & Fault Precedence + Think Context Lattice ──
+
+export interface MindRhaiRunnerRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindRhaiRunnerRulesPlan {
+  faultPrecedenceTiersCount: number;
+  maxTraceLinesPerThink: number;
+  droppedUsesNativeRomStandIn: boolean;
+  faultReturnsZeroIntentsAndPriorMemory: boolean;
+  recordingClockIsolatedFromArena: boolean;
+  rules: MindRhaiRunnerRuleRow[];
+  status: "mind_rhai_runner_rom_fallback_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildMindRhaiRunnerRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindRhaiRunnerRulesPlan {
+  const rules: MindRhaiRunnerRuleRow[] = [
+    {
+      id: "dropped_or_class_zero_hulls_fall_back_to_native_rom_without_budget_cost",
+      label: "Dropped & Class-0 Hulls Run Native Standard Doctrine ROM at Zero Budget",
+      valueText: "3 faults, destroyed core, or no core -> NativeStockMind stand-in · Zero ThinkStat recorded",
+      detail: "Whenever a hull is dropped (3 consecutive faults, destroyed core, or Class 0 / no core), RhaiRunner answers directly through its native Standard Doctrine stand-in at Class 0 with zero budget charged and a single ROM trace line.",
+    },
+    {
+      id: "four_tier_fault_label_precedence_checked_on_both_ok_and_error_paths",
+      label: "4-Tier Fault Label Precedence Checked on Both Clean & Error Ends",
+      valueText: "panic > ctx.refused (type/unknown/intents/limit) > ctx.overflowed (intents) > sandbox cause (ops/limit/type/memory)",
+      detail: "After every think—even on an Ok return—RhaiRunner evaluates fault labels strictly in 4 tiers (panic first, then latched refusal, then intent overflow, then sandbox fault), ensuring uncatchable refusals never land silently.",
+    },
+    {
+      id: "atomic_fault_rollback_zero_intents_prior_memory_and_isolated_recording_clock",
+      label: "Atomic Fault Rollback (Zero Intents, Prior Memory) & Arena-Isolated Timing",
+      valueText: "Profile mismatch faults 'profile' · Up to 8 unhashed trace lines · Recording timer never reaches ThinkResult",
+      detail: "Any fault (including unhydrated card or profile-token mismatch) returns zero intents, no rule sample, and the exact incoming memory bytes; optional microsecond wall timing stays strictly off the deterministic arena path.",
+    },
+  ];
+  return {
+    faultPrecedenceTiersCount: 4,
+    maxTraceLinesPerThink: 8,
+    droppedUsesNativeRomStandIn: true,
+    faultReturnsZeroIntentsAndPriorMemory: true,
+    recordingClockIsolatedFromArena: true,
+    rules,
+    status: "mind_rhai_runner_rom_fallback_rules_ready",
+    statusLabel: "Native ROM Stand-In · 4-Tier Fault Precedence · Atomic Prior-Memory Rollback · 8 Trace Lines",
+    advisoryNote:
+      "RhaiRunner routes dropped and Class-0 hulls to the zero-budget native Standard Doctrine ROM, applies 4-tier fault label precedence (panic > refusal > overflow > sandbox) on both clean and error returns, and rolls back faulted thinks to zero intents with exact prior memory.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface MindThinkContextRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindThinkContextRulesPlan {
+  zeroFeeContextFunctionsCount: number;
+  refusalCauseWordsCount: number;
+  maxTerrainCallsPerThink: number;
+  oneThinkPerThreadArcSharedViewAndMap: boolean;
+  firstRefusalLatchedUncatchableByTry: boolean;
+  rules: MindThinkContextRuleRow[];
+  status: "mind_think_context_lattice_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildMindThinkContextRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindThinkContextRulesPlan {
+  const rules: MindThinkContextRuleRow[] = [
+    {
+      id: "sixteen_zero_argument_zero_fee_native_context_functions_never_folded",
+      label: "16 Zero-Argument, Fee-0 Native Context Functions — Never Folded Into Cached AST",
+      valueText: "lands_ms, t_ms, decide_ms, repath_ms, cell_cm, leash/station/arrive cells, exposure, slots, blocked, cover",
+      detail: "Every think exposes 16 zero-argument native functions at fee 0 callable at any helper depth; because Simple optimization never folds native calls at compile time, one cached AST reads fresh per-think clocks and profile slots every tick.",
+    },
+    {
+      id: "four_refusal_cause_words_latched_first_and_uncatchable_by_script_try",
+      label: "4 Refusal Cause Words Latched on First Hit — Uncatchable by Script try Blocks",
+      valueText: "type, unknown, intents (17th push), limit (extra line_to) · First refusal word preserved · Outside think refuses safely",
+      detail: "Station and kernel refusals latch the first cause word (type, unknown, intents, or limit) on ThinkContext and raise an uncatchable system error, while calling any context function outside a live think refuses cleanly without panicking.",
+    },
+    {
+      id: "one_think_per_thread_arc_sharing_and_independent_terrain_query_cap",
+      label: "One Think per Thread Sharing Arc View/Map With 16-Call Local Terrain Cap",
+      valueText: "Zero copy of 65,536-cell map · 16 terrain reads/think · Per-class line_to & slots caps from ThinkJob::profile",
+      detail: "ThinkContext holds cloned Arc handles to the arena's view and terrain map on the worker thread—avoiding terrain copies while independently tracking draws, line_to calls, and up to 16 charged local public-terrain reads per think.",
+    },
+  ];
+  return {
+    zeroFeeContextFunctionsCount: 16,
+    refusalCauseWordsCount: 4,
+    maxTerrainCallsPerThink: 16,
+    oneThinkPerThreadArcSharedViewAndMap: true,
+    firstRefusalLatchedUncatchableByTry: true,
+    rules,
+    status: "mind_think_context_lattice_rules_ready",
+    statusLabel: "16 Fee-0 Context Calls · 4 Latched Refusal Words · 16 Terrain Reads · Zero-Copy Arc Map",
+    advisoryNote:
+      "ThinkContext runs one think per thread over Arc-shared views and maps, exposing 16 zero-fee native context functions never constant-folded into cached ASTs, an independent 16-call terrain cap, and 4 first-latched uncatchable refusal cause words.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}

@@ -501,6 +501,8 @@ import {
   buildMindMetadataSandboxRulesAdvisor,
   buildMindRuleSampleSidecarRulesAdvisor,
   buildMindCanonicalCardSchemaRulesAdvisor,
+  buildMindRhaiRunnerRulesAdvisor,
+  buildMindThinkContextRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11737,5 +11739,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(crd.checkMindsCommand).toBe("+minds");
     expect(crd.checkPlansCommand).toBe("+sortie/plans");
     expect(crd.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave XA: exposes Rhai runner ROM fallback (4 fault tiers, 8 trace lines) and think context lattice (16 fee-0 calls, 4 refusal words, 16 terrain reads) rules", () => {
+    // 1. Rhai Runner ROM Fallback & Fault Precedence
+    const run = buildMindRhaiRunnerRulesAdvisor({});
+    expect(run.status).toBe("mind_rhai_runner_rom_fallback_rules_ready");
+    expect(run.faultPrecedenceTiersCount).toBe(4);
+    expect(run.maxTraceLinesPerThink).toBe(8);
+    expect(run.droppedUsesNativeRomStandIn).toBe(true);
+    expect(run.faultReturnsZeroIntentsAndPriorMemory).toBe(true);
+    expect(run.recordingClockIsolatedFromArena).toBe(true);
+    expect(run.rules).toHaveLength(3);
+    expect(run.checkMindsCommand).toBe("+minds");
+    expect(run.checkCoreCommand).toBe("+core");
+    expect(run.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Thread-Local Think Context Lattice
+    const ctx = buildMindThinkContextRulesAdvisor({});
+    expect(ctx.status).toBe("mind_think_context_lattice_rules_ready");
+    expect(ctx.zeroFeeContextFunctionsCount).toBe(16);
+    expect(ctx.refusalCauseWordsCount).toBe(4);
+    expect(ctx.maxTerrainCallsPerThink).toBe(16);
+    expect(ctx.oneThinkPerThreadArcSharedViewAndMap).toBe(true);
+    expect(ctx.firstRefusalLatchedUncatchableByTry).toBe(true);
+    expect(ctx.rules).toHaveLength(3);
+    expect(ctx.checkMindsCommand).toBe("+minds");
+    expect(ctx.checkPlansCommand).toBe("+sortie/plans");
+    expect(ctx.checkTvCommand).toBe("+tv");
   });
 });
