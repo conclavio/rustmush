@@ -1772,7 +1772,7 @@ fn require_live_player(w: &World, actor: ObjId, err_msg: &str) -> Result<(), Ric
     }
 }
 
-fn decode_closed_params<T: serde::de::DeserializeOwned>(
+pub(crate) fn decode_closed_params<T: serde::de::DeserializeOwned>(
     w: &World,
     actor: ObjId,
     params: &Value,
@@ -1791,7 +1791,11 @@ fn decode_closed_params<T: serde::de::DeserializeOwned>(
     serde_json::from_value(normalized).map_err(|_| RichText::plain(err_msg))
 }
 
-fn check_keyframe_size(data: &Value, max_bytes: usize, err_msg: &str) -> Result<(), RichText> {
+pub(crate) fn check_keyframe_size(
+    data: &Value,
+    max_bytes: usize,
+    err_msg: &str,
+) -> Result<(), RichText> {
     let bytes = serde_json::to_vec(data).map_or(usize::MAX, |v| v.len());
     if bytes > max_bytes {
         return Err(RichText::plain(err_msg));
@@ -1819,6 +1823,7 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         crate::space::SPACE_COCKPIT_FEED,
         Arc::new(crate::space::commands::SpaceCockpitQuery),
     )?;
+    crate::port_industry_feed::register(reg)?;
     Ok(())
 }
 
@@ -2022,7 +2027,10 @@ fn actor_credit_balance(w: &World, actor: ObjId) -> (i64, String) {
 
 /// Resolve the market venue where `actor` can actually execute `Presence::Here`
 /// trades (`PortVenueGate` excludes hull rooms, so no hull-room fallback is used).
-fn resolve_actor_venue(w: &World, actor: ObjId) -> (Option<mush_market::MarketId>, Option<String>) {
+pub(crate) fn resolve_actor_venue(
+    w: &World,
+    actor: ObjId,
+) -> (Option<mush_market::MarketId>, Option<String>) {
     let Some(loc) = w.get(actor).and_then(|o| o.location) else {
         return (None, None);
     };
