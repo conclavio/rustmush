@@ -64166,3 +64166,137 @@ export function buildPropagationLinkScheduleRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface CampaignBoundaryFactRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignBoundaryFactRulesAdvisor {
+  namespaceName: string;
+  acceptedRevision: number;
+  requiresAppliedRootWithCanon: boolean;
+  covertStaffVisibilityReturnsNone: boolean;
+  abandonedOrForfeitedReturnsNone: boolean;
+  attributionActorIsNone: boolean;
+  rules: CampaignBoundaryFactRuleRow[];
+  status: string;
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildCampaignBoundaryFactRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignBoundaryFactRulesAdvisor {
+  const rules: CampaignBoundaryFactRuleRow[] = [
+    {
+      id: "applied_root_and_canon_commit_required",
+      label: "Applied Root Marker With Canon Commit Required",
+      valueText: "campaign.* · applied root.canon only · never Resolving status",
+      detail:
+        "Boundary facts answer only once the terminal resolution batch writes its applied root marker carrying a committed canon id, so an operation merely in resolving status remains unknown and never settles linked contracts early.",
+    },
+    {
+      id: "covert_abandoned_and_forfeited_refusals",
+      label: "Covert, Abandoned & Forfeited Refusals",
+      valueText: "Staff covert -> None · abandoned -> None · forfeit -> None",
+      detail:
+        "Covert staff-visibility operations return unknown to prevent existence or timing oracles, while abandoned operations and forfeited or conceded outcomes never satisfy resolved-operation contract facts.",
+    },
+    {
+      id: "single_revision_and_unit_attribution_bounds",
+      label: "Single-Revision Guard & Unit Attribution",
+      valueText: "Revision None | 1 only · actor: None (unit participants)",
+      detail:
+        "Because campaign root markers are written once and never amended, any named revision other than 1 is refused as stale, and resolved facts omit an individual actor because campaign participants are units.",
+    },
+  ];
+  return {
+    namespaceName: "campaign",
+    acceptedRevision: 1,
+    requiresAppliedRootWithCanon: true,
+    covertStaffVisibilityReturnsNone: true,
+    abandonedOrForfeitedReturnsNone: true,
+    attributionActorIsNone: true,
+    rules,
+    status: "campaign_boundary_fact_rules_ready",
+    statusLabel: "campaign.* · Rev 1 Guard · Applied Canon Root · Covert/Forfeit Refused",
+    advisoryNote:
+      "Campaign boundary facts answer only from an applied root marker carrying a committed canon id at revision 1, refuse covert, abandoned, and forfeited outcomes, and omit single-actor attribution.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface HousingAccessHooksRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingAccessHooksRulesAdvisor {
+  singleHookCoversMoveAndCarry: boolean;
+  neutralRefusalVariantCount: number;
+  liveTenancyGovernsOverLetLatch: boolean;
+  checksSourceForThingsNotCharacters: boolean;
+  conflictsQuarantineAndUnreadableClockFailClosed: boolean;
+  destroyedRoomWithdrawsAndPagesKeepingTenancy: boolean;
+  rules: HousingAccessHooksRuleRow[];
+  status: string;
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildHousingAccessHooksRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingAccessHooksRulesAdvisor {
+  const rules: HousingAccessHooksRuleRow[] = [
+    {
+      id: "move_carry_and_existence_hiding_refusals",
+      label: "Unified Move/Carry Hook & Existence-Hiding Refusals",
+      valueText: "MoveAttempt + CarryAttempt · 3 neutral refusal texts · abstains off-property",
+      detail:
+        "One access hook governs both movement and carry attempts with first-veto-wins enforcement, abstains on unowned rooms, and emits existence-hiding neutral refusal texts so unauthorized callers cannot probe tenancy occupancy.",
+    },
+    {
+      id: "source_check_for_things_and_live_tenancy_rule",
+      label: "Live Tenancy Gate & Asymmetric Thing Source Check",
+      valueText: "Live tenancy ignores Let/Withdrawn latch · things checked at source · people never trapped",
+      detail:
+        "Door access checks whether a live tenancy exists rather than the withdrawal service latch; teleportation and carry block moving items out of occupied nested containers while characters remain free to exit.",
+    },
+    {
+      id: "fail_closed_conflicts_destroy_gate_and_backstop",
+      label: "Fail-Closed Conflicts, Destroy Gate & Programmatic Backstop",
+      valueText: "Conflicts/quarantine/cycle/unreadable clock fail closed · property.manage inspect · room loss withdraws only",
+      detail:
+        "Room or tenancy conflicts, quarantined properties, containment cycle or depth overflow, and unreadable cadence clocks fail closed for non-staff, org inspection requires property.manage, and programmatic room loss withdraws the property while keeping tenancies intact and paging staff.",
+    },
+  ];
+  return {
+    singleHookCoversMoveAndCarry: true,
+    neutralRefusalVariantCount: 3,
+    liveTenancyGovernsOverLetLatch: true,
+    checksSourceForThingsNotCharacters: true,
+    conflictsQuarantineAndUnreadableClockFailClosed: true,
+    destroyedRoomWithdrawsAndPagesKeepingTenancy: true,
+    rules,
+    status: "housing_access_hooks_rules_ready",
+    statusLabel: "Move/Carry Hook · 3 Neutral Refusals · Live Tenancy · Fail-Closed",
+    advisoryNote:
+      "One housing hook enforces both movement and carry with three existence-hiding refusals, follows live tenancy rather than withdrawal status, blocks pulling items out without trapping characters, and fails closed on conflicts, quarantine, cycles, or unreadable clocks.",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+  };
+}

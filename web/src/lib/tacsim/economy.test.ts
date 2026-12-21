@@ -669,6 +669,8 @@ import {
   buildRollDependentFilingFenceRulesAdvisor,
   buildPropagationPrivateAccessRulesAdvisor,
   buildPropagationLinkScheduleRulesAdvisor,
+  buildCampaignBoundaryFactRulesAdvisor,
+  buildHousingAccessHooksRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14594,5 +14596,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sch.checkRelayPairCommand).toBe("+relaypair");
     expect(sch.checkRelayFleetCommand).toBe("+relayfleet");
     expect(sch.checkCreditCommand).toBe("+credit");
+  });
+
+  it("builds Wave AAG campaign boundary fact provider and housing access hooks rules advisors", () => {
+    const fct = buildCampaignBoundaryFactRulesAdvisor({});
+    expect(fct.status).toBe("campaign_boundary_fact_rules_ready");
+    expect(fct.namespaceName).toBe("campaign");
+    expect(fct.acceptedRevision).toBe(1);
+    expect(fct.requiresAppliedRootWithCanon).toBe(true);
+    expect(fct.covertStaffVisibilityReturnsNone).toBe(true);
+    expect(fct.abandonedOrForfeitedReturnsNone).toBe(true);
+    expect(fct.attributionActorIsNone).toBe(true);
+    expect(fct.rules).toHaveLength(3);
+    expect(fct.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(fct.checkCoopCommand).toBe("+coop");
+    expect(fct.checkCreditCommand).toBe("+credit");
+
+    const hok = buildHousingAccessHooksRulesAdvisor({});
+    expect(hok.status).toBe("housing_access_hooks_rules_ready");
+    expect(hok.singleHookCoversMoveAndCarry).toBe(true);
+    expect(hok.neutralRefusalVariantCount).toBe(3);
+    expect(hok.liveTenancyGovernsOverLetLatch).toBe(true);
+    expect(hok.checksSourceForThingsNotCharacters).toBe(true);
+    expect(hok.conflictsQuarantineAndUnreadableClockFailClosed).toBe(true);
+    expect(hok.destroyedRoomWithdrawsAndPagesKeepingTenancy).toBe(true);
+    expect(hok.rules).toHaveLength(3);
+    expect(hok.checkCoopCommand).toBe("+coop");
+    expect(hok.checkCreditCommand).toBe("+credit");
+    expect(hok.checkShipCommand).toBe("+ship");
   });
 });
