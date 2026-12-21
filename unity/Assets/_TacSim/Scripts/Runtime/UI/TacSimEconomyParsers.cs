@@ -32092,6 +32092,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MindTraceFeedRuleRow { Id = "connection_bound_delivery_bypasses_resume_ring", Label = "Connection-Bound Delivery Bypasses Resume Ring & Revokes on Refusal", ValueText = "Verifies (actor, lease) per physical connection · Cleared frames never retained on resume · Refusal clears selector", Detail = "Trace keyframes target the physical connection after verifying its (actor, lease) binding so reused connections never inherit another lifetime's selection; cleared frames are deliberately unretained on session resume, and any refusal revokes the prior selector." });
             return plan;
         }
+
+        public static MindStandardStarterRulesPlan BuildMindStandardStarterRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindStandardStarterRulesPlan
+            {
+                MaxStarterSourceBytes = 1024,
+                LineProfileFieldCount = 24,
+                DeclaredCoreClass = "I",
+                DefaultsCapturedWithoutClamping = true,
+                NoPrivilegedNativeFallback = true,
+                Status = "mind_standard_starter_rules_ready",
+                StatusLabel = "< 1 KiB Starter · 24 Frozen Line Fields · Class I Metered · Zero Clamping · No Native Escape",
+                AdvisoryNote = "Editable Standard starters stay under 1 KiB by calling stock::think inside Class I's ordinary metered budget with zero native escape, capturing all 24 Line profile fields as frozen plain data (presets equal profiles) and validating bounds strictly without clamping.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindStandardStarterRuleRow { Id = "compact_under_one_kib_starter_metered_under_class_one", Label = "Compact < 1 KiB Standard Starter Metered Under Class I (Zero Native Escape)", ValueText = "Source < 1,024 B · Calls stock::think(view, card, this) · Declared Class I op + helper-fee budget", Detail = "New editable Standard working copies stay under 1 KiB by delegating to stock::think inside the mind's declared Class I operation allowance and helper fees—never copying the full reference source and never invoking a privileged native escape." });
+            plan.Rules.Add(new MindStandardStarterRuleRow { Id = "twenty_four_frozen_line_profile_fields_as_plain_data", Label = "24 Frozen Line Profile Fields Captured as Plain Data (presets == profiles)", ValueText = "24 Line card fields frozen at creation · presets == profiles · empty rules map · pinned MIND_ABI", Detail = "Creating a draft captures the environment's 24 Line doctrine fields as plain immutable envelope data (with presets matching profiles, an empty rules map, and the server's MIND_ABI) so authors can edit sliders or add rules immediately." });
+            plan.Rules.Add(new MindStandardStarterRuleRow { Id = "strict_bound_validation_never_clamps_configured_defaults", Label = "Strict Envelope Bound Validation Never Clamps Configured Defaults", ValueText = "Validates schema, card defaults & draft bounds strictly · Refuses malformed configs without clamping", Detail = "Doctrine defaults from the current ReflexConfig are copied verbatim and validated against envelope bounds, refusing any malformed schema or out-of-range configuration rather than silently clamping values." });
+            return plan;
+        }
+
+        public static MindMeteredStockHelpersRulesPlan BuildMindMeteredStockHelpersRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindMeteredStockHelpersRulesPlan
+            {
+                PublicHelpersCount = 7,
+                PrivateReferenceFunctionsCount = 31,
+                TemporaryCompileFunctionCap = 40,
+                ExplicitMemoryPassingNoImplicitState = true,
+                NonemptyRulesOverrideAutoArming = true,
+                SingleCallerBudgetFailClosed = true,
+                Status = "mind_metered_stock_helpers_rules_ready",
+                StatusLabel = "7 stock:: Helpers · 31 Private Kernels (Cap 40) · OnceLock Shared · Single Caller Budget · Fail-Closed",
+                AdvisoryNote = "Seven published stock::* helpers wrap 31 private Standard kernels compiled once per process under a temporarily raised 40-function cap (restored unconditionally and fail-closed), running wholly inside the caller's single op budget, station authority, and explicit memory handoff while letting nonempty authored rules override automatic arming.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new MindMeteredStockHelpersRuleRow { Id = "seven_published_metered_stock_helpers_with_explicit_memory", Label = "7 Published Metered stock::* Helpers With Explicit Memory Passing", ValueText = "think · rules · fire_discipline · best_hostile · hold_band · steer_to · hunt (no implicit state)", Detail = "Seven public combat helpers expose Standard's modular kernels on the ordinary metered engine; stateful wrappers hold no hidden memory—authors pass their state map and assign the returned map back to this." });
+            plan.Rules.Add(new MindMeteredStockHelpersRuleRow { Id = "thirty_one_private_kernels_compiled_once_under_temp_cap_forty", Label = "31 Private Kernels Compiled Once per Process Under Restored Function Cap 40", ValueText = "31 private functions + 6 wrappers <= 40 cap · Unconditionally restores author cap · OnceLock shared module", Detail = "Trusted stock kernels compile once per process into a shared immutable module under a temporary 40-function parse cap that is unconditionally restored before any authored script compiles, failing closed if the trusted source ever drifts." });
+            plan.Rules.Add(new MindMeteredStockHelpersRuleRow { Id = "nonempty_rules_override_auto_arming_within_single_caller_budget", Label = "Memoized stock::rules() Auto-Arming Handoff Inside Caller Budget", ValueText = "Volatile impure sampler charges once · Nonempty rules own auto-fire · Same op budget, authority & 16-intent cap", Detail = "Calling stock::rules() samples once per think without constant folding so a nonempty frozen authored program takes over automatic firing policy, while every helper operation stays inside the caller's single op budget, station authority, and intent limit." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44502,5 +44547,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class MindStandardStarterRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindStandardStarterRulesPlan
+    {
+        public int MaxStarterSourceBytes = 1024;
+        public int LineProfileFieldCount = 24;
+        public string DeclaredCoreClass = "I";
+        public bool DefaultsCapturedWithoutClamping = true;
+        public bool NoPrivilegedNativeFallback = true;
+        public List<MindStandardStarterRuleRow> Rules { get; } = new List<MindStandardStarterRuleRow>();
+        public string Status = "mind_standard_starter_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class MindMeteredStockHelpersRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindMeteredStockHelpersRulesPlan
+    {
+        public int PublicHelpersCount = 7;
+        public int PrivateReferenceFunctionsCount = 31;
+        public int TemporaryCompileFunctionCap = 40;
+        public bool ExplicitMemoryPassingNoImplicitState = true;
+        public bool NonemptyRulesOverrideAutoArming = true;
+        public bool SingleCallerBudgetFailClosed = true;
+        public List<MindMeteredStockHelpersRuleRow> Rules { get; } = new List<MindMeteredStockHelpersRuleRow>();
+        public string Status = "mind_metered_stock_helpers_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

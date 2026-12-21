@@ -473,6 +473,8 @@ import {
   buildArenaAtomicMidFieldJoinRulesAdvisor,
   buildMindStationVerbsRulesAdvisor,
   buildMindTraceFeedRulesAdvisor,
+  buildMindStandardStarterRulesAdvisor,
+  buildMindMeteredStockHelpersRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11310,5 +11312,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(trc.checkMindsCommand).toBe("+minds");
     expect(trc.checkPlansCommand).toBe("+sortie/plans");
     expect(trc.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave WM: exposes compact standard mind starter (< 1 KiB, 24 Line fields, Class I) and metered stock::* helpers (7 public, 31 private, cap 40) rules", () => {
+    // 1. Compact Editable Standard Starter
+    const str = buildMindStandardStarterRulesAdvisor({});
+    expect(str.status).toBe("mind_standard_starter_rules_ready");
+    expect(str.maxStarterSourceBytes).toBe(1024);
+    expect(str.lineProfileFieldCount).toBe(24);
+    expect(str.declaredCoreClass).toBe("I");
+    expect(str.defaultsCapturedWithoutClamping).toBe(true);
+    expect(str.noPrivilegedNativeFallback).toBe(true);
+    expect(str.rules).toHaveLength(3);
+    expect(str.checkMindsCommand).toBe("+minds");
+    expect(str.checkPlansCommand).toBe("+sortie/plans");
+    expect(str.checkCoreCommand).toBe("+core");
+
+    // 2. Metered stock::* Combat Helpers
+    const stk = buildMindMeteredStockHelpersRulesAdvisor({});
+    expect(stk.status).toBe("mind_metered_stock_helpers_rules_ready");
+    expect(stk.publicHelpersCount).toBe(7);
+    expect(stk.privateReferenceFunctionsCount).toBe(31);
+    expect(stk.temporaryCompileFunctionCap).toBe(40);
+    expect(stk.explicitMemoryPassingNoImplicitState).toBe(true);
+    expect(stk.nonemptyRulesOverrideAutoArming).toBe(true);
+    expect(stk.singleCallerBudgetFailClosed).toBe(true);
+    expect(stk.rules).toHaveLength(3);
+    expect(stk.checkMindsCommand).toBe("+minds");
+    expect(stk.checkCoreCommand).toBe("+core");
+    expect(stk.checkPlansCommand).toBe("+sortie/plans");
   });
 });

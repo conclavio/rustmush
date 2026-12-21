@@ -548,6 +548,8 @@
     buildArenaAtomicMidFieldJoinRulesAdvisor,
     buildMindStationVerbsRulesAdvisor,
     buildMindTraceFeedRulesAdvisor,
+    buildMindStandardStarterRulesAdvisor,
+    buildMindMeteredStockHelpersRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4104,6 +4106,12 @@
   );
   const liveMindTraceFeedRules = $derived(
     buildMindTraceFeedRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindStandardStarterRules = $derived(
+    buildMindStandardStarterRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindMeteredStockHelpersRules = $derived(
+    buildMindMeteredStockHelpersRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22463,6 +22471,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindTraceFeedRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Compact Editable Standard Starter (&lt; 1 KiB, 24 Line Fields, Class I)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindStandardStarterRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindStandardStarterRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindStandardStarterRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="compact editable standard mind starter under 1 kib 24 frozen line profile fields class one metered and zero clamping rules">
+                  <div class="order-card-head">
+                    <strong>Standard Starter</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindStandardStarterRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindStandardStarterRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Metered stock::* Combat Helper Surface (7 Wrappers, 31 Private Kernels)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindMeteredStockHelpersRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindMeteredStockHelpersRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindMeteredStockHelpersRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="metered stock combat helper surface 7 public wrappers 31 private kernels cap 40 oncelock shared single caller budget and fail closed rules">
+                  <div class="order-card-head">
+                    <strong>Metered Stock Helpers</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindMeteredStockHelpersRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindMeteredStockHelpersRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
