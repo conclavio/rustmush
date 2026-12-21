@@ -738,6 +738,8 @@
     buildOrgBootPolarityRulesAdvisor,
     buildHousingAssessTickRulesAdvisor,
     buildCampaignOperationsTickRulesAdvisor,
+    buildCampaignDefenderNoticeRulesAdvisor,
+    buildHousingOfflineNoticeQueueRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4864,6 +4866,12 @@
   );
   const liveCampaignOperationsTickRules = $derived(
     buildCampaignOperationsTickRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignDefenderNoticeRules = $derived(
+    buildCampaignDefenderNoticeRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHousingOfflineNoticeQueueRules = $derived(
+    buildHousingOfflineNoticeQueueRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27783,6 +27791,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignOperationsTickRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Campaign Defender Notice Push &amp; Rate-Limit Seam (256 Cap · 32/Hr)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignDefenderNoticeRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignDefenderNoticeRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignDefenderNoticeRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign defender notice push max 256 live defenders 32 per hour issuer cap pushes once on activation covert operations silent and never leaks objective stakes roster or bond">
+                  <div class="order-card-head">
+                    <strong>Defender Notice Push</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignDefenderNoticeRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignDefenderNoticeRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Housing Offline Private Notice Queue &amp; Reconnect Drain (32 FIFO · 240 B)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHousingOfflineNoticeQueueRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingOfflineNoticeQueueRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHousingOfflineNoticeQueueRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="housing offline private notice queue max 32 pending notices fifo 240 byte safe char clamping deduplicates retries and deletes kv document on reconnect leaving zero husks">
+                  <div class="order-card-head">
+                    <strong>Offline Notice Queue</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHousingOfflineNoticeQueueRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHousingOfflineNoticeQueueRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
