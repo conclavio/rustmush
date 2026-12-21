@@ -30000,6 +30000,51 @@ namespace TacSim.UI
             plan.Rules.Add(new PassengerBilateralEscrowRuleRow { Id = "two_branch_bilateral_escrow_contract_zero_direct_model_transfers", Label = "2-Branch Bilateral Escrow Contract — No Model Action Moves Money Directly", ValueText = "2 exact-fare branches (delivery -> captain payee · canceled -> refund to purse) · zero direct model transfers", Detail = "Passenger fares settle strictly through an economy bilateral escrow contract paying the exact escrowed amount to the captain's payee on delivery or refunding the traveler's purse on cancellation—no NPC or model action ever transfers credits directly." });
             return plan;
         }
+
+        public static BlockClaimTenureLogRulesPlan BuildBlockClaimTenureLogRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BlockClaimTenureLogRulesPlan
+            {
+                ClaimsFamilyId = "tacsim.claims",
+                MaxClaimLogRowsPerSite = 16,
+                PaperStatesCount = 2,
+                ZeroDepositCountOrReserveLeakedPublicly = true,
+                UnreadableClaimLogDropsWithoutBlocking = true,
+                Status = "block_claim_tenure_log_rules_ready",
+                StatusLabel = "tacsim.claims ({site}/{a..p}) · Zero Deposit Leak · Lapsing = Open Ground · Non-Blocking 16-Row Log",
+                AdvisoryNote = "Public block tenure (tacsim.claims, 16 blocks A–P) tracks claims and Contested/Suspended papers atomically alongside industry claims with zero deposit-count or reserve leaks, opens lapsing blocks to mining, and keeps the 16-row ClaimLog non-blocking via canon and idempotency guards.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new BlockClaimTenureLogRuleRow { Id = "single_public_block_tenure_family_zero_deposit_or_reserve_leak", Label = "Single Public tacsim.claims Tenure Record — Zero Deposit Count or Reserve Leak", ValueText = "Key {site}/{a..p} · schema 1 · written atomically with industry claims · barren & ore blocks read alike", Detail = "tacsim.claims stores each block's public claim and optional third-party paper (Contested bars nothing; Suspended set by Registrar) atomically beside industry deposit authorization without ever exposing deposit counts or reserve tonnages." });
+            plan.Rules.Add(new BlockClaimTenureLogRuleRow { Id = "lapsing_term_open_ground_and_two_claim_account_key", Label = "Expired-Unlapsed Blocks Open to Mining & Player Claims Keyed by Gateway Account", ValueText = "live (term_end >= now) vs lapsing (term_end < now, open ground) · player claims carry account key", Detail = "Once term_end_ic passes before the clerk records a lapse, the claim reads as lapsing and the mining gate treats the block as open ground; player claims bind the holder's gateway account for the two-claim cap while organization seeds carry none." });
+            plan.Rules.Add(new BlockClaimTenureLogRuleRow { Id = "non_blocking_sixteen_row_claim_log_with_idempotent_refunds", Label = "16-Row Site ClaimLog Drops Loudly Without Blocking — Idempotent Refunds & Canon Guards", ValueText = "MAX_CLAIM_LOG_ROWS = 16 · unreadable log paged once & dropped · idempotency prevents double refunds", Detail = "The per-site ClaimLog (up to 16 block rows) records clerk lapses, contest-loser RefundOwed payouts, and adjudication contracts; if unreadable it drops cleanly without stalling the clerk because canon sources and payment idempotency keys guard every retry." });
+            return plan;
+        }
+
+        public static PortSecurityProvenOffensesRulesPlan BuildPortSecurityProvenOffensesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortSecurityProvenOffensesRulesPlan
+            {
+                FinePickupMajorCredits = 500,
+                FineScrapMajorCredits = 2000,
+                FineRecoveryMajorCredits = 5000,
+                WitnessReportSightIcSeconds = 86400,
+                ReporterRewardPermille = 200,
+                UnpaidFineGraceIcDays = 28,
+                Status = "port_security_proven_offenses_rules_ready",
+                StatusLabel = "500/2k/5k cr Salvage Fines · 200‰ Reward (24 h Sight) · Polity-Only Scope · 28 d Grace -> Quarantine",
+                AdvisoryNote = "Port security enforces proven salvage offenses (500 cr pickup, 2,000 cr scrap, 5,000 cr recovery; 24 IC h witness sight window; 200‰ reporter share) strictly at ports held de facto by the proving polity against the hull's pilot or organization, quarantining departures past 28 IC days of unpaid debt grace.",
+                CheckSalvageCommand = "+salvage",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new PortSecurityProvenOffensesRuleRow { Id = "proven_offenses_salvage_fine_schedule_and_twenty_percent_reporter_reward", Label = "Salvage Fine Schedule (500 / 2,000 / 5,000 cr) & 200‰ Witness Reporter Reward", ValueText = "Pickup 500 cr · Scrap 2,000 cr · Recovery 5,000 cr · 86,400 IC s sight window · 200‰ (20%) reward", Detail = "Site unlawful rows become enforceable only once proven (contest vacation or witness report with own evidence within 86,400 IC s / 24 IC h, self-reports blocked), fining 500 cr for pickup, 2,000 cr for scrap, and 5,000 cr for recovery while paying reporters 200‰ of collected fines." });
+            plan.Rules.Add(new PortSecurityProvenOffensesRuleRow { Id = "de_facto_polity_jurisdiction_and_pilot_or_org_answerer", Label = "Polity-Scoped Jurisdiction (Wanted at Ceres Is Clean at Stickney) & Pilot/Org Answerer", ValueText = "Binds only at ports held de facto by proving polity · pilot or owning org answers (never crew/passengers)", Detail = "Proven offenses enforce strictly at ports held de facto by the polity that proved them—leaving unrelated polities clean—and bind the docking hull's pilot or owning organization, never passengers or hired crew members." });
+            plan.Rules.Add(new PortSecurityProvenOffensesRuleRow { Id = "twenty_eight_ic_day_grace_quarantine_and_durable_replay_dedup", Label = "28 IC-Day Fine Debt Grace Before Polity Port Quarantine & Durable Replay Dedup", ValueText = "Paid on dock if covered else 28 IC d debt grace -> quarantined at polity ports · durable proven marks", Detail = "Unpaid fines settle immediately on docking when covered or stand as a one-term debt with 28 IC days grace before quarantining the hull from lifting at that polity's ports until paid, while durable proven_unlawful marks block duplicate re-reports across restarts." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40140,6 +40185,55 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckPassageCommand = "+passage";
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class BlockClaimTenureLogRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BlockClaimTenureLogRulesPlan
+    {
+        public string ClaimsFamilyId = "tacsim.claims";
+        public int MaxClaimLogRowsPerSite = 16;
+        public int PaperStatesCount = 2;
+        public bool ZeroDepositCountOrReserveLeakedPublicly = true;
+        public bool UnreadableClaimLogDropsWithoutBlocking = true;
+        public List<BlockClaimTenureLogRuleRow> Rules { get; } = new List<BlockClaimTenureLogRuleRow>();
+        public string Status = "block_claim_tenure_log_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class PortSecurityProvenOffensesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortSecurityProvenOffensesRulesPlan
+    {
+        public int FinePickupMajorCredits = 500;
+        public int FineScrapMajorCredits = 2000;
+        public int FineRecoveryMajorCredits = 5000;
+        public int WitnessReportSightIcSeconds = 86400;
+        public int ReporterRewardPermille = 200;
+        public int UnpaidFineGraceIcDays = 28;
+        public List<PortSecurityProvenOffensesRuleRow> Rules { get; } = new List<PortSecurityProvenOffensesRuleRow>();
+        public string Status = "port_security_proven_offenses_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
         public string CheckShipCommand = "+ship";
         public string CheckCreditCommand = "+credit";
     }

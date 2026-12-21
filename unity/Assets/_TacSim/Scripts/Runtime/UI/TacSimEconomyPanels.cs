@@ -2121,6 +2121,15 @@ namespace TacSim.UI
         private Button _psgEcoCreditBtn;
         public HaulStorefrontAskSquaringRulesPlan LatestHaulStorefrontAskSquaringRules { get; private set; }
         public PassengerBilateralEscrowRulesPlan LatestPassengerBilateralEscrowRules { get; private set; }
+        // Wave UU (PR 182): Block-Level Claim Tenure Log + Port Security Proven Offenses & Quarantine
+        private Button _blkTenChartBtn;
+        private Button _blkTenSurveyBtn;
+        private Button _blkTenTvBtn;
+        private Button _prtSecSalvageBtn;
+        private Button _prtSecShipBtn;
+        private Button _prtSecCreditBtn;
+        public BlockClaimTenureLogRulesPlan LatestBlockClaimTenureLogRules { get; private set; }
+        public PortSecurityProvenOffensesRulesPlan LatestPortSecurityProvenOffensesRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4279,6 +4288,12 @@ namespace TacSim.UI
                 "psg_eco_passage" => _psgEcoPassageBtn,
                 "psg_eco_ship" => _psgEcoShipBtn,
                 "psg_eco_credit" => _psgEcoCreditBtn,
+                "blk_ten_chart" => _blkTenChartBtn,
+                "blk_ten_survey" => _blkTenSurveyBtn,
+                "blk_ten_tv" => _blkTenTvBtn,
+                "prt_sec_salvage" => _prtSecSalvageBtn,
+                "prt_sec_ship" => _prtSecShipBtn,
+                "prt_sec_credit" => _prtSecCreditBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6902,6 +6917,14 @@ namespace TacSim.UI
             _psgEcoPassageBtn = null;
             _psgEcoShipBtn = null;
             _psgEcoCreditBtn = null;
+            LatestBlockClaimTenureLogRules = null;
+            LatestPortSecurityProvenOffensesRules = null;
+            _blkTenChartBtn = null;
+            _blkTenSurveyBtn = null;
+            _blkTenTvBtn = null;
+            _prtSecSalvageBtn = null;
+            _prtSecShipBtn = null;
+            _prtSecCreditBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13052,6 +13075,14 @@ namespace TacSim.UI
             _psgEcoPassageBtn = null;
             _psgEcoShipBtn = null;
             _psgEcoCreditBtn = null;
+            LatestBlockClaimTenureLogRules = null;
+            LatestPortSecurityProvenOffensesRules = null;
+            _blkTenChartBtn = null;
+            _blkTenSurveyBtn = null;
+            _blkTenTvBtn = null;
+            _prtSecSalvageBtn = null;
+            _prtSecShipBtn = null;
+            _prtSecCreditBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20309,6 +20340,37 @@ namespace TacSim.UI
                 SetRect(_psgEcoShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _psgEcoCreditBtn = CreateButton(psgcUt.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psgCreditCmdUt));
                 SetRect(_psgEcoCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UU (PR 182): Block-Level Claim Tenure Log + Port Security Proven Offenses & Quarantine
+                LatestBlockClaimTenureLogRules = TacSimEconomyParsers.BuildBlockClaimTenureLogRulesAdvisor(tradeForIndustry);
+                var tenUu = LatestBlockClaimTenureLogRules;
+                var tencUu = CreateCardRow(_industryOrderCardsRoot, "BlockClaimTenureLogCard", new Color(0.18f, 0.24f, 0.20f, 0.96f), 40f);
+                var tenlUu = CreateText(tencUu.transform, $"[CLAIM TENURE: {tenUu.StatusLabel}] {tenUu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(tenlUu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string tenChartCmdUu = tenUu.CheckGroundChartCommand;
+                string tenSurveyCmdUu = tenUu.CheckSurveyCommand;
+                string tenTvCmdUu = tenUu.CheckTvCommand;
+                _blkTenChartBtn = CreateButton(tencUu.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(tenChartCmdUu));
+                SetRect(_blkTenChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _blkTenSurveyBtn = CreateButton(tencUu.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tenSurveyCmdUu));
+                SetRect(_blkTenSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _blkTenTvBtn = CreateButton(tencUu.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tenTvCmdUu));
+                SetRect(_blkTenTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortSecurityProvenOffensesRules = TacSimEconomyParsers.BuildPortSecurityProvenOffensesRulesAdvisor(tradeForIndustry);
+                var secUu = LatestPortSecurityProvenOffensesRules;
+                var seccUu = CreateCardRow(_industryOrderCardsRoot, "PortSecurityProvenOffensesCard", new Color(0.26f, 0.16f, 0.18f, 0.96f), 40f);
+                var seclUu = CreateText(seccUu.transform, $"[PORT SECURITY: {secUu.StatusLabel}] {secUu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(seclUu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string secSalvageCmdUu = secUu.CheckSalvageCommand;
+                string secShipCmdUu = secUu.CheckShipCommand;
+                string secCreditCmdUu = secUu.CheckCreditCommand;
+                _prtSecSalvageBtn = CreateButton(seccUu.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(secSalvageCmdUu));
+                SetRect(_prtSecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtSecShipBtn = CreateButton(seccUu.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(secShipCmdUu));
+                SetRect(_prtSecShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtSecCreditBtn = CreateButton(seccUu.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(secCreditCmdUu));
+                SetRect(_prtSecCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

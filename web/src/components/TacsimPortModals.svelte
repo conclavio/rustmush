@@ -460,6 +460,8 @@
     buildSortieFieldWorkReceiptsRulesAdvisor,
     buildHaulStorefrontAskSquaringRulesAdvisor,
     buildPassengerBilateralEscrowRulesAdvisor,
+    buildBlockClaimTenureLogRulesAdvisor,
+    buildPortSecurityProvenOffensesRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3752,6 +3754,12 @@
   );
   const livePassengerBilateralEscrowRules = $derived(
     buildPassengerBilateralEscrowRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBlockClaimTenureLogRules = $derived(
+    buildBlockClaimTenureLogRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortSecurityProvenOffensesRules = $derived(
+    buildPortSecurityProvenOffensesRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19999,6 +20007,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePassengerBilateralEscrowRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Block-Level Claim Tenure &amp; Non-Blocking ClaimLog Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBlockClaimTenureLogRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBlockClaimTenureLogRules.checkSurveyCommand)}>
+                      Survey Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBlockClaimTenureLogRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="block level claim tenure tacsim claims zero deposit count leak lapsing open ground and non blocking sixteen row claim log rules">
+                  <div class="order-card-head">
+                    <strong>Block Claim Tenure &amp; Log</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBlockClaimTenureLogRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBlockClaimTenureLogRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Security Proven Offenses, Fines, 200‰ Reward &amp; Quarantine</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortSecurityProvenOffensesRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortSecurityProvenOffensesRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortSecurityProvenOffensesRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port security proven offenses salvage fines 500 2000 5000 credits 200 permille reward polity scope and 28 day grace quarantine rules">
+                  <div class="order-card-head">
+                    <strong>Port Security &amp; Quarantine</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortSecurityProvenOffensesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortSecurityProvenOffensesRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
