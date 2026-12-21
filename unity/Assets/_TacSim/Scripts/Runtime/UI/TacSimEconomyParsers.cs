@@ -36470,6 +36470,51 @@ namespace TacSim.UI
             plan.Rules.Add(new RollClosedServiceGuardsRuleRow { Id = "zero_generic_service_authority_or_current_rights_bypass", Label = "Zero Generic Service Authority Or Current-Rights Bypass Path", ValueText = "No wildcard service authority · No current-rights bypass · Fail-closed check", Detail = "Refusing any generic service authority or current-rights shortcut ensures every Roll capability guard fails closed unless the exact underlying workflow intent remains live." });
             return plan;
         }
+
+        public static RollRegistryInspectionCapabilitiesRulesPlan BuildRollRegistryInspectionCapabilitiesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollRegistryInspectionCapabilitiesRulesPlan
+            {
+                DistinctCapabilitiesCount = 5,
+                ActionOwner = "tacsim",
+                InspectionFamily = "roll_registry_inspections",
+                ClaimFamily = "roll_mind_claims",
+                InspectionIsReadOnlyOneWriteNeverSeizesOrRevokes = true,
+                NoRegistryCapabilityImpliesAnyOther = true,
+                Status = "roll_registry_inspection_capabilities_rules_ready",
+                StatusLabel = "5 Disjoint Registry Caps · tacsim Action / Roll Writer · Read-Only Single Write",
+                AdvisoryNote = "Registry hull inspection separates five disjoint Org capabilities (inspect, fine, seize, forfeit, claims) so none implies another, pairing tacsim's hull read action with Roll's InspectionWriter for a read-only single-write observation.",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new RollRegistryInspectionCapabilitiesRuleRow { Id = "five_disjoint_registry_capabilities_never_implied_by_another", Label = "Five Disjoint Registry Capabilities - No Grant Implies Another", ValueText = "5 capabilities: inspect · fine · seize · forfeit · claims (all roll.registry.*)", Detail = "Registry authority splits across five independent Org capabilities (roll.registry.inspect, fine, seize, forfeit, claims), each observed live by its own twin on the inspection scope and never implied by another grant." });
+            plan.Rules.Add(new RollRegistryInspectionCapabilitiesRuleRow { Id = "split_tacsim_action_owner_and_roll_inspection_writer_record_family", Label = "Split Action Ownership: tacsim Reads Hull Facts While Roll Owns Writer & Family", ValueText = "Action owner tacsim · Family roll_registry_inspections · Delegated InspectionWriter", Detail = "Because only tacsim reads live hull core, provenance, and open-trip seal facts, tacsim owns the inspection action while Roll owns the authority policy, record family, and delegated InspectionWriter." });
+            plan.Rules.Add(new RollRegistryInspectionCapabilitiesRuleRow { Id = "read_only_single_write_inspection_grants_revokes_and_seizes_nothing", Label = "Read-Only Single-Write Inspection Grants, Revokes, Recalls & Seizes Nothing", ValueText = "One write per inspection · Zero state enforcement · Separate roll_mind_claims ring", Detail = "Recording a hull inspection commits one observation row under the asking operator with zero side effects - never granting, revoking, recalling, moving, or seizing hardware - alongside a separate quirk claims ring." });
+            return plan;
+        }
+
+        public static RollDependentParentRightsRulesPlan BuildRollDependentParentRightsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollDependentParentRightsRulesPlan
+            {
+                ParentOperationsCount = 8,
+                ParentRightsArmsCount = 3,
+                ExistingPaidCustomerAccessSurvivesIssuerParentLoss = true,
+                ChildWindowBoundedByParentTermAndGraceEnds = true,
+                IssuingDuringParentGraceNeverFabricatesActiveTerm = true,
+                Status = "roll_dependent_parent_rights_rules_ready",
+                StatusLabel = "8 Ops · 3 Parent Rights · Paid Customers Spared · Child <= Parent Term & Grace",
+                AdvisoryNote = "Dependent mind rights separate 8 parent operations across 3 standing arms: parent loss blocks issuer actions while sparing existing paid customers, child windows clamp strictly within parent term and grace ends, and parent-Grace issues never fabricate Active terms.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new RollDependentParentRightsRuleRow { Id = "parent_right_loss_blocks_owner_operations_while_sparing_existing_paid_customers", Label = "Parent-Right Loss Blocks Owner Actions While Sparing Existing Paid Customers", ValueText = "8 ParentOperation arms · 3 ParentRights arms · ExistingPaidSeal/Source survive", Detail = "When a derivative issuer loses immediate parent rights, owner actions (seal, file, source, new sale, paid renewal, attestation) are blocked while already-paid customers keep their ExistingPaidSeal and ExistingPaidSource rights." });
+            plan.Rules.Add(new RollDependentParentRightsRuleRow { Id = "dependent_child_term_and_grace_clamped_to_parent_window_bounds", Label = "Dependent Child Windows Clamp Both Term & Grace Ends To Parent Bounds", ValueText = "Child term_end <= parent.term_end · Child grace_end <= parent.grace_end", Detail = "Newly attested dependent owner windows clamp both term_end and grace_end against the resolved parent window; restoring parent rights reopens the fence without ever extending an existing child term." });
+            plan.Rules.Add(new RollDependentParentRightsRuleRow { Id = "filing_during_parent_grace_preserves_real_dates_without_active_fabrication", Label = "Issuing During Parent Grace Preserves Real Origin & Never Fabricates Active Term", ValueText = "Parent Grace -> child born in Grace · Refuses zero remaining grace · Pure policy data", Detail = "Issuing a dependent window during parent Grace retains the parent's real eligibility start and term end at actual issue time, refusing zero-remaining-grace windows and never manufacturing an Active interval." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53626,5 +53671,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class RollRegistryInspectionCapabilitiesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollRegistryInspectionCapabilitiesRulesPlan
+    {
+        public int DistinctCapabilitiesCount = 5;
+        public string ActionOwner = "tacsim";
+        public string InspectionFamily = "roll_registry_inspections";
+        public string ClaimFamily = "roll_mind_claims";
+        public bool InspectionIsReadOnlyOneWriteNeverSeizesOrRevokes = true;
+        public bool NoRegistryCapabilityImpliesAnyOther = true;
+        public List<RollRegistryInspectionCapabilitiesRuleRow> Rules { get; } = new List<RollRegistryInspectionCapabilitiesRuleRow>();
+        public string Status = "roll_registry_inspection_capabilities_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class RollDependentParentRightsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollDependentParentRightsRulesPlan
+    {
+        public int ParentOperationsCount = 8;
+        public int ParentRightsArmsCount = 3;
+        public bool ExistingPaidCustomerAccessSurvivesIssuerParentLoss = true;
+        public bool ChildWindowBoundedByParentTermAndGraceEnds = true;
+        public bool IssuingDuringParentGraceNeverFabricatesActiveTerm = true;
+        public List<RollDependentParentRightsRuleRow> Rules { get; } = new List<RollDependentParentRightsRuleRow>();
+        public string Status = "roll_dependent_parent_rights_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
     }
 }

@@ -63394,3 +63394,129 @@ export function buildRollClosedServiceGuardsRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface RollRegistryInspectionCapabilitiesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollRegistryInspectionCapabilitiesRulesPlan {
+  distinctCapabilitiesCount: number;
+  actionOwner: string;
+  inspectionFamily: string;
+  claimFamily: string;
+  inspectionIsReadOnlyOneWriteNeverSeizesOrRevokes: boolean;
+  noRegistryCapabilityImpliesAnyOther: boolean;
+  rules: RollRegistryInspectionCapabilitiesRuleRow[];
+  status: "roll_registry_inspection_capabilities_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMindsCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRollRegistryInspectionCapabilitiesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollRegistryInspectionCapabilitiesRulesPlan {
+  const rules: RollRegistryInspectionCapabilitiesRuleRow[] = [
+    {
+      id: "five_disjoint_registry_capabilities_never_implied_by_another",
+      label: "Five Disjoint Registry Capabilities — No Grant Implies Another",
+      valueText: "5 capabilities: inspect · fine · seize · forfeit · claims (all roll.registry.*)",
+      detail: "Registry authority splits across five independent Org capabilities (roll.registry.inspect, fine, seize, forfeit, claims), each observed live by its own twin on the inspection scope and never implied by another grant.",
+    },
+    {
+      id: "split_tacsim_action_owner_and_roll_inspection_writer_record_family",
+      label: "Split Action Ownership: tacsim Reads Hull Facts While Roll Owns Writer & Family",
+      valueText: "Action owner tacsim · Family roll_registry_inspections · Delegated InspectionWriter",
+      detail: "Because only tacsim reads live hull core, provenance, and open-trip seal facts, tacsim owns the inspection action while Roll owns the authority policy, record family, and delegated InspectionWriter.",
+    },
+    {
+      id: "read_only_single_write_inspection_grants_revokes_and_seizes_nothing",
+      label: "Read-Only Single-Write Inspection Grants, Revokes, Recalls & Seizes Nothing",
+      valueText: "One write per inspection · Zero state enforcement · Separate roll_mind_claims ring",
+      detail: "Recording a hull inspection commits one observation row under the asking operator with zero side effects — never granting, revoking, recalling, moving, or seizing hardware — alongside a separate quirk claims ring.",
+    },
+  ];
+  return {
+    distinctCapabilitiesCount: 5,
+    actionOwner: "tacsim",
+    inspectionFamily: "roll_registry_inspections",
+    claimFamily: "roll_mind_claims",
+    inspectionIsReadOnlyOneWriteNeverSeizesOrRevokes: true,
+    noRegistryCapabilityImpliesAnyOther: true,
+    rules,
+    status: "roll_registry_inspection_capabilities_rules_ready",
+    statusLabel: "5 Disjoint Registry Caps · tacsim Action / Roll Writer · Read-Only Single Write",
+    advisoryNote:
+      "Registry hull inspection separates five disjoint Org capabilities (inspect, fine, seize, forfeit, claims) so none implies another, pairing tacsim's hull read action with Roll's InspectionWriter for a read-only single-write observation.",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface RollDependentParentRightsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollDependentParentRightsRulesPlan {
+  parentOperationsCount: number;
+  parentRightsArmsCount: number;
+  existingPaidCustomerAccessSurvivesIssuerParentLoss: boolean;
+  childWindowBoundedByParentTermAndGraceEnds: boolean;
+  issuingDuringParentGraceNeverFabricatesActiveTerm: boolean;
+  rules: RollDependentParentRightsRuleRow[];
+  status: "roll_dependent_parent_rights_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildRollDependentParentRightsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollDependentParentRightsRulesPlan {
+  const rules: RollDependentParentRightsRuleRow[] = [
+    {
+      id: "parent_right_loss_blocks_owner_operations_while_sparing_existing_paid_customers",
+      label: "Parent-Right Loss Blocks Owner Actions While Sparing Existing Paid Customers",
+      valueText: "8 ParentOperation arms · 3 ParentRights arms · ExistingPaidSeal/Source survive",
+      detail: "When a derivative issuer loses immediate parent rights, owner actions (seal, file, source, new sale, paid renewal, attestation) are blocked while already-paid customers keep their ExistingPaidSeal and ExistingPaidSource rights.",
+    },
+    {
+      id: "dependent_child_term_and_grace_clamped_to_parent_window_bounds",
+      label: "Dependent Child Windows Clamp Both Term & Grace Ends To Parent Bounds",
+      valueText: "Child term_end <= parent.term_end · Child grace_end <= parent.grace_end",
+      detail: "Newly attested dependent owner windows clamp both term_end and grace_end against the resolved parent window; restoring parent rights reopens the fence without ever extending an existing child term.",
+    },
+    {
+      id: "filing_during_parent_grace_preserves_real_dates_without_active_fabrication",
+      label: "Issuing During Parent Grace Preserves Real Origin & Never Fabricates Active Term",
+      valueText: "Parent Grace -> child born in Grace · Refuses zero remaining grace · Pure policy data",
+      detail: "Issuing a dependent window during parent Grace retains the parent's real eligibility start and term end at actual issue time, refusing zero-remaining-grace windows and never manufacturing an Active interval.",
+    },
+  ];
+  return {
+    parentOperationsCount: 8,
+    parentRightsArmsCount: 3,
+    existingPaidCustomerAccessSurvivesIssuerParentLoss: true,
+    childWindowBoundedByParentTermAndGraceEnds: true,
+    issuingDuringParentGraceNeverFabricatesActiveTerm: true,
+    rules,
+    status: "roll_dependent_parent_rights_rules_ready",
+    statusLabel: "8 Ops · 3 Parent Rights · Paid Customers Spared · Child <= Parent Term & Grace",
+    advisoryNote:
+      "Dependent mind rights separate 8 parent operations across 3 standing arms: parent loss blocks issuer actions while sparing existing paid customers, child windows clamp strictly within parent term and grace ends, and parent-Grace issues never fabricate Active terms.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}
