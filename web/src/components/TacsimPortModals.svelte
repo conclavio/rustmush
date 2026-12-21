@@ -688,6 +688,8 @@
     buildInventoryIndivisibleLotHoldRulesAdvisor,
     buildIndustryCompositionSeamsRulesAdvisor,
     buildIndustryPreparedProviderRulesAdvisor,
+    buildInventoryCoreInputCustodyRulesAdvisor,
+    buildEconomyIdempotencyBloomRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4664,6 +4666,12 @@
   );
   const liveIndustryPreparedProviderRules = $derived(
     buildIndustryPreparedProviderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryCoreInputCustodyRules = $derived(
+    buildInventoryCoreInputCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyIdempotencyBloomRules = $derived(
+    buildEconomyIdempotencyBloomRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26383,6 +26391,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryPreparedProviderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Core-Integration Physical Input Custody (3 v1 Actions · 8,192 Ops · 3 Hold Layers)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryCoreInputCustodyRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryCoreInputCustodyRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryCoreInputCustodyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="core integration physical input custody three v1 industry actions 8192 operations 12 kib op 16 kib envelope three stacked hold layers and quantity only proof boundary">
+                  <div class="order-card-head">
+                    <strong>Core Input Custody</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryCoreInputCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryCoreInputCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Scalable Idempotency Bloom Filter (Format 1 · 65,536 Slice · 20 Bits · 14 Hashes)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyIdempotencyBloomRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyIdempotencyBloomRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyIdempotencyBloomRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy scalable idempotency bloom filter format one 65536 first slice 20 bits per key 14 deterministic sha256 double hashes and never forgets posted keys">
+                  <div class="order-card-head">
+                    <strong>Idempotency Bloom Filter</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyIdempotencyBloomRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyIdempotencyBloomRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

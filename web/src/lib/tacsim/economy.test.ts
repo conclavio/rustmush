@@ -613,6 +613,8 @@ import {
   buildInventoryIndivisibleLotHoldRulesAdvisor,
   buildIndustryCompositionSeamsRulesAdvisor,
   buildIndustryPreparedProviderRulesAdvisor,
+  buildInventoryCoreInputCustodyRulesAdvisor,
+  buildEconomyIdempotencyBloomRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13672,5 +13674,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prv.checkWorksCommand).toBe("+works");
     expect(prv.checkSurveyCommand).toBe("+survey");
     expect(prv.checkYardCommand).toBe("+yard");
+  });
+
+  it("Wave ZE: exposes Core-Integration Input Custody and Scalable Idempotency Bloom Filter rules", () => {
+    // 1. Exact Core-Integration Physical Input Custody
+    const cin = buildInventoryCoreInputCustodyRulesAdvisor({});
+    expect(cin.status).toBe("inventory_core_input_custody_rules_ready");
+    expect(cin.pinnedIndustryActionsCount).toBe(3);
+    expect(cin.maxOperations).toBe(8192);
+    expect(cin.maxOperationBytes).toBe(12288);
+    expect(cin.maxEnvelopeBytes).toBe(16384);
+    expect(cin.errorVariantsCount).toBe(4);
+    expect(cin.stackedLotHoldLayersCount).toBe(3);
+    expect(cin.inventoryProvesQuantityIdentityHistoryNotCertOrPayment).toBe(true);
+    expect(cin.ordinaryQuantityDelegatesNeverAcquireCoreInputs).toBe(true);
+    expect(cin.rules).toHaveLength(3);
+    expect(cin.checkCoreCommand).toBe("+core");
+    expect(cin.checkWorksCommand).toBe("+works");
+    expect(cin.checkShipCommand).toBe("+ship");
+
+    // 2. Scalable Idempotency Bloom Filter
+    const blm = buildEconomyIdempotencyBloomRulesAdvisor({});
+    expect(blm.status).toBe("economy_idempotency_bloom_rules_ready");
+    expect(blm.bitsPerKey).toBe(20);
+    expect(blm.hashesPerLookup).toBe(14);
+    expect(blm.firstSliceCapacity).toBe(65536);
+    expect(blm.bloomFormat).toBe(1);
+    expect(blm.negativeGuaranteesKeyNeverPosted).toBe(true);
+    expect(blm.slicesDoubleWithoutRebuildOrDeletion).toBe(true);
+    expect(blm.deterministicCrossMachineDoubleHashing).toBe(true);
+    expect(blm.rules).toHaveLength(3);
+    expect(blm.checkCreditCommand).toBe("+credit");
+    expect(blm.checkMarketCommand).toBe("+market");
+    expect(blm.checkCoopCommand).toBe("+coop");
   });
 });

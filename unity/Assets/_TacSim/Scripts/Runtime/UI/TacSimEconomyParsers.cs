@@ -35434,6 +35434,55 @@ namespace TacSim.UI
             plan.Rules.Add(new IndustryPreparedProviderRuleRow { Id = "zero_ambient_rng_yield_curve_walk_and_checked_revision_reverification", Label = "Zero Ambient Randomness & Checked-Revision Re-Read Before Every Write", ValueText = "Monotone checked-integer YieldCurve::at walk · Claim, run & deposit revisions verified before write", Detail = "Extraction cycles never invoke ambient randomness—YieldCurve::at executes a fixed-order checked-integer walk so every replay hits—and prepare re-reads claim, run, and deposit families under checked revisions before mutating state." });
             return plan;
         }
+
+        public static InventoryCoreInputCustodyRulesPlan BuildInventoryCoreInputCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryCoreInputCustodyRulesPlan
+            {
+                PinnedIndustryActionsCount = 3,
+                MaxOperations = 8192,
+                MaxOperationBytes = 12288,
+                MaxEnvelopeBytes = 16384,
+                ErrorVariantsCount = 4,
+                StackedLotHoldLayersCount = 3,
+                InventoryProvesQuantityIdentityHistoryNotCertOrPayment = true,
+                OrdinaryQuantityDelegatesNeverAcquireCoreInputs = true,
+                Status = "inventory_core_input_custody_rules_ready",
+                StatusLabel = "3 v1 Core Actions · 8,192 Ops (12 KiB/16 KiB) · 3 Stacked Hold Layers",
+                AdvisoryNote = "Exact core-integration physical inputs pin 3 v1 industry actions under 8,192 ops (12 KiB op, 16 KiB envelope) and 3 stacked hold layers (core_inputs, bay_parts, lot_holds), proving quantity and history only without substituting for certification or payment.",
+                CheckCoreCommand = "+core",
+                CheckWorksCommand = "+works",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new InventoryCoreInputCustodyRuleRow { Id = "trusted_composition_pins_three_v1_core_integration_industry_actions", Label = "Trusted Composition Pins 3 v1 Industry Core-Integration Actions", ValueText = "3 actions (accept, complete, cancel core_integration v1) · No command or row mints handles", Detail = "CoreInputBinding locks exact v1 industry action references for accept_core_integration, complete_core_integration, and cancel_core_integration so neither commands nor durable rows can mint a registered input handle." });
+            plan.Rules.Add(new InventoryCoreInputCustodyRuleRow { Id = "bounded_core_input_operations_envelopes_and_four_error_classes", Label = "8,192 Operation Cap, 12 KiB Op / 16 KiB Envelope & 4 Error Classes", ValueText = "Max 8,192 ops · 12,288B operation · 16,384B envelope · 4 errors (Integrity, Unavailable, Reserved, Capacity)", Detail = "Canonical encoding enforces strict size and count ceilings (8,192 operations, 12 KiB per operation, 16 KiB envelope) and maps failures deterministically across Integrity, Unavailable, Reserved, and Capacity." });
+            plan.Rules.Add(new InventoryCoreInputCustodyRuleRow { Id = "three_stacked_lot_hold_layers_and_strict_proof_boundary", Label = "3 Stacked Lot-Hold Layers & Strict Quantity-Only Proof Boundary", ValueText = "core_inputs + bay_parts + lot_holds · Ordinary delegates never get core_inputs · Cert/pay stays outside", Detail = "Every lot check walks all 3 stacked hold layers (core_inputs, bay_parts, lot_holds) with ExactInput refusal; ordinary quantity delegates never acquire core_inputs, and inventory proofs never substitute for industry certification or economy payment." });
+            return plan;
+        }
+
+        public static EconomyIdempotencyBloomRulesPlan BuildEconomyIdempotencyBloomRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyIdempotencyBloomRulesPlan
+            {
+                BitsPerKey = 20,
+                HashesPerLookup = 14,
+                FirstSliceCapacity = 65536,
+                BloomFormat = 1,
+                NegativeGuaranteesKeyNeverPosted = true,
+                SlicesDoubleWithoutRebuildOrDeletion = true,
+                DeterministicCrossMachineDoubleHashing = true,
+                Status = "economy_idempotency_bloom_rules_ready",
+                StatusLabel = "Format 1 · 65,536 First Slice · 20 Bits/Key · 14 Hashes · Never Forgets",
+                AdvisoryNote = "Economy's scalable idempotency Bloom filter (format 1, 65,536-key initial doubling slices, 20 bits/key, 14 deterministic SHA-256 double hashes) lets certain negatives skip disk lookup at ~1e-4 false positives while never deleting or forgetting posted keys.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyIdempotencyBloomRuleRow { Id = "certain_negative_fast_path_with_ten_thousandth_false_positive_rate", Label = "Certain-Negative Fast Path & ~1-in-10,000 Disk-Fallback Rate", ValueText = "Negative = key never posted (proceed at once) · Positive = check RAM window or disk idem:{h}", Detail = "Every economy idempotency key is indexed in a scalable Bloom filter so definite negatives skip slow disk lookups immediately while rare positives (~1e-4 at design load) fall back to the window or durable idem:{h} proof." });
+            plan.Rules.Add(new EconomyIdempotencyBloomRuleRow { Id = "doubling_slices_from_65536_never_resized_or_deleted", Label = "Doubling Slices From 65,536 Keys (20 Bits/Key · 14 Hashes · Format 1)", ValueText = "First slice 65,536 keys · 20 bits/key · 14 hashes · Append-only doubling · Never forgets keys", Detail = "Each filled slice opens a new slice of double capacity at 20 bits per key and 14 hashes (format 1), never rebuilding, resizing, or deleting old slices so posted idempotency keys are never forgotten (~2.5 MB RAM per million keys)." });
+            plan.Rules.Add(new EconomyIdempotencyBloomRuleRow { Id = "deterministic_sha256_double_hashing_and_bounded_word_patches", Label = "Deterministic Cross-Machine Double Hashing & Bounded Word Patches", ValueText = "Deterministic SHA-256 halves (h1 + i*h2) mod m · At most 14 patched words · Full-replay rebuildable", Detail = "Kirsch-Mitzenmacher double hashing derives two 64-bit halves from namespaced SHA-256 digests identically across machines and boots, preparing bounded word patches (at most 14 u64 words) that ride in checkpoint parts and rebuild cleanly on full replay." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51466,5 +51515,58 @@ namespace TacSim.UI
         public string CheckWorksCommand = "+works";
         public string CheckSurveyCommand = "+survey";
         public string CheckYardCommand = "+yard";
+    }
+
+    public sealed class InventoryCoreInputCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryCoreInputCustodyRulesPlan
+    {
+        public int PinnedIndustryActionsCount = 3;
+        public int MaxOperations = 8192;
+        public int MaxOperationBytes = 12288;
+        public int MaxEnvelopeBytes = 16384;
+        public int ErrorVariantsCount = 4;
+        public int StackedLotHoldLayersCount = 3;
+        public bool InventoryProvesQuantityIdentityHistoryNotCertOrPayment = true;
+        public bool OrdinaryQuantityDelegatesNeverAcquireCoreInputs = true;
+        public List<InventoryCoreInputCustodyRuleRow> Rules { get; } = new List<InventoryCoreInputCustodyRuleRow>();
+        public string Status = "inventory_core_input_custody_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckWorksCommand = "+works";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class EconomyIdempotencyBloomRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyIdempotencyBloomRulesPlan
+    {
+        public int BitsPerKey = 20;
+        public int HashesPerLookup = 14;
+        public int FirstSliceCapacity = 65536;
+        public int BloomFormat = 1;
+        public bool NegativeGuaranteesKeyNeverPosted = true;
+        public bool SlicesDoubleWithoutRebuildOrDeletion = true;
+        public bool DeterministicCrossMachineDoubleHashing = true;
+        public List<EconomyIdempotencyBloomRuleRow> Rules { get; } = new List<EconomyIdempotencyBloomRuleRow>();
+        public string Status = "economy_idempotency_bloom_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
     }
 }
