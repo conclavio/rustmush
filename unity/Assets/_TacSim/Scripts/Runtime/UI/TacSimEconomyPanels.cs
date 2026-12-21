@@ -2049,6 +2049,15 @@ namespace TacSim.UI
         private Button _fldCrwChartBtn;
         public FieldCarrierAdmissionRulesPlan LatestFieldCarrierAdmissionRules { get; private set; }
         public FieldCrewCustodyExtractionRulesPlan LatestFieldCrewCustodyExtractionRules { get; private set; }
+        // Wave UM (PR 174): Field NPC Orders & Lapse + Demotion Standing & Friendly-Fire Void
+        private Button _fldOrdCrewBtn;
+        private Button _fldOrdPlansBtn;
+        private Button _fldOrdTvBtn;
+        private Button _fldStdCoopBtn;
+        private Button _fldStdPlansBtn;
+        private Button _fldStdShipBtn;
+        public FieldNpcOrdersLapseRulesPlan LatestFieldNpcOrdersLapseRules { get; private set; }
+        public FieldDemotionStandingVoidRulesPlan LatestFieldDemotionStandingVoidRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4159,6 +4168,12 @@ namespace TacSim.UI
                 "fld_crw_crew" => _fldCrwCrewBtn,
                 "fld_crw_ship" => _fldCrwShipBtn,
                 "fld_crw_chart" => _fldCrwChartBtn,
+                "fld_ord_crew" => _fldOrdCrewBtn,
+                "fld_ord_plans" => _fldOrdPlansBtn,
+                "fld_ord_tv" => _fldOrdTvBtn,
+                "fld_std_coop" => _fldStdCoopBtn,
+                "fld_std_plans" => _fldStdPlansBtn,
+                "fld_std_ship" => _fldStdShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6718,6 +6733,14 @@ namespace TacSim.UI
             _fldCrwCrewBtn = null;
             _fldCrwShipBtn = null;
             _fldCrwChartBtn = null;
+            LatestFieldNpcOrdersLapseRules = null;
+            LatestFieldDemotionStandingVoidRules = null;
+            _fldOrdCrewBtn = null;
+            _fldOrdPlansBtn = null;
+            _fldOrdTvBtn = null;
+            _fldStdCoopBtn = null;
+            _fldStdPlansBtn = null;
+            _fldStdShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12804,6 +12827,14 @@ namespace TacSim.UI
             _fldCrwCrewBtn = null;
             _fldCrwShipBtn = null;
             _fldCrwChartBtn = null;
+            LatestFieldNpcOrdersLapseRules = null;
+            LatestFieldDemotionStandingVoidRules = null;
+            _fldOrdCrewBtn = null;
+            _fldOrdPlansBtn = null;
+            _fldOrdTvBtn = null;
+            _fldStdCoopBtn = null;
+            _fldStdPlansBtn = null;
+            _fldStdShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19813,6 +19844,37 @@ namespace TacSim.UI
                 SetRect(_fldCrwShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _fldCrwChartBtn = CreateButton(crwcUl.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crwChartCmdUl));
                 SetRect(_fldCrwChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UM (PR 174): Field NPC Orders & Lapse + Demotion Standing & Friendly-Fire Void
+                LatestFieldNpcOrdersLapseRules = TacSimEconomyParsers.BuildFieldNpcOrdersLapseRulesAdvisor(tradeForIndustry);
+                var ordUm = LatestFieldNpcOrdersLapseRules;
+                var ordcUm = CreateCardRow(_industryOrderCardsRoot, "FieldNpcOrdersLapseCard", new Color(0.18f, 0.22f, 0.28f, 0.96f), 40f);
+                var ordlUm = CreateText(ordcUm.transform, $"[NPC ORDERS: {ordUm.StatusLabel}] {ordUm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ordlUm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ordCrewCmdUm = ordUm.CheckCrewCommand;
+                string ordPlansCmdUm = ordUm.CheckPlansCommand;
+                string ordTvCmdUm = ordUm.CheckTvCommand;
+                _fldOrdCrewBtn = CreateButton(ordcUm.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ordCrewCmdUm));
+                SetRect(_fldOrdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldOrdPlansBtn = CreateButton(ordcUm.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ordPlansCmdUm));
+                SetRect(_fldOrdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldOrdTvBtn = CreateButton(ordcUm.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ordTvCmdUm));
+                SetRect(_fldOrdTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFieldDemotionStandingVoidRules = TacSimEconomyParsers.BuildFieldDemotionStandingVoidRulesAdvisor(tradeForIndustry);
+                var stdUm = LatestFieldDemotionStandingVoidRules;
+                var stdcUm = CreateCardRow(_industryOrderCardsRoot, "FieldDemotionStandingVoidCard", new Color(0.26f, 0.18f, 0.18f, 0.96f), 40f);
+                var stdlUm = CreateText(stdcUm.transform, $"[FIELD STANDING: {stdUm.StatusLabel}] {stdUm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(stdlUm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string stdCoopCmdUm = stdUm.CheckCoopCommand;
+                string stdPlansCmdUm = stdUm.CheckPlansCommand;
+                string stdShipCmdUm = stdUm.CheckShipCommand;
+                _fldStdCoopBtn = CreateButton(stdcUm.transform, "COOP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(stdCoopCmdUm));
+                SetRect(_fldStdCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldStdPlansBtn = CreateButton(stdcUm.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stdPlansCmdUm));
+                SetRect(_fldStdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldStdShipBtn = CreateButton(stdcUm.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stdShipCmdUm));
+                SetRect(_fldStdShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

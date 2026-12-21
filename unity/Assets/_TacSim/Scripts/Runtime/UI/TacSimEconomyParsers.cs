@@ -29648,6 +29648,50 @@ namespace TacSim.UI
             plan.Rules.Add(new FieldCrewCustodyExtractionRuleRow { Id = "free_port_medical_treatment_and_early_departure_clock_reset", Label = "Free Port Treatment Accelerated by Medical Beds — Leaving Port Resets Full Clock", ValueText = "Zero skill/cost · faster with open port medical bed · stepping off-port resets treatment in full", Detail = "Injured or incapacitated characters recover at any IC port at zero cost and no skill check (accelerated when a port medical bed is available, upgrading mid-wait if a bed frees), but leaving port rooms before completion cancels progress and restarts the full clock at the next port." });
             return plan;
         }
+
+        public static FieldNpcOrdersLapseRulesPlan BuildFieldNpcOrdersLapseRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldNpcOrdersLapseRulesPlan
+            {
+                EnforcesFireChannelLeaseHoldFireGate = true,
+                RepliesReadRecipientOwnFrameNeverObjectiveTruth = true,
+                PressingOrdersLapseDurablyWhenLeaderGone = true,
+                ConcentrateRevertsToPriorOrderOnTargetLoss = true,
+                LapsedUnitStandsStillAndAnswersOnlyIfHit = true,
+                Status = "field_npc_orders_lapse_rules_ready",
+                StatusLabel = "Own-Frame Re-Key · Fire-Lease Hold-Fire Gate · Durable Absent-Leader Lapse · Concentrate Revert",
+                AdvisoryNote = "Hired NPCs execute delivered field orders through their sealed mind using strictly their own sensor frame for contact re-keying and replies, force hold_fire without an active fire-channel lease, durably lapse pressing orders (Engage/Advance/Concentrate) if the issuing leader leaves the field, and revert Concentrate on target loss.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new FieldNpcOrdersLapseRuleRow { Id = "recipient_own_frame_rekey_and_wilco_negative_replies", Label = "Observer-Local Contact Re-Keying & Frame-Based Wilco / Negative Replies", ValueText = "Sealed mind executes delivered orders · target re-keyed in NPC's own frame · lost contact -> Negative", Detail = "Hired NPCs stay seated while their sealed mind flies delivered orders; leader contact designators re-key strictly into the recipient's own classified frame (answering Negative rather than guessing on lost contacts or non-field directives)." });
+            plan.Rules.Add(new FieldNpcOrdersLapseRuleRow { Id = "fire_channel_k6_lease_enforces_hold_fire_when_unleased", Label = "Fire-Channel K6 Lease Gate Forces Hold-Fire Whenever Unleased", ValueText = "may_fire checks fire channel lease on firing consoles · unleased operator forces hold_fire = true", Detail = "Every field order offered for a hired NPC at a firing console checks Sim's K6 fire-channel lease; without an active fire lease held by that operator, the host enforces hold_fire on the offered directive automatically." });
+            plan.Rules.Add(new FieldNpcOrdersLapseRuleRow { Id = "absent_leader_durable_lapse_and_concentrate_fallback", Label = "Durable Absent-Leader Lapse on Pressing Orders & Concentrate Target Reversion", ValueText = "Engage / Advance / Concentrate lapse when issuer gone · unit halts (answers only if hit) · Concentrate reverts on loss", Detail = "When a player leader is recorded gone from the field, Engage, Advance, and Concentrate orders lapse durably across restarts—halting the NPC in place (answering fire only if struck and preserving hold_fire)—while Concentrate reverts to the prior order once its target is destroyed or lost." });
+            return plan;
+        }
+
+        public static FieldDemotionStandingVoidRulesPlan BuildFieldDemotionStandingVoidRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldDemotionStandingVoidRulesPlan
+            {
+                StandingPerRoundDelta = -1,
+                StandingPerPairFieldCap = -10,
+                ConnectedVoidWindowIcSeconds = 600,
+                AbsentLeaderVoidWindowIcDays = 28,
+                PrivateMarkAndVoidFieldWriteZeroStanding = true,
+                Status = "field_demotion_standing_void_rules_ready",
+                StatusLabel = "-1/Round (Cap -10/Pair) · 600 s / Next-Cmd Friendly Void · 28 IC-Day Offline Wait · 0 on Void End",
+                AdvisoryNote = "Field demotion applies -1 standing per cross-party arriving round capped at -10 per pair per field (zero for private marks or voided fields), offering connected leaders a 600 IC-second or next-command friendly-fire void—or deferring up to 28 IC days until reconnect for offline player leaders.",
+                CheckCoopCommand = "+coop",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new FieldDemotionStandingVoidRuleRow { Id = "impact_tally_minus_one_per_round_capped_minus_ten_per_pair", Label = "Arriving Rounds Cost -1 Standing Each, Capped at -10 Per Party Pair Per Field", ValueText = "STANDING_PER_ROUND = -1 · STANDING_FIELD_CAP = -10 · hit or miss · private marks & void ends = 0", Detail = "At field demotion, each arriving cross-party impact event (hit or miss) moves shooter principals' standing with victims' open factions by -1, bounded at -10 per pair per field; intra-party fire, private marks, and voided fields write zero standing." });
+            plan.Rules.Add(new FieldDemotionStandingVoidRuleRow { Id = "friendly_fire_void_ten_ic_minute_or_next_command_window", Label = "Friendly-Fire Void Window: 10 IC Minutes (600 s) or Leader's Next Command", ValueText = "VOID_WINDOW_IC_S = 600 s or prev_input after offer · director raids auto-void in demotion batch", Detail = "When fire struck a standing friend, the shooter leader is offered a friendly-fire void canceling open changes until 600 IC seconds elapse or their next command arrives (whichever comes first), while director raids auto-void friendly fire atomically at demotion." });
+            plan.Rules.Add(new FieldDemotionStandingVoidRuleRow { Id = "absent_player_leader_twenty_eight_ic_day_deferred_void_grant", Label = "Disconnected Leader Void Grant Waits Up to 28 IC Days Until Reconnect", ValueText = "VOID_ABSENT_IC_S = 28 IC days · 10-minute / next-command window starts on reconnect · NPCs excluded", Detail = "If a player leader is disconnected or linkdead at demotion, the friendly-fire void grant stays open up to 28 IC days, starting the 10-minute or next-command decision window upon reconnect (NPC leaders are never waited for)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39406,5 +39450,53 @@ namespace TacSim.UI
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class FieldNpcOrdersLapseRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldNpcOrdersLapseRulesPlan
+    {
+        public bool EnforcesFireChannelLeaseHoldFireGate = true;
+        public bool RepliesReadRecipientOwnFrameNeverObjectiveTruth = true;
+        public bool PressingOrdersLapseDurablyWhenLeaderGone = true;
+        public bool ConcentrateRevertsToPriorOrderOnTargetLoss = true;
+        public bool LapsedUnitStandsStillAndAnswersOnlyIfHit = true;
+        public List<FieldNpcOrdersLapseRuleRow> Rules { get; } = new List<FieldNpcOrdersLapseRuleRow>();
+        public string Status = "field_npc_orders_lapse_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class FieldDemotionStandingVoidRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldDemotionStandingVoidRulesPlan
+    {
+        public int StandingPerRoundDelta = -1;
+        public int StandingPerPairFieldCap = -10;
+        public int ConnectedVoidWindowIcSeconds = 600;
+        public int AbsentLeaderVoidWindowIcDays = 28;
+        public bool PrivateMarkAndVoidFieldWriteZeroStanding = true;
+        public List<FieldDemotionStandingVoidRuleRow> Rules { get; } = new List<FieldDemotionStandingVoidRuleRow>();
+        public string Status = "field_demotion_standing_void_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
     }
 }

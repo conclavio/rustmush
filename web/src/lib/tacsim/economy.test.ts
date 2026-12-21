@@ -369,6 +369,8 @@ import {
   buildRelayFoundryBlanksRulesAdvisor,
   buildFieldCarrierAdmissionRulesAdvisor,
   buildFieldCrewCustodyExtractionRulesAdvisor,
+  buildFieldNpcOrdersLapseRulesAdvisor,
+  buildFieldDemotionStandingVoidRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9594,5 +9596,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(crw.checkCrewCommand).toBe("+sortie/crew");
     expect(crw.checkShipCommand).toBe("+ship");
     expect(crw.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave UM: computes field NPC orders/lapse rules and demotion standing/friendly-fire void rules", () => {
+    // 1. Field NPC Order Execution, Fire-Lease Gate & Absent-Leader Lapse
+    const ord = buildFieldNpcOrdersLapseRulesAdvisor({});
+    expect(ord.status).toBe("field_npc_orders_lapse_rules_ready");
+    expect(ord.enforcesFireChannelLeaseHoldFireGate).toBe(true);
+    expect(ord.repliesReadRecipientOwnFrameNeverObjectiveTruth).toBe(true);
+    expect(ord.pressingOrdersLapseDurablyWhenLeaderGone).toBe(true);
+    expect(ord.concentrateRevertsToPriorOrderOnTargetLoss).toBe(true);
+    expect(ord.lapsedUnitStandsStillAndAnswersOnlyIfHit).toBe(true);
+    expect(ord.rules).toHaveLength(3);
+    expect(ord.checkCrewCommand).toBe("+sortie/crew");
+    expect(ord.checkPlansCommand).toBe("+sortie/plans");
+    expect(ord.checkTvCommand).toBe("+tv");
+
+    // 2. Field Demotion Standing Cap & Friendly-Fire Void Windows
+    const std = buildFieldDemotionStandingVoidRulesAdvisor({});
+    expect(std.status).toBe("field_demotion_standing_void_rules_ready");
+    expect(std.standingPerRoundDelta).toBe(-1);
+    expect(std.standingPerPairFieldCap).toBe(-10);
+    expect(std.connectedVoidWindowIcSeconds).toBe(600);
+    expect(std.absentLeaderVoidWindowIcDays).toBe(28);
+    expect(std.privateMarkAndVoidFieldWriteZeroStanding).toBe(true);
+    expect(std.rules).toHaveLength(3);
+    expect(std.checkCoopCommand).toBe("+coop");
+    expect(std.checkPlansCommand).toBe("+sortie/plans");
+    expect(std.checkShipCommand).toBe("+ship");
   });
 });
