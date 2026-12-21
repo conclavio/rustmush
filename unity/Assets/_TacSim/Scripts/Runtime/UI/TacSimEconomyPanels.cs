@@ -2814,6 +2814,15 @@ namespace TacSim.UI
         private Button _tacWksSalvageBtn;
         public TacticsFieldConditionRulesPlan LatestTacticsFieldConditionRules { get; private set; }
         public TacticsWorkshopContrabandRulesPlan LatestTacticsWorkshopContrabandRules { get; private set; }
+        // Wave XT (PR 259): Multimodal MobilityProfile + Trusted Sensor-Policy Ingress
+        private Button _tacMobTvBtn;
+        private Button _tacMobChartBtn;
+        private Button _tacMobPlansBtn;
+        private Button _tacSnsChartBtn;
+        private Button _tacSnsTvBtn;
+        private Button _tacSnsPlansBtn;
+        public TacticsMobilityProfileRulesPlan LatestTacticsMobilityProfileRules { get; private set; }
+        public TacticsSensorIngressRulesPlan LatestTacticsSensorIngressRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5434,6 +5443,12 @@ namespace TacSim.UI
                 "tac_wks_bay" => _tacWksBayBtn,
                 "tac_wks_works" => _tacWksWorksBtn,
                 "tac_wks_salvage" => _tacWksSalvageBtn,
+                "tac_mob_tv" => _tacMobTvBtn,
+                "tac_mob_chart" => _tacMobChartBtn,
+                "tac_mob_plans" => _tacMobPlansBtn,
+                "tac_sns_chart" => _tacSnsChartBtn,
+                "tac_sns_tv" => _tacSnsTvBtn,
+                "tac_sns_plans" => _tacSnsPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8673,6 +8688,14 @@ namespace TacSim.UI
             _tacWksBayBtn = null;
             _tacWksWorksBtn = null;
             _tacWksSalvageBtn = null;
+            LatestTacticsMobilityProfileRules = null;
+            LatestTacticsSensorIngressRules = null;
+            _tacMobTvBtn = null;
+            _tacMobChartBtn = null;
+            _tacMobPlansBtn = null;
+            _tacSnsChartBtn = null;
+            _tacSnsTvBtn = null;
+            _tacSnsPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15439,6 +15462,14 @@ namespace TacSim.UI
             _tacWksBayBtn = null;
             _tacWksWorksBtn = null;
             _tacWksSalvageBtn = null;
+            LatestTacticsMobilityProfileRules = null;
+            LatestTacticsSensorIngressRules = null;
+            _tacMobTvBtn = null;
+            _tacMobChartBtn = null;
+            _tacMobPlansBtn = null;
+            _tacSnsChartBtn = null;
+            _tacSnsTvBtn = null;
+            _tacSnsPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -25073,6 +25104,36 @@ namespace TacSim.UI
                 SetRect(_tacWksWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _tacWksSalvageBtn = CreateButton(wkscXs.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wksSalvageCmdXs));
                 SetRect(_tacWksSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsMobilityProfileRules = TacSimEconomyParsers.BuildTacticsMobilityProfileRulesAdvisor(tradeForIndustry);
+                var mobXt = LatestTacticsMobilityProfileRules;
+                var mobcXt = CreateCardRow(_industryOrderCardsRoot, "TacticsMobilityProfileRulesCard", new Color(0.21f, 0.25f, 0.26f, 0.96f), 40f);
+                var moblXt = CreateText(mobcXt.transform, $"[MOBILITY: {mobXt.StatusLabel}] {mobXt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(moblXt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mobTvCmdXt = mobXt.CheckTvCommand;
+                string mobChartCmdXt = mobXt.CheckChartCommand;
+                string mobPlansCmdXt = mobXt.CheckPlansCommand;
+                _tacMobTvBtn = CreateButton(mobcXt.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mobTvCmdXt));
+                SetRect(_tacMobTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacMobChartBtn = CreateButton(mobcXt.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mobChartCmdXt));
+                SetRect(_tacMobChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacMobPlansBtn = CreateButton(mobcXt.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mobPlansCmdXt));
+                SetRect(_tacMobPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsSensorIngressRules = TacSimEconomyParsers.BuildTacticsSensorIngressRulesAdvisor(tradeForIndustry);
+                var snsXt = LatestTacticsSensorIngressRules;
+                var snscXt = CreateCardRow(_industryOrderCardsRoot, "TacticsSensorIngressRulesCard", new Color(0.23f, 0.22f, 0.29f, 0.96f), 40f);
+                var snslXt = CreateText(snscXt.transform, $"[SENSOR INGRESS: {snsXt.StatusLabel}] {snsXt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(snslXt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string snsChartCmdXt = snsXt.CheckChartCommand;
+                string snsTvCmdXt = snsXt.CheckTvCommand;
+                string snsPlansCmdXt = snsXt.CheckPlansCommand;
+                _tacSnsChartBtn = CreateButton(snscXt.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(snsChartCmdXt));
+                SetRect(_tacSnsChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacSnsTvBtn = CreateButton(snscXt.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(snsTvCmdXt));
+                SetRect(_tacSnsTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacSnsPlansBtn = CreateButton(snscXt.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(snsPlansCmdXt));
+                SetRect(_tacSnsPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

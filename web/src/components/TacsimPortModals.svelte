@@ -614,6 +614,8 @@
     buildInventoryPoolSeizureRulesAdvisor,
     buildTacticsFieldConditionRulesAdvisor,
     buildTacticsWorkshopContrabandRulesAdvisor,
+    buildTacticsMobilityProfileRulesAdvisor,
+    buildTacticsSensorIngressRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4368,6 +4370,12 @@
   );
   const liveTacticsWorkshopContrabandRules = $derived(
     buildTacticsWorkshopContrabandRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsMobilityProfileRules = $derived(
+    buildTacticsMobilityProfileRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsSensorIngressRules = $derived(
+    buildTacticsSensorIngressRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24311,6 +24319,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsWorkshopContrabandRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Multimodal MobilityProfile &amp; Mode Switching (64B IDs · Integer cm/s)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsMobilityProfileRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsMobilityProfileRules.checkChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsMobilityProfileRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="multimodal mobility profile 64 byte canonical ids 4 media integer cm per sec speed and clock resolved mode switching rules">
+                  <div class="order-card-head">
+                    <strong>Mobility Profile</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsMobilityProfileRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsMobilityProfileRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Trusted Sensor-Policy Ingress (16 Intents/Arm · 6 Schedule Sources)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsSensorIngressRules.checkChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsSensorIngressRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsSensorIngressRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="trusted sensor policy ingress 16 intents per arm 256 observations per pass 8 kib sensor job 6 disjoint schedule sources and contact blind arming rules">
+                  <div class="order-card-head">
+                    <strong>Sensor Policy Ingress</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsSensorIngressRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsSensorIngressRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

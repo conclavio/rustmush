@@ -55492,3 +55492,131 @@ export function buildTacticsWorkshopContrabandRulesAdvisor(
     checkSalvageCommand: "+salvage",
   };
 }
+
+export interface TacticsMobilityProfileRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsMobilityProfileRulesPlan {
+  mobilityIdMaxBytes: number;
+  physicalMediaCount: number;
+  modeStatesCount: number;
+  nominalSpeedUsesIntegerCmPerSec: boolean;
+  effectiveModeIsNoneMidSwitchUntilReadyAt: boolean;
+  wireInputMustAlreadyBeCanonicalAsciiLowercase: boolean;
+  rules: TacticsMobilityProfileRuleRow[];
+  status: "tactics_mobility_profile_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkChartCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildTacticsMobilityProfileRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsMobilityProfileRulesPlan {
+  const rules: TacticsMobilityProfileRuleRow[] = [
+    {
+      id: "canonical_64_byte_mobility_ids_across_four_physical_media",
+      label: "Canonical 64-Byte Mobility IDs Across 4 Media (ground/air/water/space)",
+      valueText: "MOBILITY_ID_MAX = 64 · [a-z0-9_.] lowercase canonical IDs · Persisted wire rejects non-canonical IDs",
+      detail: "Mobility profiles canonicalize bare or namespaced mode, medium, and locomotion IDs up to 64 ASCII bytes ([a-z0-9_.]) across ground, air, water, and space, rejecting non-canonical wire strings so equal profiles hash identically.",
+    },
+    {
+      id: "clock_resolved_mode_transition_returns_none_mid_switch_until_ready_at",
+      label: "Clock-Resolved Settled/Switching State Machine (None Mid-Switch)",
+      valueText: "ModeState::Settled or Switching { from, to, ready_at } · effective_mode is None while switching",
+      detail: "Mode transitions resolve purely from integer unix seconds ready_at vs now without mutating reads; effective_mode returns None mid-switch while raw from/to/ready_at stay readable, and idempotent settle folds due switches before persistence.",
+    },
+    {
+      id: "integer_cm_per_sec_speed_and_opaque_ruleset_kinematics_boundary",
+      label: "Deterministic Integer cm/s Speed & Opaque Ruleset ModeRules Boundary",
+      valueText: "nominal_speed_cms (u32 cm/s) · Ordered BTree maps · Terrain/kinematics math stays in opaque ModeRules",
+      detail: "Engine mobility state stays strictly integer and deterministic (u32 cm/s nominal speed, ordered collections, zero floats), keeping terrain-cost and kinematics math inside schema-tagged opaque ModeRules owned by the ruleset.",
+    },
+  ];
+  return {
+    mobilityIdMaxBytes: 64,
+    physicalMediaCount: 4,
+    modeStatesCount: 2,
+    nominalSpeedUsesIntegerCmPerSec: true,
+    effectiveModeIsNoneMidSwitchUntilReadyAt: true,
+    wireInputMustAlreadyBeCanonicalAsciiLowercase: true,
+    rules,
+    status: "tactics_mobility_profile_rules_ready",
+    statusLabel: "64B Canonical IDs · 4 Media · Integer cm/s · Clock-Resolved Switching",
+    advisoryNote:
+      "Multimodal MobilityProfiles use canonical 64-byte lowercase IDs across 4 media (ground/air/water/space), integer cm/s speeds with opaque ruleset ModeRules, and a clock-resolved Settled/Switching machine where effective_mode is None mid-switch until ready_at.",
+    checkTvCommand: "+tv",
+    checkChartCommand: "+chart/ground",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface TacticsSensorIngressRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsSensorIngressRulesPlan {
+  maxIntentsPerArm: number;
+  maxObservationsPerPass: number;
+  maxSensorJobBytes: number;
+  disjointScheduleSourcesCount: number;
+  armActionHoldsNoContactStateHandle: boolean;
+  refusesPastCapNeverSilentlyTruncates: boolean;
+  rules: TacticsSensorIngressRuleRow[];
+  status: "tactics_sensor_policy_ingress_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildTacticsSensorIngressRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsSensorIngressRulesPlan {
+  const rules: TacticsSensorIngressRuleRow[] = [
+    {
+      id: "two_half_arm_and_fire_ingress_isolates_contact_state_authority",
+      label: "Two-Half Arm/Fire Sensor Ingress Preserves Sole Tactics Contact Authority",
+      valueText: "sensor_arm writes one-shot schedules + SensorJob only (holds no ContactState handle) · 6 sensor_* sources",
+      detail: "Because the kernel forbids cross-owner schedule firing, Tactics owns the sensor ingress in two halves: sensor_arm stages durable schedules without any ContactState handle, and 6 disjoint sensor_* sources fire each ContactProvider.",
+    },
+    {
+      id: "sixteen_intents_per_arm_within_256_pass_cap_never_silently_truncated",
+      label: "16 Intents/Arm (Inside 256/Pass Cap) & 8 KiB SensorJob Limit",
+      valueText: "MAX_INTENTS_PER_ARM = 16 <= MAX_OBSERVATIONS_PER_PASS (256) · Max SensorJob 8,192 bytes",
+      detail: "Each sensor_arm submission admits at most 16 observation intents (compile-time bounded inside the 256-observation pass cap) and 8,192-byte SensorJobs, refusing over-cap sets and reporting remaining work rather than silently truncating.",
+    },
+    {
+      id: "live_policy_rederivation_with_durable_intent_fallback_and_load_checks",
+      label: "Fire-Time Policy Re-Derivation, Durable Intent Fallback & Load Guard",
+      valueText: "Prefers live SensorPolicy params at fire time · Armed intent stands if policy moved · Rejects mismatched keys",
+      detail: "At fire time SensorScheduleAdapter re-derives parameters from the live SensorPolicy (falling back to the durably armed intent under kernel revision checks), and SensorJob wire decode rejects mismatched kinds or over-cap intents on load.",
+    },
+  ];
+  return {
+    maxIntentsPerArm: 16,
+    maxObservationsPerPass: 256,
+    maxSensorJobBytes: 8192,
+    disjointScheduleSourcesCount: 6,
+    armActionHoldsNoContactStateHandle: true,
+    refusesPastCapNeverSilentlyTruncates: true,
+    rules,
+    status: "tactics_sensor_policy_ingress_rules_ready",
+    statusLabel: "16 Intents/Arm (256/Pass) · 8 KiB SensorJob · 6 Disjoint Sources · No Contact Handle",
+    advisoryNote:
+      "Trusted sensor ingress splits into contact-blind sensor_arm (up to 16 intents/arm inside the 256/pass cap, 8,192-byte SensorJobs, never silently truncating) and 6 disjoint sensor_* schedule sources that re-derive live policy params at fire time.",
+    checkChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
