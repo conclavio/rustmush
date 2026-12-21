@@ -2148,6 +2148,15 @@ namespace TacSim.UI
         private Button _rftFamYardBtn;
         public PolityRegionsTermsRulesPlan LatestPolityRegionsTermsRules { get; private set; }
         public MountStableRefitFamilyRulesPlan LatestMountStableRefitFamilyRules { get; private set; }
+        // Wave UX (PR 185 MILESTONE): Quest Owner-Receipt Evidence + Strict Generic Dice Roll
+        private Button _qstEvdQuestBtn;
+        private Button _qstEvdMarketBtn;
+        private Button _qstEvdSurveyBtn;
+        private Button _shtRllPlansBtn;
+        private Button _shtRllCrewBtn;
+        private Button _shtRllQuestBtn;
+        public QuestOwnerReceiptEvidenceRulesPlan LatestQuestOwnerReceiptEvidenceRules { get; private set; }
+        public StrictDiceRollRulesPlan LatestStrictDiceRollRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4324,6 +4333,12 @@ namespace TacSim.UI
                 "rft_fam_bay" => _rftFamBayBtn,
                 "rft_fam_bay_quote" => _rftFamBayQuoteBtn,
                 "rft_fam_yard" => _rftFamYardBtn,
+                "qst_evd_quest" => _qstEvdQuestBtn,
+                "qst_evd_market" => _qstEvdMarketBtn,
+                "qst_evd_survey" => _qstEvdSurveyBtn,
+                "sht_rll_plans" => _shtRllPlansBtn,
+                "sht_rll_crew" => _shtRllCrewBtn,
+                "sht_rll_quest" => _shtRllQuestBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6971,6 +6986,14 @@ namespace TacSim.UI
             _rftFamBayBtn = null;
             _rftFamBayQuoteBtn = null;
             _rftFamYardBtn = null;
+            LatestQuestOwnerReceiptEvidenceRules = null;
+            LatestStrictDiceRollRules = null;
+            _qstEvdQuestBtn = null;
+            _qstEvdMarketBtn = null;
+            _qstEvdSurveyBtn = null;
+            _shtRllPlansBtn = null;
+            _shtRllCrewBtn = null;
+            _shtRllQuestBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13145,6 +13168,14 @@ namespace TacSim.UI
             _rftFamBayBtn = null;
             _rftFamBayQuoteBtn = null;
             _rftFamYardBtn = null;
+            LatestQuestOwnerReceiptEvidenceRules = null;
+            LatestStrictDiceRollRules = null;
+            _qstEvdQuestBtn = null;
+            _qstEvdMarketBtn = null;
+            _qstEvdSurveyBtn = null;
+            _shtRllPlansBtn = null;
+            _shtRllCrewBtn = null;
+            _shtRllQuestBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20495,6 +20526,37 @@ namespace TacSim.UI
                 SetRect(_rftFamBayQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rftFamYardBtn = CreateButton(rftcUw.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rftYardCmdUw));
                 SetRect(_rftFamYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UX (PR 185 MILESTONE): Quest Owner-Receipt Evidence + Strict Generic Dice Roll
+                LatestQuestOwnerReceiptEvidenceRules = TacSimEconomyParsers.BuildQuestOwnerReceiptEvidenceRulesAdvisor(tradeForIndustry);
+                var qstUx = LatestQuestOwnerReceiptEvidenceRules;
+                var qstcUx = CreateCardRow(_industryOrderCardsRoot, "QuestOwnerReceiptEvidenceCard", new Color(0.18f, 0.24f, 0.20f, 0.96f), 40f);
+                var qstlUx = CreateText(qstcUx.transform, $"[QUEST EVIDENCE: {qstUx.StatusLabel}] {qstUx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(qstlUx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string qstQuestCmdUx = qstUx.CheckQuestCommand;
+                string qstMarketCmdUx = qstUx.CheckMarketCommand;
+                string qstSurveyCmdUx = qstUx.CheckSurveyCommand;
+                _qstEvdQuestBtn = CreateButton(qstcUx.transform, "QUEST", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(qstQuestCmdUx));
+                SetRect(_qstEvdQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _qstEvdMarketBtn = CreateButton(qstcUx.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qstMarketCmdUx));
+                SetRect(_qstEvdMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _qstEvdSurveyBtn = CreateButton(qstcUx.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qstSurveyCmdUx));
+                SetRect(_qstEvdSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestStrictDiceRollRules = TacSimEconomyParsers.BuildStrictDiceRollRulesAdvisor(tradeForIndustry);
+                var rllUx = LatestStrictDiceRollRules;
+                var rllcUx = CreateCardRow(_industryOrderCardsRoot, "StrictDiceRollCard", new Color(0.22f, 0.18f, 0.28f, 0.96f), 40f);
+                var rlllUx = CreateText(rllcUx.transform, $"[DICE ROLLER: {rllUx.StatusLabel}] {rllUx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rlllUx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rllPlansCmdUx = rllUx.CheckSortiePlansCommand;
+                string rllCrewCmdUx = rllUx.CheckSortieCrewCommand;
+                string rllQuestCmdUx = rllUx.CheckQuestCommand;
+                _shtRllPlansBtn = CreateButton(rllcUx.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rllPlansCmdUx));
+                SetRect(_shtRllPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _shtRllCrewBtn = CreateButton(rllcUx.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rllCrewCmdUx));
+                SetRect(_shtRllCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _shtRllQuestBtn = CreateButton(rllcUx.transform, "QUEST", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rllQuestCmdUx));
+                SetRect(_shtRllQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

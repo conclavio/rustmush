@@ -45860,3 +45860,131 @@ export function buildMountStableRefitFamilyRulesAdvisor(
     checkYardCommand: "+yard",
   };
 }
+
+export interface QuestOwnerReceiptEvidenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface QuestOwnerReceiptEvidenceRulesPlan {
+  maxTradeBooks: number;
+  maxWatches: number;
+  maxPurchaseHolds: number;
+  maxCumulativeReceipts: number;
+  maxTradeBytes: number;
+  maxUniqueMineCommodities: number;
+  objectiveProofVariantsCount: number;
+  rules: QuestOwnerReceiptEvidenceRuleRow[];
+  status: "quest_owner_receipt_evidence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkQuestCommand: string;
+  checkMarketCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildQuestOwnerReceiptEvidenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): QuestOwnerReceiptEvidenceRulesPlan {
+  const rules: QuestOwnerReceiptEvidenceRuleRow[] = [
+    {
+      id: "owner_receipt_only_atomic_survey_and_sixteen_mine_commodities",
+      label: "Server-Owned Receipts Only — Atomic Survey Slots (Scan/Sound) & 16 Mine Commodities",
+      valueText: "Zero chat/display evidence · atomic tacsim.quest_survey_evidence · scan + sound + 16 mine commodities",
+      detail: "Conversation lines and display projections never satisfy quest objectives; survey evidence commits inside the successful act transaction keeping independent scan and sound slots plus up to 16 unique commodity mining receipts.",
+    },
+    {
+      id: "prune_proof_trade_books_and_quarter_megabyte_ceiling",
+      label: "Prune-Proof Paid Trade Books (8,192 Books / 128 Watches / 32 Receipts / 256 KiB)",
+      valueText: "Copied before market pruning · 8,192 books · 128 watches · 8 holds · 32 cumulative receipts · 256 KiB",
+      detail: "Paid trade receipts copy into the quest evidence store before bounded market history can prune them, capped at 8,192 trade books, 128 active watches, 8 purchase holds, 32 cumulative receipts, and 262,144 bytes (256 KiB).",
+    },
+    {
+      id: "same_actor_same_physical_hold_chronology_and_eleven_proof_kinds",
+      label: "Same-Actor & Same-Hold Trade Proof Chronology Across 11 Objective Proof Kinds",
+      valueText: "Same actor & physical cargo hold · purchase.settled_at <= sale.accepted_at · distinct IDs · 11 proof kinds",
+      detail: "Trade quest proof verifies the same actor and physical cargo hold received the purchase and supplied the sale with chronological settlement order and distinct quote, contract, and transaction IDs across all 11 objective proof kinds.",
+    },
+  ];
+  return {
+    maxTradeBooks: 8192,
+    maxWatches: 128,
+    maxPurchaseHolds: 8,
+    maxCumulativeReceipts: 32,
+    maxTradeBytes: 262144,
+    maxUniqueMineCommodities: 16,
+    objectiveProofVariantsCount: 11,
+    rules,
+    status: "quest_owner_receipt_evidence_rules_ready",
+    statusLabel: "Owner-Only Receipts · 16 Mine Commodities · 8,192 Trade Books (256 KiB) · Same-Hold Proof · 11 Proof Kinds",
+    advisoryNote:
+      "Quest progress accepts strictly server-owned receipts—never conversation text or display projections: survey receipts commit in the act transaction (separate scan/sound slots plus up to 16 unique mine commodities), while paid trade books (up to 8,192 books, 128 watches, 8 holds, 32 cumulative receipts, 256 KiB) copy before market pruning and require matching actor and cargo hold across 11 proof kinds.",
+    checkQuestCommand: "+quest",
+    checkMarketCommand: "+market",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface StrictDiceRollRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface StrictDiceRollRulesPlan {
+  usesPureDiceExpressionsZeroLegacyPools: boolean;
+  enforcesLimitsBeforeEvaluation: boolean;
+  combatUsesKeyedHashNeverDice: boolean;
+  sceneClassTurnGatedInTimestop: boolean;
+  sharesSeededStreamWithNpcChecks: boolean;
+  rules: StrictDiceRollRuleRow[];
+  status: "strict_dice_roll_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkQuestCommand: string;
+}
+
+export function buildStrictDiceRollRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): StrictDiceRollRulesPlan {
+  const rules: StrictDiceRollRuleRow[] = [
+    {
+      id: "pure_dice_expressions_zero_legacy_pools_and_keyed_hash_combat",
+      label: "Pure Dice Expressions (Zero Legacy Pools) & Keyed-Hash Combat Separation",
+      valueText: "Supports 2d6, 3d6+2, 4d6kh3, 2d6-1 · zero pools/specialties/Willpower/wounds · combat uses keyed hash",
+      detail: "Generic dice rolling accepts clean algebraic and keep-highest dice expressions without any legacy attribute pools, difficulty targets, specialties, Willpower spends, or wound penalties, while tactical combat resolution draws from keyed hashes rather than dice.",
+    },
+    {
+      id: "strict_pre_evaluation_limits_and_parenthesized_dropped_dice",
+      label: "Strict Pre-Evaluation RollLimits Guard & Parenthesized Dropped Dice",
+      valueText: "Oversized rolls rejected before eval (never silently capped) · dropped dice rendered in (n)",
+      detail: "RollLimits are validated strictly before evaluation so excessive requests (such as 9999d6) return an explicit error instead of silently clamping, and kept-subset rolls render dropped die faces clearly inside parentheses.",
+    },
+    {
+      id: "turn_scene_class_timestop_gate_and_npc_check_stream_parity",
+      label: "Turn-Class Timestop Scene Gate & Shared Seeded Stream With NPC Checks",
+      valueText: "Gated to active roller in timestop scenes · unrestricted outside · identical seeded NPC check stream",
+      detail: "Rolling executes as a turn-class action—restricted to the active roller's turn inside timestop scenes and unrestricted outside—while sharing the exact deterministic seeded expression stream used by NPC ability checks.",
+    },
+  ];
+  return {
+    usesPureDiceExpressionsZeroLegacyPools: true,
+    enforcesLimitsBeforeEvaluation: true,
+    combatUsesKeyedHashNeverDice: true,
+    sceneClassTurnGatedInTimestop: true,
+    sharesSeededStreamWithNpcChecks: true,
+    rules,
+    status: "strict_dice_roll_rules_ready",
+    statusLabel: "Pure Dice Expressions (2d6/4d6kh3) · Zero Legacy Pools · Pre-Eval Limits · Turn-Gated · Seeded Parity",
+    advisoryNote:
+      "The tabletop dice roller evaluates pure expressions (2d6, 3d6+2, 4d6kh3, 2d6-1) with zero legacy pools, difficulties, specialties, Willpower, or wound penalties (combat uses keyed-hash draws, never dice), enforcing roll limits strictly before evaluation, rendering dropped dice in parentheses, gating turns in timestop scenes, and sharing the seeded stream with NPC checks.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkQuestCommand: "+quest",
+  };
+}
