@@ -522,6 +522,8 @@
     buildCompiledContentCatalogRulesAdvisor,
     buildBodyGroundChartFeedRulesAdvisor,
     buildSiteMapObserverFeedRulesAdvisor,
+    buildRefitBayPartCatalogRulesAdvisor,
+    buildProcurementLedgerIndexRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4000,6 +4002,12 @@
   );
   const liveSiteMapObserverFeedRules = $derived(
     buildSiteMapObserverFeedRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRefitBayPartCatalogRules = $derived(
+    buildRefitBayPartCatalogRulesAdvisor(app.tacsim.trade),
+  );
+  const liveProcurementLedgerIndexRules = $derived(
+    buildProcurementLedgerIndexRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21735,6 +21743,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteMapObserverFeedRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Refit Bay Part Catalog (bay_refit · Grade 9 Intact / Grade 3 Worn)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRefitBayPartCatalogRules.checkBayCommand)}>
+                      Refit Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitBayPartCatalogRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitBayPartCatalogRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="refit bay part catalog bay refit 4 IC hours 100000 centicredit cap grade 9 intact grade 3 worn shared hardware rows and core exclusion rules">
+                  <div class="order-card-head">
+                    <strong>Bay Part Catalog</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRefitBayPartCatalogRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRefitBayPartCatalogRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>House Procurement Ledger &amp; Operation-Uniqueness Index</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveProcurementLedgerIndexRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProcurementLedgerIndexRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProcurementLedgerIndexRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="house procurement ledger org month ordinal key layout funded granted refunded phases and operation uniqueness index rules">
+                  <div class="order-card-head">
+                    <strong>Procurement Ledger</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveProcurementLedgerIndexRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveProcurementLedgerIndexRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

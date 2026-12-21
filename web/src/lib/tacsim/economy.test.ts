@@ -447,6 +447,8 @@ import {
   buildCompiledContentCatalogRulesAdvisor,
   buildBodyGroundChartFeedRulesAdvisor,
   buildSiteMapObserverFeedRulesAdvisor,
+  buildRefitBayPartCatalogRulesAdvisor,
+  buildProcurementLedgerIndexRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10871,5 +10873,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sit.checkTvCommand).toBe("+tv");
     expect(sit.checkGroundChartCommand).toBe("+chart/ground");
     expect(sit.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave VZ: exposes refit bay part catalog (bay_refit, grade 9/3, 4 IC h) and procurement ledger index (20-digit org, 3 phases, op-hex guard) rules", () => {
+    // 1. Refit Bay Part Catalog & Return Grades
+    const bay = buildRefitBayPartCatalogRulesAdvisor({});
+    expect(bay.status).toBe("refit_bay_part_catalog_rules_ready");
+    expect(bay.recipeId).toBe("bay_refit");
+    expect(bay.intactReturnGrade).toBe(9);
+    expect(bay.wornReturnGrade).toBe(3);
+    expect(bay.bayWorkUnitsIcHours).toBe(4);
+    expect(bay.defaultMaxFeeMinor).toBe(100000);
+    expect(bay.partHardwareRowSharedAcrossHulls).toBe(true);
+    expect(bay.coresExcludedFromBayPartCatalog).toBe(true);
+    expect(bay.rules).toHaveLength(3);
+    expect(bay.checkBayCommand).toBe("+bay ship");
+    expect(bay.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(bay.checkMarketCommand).toBe("+market");
+
+    // 2. House Procurement Ledger & Operation-Uniqueness Index
+    const prc = buildProcurementLedgerIndexRulesAdvisor({});
+    expect(prc.status).toBe("procurement_ledger_index_rules_ready");
+    expect(prc.rowFormatVersion).toBe(1);
+    expect(prc.orgPrefixDigits).toBe(20);
+    expect(prc.ordinalDigits).toBe(6);
+    expect(prc.monthMin).toBe(1);
+    expect(prc.monthMax).toBe(12);
+    expect(prc.phasesCount).toBe(3);
+    expect(prc.refundedPhaseExcludedFromMonthlyBudget).toBe(true);
+    expect(prc.operationUniquenessIndexPreventsStaleDuplicates).toBe(true);
+    expect(prc.rules).toHaveLength(3);
+    expect(prc.checkMindsCommand).toBe("+minds");
+    expect(prc.checkMarketCommand).toBe("+market");
+    expect(prc.checkCreditCommand).toBe("+credit");
   });
 });

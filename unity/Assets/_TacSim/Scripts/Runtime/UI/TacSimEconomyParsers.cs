@@ -31471,6 +31471,55 @@ namespace TacSim.UI
             plan.Rules.Add(new SiteMapObserverFeedRuleRow { Id = "strict_observer_chart_isolation_and_anonymous_other_rigs", Label = "Strict Observer Rule — Private R2 Readings Only & Anonymous Other Rigs", ValueText = "Viewer's own R2 glyphs (3/2/1/+/.) only · other rigs anonymous (other-k) · transient loud-sound mark", Detail = "Every ore glyph (3/2/1/+/.) renders strictly from the viewer's own chart row—never leaking another pilot's chart—while other rigs appear anonymously as other-k with no name or object ID, carrying only a transient loud-sounding mark inside the IC hour cleared by their next act." });
             return plan;
         }
+
+        public static RefitBayPartCatalogRulesPlan BuildRefitBayPartCatalogRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RefitBayPartCatalogRulesPlan
+            {
+                RecipeId = "bay_refit",
+                IntactReturnGrade = 9,
+                WornReturnGrade = 3,
+                BayWorkUnitsIcHours = 4,
+                DefaultMaxFeeMinor = 100000,
+                PartHardwareRowSharedAcrossHulls = true,
+                CoresExcludedFromBayPartCatalog = true,
+                Status = "refit_bay_part_catalog_rules_ready",
+                StatusLabel = "bay_refit · 4 IC h · 100,000 cc Cap · Grade 9 Intact / Grade 3 Worn · Cores Excluded",
+                AdvisoryNote = "Refit bays run bay_refit (4 IC hours, 100,000 cc default fee ceiling) stocking components by shared hardware row (tacsim.part.<kind>.<row>), returning removed parts at grade 9 when intact or grade 3 when worn while excluding cores from every bay catalog offer.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new RefitBayPartCatalogRuleRow { Id = "bay_refit_recipe_work_units_and_fee_cap", Label = "Bay Refit Recipe (bay_refit · 4 IC Hours · 100,000 cc Fee Cap)", ValueText = "bay_refit · 4 IC work units · 100,000 cc default max fee (1,000 cr = 10 core fittings)", Detail = "Each bay component refit runs the pinned bay_refit recipe across 4 IC work hours against the shipped workshop tariff, capping quoted fees at 100,000 centicredits (1,000 cr) unless overridden on the site deployment." });
+            plan.Rules.Add(new RefitBayPartCatalogRuleRow { Id = "part_hardware_row_shared_and_return_grades", Label = "Shared Part Commodity Rows & Intact (9) vs Worn (3) Store Return Grades", ValueText = "tacsim.part.<kind>.<row> · Intact return grade 9 (bid floor) · Damaged/jammed return grade 3", Detail = "Components stock as their slot's hardware row (such as tacsim.part.weapon.cannon_105 shared by line tanks and heavies, or tacsim.part.plant.hauler_mk1 on Drays); removed intact parts return to bay stores at grade 9 (the part bid floor) while damaged or jammed parts return at grade 3." });
+            plan.Rules.Add(new RefitBayPartCatalogRuleRow { Id = "cores_and_unpriced_components_excluded_from_bay_catalog", Label = "Cores & Unpriced Parts Excluded — Fielded Hulls & Heat Pair Only", ValueText = "One mount out/in within fielded units · Heat pair derived · Cores never enter bay catalog", Detail = "A bay swaps one component out and one in on a single mount within fielded units while recomputing the derived heat-pair cells; cores, unpriced corvette plants, and non-TacSim components are excluded from the part catalog so only the chartered core shop can fit governed or ungoverned core roots." });
+            return plan;
+        }
+
+        public static ProcurementLedgerIndexRulesPlan BuildProcurementLedgerIndexRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ProcurementLedgerIndexRulesPlan
+            {
+                RowFormatVersion = 1,
+                OrgPrefixDigits = 20,
+                OrdinalDigits = 6,
+                MonthMin = 1,
+                MonthMax = 12,
+                PhasesCount = 3,
+                RefundedPhaseExcludedFromMonthlyBudget = true,
+                OperationUniquenessIndexPreventsStaleDuplicates = true,
+                Status = "procurement_ledger_index_rules_ready",
+                StatusLabel = "Format v1 · 20-Digit Org / 6-Digit Ordinal · 3 Phases · Op-Hex Duplicate Guard",
+                AdvisoryNote = "The House procurement ledger keys format v1 rows by {org:020}/{year}/{month:02}/{ordinal:06} (month 1–12, positive price, non-GOD agent), counting Funded and Granted phases against the monthly cap while excluding Refunded rows and blocking cross-month duplicates via the operation-hex index.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new ProcurementLedgerIndexRuleRow { Id = "org_period_ordinal_key_prefix_isolation", Label = "Contiguous Org/Month Key Layout Isolates Prefix Scans", ValueText = "{org:020}/{year}/{month:02}/{ordinal:06} · format v1 · month 1–12 · positive price_minor", Detail = "House procurement ledger rows store format 1 records keyed by 20-digit zero-padded organization ID, IC civil year/month (1–12), and 6-digit ordinal with strictly positive price_minor and a real non-GOD acting agent so prefix scans never cross into a neighbor organization's memory." });
+            plan.Rules.Add(new ProcurementLedgerIndexRuleRow { Id = "three_row_phases_and_monthly_budget_counting", Label = "Three Purchase Phases — Funded & Granted Count, Refunded Zeroes Out", ValueText = "Funded (escrow, counts) · Granted (license issued, counts) · Refunded (excluded from cap)", Detail = "Each House purchase transitions across Funded, Granted, or Refunded phases; both Funded escrow holds and Granted licenses count against the IC calendar month budget cap while Refunded rows immediately stop counting." });
+            plan.Rules.Add(new ProcurementLedgerIndexRuleRow { Id = "operation_uniqueness_index_blocks_cross_month_duplicates", Label = "Operation-Keyed Uniqueness Index Prevents Old-Month Duplicate Rows", ValueText = "tacsim.procurement_ops · {org:020}/{operation_hex} -> original (org, period, ordinal)", Detail = "A companion operation index maps each organization and commit-token hex back to the original (org, period, ordinal) row key so funded purchases settling more than two IC months later update their original record instead of inserting duplicate budget entries." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43208,5 +43257,58 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class RefitBayPartCatalogRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RefitBayPartCatalogRulesPlan
+    {
+        public string RecipeId = "bay_refit";
+        public int IntactReturnGrade = 9;
+        public int WornReturnGrade = 3;
+        public int BayWorkUnitsIcHours = 4;
+        public int DefaultMaxFeeMinor = 100000;
+        public bool PartHardwareRowSharedAcrossHulls = true;
+        public bool CoresExcludedFromBayPartCatalog = true;
+        public List<RefitBayPartCatalogRuleRow> Rules { get; } = new List<RefitBayPartCatalogRuleRow>();
+        public string Status = "refit_bay_part_catalog_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class ProcurementLedgerIndexRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ProcurementLedgerIndexRulesPlan
+    {
+        public int RowFormatVersion = 1;
+        public int OrgPrefixDigits = 20;
+        public int OrdinalDigits = 6;
+        public int MonthMin = 1;
+        public int MonthMax = 12;
+        public int PhasesCount = 3;
+        public bool RefundedPhaseExcludedFromMonthlyBudget = true;
+        public bool OperationUniquenessIndexPreventsStaleDuplicates = true;
+        public List<ProcurementLedgerIndexRuleRow> Rules { get; } = new List<ProcurementLedgerIndexRuleRow>();
+        public string Status = "procurement_ledger_index_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
     }
 }

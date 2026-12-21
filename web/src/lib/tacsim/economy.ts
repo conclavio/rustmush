@@ -49568,3 +49568,137 @@ export function buildSiteMapObserverFeedRulesAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+export interface RefitBayPartCatalogRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RefitBayPartCatalogRulesPlan {
+  recipeId: string;
+  intactReturnGrade: number;
+  wornReturnGrade: number;
+  bayWorkUnitsIcHours: number;
+  defaultMaxFeeMinor: number;
+  partHardwareRowSharedAcrossHulls: boolean;
+  coresExcludedFromBayPartCatalog: boolean;
+  rules: RefitBayPartCatalogRuleRow[];
+  status: "refit_bay_part_catalog_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildRefitBayPartCatalogRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RefitBayPartCatalogRulesPlan {
+  const rules: RefitBayPartCatalogRuleRow[] = [
+    {
+      id: "bay_refit_recipe_work_units_and_fee_cap",
+      label: "Bay Refit Recipe (bay_refit · 4 IC Hours · 100,000 cc Fee Cap)",
+      valueText: "bay_refit · 4 IC work units · 100,000 cc default max fee (1,000 cr = 10 core fittings)",
+      detail: "Each bay component refit runs the pinned bay_refit recipe across 4 IC work hours against the shipped workshop tariff, capping quoted fees at 100,000 centicredits (1,000 cr) unless overridden on the site deployment.",
+    },
+    {
+      id: "part_hardware_row_shared_and_return_grades",
+      label: "Shared Part Commodity Rows & Intact (9) vs Worn (3) Store Return Grades",
+      valueText: "tacsim.part.<kind>.<row> · Intact return grade 9 (bid floor) · Damaged/jammed return grade 3",
+      detail: "Components stock as their slot's hardware row (such as tacsim.part.weapon.cannon_105 shared by line tanks and heavies, or tacsim.part.plant.hauler_mk1 on Drays); removed intact parts return to bay stores at grade 9 (the part bid floor) while damaged or jammed parts return at grade 3.",
+    },
+    {
+      id: "cores_and_unpriced_components_excluded_from_bay_catalog",
+      label: "Cores & Unpriced Parts Excluded — Fielded Hulls & Heat Pair Only",
+      valueText: "One mount out/in within fielded units · Heat pair derived · Cores never enter bay catalog",
+      detail: "A bay swaps one component out and one in on a single mount within fielded units while recomputing the derived heat-pair cells; cores, unpriced corvette plants, and non-TacSim components are excluded from the part catalog so only the chartered core shop can fit governed or ungoverned core roots.",
+    },
+  ];
+  return {
+    recipeId: "bay_refit",
+    intactReturnGrade: 9,
+    wornReturnGrade: 3,
+    bayWorkUnitsIcHours: 4,
+    defaultMaxFeeMinor: 100000,
+    partHardwareRowSharedAcrossHulls: true,
+    coresExcludedFromBayPartCatalog: true,
+    rules,
+    status: "refit_bay_part_catalog_rules_ready",
+    statusLabel: "bay_refit · 4 IC h · 100,000 cc Cap · Grade 9 Intact / Grade 3 Worn · Cores Excluded",
+    advisoryNote:
+      "Refit bays run bay_refit (4 IC hours, 100,000 cc default fee ceiling) stocking components by shared hardware row (tacsim.part.<kind>.<row>), returning removed parts at grade 9 when intact or grade 3 when worn while excluding cores from every bay catalog offer.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface ProcurementLedgerIndexRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ProcurementLedgerIndexRulesPlan {
+  rowFormatVersion: number;
+  orgPrefixDigits: number;
+  ordinalDigits: number;
+  monthMin: number;
+  monthMax: number;
+  phasesCount: number;
+  refundedPhaseExcludedFromMonthlyBudget: boolean;
+  operationUniquenessIndexPreventsStaleDuplicates: boolean;
+  rules: ProcurementLedgerIndexRuleRow[];
+  status: "procurement_ledger_index_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildProcurementLedgerIndexRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ProcurementLedgerIndexRulesPlan {
+  const rules: ProcurementLedgerIndexRuleRow[] = [
+    {
+      id: "org_period_ordinal_key_prefix_isolation",
+      label: "Contiguous Org/Month Key Layout Isolates Prefix Scans",
+      valueText: "{org:020}/{year}/{month:02}/{ordinal:06} · format v1 · month 1–12 · positive price_minor",
+      detail: "House procurement ledger rows store format 1 records keyed by 20-digit zero-padded organization ID, IC civil year/month (1–12), and 6-digit ordinal with strictly positive price_minor and a real non-GOD acting agent so prefix scans never cross into a neighbor organization's memory.",
+    },
+    {
+      id: "three_row_phases_and_monthly_budget_counting",
+      label: "Three Purchase Phases — Funded & Granted Count, Refunded Zeroes Out",
+      valueText: "Funded (escrow, counts) · Granted (license issued, counts) · Refunded (excluded from cap)",
+      detail: "Each House purchase transitions across Funded, Granted, or Refunded phases; both Funded escrow holds and Granted licenses count against the IC calendar month budget cap while Refunded rows immediately stop counting.",
+    },
+    {
+      id: "operation_uniqueness_index_blocks_cross_month_duplicates",
+      label: "Operation-Keyed Uniqueness Index Prevents Old-Month Duplicate Rows",
+      valueText: "tacsim.procurement_ops · {org:020}/{operation_hex} -> original (org, period, ordinal)",
+      detail: "A companion operation index maps each organization and commit-token hex back to the original (org, period, ordinal) row key so funded purchases settling more than two IC months later update their original record instead of inserting duplicate budget entries.",
+    },
+  ];
+  return {
+    rowFormatVersion: 1,
+    orgPrefixDigits: 20,
+    ordinalDigits: 6,
+    monthMin: 1,
+    monthMax: 12,
+    phasesCount: 3,
+    refundedPhaseExcludedFromMonthlyBudget: true,
+    operationUniquenessIndexPreventsStaleDuplicates: true,
+    rules,
+    status: "procurement_ledger_index_rules_ready",
+    statusLabel: "Format v1 · 20-Digit Org / 6-Digit Ordinal · 3 Phases · Op-Hex Duplicate Guard",
+    advisoryNote:
+      "The House procurement ledger keys format v1 rows by {org:020}/{year}/{month:02}/{ordinal:06} (month 1–12, positive price, non-GOD agent), counting Funded and Granted phases against the monthly cap while excluding Refunded rows and blocking cross-month duplicates via the operation-hex index.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}
