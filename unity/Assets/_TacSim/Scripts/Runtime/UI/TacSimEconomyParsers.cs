@@ -32850,6 +32850,49 @@ namespace TacSim.UI
             plan.Rules.Add(new CenterComputePoolRuleRow { Id = "enforced_proactively_at_lobby_choice_and_final_checkout_gate_with_exact_arithmetic", Label = "Checked at Every Lobby Choice & Final Checkout Gate — Refuses With Exact Arithmetic", ValueText = "PoolRefusal reports hull load, side half & already spoken ops · Zero writes on refusal · Release stays unconditional", Detail = "Prospective admission re-runs on every roster, chassis, mind, class, mode, and fill choice and again as checkout's final gate before the first write—naming the exact hull load, side half, and spoken total while keeping slot release unconditional." });
             return plan;
         }
+
+        public static MindAuthoringBoundaryRulesPlan BuildMindAuthoringBoundaryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindAuthoringBoundaryRulesPlan
+            {
+                MaxRetainedCacheEntries = 256,
+                MaxCachedErrBytes = 256,
+                DedicatedValidationSandboxIsolatedFromLiveCache = true,
+                WorkingTextMayBeInvalidSaveRequiresCurrentAbi = true,
+                RetainedAuditGrantsNoCertificateOrAuthority = true,
+                Status = "mind_authoring_save_boundary_rules_ready",
+                StatusLabel = "Dedicated Validation Sandbox · 256-Entry LRU Cache · 256 B Err Cap · Zero Audit Authority",
+                AdvisoryNote = "Mind save validation runs in a dedicated process-wide validation_sandbox isolated from hot match runners, caches up to 256 retained-ABI verdicts (256-byte error cap), requires current ABI on immutable saves, and keeps historical retained audits strictly non-authoritative.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindAuthoringBoundaryRuleRow { Id = "dedicated_validation_sandbox_isolated_from_hot_match_runner_cache", Label = "Dedicated Validation Sandbox Kept Separate From Hot Match Execution Cache", ValueText = "Built once process-wide · Failed saves never evict live runners · Never recompiles STANDARD_RHAI", Detail = "Author save validation compiles inside a dedicated process-wide validation_sandbox separate from standard_sandbox so malformed draft saves cannot evict hot active match runners or trigger repeated sandbox allocations." });
+            plan.Rules.Add(new MindAuthoringBoundaryRuleRow { Id = "two_hundred_fifty_six_entry_lru_retained_cache_with_256_byte_err_cap", Label = "256-Entry LRU Retained-ABI Verdict Cache With 256-Byte Error Cap", ValueText = "Keyed by (revision, source, current ABI, executable) · Caches both valid & rejected verdicts · UTF-8 safe 256 B cap", Detail = "Repeated filed-mind selections and source reads hit a 256-entry LRU RetainedCache (with 256-byte char-boundary truncated errors) for both valid and incompatible retained revisions, eliminating world-thread recompilation stalls." });
+            plan.Rules.Add(new MindAuthoringBoundaryRuleRow { Id = "save_requires_current_abi_while_retained_audit_grants_zero_authority", Label = "Save Enforces Current ABI — Historical Audit Confers Zero Filing or Execution Rights", ValueText = "Working drafts may stay invalid · Core/chassis/Compact admission deferred to seal · Re-conformance compiles separately", Detail = "Working drafts can be edited freely while invalid, whereas saving an immutable revision requires canonical envelope validation and compilation on the current ABI; historical retained-ABI audits verify archival rows without granting any certificate or execution authority." });
+            return plan;
+        }
+
+        public static StockTankResetRulesPlan BuildStockTankResetRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new StockTankResetRulesPlan
+            {
+                MutationOpKindsCount = 5,
+                CheckinPreservesFinalWreckAsMatchEvidence = true,
+                CompareFirstIdempotentZeroWriteWhenClean = true,
+                SkipsDeployedAndResumedTanksNeverTouchesStaffUnits = true,
+                Status = "stock_tank_idle_boot_reset_rules_ready",
+                StatusLabel = "Check-In Preserves Wreck · Idle/Boot Reset · Compare-First 5-Op Plan · Roster-Only Scope",
+                AdvisoryNote = "Simulator stock tanks preserve final cells and wrecks at check-in as match evidence, restoring only on Idle transitions and boot via a compare-first 5-op UnitMutationPlan (plus authored chassis refit) scoped strictly to non-deployed center roster hulls.",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new StockTankResetRuleRow { Id = "checkin_preserves_final_wreck_evidence_reset_runs_on_idle_and_boot_only", Label = "Check-In Keeps Final Wreck as Match Evidence — Reset Runs Only on Idle & Boot", ValueText = "Final cells & pose stay inspectable after close · Resets into Idle & inside boot pass (arena:reset)", Detail = "Match check-in intentionally leaves each stock tank's final cells and wreck pose intact so post-match unit inspection corroborates the result record; restoration runs only on transition into Idle (or rematch) and during server boot." });
+            plan.Rules.Add(new StockTankResetRuleRow { Id = "compare_first_five_op_mutation_plan_plus_authored_type_refit", Label = "Compare-First 5-Op Mutation Plan & Authored Chassis Refit — Never Recreates Objects", ValueText = "SetCell, SetSection/ComponentCondition, Grant/RevokeCapability · Clean tanks write nothing · Non-authored chassis refitted", Detail = "Reset diffs each roster tank against TacticalUnit::from_spec using a single 5-op UnitMutationPlan (or refit_unit first if a pilot fielded another chassis type), preserving pod stations, billets, and roster IDs while skipping clean tanks with zero writes." });
+            plan.Rules.Add(new StockTankResetRuleRow { Id = "scoped_strictly_to_center_roster_tanks_skipping_resumed_and_deployed", Label = "Scoped Strictly to Center Roster Tanks — Skips Resumed & Deployed Hulls Safely", ValueText = "Touches tacsim:arena:<entry> roster only · Quietly keeps boot-resumed hulls · Logs stray deployed tanks", Detail = "Only center roster tanks are eligible for reset: arbitrary player or staff-fielded units are never repaired silently, boot-resumed hulls in the keep set are skipped quietly, and any unexpected deployed roster hull is logged rather than overwritten." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46086,5 +46129,52 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class MindAuthoringBoundaryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindAuthoringBoundaryRulesPlan
+    {
+        public int MaxRetainedCacheEntries = 256;
+        public int MaxCachedErrBytes = 256;
+        public bool DedicatedValidationSandboxIsolatedFromLiveCache = true;
+        public bool WorkingTextMayBeInvalidSaveRequiresCurrentAbi = true;
+        public bool RetainedAuditGrantsNoCertificateOrAuthority = true;
+        public List<MindAuthoringBoundaryRuleRow> Rules { get; } = new List<MindAuthoringBoundaryRuleRow>();
+        public string Status = "mind_authoring_save_boundary_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class StockTankResetRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StockTankResetRulesPlan
+    {
+        public int MutationOpKindsCount = 5;
+        public bool CheckinPreservesFinalWreckAsMatchEvidence = true;
+        public bool CompareFirstIdempotentZeroWriteWhenClean = true;
+        public bool SkipsDeployedAndResumedTanksNeverTouchesStaffUnits = true;
+        public List<StockTankResetRuleRow> Rules { get; } = new List<StockTankResetRuleRow>();
+        public string Status = "stock_tank_idle_boot_reset_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckBayCommand = "+bay ship";
     }
 }

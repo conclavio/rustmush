@@ -2670,6 +2670,15 @@ namespace TacSim.UI
         private Button _mchPolTvBtn;
         public MindAuthorChecksRulesPlan LatestMindAuthorChecksRules { get; private set; }
         public CenterComputePoolRulesPlan LatestCenterComputePoolRules { get; private set; }
+        // Wave XD (PR 243): Immutable Authoring Save Boundary + Stock Tank Idle & Boot Reset
+        private Button _mndAthMindsBtn;
+        private Button _mndAthPlansBtn;
+        private Button _mndAthCoreBtn;
+        private Button _mchRstTvBtn;
+        private Button _mchRstPlansBtn;
+        private Button _mchRstBayBtn;
+        public MindAuthoringBoundaryRulesPlan LatestMindAuthoringBoundaryRules { get; private set; }
+        public StockTankResetRulesPlan LatestStockTankResetRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5194,6 +5203,12 @@ namespace TacSim.UI
                 "mch_pol_minds" => _mchPolMindsBtn,
                 "mch_pol_core" => _mchPolCoreBtn,
                 "mch_pol_tv" => _mchPolTvBtn,
+                "mnd_ath_minds" => _mndAthMindsBtn,
+                "mnd_ath_plans" => _mndAthPlansBtn,
+                "mnd_ath_core" => _mndAthCoreBtn,
+                "mch_rst_tv" => _mchRstTvBtn,
+                "mch_rst_plans" => _mchRstPlansBtn,
+                "mch_rst_bay" => _mchRstBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8305,6 +8320,14 @@ namespace TacSim.UI
             _mchPolMindsBtn = null;
             _mchPolCoreBtn = null;
             _mchPolTvBtn = null;
+            LatestMindAuthoringBoundaryRules = null;
+            LatestStockTankResetRules = null;
+            _mndAthMindsBtn = null;
+            _mndAthPlansBtn = null;
+            _mndAthCoreBtn = null;
+            _mchRstTvBtn = null;
+            _mchRstPlansBtn = null;
+            _mchRstBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14943,6 +14966,14 @@ namespace TacSim.UI
             _mchPolMindsBtn = null;
             _mchPolCoreBtn = null;
             _mchPolTvBtn = null;
+            LatestMindAuthoringBoundaryRules = null;
+            LatestStockTankResetRules = null;
+            _mndAthMindsBtn = null;
+            _mndAthPlansBtn = null;
+            _mndAthCoreBtn = null;
+            _mchRstTvBtn = null;
+            _mchRstPlansBtn = null;
+            _mchRstBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24091,6 +24122,37 @@ namespace TacSim.UI
                 SetRect(_mchPolCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mchPolTvBtn = CreateButton(polcXc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polTvCmdXc));
                 SetRect(_mchPolTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XD (PR 243): Immutable Authoring Save Boundary + Stock Tank Idle & Boot Reset
+                LatestMindAuthoringBoundaryRules = TacSimEconomyParsers.BuildMindAuthoringBoundaryRulesAdvisor(tradeForIndustry);
+                var athXd = LatestMindAuthoringBoundaryRules;
+                var athcXd = CreateCardRow(_industryOrderCardsRoot, "MindAuthoringBoundaryRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var athlXd = CreateText(athcXd.transform, $"[SAVE BOUNDARY: {athXd.StatusLabel}] {athXd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(athlXd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string athMindsCmdXd = athXd.CheckMindsCommand;
+                string athPlansCmdXd = athXd.CheckPlansCommand;
+                string athCoreCmdXd = athXd.CheckCoreCommand;
+                _mndAthMindsBtn = CreateButton(athcXd.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(athMindsCmdXd));
+                SetRect(_mndAthMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndAthPlansBtn = CreateButton(athcXd.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(athPlansCmdXd));
+                SetRect(_mndAthPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndAthCoreBtn = CreateButton(athcXd.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(athCoreCmdXd));
+                SetRect(_mndAthCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestStockTankResetRules = TacSimEconomyParsers.BuildStockTankResetRulesAdvisor(tradeForIndustry);
+                var rstXd = LatestStockTankResetRules;
+                var rstcXd = CreateCardRow(_industryOrderCardsRoot, "StockTankResetRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var rstlXd = CreateText(rstcXd.transform, $"[TANK RESET: {rstXd.StatusLabel}] {rstXd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rstlXd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rstTvCmdXd = rstXd.CheckTvCommand;
+                string rstPlansCmdXd = rstXd.CheckPlansCommand;
+                string rstBayCmdXd = rstXd.CheckBayCommand;
+                _mchRstTvBtn = CreateButton(rstcXd.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rstTvCmdXd));
+                SetRect(_mchRstTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mchRstPlansBtn = CreateButton(rstcXd.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstPlansCmdXd));
+                SetRect(_mchRstPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mchRstBayBtn = CreateButton(rstcXd.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstBayCmdXd));
+                SetRect(_mchRstBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
