@@ -29868,6 +29868,50 @@ namespace TacSim.UI
             plan.Rules.Add(new WorkshopAuthoredDraftAccessRuleRow { Id = "async_jobs_resolve_fresh_read_and_view_check_guards_stale_edit", Label = "Async Jobs Re-Resolve Operation Reads at Completion & Stale-Edit Recheck", ValueText = "Async jobs keep evidence only (re-read AuthoredDraftRequest::job) · View::check raises StaleEdit on drift", Detail = "Asynchronous workshop jobs store only evidence and perform a fresh operation-specific read upon completion, while View::check re-verifies actor, mind identity, connection lease, and live grant/clock rather than trusting cached data objects." });
             return plan;
         }
+
+        public static HiredCrewBoardingRulesPlan BuildHiredCrewBoardingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HiredCrewBoardingRulesPlan
+            {
+                VerifiesOwnLiveContractBeforeWhereaboutsCheck = true,
+                EndedOrPendingExitContractCannotReboard = true,
+                RequiresDockedShipAndBeforeDepartureClearance = true,
+                RequiresNpcAtSameDeparturePortStation = true,
+                UsesPassengerPhysicalBoardingPath = true,
+                Status = "hired_crew_boarding_rules_ready",
+                StatusLabel = "Own Contract First · Pending-Exit Blocked · Docked Pre-Clearance · Same Port · Physical Board Path",
+                AdvisoryNote = "Hired crew ship boarding checks the employer's live contract (blocking pending-exit hires) before reading whereabouts, requires a docked helm ship before departure clearance with the NPC at the same port, and boards physically via the passenger service path.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckShipCommand = "+ship",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new HiredCrewBoardingRuleRow { Id = "contract_and_exit_gate_checked_before_whereabouts", Label = "Live Own Contract Verified First — Pending-Exit Hires Cannot Re-Board", ValueText = "Checks contract.employer == actor & !exit_applies first · blocks ended re-board & location leaks", Detail = "Crew boarding verifies the employer's own active contract (refusing any hire whose NpcExit is already owed) before consulting whereabouts, so neither non-employers nor ended contracts can probe an NPC's location or re-board them." });
+            plan.Rules.Add(new HiredCrewBoardingRuleRow { Id = "docked_ship_pre_clearance_and_same_port_locality", Label = "Requires Docked Ship, Pre-Clearance Window & Same-Port NPC Locality", ValueText = "Helm on Berth::Docked ship · !voyage_blocks · actor at port/aboard · NPC at same departure port", Detail = "Boarding runs only while holding helm on a docked ship before departure clearance is filed, with the employer at that port or aboard and the hired crew member present at the same departure port station." });
+            plan.Rules.Add(new HiredCrewBoardingRuleRow { Id = "passenger_physical_boarding_path_and_idempotent_aboard_check", Label = "Uses Passenger Physical Boarding Path & Succeeds Idempotently If Already Aboard", ValueText = "Delegates to passenger::board_person · notifies crew role event · already-aboard returns clean ok", Detail = "Physical embarkation routes through the passenger service's board_person path into the ship's crew compartment with an NPC role notification, and calling it for a hire already physically aboard succeeds cleanly without duplicate state." });
+            return plan;
+        }
+
+        public static DetachmentPersonnelReadinessRulesPlan BuildDetachmentPersonnelReadinessRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DetachmentPersonnelReadinessRulesPlan
+            {
+                DraftSlotCapacity = 6,
+                PersonnelIssueVariantsCount = 5,
+                CommanderMustOccupyNpcSlotWithCommanderScope = true,
+                ContractCheckedBeforeWhereaboutsProbe = true,
+                ObservationsGrantNoControlRecomputedAtLaunch = true,
+                Status = "detachment_personnel_readiness_rules_ready",
+                StatusLabel = "6-Slot Draft · 5 Issue Codes · Commander Slot + Scope · Contract-First Anti-Probe · Launch Recompute",
+                AdvisoryNote = "Detachment personnel readiness audits all 6 draft slots across 5 issue codes, requiring designated NPC commanders to occupy an NPC slot with DetachmentCommander scope, verifying live contracts before containment probes, and recomputing fresh at launch.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new DetachmentPersonnelReadinessRuleRow { Id = "six_slot_draft_readiness_and_five_personnel_issue_codes", Label = "6-Slot Draft Readiness & 5 Distinct Personnel Issue Diagnostics", ValueText = "6 slots · 5 issues (Unavailable, NotAboard, NotContracted, CommandOutsideContract, CommanderUnassigned)", Detail = "Personnel readiness resolves every NPC slot in a 6-slot detachment draft against live carrier containment and employment contracts, reporting exact diagnostics across 5 issue states without mutating state." });
+            plan.Rules.Add(new DetachmentPersonnelReadinessRuleRow { Id = "commander_must_hold_npc_slot_and_detachment_commander_scope", Label = "Designated NPC Commander Must Occupy an NPC Roster Slot & Hold DetachmentCommander Scope", ValueText = "Unassigned commander -> CommanderUnassigned · non-commander terms -> CommandOutsideContract", Detail = "Any designated npc_commander must both occupy an NPC roster slot in the draft and hold NpcMissionScope::DetachmentCommander in their signed hire terms; missing either fails readiness cleanly." });
+            plan.Rules.Add(new DetachmentPersonnelReadinessRuleRow { Id = "contract_first_privacy_and_zero_authority_recompute_at_launch", Label = "Contract-First Anti-Probe & Zero-Authority Observations Recomputed at Launch", ValueText = "Employment checked before hull presence · observations never reserve seats or prove health", Detail = "Checks establish the organizer's live employment relationship (ignoring pending-exit contracts) before testing physical presence so drafts cannot probe third-party whereabouts, and every observation is recomputed from scratch at activation and launch." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39866,5 +39910,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class HiredCrewBoardingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HiredCrewBoardingRulesPlan
+    {
+        public bool VerifiesOwnLiveContractBeforeWhereaboutsCheck = true;
+        public bool EndedOrPendingExitContractCannotReboard = true;
+        public bool RequiresDockedShipAndBeforeDepartureClearance = true;
+        public bool RequiresNpcAtSameDeparturePortStation = true;
+        public bool UsesPassengerPhysicalBoardingPath = true;
+        public List<HiredCrewBoardingRuleRow> Rules { get; } = new List<HiredCrewBoardingRuleRow>();
+        public string Status = "hired_crew_boarding_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckShipCommand = "+ship";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class DetachmentPersonnelReadinessRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DetachmentPersonnelReadinessRulesPlan
+    {
+        public int DraftSlotCapacity = 6;
+        public int PersonnelIssueVariantsCount = 5;
+        public bool CommanderMustOccupyNpcSlotWithCommanderScope = true;
+        public bool ContractCheckedBeforeWhereaboutsProbe = true;
+        public bool ObservationsGrantNoControlRecomputedAtLaunch = true;
+        public List<DetachmentPersonnelReadinessRuleRow> Rules { get; } = new List<DetachmentPersonnelReadinessRuleRow>();
+        public string Status = "detachment_personnel_readiness_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
     }
 }

@@ -454,6 +454,8 @@
     buildUnwarrantedRegistryChronicleRulesAdvisor,
     buildWorkshopForkMaterialReaderRulesAdvisor,
     buildWorkshopAuthoredDraftAccessRulesAdvisor,
+    buildHiredCrewBoardingRulesAdvisor,
+    buildDetachmentPersonnelReadinessRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3728,6 +3730,12 @@
   );
   const liveWorkshopAuthoredDraftAccessRules = $derived(
     buildWorkshopAuthoredDraftAccessRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHiredCrewBoardingRules = $derived(
+    buildHiredCrewBoardingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDetachmentPersonnelReadinessRules = $derived(
+    buildDetachmentPersonnelReadinessRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19831,6 +19839,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopAuthoredDraftAccessRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hired Crew Ship Boarding &amp; Pre-Clearance Locality Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHiredCrewBoardingRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHiredCrewBoardingRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHiredCrewBoardingRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hired crew ship boarding own live contract first pending exit block docked pre clearance same port locality and passenger boarding path rules">
+                  <div class="order-card-head">
+                    <strong>Hired Crew Ship Boarding</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHiredCrewBoardingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHiredCrewBoardingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Detachment 6-Slot Personnel Readiness &amp; Commander Scope</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDetachmentPersonnelReadinessRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDetachmentPersonnelReadinessRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDetachmentPersonnelReadinessRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="detachment six slot personnel readiness five issue codes commander slot and scope contract first anti probe and launch recompute rules">
+                  <div class="order-card-head">
+                    <strong>6-Slot Personnel Readiness</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDetachmentPersonnelReadinessRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDetachmentPersonnelReadinessRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
