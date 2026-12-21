@@ -3058,6 +3058,12 @@ namespace TacSim.UI
         private Button _ecoBlmCreditBtn;
         private Button _ecoBlmMarketBtn;
         private Button _ecoBlmCoopBtn;
+        private Button _ecoCfgCreditBtn;
+        private Button _ecoCfgCoopBtn;
+        private Button _ecoCfgMarketBtn;
+        private Button _ecoObsCreditBtn;
+        private Button _ecoObsMarketBtn;
+        private Button _ecoObsCoopBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3124,6 +3130,8 @@ namespace TacSim.UI
         public IndustryPreparedProviderRulesPlan LatestIndustryPreparedProviderRules { get; private set; }
         public InventoryCoreInputCustodyRulesPlan LatestInventoryCoreInputCustodyRules { get; private set; }
         public EconomyIdempotencyBloomRulesPlan LatestEconomyIdempotencyBloomRules { get; private set; }
+        public EconomyConfigLimitsRulesPlan LatestEconomyConfigLimitsRules { get; private set; }
+        public EconomyEventObserverRulesPlan LatestEconomyEventObserverRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5972,6 +5980,12 @@ namespace TacSim.UI
                 "eco_blm_credit" => _ecoBlmCreditBtn,
                 "eco_blm_market" => _ecoBlmMarketBtn,
                 "eco_blm_coop" => _ecoBlmCoopBtn,
+                "eco_cfg_credit" => _ecoCfgCreditBtn,
+                "eco_cfg_coop" => _ecoCfgCoopBtn,
+                "eco_cfg_market" => _ecoCfgMarketBtn,
+                "eco_obs_credit" => _ecoObsCreditBtn,
+                "eco_obs_market" => _ecoObsMarketBtn,
+                "eco_obs_coop" => _ecoObsCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9515,6 +9529,14 @@ namespace TacSim.UI
             _ecoBlmCreditBtn = null;
             _ecoBlmMarketBtn = null;
             _ecoBlmCoopBtn = null;
+            LatestEconomyConfigLimitsRules = null;
+            LatestEconomyEventObserverRules = null;
+            _ecoCfgCreditBtn = null;
+            _ecoCfgCoopBtn = null;
+            _ecoCfgMarketBtn = null;
+            _ecoObsCreditBtn = null;
+            _ecoObsMarketBtn = null;
+            _ecoObsCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16585,6 +16607,14 @@ namespace TacSim.UI
             _ecoBlmCreditBtn = null;
             _ecoBlmMarketBtn = null;
             _ecoBlmCoopBtn = null;
+            LatestEconomyConfigLimitsRules = null;
+            LatestEconomyEventObserverRules = null;
+            _ecoCfgCreditBtn = null;
+            _ecoCfgCoopBtn = null;
+            _ecoCfgMarketBtn = null;
+            _ecoObsCreditBtn = null;
+            _ecoObsMarketBtn = null;
+            _ecoObsCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -27359,6 +27389,36 @@ namespace TacSim.UI
                 SetRect(_ecoBlmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ecoBlmCoopBtn = CreateButton(blmcZe.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(blmCoopCmdZe));
                 SetRect(_ecoBlmCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyConfigLimitsRules = TacSimEconomyParsers.BuildEconomyConfigLimitsRulesAdvisor(tradeForIndustry);
+                var cfgZf = LatestEconomyConfigLimitsRules;
+                var cfgcZf = CreateCardRow(_industryOrderCardsRoot, "EconomyConfigLimitsRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var cfglZf = CreateText(cfgcZf.transform, $"[ECON CFG: {cfgZf.StatusLabel}] {cfgZf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cfglZf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cfgCreditCmdZf = cfgZf.CheckCreditCommand;
+                string cfgCoopCmdZf = cfgZf.CheckCoopCommand;
+                string cfgMarketCmdZf = cfgZf.CheckMarketCommand;
+                _ecoCfgCreditBtn = CreateButton(cfgcZf.transform, "CREDIT", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(cfgCreditCmdZf));
+                SetRect(_ecoCfgCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecoCfgCoopBtn = CreateButton(cfgcZf.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cfgCoopCmdZf));
+                SetRect(_ecoCfgCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecoCfgMarketBtn = CreateButton(cfgcZf.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cfgMarketCmdZf));
+                SetRect(_ecoCfgMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyEventObserverRules = TacSimEconomyParsers.BuildEconomyEventObserverRulesAdvisor(tradeForIndustry);
+                var obsZf = LatestEconomyEventObserverRules;
+                var obscZf = CreateCardRow(_industryOrderCardsRoot, "EconomyEventObserverRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var obslZf = CreateText(obscZf.transform, $"[ECON OBS: {obsZf.StatusLabel}] {obsZf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(obslZf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string obsCreditCmdZf = obsZf.CheckCreditCommand;
+                string obsMarketCmdZf = obsZf.CheckMarketCommand;
+                string obsCoopCmdZf = obsZf.CheckCoopCommand;
+                _ecoObsCreditBtn = CreateButton(obscZf.transform, "CREDIT", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(obsCreditCmdZf));
+                SetRect(_ecoObsCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecoObsMarketBtn = CreateButton(obscZf.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(obsMarketCmdZf));
+                SetRect(_ecoObsMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecoObsCoopBtn = CreateButton(obscZf.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(obsCoopCmdZf));
+                SetRect(_ecoObsCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

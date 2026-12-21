@@ -615,6 +615,8 @@ import {
   buildIndustryPreparedProviderRulesAdvisor,
   buildInventoryCoreInputCustodyRulesAdvisor,
   buildEconomyIdempotencyBloomRulesAdvisor,
+  buildEconomyConfigLimitsRulesAdvisor,
+  buildEconomyEventObserverRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13707,5 +13709,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(blm.checkCreditCommand).toBe("+credit");
     expect(blm.checkMarketCommand).toBe("+market");
     expect(blm.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave ZF: exposes Economy Config Limits and Post-Commit Event Observer rules", () => {
+    // 1. Economy Config Caps & Declared Cadence Stanzas
+    const cfg = buildEconomyConfigLimitsRulesAdvisor({});
+    expect(cfg.status).toBe("economy_config_limits_rules_ready");
+    expect(cfg.defaultMintObligationCapMajor).toBe(50000);
+    expect(cfg.maxDeclaredCadences).toBe(32);
+    expect(cfg.maxCadenceNameBytes).toBe(32);
+    expect(cfg.defaultCatchUp).toBe(3);
+    expect(cfg.maxCatchUpCap).toBe(8);
+    expect(cfg.declaredClockSourcesCount).toBe(2);
+    expect(cfg.mintCapReadLiveAtEverySettlement).toBe(true);
+    expect(cfg.wholeTableValidatedRefusesStartOnInvalidOr33rd).toBe(true);
+    expect(cfg.rules).toHaveLength(3);
+    expect(cfg.checkCreditCommand).toBe("+credit");
+    expect(cfg.checkCoopCommand).toBe("+coop");
+    expect(cfg.checkMarketCommand).toBe("+market");
+
+    // 2. Post-Commit Economy Event Observer Seam
+    const obs = buildEconomyEventObserverRulesAdvisor({});
+    expect(obs.status).toBe("economy_event_observer_rules_ready");
+    expect(obs.maxObserverDepth).toBe(4);
+    expect(obs.eventsCarryIdsAndKindsOnlyNoAmountsOrCause).toBe(true);
+    expect(obs.emittedPostCommitAfterDurableAckGate).toBe(true);
+    expect(obs.observerTableFrozenAtWiring).toBe(true);
+    expect(obs.dropGuardRestoresDepthCounterEvenOnPanic).toBe(true);
+    expect(obs.depthCapDropOpensDedupedLevel2Page).toBe(true);
+    expect(obs.rules).toHaveLength(3);
+    expect(obs.checkCreditCommand).toBe("+credit");
+    expect(obs.checkMarketCommand).toBe("+market");
+    expect(obs.checkCoopCommand).toBe("+coop");
   });
 });
