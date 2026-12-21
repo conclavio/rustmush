@@ -34312,6 +34312,52 @@ namespace TacSim.UI
             plan.Rules.Add(new SimCrewHelmLeaseQueryRuleRow { Id = "authoritative_control_lease_state_check_per_unit_helm_channel", Label = "Authoritative Per-Unit Helm Lease State Inspection", ValueText = "Checks ControlLeaseState holder == Object(operator) on helm channel", Detail = "Each pair resolves the authoritative helm ControlLeaseKey directly from action state and confirms exact principal equality with the queried operator object, preventing stale cached crew rosters from claiming control." });
             return plan;
         }
+
+        public static TacticsGroundDriverRulesPlan BuildTacticsGroundDriverRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsGroundDriverRulesPlan
+            {
+                DefaultGroundCellCm = 1000,
+                GroundLocomotionsCount = 5,
+                IndirectApexCm = 5000,
+                GroundDefinitionVersion = 1,
+                SquareGridWindowAnchoredAtHostRoomNeverHex = true,
+                PlacesPlayersNpcsAndThingsOnSharedWindowDomain = true,
+                Status = "tactics_ground_driver_grid_rules_ready",
+                StatusLabel = "10m Square Grid (1,000 cm) · 5 Locomotions · 50m Indirect Apex · Window-As-Domain",
+                AdvisoryNote = "The tactics.ground driver (v1) anchors a 10-meter (1,000 cm) square grid window directly as the domain on the host room, placing all actors and things, costing 5 locomotion classes (legged, tracked, wheeled, hover, rotor), and evaluating direct and 5,000 cm indirect fire over atlas traces.",
+                CheckChartGroundCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new TacticsGroundDriverRuleRow { Id = "ten_meter_square_grid_over_street_tiles_with_50m_indirect_arc", Label = "10m Square Tactical Grid (1,000 cm) & 50m Indirect-Fire Arc (5,000 cm)", ValueText = "Default 1,000 cm (10m) square cells · Never hex · 5,000 cm indirect-fire apex · Driver v1", Detail = "The tactics.ground driver opens a configurable 10-meter (1,000 cm) square grid over the atlas's 1-meter street tiles (never a hex grid), resolving direct and indirect fire (5,000 cm default arc apex) directly over shared atlas traces." });
+            plan.Rules.Add(new TacticsGroundDriverRuleRow { Id = "five_engine_locomotion_rows_costed_from_locomotion_table", Label = "5 Engine Locomotion Modes Costed From Atlas Locomotion Table", ValueText = "5 locomotions: legged, tracked, wheeled, hover, rotor · Unified terrain cost table", Detail = "Ground movement supports exactly five locomotion rows — legged, tracked, wheeled, hover, and rotor — each costed directly from the engine's authoritative locomotion table across every tile in the window." });
+            plan.Rules.Add(new TacticsGroundDriverRuleRow { Id = "window_is_the_domain_placing_all_host_room_actors_and_things", Label = "Window-As-Domain Hosts Pulse Clock & Places Every Room Occupant", ValueText = "One domain record, one pulse clock, one map · Places players, crew, and things in host room", Detail = "Opening a ground engagement makes the tactical window itself the domain anchored at the host room, sharing one record and pulse clock and placing every player, crew actor, and thing present in that room." });
+            return plan;
+        }
+
+        public static TacticsDetachmentRosterRulesPlan BuildTacticsDetachmentRosterRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsDetachmentRosterRulesPlan
+            {
+                DefaultSlotCount = 6,
+                DefaultReturnHysteresisMs = 3000,
+                ControllerKindsCount = 3,
+                ConnectionStatesCount = 3,
+                OneBasedSlotsRetainHolesNeverRenumberedOnSuccession = true,
+                AutomatedMindNeverHumanPrincipalAndProjectionOmitsHealth = true,
+                Status = "tactics_detachment_roster_succession_rules_ready",
+                StatusLabel = "6 Stable Slots (No Renumber) · 3,000ms Return Hysteresis · 3 Controllers · Redacted Projection",
+                AdvisoryNote = "Detachment rosters default to 6 one-based slots (retaining holes without renumbering) with 3,000ms continuous healthy return hysteresis across 3 controller kinds and 3 connection states, never treating automated minds as human principals and omitting health or casualty details from projections.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new TacticsDetachmentRosterRuleRow { Id = "stable_one_based_slots_retain_holes_with_3s_return_hysteresis", Label = "6 Default One-Based Slots Retain Holes & 3,000ms Return Hysteresis", ValueText = "Default 6 slots (1-based, non-zero) · Holes retained, never renumbered · 3,000ms return hysteresis", Detail = "Detachment rosters assign non-zero one-based slots (default 6) whose slot numbers never renumber across casualties or succession, requiring 3,000ms of continuous healthy connection before an unavailable leader reclaims command." });
+            plan.Rules.Add(new TacticsDetachmentRosterRuleRow { Id = "three_controller_kinds_and_three_session_connection_states", Label = "3 Controller Kinds & 3 Session States With Host Linkdead Grace", ValueText = "Controllers: Player, Npc, Automated · States: Connected, Linkdead (grace), Disconnected", Detail = "Each member names a Player, real host-resolved character, or Automated mind (automated minds are never human principals) evaluated across Connected, Linkdead (using the host's existing grace deadline), and Disconnected states." });
+            plan.Rules.Add(new TacticsDetachmentRosterRuleRow { Id = "missing_grant_refuses_commands_without_skipping_priority_and_projection_redacts_health", Label = "Missing Grants Refuse Without Skipping Priority & Projections Omit Health", ValueText = "Missing command grant refuses rather than skipping leader · Projection omits health & casualty reasons", Detail = "A missing mission-role grant refuses commands rather than skipping a higher-priority player, and authorized roster projections deliberately omit health, hidden casualty reasons, and internal permission state." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49129,6 +49175,56 @@ namespace TacSim.UI
         public bool ReadsLiveHelmLeaseHolderWithoutGrantingControl = true;
         public List<SimCrewHelmLeaseQueryRuleRow> Rules { get; } = new List<SimCrewHelmLeaseQueryRuleRow>();
         public string Status = "sim_crew_helm_lease_query_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class TacticsGroundDriverRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsGroundDriverRulesPlan
+    {
+        public int DefaultGroundCellCm = 1000;
+        public int GroundLocomotionsCount = 5;
+        public int IndirectApexCm = 5000;
+        public int GroundDefinitionVersion = 1;
+        public bool SquareGridWindowAnchoredAtHostRoomNeverHex = true;
+        public bool PlacesPlayersNpcsAndThingsOnSharedWindowDomain = true;
+        public List<TacticsGroundDriverRuleRow> Rules { get; } = new List<TacticsGroundDriverRuleRow>();
+        public string Status = "tactics_ground_driver_grid_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartGroundCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class TacticsDetachmentRosterRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsDetachmentRosterRulesPlan
+    {
+        public int DefaultSlotCount = 6;
+        public int DefaultReturnHysteresisMs = 3000;
+        public int ControllerKindsCount = 3;
+        public int ConnectionStatesCount = 3;
+        public bool OneBasedSlotsRetainHolesNeverRenumberedOnSuccession = true;
+        public bool AutomatedMindNeverHumanPrincipalAndProjectionOmitsHealth = true;
+        public List<TacticsDetachmentRosterRuleRow> Rules { get; } = new List<TacticsDetachmentRosterRuleRow>();
+        public string Status = "tactics_detachment_roster_succession_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckCrewCommand = "+sortie/crew";
