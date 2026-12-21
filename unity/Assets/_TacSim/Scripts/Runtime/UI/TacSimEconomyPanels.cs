@@ -2337,6 +2337,15 @@ namespace TacSim.UI
         private Button _defTolSurveyBtn;
         public AmmunitionDamageBoundsRulesPlan LatestAmmunitionDamageBoundsRules { get; private set; }
         public SurfaceRigToolSpecsRulesPlan LatestSurfaceRigToolSpecsRules { get; private set; }
+        // Wave VS (PR 206): Goods Table Measures + Authored Power Plant Part Identity
+        private Button _defGdsMarketBtn;
+        private Button _defGdsShipBtn;
+        private Button _defGdsWorksBtn;
+        private Button _defPlnBayBtn;
+        private Button _defPlnWorksBtn;
+        private Button _defPlnShipBtn;
+        public GoodsTableMeasuresRulesPlan LatestGoodsTableMeasuresRules { get; private set; }
+        public AuthoredPowerPlantRulesPlan LatestAuthoredPowerPlantRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4639,6 +4648,12 @@ namespace TacSim.UI
                 "def_tol_tv" => _defTolTvBtn,
                 "def_tol_chart" => _defTolChartBtn,
                 "def_tol_survey" => _defTolSurveyBtn,
+                "def_gds_market" => _defGdsMarketBtn,
+                "def_gds_ship" => _defGdsShipBtn,
+                "def_gds_works" => _defGdsWorksBtn,
+                "def_pln_bay" => _defPlnBayBtn,
+                "def_pln_works" => _defPlnWorksBtn,
+                "def_pln_ship" => _defPlnShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7454,6 +7469,14 @@ namespace TacSim.UI
             _defTolTvBtn = null;
             _defTolChartBtn = null;
             _defTolSurveyBtn = null;
+            LatestGoodsTableMeasuresRules = null;
+            LatestAuthoredPowerPlantRules = null;
+            _defGdsMarketBtn = null;
+            _defGdsShipBtn = null;
+            _defGdsWorksBtn = null;
+            _defPlnBayBtn = null;
+            _defPlnWorksBtn = null;
+            _defPlnShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13796,6 +13819,14 @@ namespace TacSim.UI
             _defTolTvBtn = null;
             _defTolChartBtn = null;
             _defTolSurveyBtn = null;
+            LatestGoodsTableMeasuresRules = null;
+            LatestAuthoredPowerPlantRules = null;
+            _defGdsMarketBtn = null;
+            _defGdsShipBtn = null;
+            _defGdsWorksBtn = null;
+            _defPlnBayBtn = null;
+            _defPlnWorksBtn = null;
+            _defPlnShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21797,6 +21828,37 @@ namespace TacSim.UI
                 SetRect(_defTolChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _defTolSurveyBtn = CreateButton(tolcVr.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tolSurveyCmdVr));
                 SetRect(_defTolSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VS (PR 206): Goods Table Measures + Authored Power Plant Part Identity
+                LatestGoodsTableMeasuresRules = TacSimEconomyParsers.BuildGoodsTableMeasuresRulesAdvisor(tradeForIndustry);
+                var gdsVs = LatestGoodsTableMeasuresRules;
+                var gdscVs = CreateCardRow(_industryOrderCardsRoot, "GoodsTableMeasuresCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var gdslVs = CreateText(gdscVs.transform, $"[GOODS TABLE: {gdsVs.StatusLabel}] {gdsVs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gdslVs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gdsMarketCmdVs = gdsVs.CheckMarketCommand;
+                string gdsShipCmdVs = gdsVs.CheckShipCommand;
+                string gdsWorksCmdVs = gdsVs.CheckWorksCommand;
+                _defGdsMarketBtn = CreateButton(gdscVs.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gdsMarketCmdVs));
+                SetRect(_defGdsMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defGdsShipBtn = CreateButton(gdscVs.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gdsShipCmdVs));
+                SetRect(_defGdsShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defGdsWorksBtn = CreateButton(gdscVs.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gdsWorksCmdVs));
+                SetRect(_defGdsWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestAuthoredPowerPlantRules = TacSimEconomyParsers.BuildAuthoredPowerPlantRulesAdvisor(tradeForIndustry);
+                var plnVs = LatestAuthoredPowerPlantRules;
+                var plncVs = CreateCardRow(_industryOrderCardsRoot, "AuthoredPowerPlantCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var plnlVs = CreateText(plncVs.transform, $"[POWER PLANTS: {plnVs.StatusLabel}] {plnVs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(plnlVs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string plnBayCmdVs = plnVs.CheckBayShipCommand;
+                string plnWorksCmdVs = plnVs.CheckWorksCommand;
+                string plnShipCmdVs = plnVs.CheckShipCommand;
+                _defPlnBayBtn = CreateButton(plncVs.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(plnBayCmdVs));
+                SetRect(_defPlnBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defPlnWorksBtn = CreateButton(plncVs.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plnWorksCmdVs));
+                SetRect(_defPlnWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defPlnShipBtn = CreateButton(plncVs.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plnShipCmdVs));
+                SetRect(_defPlnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
