@@ -7521,7 +7521,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(refit.carriesExistingMagazines).toBe(true);
     expect(refit.refusesDamagedHull).toBe(true);
     expect(refit.refusesCoredHull).toBe(true);
-    expect(refit.provisionsBlockRefit).toBe(true);
+    expect(refit.provisionsBlockRefit).toBe(false);
     expect(refit.gates).toHaveLength(3);
     expect(refit.checkCoopCommand).toBe("+coop");
     expect(refit.checkShipCommand).toBe("+ship");

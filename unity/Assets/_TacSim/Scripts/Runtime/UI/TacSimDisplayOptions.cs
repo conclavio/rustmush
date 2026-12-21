@@ -91,6 +91,7 @@ namespace TacSim.UI
         public string ArenaShakeButtonSnapshot => _arenaShakeBtnLabel != null ? _arenaShakeBtnLabel.text : string.Empty;
         public string ArenaRingsButtonSnapshot => _arenaRingsBtnLabel != null ? _arenaRingsBtnLabel.text : string.Empty;
         public string ArenaPopupsButtonSnapshot => _arenaPopupsBtnLabel != null ? _arenaPopupsBtnLabel.text : string.Empty;
+        public string OrbitalAutoPanButtonSnapshot => _orbitalAutoPanBtnLabel != null ? _orbitalAutoPanBtnLabel.text : string.Empty;
 
         private Font _uiFont;
         private TacSimAudioSynthesizer _audio;
@@ -134,6 +135,8 @@ namespace TacSim.UI
         private Image _arenaRingsBtnImage;
         private Text _arenaPopupsBtnLabel;
         private Image _arenaPopupsBtnImage;
+        private Text _orbitalAutoPanBtnLabel;
+        private Image _orbitalAutoPanBtnImage;
         private readonly List<Image> _sensPills = new List<Image>();
         private readonly List<Image> _zoomPills = new List<Image>();
         private readonly List<Image> _fovPills = new List<Image>();
@@ -733,13 +736,17 @@ namespace TacSim.UI
                 _hudDensityPills.Add(b.GetComponent<Image>());
             }
 
-            // 5. Arena Combat VFX & Camera Shake Comfort Controls
-            var vfxLbl = CreateText(body, "ARENA COMBAT VFX & CAMERA SHAKE COMFORT", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
+            // 5. Camera Comfort & Arena Combat VFX Controls
+            var vfxLbl = CreateText(body, "CAMERA COMFORT & ARENA COMBAT VFX", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
             SetRect(vfxLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -318f), new Vector2(-22f, -296f));
 
             var vfxRow = CreatePanel(body, "ArenaVfxRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -360f), new Vector2(-22f, -322f), Color.clear);
             var vHlg = vfxRow.AddComponent<HorizontalLayoutGroup>();
             vHlg.spacing = 8f; vHlg.childControlWidth = true; vHlg.childControlHeight = true; vHlg.childForceExpandWidth = true;
+
+            var autoPanBtn = CreateButton(vfxRow.transform, "AUTO-PAN: ON", new Color(0.16f, 0.48f, 0.36f), () => SetAllowOrbitalAutoPan(!(_cameraRig == null || _cameraRig.AllowOrbitalAutoPan)));
+            _orbitalAutoPanBtnLabel = autoPanBtn.GetComponentInChildren<Text>();
+            _orbitalAutoPanBtnImage = autoPanBtn.GetComponent<Image>();
 
             var shakeBtn = CreateButton(vfxRow.transform, "CAM SHAKE: 100%", new Color(0.20f, 0.50f, 0.72f), () => CycleCameraShakePreset());
             _arenaShakeBtnLabel = shakeBtn.GetComponentInChildren<Text>();
@@ -795,10 +802,17 @@ namespace TacSim.UI
             RefreshVisualState();
         }
 
+        public void SetAllowOrbitalAutoPan(bool allow, bool save = true)
+        {
+            _cameraRig?.SetAllowOrbitalAutoPan(allow, savePrefs: save);
+            RefreshVisualState();
+        }
+
         public void ResetCameraAndHudDefaults(bool save = true)
         {
             _cameraRig?.ApplyCameraPreferences(100, 100, false, 62, savePrefs: save);
             _cameraRig?.SetCameraShakeScalePct(100, savePrefs: save);
+            _cameraRig?.SetAllowOrbitalAutoPan(true, savePrefs: save);
             SetHudDensityPreset(TacSimHudDensityPreset.Standard, save: save);
             SetShowArenaTacticalRings(true, save: save);
             SetShowArenaCombatPopups(true, save: save);
@@ -1166,6 +1180,12 @@ namespace TacSim.UI
             bool showRings = OocArenaController.ShowArenaTacticalRings;
             bool showPopups = OocArenaController.ShowArenaCombatPopups;
             Color onGreen = new Color(0.16f, 0.50f, 0.38f, 1f);
+
+            bool autoPan = _cameraRig == null || _cameraRig.AllowOrbitalAutoPan;
+            if (_orbitalAutoPanBtnLabel != null)
+                _orbitalAutoPanBtnLabel.text = autoPan ? "AUTO-PAN: ON" : "AUTO-PAN: OFF";
+            if (_orbitalAutoPanBtnImage != null)
+                _orbitalAutoPanBtnImage.color = autoPan ? onGreen : idleCol;
 
             if (_arenaShakeBtnLabel != null)
                 _arenaShakeBtnLabel.text = shakePct <= 0 ? "CAM SHAKE: OFF" : $"CAM SHAKE: {shakePct}%";

@@ -34219,8 +34219,8 @@ export function buildCoopDrayRefitGateAdvisor(
     },
     {
       id: "tank_only_empty_bay",
-      label: "Tank-Only Hold (No Provisions) & Empty Vehicle Bay",
-      rule: "Cargo hold must be completely empty except reaction mass tank (provisions refuse refit), and the vehicle bay must hold no leased or titled rig.",
+      label: "Empty Cargo Hold (Tank & Stores OK) & Empty Vehicle Bay",
+      rule: "Cargo hold must be empty of non-consumable cargo (propellant in the tank and provisions in the stores locker may remain aboard), and the vehicle bay must hold no leased or titled rig.",
     },
     {
       id: "sound_coreless_no_bay_order",
@@ -34237,12 +34237,12 @@ export function buildCoopDrayRefitGateAdvisor(
     carriesExistingMagazines: true,
     refusesDamagedHull: true,
     refusesCoredHull: true,
-    provisionsBlockRefit: true,
+    provisionsBlockRefit: false,
     gates,
     status: "coop_refit_gates_ready",
-    statusLabel: "Dray 100 t <-> Dray-P 86 t / 2 Rigs · 8 Gates · No Provisions / Damage / Core",
+    statusLabel: "Dray 100 t <-> Dray-P 86 t / 2 Rigs · 8 Gates · Tank & Stores OK · No Cargo / Damage / Core",
     advisoryNote:
-      "Co-op yard re-dress converts a Dray (100 t hold) into a Dray-P (86 t bulk/ore hold + 2-rig bay) or back in place, keeping mark, vault, lease, and name. Eight checks run before writing: docked at Ceres desk, nothing in flight, hold empty except tank (provisions refuse), empty bay, coreless, no open bay order, and zero damage/crits. Existing space magazines carry over capped; new mounts start empty.",
+      "Co-op yard re-dress converts a Dray (100 t hold) into a Dray-P (86 t bulk/ore hold + 2-rig bay) or back in place, keeping mark, vault, lease, and name. Eight checks run before writing: docked at Ceres desk, nothing in flight, hold empty of cargo (tank and provisions stay aboard), empty bay, coreless, no open bay order, and zero damage/crits. Existing space magazines carry over capped; new mounts start empty.",
     checkCoopCommand: "+coop",
     checkShipCommand: "+ship",
     checkBayCommand: "+bay ship",

@@ -787,17 +787,17 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       completed: [],
     });
 
-    // 1. 10d provisions stowed + 2t propellant (partial) -> Step 2 shows [STOWED] and [2/5t]; Step 5 shows [CLEAR HOLD]
+    // 1. 10d provisions stowed + 2t propellant (partial) + 2t cargo -> Step 2 shows [STOWED] and [2/5t]; Step 5 shows [CLEAR HOLD]
     const app1 = {
       quests,
       tacsim: {
         trade: {
           hullId: "#99",
           stowage: {
-            cargoKg: 0,
+            cargoKg: 2000,
             propellantKg: 2000,
             provisionsCrewDays: 10,
-            cargoLines: [],
+            cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2 }],
           },
         },
       },
@@ -817,7 +817,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(log1.container.textContent).toContain("[CLEAR HOLD]");
     log1.unmount();
 
-    // 2. Clear provisions -> Step 5 checkpoint flips to [HOLD CLEAR]
+    // 2. Clear cargo (provisions & propellant stay aboard) -> Step 5 checkpoint flips to [HOLD CLEAR]
     const app2 = {
       quests,
       tacsim: {
@@ -826,7 +826,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           stowage: {
             cargoKg: 0,
             propellantKg: 8000,
-            provisionsCrewDays: 0,
+            provisionsCrewDays: 10,
             cargoLines: [],
           },
         },
@@ -927,10 +927,15 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(focusComposer).toHaveBeenLastCalledWith("+ship/plan stickney");
     r3Loaded.unmount();
 
-    // 2. Step 5 with 8d provisions -> Clear Hold (+market/list); empty -> Refit Dray-P
+    // 2. Step 5 with 2t cargo -> Clear Hold (+market/list); empty cargo (8d provisions OK) -> Refit Dray-P
     quests.openQuestDialog(GUIDED_TOUR_KEYS[4]!);
     const r5Blocked = render(QuestDialogModal, {
-      app: makeAppWith({ cargoKg: 0, propellantKg: 8000, provisionsCrewDays: 8, cargoLines: [] }),
+      app: makeAppWith({
+        cargoKg: 2000,
+        propellantKg: 8000,
+        provisionsCrewDays: 8,
+        cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2 }],
+      }),
       onCmd: vi.fn(),
     });
     await fireEvent.click(screen.getByRole("button", { name: /Clear Hold \(\+market\/list\)/i }));
@@ -939,7 +944,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
     quests.openQuestDialog(GUIDED_TOUR_KEYS[4]!);
     const r5Clear = render(QuestDialogModal, {
-      app: makeAppWith({ cargoKg: 0, propellantKg: 8000, provisionsCrewDays: 0, cargoLines: [] }),
+      app: makeAppWith({ cargoKg: 0, propellantKg: 8000, provisionsCrewDays: 8, cargoLines: [] }),
       onCmd: vi.fn(),
     });
     await fireEvent.click(screen.getByRole("button", { name: /Refit Dray-P/i }));

@@ -456,6 +456,31 @@ fn room_markers_for(
                 "category": category_label(&first.definition),
                 "quest_count": in_progress.len(),
             }));
+        } else if let Some(summary) =
+            crate::port::passenger::board::awaiting_passage_summary(w, npc)
+        {
+            markers.push(json!({
+                "npc_id": format!("#{}", npc.0),
+                "npc_name": npc_name,
+                "marker": "passenger",
+                "symbol": "$",
+                "quest_key": "",
+                "quest_title": summary,
+                "category": "service",
+                "quest_count": 1,
+            }));
+        } else if let Some(summary) = crate::detachment::crew::available_hire_summary(w, room, npc)
+        {
+            markers.push(json!({
+                "npc_id": format!("#{}", npc.0),
+                "npc_name": npc_name,
+                "marker": "crew_hire",
+                "symbol": "#",
+                "quest_key": "",
+                "quest_title": summary,
+                "category": "service",
+                "quest_count": 1,
+            }));
         }
         all_offers.extend(offers);
     }
@@ -544,8 +569,19 @@ fn build_quests_payload_with(
         for (idx, cp) in row.definition.checkpoints.iter().enumerate() {
             let recorded = row.checks.get(idx);
             let checked = recorded.is_some();
+            // Transient room-presence objectives (Contact, Observation) can only be checked
+            // when they are the active sequential checkpoint (`idx == row.checks.len()`); reporting
+            // `live_ready = true` on a later unchecked room checkpoint makes the tracker toggle
+            // between two unchecked objectives when walking between rooms.
             let live_ready = if checked {
                 true
+            } else if idx > row.checks.len()
+                && matches!(
+                    cp.objective,
+                    Objective::Contact { .. } | Objective::Observation
+                )
+            {
+                false
             } else {
                 checkpoint_live_ready(
                     w,
@@ -1321,5 +1357,131 @@ mod tests {
         assert!(!suppressed_for_new_player_focus(&qureshi, &step3_done));
         assert!(!suppressed_for_new_player_focus(&oduya_dup, &step3_done));
         assert!(!suppressed_for_new_player_focus(&ma_pass, &step3_done));
+    }
+
+    #[test]
+    fn out_of_order_contact_checkpoint_does_not_toggle_live_ready_until_previous_checked() {
+        let mut w = World::new_minimal();
+        let room_a = w
+            .create(ObjKind::Room, "Co-op Chandlery", GOD, None)
+            .unwrap();
+        let room_b = w.create(ObjKind::Room, "Exchange Hall", GOD, None).unwrap();
+        let giver = w
+            .create(ObjKind::Npc, "Ma Petrossian", GOD, Some(room_a))
+            .unwrap();
+        let dov = w.create(ObjKind::Npc, "Dov", GOD, Some(room_a)).unwrap();
+        let rosalind = w
+            .create(ObjKind::Npc, "Rosalind", GOD, Some(room_b))
+            .unwrap();
+        let player = w
+            .create(ObjKind::Player, "Nick", GOD, Some(room_b))
+            .unwrap();
+        w.set_connected(player, true);
+        for npc in [giver, dov, rosalind] {
+            w.set_attr(
+                npc,
+                mush_npc::PROFILE_ATTR,
+                Attr::json(json!(mush_npc::AgentProfile::default()), GOD),
+            )
+            .unwrap();
+        }
+
+        let def = QuestDef {
+            schema: 1,
+            key: "tacsim.quests.first_steps/quest.ma_connections".into(),
+            title: "People who keep the port moving".into(),
+            introduction: "Meet Dov and Rosalind.".into(),
+            destination: "ceres".into(),
+            prerequisite: Prerequisite::Open,
+            choice: None,
+            checkpoints: vec![
+                Checkpoint {
+                    id: "meet_dov".into(),
+                    title: "Meet Dov at the Co-op Chandlery".into(),
+                    room_pack: "neighborhood.ceres_freeport".into(),
+                    room_entry: "room.c06_chandlery".into(),
+                    room: room_a,
+                    detail: String::new(),
+                    instructions: "Visit Dov.".into(),
+                    objective: Objective::Contact { npc: dov },
+                },
+                Checkpoint {
+                    id: "meet_rosalind".into(),
+                    title: "Meet Rosalind at the Exchange Hall".into(),
+                    room_pack: "neighborhood.ceres_freeport".into(),
+                    room_entry: "room.c07_exchange".into(),
+                    room: room_b,
+                    detail: String::new(),
+                    instructions: "Visit Rosalind.".into(),
+                    objective: Objective::Contact { npc: rosalind },
+                },
+            ],
+            completion: "Well done.".into(),
+            turn_in_npc: None,
+            turn_in_destination: None,
+            category: Some("optional".into()),
+            allow_restart: false,
+            reward_summary: None,
+        };
+        let mut row = QuestRecord {
+            schema: 1,
+            key: QuestKey {
+                source: def.key.clone(),
+                booking: None,
+                actor: Some(player),
+            },
+            revision: 1,
+            actor: player,
+            npc: giver,
+            passage: None,
+            prerequisite_receipt: None,
+            definition: def,
+            accepted: Stamp {
+                at_ic: 10,
+                at_utc: 10,
+            },
+            checks: Vec::new(),
+            completed: None,
+            closed: None,
+            restart_count: 0,
+        };
+
+        // Player is standing in room_b (checkpoint 1) BEFORE checkpoint 0 is checked:
+        // checkpoint 1 must NOT report live_ready=true out of order.
+        let snap_before = QuestSnapshot {
+            own_rows: vec![row.clone()],
+            survey_book: None,
+            bookings: Vec::new(),
+            commissions: Vec::new(),
+        };
+        let (payload, _) =
+            build_quests_payload_with(&w, player, &snap_before, |_| true, &|_, _, _| true);
+        let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
+        assert_eq!(cps[0]["live_ready"], false);
+        assert_eq!(cps[1]["live_ready"], false);
+
+        // Once checkpoint 0 IS checked, standing in room_b makes checkpoint 1 live_ready=true.
+        row.checks.push(CheckEvidence {
+            checkpoint: "meet_dov".into(),
+            room: room_a,
+            detail_hash: detail_hash("Met Dov.").unwrap(),
+            detail_text: "Met Dov.".into(),
+            at: Stamp {
+                at_ic: 12,
+                at_utc: 12,
+            },
+            proof: None,
+        });
+        let snap_after = QuestSnapshot {
+            own_rows: vec![row],
+            survey_book: None,
+            bookings: Vec::new(),
+            commissions: Vec::new(),
+        };
+        let (payload, _) =
+            build_quests_payload_with(&w, player, &snap_after, |_| true, &|_, _, _| true);
+        let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
+        assert_eq!(cps[0]["checked"], true);
+        assert_eq!(cps[1]["live_ready"], true);
     }
 }

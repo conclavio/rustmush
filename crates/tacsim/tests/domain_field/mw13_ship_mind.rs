@@ -792,7 +792,7 @@ fn seal_and_give_up(world: &mut M8World, seal_line: &str) -> mush_core::Authorit
 #[allow(clippy::too_many_lines)]
 async fn mw13_a_seal_does_not_outlive_its_core_or_its_holder() {
     let _log = claim_log();
-    // No provisions aboard: the yard refits a hull whose hold is empty but for her tank.
+    // Tank loaded only: the yard refits a hull whose hold is empty of cargo.
     let mut world = m8_world_manned(None, |rig| {
         let (pilot, row) = docked_dray(rig, ("Pilot", 1, "Salt Moth"), (20, 0));
         (pilot, row, Vec::new())

@@ -31,6 +31,8 @@ namespace TacSim.World
         public float maxInteractDistance = 3.4f;
         public bool isRemotePlayer;
         public string actorId = "";
+        public bool hasCustomTargetRingWorldPos;
+        public Vector3 customTargetRingWorldPos;
 
         public Action<WorldInteractable> OnInteracted;
 

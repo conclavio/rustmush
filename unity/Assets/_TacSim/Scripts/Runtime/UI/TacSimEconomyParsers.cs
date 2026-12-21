@@ -25942,16 +25942,16 @@ namespace TacSim.UI
                 CarriesExistingMagazines = true,
                 RefusesDamagedHull = true,
                 RefusesCoredHull = true,
-                ProvisionsBlockRefit = true,
+                ProvisionsBlockRefit = false,
                 Status = "coop_refit_gates_ready",
-                StatusLabel = "Dray 100 t <-> Dray-P 86 t / 2 Rigs · 8 Gates · No Provisions / Damage / Core",
-                AdvisoryNote = "Co-op yard re-dress converts a Dray (100 t hold) into a Dray-P (86 t bulk/ore hold + 2-rig bay) or back in place, keeping mark, vault, lease, and name. Eight checks run before writing: docked at Ceres desk, nothing in flight, hold empty except tank (provisions refuse), empty bay, coreless, no open bay order, and zero damage/crits. Existing space magazines carry over capped; new mounts start empty.",
+                StatusLabel = "Dray 100 t <-> Dray-P 86 t / 2 Rigs · 8 Gates · Tank & Stores OK · No Cargo / Damage / Core",
+                AdvisoryNote = "Co-op yard re-dress converts a Dray (100 t hold) into a Dray-P (86 t bulk/ore hold + 2-rig bay) or back in place, keeping mark, vault, lease, and name. Eight checks run before writing: docked at Ceres desk, nothing in flight, hold empty of cargo (tank and provisions stay aboard), empty bay, coreless, no open bay order, and zero damage/crits. Existing space magazines carry over capped; new mounts start empty.",
                 CheckCoopCommand = "+coop",
                 CheckShipCommand = "+ship",
                 CheckBayCommand = "+bay ship"
             };
             plan.Gates.Add(new CoopRefitGateRow { Id = "in_place_redress", Label = "In-Place Re-Dress: Dray (100 t) <-> Dray-P (86 t + 2-Rig Bay)", Rule = "Refitting rebinds the hull in place at the Ceres Registry & Co-op desk, preserving hull Thing, registry mark, rooms, hold vault, lease, enrollment, and name." });
-            plan.Gates.Add(new CoopRefitGateRow { Id = "tank_only_empty_bay", Label = "Tank-Only Hold (No Provisions) & Empty Vehicle Bay", Rule = "Cargo hold must be completely empty except reaction mass tank (provisions refuse refit), and the vehicle bay must hold no leased or titled rig." });
+            plan.Gates.Add(new CoopRefitGateRow { Id = "tank_only_empty_bay", Label = "Empty Cargo Hold (Tank & Stores OK) & Empty Vehicle Bay", Rule = "Cargo hold must be empty of non-consumable cargo (propellant in the tank and provisions in the stores locker may remain aboard), and the vehicle bay must hold no leased or titled rig." });
             plan.Gates.Add(new CoopRefitGateRow { Id = "sound_coreless_no_bay_order", Label = "Zero Damage, Coreless Hull & Magazine Carryover", Rule = "Refuses damaged hulls (bay must repair for fee first), hulls with a fitted governed core, or open bay work orders. Existing magazine rounds carry over up to the new cap, while newly added mounts start empty." });
             return plan;
         }
@@ -42627,7 +42627,7 @@ namespace TacSim.UI
         public bool CarriesExistingMagazines = true;
         public bool RefusesDamagedHull = true;
         public bool RefusesCoredHull = true;
-        public bool ProvisionsBlockRefit = true;
+        public bool ProvisionsBlockRefit = false;
         public List<CoopRefitGateRow> Gates { get; } = new List<CoopRefitGateRow>();
         public string Status = "coop_refit_gates_ready";
         public string StatusLabel = string.Empty;

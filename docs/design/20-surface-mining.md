@@ -82,8 +82,8 @@ C117.", "Rig 1, cycle 2 of 4: 2 t metal ore; hopper 4 of 12 t."), the panel keyf
    The desk's `look` lists the verbs, as the Co-op desk lists `+coop/enrol`. Decision: is the licence
    worth it this week, one rig or two, and how long a stay to provision for.
    **As built (SM.3a):** Occator's counter is the Ceres Exchange Hall (the lead's default, standing
-   until the owner rules); `+coop/refit` also refuses with provisions aboard, with a rig in the bay (or
-   a live lease record) and away from the desk; the term is re-debited at the pilot's next `+tv/lease`
+   until the owner rules); `+coop/refit` refuses with cargo aboard (propellant and provisions stay
+   aboard), with a rig in the bay (or a live lease record) and away from the desk; the term is re-debited at the pilot's next `+tv/lease`
    act, not at the next dock (§4.3). `+licence/buy` is SM.5's.
    **As built (SM.5):** `+licence/buy` previews and `+licence/buy go` buys, the pilot's own act
    under the server-authored issuer `freeport_registry`, accepted from anywhere; "bought while
@@ -830,8 +830,9 @@ TVs; the second is the lever that makes a live hour a juggling act.
 (`mush_tactics::module::refit_unit`) rather than swapping it "as lane data"; the lane carries a
 `refits` row on the programme. The bay room, its space and its `rigs` compartment are laid on
 **every** programme hull at apply, standard Drays included — hidden, empty and exitless — and the
-egress is definition data (`EgressDef`); no `EgressSpec` is written. The refit also refuses with
-provisions in the hold, with a rig in the bay (or a live lease record) and away from the desk.
+egress is definition data (`EgressDef`); no `EgressSpec` is written. The refit refuses with cargo in
+the hold (propellant and provisions stay aboard when they fit the target fit), with a rig in the bay
+(or a live lease record) and away from the desk.
 Occator's counter is the Ceres Exchange Hall, its rigs `OWP-TV-01..08` in "Occator Vehicle Shed".
 The lease is an economy lease with a 1-minor Manual rent and one public post carrying the term fee and
 an engine-owned `tacsim.tv.deposit` hold (the first game namespace in mush-economy's frozen

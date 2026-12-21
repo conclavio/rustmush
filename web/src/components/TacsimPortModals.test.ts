@@ -119,7 +119,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const readyStrip = screen.getByLabelText("refit hold readiness");
     expect(readyStrip.textContent).toContain("[READY TO REFIT]");
     expect(readyStrip.textContent).toContain("✓ Cargo empty");
-    expect(readyStrip.textContent).toContain("✓ Stores empty");
+    expect(readyStrip.textContent).toContain("Stores 0 d OK");
   });
 
   it("renders Step 6 prospecting checklist and 1-click rig/prep commands inside Dray-P Vehicle Bay modal", async () => {
@@ -1083,12 +1083,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const refitBanner = screen.getByRole("status", { name: "active quest refit hold clearing" });
     expect(refitBanner.textContent).toContain("Step 5/7");
     expect(refitBanner.textContent).toContain("[REFIT PREP] EMPTY HOLD BEFORE REFIT");
-    expect(refitBanner.textContent).toContain("Cargo 2.0t & Stores 8d");
-    expect(screen.getAllByText("[REFIT CLEAR]").length).toBe(2);
+    expect(refitBanner.textContent).toContain("Cargo 2.0t");
+    expect(screen.getAllByText("[REFIT CLEAR]").length).toBe(1);
     expect(screen.queryByRole("button", { name: /Co-op Desk \(\+coop\/refit\)/i })).toBeNull();
     rBlocked.unmount();
 
-    // 2. Cargo & Provisions cleared (propellant stays in tank) -> [REFIT HOLD CLEAR] + 1-click Co-op Desk handoff
+    // 2. Cargo cleared (provisions & propellant stay aboard) -> [REFIT HOLD CLEAR] + 1-click Co-op Desk handoff
     const clearApp = makeApp(quests, "trade", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -1096,7 +1096,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       cargoMaxL: 120_000,
       propellantKg: 15_000,
       propellantMaxKg: 80_000,
-      provisionsCrewDays: 0,
+      provisionsCrewDays: 8,
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     });
@@ -2658,18 +2658,18 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       ],
     });
 
-    // 1. With 10d provisions still stowed -> [REFIT CHECK] + Clear Hold at Exchange button opens Exchange
+    // 1. With 2t cargo still stowed -> [REFIT CHECK] + Clear Hold at Exchange button opens Exchange
     const onCmd = vi.fn();
     const blockedApp = makeApp(quests, "rig", {
-      cargoKg: 0,
+      cargoKg: 2000,
       cargoMaxKg: 100_000,
-      cargoL: 0,
+      cargoL: 1000,
       cargoMaxL: 120_000,
       propellantKg: 12_000,
       propellantMaxKg: 80_000,
       provisionsCrewDays: 10,
       provisionsMaxCrewDays: 120,
-      cargoLines: [],
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2, unit: "t", massKg: 2000 }],
     });
     (blockedApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
     (blockedApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
@@ -2682,12 +2682,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r1 = render(TacsimPortModals, { props: { app: blockedApp, onCmd } });
     const status1 = screen.getByRole("status", { name: "npc quest status" });
     expect(status1.textContent).toContain("[REFIT CHECK]");
-    expect(status1.textContent).toContain("Stores 10d");
+    expect(status1.textContent).toContain("Stores 10d OK");
     await fireEvent.click(screen.getByRole("button", { name: "Clear Hold at Exchange" }));
     expect(blockedApp.tacsim.activeModal).toBe("trade");
     r1.unmount();
 
-    // 2. Once cargo & stores are empty -> [READY] + Refit Dray-P (+coop/refit prospector) submits command
+    // 2. Once cargo is empty (provisions & tank stay aboard) -> [READY] + Refit Dray-P (+coop/refit prospector) submits command
     const readyApp = makeApp(quests, "rig", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -2695,7 +2695,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       cargoMaxL: 120_000,
       propellantKg: 12_000,
       propellantMaxKg: 80_000,
-      provisionsCrewDays: 0,
+      provisionsCrewDays: 10,
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     });
@@ -2710,7 +2710,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r2 = render(TacsimPortModals, { props: { app: readyApp, onCmd } });
     const status2 = screen.getByRole("status", { name: "npc quest status" });
     expect(status2.textContent).toContain("[READY]");
-    expect(status2.textContent).toContain("Stores empty");
+    expect(status2.textContent).toContain("Stores 10d OK");
     await fireEvent.click(
       screen.getByRole("button", { name: "Refit Dray-P (+coop/refit prospector)" }),
     );
@@ -4246,8 +4246,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(deck.textContent).toContain("Rent 3.00cr/day");
     expect(deck.textContent).toContain("Chartered hull cargo must be sold from your hold");
 
-    const storeBtnDisabled = within(deck).getByRole("button", { name: "Store 1 →" }) as HTMLButtonElement;
-    expect(storeBtnDisabled.disabled).toBe(true);
+    const storeBtnsDisabled = within(deck).getAllByRole("button", { name: "Store 1 →" }) as HTMLButtonElement[];
+    expect(storeBtnsDisabled.length).toBeGreaterThanOrEqual(1);
+    expect(storeBtnsDisabled.every((btn) => btn.disabled)).toBe(true);
 
     // Selecting "All" moves all 3 Structural Alloys from Locker -> Hold
     await fireEvent.click(within(deck).getByRole("button", { name: "All" }));
@@ -4262,7 +4263,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Port Locker (1)" }));
     const deck2 = screen.getByLabelText("ship hold and port locker transfer");
     await fireEvent.click(within(deck2).getByRole("button", { name: "5" }));
-    await fireEvent.click(within(deck2).getByRole("button", { name: "Store 5 →" }));
+    const storeFiveBtns = within(deck2).getAllByRole("button", { name: "Store 5 →" });
+    await fireEvent.click(storeFiveBtns[0]!);
     expect(onCmd).toHaveBeenCalledWith("@inv/move 401/metals:5=502");
     r2.unmount();
   });

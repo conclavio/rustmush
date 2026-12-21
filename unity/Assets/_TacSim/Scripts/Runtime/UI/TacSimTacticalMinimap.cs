@@ -128,6 +128,8 @@ namespace TacSim.UI
         public bool IsZoomOutInteractable => _zoomOutBtn != null && _zoomOutBtn.interactable;
         public bool IsZoomInInteractable => _zoomInBtn != null && _zoomInBtn.interactable;
         private int _lastStationFloor = int.MinValue;
+        private string _lastStationRoomEntryId = string.Empty;
+        private TacSimActiveStage _lastSyncedStage = TacSimActiveStage.StationWalk;
         private float _nextRedrawAt;
         private bool _questObjectiveIsTurnIn;
         private bool _questCurrentRoomHasOffer;
@@ -171,9 +173,15 @@ namespace TacSim.UI
             _root = CreatePanel(hudRoot, "TacticalMinimap", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -348f), new Vector2(-16f, -112f), new Color(0.03f, 0.06f, 0.10f, 0.91f));
             _rootRect = _root.GetComponent<RectTransform>();
 
-            // Header bar (24px)
+            // Header bar (24px) — clicking header snaps back to player's active deck if inspecting another floor
             var headerBar = CreatePanel(_root.transform, "MinimapHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 0f), new Color(0.06f, 0.12f, 0.20f, 0.95f));
             SetRect(headerBar.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero);
+            var headerBtn = headerBar.AddComponent<Button>();
+            headerBtn.onClick.AddListener(() =>
+            {
+                if (ActiveStage == TacSimActiveStage.StationWalk)
+                    SnapToActiveStationFloor();
+            });
 
             _headerText = CreateText(headerBar.transform, "DECK 1 — STATION", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.52f, 0.90f, 1f));
             _headerText.resizeTextForBestFit = true;
@@ -260,6 +268,8 @@ namespace TacSim.UI
         public void ResetSessionState()
         {
             _lastStationFloor = int.MinValue;
+            _lastStationRoomEntryId = string.Empty;
+            _lastSyncedStage = TacSimActiveStage.StationWalk;
             InspectedStationFloor = 0;
             _zoom = 1.0f;
             RefreshZoomButtonStates();
@@ -341,6 +351,23 @@ namespace TacSim.UI
             ApplyDockPlacement();
         }
 
+        public void SnapToActiveStationFloor()
+        {
+            var pack = _station?.Pack;
+            if (pack == null || pack.Rooms.Count == 0) return;
+            int activeFloor = 0;
+            string curRoomId = _station.ActiveRoomEntryId ?? string.Empty;
+            if (!string.IsNullOrEmpty(curRoomId) &&
+                pack.Rooms.TryGetValue(curRoomId, out var matchedRoom))
+            {
+                activeFloor = matchedRoom.FloorIndex;
+            }
+            _lastStationFloor = activeFloor;
+            _lastStationRoomEntryId = curRoomId;
+            InspectedStationFloor = activeFloor;
+            _nextRedrawAt = 0f;
+        }
+
         public void StepInspectedFloor(int delta)
         {
             if (_station?.Pack == null || _station.Pack.Rooms.Count == 0 || delta == 0) return;
@@ -392,6 +419,16 @@ namespace TacSim.UI
         /// </summary>
         public void SyncMinimap(TacSimActiveStage stage, Vector3 playerWorldPos, float playerYawDeg, bool rightCornerOccupied, bool forceRedraw = false)
         {
+            if (stage != _lastSyncedStage)
+            {
+                _lastSyncedStage = stage;
+                if (stage == TacSimActiveStage.StationWalk)
+                {
+                    _lastStationFloor = int.MinValue;
+                    _lastStationRoomEntryId = string.Empty;
+                    forceRedraw = true;
+                }
+            }
             ActiveStage = stage;
             SetDockMidLeft(rightCornerOccupied);
 
@@ -613,18 +650,22 @@ namespace TacSim.UI
                 return;
             }
 
-            // Follow the player's deck automatically when the player changes floors
+            // Follow the player's deck automatically when the player changes floors or enters a new room
             int activeFloor = 0;
             AtlasRoomDef activeRoom = null;
-            if (!string.IsNullOrEmpty(_station.ActiveRoomEntryId) &&
-                pack.Rooms.TryGetValue(_station.ActiveRoomEntryId, out var matchedRoom))
+            string curRoomId = _station.ActiveRoomEntryId ?? string.Empty;
+            if (!string.IsNullOrEmpty(curRoomId) &&
+                pack.Rooms.TryGetValue(curRoomId, out var matchedRoom))
             {
                 activeRoom = matchedRoom;
                 activeFloor = activeRoom.FloorIndex;
             }
-            if (activeFloor != _lastStationFloor)
+            bool roomChanged = !string.IsNullOrEmpty(curRoomId) &&
+                !string.Equals(curRoomId, _lastStationRoomEntryId, StringComparison.OrdinalIgnoreCase);
+            if (activeFloor != _lastStationFloor || roomChanged)
             {
                 _lastStationFloor = activeFloor;
+                _lastStationRoomEntryId = curRoomId;
                 InspectedStationFloor = activeFloor;
             }
 

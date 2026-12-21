@@ -211,12 +211,17 @@ namespace TacSim.Net
     {
         public string NpcId = string.Empty;
         public string NpcName = string.Empty;
-        public string Marker = string.Empty; // "turn_in" | "available" | "in_progress"
-        public string Symbol = string.Empty; // "!" | "?"
+        public string Marker = string.Empty; // "turn_in" | "available" | "in_progress" | "passenger" | "crew_hire"
+        public string Symbol = string.Empty; // "!" | "?" | "$" | "#"
         public string QuestKey = string.Empty;
         public string QuestTitle = string.Empty;
         public string Category = string.Empty;
         public int QuestCount = 1;
+
+        public bool IsQuestMarker =>
+            string.Equals(Marker, "turn_in", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Marker, "available", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Marker, "in_progress", StringComparison.OrdinalIgnoreCase);
     }
 
     public sealed class MushQuestCheckpoint
@@ -943,13 +948,17 @@ namespace TacSim.Net
                 string npcName = o.Str("npc_name", string.Empty);
                 string marker = o.Str("marker", string.Empty);
                 if (string.IsNullOrEmpty(npcId) || string.IsNullOrEmpty(marker)) continue;
-                if (marker != "turn_in" && marker != "available" && marker != "in_progress") continue;
+                if (marker != "turn_in" && marker != "available" && marker != "in_progress" &&
+                    marker != "passenger" && marker != "crew_hire") continue;
+                string sym = marker == "available"
+                    ? "!"
+                    : (marker == "passenger" ? "$" : (marker == "crew_hire" ? "#" : "?"));
                 outList.Add(new MushNpcQuestMarker
                 {
                     NpcId = npcId,
                     NpcName = npcName,
                     Marker = marker,
-                    Symbol = marker == "available" ? "!" : "?",
+                    Symbol = sym,
                     QuestKey = o.Str("quest_key", string.Empty),
                     QuestTitle = o.Str("quest_title", string.Empty),
                     Category = o.Str("category", "optional"),

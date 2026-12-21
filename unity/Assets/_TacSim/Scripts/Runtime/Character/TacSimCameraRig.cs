@@ -42,6 +42,7 @@ namespace TacSim.Character
         public const string PrefCamInvertY = "TacSim.CamInvertY";
         public const string PrefCamFovDeg = "TacSim.CamFovDeg";
         public const string PrefCamShakePct = "TacSim.CamShakePct";
+        public const string PrefOrbitalAutoPan = "TacSim.OrbitalAutoPan";
 
         [Header("3rd Person Orbit")]
         public Vector3 shoulderOffset = new Vector3(0.42f, 1.58f, 0f);
@@ -65,6 +66,7 @@ namespace TacSim.Character
         public CameraRigMode Mode { get; private set; } = CameraRigMode.ThirdPersonWalk;
         public bool OrbitInputEnabled { get; set; } = true;
         public bool AmbientOrbitalDriftEnabled { get; set; }
+        public bool AllowOrbitalAutoPan { get; private set; } = true;
         public float AmbientOrbitalDriftDegPerSec { get; set; } = 2.4f;
         public Vector3 CurrentShakeOffset { get; private set; }
         public bool IsCameraShakeActive => _shakeRemainingSec > 0f && _shakeIntensity > 0.0001f;
@@ -218,8 +220,20 @@ namespace TacSim.Character
             bool invY = Application.isPlaying && PlayerPrefs.GetInt(PrefCamInvertY, 0) == 1;
             int fov = Application.isPlaying ? PlayerPrefs.GetInt(PrefCamFovDeg, 62) : 62;
             int shake = Application.isPlaying ? PlayerPrefs.GetInt(PrefCamShakePct, 100) : 100;
+            bool allowAutoPan = !Application.isPlaying || PlayerPrefs.GetInt(PrefOrbitalAutoPan, 1) != 0;
             ApplyCameraPreferences(sens, zoom, invY, fov, savePrefs: false);
             SetCameraShakeScalePct(shake, savePrefs: false);
+            SetAllowOrbitalAutoPan(allowAutoPan, savePrefs: false);
+        }
+
+        public void SetAllowOrbitalAutoPan(bool allow, bool savePrefs = true)
+        {
+            AllowOrbitalAutoPan = allow;
+            if (savePrefs && Application.isPlaying)
+            {
+                PlayerPrefs.SetInt(PrefOrbitalAutoPan, allow ? 1 : 0);
+                PlayerPrefs.Save();
+            }
         }
 
         private float ComputeTargetFov()
@@ -557,7 +571,7 @@ namespace TacSim.Character
                 _rmbOrbitDragging = false;
             }
 
-            if (AmbientOrbitalDriftEnabled && !_rmbOrbitDragging)
+            if (AmbientOrbitalDriftEnabled && AllowOrbitalAutoPan && !_rmbOrbitDragging)
             {
                 _orbitalYawDeg = (_orbitalYawDeg + AmbientOrbitalDriftDegPerSec * dt) % 360f;
             }

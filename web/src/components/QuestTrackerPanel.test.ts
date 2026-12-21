@@ -535,12 +535,30 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(holdStrip.textContent).toContain("PROVISIONS 10/10d OK");
     first.unmount();
 
-    // Switch tracked quest to Step 5 refit with provisions still loaded -> [REFIT CHECK]
+    // Switch tracked quest to Step 5 refit with provisions still loaded -> [READY] (stores & tank stay aboard)
     quests.track(GUIDED_TOUR_KEYS[4]!);
-    render(QuestTrackerPanel, { props: { app, onCmd: vi.fn() } });
+    const rReady = render(QuestTrackerPanel, { props: { app, onCmd: vi.fn() } });
     const refitStrip = screen.getByLabelText("Tracked quest hold readiness");
-    expect(refitStrip.textContent).toContain("[REFIT CHECK]");
-    expect(refitStrip.textContent).toContain("Stores 10d");
+    expect(refitStrip.textContent).toContain("[READY]");
+    expect(refitStrip.textContent).toContain("Stores 10d OK");
+    rReady.unmount();
+
+    // With leftover cargo -> [REFIT CHECK]
+    app.tacsim.ambient.ownStowage = {
+      cargoKg: 2000,
+      cargoMaxKg: 100_000,
+      cargoL: 1000,
+      cargoMaxL: 120_000,
+      propellantKg: 2000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2, unit: "t", massKg: 2000 }],
+    };
+    render(QuestTrackerPanel, { props: { app, onCmd: vi.fn() } });
+    const blockedStrip = screen.getByLabelText("Tracked quest hold readiness");
+    expect(blockedStrip.textContent).toContain("[REFIT CHECK]");
+    expect(blockedStrip.textContent).toContain("Cargo 2.0t");
   });
 
   it("alerts when a non-tracked active quest is ready to turn in here with 1-click completion", async () => {
@@ -911,17 +929,9 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(cargoRouteBtn.getAttribute("title")).toContain("Exchange Hall");
     rCargo.unmount();
 
-    // 2. Cargo sold, 8d provisions still in locker -> routes out toward Co-op Chandlery
-    const rStores = render(QuestTrackerPanel, {
-      props: { app: makeRegistryApp(0, 8, []), onCmd: vi.fn() },
-    });
-    const storesRouteBtn = screen.getByRole("button", { name: /Walk →/i });
-    expect(storesRouteBtn.getAttribute("title")).toContain("Chandlery");
-    rStores.unmount();
-
-    // 3. Both cargo & provisions empty (propellant stays!) -> already at Registry, offers Refit Dray-P action
+    // 2. Cargo sold, 8d provisions & propellant stay aboard -> already at Registry, offers Refit Dray-P action
     const focusComposer = vi.fn();
-    const clearApp = makeRegistryApp(0, 0, []);
+    const clearApp = makeRegistryApp(0, 8, []);
     clearApp.focusComposer = focusComposer;
     render(QuestTrackerPanel, { props: { app: clearApp, onCmd: vi.fn() } });
     expect(screen.queryByRole("button", { name: /Walk →/i })).toBeNull();

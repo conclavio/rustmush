@@ -4226,15 +4226,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.trade.hullId = "#99";
     app.tacsim.trade.hullPort = "ceres";
     app.tacsim.trade.stowage = {
-      cargoKg: 0,
+      cargoKg: 2000,
       cargoMaxKg: 100000,
-      cargoL: 0,
+      cargoL: 1000,
       cargoMaxL: 100000,
       propellantKg: 10000,
       propellantMaxKg: 80000,
       provisionsCrewDays: 10,
       provisionsMaxCrewDays: 120,
-      cargoLines: [],
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2, unit: "t", massKg: 2000, volumeL: 1000 }],
     };
     app.quests.applyFrame({
       schema: 1,
@@ -4268,8 +4268,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     clearBtn.click();
     expect(cmds).toContain("+ship/leave");
 
-    // Empty provisions -> flips live to emerald [Q] Step Ashore (Refit Dray-P)
-    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 0 };
+    // Empty cargo (provisions stay aboard) -> flips live to emerald [Q] Step Ashore (Refit Dray-P)
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, cargoKg: 0, cargoL: 0, cargoLines: [] };
     await tick();
     const refitBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
     expect(refitBtn.textContent?.trim()).toBe("[Q] Step Ashore (Refit Dray-P)");

@@ -73,8 +73,8 @@ export type InteractableKind3D =
 export interface StageQuestMarker {
   npcId: string;
   npcName?: string;
-  marker: "turn_in" | "available" | "in_progress" | "recover";
-  symbol: "!" | "?";
+  marker: "turn_in" | "available" | "in_progress" | "recover" | "passenger" | "crew_hire";
+  symbol: "!" | "?" | "$" | "#";
   questKey?: string;
   questTitle?: string;
 }
@@ -82,7 +82,9 @@ export interface StageQuestMarker {
 export function questMarkerPriority(marker: StageQuestMarker["marker"]): number {
   if (marker === "turn_in" || marker === "recover") return 0;
   if (marker === "available") return 1;
-  return 2;
+  if (marker === "in_progress") return 2;
+  if (marker === "passenger") return 3;
+  return 4;
 }
 
 export function formatActorInteractPrompt(
@@ -121,6 +123,18 @@ export function formatActorInteractPrompt(
           (questMarker.questTitle
             ? `Offer: ${questMarker.questTitle}`
             : "Optional quest available") + moreSuffix,
+      };
+    }
+    if (questMarker.marker === "passenger") {
+      return {
+        title: `[$] ${name} — Seeking Passage`,
+        subtitle: questMarker.questTitle || "Wants to pay for passage — talk to negotiate",
+      };
+    }
+    if (questMarker.marker === "crew_hire") {
+      return {
+        title: `[#] ${name} — Crew for Hire`,
+        subtitle: questMarker.questTitle || "Available for crew hire (+sortie/crew)",
       };
     }
     return {
@@ -2304,10 +2318,12 @@ export class TacsimStage3D {
     const H = rec.billboardCanvas.height;
     ctx.clearRect(0, 0, W, H);
 
-    // WoW-style overhead glowing Quest Marker emblem (`!` gold, `?` gold turn-in, `!` coral recover-rig, `?` silver in-progress)
+    // WoW-style overhead glowing NPC Marker emblem (`!` gold, `?` gold turn-in, `!` coral recover-rig, `?` silver in-progress, `$` emerald passenger, `#` cyan crew)
     if (qm) {
       const recover = qm.marker === "recover";
       const gold = qm.marker === "available" || qm.marker === "turn_in";
+      const passenger = qm.marker === "passenger";
+      const crewHire = qm.marker === "crew_hire";
       const cx = bubble ? W - 36 : W * 0.5;
       const cy = bubble ? 30 : 72;
       const rad = bubble ? 22 : 30;
@@ -2320,20 +2336,48 @@ export class TacsimStage3D {
         ? "rgba(248, 113, 113, 0.34)"
         : gold
           ? "rgba(255, 214, 48, 0.30)"
-          : "rgba(160, 186, 212, 0.22)";
+          : passenger
+            ? "rgba(52, 211, 153, 0.30)"
+            : crewHire
+              ? "rgba(56, 189, 248, 0.30)"
+              : "rgba(160, 186, 212, 0.22)";
       ctx.fill();
 
       // Core crest disc
       ctx.beginPath();
       ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-      ctx.fillStyle = recover ? "#f87171" : gold ? "#ffd633" : "#8fa2b8";
+      ctx.fillStyle = recover
+        ? "#f87171"
+        : gold
+          ? "#ffd633"
+          : passenger
+            ? "#34d399"
+            : crewHire
+              ? "#38bdf8"
+              : "#8fa2b8";
       ctx.fill();
       ctx.lineWidth = 3;
-      ctx.strokeStyle = recover ? "#fecaca" : gold ? "#fff5bd" : "#d8e4f0";
+      ctx.strokeStyle = recover
+        ? "#fecaca"
+        : gold
+          ? "#fff5bd"
+          : passenger
+            ? "#d1fae5"
+            : crewHire
+              ? "#e0f2fe"
+              : "#d8e4f0";
       ctx.stroke();
 
-      // Bold `!` or `?` symbol
-      ctx.fillStyle = recover ? "#450a0a" : gold ? "#2b1900" : "#121a24";
+      // Bold `!`, `?`, `$`, or `#` symbol
+      ctx.fillStyle = recover
+        ? "#450a0a"
+        : gold
+          ? "#2b1900"
+          : passenger
+            ? "#052e16"
+            : crewHire
+              ? "#082f49"
+              : "#121a24";
       ctx.font = `900 ${bubble ? 28 : 40}px ui-sans-serif, system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";

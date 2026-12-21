@@ -20855,10 +20855,10 @@ mod tests {
                 "ship": {
                     "hull_id": "#99",
                     "stowage": {
-                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "cargo_kg": 2_000, "cargo_limit_kg": 100_000,
                         "tank_kg": 12_000, "tank_limit_kg": 80_000,
                         "stores_days": 10, "stores_limit_days": 120,
-                        "items": []
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 2 }]
                     }
                 }
             }),
@@ -20915,7 +20915,7 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. With 10d provisions aboard -> [REFIT CHECK] + [f:Clear Hold (+market/list)]
+        // 1. With 2t cargo aboard -> [REFIT CHECK] + [f:Clear Hold (+market/list)]
         let mut queries = Vec::new();
         app.port_walk.open_drawer(
             crate::tui::port_walk::PortDrawerKind::Npc,
@@ -20934,7 +20934,7 @@ mod tests {
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_clear.commands, vec!["+market/list"]);
 
-        // 2. Empty hold -> [READY] + [f:Refit Dray-P (+coop/refit prospector)]
+        // 2. Empty cargo (10d provisions & 12t tank stay aboard) -> [READY] + [f:Refit Dray-P (+coop/refit prospector)]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20946,7 +20946,7 @@ mod tests {
                     "stowage": {
                         "cargo_kg": 0, "cargo_limit_kg": 100_000,
                         "tank_kg": 12_000, "tank_limit_kg": 80_000,
-                        "stores_days": 0, "stores_limit_days": 120,
+                        "stores_days": 10, "stores_limit_days": 120,
                         "items": []
                     }
                 }

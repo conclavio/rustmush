@@ -1291,8 +1291,9 @@ impl QuestsSnapshot {
 
     /// Stowage-aware variant of [`Self::active_objective_room`]: during Step 5 (`+coop/refit`),
     /// dynamically redirects station wayfinding to `room.c07_exchange` while cargo remains in the
-    /// hold and `room.c08_chandlery` while only provisions remain, flipping back to the Co-op
-    /// Registry once the hold is clear for refit.
+    /// For Step 5 refit quests (`+coop/refit`), route to `room.c07_exchange` while cargo remains in
+    /// the hold (provisions and propellant may stay aboard), flipping back to the Co-op
+    /// Registry once the cargo hold is clear for refit.
     #[must_use]
     pub fn active_objective_room_with_stowage(
         &self,
@@ -1309,9 +1310,6 @@ impl QuestsSnapshot {
                 let has_cargo = st.cargo_kg > 0 || st.cargo_lots.iter().any(|(_, _, qty)| *qty > 0);
                 if has_cargo {
                     return Some(("room.c07_exchange".to_string(), false));
-                }
-                if st.provisions_days > 0 {
-                    return Some(("room.c08_chandlery".to_string(), false));
                 }
             }
             if !is_turn_in && let Some(st) = stowage {
@@ -2003,7 +2001,7 @@ impl QuestsSnapshot {
         if text_low.contains("+coop/refit") || id_low.contains("refit_dray") {
             if let Some(st) = stowage {
                 let has_cargo = st.cargo_kg > 0 || st.cargo_lots.iter().any(|(_, _, qty)| *qty > 0);
-                if has_cargo || st.provisions_days > 0 {
+                if has_cargo {
                     return Some(QuestSuggestedAction {
                         label: "Clear Hold (+market/list)".into(),
                         command: "+market/list".into(),
@@ -2218,19 +2216,14 @@ impl QuestsSnapshot {
             let has_cargo_lots = stowage.cargo_lots.iter().any(|(_, _, qty)| *qty > 0);
             let cargo_empty = cargo_kg == 0 && !has_cargo_lots;
             let prov_days = stowage.provisions_days.max(0);
-            let prov_empty = prov_days == 0;
             let tank_t = stowage.propellant_kg.max(0) / 1000;
-            let ready = cargo_empty && prov_empty;
+            let ready = cargo_empty;
             let cargo_txt = if cargo_empty {
                 "Cargo empty".to_string()
             } else {
                 format!("Cargo {:.1}t", cargo_kg as f64 / 1000.0)
             };
-            let stores_txt = if prov_empty {
-                "Stores empty".to_string()
-            } else {
-                format!("Stores {prov_days}d")
-            };
+            let stores_txt = format!("Stores {prov_days}d OK");
             let tag = if ready { "[READY]" } else { "[REFIT CHECK]" };
             return Some((
                 format!("{tag} {cargo_txt} | {stores_txt} | Tank {tank_t}t OK"),
@@ -2427,8 +2420,7 @@ impl QuestsSnapshot {
 
         if id_low.contains("refit_dray") || text_low.contains("+coop/refit") {
             let cargo_empty = st.cargo_kg <= 0 && !st.cargo_lots.iter().any(|(_, _, q)| *q > 0);
-            let prov_empty = st.provisions_days <= 0;
-            return if cargo_empty && prov_empty {
+            return if cargo_empty {
                 Some(("[HOLD CLEAR]".to_string(), Color::Green, true))
             } else {
                 Some(("[CLEAR HOLD]".to_string(), Color::Red, false))
@@ -2677,14 +2669,19 @@ fn parse_markers_value(raw: Option<&Value>) -> Vec<QuestMarker> {
         if npc_id.is_empty() || npc_name.is_empty() {
             continue;
         }
-        if !matches!(marker.as_str(), "turn_in" | "available" | "in_progress") {
+        if !matches!(
+            marker.as_str(),
+            "turn_in" | "available" | "in_progress" | "passenger" | "crew_hire"
+        ) {
             continue;
         }
-        let symbol = if marker == "available" {
-            "!".to_owned()
-        } else {
-            "?".to_owned()
-        };
+        let symbol = match marker.as_str() {
+            "available" => "!",
+            "passenger" => "$",
+            "crew_hire" => "#",
+            _ => "?",
+        }
+        .to_owned();
         out.push(QuestMarker {
             npc_id,
             npc_name,
@@ -2726,12 +2723,15 @@ fn marker_priority(marker: &str) -> u8 {
     match marker {
         "turn_in" => 0,
         "available" => 1,
-        _ => 2,
+        "in_progress" => 2,
+        "passenger" => 3,
+        "crew_hire" => 4,
+        _ => 5,
     }
 }
 
-/// Return a compact colored badge (`" [!]"`, `" [?]"`) for an NPC listed in `RoomView`,
-/// prioritizing `turn_in` -> `available` -> `in_progress` when multiple markers match.
+/// Return a compact colored badge (`" [!]"`, `" [?]"`, `" [$]"`, `" [#]"`) for an NPC listed in
+/// `RoomView`, prioritizing `turn_in` -> `available` -> `in_progress` -> `passenger` -> `crew_hire`.
 #[must_use]
 pub fn marker_badge_for_npc(view: &RoomView, npc_id: &str) -> Option<(&'static str, Style)> {
     let markers = parse_room_markers(view);
@@ -2756,6 +2756,18 @@ pub fn marker_badge_for_npc(view: &RoomView, npc_id: &str) -> Option<(&'static s
             " [?]",
             Style::default()
                 .fg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )),
+        "passenger" => Some((
+            " [$]",
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        )),
+        "crew_hire" => Some((
+            " [#]",
+            Style::default()
+                .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         )),
         _ => None,
@@ -2831,6 +2843,18 @@ pub fn marker_badge_with_count_for_npc_guarded(
             format!(" [?{count_suffix}]"),
             Style::default()
                 .fg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )),
+        "passenger" => Some((
+            " [$]".to_owned(),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        )),
+        "crew_hire" => Some((
+            " [#]".to_owned(),
+            Style::default()
+                .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         )),
         _ => None,
@@ -4071,11 +4095,7 @@ pub(crate) fn is_guided_quest(key: &str, category: &str) -> bool {
 /// `(urgency_rank, guided_rank, guided_step_index)` so Guided Captain's Tour markers
 /// win equal-urgency tie-breaks ahead of optional side quests.
 pub(crate) fn marker_sort_key(m: &QuestMarker) -> (u8, u8, usize) {
-    let urgency = match m.marker.as_str() {
-        "turn_in" => 0_u8,
-        "available" => 1_u8,
-        _ => 2_u8,
-    };
+    let urgency = marker_priority(&m.marker);
     let guided = if is_guided_quest(&m.quest_key, &m.category) {
         0_u8
     } else {
@@ -5833,19 +5853,19 @@ mod tests {
                 .expect("expected refit hold check");
         assert!(!refit_rdy);
         assert!(refit_warn.contains("[REFIT CHECK]"), "{refit_warn}");
-        assert!(refit_warn.contains("Stores 8d"), "{refit_warn}");
+        assert!(refit_warn.contains("Stores 8d OK"), "{refit_warn}");
 
         let empty_hold = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 6000,
-            provisions_days: 0,
+            provisions_days: 8,
             cargo_lots: Vec::new(),
         };
         let (refit_ok, refit_ok_flag) =
             QuestsSnapshot::hold_readiness_line_for(&refit_snap.active[0], &empty_hold)
                 .expect("expected refit ready");
         assert!(refit_ok_flag);
-        assert_eq!(refit_ok, "[READY] Cargo empty | Stores empty | Tank 6t OK");
+        assert_eq!(refit_ok, "[READY] Cargo empty | Stores 8d OK | Tank 6t OK");
     }
 
     #[test]
@@ -6100,8 +6120,61 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            step5_text.contains("[REFIT CHECK] Cargo empty | Stores 10d | Tank 2t OK"),
+            step5_text.contains("[READY] Cargo empty | Stores 10d OK | Tank 2t OK"),
             "{step5_text}"
+        );
+        let cargo_stowage = QuestStowageTelemetry {
+            cargo_kg: 2000,
+            propellant_kg: 2000,
+            provisions_days: 10,
+            cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
+        };
+        let step5_blocked_lines = render_quest_tracker_lines_with_route_and_stowage(
+            &snap,
+            Some(GUIDED_TOUR_KEYS[4]),
+            None,
+            Some(&cargo_stowage),
+        );
+        let step5_blocked_text: String = step5_blocked_lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            step5_blocked_text.contains("[REFIT CHECK] Cargo 2.0t | Stores 10d OK | Tank 2t OK"),
+            "{step5_blocked_text}"
+        );
+    }
+
+    #[test]
+    fn passenger_and_crew_hire_markers_parse_with_distinct_symbols_below_quest_priority() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "room_markers": [
+                { "npc_id": "#4", "npc_name": "Tomas Lindholm", "marker": "crew_hire", "symbol": "#", "quest_title": "Available for crew (mining)" },
+                { "npc_id": "#5", "npc_name": "Nadia Okafor-Sato", "marker": "passenger", "symbol": "$", "quest_title": "Seeking paid passage to Stickney Yards" },
+                { "npc_id": "#1", "npc_name": "Silver Clerk", "marker": "in_progress", "quest_key": "q1" },
+                { "npc_id": "#2", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": "q2" },
+                { "npc_id": "#3", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "quest_key": "q3" }
+            ],
+            "active": [],
+            "available": [],
+            "completed": []
+        }));
+        let ordered: Vec<(&str, &str)> = snap
+            .prioritized_room_markers()
+            .into_iter()
+            .map(|m| (m.marker.as_str(), m.symbol.as_str()))
+            .collect();
+        assert_eq!(
+            ordered,
+            vec![
+                ("turn_in", "?"),
+                ("available", "!"),
+                ("in_progress", "?"),
+                ("passenger", "$"),
+                ("crew_hire", "#"),
+            ]
         );
     }
 
@@ -7607,7 +7680,7 @@ mod tests {
         };
         assert_eq!(
             snap.active_objective_room_with_stowage(None, Some(&stores_only)),
-            Some(("room.c08_chandlery".to_string(), false))
+            Some(("room.c05_registry".to_string(), false))
         );
 
         let cleared_hold = QuestStowageTelemetry {
@@ -7818,12 +7891,12 @@ mod tests {
             ]
         }));
 
-        // 1. 10d provisions stowed + 2t propellant partial -> Step 2 shows [STOWED] and [2/5t]; Step 5 shows [CLEAR HOLD]
+        // 1. 10d provisions stowed + 2t propellant partial + 2t cargo -> Step 2 shows [STOWED] and [2/5t]; Step 5 shows [CLEAR HOLD]
         let stow_partial = QuestStowageTelemetry {
-            cargo_kg: 0,
+            cargo_kg: 2_000,
             propellant_kg: 2_000,
             provisions_days: 10,
-            cargo_lots: vec![],
+            cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
         };
         let tracker_lines = render_quest_tracker_lines_with_route_and_stowage(
             &snap,
@@ -7852,11 +7925,11 @@ mod tests {
             "{ov_step5_blocked}"
         );
 
-        // 2. Empty hold & stores -> Step 5 flips to [HOLD CLEAR]
+        // 2. Empty cargo (provisions & propellant stay aboard) -> Step 5 flips to [HOLD CLEAR]
         let stow_clear = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 8_000,
-            provisions_days: 0,
+            provisions_days: 10,
             cargo_lots: vec![],
         };
         let ov_step5_clear = render_overlay(&st, &snap, &stow_clear);
@@ -7944,11 +8017,16 @@ mod tests {
             QuestOverlayAction::Prefill("+ship/plan stickney".into())
         );
 
-        // Step 5: 10d stores -> +market/list; empty -> +coop/refit prospector
+        // Step 5: 5t cargo -> +market/list; empty cargo (even with 10d stores) -> +coop/refit prospector
+        st.open_tab_index(QuestTab::Active, 1);
+        assert_eq!(
+            st.handle_key_full(Key::Char('p'), &snap, Some("ceres"), Some(&loaded_metals)),
+            QuestOverlayAction::Prefill("+market/list".into())
+        );
         st.open_tab_index(QuestTab::Active, 1);
         assert_eq!(
             st.handle_key_full(Key::Char('p'), &snap, Some("ceres"), Some(&empty_hold)),
-            QuestOverlayAction::Prefill("+market/list".into())
+            QuestOverlayAction::Prefill("+coop/refit prospector".into())
         );
         st.open_tab_index(QuestTab::Active, 1);
         assert_eq!(

@@ -24,11 +24,14 @@ namespace TacSim.World
         private LineRenderer _innerRing;
         private Material _ringMaterial;
         private Transform _targetTransform;
+        private WorldInteractable _targetInteractable;
+        private float _targetFloorOffsetY;
         private float _baseRadiusM = 0.72f;
         private Color _activeColor = new Color(0.28f, 0.98f, 0.62f, 0.92f);
 
         public bool IsRingVisible => _ringRoot != null && _ringRoot.gameObject.activeSelf;
         public Transform CurrentTargetTransform => _targetTransform;
+        public Vector3 RingWorldPosition => _ringRoot != null ? _ringRoot.position : Vector3.zero;
         public Color RingColor => _activeColor;
         public float OuterRadiusM => _baseRadiusM;
 
@@ -98,9 +101,25 @@ namespace TacSim.World
             }
 
             _targetTransform = wi.transform;
+            _targetInteractable = wi;
+            _targetFloorOffsetY = 0f;
+            if (!wi.hasCustomTargetRingWorldPos && wi.kind != InteractableKind.NpcActor)
+            {
+                var col = wi.GetComponent<Collider>();
+                if (col != null && col.bounds.min.y < wi.transform.position.y - 0.05f)
+                {
+                    _targetFloorOffsetY = col.bounds.min.y - wi.transform.position.y;
+                }
+                else
+                {
+                    var rend = wi.GetComponent<Renderer>();
+                    if (rend != null && rend.bounds.min.y < wi.transform.position.y - 0.05f)
+                        _targetFloorOffsetY = rend.bounds.min.y - wi.transform.position.y;
+                }
+            }
             var affinity = ResolveAffinity(wi);
             _activeColor = ColorForAffinity(affinity);
-            _baseRadiusM = wi.kind == InteractableKind.NpcActor ? 0.68f : 0.95f;
+            _baseRadiusM = wi.kind == InteractableKind.NpcActor ? 0.68f : (wi.hasCustomTargetRingWorldPos ? 0.78f : 0.95f);
 
             ApplyVisualStyle();
             SyncRingPosition();
@@ -110,6 +129,8 @@ namespace TacSim.World
         public void ClearTarget()
         {
             _targetTransform = null;
+            _targetInteractable = null;
+            _targetFloorOffsetY = 0f;
             if (_ringRoot != null && _ringRoot.gameObject.activeSelf)
                 _ringRoot.gameObject.SetActive(false);
         }
@@ -138,8 +159,14 @@ namespace TacSim.World
         private void SyncRingPosition()
         {
             if (_ringRoot == null || _targetTransform == null) return;
+            if (_targetInteractable != null && _targetInteractable.hasCustomTargetRingWorldPos)
+            {
+                Vector3 c = _targetInteractable.customTargetRingWorldPos;
+                _ringRoot.position = new Vector3(c.x, c.y + GroundLiftM, c.z);
+                return;
+            }
             Vector3 p = _targetTransform.position;
-            _ringRoot.position = new Vector3(p.x, p.y + GroundLiftM, p.z);
+            _ringRoot.position = new Vector3(p.x, p.y + _targetFloorOffsetY + GroundLiftM, p.z);
         }
 
         private void LateUpdate()

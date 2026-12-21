@@ -11827,7 +11827,7 @@ namespace TacSim.Tests
                 string blockedMarkup = TacSimGameCoordinator.FormatRefitHoldCheckMarkup(blocked);
                 StringAssert.Contains("[CLEAR HOLD FIRST]", blockedMarkup);
                 StringAssert.Contains("Cargo: 2t [CLEAR]", blockedMarkup);
-                StringAssert.Contains("Stores: 4d [CLEAR]", blockedMarkup);
+                StringAssert.Contains("Stores: 4d OK", blockedMarkup);
 
                 // 2. Empty cargo & stores with propellant still in tank -> READY TO REFIT
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -12753,7 +12753,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY] Cargo empty | Stores empty | Tank 6t OK", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("[READY] Cargo empty | Stores 0d OK | Tank 6t OK", hud.QuestJournal.DialogBodySnapshot);
             }
             finally
             {
@@ -13534,9 +13534,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("[HOLD READY]", hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.Contains("PROPELLANT 5/5t OK", hud.QuestJournal.TrackerDetailSnapshot);
 
-                // 3. Switch tracked quest to Step 5 refit with stores still loaded -> [REFIT CHECK], then empty -> [READY]
+                // 3. Switch tracked quest to Step 5 refit with stores still loaded -> [READY] (stores & tank stay aboard); with cargo -> [REFIT CHECK]
                 hud.QuestJournal.TrackQuest("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector");
-                StringAssert.Contains("[REFIT CHECK] Cargo empty | Stores 10d | Tank 5t OK", hud.QuestJournal.TrackerDetailSnapshot);
+                StringAssert.Contains("[READY] Cargo empty | Stores 10d OK | Tank 5t OK", hud.QuestJournal.TrackerDetailSnapshot);
 
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -13544,14 +13544,14 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#99"",
                         ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_kg"": 2000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 5000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 0, ""stores_limit_days"": 120,
-                            ""items"": []
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 2 }]
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY] Cargo empty | Stores empty | Tank 5t OK", hud.QuestJournal.TrackerDetailSnapshot);
+                StringAssert.Contains("[REFIT CHECK] Cargo 2t | Stores 10d OK | Tank 5t OK", hud.QuestJournal.TrackerDetailSnapshot);
             }
             finally
             {
@@ -13958,7 +13958,7 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#99"",
                         ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_kg"": 4000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 5000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 6, ""stores_limit_days"": 120,
                             ""items"": []
@@ -13976,7 +13976,7 @@ namespace TacSim.Tests
                         ""stowage"": {
                             ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 5000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""stores_days"": 6, ""stores_limit_days"": 120,
                             ""items"": []
                         }
                     }
@@ -16698,13 +16698,13 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
                 StringAssert.Contains("[REFIT PREP] EMPTY HOLD BEFORE REFIT", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("Cargo 2t & Stores 8d", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("Cargo 2t", hud.ExchangeQuestBannerText);
                 StringAssert.Contains("[Step 5/7]", hud.ExchangeQuestBannerText);
-                Assert.AreEqual(2, hud.HighlightedQuestListingCount);
-                Assert.AreEqual(902UL, hud.FirstExchangeListingIdSnapshot, "Matching refit-clear bid must sort ahead of unrelated bids");
+                Assert.AreEqual(1, hud.HighlightedQuestListingCount);
+                Assert.AreEqual(903UL, hud.FirstExchangeListingIdSnapshot, "Matching cargo refit-clear bid must sort ahead of unrelated bids");
                 Assert.IsFalse(hud.IsExchangeSailJumpVisible);
 
-                // 2. Cargo & Provisions cleared (propellant stays) -> [REFIT HOLD CLEAR] + WORKS & REFIT handoff button
+                // 2. Cargo cleared (provisions & propellant stay) -> [REFIT HOLD CLEAR] + WORKS & REFIT handoff button
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -16718,7 +16718,7 @@ namespace TacSim.Tests
                             ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 15000,
                             ""tank_limit_kg"": 80000,
-                            ""stores_days"": 0,
+                            ""stores_days"": 8,
                             ""stores_limit_days"": 120,
                             ""items"": []
                         }
@@ -17099,10 +17099,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.CommandPalette.ExecuteSelected());
                 Assert.AreEqual("room.c07_exchange", plottedRoom);
 
-                // 2. Cargo sold, provisions still stowed -> routes to Co-op Chandlery (`room.c08_chandlery`)
+                // 2. Cargo sold, provisions still stowed -> already ready for refit, flips back to Co-op Registry (`room.c05_registry`)
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":6,""stores_limit_days"":120,""items"":[]}}}"));
                 Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string obj2, out _, out _));
-                Assert.AreEqual("room.c08_chandlery", obj2);
+                Assert.AreEqual("room.c05_registry", obj2);
 
                 // Same-station role fallback: rename chandlery slot on Ceres and confirm match without cross-port leak
                 if (station.Pack.Rooms.TryGetValue("room.c08_chandlery", out var chandDef))
@@ -17772,7 +17772,7 @@ namespace TacSim.Tests
                 var tradeState = new TacSimTradeAndShipState();
                 hud.BindTradeState(tradeState);
 
-                // 10d provisions stowed + 2t propellant partial
+                // 10d provisions stowed + 2t propellant partial + 2t cargo
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -17780,9 +17780,10 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#99"",
                         ""stowage"": {
-                            ""cargo_kg"": 0,
+                            ""cargo_kg"": 2000,
                             ""tank_kg"": 2000,
-                            ""stores_days"": 10
+                            ""stores_days"": 10,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 2 }]
                         }
                     }
                 }"));
@@ -17818,11 +17819,11 @@ namespace TacSim.Tests
                 StringAssert.Contains("[STOWED]", hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("[2/5t]", hud.QuestJournal.DialogBodySnapshot);
 
-                // Quest Dialog for Step 5 shows [CLEAR HOLD] while provisions remain
+                // Quest Dialog for Step 5 shows [CLEAR HOLD] while cargo remains
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector");
                 StringAssert.Contains("[CLEAR HOLD]", hud.QuestJournal.DialogBodySnapshot);
 
-                // Clearing provisions flips Step 5 live badge to [HOLD CLEAR] in Dialog & Journal
+                // Clearing cargo (provisions & propellant stay) flips Step 5 live badge to [HOLD CLEAR] in Dialog & Journal
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -17832,7 +17833,8 @@ namespace TacSim.Tests
                         ""stowage"": {
                             ""cargo_kg"": 0,
                             ""tank_kg"": 8000,
-                            ""stores_days"": 0
+                            ""stores_days"": 10,
+                            ""items"": []
                         }
                     }
                 }"));
@@ -18000,12 +18002,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
                 Assert.AreEqual("+ship/plan stickney", prefilled);
 
-                // 2. Step 5 with 10d stores -> +market/list; empty -> +coop/refit prospector
+                // 2. Step 5 with 5t cargo -> +market/list; empty cargo (10d stores OK) -> +coop/refit prospector
                 var step5 = hud.QuestJournal.LatestPanel.Active[1];
                 Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(step5, out _, out string s5Blocked));
                 Assert.AreEqual("+market/list", s5Blocked);
 
-                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""tank_kg"":8000,""stores_days"":0,""items"":[]}}}"));
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""tank_kg"":8000,""stores_days"":10,""items"":[]}}}"));
                 Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(step5, out _, out string s5Ready));
                 Assert.AreEqual("+coop/refit prospector", s5Ready);
 
@@ -22090,16 +22092,16 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 hud.OnCommandSubmitted += cmd => sent.Add(cmd);
 
-                // 1. Step 5 refit aboard docked Bridge at Ceres with 10d stores -> [!] Step Ashore (Clear Hold)
+                // 1. Step 5 refit aboard docked Bridge at Ceres with 2t cargo -> [!] Step Ashore (Clear Hold)
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
                     ""ship"": {
                         ""hull_id"": ""#99"",
                         ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_kg"": 2000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 10, ""stores_limit_days"": 120,
-                            ""items"": []
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 2 }]
                         }
                     }
                 }"));
@@ -22125,7 +22127,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.TriggerQuickActionSlot(0));
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
 
-                // 2. Empty provisions -> RefreshTradeTerminal flips live to [Q] Step Ashore (Refit Dray-P)
+                // 2. Empty cargo (10d provisions stay) -> RefreshTradeTerminal flips live to [Q] Step Ashore (Refit Dray-P)
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -22133,7 +22135,7 @@ namespace TacSim.Tests
                         ""stowage"": {
                             ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
                             ""items"": []
                         }
                     }
@@ -22231,10 +22233,10 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#99"",
                         ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_kg"": 2000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 10, ""stores_limit_days"": 120,
-                            ""items"": []
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 2 }]
                         }
                     }
                 }"));
@@ -22262,7 +22264,7 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
 
-                // 1. Hold still has 10d provisions -> Target Frame shows [!] + EXCHANGE, NPC Modal shows [REFIT CHECK] + Clear Hold
+                // 1. Hold still has 2t cargo -> Target Frame shows [!] + EXCHANGE, NPC Modal shows [REFIT CHECK] + Clear Hold
                 coord.Player.SelectTarget(ilseWi);
                 Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
                 Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
@@ -22270,12 +22272,12 @@ namespace TacSim.Tests
 
                 coord.Hud.UnitFrames.TriggerTargetAction(0);
                 StringAssert.Contains("[REFIT CHECK]", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("Stores 10d", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Tank 12t OK", coord.Hud.DetailModalBodySnapshot);
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Clear Hold at Exchange"));
                 coord.Hud.CloseDetailModal(cancelServerRequest: false);
 
-                // 2. Empty hold & provisions (tank 12t OK) -> Target Frame flips to [Q] + REFIT, NPC Modal offers Refit Dray-P
+                // 2. Empty cargo (provisions 10d & tank 12t OK) -> Target Frame flips to [Q] + REFIT, NPC Modal offers Refit Dray-P
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
                     ""ship"": {
@@ -22283,7 +22285,7 @@ namespace TacSim.Tests
                         ""stowage"": {
                             ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
                             ""items"": []
                         }
                     }
@@ -22300,7 +22302,7 @@ namespace TacSim.Tests
                 coord.Hud.UnitFrames.TriggerTargetAction(0);
                 StringAssert.Contains("[READY]", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Cargo empty", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("Stores empty", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Refit Dray-P"));
                 Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
             }
@@ -46545,6 +46547,106 @@ namespace TacSim.Tests
                     ""updates"": { ""#7"": null }
                 }"));
                 Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, coord.ActiveAvatarProfileForTests.Archetype);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void PlaytestBugfixes_HudTransitOverlaysSpaceVisualsOffersMinimapAndNpcMarkers()
+        {
+            var rootGo = new UnityEngine.GameObject("PlaytestBugfixesRoot");
+            try
+            {
+                // 1. Bug #2/#4: Hull badge normalizes DOCKED -> UNDER WAY while a voyage is active
+                Assert.AreEqual(
+                    "Cinder Moth 86 (FPC-D-0401) — UNDER WAY",
+                    TacSim.UI.TacSimHudController.NormalizeHullBadgeForVoyage("Cinder Moth 86 (FPC-D-0401) — DOCKED", hasActiveVoyage: true));
+                Assert.AreEqual(
+                    "Cinder Moth 86 (FPC-D-0401) — DOCKED",
+                    TacSim.UI.TacSimHudController.NormalizeHullBadgeForVoyage("Cinder Moth 86 (FPC-D-0401) — DOCKED", hasActiveVoyage: false));
+
+                // 2. Bug #5/#6/#7: Space stage uses unit-scale ship pivot, procedural starfield, sun, moving bodies & dust streaks
+                var spaceGo = new UnityEngine.GameObject("SpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                Assert.AreEqual(UnityEngine.Vector3.one, space.PlayerShipTransform.localScale, "PlayerShipTransform must stay unit-scale so drive plume never explodes");
+                Assert.GreaterOrEqual(space.StarfieldStarCount, 200, "Orbital skybox must generate procedural stars");
+                Assert.IsTrue(space.HasSunVisual, "Orbital stage must render visible distant sun");
+
+                space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.10f);
+                Assert.Less(space.OriginBodyStageOffset.z, 0f, "Origin planet must recede behind ship (-Z) during transit");
+                Assert.IsTrue(space.DestinationBodyVisible, "Destination body must be visible ahead during transit");
+                Assert.Greater(space.DestinationBodyStageOffset.z, 0f, "Destination body must lie ahead (+Z) of ship");
+                float zEarly = space.DestinationBodyStageOffset.z;
+                space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.75f);
+                Assert.Less(space.DestinationBodyStageOffset.z, zEarly, "Destination body must approach as transit progresses");
+                space.StepDepartureAndCruise(0.1f);
+                Assert.Greater(space.ActiveTransitDustStreakCount, 0, "Transit dust streaks must stream past ship during cruise");
+
+                // 3. Bug #8: Orbital auto-pan comfort toggle
+                var camGo = new UnityEngine.GameObject("CamRig");
+                camGo.transform.SetParent(rootGo.transform, false);
+                var camRig = camGo.AddComponent<TacSim.Character.TacSimCameraRig>();
+                Assert.IsTrue(camRig.AllowOrbitalAutoPan);
+                camRig.SetAllowOrbitalAutoPan(false, savePrefs: false);
+                Assert.IsFalse(camRig.AllowOrbitalAutoPan);
+
+                // 4. Bug #9: Target ring respects custom floor anchor in front of service desks
+                var deskGo = new UnityEngine.GameObject("Desk");
+                deskGo.transform.SetParent(rootGo.transform, false);
+                deskGo.transform.position = new UnityEngine.Vector3(10f, 0.55f, 10f);
+                var wi = deskGo.AddComponent<WorldInteractable>();
+                wi.kind = InteractableKind.StationServiceDesk;
+                wi.hasCustomTargetRingWorldPos = true;
+                wi.customTargetRingWorldPos = new UnityEngine.Vector3(10f, 0f, 8.6f);
+                var ringGo = new UnityEngine.GameObject("TargetRing");
+                ringGo.transform.SetParent(rootGo.transform, false);
+                var ring = ringGo.AddComponent<TacSimTargetRing3D>();
+                ring.SetTarget(wi);
+                Assert.AreEqual(8.6f, ring.RingWorldPosition.z, 0.01f, "Desk target ring must sit on floor in front of desk, not inside desk pivot");
+                Assert.Less(ring.RingWorldPosition.y, 0.15f, "Desk target ring must sit at floor height");
+
+                // 5. Bug #10/#11 & Feature: NPC Talk modal mirrors matching passage offers and restores Board button on early click/activation
+                var hudGo = new UnityEngine.GameObject("Hud");
+                hudGo.transform.SetParent(rootGo.transform, false);
+                var hud = hudGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                hud.ShowDetailModal("NADIA OKAFOR-SATO", "Talk with Nadia", null, npcName: "Nadia Okafor-Sato");
+                hud.ObserveChatOfferLine("+passage/accept #805=30000.1797862000.abcdef0123456789", speakerName: "Nadia Okafor-Sato", signedOnly: false);
+                Assert.IsTrue(hud.IsModalOfferRowVisible, "Accept Passage button must appear inside open NPC Talk modal");
+                Assert.AreEqual(1, hud.VisibleModalOfferCount);
+                Assert.IsTrue(hud.TriggerModalOfferButtonForTests(0));
+                Assert.AreEqual("+passage/accept #805=30000.1797862000.abcdef0123456789", sent[sent.Count - 1]);
+
+                hud.ObserveChatOfferLine("+passage/board #805 invites them aboard once the fare is reserved.", speakerName: "Nadia Okafor-Sato", signedOnly: false);
+                Assert.IsTrue(hud.TriggerModalOfferButtonForTests(0));
+                Assert.AreEqual("+passage/board #805", sent[sent.Count - 1]);
+                hud.ObserveChatOfferLine("The passage must be booked and its fare reserved before boarding.", speakerName: null, signedOnly: false);
+                Assert.IsTrue(hud.IsChatOfferBarVisible, "Early Board refusal must restore the Invite Aboard button");
+                hud.ObserveChatOfferLine("Contract #36 is active: every party has accepted.", speakerName: null, signedOnly: false);
+                Assert.IsTrue(hud.IsModalOfferRowVisible, "Contract activation must keep Invite Aboard visible inside NPC modal");
+
+                // 6. Feature: Overhead passenger ($) and crew_hire (#) markers parse below quest priority
+                var parsed = MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                    { ""npc_id"": ""#805"", ""npc_name"": ""Nadia Okafor-Sato"", ""marker"": ""passenger"", ""symbol"": ""$"", ""quest_title"": ""Seeking paid passage to Stickney Yards"" },
+                    { ""npc_id"": ""#802"", ""npc_name"": ""Tomas Lindholm"", ""marker"": ""crew_hire"", ""symbol"": ""#"", ""quest_title"": ""Available for crew (mining)"" },
+                    { ""npc_id"": ""#801"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.1"", ""quest_title"": ""First Charter"" }
+                ]"));
+                Assert.AreEqual(3, parsed.Count);
+                Assert.AreEqual("$", parsed[0].Symbol);
+                Assert.IsFalse(parsed[0].IsQuestMarker);
+                Assert.AreEqual("#", parsed[1].Symbol);
+                Assert.IsFalse(parsed[1].IsQuestMarker);
+                Assert.IsTrue(parsed[2].IsQuestMarker);
+                Assert.Less(TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(parsed[2], parsed[0]), 0);
+                Assert.Less(TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(parsed[0], parsed[1]), 0);
             }
             finally
             {

@@ -245,7 +245,15 @@
         title={isRecover
           ? `${qm.npcName} — Recover Rig First (+tv/1 recover go) before turning in${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}`
           : `${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
-        onclick={() => app.quests?.openNpcDialog(qm.npcId)}
+        onclick={() => {
+          if (qm.marker === "passenger") {
+            addressNpcInComposer(qm.npcName);
+          } else if (qm.marker === "crew_hire") {
+            onCmd("+sortie/crew");
+          } else {
+            app.quests?.openNpcDialog(qm.npcId);
+          }
+        }}
       >
         <span class="qsym" aria-hidden="true">{isRecover ? "!" : qm.symbol}</span>{qm.npcName}
         {#if isRecover}
@@ -254,6 +262,10 @@
           <span class="qrole">Turn In</span>
         {:else if qm.marker === "available"}
           <span class="qrole">Offer</span>
+        {:else if qm.marker === "passenger"}
+          <span class="qrole">Passage</span>
+        {:else if qm.marker === "crew_hire"}
+          <span class="qrole">Crew</span>
         {/if}
         {#if stepNo !== null}
           <span class="qstep">Step {stepNo}/{GUIDED_TOUR_KEYS.length}</span>
@@ -541,6 +553,28 @@
     border-color: #64748b;
     background: rgba(100, 116, 139, 0.18);
     color: #cbd5e1;
+  }
+
+  .qmarker[data-marker="passenger"] {
+    border-color: #34d399;
+    background: rgba(16, 185, 129, 0.2);
+    color: #d1fae5;
+  }
+
+  .qmarker[data-marker="passenger"] .qsym {
+    background: #34d399;
+    color: #052e16;
+  }
+
+  .qmarker[data-marker="crew_hire"] {
+    border-color: #38bdf8;
+    background: rgba(14, 165, 233, 0.2);
+    color: #e0f2fe;
+  }
+
+  .qmarker[data-marker="crew_hire"] .qsym {
+    background: #38bdf8;
+    color: #082f49;
   }
 
   .qmarker.qmaster {

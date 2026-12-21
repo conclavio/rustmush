@@ -115,3 +115,54 @@ fn g7_a_players_move_is_local_bounded_and_keeps_charter_cargo_and_sales() {
         "{out}"
     );
 }
+
+#[test]
+fn owned_hull_can_move_provisions_and_propellant_between_hold_and_locker() {
+    let mut rig = stocked();
+    let move_good = |rig: &mut Rig, who: ObjId, from: VaultId, to: VaultId, good: &str, n: u64| {
+        let out = run(
+            &mut rig.tw,
+            who,
+            &format!("@inv/move {}/{good}:{n}={}", from.0, to.0),
+        );
+        let queued = drain(&mut rig.tw);
+        let any = !queued.is_empty();
+        land_quietly(rig, &queued);
+        (out, any)
+    };
+
+    // Chartered hold still refuses moving provisions out to locker.
+    let (pilot, charter) = prospector(&mut rig, "CharterProv", 73, "Salt Sparrow");
+    let charter_hold = hold_vault_of(&rig.tw, &charter);
+    seed_hold(&mut rig, &charter, "provisions", 10, 4_821);
+    let pilot_locker = open_locker(&mut rig, pilot);
+    let (out, queued) = move_good(&mut rig, pilot, charter_hold, pilot_locker, "provisions", 4);
+    assert!(!queued, "{out}");
+    assert!(
+        out.contains(&tacsim::port::market::MOVE_CHARTER_CARGO.replace("{name}", "Salt Sparrow")),
+        "{out}"
+    );
+    assert_eq!(hold_pool(&mut rig.tw, charter_hold, "provisions"), 10);
+
+    // Owned hull can transfer provisions and propellant hold <-> locker in both directions.
+    let (owner, row) = owner_of_her(&mut rig, "OwnerProv", 74, "Free Tern");
+    let hold = hold_vault_of(&rig.tw, &row);
+    seed_hold(&mut rig, &row, "provisions", 12, 4_822);
+    seed_hold(&mut rig, &row, "propellant", 5, 4_823);
+    let locker = open_locker(&mut rig, owner);
+
+    let (out, queued) = move_good(&mut rig, owner, hold, locker, "provisions", 6);
+    assert!(queued, "{out}");
+    assert_eq!(hold_pool(&mut rig.tw, hold, "provisions"), 6);
+    assert_eq!(hold_pool(&mut rig.tw, locker, "provisions"), 6);
+
+    let (out, queued) = move_good(&mut rig, owner, locker, hold, "provisions", 4);
+    assert!(queued, "{out}");
+    assert_eq!(hold_pool(&mut rig.tw, hold, "provisions"), 10);
+    assert_eq!(hold_pool(&mut rig.tw, locker, "provisions"), 2);
+
+    let (out, queued) = move_good(&mut rig, owner, hold, locker, "propellant", 2);
+    assert!(queued, "{out}");
+    assert_eq!(hold_pool(&mut rig.tw, hold, "propellant"), 3);
+    assert_eq!(hold_pool(&mut rig.tw, locker, "propellant"), 2);
+}

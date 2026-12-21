@@ -426,6 +426,16 @@ namespace TacSim.UI
         }
         private GameObject _chatOfferRow;
         private RectTransform _chatOfferRowRect;
+        private RectTransform _modalViewportRect;
+        private GameObject _modalOfferRow;
+        private readonly List<Button> _modalOfferButtons = new List<Button>();
+        private readonly List<Text> _modalOfferLabels = new List<Text>();
+        private readonly List<Image> _modalOfferImages = new List<Image>();
+        private readonly List<int> _modalOfferSlotIndices = new List<int>();
+        private bool _hasPendingBoardOffer;
+        private ChatOfferChip _pendingBoardOffer;
+        public bool IsModalOfferRowVisible => _modalOfferRow != null && _modalOfferRow.activeSelf;
+        public int VisibleModalOfferCount { get; private set; }
         private readonly List<Button> _chatOfferButtons = new List<Button>();
         private readonly List<Text> _chatOfferLabels = new List<Text>();
         private readonly List<Image> _chatOfferImages = new List<Image>();
@@ -949,6 +959,7 @@ namespace TacSim.UI
             "carbon_ore", "metal_ore", "ice_ore"
         };
         private RectTransform _sailingOutputViewportRect;
+        private RectTransform _sailingTextScrollViewportRect;
         private Button _sailingViaToggleBtn;
         private Text _sailingViaToggleLbl;
         private Button _sailingPlanBtn;
@@ -1320,6 +1331,7 @@ namespace TacSim.UI
             _activeNpcTargetName = null;
             _modalNpcThinking = false;
             _modalCommandPrefix = null;
+            RefreshModalOfferRow();
             _modalBaseIntro = string.Empty;
             _modalResponseLines.Clear();
             _activeHullRef = null;
@@ -2045,58 +2057,74 @@ namespace TacSim.UI
             _helmStatusLabel = CreateText(_helmFlightBar.transform, "TORCH 0% | EMCON STANDARD", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.92f, 1f));
             SetRect(_helmStatusLabel.rectTransform, new Vector2(0f, 0f), new Vector2(0.22f, 1f), new Vector2(12f, 0f), Vector2.zero);
 
-            var controlsRow = CreatePanel(_helmFlightBar.transform, "HelmControlsRow", new Vector2(0.22f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-8f, -6f), Color.clear);
+            var controlsRow = CreatePanel(_helmFlightBar.transform, "HelmControlsRow", new Vector2(0.22f, 0f), new Vector2(1f, 1f), new Vector2(6f, 4f), new Vector2(-8f, -4f), Color.clear);
             _helmControlsRow = controlsRow;
-            var hlg = controlsRow.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 4f;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = true;
+            var cvlg = controlsRow.AddComponent<VerticalLayoutGroup>();
+            cvlg.spacing = 4f;
+            cvlg.childControlWidth = true;
+            cvlg.childControlHeight = true;
+            cvlg.childForceExpandWidth = true;
+            cvlg.childForceExpandHeight = true;
 
-            Button AddOpsCtrlBtn(string text, Color col, Action onClick, float flexW = 1f)
+            var controlsRowTop = CreatePanel(controlsRow.transform, "HelmControlsRowTop", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
+            var hlgTop = controlsRowTop.AddComponent<HorizontalLayoutGroup>();
+            hlgTop.spacing = 4f;
+            hlgTop.childControlWidth = true;
+            hlgTop.childControlHeight = true;
+            hlgTop.childForceExpandWidth = true;
+
+            var controlsRowBot = CreatePanel(controlsRow.transform, "HelmControlsRowBottom", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
+            var hlgBot = controlsRowBot.AddComponent<HorizontalLayoutGroup>();
+            hlgBot.spacing = 4f;
+            hlgBot.childControlWidth = true;
+            hlgBot.childControlHeight = true;
+            hlgBot.childForceExpandWidth = true;
+
+            Button AddOpsCtrlBtn(Transform rowParent, string text, Color col, Action onClick, float flexW = 1f)
             {
-                var b = CreateButton(controlsRow.transform, text, col, onClick);
+                var b = CreateButton(rowParent, text, col, onClick);
                 var lbl = b.GetComponentInChildren<Text>();
                 if (lbl != null)
                 {
                     lbl.resizeTextForBestFit = true;
-                    lbl.resizeTextMinSize = 8;
-                    lbl.resizeTextMaxSize = 11;
-                    lbl.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    lbl.resizeTextMinSize = 7;
+                    lbl.resizeTextMaxSize = 10;
+                    lbl.horizontalOverflow = HorizontalWrapMode.Wrap;
                 }
                 var le = b.gameObject.AddComponent<LayoutElement>();
                 le.flexibleWidth = flexW;
                 return b;
             }
 
-            _helmThrust0Btn = AddOpsCtrlBtn("0%", new Color(0.22f, 0.24f, 0.28f), () => OnCommandSubmitted?.Invoke("helm:thrust:0"), 0.72f);
-            _helmThrust35Btn = AddOpsCtrlBtn("35%", new Color(0.14f, 0.36f, 0.48f), () => OnCommandSubmitted?.Invoke("helm:thrust:350"), 0.72f);
-            _helmThrust70Btn = AddOpsCtrlBtn("70%", new Color(0.16f, 0.46f, 0.56f), () => OnCommandSubmitted?.Invoke("helm:thrust:700"), 0.72f);
-            _helmThrust100Btn = AddOpsCtrlBtn("100%", new Color(0.58f, 0.34f, 0.12f), () => OnCommandSubmitted?.Invoke("helm:thrust:1000"), 0.80f);
-            _helmEmconGhostBtn = AddOpsCtrlBtn("GHOST", new Color(0.18f, 0.28f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/emcon ghost"), 0.85f);
-            _helmEmconPassiveBtn = AddOpsCtrlBtn("PASSIVE", new Color(0.16f, 0.30f, 0.40f), () => OnCommandSubmitted?.Invoke("+helm/emcon passive"), 0.90f);
-            _helmEmconStdBtn = AddOpsCtrlBtn("STD", new Color(0.16f, 0.34f, 0.38f), () => OnCommandSubmitted?.Invoke("+helm/emcon standard"), 0.68f);
-            _helmEmconCombatBtn = AddOpsCtrlBtn("COMBAT", new Color(0.48f, 0.22f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/emcon combat"), 0.92f);
-            _helmProgradeBtn = AddOpsCtrlBtn("PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 0.98f);
-            _helmRetroBtn = AddOpsCtrlBtn("RETRO", new Color(0.20f, 0.32f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/guidance retrograde"), 0.80f);
-            _helmInterceptBtn = AddOpsCtrlBtn("INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 0.98f);
-            _helmMatchBtn = AddOpsCtrlBtn("MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/guidance match"), 0.78f);
-            AddOpsCtrlBtn("BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
+            _helmThrust0Btn = AddOpsCtrlBtn(controlsRowTop.transform, "0%", new Color(0.22f, 0.24f, 0.28f), () => OnCommandSubmitted?.Invoke("helm:thrust:0"), 0.72f);
+            _helmThrust35Btn = AddOpsCtrlBtn(controlsRowTop.transform, "35%", new Color(0.14f, 0.36f, 0.48f), () => OnCommandSubmitted?.Invoke("helm:thrust:350"), 0.72f);
+            _helmThrust70Btn = AddOpsCtrlBtn(controlsRowTop.transform, "70%", new Color(0.16f, 0.46f, 0.56f), () => OnCommandSubmitted?.Invoke("helm:thrust:700"), 0.72f);
+            _helmThrust100Btn = AddOpsCtrlBtn(controlsRowTop.transform, "100%", new Color(0.58f, 0.34f, 0.12f), () => OnCommandSubmitted?.Invoke("helm:thrust:1000"), 0.80f);
+            _helmEmconGhostBtn = AddOpsCtrlBtn(controlsRowTop.transform, "GHOST", new Color(0.18f, 0.28f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/emcon ghost"), 0.88f);
+            _helmEmconPassiveBtn = AddOpsCtrlBtn(controlsRowTop.transform, "PASSIVE", new Color(0.16f, 0.30f, 0.40f), () => OnCommandSubmitted?.Invoke("+helm/emcon passive"), 0.94f);
+            _helmEmconStdBtn = AddOpsCtrlBtn(controlsRowTop.transform, "STD", new Color(0.16f, 0.34f, 0.38f), () => OnCommandSubmitted?.Invoke("+helm/emcon standard"), 0.70f);
+            _helmEmconCombatBtn = AddOpsCtrlBtn(controlsRowTop.transform, "COMBAT", new Color(0.48f, 0.22f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/emcon combat"), 0.94f);
+            _helmProgradeBtn = AddOpsCtrlBtn(controlsRowTop.transform, "PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 1.04f);
+            _helmRetroBtn = AddOpsCtrlBtn(controlsRowTop.transform, "RETRO", new Color(0.20f, 0.32f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/guidance retrograde"), 0.82f);
+            _helmInterceptBtn = AddOpsCtrlBtn(controlsRowTop.transform, "INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 1.04f);
+
+            _helmMatchBtn = AddOpsCtrlBtn(controlsRowBot.transform, "MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/guidance match"), 0.82f);
+            AddOpsCtrlBtn(controlsRowBot.transform, "BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
             {
                 foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready"))
                     OnCommandSubmitted?.Invoke(cmd);
-            }, 0.84f);
-            AddOpsCtrlBtn("SILENT", new Color(0.16f, 0.24f, 0.42f), () =>
+            }, 0.86f);
+            AddOpsCtrlBtn(controlsRowBot.transform, "SILENT", new Color(0.16f, 0.24f, 0.42f), () =>
             {
                 foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("silent_running"))
                     OnCommandSubmitted?.Invoke(cmd);
-            }, 0.82f);
-            AddOpsCtrlBtn("SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"), 0.74f);
-            var holoBtn = AddOpsCtrlBtn("HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.08f);
+            }, 0.84f);
+            AddOpsCtrlBtn(controlsRowBot.transform, "SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"), 0.76f);
+            var holoBtn = AddOpsCtrlBtn(controlsRowBot.transform, "HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.10f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
-            AddOpsCtrlBtn("DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 0.98f);
-            _helmAutopilotBtn = AddOpsCtrlBtn("AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.02f);
-            _helmRunPicketBtn = AddOpsCtrlBtn("RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () =>
+            AddOpsCtrlBtn(controlsRowBot.transform, "DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.00f);
+            _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.04f);
+            _helmRunPicketBtn = AddOpsCtrlBtn(controlsRowBot.transform, "RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () =>
             {
                 float now = Time.unscaledTime;
                 if (now > _helmRunPicketArmedUntil)
@@ -2110,14 +2138,14 @@ namespace TacSim.UI
                 var resetLbl = _helmRunPicketBtn != null ? _helmRunPicketBtn.GetComponentInChildren<Text>() : null;
                 if (resetLbl != null) resetLbl.text = "RUN PICKET";
                 OnCommandSubmitted?.Invoke("+helm/run");
-            }, 1.10f);
-            _helmDockBtn = AddOpsCtrlBtn("6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(_helmDockingActive ? "+helm/dock abort" : ResolveDockCommand()), 1.12f);
+            }, 1.12f);
+            _helmDockBtn = AddOpsCtrlBtn(controlsRowBot.transform, "6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(_helmDockingActive ? "+helm/dock abort" : ResolveDockCommand()), 1.12f);
             _helmDockBtnLbl = _helmDockBtn.GetComponentInChildren<Text>();
-            AddOpsCtrlBtn("◀ HIDE OPS", new Color(0.62f, 0.22f, 0.20f), () =>
+            AddOpsCtrlBtn(controlsRowBot.transform, "◀ HIDE OPS", new Color(0.62f, 0.22f, 0.20f), () =>
             {
                 Overlays?.SetOpsDrawerExpanded(false);
                 SyncHelmBarMode();
-            }, 1.65f);
+            }, 1.35f);
 
             _helmStatusLabel.gameObject.SetActive(false);
             _helmControlsRow.SetActive(false);
@@ -2192,6 +2220,21 @@ namespace TacSim.UI
         public void SyncHelmBarMode()
         {
             bool opsOpen = Overlays != null && Overlays.IsOpsDrawerExpanded;
+            if (_helmFlightBar != null)
+            {
+                var rt = _helmFlightBar.GetComponent<RectTransform>();
+                if (rt != null)
+                    rt.offsetMax = new Vector2(-16f, opsOpen ? 168f : 144f);
+            }
+            if (_bridgeHoloCtrlStrip != null)
+            {
+                var brt = _bridgeHoloCtrlStrip.GetComponent<RectTransform>();
+                if (brt != null)
+                {
+                    brt.offsetMin = new Vector2(452f, opsOpen ? 172f : 148f);
+                    brt.offsetMax = new Vector2(-16f, opsOpen ? 204f : 180f);
+                }
+            }
             if (_helmPrimaryRow != null) _helmPrimaryRow.SetActive(!opsOpen);
             if (_helmStatusLabel != null) _helmStatusLabel.gameObject.SetActive(opsOpen);
             if (_helmControlsRow != null) _helmControlsRow.SetActive(opsOpen);
@@ -2202,6 +2245,7 @@ namespace TacSim.UI
         public void UpdateVoyageTransitBar(TacSimTradeAndShipState trade, bool isOrbitalCamera, float unscaledTimeS, SpaceFlightController space = null)
         {
             _helmShowingOrbitalCam = isOrbitalCamera;
+            RefreshTopBarShipVitals();
             if (_helmFlightBar == null || !_helmFlightBar.activeSelf) return;
             SyncHelmBarMode();
 
@@ -3140,8 +3184,11 @@ namespace TacSim.UI
             _sailingOrderCardsContent = ordListGo.transform;
             _sailingOrdersCardsPanel.SetActive(false);
 
-            var sailScroll = sailViewport.AddComponent<ScrollRect>();
-            _sailingPlanOutputText = CreateText(sailViewport.transform, "Select a corridor destination above to preview burn & stores or queue captain's standing orders.", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
+            var sailTextViewport = CreatePanel(sailViewport.transform, "SailingTextScrollViewport", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
+            _sailingTextScrollViewportRect = sailTextViewport.GetComponent<RectTransform>();
+            sailTextViewport.AddComponent<RectMask2D>();
+            var sailScroll = sailTextViewport.AddComponent<ScrollRect>();
+            _sailingPlanOutputText = CreateText(sailTextViewport.transform, "Select a corridor destination above to preview burn & stores or queue captain's standing orders.", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
             _sailingPlanOutputText.supportRichText = true;
             _sailingPlanOutputText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _sailingPlanOutputText.verticalOverflow = VerticalWrapMode.Overflow;
@@ -3153,7 +3200,7 @@ namespace TacSim.UI
             _sailingPlanOutputText.rectTransform.pivot = new Vector2(0.5f, 1f);
             _sailingPlanOutputText.rectTransform.offsetMin = new Vector2(12f, 0f);
             _sailingPlanOutputText.rectTransform.offsetMax = new Vector2(-12f, 0f);
-            sailScroll.viewport = sailViewport.GetComponent<RectTransform>();
+            sailScroll.viewport = _sailingTextScrollViewportRect;
             sailScroll.content = _sailingPlanOutputText.rectTransform;
             sailScroll.horizontal = false;
             sailScroll.vertical = true;
@@ -3263,6 +3310,7 @@ namespace TacSim.UI
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-115f, -44f), new Vector2(-14f, -10f));
 
             var modalViewport = CreatePanel(_modalPanel.transform, "ModalViewport", new Vector2(0f, 0.28f), new Vector2(1f, 1f), new Vector2(20f, 8f), new Vector2(-20f, -54f), new Color(0f, 0f, 0f, 0.02f));
+            _modalViewportRect = modalViewport.GetComponent<RectTransform>();
             modalViewport.AddComponent<RectMask2D>();
             _modalScrollRect = modalViewport.AddComponent<ScrollRect>();
 
@@ -3279,12 +3327,49 @@ namespace TacSim.UI
             _modalBodyText.rectTransform.offsetMin = Vector2.zero;
             _modalBodyText.rectTransform.offsetMax = Vector2.zero;
 
-            _modalScrollRect.viewport = modalViewport.GetComponent<RectTransform>();
+            _modalScrollRect.viewport = _modalViewportRect;
             _modalScrollRect.content = _modalBodyText.rectTransform;
             _modalScrollRect.horizontal = false;
             _modalScrollRect.vertical = true;
             _modalScrollRect.movementType = ScrollRect.MovementType.Clamped;
             _modalScrollRect.scrollSensitivity = 28f;
+
+            _modalOfferRow = CreatePanel(_modalPanel.transform, "ModalOfferActionBar", new Vector2(0f, 0.28f), new Vector2(1f, 0.355f), new Vector2(20f, 2f), new Vector2(-20f, -2f), new Color(0.04f, 0.16f, 0.15f, 0.96f));
+            var modalOfferHlg = _modalOfferRow.AddComponent<HorizontalLayoutGroup>();
+            modalOfferHlg.spacing = 6f;
+            modalOfferHlg.padding = new RectOffset(8, 8, 3, 3);
+            modalOfferHlg.childControlWidth = true;
+            modalOfferHlg.childControlHeight = true;
+            modalOfferHlg.childForceExpandWidth = false;
+            var modalOfferTag = CreateText(_modalOfferRow.transform, "OFFER:", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.98f, 0.72f));
+            var modalTagLe = modalOfferTag.gameObject.AddComponent<LayoutElement>();
+            modalTagLe.minWidth = 48f;
+            modalTagLe.preferredWidth = 48f;
+            modalTagLe.flexibleWidth = 0f;
+            _modalOfferButtons.Clear();
+            _modalOfferLabels.Clear();
+            _modalOfferImages.Clear();
+            _modalOfferSlotIndices.Clear();
+            for (int i = 0; i < MaxChatOfferChips; i++)
+            {
+                int modalIdx = i;
+                var mBtn = CreateButton(_modalOfferRow.transform, "Accept", new Color(0.11f, 0.44f, 0.30f, 0.98f), () => HandleModalOfferClicked(modalIdx));
+                var mLbl = mBtn.GetComponentInChildren<Text>();
+                if (mLbl != null)
+                {
+                    mLbl.fontSize = 12;
+                    mLbl.resizeTextForBestFit = true;
+                    mLbl.resizeTextMinSize = 9;
+                    mLbl.resizeTextMaxSize = 12;
+                }
+                var mLe = mBtn.gameObject.AddComponent<LayoutElement>();
+                mLe.flexibleWidth = 1f;
+                mBtn.gameObject.SetActive(false);
+                _modalOfferButtons.Add(mBtn);
+                _modalOfferLabels.Add(mLbl);
+                _modalOfferImages.Add(mBtn.GetComponent<Image>());
+            }
+            _modalOfferRow.SetActive(false);
 
             _npcSayInput = CreateInputField(_modalPanel.transform, "Speak directly to NPC (Enter)...", new Vector2(0f, 0.18f), new Vector2(1f, 0.27f), new Vector2(20f, 0f), new Vector2(-20f, 0f));
             _npcSayPlaceholderText = _npcSayInput.placeholder as Text;
@@ -3756,11 +3841,14 @@ namespace TacSim.UI
                 }
             }
             RefreshCommsBottomBarLayout();
+            RefreshModalOfferRow();
         }
 
         public void ClearChatOffers(bool clearKnownActors = false)
         {
             _activeChatOffers.Clear();
+            _hasPendingBoardOffer = false;
+            _pendingBoardOffer = default;
             if (clearKnownActors)
                 _knownOfferActorNames.Clear();
             RefreshChatOfferBarVisuals();
@@ -3850,7 +3938,7 @@ namespace TacSim.UI
                     string npcId = "#" + passBoard.Groups[1].Value;
                     RememberOfferActor(npcId, speakerName);
                     string who = FormatOfferActorShortName(npcId, speakerName);
-                    UpsertChatOffer(new ChatOfferChip
+                    var boardChip = new ChatOfferChip
                     {
                         Key = $"passage:{npcId}",
                         TargetNpcId = npcId,
@@ -3858,9 +3946,46 @@ namespace TacSim.UI
                         Command = $"+passage/board {npcId}",
                         IsSecondary = false,
                         HasSignedToken = false
-                    });
+                    };
+                    UpsertChatOffer(boardChip);
+                    _pendingBoardOffer = boardChip;
+                    _hasPendingBoardOffer = true;
                     changed = true;
                     continue;
+                }
+
+                // 3b. Keep/re-surface pending passage/crew board button if clicked before contract activation
+                if (!signedOnly && _hasPendingBoardOffer)
+                {
+                    if (line.IndexOf("must be booked and its fare reserved before boarding", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        UpsertChatOffer(_pendingBoardOffer);
+                        changed = true;
+                        continue;
+                    }
+                    if (line.IndexOf("contract #", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        line.IndexOf("is active", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        var readyChip = _pendingBoardOffer;
+                        if (readyChip.Label.IndexOf("(Ready)", StringComparison.OrdinalIgnoreCase) < 0)
+                            readyChip.Label += " (Ready)";
+                        _pendingBoardOffer = readyChip;
+                        UpsertChatOffer(readyChip);
+                        changed = true;
+                        continue;
+                    }
+                    if (line.IndexOf("comes aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("steps aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("welcome aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("boards the ", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("is aboard", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _activeChatOffers.RemoveAll(o => string.Equals(o.Key, _pendingBoardOffer.Key, StringComparison.OrdinalIgnoreCase));
+                        _hasPendingBoardOffer = false;
+                        _pendingBoardOffer = default;
+                        changed = true;
+                        continue;
+                    }
                 }
 
                 // 4. Crew hire from +sortie/crew: +sortie/hire #802[=<64-hex>]
@@ -3890,7 +4015,7 @@ namespace TacSim.UI
                 {
                     string npcId = "#" + crewBoard.Groups[1].Value;
                     string who = FormatOfferActorShortName(npcId, speakerName);
-                    UpsertChatOffer(new ChatOfferChip
+                    var crewBoardChip = new ChatOfferChip
                     {
                         Key = $"crew:{npcId}",
                         TargetNpcId = npcId,
@@ -3898,7 +4023,10 @@ namespace TacSim.UI
                         Command = $"+sortie/board {npcId}",
                         IsSecondary = false,
                         HasSignedToken = false
-                    });
+                    };
+                    UpsertChatOffer(crewBoardChip);
+                    _pendingBoardOffer = crewBoardChip;
+                    _hasPendingBoardOffer = true;
                     changed = true;
                     continue;
                 }
@@ -4038,6 +4166,13 @@ namespace TacSim.UI
         {
             if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count) return;
             var chosen = _activeChatOffers[slotIdx];
+            if (!string.IsNullOrEmpty(chosen.Command) &&
+                (chosen.Command.StartsWith("+passage/board", StringComparison.OrdinalIgnoreCase) ||
+                 chosen.Command.StartsWith("+sortie/board", StringComparison.OrdinalIgnoreCase)))
+            {
+                _pendingBoardOffer = chosen;
+                _hasPendingBoardOffer = true;
+            }
             if (chosen.Key.StartsWith("quest_", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(chosen.TargetNpcId))
             {
                 _activeChatOffers.RemoveAll(o =>
@@ -4050,6 +4185,82 @@ namespace TacSim.UI
             }
             RefreshChatOfferBarVisuals();
             OnCommandSubmitted?.Invoke(chosen.Command);
+        }
+
+        private void HandleModalOfferClicked(int modalSlotIdx)
+        {
+            if (modalSlotIdx < 0 || modalSlotIdx >= _modalOfferSlotIndices.Count) return;
+            HandleChatOfferClicked(_modalOfferSlotIndices[modalSlotIdx]);
+        }
+
+        public bool TriggerModalOfferButtonForTests(int modalSlotIdx = 0)
+        {
+            if (modalSlotIdx < 0 || modalSlotIdx >= _modalOfferSlotIndices.Count) return false;
+            HandleModalOfferClicked(modalSlotIdx);
+            return true;
+        }
+
+        private bool ChatOfferMatchesActiveNpc(ChatOfferChip offer, string activeNpcName)
+        {
+            if (string.IsNullOrWhiteSpace(activeNpcName)) return false;
+            string cleanNpc = PrimaryObjectName(activeNpcName);
+            if (!string.IsNullOrEmpty(offer.TargetNpcId) &&
+                _knownOfferActorNames.TryGetValue(offer.TargetNpcId, out string knownName) &&
+                NpcNamesMatch(knownName, cleanNpc))
+            {
+                return true;
+            }
+            if (!string.IsNullOrEmpty(offer.Label))
+            {
+                if (offer.Label.IndexOf(cleanNpc, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+                int sp = cleanNpc.IndexOf(' ');
+                string firstName = sp > 0 ? cleanNpc.Substring(0, sp) : cleanNpc;
+                if (firstName.Length >= 2 && offer.Label.IndexOf(firstName, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        private void RefreshModalOfferRow()
+        {
+            VisibleModalOfferCount = 0;
+            _modalOfferSlotIndices.Clear();
+            if (_modalOfferRow == null) return;
+            bool modalOpenForNpc = _modalPanel != null && _modalPanel.activeSelf && !string.IsNullOrWhiteSpace(_activeNpcTargetName);
+            if (modalOpenForNpc)
+            {
+                for (int i = 0; i < _activeChatOffers.Count && _modalOfferSlotIndices.Count < _modalOfferButtons.Count; i++)
+                {
+                    if (ChatOfferMatchesActiveNpc(_activeChatOffers[i], _activeNpcTargetName))
+                        _modalOfferSlotIndices.Add(i);
+                }
+            }
+            VisibleModalOfferCount = _modalOfferSlotIndices.Count;
+            bool show = VisibleModalOfferCount > 0;
+            _modalOfferRow.SetActive(show);
+            for (int i = 0; i < _modalOfferButtons.Count; i++)
+            {
+                bool active = i < VisibleModalOfferCount;
+                _modalOfferButtons[i].gameObject.SetActive(active);
+                if (!active) continue;
+                var offer = _activeChatOffers[_modalOfferSlotIndices[i]];
+                if (i < _modalOfferLabels.Count && _modalOfferLabels[i] != null)
+                {
+                    _modalOfferLabels[i].text = offer.Label;
+                    _modalOfferLabels[i].color = offer.IsSecondary
+                        ? new Color(0.84f, 0.88f, 0.92f)
+                        : new Color(0.92f, 1f, 0.94f);
+                }
+                if (i < _modalOfferImages.Count && _modalOfferImages[i] != null)
+                {
+                    _modalOfferImages[i].color = offer.IsSecondary
+                        ? new Color(0.20f, 0.24f, 0.30f, 0.95f)
+                        : new Color(0.10f, 0.44f, 0.30f, 0.98f);
+                }
+            }
+            if (_modalViewportRect != null)
+                _modalViewportRect.anchorMin = new Vector2(0f, show ? 0.365f : 0.28f);
         }
 
         private void RefreshChatOfferBarVisuals()
@@ -4079,6 +4290,7 @@ namespace TacSim.UI
                 }
             }
             RefreshCommsBottomBarLayout();
+            RefreshModalOfferRow();
         }
 
         private void RefreshCommsBottomBarLayout()
@@ -5462,11 +5674,23 @@ namespace TacSim.UI
             RefreshTopBarShipVitals();
         }
 
+        public static string NormalizeHullBadgeForVoyage(string badge, bool hasActiveVoyage)
+        {
+            if (string.IsNullOrEmpty(badge) || !hasActiveVoyage)
+                return badge ?? string.Empty;
+            string result = badge.Replace("— DOCKED", "— UNDER WAY").Replace("— SETTLED PAD", "— UNDER WAY");
+            if (result.IndexOf("— DOCKED", StringComparison.OrdinalIgnoreCase) >= 0)
+                result = result.Replace("— docked", "— UNDER WAY");
+            return result;
+        }
+
         private void RefreshTopBarShipVitals()
         {
             if (_shipAndClockText == null) return;
+            bool hasVoyage = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
+            string prefix = NormalizeHullBadgeForVoyage(_lastTopBarClockAndHullLabel, hasVoyage);
             string suffix = string.Empty;
-            if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
+            if (hasVoyage)
             {
                 suffix = $" | {_boundTradeState.FormatCompactVoyageEta(Time.unscaledTime)}";
             }
@@ -5474,7 +5698,7 @@ namespace TacSim.UI
             {
                 suffix = $" | Fuel {_boundTradeState.TankTonnes}/{_boundTradeState.TankLimitTonnes}t · Stores {_boundTradeState.StoresCrewDays}d · Hold {_boundTradeState.HoldMassTonnes}/{_boundTradeState.HoldMassLimitTonnes}t";
             }
-            _shipAndClockText.text = _lastTopBarClockAndHullLabel + suffix;
+            _shipAndClockText.text = prefix + suffix;
         }
 
         public string InteractBannerTitleText => _interactTitleText != null ? (_interactTitleText.text ?? string.Empty) : string.Empty;
@@ -5512,6 +5736,18 @@ namespace TacSim.UI
                 if (bg != null) bg.color = new Color(0.16f, 0.12f, 0.04f, 0.94f);
                 _interactTitleText.color = new Color(1.0f, 0.84f, 0.24f);
                 _interactSubText.color = new Color(0.96f, 0.90f, 0.72f);
+            }
+            else if (title.StartsWith("[$]", StringComparison.Ordinal))
+            {
+                if (bg != null) bg.color = new Color(0.04f, 0.17f, 0.11f, 0.94f);
+                _interactTitleText.color = new Color(0.32f, 0.96f, 0.58f);
+                _interactSubText.color = new Color(0.80f, 0.96f, 0.86f);
+            }
+            else if (title.StartsWith("[#]", StringComparison.Ordinal))
+            {
+                if (bg != null) bg.color = new Color(0.05f, 0.14f, 0.20f, 0.94f);
+                _interactTitleText.color = new Color(0.36f, 0.88f, 1.0f);
+                _interactSubText.color = new Color(0.80f, 0.92f, 0.98f);
             }
             else
             {
@@ -7523,12 +7759,11 @@ namespace TacSim.UI
                 return false;
             string gCode = row.GoodCode ?? string.Empty;
             string iName = row.ItemName ?? string.Empty;
-            if (!refit.ProvisionsEmpty &&
-                (gCode.IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 iName.IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0))
-            {
-                return true;
-            }
+            if (gCode.IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                gCode.IndexOf("propellant", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                iName.IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                iName.IndexOf("propellant", StringComparison.OrdinalIgnoreCase) >= 0)
+                return false;
             if (!refit.CargoEmpty)
             {
                 if (!string.IsNullOrEmpty(gCode) && _boundTradeState.GetHoldCommodityQuantity(gCode) > 0)
@@ -8947,16 +9182,12 @@ namespace TacSim.UI
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
                         if (refitReadiness.Ready)
                         {
-                            _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> <color=#55EE99><b>[REFIT HOLD CLEAR]</b></color> Cargo & Stores empty (propellant OK) — Ready for <b>+coop/refit prospector</b>{stepSuffix}";
+                            _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> <color=#55EE99><b>[REFIT HOLD CLEAR]</b></color> Cargo empty (tank & stores OK) — Ready for <b>+coop/refit prospector</b>{stepSuffix}";
                         }
                         else
                         {
-                            string rem = !refitReadiness.CargoEmpty && !refitReadiness.ProvisionsEmpty
-                                ? $"Cargo {refitReadiness.CargoTonnes}t & Stores {refitReadiness.ProvisionsDays}d"
-                                : (!refitReadiness.CargoEmpty
-                                    ? $"Cargo {refitReadiness.CargoTonnes}t"
-                                    : $"Stores {refitReadiness.ProvisionsDays}d");
-                            _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> <b>[REFIT PREP] EMPTY HOLD BEFORE REFIT</b> — {rem} remaining (propellant OK) · Sell stowed lots below before +coop/refit prospector{stepSuffix}";
+                            string rem = $"Cargo {refitReadiness.CargoTonnes}t";
+                            _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> <b>[REFIT PREP] EMPTY HOLD BEFORE REFIT</b> — {rem} remaining (tank & stores OK) · Sell stowed lots below before +coop/refit prospector{stepSuffix}";
                         }
                     }
                 }
@@ -10519,6 +10750,8 @@ namespace TacSim.UI
                 for (int i = 0; i < _sailingOrderRowPool.Count; i++)
                     _sailingOrderRowPool[i].Root.SetActive(false);
                 _sailingOrdersCardsPanel.SetActive(false);
+                if (_sailingTextScrollViewportRect != null)
+                    _sailingTextScrollViewportRect.offsetMax = Vector2.zero;
                 if (_sailingPlanOutputText != null)
                     _sailingPlanOutputText.rectTransform.offsetMax = new Vector2(-12f, 0f);
                 RefreshSailingLegPreview();
@@ -10599,8 +10832,10 @@ namespace TacSim.UI
             float panelHeight = 32f + Math.Min(shown, 5) * 30f;
             if (_sailingOrdersCardsRt != null)
                 _sailingOrdersCardsRt.offsetMin = new Vector2(8f, -(panelHeight + 6f));
+            if (_sailingTextScrollViewportRect != null)
+                _sailingTextScrollViewportRect.offsetMax = new Vector2(0f, -(panelHeight + 12f));
             if (_sailingPlanOutputText != null)
-                _sailingPlanOutputText.rectTransform.offsetMax = new Vector2(-12f, -(panelHeight + 12f));
+                _sailingPlanOutputText.rectTransform.offsetMax = new Vector2(-12f, 0f);
 
             for (int i = 0; i < shown; i++)
             {
@@ -10744,6 +10979,7 @@ namespace TacSim.UI
             _activeNpcTargetName = null;
             _modalNpcThinking = false;
             _modalCommandPrefix = null;
+            RefreshModalOfferRow();
             if (cancelServerRequest && _activeServerRequest != null)
             {
                 var pending = _activeServerRequest;
@@ -10804,6 +11040,7 @@ namespace TacSim.UI
                     CreateButton(_modalButtonsRoot, item.label, new Color(0.14f, 0.38f, 0.48f), () => act?.Invoke());
                 }
             }
+            RefreshModalOfferRow();
         }
 
         private static bool NpcNamesMatch(string candidate, string target)
@@ -10830,15 +11067,27 @@ namespace TacSim.UI
             var distinctKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             MushNpcQuestMarker marker = null;
+            MushNpcQuestMarker serviceMarker = null;
             for (int i = 0; i < qp.RoomMarkers.Count; i++)
             {
                 var cand = qp.RoomMarkers[i];
-                if (cand != null && NpcNamesMatch(cand.NpcName, npcName))
+                if (cand == null || !NpcNamesMatch(cand.NpcName, npcName)) continue;
+                if (!cand.IsQuestMarker)
                 {
-                    distinctKeys.Add(!string.IsNullOrEmpty(cand.QuestKey) ? cand.QuestKey : $"{cand.Marker}:{cand.QuestTitle}");
-                    if (marker == null || NpcQuestMarkerPriority(cand) < NpcQuestMarkerPriority(marker))
-                        marker = cand;
+                    if (serviceMarker == null) serviceMarker = cand;
+                    continue;
                 }
+                distinctKeys.Add(!string.IsNullOrEmpty(cand.QuestKey) ? cand.QuestKey : $"{cand.Marker}:{cand.QuestTitle}");
+                if (marker == null || NpcQuestMarkerPriority(cand) < NpcQuestMarkerPriority(marker))
+                    marker = cand;
+            }
+
+            if (serviceMarker != null && string.Equals(serviceMarker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase))
+            {
+                CreateButton(_modalButtonsRoot, "[#] Crew Terms (+sortie/crew)", new Color(0.12f, 0.36f, 0.48f), () =>
+                {
+                    OnCommandSubmitted?.Invoke("+sortie/crew");
+                });
             }
 
             MushAvailableQuest offer = null;

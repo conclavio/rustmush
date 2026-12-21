@@ -1921,4 +1921,25 @@ describe("QuestsStore", () => {
     });
     expect(resolveQuestPreflightDestination(store.trackedQuest, "ceres", false)).toBeNull();
   });
+
+  it("parses and sorts passenger ($) and crew_hire (#) room markers below quest markers", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      room_markers: [
+        { npc_id: "#10", npc_name: "Tomas Lindholm", marker: "crew_hire", symbol: "#", quest_title: "Available for crew (mining)" },
+        { npc_id: "#11", npc_name: "Nadia Okafor-Sato", marker: "passenger", symbol: "$", quest_title: "Seeking paid passage to Stickney Yards" },
+        { npc_id: "#12", npc_name: "Ilse Oduya-Brandt", marker: "available", symbol: "!", quest_key: "q.test", quest_title: "Test Quest" },
+      ],
+      active: [],
+      available: [],
+      completed: [],
+    });
+    const sorted = sortRoomQuestMarkers(store.roomMarkers);
+    expect(sorted.map((m) => [m.npcId, m.marker, m.symbol])).toEqual([
+      ["#12", "available", "!"],
+      ["#11", "passenger", "$"],
+      ["#10", "crew_hire", "#"],
+    ]);
+  });
 });

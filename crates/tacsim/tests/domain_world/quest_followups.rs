@@ -343,7 +343,7 @@ fn declining_one_path_allows_the_other_and_real_trade_rewards_only_once() {
 /// These follow-ups make several long voyages and wait ashore for receipts.
 /// Buy out the hull through the real settlement path before sailing, so the
 /// Co-op's ordinary seven-day dormancy recall is not this fixture's clock.
-/// Refit before loading too: provisions correctly prevent refitting later.
+/// Refit before loading cargo (provisions and propellant may stay aboard during refit).
 fn owned_arrival(prospecting: bool) -> (Rig, ObjId, ObjId, u64) {
     let mut rig = stocked();
     let (actor, hull) = if prospecting {
