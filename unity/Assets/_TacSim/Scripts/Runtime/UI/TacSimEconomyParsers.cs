@@ -35136,6 +35136,54 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyCoreRefitMoneyRuleRow { Id = "shared_refit_twin_caps_8192_orders_and_denies_authority_to_catalog_labels", Label = "8,192 Order Ceiling & Strict Economy-Only Output Authority", ValueText = "Max 8,192 orders · 8 KiB subject / 16 KiB history · 5 RefitError arms · Catalog labels hold zero authority", Detail = "Built on the shared refit_twin owner, core refit enforces 8,192 max orders, 8,192B subjects, and 16,384B histories while ensuring only the real Economy participant mints outputs—retained comparisons and catalog labels confer zero authority." });
             return plan;
         }
+
+        public static EconomyRegistryFilingParticipantRulesPlan BuildEconomyRegistryFilingParticipantRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyRegistryFilingParticipantRulesPlan
+            {
+                OptionalProductSlotsCount = 16,
+                PolicyFieldsHashedIntoDefinitionCount = 4,
+                NegativeFilingFeeRefused = true,
+                InitialFilingOutputNotDeserializable = true,
+                OrdinaryPostCallersGainNoAuthority = true,
+                Status = "economy_registry_filing_participant_rules_ready",
+                StatusLabel = "4 Hashed Policy Terms · 16 Opt-In Product Lanes · Non-Deserializable Output Proof",
+                AdvisoryNote = "Original mind filing hashes frozen issuer, sink, non-negative fee, and catalog terms into its definition, gates 16 optional Economy product lanes explicitly (all disabled by default), and mints non-deserializable output proofs only after ledger preparation.",
+                CheckMindsCommand = "+minds",
+                CheckCreditCommand = "+credit",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new EconomyRegistryFilingParticipantRuleRow { Id = "composition_freezes_issuer_sink_non_negative_fee_and_catalog_in_definition_hash", Label = "Composition Freezes Issuer, Sink, Non-Negative Fee & Catalog Into Definition Hash", ValueText = "4 frozen terms (issuer, sink, fee >= 0, catalog) · Request carries zero plan or fee override", Detail = "InitialFilingPolicy freezes exact issuer, sink account, non-negative fee, and inert catalog into the hashed registration definition so caller requests supply only shell, payer, owner, and scope with zero authority to override terms." });
+            plan.Rules.Add(new EconomyRegistryFilingParticipantRuleRow { Id = "single_economy_participant_gates_sixteen_optional_product_lanes_explicitly", Label = "One Economy Participant Explicitly Gates 16 Optional Product & Refit Lanes", ValueText = "16 opt-in slots (renewals, updates, transfer, seizure, core/bay refit, resale, coverage) · Default None", Detail = "InitialFilingParticipant initializes all 16 optional Economy product slots to None by default—enabling renewals, updates, charter transfer, seizure, core sales, integration, refits, resale, or coverage only via explicit composition." });
+            plan.Rules.Add(new EconomyRegistryFilingParticipantRuleRow { Id = "non_deserializable_initial_filing_output_proves_verified_journal_and_title_write", Label = "Non-Deserializable InitialFilingOutput Proves Real Journal & Title Append", ValueText = "Constructed only after E4 validation · Bound to TransactionId, journal_seq, title & CommitToken", Detail = "InitialFilingOutput cannot be deserialized from wire input and is constructed exclusively by the action-bound Economy participant after validation and journal/projection preparation, granting zero authority to ordinary post callers." });
+            return plan;
+        }
+
+        public static InventoryPreparedProviderRulesPlan BuildInventoryPreparedProviderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryPreparedProviderRulesPlan
+            {
+                InventoryVerbsCount = 5,
+                SharedOutcomeId = "inv_result",
+                MaxEndpointChoices = 64,
+                MaxCommodityBytes = 64,
+                MaxLotListBytes = 512,
+                MaxLotParents = 16,
+                ZeroAmbientRngInProvider = true,
+                OfferRegeneratedBeforePrepareDropsStaleEndpoints = true,
+                UnreadablePoolRefusesNeverReadsAsZero = true,
+                Status = "inventory_prepared_provider_rules_ready",
+                StatusLabel = "5 Prepared Verbs (inv_result) · 64 Endpoints · 512B Merge / 16 Parents · Zero RNG",
+                AdvisoryNote = "Prepared inventory actions cover 5 deterministic verbs (move, split, merge, dissolve, crystallize) under one inv_result schema with zero ambient RNG, regenerating up to 64 live endpoints before prepare and enforcing PoolCapacity and MovePolicy gates.",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new InventoryPreparedProviderRuleRow { Id = "five_prepared_inventory_actions_share_one_inv_result_schema_with_zero_ambient_rng", Label = "5 Prepared Inventory Actions Share inv_result Schema With Zero Ambient RNG", ValueText = "5 verbs (move, split, merge, dissolve, crystallize) · One inv_result outcome · Zero RNG", Detail = "Every quantity mutation runs exclusively on the prepared authoritative path across 5 inventory verbs (move, split, merge, dissolve, crystallize) sharing one durable inv_result schema with zero ambient randomness." });
+            plan.Rules.Add(new InventoryPreparedProviderRuleRow { Id = "live_endpoint_choice_regeneration_drops_frozen_closed_or_contested_vaults", Label = "Offer Regeneration Drops Frozen, Closed or Contested Vaults Before Prepare", ValueText = "Max 64 endpoint choices · Max 64B commodity · Max 512B merge list (16 parents) · Stale endpoints refused", Detail = "Projection enumerates up to 64 live usable endpoints (plus 64B commodity IDs and 512B lot lists up to 16 parents) and regenerates choices right before prepare so frozen, closed, destroyed, or contested vaults drop out cleanly." });
+            plan.Rules.Add(new InventoryPreparedProviderRuleRow { Id = "pool_capacity_refuses_unreadable_pools_and_move_policy_enforces_vault_locality", Label = "PoolCapacity Refuses Unreadable Pools; MovePolicy Enforces Vault Locality", ValueText = "Unreadable pool refuses (never reads 0) · MovePolicy checks player vault locality before submit", Detail = "Destination capacity checks travel with the projected offer and refuse any unreadable pool instead of treating it as empty, while MovePolicy validates player locality between lockers, scrap vaults, and holdings under sale." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50846,5 +50894,57 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckCoreCommand = "+core";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class EconomyRegistryFilingParticipantRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyRegistryFilingParticipantRulesPlan
+    {
+        public int OptionalProductSlotsCount = 16;
+        public int PolicyFieldsHashedIntoDefinitionCount = 4;
+        public bool NegativeFilingFeeRefused = true;
+        public bool InitialFilingOutputNotDeserializable = true;
+        public bool OrdinaryPostCallersGainNoAuthority = true;
+        public List<EconomyRegistryFilingParticipantRuleRow> Rules { get; } = new List<EconomyRegistryFilingParticipantRuleRow>();
+        public string Status = "economy_registry_filing_participant_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class InventoryPreparedProviderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryPreparedProviderRulesPlan
+    {
+        public int InventoryVerbsCount = 5;
+        public string SharedOutcomeId = "inv_result";
+        public int MaxEndpointChoices = 64;
+        public int MaxCommodityBytes = 64;
+        public int MaxLotListBytes = 512;
+        public int MaxLotParents = 16;
+        public bool ZeroAmbientRngInProvider = true;
+        public bool OfferRegeneratedBeforePrepareDropsStaleEndpoints = true;
+        public bool UnreadablePoolRefusesNeverReadsAsZero = true;
+        public List<InventoryPreparedProviderRuleRow> Rules { get; } = new List<InventoryPreparedProviderRuleRow>();
+        public string Status = "inventory_prepared_provider_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+        public string CheckSalvageCommand = "+salvage";
     }
 }

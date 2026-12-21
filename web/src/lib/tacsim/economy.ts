@@ -59718,3 +59718,135 @@ export function buildEconomyCoreRefitMoneyRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface EconomyRegistryFilingParticipantRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyRegistryFilingParticipantRulesPlan {
+  optionalProductSlotsCount: number;
+  policyFieldsHashedIntoDefinitionCount: number;
+  negativeFilingFeeRefused: boolean;
+  initialFilingOutputNotDeserializable: boolean;
+  ordinaryPostCallersGainNoAuthority: boolean;
+  rules: EconomyRegistryFilingParticipantRuleRow[];
+  status: "economy_registry_filing_participant_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCreditCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildEconomyRegistryFilingParticipantRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyRegistryFilingParticipantRulesPlan {
+  const rules: EconomyRegistryFilingParticipantRuleRow[] = [
+    {
+      id: "composition_freezes_issuer_sink_non_negative_fee_and_catalog_in_definition_hash",
+      label: "Composition Freezes Issuer, Sink, Non-Negative Fee & Catalog Into Definition Hash",
+      valueText: "4 frozen terms (issuer, sink, fee >= 0, catalog) · Request carries zero plan or fee override",
+      detail: "InitialFilingPolicy freezes exact issuer, sink account, non-negative fee, and inert catalog into the hashed registration definition so caller requests supply only shell, payer, owner, and scope with zero authority to override terms.",
+    },
+    {
+      id: "single_economy_participant_gates_sixteen_optional_product_lanes_explicitly",
+      label: "One Economy Participant Explicitly Gates 16 Optional Product & Refit Lanes",
+      valueText: "16 opt-in slots (renewals, updates, transfer, seizure, core/bay refit, resale, coverage) · Default None",
+      detail: "InitialFilingParticipant initializes all 16 optional Economy product slots to None by default—enabling renewals, updates, charter transfer, seizure, core sales, integration, refits, resale, or coverage only via explicit composition.",
+    },
+    {
+      id: "non_deserializable_initial_filing_output_proves_verified_journal_and_title_write",
+      label: "Non-Deserializable InitialFilingOutput Proves Real Journal & Title Append",
+      valueText: "Constructed only after E4 validation · Bound to TransactionId, journal_seq, title & CommitToken",
+      detail: "InitialFilingOutput cannot be deserialized from wire input and is constructed exclusively by the action-bound Economy participant after validation and journal/projection preparation, granting zero authority to ordinary post callers.",
+    },
+  ];
+  return {
+    optionalProductSlotsCount: 16,
+    policyFieldsHashedIntoDefinitionCount: 4,
+    negativeFilingFeeRefused: true,
+    initialFilingOutputNotDeserializable: true,
+    ordinaryPostCallersGainNoAuthority: true,
+    rules,
+    status: "economy_registry_filing_participant_rules_ready",
+    statusLabel: "4 Hashed Policy Terms · 16 Opt-In Product Lanes · Non-Deserializable Output Proof",
+    advisoryNote:
+      "Original mind filing hashes frozen issuer, sink, non-negative fee, and catalog terms into its definition, gates 16 optional Economy product lanes explicitly (all disabled by default), and mints non-deserializable output proofs only after ledger preparation.",
+    checkMindsCommand: "+minds",
+    checkCreditCommand: "+credit",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface InventoryPreparedProviderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface InventoryPreparedProviderRulesPlan {
+  inventoryVerbsCount: number;
+  sharedOutcomeId: string;
+  maxEndpointChoices: number;
+  maxCommodityBytes: number;
+  maxLotListBytes: number;
+  maxLotParents: number;
+  zeroAmbientRngInProvider: boolean;
+  offerRegeneratedBeforePrepareDropsStaleEndpoints: boolean;
+  unreadablePoolRefusesNeverReadsAsZero: boolean;
+  rules: InventoryPreparedProviderRuleRow[];
+  status: "inventory_prepared_provider_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildInventoryPreparedProviderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): InventoryPreparedProviderRulesPlan {
+  const rules: InventoryPreparedProviderRuleRow[] = [
+    {
+      id: "five_prepared_inventory_actions_share_one_inv_result_schema_with_zero_ambient_rng",
+      label: "5 Prepared Inventory Actions Share inv_result Schema With Zero Ambient RNG",
+      valueText: "5 verbs (move, split, merge, dissolve, crystallize) · One inv_result outcome · Zero RNG",
+      detail: "Every quantity mutation runs exclusively on the prepared authoritative path across 5 inventory verbs (move, split, merge, dissolve, crystallize) sharing one durable inv_result schema with zero ambient randomness.",
+    },
+    {
+      id: "live_endpoint_choice_regeneration_drops_frozen_closed_or_contested_vaults",
+      label: "Offer Regeneration Drops Frozen, Closed or Contested Vaults Before Prepare",
+      valueText: "Max 64 endpoint choices · Max 64B commodity · Max 512B merge list (16 parents) · Stale endpoints refused",
+      detail: "Projection enumerates up to 64 live usable endpoints (plus 64B commodity IDs and 512B lot lists up to 16 parents) and regenerates choices right before prepare so frozen, closed, destroyed, or contested vaults drop out cleanly.",
+    },
+    {
+      id: "pool_capacity_refuses_unreadable_pools_and_move_policy_enforces_vault_locality",
+      label: "PoolCapacity Refuses Unreadable Pools; MovePolicy Enforces Vault Locality",
+      valueText: "Unreadable pool refuses (never reads 0) · MovePolicy checks player vault locality before submit",
+      detail: "Destination capacity checks travel with the projected offer and refuse any unreadable pool instead of treating it as empty, while MovePolicy validates player locality between lockers, scrap vaults, and holdings under sale.",
+    },
+  ];
+  return {
+    inventoryVerbsCount: 5,
+    sharedOutcomeId: "inv_result",
+    maxEndpointChoices: 64,
+    maxCommodityBytes: 64,
+    maxLotListBytes: 512,
+    maxLotParents: 16,
+    zeroAmbientRngInProvider: true,
+    offerRegeneratedBeforePrepareDropsStaleEndpoints: true,
+    unreadablePoolRefusesNeverReadsAsZero: true,
+    rules,
+    status: "inventory_prepared_provider_rules_ready",
+    statusLabel: "5 Prepared Verbs (inv_result) · 64 Endpoints · 512B Merge / 16 Parents · Zero RNG",
+    advisoryNote:
+      "Prepared inventory actions cover 5 deterministic verbs (move, split, merge, dissolve, crystallize) under one inv_result schema with zero ambient RNG, regenerating up to 64 live endpoints before prepare and enforcing PoolCapacity and MovePolicy gates.",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+    checkSalvageCommand: "+salvage",
+  };
+}
