@@ -134,4 +134,32 @@ describe("WorkspacePrDrawer Dependency Graph panel", () => {
     expect(updates.length).toBeGreaterThanOrEqual(2);
     expect(summary).toContain("Healed release graph");
   });
+
+  it("displays Blast-Radius Risk bar and focuses top-risk upstream pack in 1 click (PR 247)", async () => {
+    const stagedFiles: StagedWorkspaceFile[] = [
+      { ...makeStagedFile("tacsim.pack.cannon_105", "weapons/cannon_105.json", 2, []), latchedVersion: 1 },
+      makeStagedFile("tacsim.pack.line_tank", "units/line_tank.json", 5, [
+        { id: "tacsim.pack.cannon_105", version: 1 },
+      ]),
+    ];
+
+    const { getByRole, getByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles,
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+        onApplyBatchEdits: vi.fn(),
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /^Dependency Graph$/i }));
+    const bar = getByTestId("pack-blast-radius-bar");
+    expect(bar.textContent).toContain("Blast Risk:");
+    expect(bar.textContent).toContain("Max Depth: 1");
+
+    await fireEvent.click(getByTestId("blast-focus-top-btn"));
+    expect(getByRole("region", { name: "Pack impact inspector" })).toBeTruthy();
+  });
 });

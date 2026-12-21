@@ -1101,5 +1101,236 @@ namespace TacSim.UI
             }
             return sb.ToString();
         }
+
+        public sealed class StudioPackBlastRadiusRow
+        {
+            public string PackId = string.Empty;
+            public string RepoPath = string.Empty;
+            public int? Version;
+            public bool Latched;
+            public bool InCycle;
+            public int DirectDependentCount;
+            public int TransitiveDependentCount;
+            public int LatchedDependentCount;
+            public int CascadeDepth;
+            public int DriftedIncomingCount;
+            public int RiskScore;
+            public string RiskTier = "isolated";
+            public readonly List<string> DownstreamPackIds = new List<string>();
+        }
+
+        public sealed class StudioWorkspaceBlastRadiusReport
+        {
+            public int StagedPackCount;
+            public int SystemicCount;
+            public int RegionalCount;
+            public int LocalCount;
+            public int IsolatedCount;
+            public int MaxCascadeDepth;
+            public int MaxBlastRadiusCount;
+            public int LatchedImpactedCount;
+            public string HighestRiskPackId = string.Empty;
+            public int OverallRiskScore;
+            public string OverallRiskTier = "isolated";
+            public readonly List<StudioPackBlastRadiusRow> Rows = new List<StudioPackBlastRadiusRow>();
+            public string Summary = string.Empty;
+            public string MarkdownMatrix = string.Empty;
+        }
+
+        private static string ClassifyBlastTier(int score, bool inCycle, int transitiveDependentCount)
+        {
+            if (score >= 70 || inCycle) return "systemic";
+            if (score >= 40) return "regional";
+            if (score >= 15 || transitiveDependentCount > 0) return "local";
+            return "isolated";
+        }
+
+        public static StudioWorkspaceBlastRadiusReport AnalyzeWorkspaceBlastRadius(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            IReadOnlyList<StudioPackSummary> catalogPacks = null)
+        {
+            var dag = BuildDag(stagedFiles, catalogPacks);
+            var latchedPackIds = new HashSet<string>(StringComparer.Ordinal);
+            if (catalogPacks != null)
+            {
+                for (int i = 0; i < catalogPacks.Count; i++)
+                    if (catalogPacks[i].LatchedVersion.HasValue)
+                        latchedPackIds.Add(catalogPacks[i].Id);
+            }
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var f = stagedFiles[i];
+                    if (f != null && f.LatchedVersion.HasValue)
+                        latchedPackIds.Add(ExtractMeta(f).PackId);
+                }
+            }
+
+            var revAdj = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var driftedIncoming = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < dag.Edges.Count; i++)
+            {
+                var e = dag.Edges[i];
+                if (!string.Equals(e.FromPackId, e.ToPackId, StringComparison.Ordinal))
+                {
+                    if (!revAdj.TryGetValue(e.ToPackId, out var list))
+                    {
+                        list = new List<string>();
+                        revAdj[e.ToPackId] = list;
+                    }
+                    if (!list.Contains(e.FromPackId)) list.Add(e.FromPackId);
+                }
+                if (e.Status == DependencyEdgeStatus.VersionDrift)
+                {
+                    driftedIncoming.TryGetValue(e.ToPackId, out int c);
+                    driftedIncoming[e.ToPackId] = c + 1;
+                }
+            }
+            foreach (var list in revAdj.Values)
+                list.Sort(StringComparer.Ordinal);
+
+            bool acyclic = dag.CyclePackIds.Count == 0;
+            var depthMemo = new Dictionary<string, int>(StringComparer.Ordinal);
+            int ComputeCascadeDepth(string id, HashSet<string> visiting)
+            {
+                if (acyclic && depthMemo.TryGetValue(id, out int cached)) return cached;
+                if (!revAdj.TryGetValue(id, out var nexts) || nexts.Count == 0)
+                {
+                    if (acyclic) depthMemo[id] = 0;
+                    return 0;
+                }
+                visiting.Add(id);
+                int best = 0;
+                for (int i = 0; i < nexts.Count; i++)
+                {
+                    string nxt = nexts[i];
+                    if (visiting.Contains(nxt)) continue;
+                    int d = 1 + ComputeCascadeDepth(nxt, visiting);
+                    if (d > best) best = d;
+                }
+                visiting.Remove(id);
+                if (acyclic) depthMemo[id] = best;
+                return best;
+            }
+
+            var rows = new List<StudioPackBlastRadiusRow>();
+            var latchedImpacted = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < dag.Nodes.Count; i++)
+            {
+                var node = dag.Nodes[i];
+                if (!node.Staged) continue;
+                bool latched = latchedPackIds.Contains(node.Id);
+                if (latched) latchedImpacted.Add(node.Id);
+                var downstream = new List<string>(node.TransitiveBlastRadius);
+                downstream.Sort(StringComparer.Ordinal);
+                int latchedDepCount = 0;
+                for (int d = 0; d < downstream.Count; d++)
+                {
+                    if (latchedPackIds.Contains(downstream[d]))
+                    {
+                        latchedDepCount++;
+                        latchedImpacted.Add(downstream[d]);
+                    }
+                }
+                int cascadeDepth = ComputeCascadeDepth(node.Id, new HashSet<string>(StringComparer.Ordinal));
+                driftedIncoming.TryGetValue(node.Id, out int driftedIn);
+                int rawRisk =
+                    downstream.Count * 14 +
+                    latchedDepCount * 12 +
+                    cascadeDepth * 8 +
+                    driftedIn * 10 +
+                    (latched ? 12 : 0) +
+                    (node.InCycle ? 30 : 0);
+                int riskScore = Math.Max(0, Math.Min(100, rawRisk));
+                string riskTier = ClassifyBlastTier(riskScore, node.InCycle, downstream.Count);
+
+                var row = new StudioPackBlastRadiusRow
+                {
+                    PackId = node.Id,
+                    RepoPath = node.RepoPath,
+                    Version = node.Version,
+                    Latched = latched,
+                    InCycle = node.InCycle,
+                    DirectDependentCount = node.DirectDependents.Count,
+                    TransitiveDependentCount = downstream.Count,
+                    LatchedDependentCount = latchedDepCount,
+                    CascadeDepth = cascadeDepth,
+                    DriftedIncomingCount = driftedIn,
+                    RiskScore = riskScore,
+                    RiskTier = riskTier,
+                };
+                row.DownstreamPackIds.AddRange(downstream);
+                rows.Add(row);
+            }
+
+            rows.Sort((a, b) =>
+            {
+                int cmp = b.RiskScore.CompareTo(a.RiskScore);
+                if (cmp != 0) return cmp;
+                cmp = b.TransitiveDependentCount.CompareTo(a.TransitiveDependentCount);
+                if (cmp != 0) return cmp;
+                cmp = b.CascadeDepth.CompareTo(a.CascadeDepth);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            var rep = new StudioWorkspaceBlastRadiusReport
+            {
+                StagedPackCount = rows.Count,
+                LatchedImpactedCount = latchedImpacted.Count,
+            };
+            rep.Rows.AddRange(rows);
+
+            int maxRowRisk = 0;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i];
+                if (r.RiskTier == "systemic") rep.SystemicCount++;
+                else if (r.RiskTier == "regional") rep.RegionalCount++;
+                else if (r.RiskTier == "local") rep.LocalCount++;
+                else rep.IsolatedCount++;
+                if (r.CascadeDepth > rep.MaxCascadeDepth) rep.MaxCascadeDepth = r.CascadeDepth;
+                if (r.TransitiveDependentCount > rep.MaxBlastRadiusCount) rep.MaxBlastRadiusCount = r.TransitiveDependentCount;
+                if (r.RiskScore > maxRowRisk) maxRowRisk = r.RiskScore;
+            }
+
+            rep.OverallRiskScore = rows.Count == 0
+                ? 0
+                : Math.Max(0, Math.Min(100,
+                    maxRowRisk +
+                    Math.Max(0, rep.SystemicCount - 1) * 8 +
+                    Math.Max(0, rep.RegionalCount - 1) * 4 +
+                    (dag.CyclePackIds.Count > 0 ? 15 : 0)));
+            rep.OverallRiskTier = rows.Count == 0
+                ? "isolated"
+                : (rep.OverallRiskScore >= 70 || rep.SystemicCount > 0
+                    ? "systemic"
+                    : (rep.OverallRiskScore >= 40 || rep.RegionalCount > 0
+                        ? "regional"
+                        : (rep.OverallRiskScore >= 15 || rep.LocalCount > 0 ? "local" : "isolated")));
+            rep.HighestRiskPackId = rows.Count > 0 ? rows[0].PackId : string.Empty;
+            rep.Summary = rows.Count == 0
+                ? "Blast Risk: isolated (0/100) · No staged packs."
+                : $"Blast Risk: {rep.OverallRiskTier} ({rep.OverallRiskScore}/100) · {rows.Count} staged · Max Depth {rep.MaxCascadeDepth} · Latched Impact {rep.LatchedImpactedCount} · Top: {rep.HighestRiskPackId}";
+
+            var sb = new StringBuilder();
+            sb.Append($"### Pack Blast-Radius Impact Matrix ({rep.OverallRiskTier.ToUpperInvariant()} · {rep.OverallRiskScore}/100)\n");
+            sb.Append($"- **Staged Packs**: {rows.Count} ({rep.SystemicCount} systemic · {rep.RegionalCount} regional · {rep.LocalCount} local · {rep.IsolatedCount} isolated)\n");
+            sb.Append($"- **Max Cascade Depth**: {rep.MaxCascadeDepth} · **Max Downstream Radius**: {rep.MaxBlastRadiusCount} · **Latched Packs Impacted**: {rep.LatchedImpactedCount}");
+            if (rows.Count > 0)
+            {
+                sb.Append("\n\n| Pack | Tier | Risk | Direct / Transitive | Depth | Latched Deps | Drift In |\n");
+                sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    var r = rows[i];
+                    sb.Append($"\n| `{r.PackId}` | {r.RiskTier} | {r.RiskScore}/100 | {r.DirectDependentCount} / {r.TransitiveDependentCount} | {r.CascadeDepth} | {r.LatchedDependentCount} | {r.DriftedIncomingCount} |");
+                }
+            }
+            rep.MarkdownMatrix = sb.ToString();
+            return rep;
+        }
     }
 }

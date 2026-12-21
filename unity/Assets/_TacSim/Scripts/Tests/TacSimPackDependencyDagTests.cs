@@ -188,5 +188,50 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(modalGo);
             }
         }
+
+        [Test]
+        public void WorkspaceBlastRadius_ScoresLatchedCascadesAndFormatsMarkdownMatrix()
+        {
+            var files = new List<StagedContentFile>
+            {
+                new StagedContentFile
+                {
+                    Id = "pack.core",
+                    RepoPath = "core.json",
+                    LatchedVersion = 2,
+                    CurrentDoc = JsonNode.Parse(@"{""manifest"":{""id"":""pack.core"",""version"":3,""requires"":[]},""entries"":{}}"),
+                },
+                new StagedContentFile
+                {
+                    Id = "pack.mid",
+                    RepoPath = "mid.json",
+                    LatchedVersion = 1,
+                    CurrentDoc = JsonNode.Parse(@"{""manifest"":{""id"":""pack.mid"",""version"":2,""requires"":[{""id"":""pack.core"",""version"":2}]},""entries"":{}}"),
+                },
+                new StagedContentFile
+                {
+                    Id = "pack.leaf",
+                    RepoPath = "leaf.json",
+                    CurrentDoc = JsonNode.Parse(@"{""manifest"":{""id"":""pack.leaf"",""version"":1,""requires"":[{""id"":""pack.mid"",""version"":2}]},""entries"":{}}"),
+                },
+            };
+            var catalog = new List<StudioPackSummary>
+            {
+                new StudioPackSummary { Id = "pack.core", RepoPath = "core.json", Version = 2, LatchedVersion = 2 },
+                new StudioPackSummary { Id = "pack.mid", RepoPath = "mid.json", Version = 1, LatchedVersion = 1 },
+            };
+
+            var rep = TacSimPackDependencyDagModel.AnalyzeWorkspaceBlastRadius(files, catalog);
+            Assert.AreEqual("systemic", rep.OverallRiskTier);
+            Assert.AreEqual("pack.core", rep.HighestRiskPackId);
+            Assert.AreEqual(2, rep.MaxCascadeDepth);
+            Assert.AreEqual(2, rep.LatchedImpactedCount);
+            Assert.AreEqual(1, rep.Rows[0].DriftedIncomingCount);
+            Assert.That(rep.MarkdownMatrix, Does.Contain("### Pack Blast-Radius Impact Matrix"));
+
+            var empty = TacSimPackDependencyDagModel.AnalyzeWorkspaceBlastRadius(new List<StagedContentFile>(), null);
+            Assert.AreEqual(0, empty.OverallRiskScore);
+            Assert.AreEqual("isolated", empty.OverallRiskTier);
+        }
     }
 }

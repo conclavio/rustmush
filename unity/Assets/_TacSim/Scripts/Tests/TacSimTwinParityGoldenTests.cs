@@ -10052,6 +10052,104 @@ namespace TacSim.Tests
                 var abpActComplete = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(abpCompleteCat, new List<StagedContentFile>());
                 AssertAbpPlan(abpSec["expectedComplete"], abpActComplete);
             }
+
+            // Cross-Pack Global Dependency Blast-Radius Risk Scorer & PR Impact Matrix (engine #129)
+            {
+                var brsSec = fx["packBlastRadiusRiskScorer"];
+                List<StagedContentFile> ParseBrsFiles(JsonNode arrNode)
+                {
+                    var list = new List<StagedContentFile>();
+                    var arr = arrNode.AsArray();
+                    for (int i = 0; i < arr.Count; i++)
+                    {
+                        var f = arr[i];
+                        var lvNode = f["latchedVersion"];
+                        int? lv = (lvNode != null && (lvNode.Kind == JsonKind.Int || lvNode.Kind == JsonKind.Float))
+                            ? (int?)lvNode.AsInt()
+                            : null;
+                        list.Add(new StagedContentFile
+                        {
+                            Id = f.Str("id", ""),
+                            RepoPath = f.Str("repoPath", ""),
+                            LatchedVersion = lv,
+                            CurrentDoc = f["currentDoc"],
+                        });
+                    }
+                    return list;
+                }
+                List<StudioPackSummary> ParseBrsCatalog(JsonNode arrNode)
+                {
+                    var list = new List<StudioPackSummary>();
+                    if (arrNode == null || !arrNode.IsArray) return list;
+                    var arr = arrNode.AsArray();
+                    for (int i = 0; i < arr.Count; i++)
+                    {
+                        var c = arr[i];
+                        var lvNode = c["latched_version"];
+                        int? lv = (lvNode != null && (lvNode.Kind == JsonKind.Int || lvNode.Kind == JsonKind.Float))
+                            ? (int?)lvNode.AsInt()
+                            : null;
+                        list.Add(new StudioPackSummary
+                        {
+                            Id = c.Str("id", ""),
+                            RepoPath = c.Str("repo_path", ""),
+                            Version = c.Int("version", 1),
+                            LatchedVersion = lv,
+                        });
+                    }
+                    return list;
+                }
+                void AssertBrsReport(JsonNode expBrs, TacSimPackDependencyDagModel.StudioWorkspaceBlastRadiusReport actBrs)
+                {
+                    Assert.AreEqual(expBrs.Int("stagedPackCount", -1), actBrs.StagedPackCount);
+                    Assert.AreEqual(expBrs.Int("systemicCount", -1), actBrs.SystemicCount);
+                    Assert.AreEqual(expBrs.Int("regionalCount", -1), actBrs.RegionalCount);
+                    Assert.AreEqual(expBrs.Int("localCount", -1), actBrs.LocalCount);
+                    Assert.AreEqual(expBrs.Int("isolatedCount", -1), actBrs.IsolatedCount);
+                    Assert.AreEqual(expBrs.Int("maxCascadeDepth", -1), actBrs.MaxCascadeDepth);
+                    Assert.AreEqual(expBrs.Int("maxBlastRadiusCount", -1), actBrs.MaxBlastRadiusCount);
+                    Assert.AreEqual(expBrs.Int("latchedImpactedCount", -1), actBrs.LatchedImpactedCount);
+                    Assert.AreEqual(expBrs.Str("highestRiskPackId", ""), actBrs.HighestRiskPackId);
+                    Assert.AreEqual(expBrs.Int("overallRiskScore", -1), actBrs.OverallRiskScore);
+                    Assert.AreEqual(expBrs.Str("overallRiskTier", ""), actBrs.OverallRiskTier);
+                    Assert.AreEqual(expBrs.Str("summary", ""), actBrs.Summary);
+                    Assert.AreEqual(expBrs.Str("markdownMatrix", ""), actBrs.MarkdownMatrix);
+
+                    var expRows = expBrs["rows"].AsArray();
+                    Assert.AreEqual(expRows.Count, actBrs.Rows.Count);
+                    for (int ri = 0; ri < expRows.Count; ri++)
+                    {
+                        var er = expRows[ri];
+                        var ar = actBrs.Rows[ri];
+                        Assert.AreEqual(er.Str("packId", ""), ar.PackId);
+                        Assert.AreEqual(er.Str("repoPath", ""), ar.RepoPath);
+                        Assert.AreEqual(er.Bool("latched", false), ar.Latched);
+                        Assert.AreEqual(er.Bool("inCycle", false), ar.InCycle);
+                        Assert.AreEqual(er.Int("directDependentCount", -1), ar.DirectDependentCount);
+                        Assert.AreEqual(er.Int("transitiveDependentCount", -1), ar.TransitiveDependentCount);
+                        Assert.AreEqual(er.Int("latchedDependentCount", -1), ar.LatchedDependentCount);
+                        Assert.AreEqual(er.Int("cascadeDepth", -1), ar.CascadeDepth);
+                        Assert.AreEqual(er.Int("driftedIncomingCount", -1), ar.DriftedIncomingCount);
+                        Assert.AreEqual(er.Int("riskScore", -1), ar.RiskScore);
+                        Assert.AreEqual(er.Str("riskTier", ""), ar.RiskTier);
+                        var expDown = er["downstreamPackIds"].AsArray();
+                        Assert.AreEqual(expDown.Count, ar.DownstreamPackIds.Count);
+                        for (int di = 0; di < expDown.Count; di++)
+                            Assert.AreEqual(expDown[di].AsString(""), ar.DownstreamPackIds[di]);
+                    }
+                }
+
+                AssertBrsReport(
+                    brsSec["expectedCascade"],
+                    TacSimPackDependencyDagModel.AnalyzeWorkspaceBlastRadius(
+                        ParseBrsFiles(brsSec["cascadeFiles"]),
+                        ParseBrsCatalog(brsSec["cascadeCatalog"])));
+                AssertBrsReport(
+                    brsSec["expectedIsolated"],
+                    TacSimPackDependencyDagModel.AnalyzeWorkspaceBlastRadius(
+                        ParseBrsFiles(brsSec["isolatedFiles"]),
+                        null));
+            }
         }
     }
 }

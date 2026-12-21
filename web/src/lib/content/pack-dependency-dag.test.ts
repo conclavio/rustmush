@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  analyzeWorkspaceBlastRadius,
   buildPackDependencyDag,
   formatPackDagSummary,
   formatReleaseWaveChecklist,
@@ -237,5 +238,37 @@ describe("pack-dependency-dag", () => {
     expect(afterPlan.diamondConflicts).toEqual([]);
     expect(afterPlan.needsHealing).toBe(false);
     expect(healPackReleaseGraph(afterStaged, catalog, true).healed).toBe(false);
+  });
+
+  it("scores transitive blast radius, cascade depth, and latched-pack exposure with PR Impact Matrix (PR 247)", () => {
+    const staged = [
+      { id: "pack.core", repoPath: "core.json", latchedVersion: 2, currentDoc: makePack("pack.core", 3, []) },
+      {
+        id: "pack.mid",
+        repoPath: "mid.json",
+        latchedVersion: 1,
+        currentDoc: makePack("pack.mid", 2, [{ id: "pack.core", version: 2 }]),
+      },
+      {
+        id: "pack.leaf",
+        repoPath: "leaf.json",
+        latchedVersion: null,
+        currentDoc: makePack("pack.leaf", 1, [{ id: "pack.mid", version: 2 }]),
+      },
+    ];
+    const report = analyzeWorkspaceBlastRadius(staged, [
+      { id: "pack.core", repo_path: "core.json", version: 2, latched_version: 2 },
+      { id: "pack.mid", repo_path: "mid.json", version: 1, latched_version: 1 },
+    ]);
+    expect(report.overallRiskTier).toBe("systemic");
+    expect(report.highestRiskPackId).toBe("pack.core");
+    expect(report.maxCascadeDepth).toBe(2);
+    expect(report.latchedImpactedCount).toBe(2);
+    expect(report.rows[0]?.driftedIncomingCount).toBe(1);
+    expect(report.markdownMatrix).toContain("### Pack Blast-Radius Impact Matrix");
+
+    const empty = analyzeWorkspaceBlastRadius([], []);
+    expect(empty.overallRiskScore).toBe(0);
+    expect(empty.overallRiskTier).toBe("isolated");
   });
 });

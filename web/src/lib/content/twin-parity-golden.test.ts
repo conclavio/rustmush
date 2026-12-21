@@ -231,6 +231,7 @@ import {
   verifyClonedPack,
 } from "./pack-cloner";
 import {
+  analyzeWorkspaceBlastRadius,
   healPackReleaseGraph,
   planPackReleaseWaves,
 } from "./pack-dependency-dag";
@@ -10755,6 +10756,17 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(buildAuthoringBacklogPlan(abpSec.completeCatalog, [])).toEqual(
         abpSec.expectedComplete,
+      );
+    }
+
+    // Cross-Pack Global Dependency Blast-Radius Risk Scorer & PR Impact Matrix (engine #129)
+    {
+      const brsSec = FIXTURE.packBlastRadiusRiskScorer;
+      expect(analyzeWorkspaceBlastRadius(brsSec.cascadeFiles, brsSec.cascadeCatalog)).toEqual(
+        brsSec.expectedCascade,
+      );
+      expect(analyzeWorkspaceBlastRadius(brsSec.isolatedFiles, [])).toEqual(
+        brsSec.expectedIsolated,
       );
     }
   });
