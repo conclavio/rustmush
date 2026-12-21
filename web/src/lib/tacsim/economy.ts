@@ -63902,3 +63902,133 @@ export function buildHousingOfflineNoticeQueueRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface PropagationDomainPassesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PropagationDomainPassesRulesPlan {
+  maxEnvelopesPerPass: number;
+  maxObserversPerPass: number;
+  maxSubjectsPerObserver: number;
+  maxDetectionVisits: number;
+  maxReapPerPass: number;
+  refreshAfterSecs: number;
+  defaultSignature: number;
+  excludesArenaCustodyUnitsAndPayloadFromReports: boolean;
+  rules: PropagationDomainPassesRuleRow[];
+  status: "propagation_domain_passes_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayFleetCommand: string;
+  checkRelayPairCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildPropagationDomainPassesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PropagationDomainPassesRulesPlan {
+  const rules: PropagationDomainPassesRuleRow[] = [
+    {
+      id: "bounded_domain_detection_and_delivery_passes_with_durable_cursors",
+      label: "Bounded Domain Passes (64 Envelopes · 1,024 Detection Visits · 64 Reaps)",
+      valueText: "Max 64 envelopes · 32x32 = 1,024 detection visits · Max 64 reaped/kind · Durable cursor",
+      detail: "Pure domain-scoped detection and delivery passes enforce strict visit and reaper ceilings, resuming from durable cursors so the 33rd unit is never permanently hidden and paging rather than logging on bound hits.",
+    },
+    {
+      id: "arena_held_units_excluded_from_world_sightings_and_sharing",
+      label: "Arena-Held Units Excluded From World Sightings, Refreshes, Losses & Shares",
+      valueText: "Checks held_by_an_arena on every path · Zero duplicate world shadow contacts",
+      detail: "While an arena holds tactical custody over a unit, that unit is excluded as observer, subject, refresh/loss platform, or share endpoint so the world book never mints a second picture of an arena-owned pose.",
+    },
+    {
+      id: "refresh_vs_loss_bands_and_payload_free_delivery_reports",
+      label: "10 s Refresh Band, Default Signature 12 & Payload-Free Delivery Reports",
+      valueText: "Refresh 10 s · Signature 12 · clock_generation loss · Reports carry IDs/counts only",
+      detail: "Sightings refresh at 10 IC seconds below contact TTL, retire under clock_generation if stranded across clock rate changes, and DeliveryReport records IDs and counts only so payloads never leak into staff or tick logs.",
+    },
+  ];
+  return {
+    maxEnvelopesPerPass: 64,
+    maxObserversPerPass: 32,
+    maxSubjectsPerObserver: 32,
+    maxDetectionVisits: 1024,
+    maxReapPerPass: 64,
+    refreshAfterSecs: 10,
+    defaultSignature: 12,
+    excludesArenaCustodyUnitsAndPayloadFromReports: true,
+    rules,
+    status: "propagation_domain_passes_rules_ready",
+    statusLabel: "64 Env / 1,024 Visits / 64 Reap · 10 s Refresh · Arena Excluded · Payload-Free Reports",
+    advisoryNote:
+      "Domain-scoped propagation passes bound delivery at 64 envelopes and detection at 32x32 (1,024) visits with durable resume cursors, exclude arena-held units from world sightings, refresh at 10 IC seconds, and omit payloads from reports.",
+    checkRelayFleetCommand: "+relayfleet",
+    checkRelayPairCommand: "+relaypair",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface RollDependentFilingFenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollDependentFilingFenceRulesPlan {
+  actionId: string;
+  ownerReadId: string;
+  permittedFormsCount: number;
+  salesEnabledOnPrivateFiling: boolean;
+  fenceRequiresActiveOrGraceWindowAndFreshParentGrant: boolean;
+  rules: RollDependentFilingFenceRuleRow[];
+  status: "roll_dependent_filing_fence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildRollDependentFilingFenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollDependentFilingFenceRulesPlan {
+  const rules: RollDependentFilingFenceRuleRow[] = [
+    {
+      id: "scoped_private_dependent_filing_keeps_registry_editing_and_sales_separate",
+      label: "Private Dependent Filing (dependent_initial_filing) Keeps Sales & Editing Separate",
+      valueText: "Action dependent_initial_filing (v1) · Owner read dependent_filing_parent · sales: false",
+      detail: "Private dependent filing resolves an exact saved-parent observation across Open or OpenResale parent forms while keeping sales disabled and separating Registry admission and authored editing into distinct readers.",
+    },
+    {
+      id: "roll_only_owner_read_enforces_exact_combat_manifest_composition",
+      label: "Roll-Only Owner Read Enforces Exact Combat Manifest Digest Parity",
+      valueText: "Requester must be roll · RatingCompatibility digest == manifest digest",
+      detail: "Registration requires the expected rating compatibility digest to match the combat manifest exactly and refuses any requester outside the roll namespace with OwnerReadError::Authority.",
+    },
+    {
+      id: "filing_fence_rechecks_self_actor_commit_fresh_parent_and_active_grace_window",
+      label: "FilingFence Re-Checks Self-Actor, Commit, Fresh Parent & Active/Grace Phase",
+      valueText: "Self-actor & empty targets · Parent grant check_fresh · Window Active or Grace",
+      detail: "During owner prepare, FilingFence re-verifies action v1, commit token, self-actor principal, empty targets, live parent grant freshness, and an Active or Grace window at current world IC seconds.",
+    },
+  ];
+  return {
+    actionId: "dependent_initial_filing",
+    ownerReadId: "dependent_filing_parent",
+    permittedFormsCount: 2,
+    salesEnabledOnPrivateFiling: false,
+    fenceRequiresActiveOrGraceWindowAndFreshParentGrant: true,
+    rules,
+    status: "roll_dependent_filing_fence_rules_ready",
+    statusLabel: "dependent_initial_filing · Open/OpenResale · sales: false · Active/Grace FilingFence",
+    advisoryNote:
+      "Private dependent filing (dependent_initial_filing via roll-only dependent_filing_parent) accepts Open or OpenResale saved parents with sales disabled, verifying manifest digest parity, parent grant freshness, and Active/Grace window in FilingFence.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}

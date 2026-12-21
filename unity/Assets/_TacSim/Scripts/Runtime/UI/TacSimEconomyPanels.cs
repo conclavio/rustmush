@@ -3208,6 +3208,12 @@ namespace TacSim.UI
         private Button _hsgNtcCreditBtn;
         private Button _hsgNtcCoopBtn;
         private Button _hsgNtcShipBtn;
+        private Button _prpPasFleetBtn;
+        private Button _prpPasPairBtn;
+        private Button _prpPasChartBtn;
+        private Button _rllDpfMindsBtn;
+        private Button _rllDpfMarketBtn;
+        private Button _rllDpfCreditBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3324,6 +3330,8 @@ namespace TacSim.UI
         public CampaignOperationsTickRulesPlan LatestCampaignOperationsTickRules { get; private set; }
         public CampaignDefenderNoticeRulesPlan LatestCampaignDefenderNoticeRules { get; private set; }
         public HousingOfflineNoticeQueueRulesPlan LatestHousingOfflineNoticeQueueRules { get; private set; }
+        public PropagationDomainPassesRulesPlan LatestPropagationDomainPassesRules { get; private set; }
+        public RollDependentFilingFenceRulesPlan LatestRollDependentFilingFenceRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6322,6 +6330,12 @@ namespace TacSim.UI
                 "hsg_ntc_credit" => _hsgNtcCreditBtn,
                 "hsg_ntc_coop" => _hsgNtcCoopBtn,
                 "hsg_ntc_ship" => _hsgNtcShipBtn,
+                "prp_pas_fleet" => _prpPasFleetBtn,
+                "prp_pas_pair" => _prpPasPairBtn,
+                "prp_pas_chart" => _prpPasChartBtn,
+                "rll_dpf_minds" => _rllDpfMindsBtn,
+                "rll_dpf_market" => _rllDpfMarketBtn,
+                "rll_dpf_credit" => _rllDpfCreditBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -10065,6 +10079,14 @@ namespace TacSim.UI
             _hsgNtcCreditBtn = null;
             _hsgNtcCoopBtn = null;
             _hsgNtcShipBtn = null;
+            LatestPropagationDomainPassesRules = null;
+            LatestRollDependentFilingFenceRules = null;
+            _prpPasFleetBtn = null;
+            _prpPasPairBtn = null;
+            _prpPasChartBtn = null;
+            _rllDpfMindsBtn = null;
+            _rllDpfMarketBtn = null;
+            _rllDpfCreditBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -17335,6 +17357,14 @@ namespace TacSim.UI
             _hsgNtcCreditBtn = null;
             _hsgNtcCoopBtn = null;
             _hsgNtcShipBtn = null;
+            LatestPropagationDomainPassesRules = null;
+            LatestRollDependentFilingFenceRules = null;
+            _prpPasFleetBtn = null;
+            _prpPasPairBtn = null;
+            _prpPasChartBtn = null;
+            _rllDpfMindsBtn = null;
+            _rllDpfMarketBtn = null;
+            _rllDpfCreditBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -28859,6 +28889,36 @@ namespace TacSim.UI
                 SetRect(_hsgNtcCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _hsgNtcShipBtn = CreateButton(hntcAad.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hntShipCmdAad));
                 SetRect(_hsgNtcShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPropagationDomainPassesRules = TacSimEconomyParsers.BuildPropagationDomainPassesRulesAdvisor(tradeForIndustry);
+                var pasAae = LatestPropagationDomainPassesRules;
+                var pascAae = CreateCardRow(_industryOrderCardsRoot, "PropagationDomainPassesRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var paslAae = CreateText(pascAae.transform, $"[DOM PAS: {pasAae.StatusLabel}] {pasAae.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(paslAae.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pasFleetCmdAae = pasAae.CheckRelayFleetCommand;
+                string pasPairCmdAae = pasAae.CheckRelayPairCommand;
+                string pasChartCmdAae = pasAae.CheckChartCommand;
+                _prpPasFleetBtn = CreateButton(pascAae.transform, "FLEET", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(pasFleetCmdAae));
+                SetRect(_prpPasFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prpPasPairBtn = CreateButton(pascAae.transform, "PAIR", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pasPairCmdAae));
+                SetRect(_prpPasPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prpPasChartBtn = CreateButton(pascAae.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pasChartCmdAae));
+                SetRect(_prpPasChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRollDependentFilingFenceRules = TacSimEconomyParsers.BuildRollDependentFilingFenceRulesAdvisor(tradeForIndustry);
+                var dpfAae = LatestRollDependentFilingFenceRules;
+                var dpfcAae = CreateCardRow(_industryOrderCardsRoot, "RollDependentFilingFenceRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var dpflAae = CreateText(dpfcAae.transform, $"[DEP FIL: {dpfAae.StatusLabel}] {dpfAae.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dpflAae.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dpfMindsCmdAae = dpfAae.CheckMindsCommand;
+                string dpfMarketCmdAae = dpfAae.CheckMarketCommand;
+                string dpfCreditCmdAae = dpfAae.CheckCreditCommand;
+                _rllDpfMindsBtn = CreateButton(dpfcAae.transform, "MINDS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(dpfMindsCmdAae));
+                SetRect(_rllDpfMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rllDpfMarketBtn = CreateButton(dpfcAae.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dpfMarketCmdAae));
+                SetRect(_rllDpfMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rllDpfCreditBtn = CreateButton(dpfcAae.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dpfCreditCmdAae));
+                SetRect(_rllDpfCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
