@@ -2517,6 +2517,15 @@ namespace TacSim.UI
         private Button _mndTrcShipBtn;
         public MindStationVerbsRulesPlan LatestMindStationVerbsRules { get; private set; }
         public MindTraceFeedRulesPlan LatestMindTraceFeedRules { get; private set; }
+        // Wave WM (PR 226): Compact Standard Mind Starter + Metered stock::* Combat Helpers
+        private Button _mndStrMindsBtn;
+        private Button _mndStrPlansBtn;
+        private Button _mndStrCoreBtn;
+        private Button _mndStkMindsBtn;
+        private Button _mndStkCoreBtn;
+        private Button _mndStkPlansBtn;
+        public MindStandardStarterRulesPlan LatestMindStandardStarterRules { get; private set; }
+        public MindMeteredStockHelpersRulesPlan LatestMindMeteredStockHelpersRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4939,6 +4948,12 @@ namespace TacSim.UI
                 "mnd_trc_minds" => _mndTrcMindsBtn,
                 "mnd_trc_plans" => _mndTrcPlansBtn,
                 "mnd_trc_ship" => _mndTrcShipBtn,
+                "mnd_str_minds" => _mndStrMindsBtn,
+                "mnd_str_plans" => _mndStrPlansBtn,
+                "mnd_str_core" => _mndStrCoreBtn,
+                "mnd_stk_minds" => _mndStkMindsBtn,
+                "mnd_stk_core" => _mndStkCoreBtn,
+                "mnd_stk_plans" => _mndStkPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7914,6 +7929,14 @@ namespace TacSim.UI
             _mndTrcMindsBtn = null;
             _mndTrcPlansBtn = null;
             _mndTrcShipBtn = null;
+            LatestMindStandardStarterRules = null;
+            LatestMindMeteredStockHelpersRules = null;
+            _mndStrMindsBtn = null;
+            _mndStrPlansBtn = null;
+            _mndStrCoreBtn = null;
+            _mndStkMindsBtn = null;
+            _mndStkCoreBtn = null;
+            _mndStkPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14416,6 +14439,14 @@ namespace TacSim.UI
             _mndTrcMindsBtn = null;
             _mndTrcPlansBtn = null;
             _mndTrcShipBtn = null;
+            LatestMindStandardStarterRules = null;
+            LatestMindMeteredStockHelpersRules = null;
+            _mndStrMindsBtn = null;
+            _mndStrPlansBtn = null;
+            _mndStrCoreBtn = null;
+            _mndStkMindsBtn = null;
+            _mndStkCoreBtn = null;
+            _mndStkPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23037,6 +23068,37 @@ namespace TacSim.UI
                 SetRect(_mndTrcPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndTrcShipBtn = CreateButton(trccWl.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trcShipCmdWl));
                 SetRect(_mndTrcShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WM (PR 226): Compact Standard Mind Starter + Metered stock::* Combat Helpers
+                LatestMindStandardStarterRules = TacSimEconomyParsers.BuildMindStandardStarterRulesAdvisor(tradeForIndustry);
+                var strWm = LatestMindStandardStarterRules;
+                var strcWm = CreateCardRow(_industryOrderCardsRoot, "MindStandardStarterCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var strlWm = CreateText(strcWm.transform, $"[MIND STARTER: {strWm.StatusLabel}] {strWm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(strlWm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string strMindsCmdWm = strWm.CheckMindsCommand;
+                string strPlansCmdWm = strWm.CheckPlansCommand;
+                string strCoreCmdWm = strWm.CheckCoreCommand;
+                _mndStrMindsBtn = CreateButton(strcWm.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(strMindsCmdWm));
+                SetRect(_mndStrMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndStrPlansBtn = CreateButton(strcWm.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(strPlansCmdWm));
+                SetRect(_mndStrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndStrCoreBtn = CreateButton(strcWm.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(strCoreCmdWm));
+                SetRect(_mndStrCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindMeteredStockHelpersRules = TacSimEconomyParsers.BuildMindMeteredStockHelpersRulesAdvisor(tradeForIndustry);
+                var stkWm = LatestMindMeteredStockHelpersRules;
+                var stkcWm = CreateCardRow(_industryOrderCardsRoot, "MindMeteredStockHelpersCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var stklWm = CreateText(stkcWm.transform, $"[STOCK HELPERS: {stkWm.StatusLabel}] {stkWm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(stklWm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string stkMindsCmdWm = stkWm.CheckMindsCommand;
+                string stkCoreCmdWm = stkWm.CheckCoreCommand;
+                string stkPlansCmdWm = stkWm.CheckPlansCommand;
+                _mndStkMindsBtn = CreateButton(stkcWm.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(stkMindsCmdWm));
+                SetRect(_mndStkMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndStkCoreBtn = CreateButton(stkcWm.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stkCoreCmdWm));
+                SetRect(_mndStkCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndStkPlansBtn = CreateButton(stkcWm.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stkPlansCmdWm));
+                SetRect(_mndStkPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

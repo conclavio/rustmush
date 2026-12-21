@@ -51280,3 +51280,131 @@ export function buildMindTraceFeedRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave WM (PR 226): Compact Standard Mind Starter + Metered stock::* Combat Helpers ──
+
+export interface MindStandardStarterRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindStandardStarterRulesPlan {
+  maxStarterSourceBytes: number;
+  lineProfileFieldCount: number;
+  declaredCoreClass: string;
+  defaultsCapturedWithoutClamping: boolean;
+  noPrivilegedNativeFallback: boolean;
+  rules: MindStandardStarterRuleRow[];
+  status: "mind_standard_starter_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindStandardStarterRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindStandardStarterRulesPlan {
+  const rules: MindStandardStarterRuleRow[] = [
+    {
+      id: "compact_under_one_kib_starter_metered_under_class_one",
+      label: "Compact < 1 KiB Standard Starter Metered Under Class I (Zero Native Escape)",
+      valueText: "Source < 1,024 B · Calls stock::think(view, card, this) · Declared Class I op + helper-fee budget",
+      detail: "New editable Standard working copies stay under 1 KiB by delegating to stock::think inside the mind's declared Class I operation allowance and helper fees—never copying the full reference source and never invoking a privileged native escape.",
+    },
+    {
+      id: "twenty_four_frozen_line_profile_fields_as_plain_data",
+      label: "24 Frozen Line Profile Fields Captured as Plain Data (presets == profiles)",
+      valueText: "24 Line card fields frozen at creation · presets == profiles · empty rules map · pinned MIND_ABI",
+      detail: "Creating a draft captures the environment's 24 Line doctrine fields as plain immutable envelope data (with presets matching profiles, an empty rules map, and the server's MIND_ABI) so authors can edit sliders or add rules immediately.",
+    },
+    {
+      id: "strict_bound_validation_never_clamps_configured_defaults",
+      label: "Strict Envelope Bound Validation Never Clamps Configured Defaults",
+      valueText: "Validates schema, card defaults & draft bounds strictly · Refuses malformed configs without clamping",
+      detail: "Doctrine defaults from the current ReflexConfig are copied verbatim and validated against envelope bounds, refusing any malformed schema or out-of-range configuration rather than silently clamping values.",
+    },
+  ];
+  return {
+    maxStarterSourceBytes: 1024,
+    lineProfileFieldCount: 24,
+    declaredCoreClass: "I",
+    defaultsCapturedWithoutClamping: true,
+    noPrivilegedNativeFallback: true,
+    rules,
+    status: "mind_standard_starter_rules_ready",
+    statusLabel: "< 1 KiB Starter · 24 Frozen Line Fields · Class I Metered · Zero Clamping · No Native Escape",
+    advisoryNote:
+      "Editable Standard starters stay under 1 KiB by calling stock::think inside Class I's ordinary metered budget with zero native escape, capturing all 24 Line profile fields as frozen plain data (presets equal profiles) and validating bounds strictly without clamping.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface MindMeteredStockHelpersRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindMeteredStockHelpersRulesPlan {
+  publicHelpersCount: number;
+  privateReferenceFunctionsCount: number;
+  temporaryCompileFunctionCap: number;
+  explicitMemoryPassingNoImplicitState: boolean;
+  nonemptyRulesOverrideAutoArming: boolean;
+  singleCallerBudgetFailClosed: boolean;
+  rules: MindMeteredStockHelpersRuleRow[];
+  status: "mind_metered_stock_helpers_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildMindMeteredStockHelpersRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindMeteredStockHelpersRulesPlan {
+  const rules: MindMeteredStockHelpersRuleRow[] = [
+    {
+      id: "seven_published_metered_stock_helpers_with_explicit_memory",
+      label: "7 Published Metered stock::* Helpers With Explicit Memory Passing",
+      valueText: "think · rules · fire_discipline · best_hostile · hold_band · steer_to · hunt (no implicit state)",
+      detail: "Seven public combat helpers expose Standard's modular kernels on the ordinary metered engine; stateful wrappers hold no hidden memory—authors pass their state map and assign the returned map back to this.",
+    },
+    {
+      id: "thirty_one_private_kernels_compiled_once_under_temp_cap_forty",
+      label: "31 Private Kernels Compiled Once per Process Under Restored Function Cap 40",
+      valueText: "31 private functions + 6 wrappers <= 40 cap · Unconditionally restores author cap · OnceLock shared module",
+      detail: "Trusted stock kernels compile once per process into a shared immutable module under a temporary 40-function parse cap that is unconditionally restored before any authored script compiles, failing closed if the trusted source ever drifts.",
+    },
+    {
+      id: "nonempty_rules_override_auto_arming_within_single_caller_budget",
+      label: "Memoized stock::rules() Auto-Arming Handoff Inside Caller Budget",
+      valueText: "Volatile impure sampler charges once · Nonempty rules own auto-fire · Same op budget, authority & 16-intent cap",
+      detail: "Calling stock::rules() samples once per think without constant folding so a nonempty frozen authored program takes over automatic firing policy, while every helper operation stays inside the caller's single op budget, station authority, and intent limit.",
+    },
+  ];
+  return {
+    publicHelpersCount: 7,
+    privateReferenceFunctionsCount: 31,
+    temporaryCompileFunctionCap: 40,
+    explicitMemoryPassingNoImplicitState: true,
+    nonemptyRulesOverrideAutoArming: true,
+    singleCallerBudgetFailClosed: true,
+    rules,
+    status: "mind_metered_stock_helpers_rules_ready",
+    statusLabel: "7 stock:: Helpers · 31 Private Kernels (Cap 40) · OnceLock Shared · Single Caller Budget · Fail-Closed",
+    advisoryNote:
+      "Seven published stock::* helpers wrap 31 private Standard kernels compiled once per process under a temporarily raised 40-function cap (restored unconditionally and fail-closed), running wholly inside the caller's single op budget, station authority, and explicit memory handoff while letting nonempty authored rules override automatic arming.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
