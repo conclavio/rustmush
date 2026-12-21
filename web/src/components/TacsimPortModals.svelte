@@ -728,6 +728,8 @@
     buildCampaignSeatAuditMusterRulesAdvisor,
     buildRollSealMarkRingRulesAdvisor,
     buildRollOwnerQualificationFenceRulesAdvisor,
+    buildRollIcClaimsHullAuthorityRulesAdvisor,
+    buildRollAuthorWithdrawalFenceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4824,6 +4826,12 @@
   );
   const liveRollOwnerQualificationFenceRules = $derived(
     buildRollOwnerQualificationFenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollIcClaimsHullAuthorityRules = $derived(
+    buildRollIcClaimsHullAuthorityRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollAuthorWithdrawalFenceRules = $derived(
+    buildRollAuthorWithdrawalFenceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27503,6 +27511,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRollOwnerQualificationFenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>IC Mind Claims History &amp; Three-Arm Hull Authority (1,024 Open · Title/Lease/Office)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollIcClaimsHullAuthorityRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollIcClaimsHullAuthorityRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollIcClaimsHullAuthorityRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll ic claims 1024 open 8192 history ordered three arm hull authority title lease office three refusal arms zero staff substitution and authority free claim close">
+                  <div class="order-card-head">
+                    <strong>IC Claims &amp; Hull Authority</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollIcClaimsHullAuthorityRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollIcClaimsHullAuthorityRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Personal Author Metadata Withdrawal &amp; Title Fence (withdraw_authored_mind)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollAuthorWithdrawalFenceRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollAuthorWithdrawalFenceRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollAuthorWithdrawalFenceRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll personal author withdrawal permanent metadata only zero recall or source power initial author unscoped personal title excluding houses and withdrawal fence rechecking economy readiness and title revision">
+                  <div class="order-card-head">
+                    <strong>Author Withdrawal Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollAuthorWithdrawalFenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollAuthorWithdrawalFenceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
