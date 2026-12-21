@@ -142,6 +142,14 @@ namespace TacSim.Tests
                 Assert.AreEqual("competitive", view.LastBenchmarkMatrix.MetaVerdict);
                 Assert.AreEqual("heavy_mk1", view.LastBenchmarkMatrix.ToughestMatchupTargetId);
                 StringAssert.Contains("Benchmark Matrix (6 hulls): 58%", view.TelemetryText);
+
+                Assert.IsNotNull(view.LastCounterPickMatrix);
+                Assert.AreEqual(6, view.LastCounterPickMatrix.TotalOpponents);
+                Assert.AreEqual("versatile_line", view.LastCounterPickMatrix.TacticalProfile);
+                Assert.AreEqual(500, view.LastCounterPickMatrix.PreferredRangeM);
+                Assert.AreEqual(70, view.LastCounterPickMatrix.BandWinRatePct);
+                Assert.AreEqual("heavy_mk1", view.LastCounterPickMatrix.WorstCounterId);
+                StringAssert.Contains("Counter-Pick Matrix (versatile_line)", view.TelemetryText);
             }
             finally
             {

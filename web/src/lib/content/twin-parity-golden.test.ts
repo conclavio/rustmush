@@ -53,6 +53,7 @@ import {
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
 import {
   buildBenchmarkOpponentModel,
+  buildUnitCounterPickMatrix,
   evaluateUnitAgainstBenchmarks,
   resolveEngineHitDamage,
   runFleetRoundRobinTournament,
@@ -10942,6 +10943,21 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
         expect(prev.readyToStage).toBe(tc.expected.readyToStage);
       }
+    }
+
+    // Multi-Range Counter-Pick & Optimal Engagement Band Matrix (engine #137)
+    {
+      const cpmSec = FIXTURE.unitCounterPickMatrix;
+      expect(
+        buildUnitCounterPickMatrix(buildBenchmarkOpponentModel("line_tank"), {
+          targetFacet: "front",
+        }),
+      ).toEqual(cpmSec.expectedLineTankFront);
+      expect(
+        buildUnitCounterPickMatrix(buildBenchmarkOpponentModel("dray"), {
+          targetFacet: "front",
+        }),
+      ).toEqual(cpmSec.expectedDrayFront);
     }
   });
 });

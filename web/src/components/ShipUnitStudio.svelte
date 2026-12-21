@@ -42,6 +42,7 @@
   import {
     CATALOG_DUEL_TARGET_PREFIX,
     DUEL_TARGET_PRESETS,
+    buildUnitCounterPickMatrix,
     evaluateUnitAgainstBenchmarks,
     resolveCatalogDuelTarget,
     simulateSpaceTorpedoScreen,
@@ -201,6 +202,13 @@
     model
       ? evaluateUnitAgainstBenchmarks(model, {
           rangeM: duelRangeM,
+          targetFacet: duelFacet,
+        })
+      : null,
+  );
+  const counterPickMatrix = $derived(
+    model
+      ? buildUnitCounterPickMatrix(model, {
           targetFacet: duelFacet,
         })
       : null,
@@ -1337,6 +1345,32 @@
                     <span class="muted">
                       Delta: {row.ttkDeltaS !== null ? `${row.ttkDeltaS >= 0 ? "+" : ""}${row.ttkDeltaS}s` : "n/a"}
                     </span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if counterPickMatrix}
+              <div data-testid="unit-counter-pick-matrix">
+                <h4>
+                  Multi-Range Counter-Pick Matrix ({counterPickMatrix.tacticalProfile} · Best Band {counterPickMatrix.preferredRangeM}m · {counterPickMatrix.bandWinRatePct}% cell win)
+                </h4>
+                {#each counterPickMatrix.rows as row (row.opponentId)}
+                  <div class="list-row">
+                    <button
+                      type="button"
+                      data-testid={`counter-pick-band-${row.opponentId}`}
+                      onclick={() => {
+                        duelTargetId = row.opponentId;
+                        duelRangeM = row.bestRangeM;
+                      }}
+                    >
+                      {row.opponentLabel} @ {row.bestRangeM}m
+                    </button>
+                    <span>
+                      {row.counterVerdict} · {row.winRangesCount}/{counterPickMatrix.rangesTested.length} bands
+                    </span>
+                    <span class="muted">{row.tacticalAdvice}</span>
                   </div>
                 {/each}
               </div>

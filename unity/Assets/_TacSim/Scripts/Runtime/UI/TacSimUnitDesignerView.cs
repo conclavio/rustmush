@@ -41,6 +41,7 @@ namespace TacSim.UI
         public DuelSimulationResult LastDuelResult { get; private set; }
         public TacSimCombatDuelModel.StudioDuelRangeSweepReport LastRangeSweep { get; private set; }
         public TacSimCombatDuelModel.StudioUnitBenchmarkMatrixReport LastBenchmarkMatrix { get; private set; }
+        public TacSimCombatDuelModel.StudioUnitCounterPickMatrixReport LastCounterPickMatrix { get; private set; }
         public string DuelTargetId { get; private set; } = string.Empty;
         public double DuelRangeM { get; private set; } = 1000.0;
         public string DuelFacet { get; private set; } = "front";
@@ -701,11 +702,14 @@ namespace TacSim.UI
                 _model, effectiveTargetId, DuelFacet, null, catalogTarget);
             LastBenchmarkMatrix = TacSimCombatDuelModel.EvaluateUnitAgainstBenchmarks(
                 _model, DuelRangeM, DuelFacet);
+            LastCounterPickMatrix = TacSimCombatDuelModel.BuildUnitCounterPickMatrix(
+                _model, DuelFacet);
             string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s{(LastDuelResult.RunsDryBeforeKill ? " (dry)" : string.Empty)}" : "n/a";
             sb.AppendLine($"Duel @ {LastDuelResult.RangeM:0}m ({LastDuelResult.TargetFacet}) vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalArmorEffectiveDps:0.##}/{LastDuelResult.TotalEffectiveDps:0.##} arm/int DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
             string bestSweepTtk = LastRangeSweep.BestTtkS.HasValue ? $"{LastRangeSweep.BestTtkS.Value:0.#}s @ {LastRangeSweep.BestTtkRangeM:0}m" : "n/a";
             sb.AppendLine($"Range Sweep (250-2000m): {LastRangeSweep.EnvelopeVerdict}  |  Optimal {LastRangeSweep.OptimalStandOffRangeM:0}m  |  Best TTK {bestSweepTtk}  |  Favorable {LastRangeSweep.FavorableRangeCount}/{LastRangeSweep.Rows.Count}");
             sb.AppendLine($"Benchmark Matrix (6 hulls): {LastBenchmarkMatrix.WinRatePct}% ({LastBenchmarkMatrix.WinCount}W-{LastBenchmarkMatrix.DrawCount}D-{LastBenchmarkMatrix.LossCount}L, {LastBenchmarkMatrix.MetaVerdict})  |  Toughest: {LastBenchmarkMatrix.ToughestMatchupTargetId}");
+            sb.AppendLine(LastCounterPickMatrix.Summary);
             LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
             LastClassTierAudit = TacSimFleetBalanceModel.AuditClassTiers(LastFleetBalanceReport);
             LastFleetCoverage = TacSimFleetBalanceModel.AuditRosterCoverage(LastFleetBalanceReport);

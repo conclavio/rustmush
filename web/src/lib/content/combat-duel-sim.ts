@@ -1187,3 +1187,283 @@ export function runFleetRoundRobinTournament(
     metaGrade,
   };
 }
+
+export type CounterPickVerdict =
+  | "hard_counter"
+  | "favorable"
+  | "contested"
+  | "hard_countered";
+
+export type TacticalCounterProfile =
+  | "unarmed"
+  | "overtuned"
+  | "versatile_line"
+  | "range_specialist"
+  | "niche_support"
+  | "underpowered";
+
+export interface UnitCounterPickRow {
+  opponentId: string;
+  opponentLabel: string;
+  winRangesCount: number;
+  drawRangesCount: number;
+  lossRangesCount: number;
+  engagedRangesCount: number;
+  bestRangeM: number;
+  bestOutcome: MatchupOutcome;
+  bestAttackerTtkS: number | null;
+  bestOpponentTtkS: number | null;
+  bestTtkDeltaS: number | null;
+  counterVerdict: CounterPickVerdict;
+  tacticalAdvice: string;
+}
+
+export interface UnitCounterPickMatrixReport {
+  targetFacet: DuelFacet;
+  rangesTested: number[];
+  totalOpponents: number;
+  hardCounterCount: number;
+  favorableCount: number;
+  contestedCount: number;
+  hardCounteredCount: number;
+  bandWinRatePct: number;
+  preferredRangeM: number;
+  bestMatchupId: string;
+  worstCounterId: string;
+  tacticalProfile: TacticalCounterProfile;
+  rows: UnitCounterPickRow[];
+  summary: string;
+  markdown: string;
+}
+
+function fmtDuelTtkCell(val: number | null): string {
+  return val !== null ? `${val.toFixed(1)}s` : "n/a";
+}
+
+/**
+ * Evaluate the edited unit across all canonical engagement ranges against all 6
+ * shipped TacSim benchmark hulls to derive optimal engagement bands, counter-pick
+ * verdicts, tactical role profile, and an LF-normalized PR balance Markdown table.
+ */
+export function buildUnitCounterPickMatrix(
+  attacker: UnitShipModel,
+  opts: {
+    targetFacet?: DuelFacet;
+    weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
+    rangesM?: readonly number[];
+  } = {},
+): UnitCounterPickMatrixReport {
+  const targetFacet: DuelFacet =
+    opts.targetFacet === "side" || opts.targetFacet === "rear" ? opts.targetFacet : "front";
+  const ranges =
+    opts.rangesM && opts.rangesM.length > 0
+      ? opts.rangesM.map((r) => Math.max(50, Math.min(4000, Math.round(r))))
+      : [...CANONICAL_SWEEP_RANGES_M];
+  const bandCount = ranges.length;
+  const hardThreshold = Math.ceil(bandCount * 0.8);
+
+  const winsPerRange = new Array<number>(bandCount).fill(0);
+  const lossesPerRange = new Array<number>(bandCount).fill(0);
+  const rows: UnitCounterPickRow[] = [];
+
+  let hardCounterCount = 0;
+  let favorableCount = 0;
+  let contestedCount = 0;
+  let hardCounteredCount = 0;
+  let overallWinCells = 0;
+  let overallDrawCells = 0;
+  let anyEngaged = false;
+
+  let bestMatchupId = "";
+  let highestDom = Number.NEGATIVE_INFINITY;
+  let worstCounterId = "";
+  let lowestDom = Number.POSITIVE_INFINITY;
+
+  for (const preset of DUEL_TARGET_PRESETS) {
+    const opp = buildBenchmarkOpponentModel(preset.id);
+    let winRangesCount = 0;
+    let drawRangesCount = 0;
+    let lossRangesCount = 0;
+    let engagedRangesCount = 0;
+
+    let bestRangeM = ranges[0] ?? 250;
+    let bestOutcome: MatchupOutcome = "draw";
+    let bestAttackerTtkS: number | null = null;
+    let bestOpponentTtkS: number | null = null;
+    let bestTtkDeltaS: number | null = null;
+    let bestDom = Number.NEGATIVE_INFINITY;
+
+    for (let ri = 0; ri < bandCount; ri++) {
+      const rangeM = ranges[ri]!;
+      const outSim = simulateUnitDuel(attacker, {
+        targetPresetId: preset.id,
+        rangeM,
+        targetFacet,
+        targetUnit: opp,
+        weaponOverrides: opts.weaponOverrides,
+      });
+      const inSim = simulateUnitDuel(opp, {
+        targetPresetId: attacker.unitId,
+        rangeM,
+        targetFacet,
+        targetUnit: attacker,
+        weaponOverrides: opts.weaponOverrides,
+      });
+      if (outSim.timeToKillS !== null) {
+        engagedRangesCount++;
+        anyEngaged = true;
+      }
+
+      const { outcome, ttkDeltaS } = resolveHeadToHeadPair(outSim.timeToKillS, inSim.timeToKillS);
+      if (outcome === "win") {
+        winRangesCount++;
+        overallWinCells++;
+        winsPerRange[ri]! += 1;
+      } else if (outcome === "loss") {
+        lossRangesCount++;
+        lossesPerRange[ri]! += 1;
+      } else {
+        drawRangesCount++;
+        overallDrawCells++;
+      }
+
+      const dom = matchupDominanceMetric(outSim.timeToKillS, inSim.timeToKillS, ttkDeltaS);
+      if (dom > bestDom) {
+        bestDom = dom;
+        bestRangeM = rangeM;
+        bestOutcome = outcome;
+        bestAttackerTtkS = outSim.timeToKillS;
+        bestOpponentTtkS = inSim.timeToKillS;
+        bestTtkDeltaS = ttkDeltaS;
+      }
+    }
+
+    let counterVerdict: CounterPickVerdict;
+    if (winRangesCount >= hardThreshold) {
+      counterVerdict = "hard_counter";
+      hardCounterCount++;
+    } else if (winRangesCount > lossRangesCount && winRangesCount >= 1) {
+      counterVerdict = "favorable";
+      favorableCount++;
+    } else if (bestOutcome === "win" || bestOutcome === "draw") {
+      counterVerdict = "contested";
+      contestedCount++;
+    } else {
+      counterVerdict = "hard_countered";
+      hardCounteredCount++;
+    }
+
+    let tacticalAdvice: string;
+    if (engagedRangesCount === 0) {
+      tacticalAdvice = "Out of range / unarmed vs target";
+    } else if (counterVerdict === "hard_counter") {
+      tacticalAdvice = `Dominates across ${winRangesCount}/${bandCount} bands (peak @ ${bestRangeM}m)`;
+    } else if (counterVerdict === "favorable") {
+      tacticalAdvice = `Engage @ ${bestRangeM}m (${winRangesCount}/${bandCount} winning bands)`;
+    } else if (counterVerdict === "contested") {
+      tacticalAdvice = `Only contest @ ${bestRangeM}m (${bestOutcome}); avoid other bands`;
+    } else {
+      tacticalAdvice = `Avoid frontal duel; countered across all ${bandCount} bands`;
+    }
+
+    if (
+      bestDom > highestDom ||
+      (bestDom === highestDom && bestMatchupId !== "" && preset.id < bestMatchupId)
+    ) {
+      highestDom = bestDom;
+      bestMatchupId = preset.id;
+    }
+    if (
+      bestDom < lowestDom ||
+      (bestDom === lowestDom && worstCounterId !== "" && preset.id < worstCounterId)
+    ) {
+      lowestDom = bestDom;
+      worstCounterId = preset.id;
+    }
+
+    rows.push({
+      opponentId: preset.id,
+      opponentLabel: preset.label,
+      winRangesCount,
+      drawRangesCount,
+      lossRangesCount,
+      engagedRangesCount,
+      bestRangeM,
+      bestOutcome,
+      bestAttackerTtkS,
+      bestOpponentTtkS,
+      bestTtkDeltaS,
+      counterVerdict,
+      tacticalAdvice,
+    });
+  }
+
+  const totalOpponents = rows.length;
+  const totalCells = totalOpponents * bandCount;
+  const bandWinRatePct =
+    totalCells > 0
+      ? roundAwayFromZeroDuel(((overallWinCells + overallDrawCells * 0.5) / totalCells) * 100)
+      : 0;
+
+  let preferredRangeM = 0;
+  let bestRangeWins = 0;
+  let bestRangeLosses = Number.POSITIVE_INFINITY;
+  for (let ri = 0; ri < bandCount; ri++) {
+    const w = winsPerRange[ri]!;
+    const l = lossesPerRange[ri]!;
+    if (w > 0 && (w > bestRangeWins || (w === bestRangeWins && l < bestRangeLosses))) {
+      bestRangeWins = w;
+      bestRangeLosses = l;
+      preferredRangeM = ranges[ri]!;
+    }
+  }
+
+  let tacticalProfile: TacticalCounterProfile;
+  if (!anyEngaged) {
+    tacticalProfile = "unarmed";
+  } else if (hardCounterCount >= 5) {
+    tacticalProfile = "overtuned";
+  } else if (hardCounterCount + favorableCount >= 4) {
+    tacticalProfile = "versatile_line";
+  } else if (hardCounterCount + favorableCount >= 2) {
+    tacticalProfile = "range_specialist";
+  } else if (hardCounterCount + favorableCount >= 1 || contestedCount >= 2) {
+    tacticalProfile = "niche_support";
+  } else {
+    tacticalProfile = "underpowered";
+  }
+
+  const summary = `Counter-Pick Matrix (${tacticalProfile}): ${hardCounterCount} dominant / ${favorableCount} fav / ${contestedCount} contested / ${hardCounteredCount} countered · Best band ${preferredRangeM}m (${bandWinRatePct}% cell win rate)`;
+
+  const mdLines: string[] = [
+    `### Multi-Range Counter-Pick Matrix (${targetFacet} facet)`,
+    "",
+    summary,
+    "",
+    "| Opponent | Verdict | Best Band | Win Bands | Best Out TTK | Best In TTK | Guidance |",
+    "| --- | --- | ---: | ---: | ---: | ---: | --- |",
+  ];
+  for (const r of rows) {
+    mdLines.push(
+      `| ${r.opponentLabel} | ${r.counterVerdict} | ${r.bestRangeM}m | ${r.winRangesCount}/${bandCount} | ${fmtDuelTtkCell(r.bestAttackerTtkS)} | ${fmtDuelTtkCell(r.bestOpponentTtkS)} | ${r.tacticalAdvice} |`,
+    );
+  }
+
+  return {
+    targetFacet,
+    rangesTested: ranges,
+    totalOpponents,
+    hardCounterCount,
+    favorableCount,
+    contestedCount,
+    hardCounteredCount,
+    bandWinRatePct,
+    preferredRangeM,
+    bestMatchupId,
+    worstCounterId,
+    tacticalProfile,
+    rows,
+    summary,
+    markdown: mdLines.join("\n"),
+  };
+}
