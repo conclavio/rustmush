@@ -546,8 +546,13 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     // With leftover cargo -> [REFIT CHECK]
     app.tacsim.ambient.ownStowage = {
       cargoKg: 2000,
+      cargoMaxKg: 100_000,
+      cargoL: 1000,
+      cargoMaxL: 120_000,
       propellantKg: 2000,
+      propellantMaxKg: 80_000,
       provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
       cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2, unit: "t", massKg: 2000 }],
     };
     render(QuestTrackerPanel, { props: { app, onCmd: vi.fn() } });
