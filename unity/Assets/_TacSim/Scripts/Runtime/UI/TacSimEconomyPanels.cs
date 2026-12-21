@@ -2112,6 +2112,15 @@ namespace TacSim.UI
         private Button _srtWrkTvBtn;
         public PlanningPhysicalStationProofRulesPlan LatestPlanningPhysicalStationProofRules { get; private set; }
         public SortieFieldWorkReceiptsRulesPlan LatestSortieFieldWorkReceiptsRules { get; private set; }
+        // Wave UT (PR 181): Storefront Haul Ask Squaring + Passenger Finite Purse & Bilateral Escrow
+        private Button _hulCarMarketBtn;
+        private Button _hulCarVendorsBtn;
+        private Button _hulCarShipBtn;
+        private Button _psgEcoPassageBtn;
+        private Button _psgEcoShipBtn;
+        private Button _psgEcoCreditBtn;
+        public HaulStorefrontAskSquaringRulesPlan LatestHaulStorefrontAskSquaringRules { get; private set; }
+        public PassengerBilateralEscrowRulesPlan LatestPassengerBilateralEscrowRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4264,6 +4273,12 @@ namespace TacSim.UI
                 "srt_wrk_plans" => _srtWrkPlansBtn,
                 "srt_wrk_crew" => _srtWrkCrewBtn,
                 "srt_wrk_tv" => _srtWrkTvBtn,
+                "hul_car_market" => _hulCarMarketBtn,
+                "hul_car_vendors" => _hulCarVendorsBtn,
+                "hul_car_ship" => _hulCarShipBtn,
+                "psg_eco_passage" => _psgEcoPassageBtn,
+                "psg_eco_ship" => _psgEcoShipBtn,
+                "psg_eco_credit" => _psgEcoCreditBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6879,6 +6894,14 @@ namespace TacSim.UI
             _srtWrkPlansBtn = null;
             _srtWrkCrewBtn = null;
             _srtWrkTvBtn = null;
+            LatestHaulStorefrontAskSquaringRules = null;
+            LatestPassengerBilateralEscrowRules = null;
+            _hulCarMarketBtn = null;
+            _hulCarVendorsBtn = null;
+            _hulCarShipBtn = null;
+            _psgEcoPassageBtn = null;
+            _psgEcoShipBtn = null;
+            _psgEcoCreditBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13021,6 +13044,14 @@ namespace TacSim.UI
             _srtWrkPlansBtn = null;
             _srtWrkCrewBtn = null;
             _srtWrkTvBtn = null;
+            LatestHaulStorefrontAskSquaringRules = null;
+            LatestPassengerBilateralEscrowRules = null;
+            _hulCarMarketBtn = null;
+            _hulCarVendorsBtn = null;
+            _hulCarShipBtn = null;
+            _psgEcoPassageBtn = null;
+            _psgEcoShipBtn = null;
+            _psgEcoCreditBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20247,6 +20278,37 @@ namespace TacSim.UI
                 SetRect(_srtWrkCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _srtWrkTvBtn = CreateButton(wrkcUs.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wrkTvCmdUs));
                 SetRect(_srtWrkTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UT (PR 181): Storefront Haul Ask Squaring + Passenger Finite Purse & Bilateral Escrow
+                LatestHaulStorefrontAskSquaringRules = TacSimEconomyParsers.BuildHaulStorefrontAskSquaringRulesAdvisor(tradeForIndustry);
+                var carUt = LatestHaulStorefrontAskSquaringRules;
+                var carcUt = CreateCardRow(_industryOrderCardsRoot, "HaulStorefrontAskSquaringCard", new Color(0.22f, 0.20f, 0.16f, 0.96f), 40f);
+                var carlUt = CreateText(carcUt.transform, $"[HAUL ASK SQUARING: {carUt.StatusLabel}] {carUt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(carlUt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string carMarketCmdUt = carUt.CheckMarketCommand;
+                string carVendorsCmdUt = carUt.CheckVendorsCommand;
+                string carShipCmdUt = carUt.CheckShipCommand;
+                _hulCarMarketBtn = CreateButton(carcUt.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(carMarketCmdUt));
+                SetRect(_hulCarMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hulCarVendorsBtn = CreateButton(carcUt.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(carVendorsCmdUt));
+                SetRect(_hulCarVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hulCarShipBtn = CreateButton(carcUt.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(carShipCmdUt));
+                SetRect(_hulCarShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPassengerBilateralEscrowRules = TacSimEconomyParsers.BuildPassengerBilateralEscrowRulesAdvisor(tradeForIndustry);
+                var psgUt = LatestPassengerBilateralEscrowRules;
+                var psgcUt = CreateCardRow(_industryOrderCardsRoot, "PassengerBilateralEscrowCard", new Color(0.18f, 0.24f, 0.24f, 0.96f), 40f);
+                var psglUt = CreateText(psgcUt.transform, $"[PASSENGER ESCROW: {psgUt.StatusLabel}] {psgUt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(psglUt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string psgPassageCmdUt = psgUt.CheckPassageCommand;
+                string psgShipCmdUt = psgUt.CheckShipCommand;
+                string psgCreditCmdUt = psgUt.CheckCreditCommand;
+                _psgEcoPassageBtn = CreateButton(psgcUt.transform, "PASSAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(psgPassageCmdUt));
+                SetRect(_psgEcoPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _psgEcoShipBtn = CreateButton(psgcUt.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psgShipCmdUt));
+                SetRect(_psgEcoShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _psgEcoCreditBtn = CreateButton(psgcUt.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psgCreditCmdUt));
+                SetRect(_psgEcoCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

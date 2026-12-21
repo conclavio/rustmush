@@ -383,6 +383,8 @@ import {
   buildDetachmentPersonnelReadinessRulesAdvisor,
   buildPlanningPhysicalStationProofRulesAdvisor,
   buildSortieFieldWorkReceiptsRulesAdvisor,
+  buildHaulStorefrontAskSquaringRulesAdvisor,
+  buildPassengerBilateralEscrowRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9804,5 +9806,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wrk.checkPlansCommand).toBe("+sortie/plans");
     expect(wrk.checkCrewCommand).toBe("+sortie/crew");
     expect(wrk.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave UT: computes storefront haul ask squaring rules and passenger bilateral escrow rules", () => {
+    // 1. Storefront Haul Ask Squaring & Anti-Drift Accounting
+    const car = buildHaulStorefrontAskSquaringRulesAdvisor({});
+    expect(car.status).toBe("haul_storefront_ask_squaring_rules_ready");
+    expect(car.adjustmentVariantsCount).toBe(3);
+    expect(car.minimumStandingListingFloorUnits).toBe(1);
+    expect(car.actsPerStockArmFire).toBe(1);
+    expect(car.readsDurableLegsOnlyRestartIdempotent).toBe(true);
+    expect(car.inFlightDrawWaitSuppressesFalseDriftPages).toBe(true);
+    expect(car.rules).toHaveLength(3);
+    expect(car.checkMarketCommand).toBe("+market");
+    expect(car.checkVendorsCommand).toBe("+market/vendors");
+    expect(car.checkShipCommand).toBe("+ship");
+
+    // 2. Passenger Finite Purse Seed & Canonical Bilateral Escrow
+    const psg = buildPassengerBilateralEscrowRulesAdvisor({});
+    expect(psg.status).toBe("passenger_bilateral_escrow_rules_ready");
+    expect(psg.maxCanonicalTermsBytes).toBe(4096);
+    expect(psg.termsDigestDomain).toBe("tacsim.passenger_terms.v1");
+    expect(psg.lifetimeTreasurySeedsPerPassengerKey).toBe(1);
+    expect(psg.escrowOutcomeBranchesCount).toBe(2);
+    expect(psg.noModelActionMovesMoneyDirect).toBe(true);
+    expect(psg.rules).toHaveLength(3);
+    expect(psg.checkPassageCommand).toBe("+passage");
+    expect(psg.checkShipCommand).toBe("+ship");
+    expect(psg.checkCreditCommand).toBe("+credit");
   });
 });
