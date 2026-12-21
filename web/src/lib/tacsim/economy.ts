@@ -63776,3 +63776,129 @@ export function buildCampaignOperationsTickRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface CampaignDefenderNoticeRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignDefenderNoticeRulesPlan {
+  maxNoticeRecipients: number;
+  maxNoticesPerIssuerWindow: number;
+  noticeWindowSecs: number;
+  pushesOnceAndMarksNoticedInSameBatch: boolean;
+  covertOperationsPushNothingMatchingLens: boolean;
+  neverRevealsObjectiveStakesRosterOrBond: boolean;
+  rules: CampaignDefenderNoticeRuleRow[];
+  status: "campaign_defender_notice_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCoopCommand: string;
+  checkCrewCommand: string;
+}
+
+export function buildCampaignDefenderNoticeRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignDefenderNoticeRulesPlan {
+  const rules: CampaignDefenderNoticeRuleRow[] = [
+    {
+      id: "pushes_once_on_activation_and_marks_noticed_atomically",
+      label: "Pushes Once On Activation (Max 256 Defenders) & Marks Noticed Atomically",
+      valueText: "Max 256 recipients/op · Live players & active Org members · Never tells attacker",
+      detail: "Once an operation activates and freezes its terms, the tick pushes one notice to up to 256 eligible live defenders (expanding defender organizations to active members, excluding the attacker) and marks runtime.noticed in the same batch.",
+    },
+    {
+      id: "lens_only_payload_never_leaks_objective_stakes_roster_bond_or_covert_ops",
+      label: "Notice Lens Never Leaks Objective, Stakes, Roster, Bond Or Covert Operations",
+      valueText: "Window timing & announced issuer only · Covert ops push zero lines",
+      detail: "Defender letters render strictly the notice lens (window open countdown, length, and issuer only if announced), pushing nothing for covert operations and never disclosing objectives, stakes, rosters, or bonds.",
+    },
+    {
+      id: "per_issuer_volume_cap_and_composition_seam_delivery",
+      label: "Per-Issuer Rate Cap (32 Notices / 3,600 s) & DefenderNotice Composition Seam",
+      valueText: "Max 32 deliveries/hour per non-staff issuer · Cooldown guard · DefenderNotice seam",
+      detail: "Non-staff object issuers are capped at 32 defender deliveries per 3,600-second window with per-recipient cooldowns, routing through the composed DefenderNotice seam (or direct system line when unwired).",
+    },
+  ];
+  return {
+    maxNoticeRecipients: 256,
+    maxNoticesPerIssuerWindow: 32,
+    noticeWindowSecs: 3600,
+    pushesOnceAndMarksNoticedInSameBatch: true,
+    covertOperationsPushNothingMatchingLens: true,
+    neverRevealsObjectiveStakesRosterOrBond: true,
+    rules,
+    status: "campaign_defender_notice_rules_ready",
+    statusLabel: "Max 256 Defenders · 32/Hr Issuer Cap · Lens-Only · Covert Silent · Once-Only Batch",
+    advisoryNote:
+      "Campaign defender notices push once per activated operation to at most 256 live defenders (32/hour cap per non-staff issuer), delivering only the window notice lens while keeping covert ops silent and hiding objectives, stakes, rosters, and bonds.",
+    checkPlansCommand: "+sortie/plans",
+    checkCoopCommand: "+coop",
+    checkCrewCommand: "+sortie/crew",
+  };
+}
+
+export interface HousingOfflineNoticeQueueRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HousingOfflineNoticeQueueRulesPlan {
+  maxPendingNoticesPerObject: number;
+  maxNoticeBytes: number;
+  deduplicatesIdenticalQueuedLines: boolean;
+  utf8CharBoundaryClamping: boolean;
+  deletesDocumentOnConnectedDeliveryLeavingZeroHusks: boolean;
+  rules: HousingOfflineNoticeQueueRuleRow[];
+  status: "housing_offline_notice_queue_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildHousingOfflineNoticeQueueRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HousingOfflineNoticeQueueRulesPlan {
+  const rules: HousingOfflineNoticeQueueRuleRow[] = [
+    {
+      id: "bounded_thirty_two_line_fifo_queue_and_char_boundary_clamping",
+      label: "Bounded 32-Line FIFO Offline Queue & 240-Byte Safe Character Clamping",
+      valueText: "Max 32 pending notices/character · Max 240 B/line · Drops oldest on overflow",
+      detail: "Offline housing notices queue durably up to 32 entries per object (dropping the oldest entry FIFO on overflow) and clamp lines at 240 bytes along valid character boundaries so stored notices always round-trip.",
+    },
+    {
+      id: "deduplication_stops_retry_spam_while_connected_tenants_get_live_delivery",
+      label: "Deduplicates Identical Queued Lines While Connected Tenants Receive Live",
+      valueText: "Duplicate pending text ignored · Connected -> direct line · Offline -> durable queue",
+      detail: "Identical lines already pending in an offline tenant's queue are ignored as retries rather than news, while connected tenants receive housing notices immediately with zero silent drop path.",
+    },
+    {
+      id: "connected_hook_drains_notices_once_and_deletes_kv_document",
+      label: "Reconnect Hook Renders Queued Notices Once & Deletes Document Cleanly",
+      valueText: "Delivered once on Connected · Deletes KV doc · Zero empty husk retention",
+      detail: "When a tenant reconnects, housing renders every queued notice once with a count header and deletes the KV document completely so characters with no pending notices leave zero empty store husks.",
+    },
+  ];
+  return {
+    maxPendingNoticesPerObject: 32,
+    maxNoticeBytes: 240,
+    deduplicatesIdenticalQueuedLines: true,
+    utf8CharBoundaryClamping: true,
+    deletesDocumentOnConnectedDeliveryLeavingZeroHusks: true,
+    rules,
+    status: "housing_offline_notice_queue_rules_ready",
+    statusLabel: "Max 32 Queued FIFO · 240 B Clamped · Deduped · Deletes Doc On Reconnect",
+    advisoryNote:
+      "Housing queues offline private notices in a deduplicated 32-entry FIFO capped at 240 bytes per line on safe character boundaries, delivering them live when connected and deleting the KV document cleanly upon reconnect drain.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkShipCommand: "+ship",
+  };
+}

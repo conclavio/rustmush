@@ -663,6 +663,8 @@ import {
   buildOrgBootPolarityRulesAdvisor,
   buildHousingAssessTickRulesAdvisor,
   buildCampaignOperationsTickRulesAdvisor,
+  buildCampaignDefenderNoticeRulesAdvisor,
+  buildHousingOfflineNoticeQueueRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14495,5 +14497,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ctk.checkPlansCommand).toBe("+sortie/plans");
     expect(ctk.checkCrewCommand).toBe("+sortie/crew");
     expect(ctk.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave AAD: exposes Campaign Defender Notice Push and Housing Offline Notice Queue rules", () => {
+    // 1. Campaign Defender Notice Push & Rate-Limit Seam
+    const cnt = buildCampaignDefenderNoticeRulesAdvisor({});
+    expect(cnt.status).toBe("campaign_defender_notice_rules_ready");
+    expect(cnt.maxNoticeRecipients).toBe(256);
+    expect(cnt.maxNoticesPerIssuerWindow).toBe(32);
+    expect(cnt.noticeWindowSecs).toBe(3600);
+    expect(cnt.pushesOnceAndMarksNoticedInSameBatch).toBe(true);
+    expect(cnt.covertOperationsPushNothingMatchingLens).toBe(true);
+    expect(cnt.neverRevealsObjectiveStakesRosterOrBond).toBe(true);
+    expect(cnt.rules).toHaveLength(3);
+    expect(cnt.checkPlansCommand).toBe("+sortie/plans");
+    expect(cnt.checkCoopCommand).toBe("+coop");
+    expect(cnt.checkCrewCommand).toBe("+sortie/crew");
+
+    // 2. Housing Offline Private Notice Queue & Reconnect Drain
+    const hnt = buildHousingOfflineNoticeQueueRulesAdvisor({});
+    expect(hnt.status).toBe("housing_offline_notice_queue_rules_ready");
+    expect(hnt.maxPendingNoticesPerObject).toBe(32);
+    expect(hnt.maxNoticeBytes).toBe(240);
+    expect(hnt.deduplicatesIdenticalQueuedLines).toBe(true);
+    expect(hnt.utf8CharBoundaryClamping).toBe(true);
+    expect(hnt.deletesDocumentOnConnectedDeliveryLeavingZeroHusks).toBe(true);
+    expect(hnt.rules).toHaveLength(3);
+    expect(hnt.checkCreditCommand).toBe("+credit");
+    expect(hnt.checkCoopCommand).toBe("+coop");
+    expect(hnt.checkShipCommand).toBe("+ship");
   });
 });

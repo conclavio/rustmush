@@ -36607,6 +36607,51 @@ namespace TacSim.UI
             plan.Rules.Add(new CampaignOperationsTickRuleRow { Id = "one_consumer_per_op_paused_skip_and_dual_cursor_persistence", Label = "One Consumer/Op/Fire, Paused-Subject Skip & Dual-Cursor Meta Persistence", ValueText = "Max 1 consumer/op/fire · Paused ops skip cleanly · Persists campaign_meta on cursor move", Detail = "Resolving operations advance at most one idempotent consumer per fire, paused operations skip without starving neighboring fan-out, and campaign_meta persists whenever either the operations or recovery cursor moves." });
             return plan;
         }
+
+        public static CampaignDefenderNoticeRulesPlan BuildCampaignDefenderNoticeRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignDefenderNoticeRulesPlan
+            {
+                MaxNoticeRecipients = 256,
+                MaxNoticesPerIssuerWindow = 32,
+                NoticeWindowSecs = 3600,
+                PushesOnceAndMarksNoticedInSameBatch = true,
+                CovertOperationsPushNothingMatchingLens = true,
+                NeverRevealsObjectiveStakesRosterOrBond = true,
+                Status = "campaign_defender_notice_rules_ready",
+                StatusLabel = "Max 256 Defenders · 32/Hr Issuer Cap · Lens-Only · Covert Silent · Once-Only Batch",
+                AdvisoryNote = "Campaign defender notices push once per activated operation to at most 256 live defenders (32/hour cap per non-staff issuer), delivering only the window notice lens while keeping covert ops silent and hiding objectives, stakes, rosters, and bonds.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoopCommand = "+coop",
+                CheckCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new CampaignDefenderNoticeRuleRow { Id = "pushes_once_on_activation_and_marks_noticed_atomically", Label = "Pushes Once On Activation (Max 256 Defenders) & Marks Noticed Atomically", ValueText = "Max 256 recipients/op · Live players & active Org members · Never tells attacker", Detail = "Once an operation activates and freezes its terms, the tick pushes one notice to up to 256 eligible live defenders (expanding defender organizations to active members, excluding the attacker) and marks runtime.noticed in the same batch." });
+            plan.Rules.Add(new CampaignDefenderNoticeRuleRow { Id = "lens_only_payload_never_leaks_objective_stakes_roster_bond_or_covert_ops", Label = "Notice Lens Never Leaks Objective, Stakes, Roster, Bond Or Covert Operations", ValueText = "Window timing & announced issuer only · Covert ops push zero lines", Detail = "Defender letters render strictly the notice lens (window open countdown, length, and issuer only if announced), pushing nothing for covert operations and never disclosing objectives, stakes, rosters, or bonds." });
+            plan.Rules.Add(new CampaignDefenderNoticeRuleRow { Id = "per_issuer_volume_cap_and_composition_seam_delivery", Label = "Per-Issuer Rate Cap (32 Notices / 3,600 s) & DefenderNotice Composition Seam", ValueText = "Max 32 deliveries/hour per non-staff issuer · Cooldown guard · DefenderNotice seam", Detail = "Non-staff object issuers are capped at 32 defender deliveries per 3,600-second window with per-recipient cooldowns, routing through the composed DefenderNotice seam (or direct system line when unwired)." });
+            return plan;
+        }
+
+        public static HousingOfflineNoticeQueueRulesPlan BuildHousingOfflineNoticeQueueRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingOfflineNoticeQueueRulesPlan
+            {
+                MaxPendingNoticesPerObject = 32,
+                MaxNoticeBytes = 240,
+                DeduplicatesIdenticalQueuedLines = true,
+                Utf8CharBoundaryClamping = true,
+                DeletesDocumentOnConnectedDeliveryLeavingZeroHusks = true,
+                Status = "housing_offline_notice_queue_rules_ready",
+                StatusLabel = "Max 32 Queued FIFO · 240 B Clamped · Deduped · Deletes Doc On Reconnect",
+                AdvisoryNote = "Housing queues offline private notices in a deduplicated 32-entry FIFO capped at 240 bytes per line on safe character boundaries, delivering them live when connected and deleting the KV document cleanly upon reconnect drain.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new HousingOfflineNoticeQueueRuleRow { Id = "bounded_thirty_two_line_fifo_queue_and_char_boundary_clamping", Label = "Bounded 32-Line FIFO Offline Queue & 240-Byte Safe Character Clamping", ValueText = "Max 32 pending notices/character · Max 240 B/line · Drops oldest on overflow", Detail = "Offline housing notices queue durably up to 32 entries per object (dropping the oldest entry FIFO on overflow) and clamp lines at 240 bytes along valid character boundaries so stored notices always round-trip." });
+            plan.Rules.Add(new HousingOfflineNoticeQueueRuleRow { Id = "deduplication_stops_retry_spam_while_connected_tenants_get_live_delivery", Label = "Deduplicates Identical Queued Lines While Connected Tenants Receive Live", ValueText = "Duplicate pending text ignored · Connected -> direct line · Offline -> durable queue", Detail = "Identical lines already pending in an offline tenant's queue are ignored as retries rather than news, while connected tenants receive housing notices immediately with zero silent drop path." });
+            plan.Rules.Add(new HousingOfflineNoticeQueueRuleRow { Id = "connected_hook_drains_notices_once_and_deletes_kv_document", Label = "Reconnect Hook Renders Queued Notices Once & Deletes Document Cleanly", ValueText = "Delivered once on Connected · Deletes KV doc · Zero empty husk retention", Detail = "When a tenant reconnects, housing renders every queued notice once with a count header and deletes the KV document completely so characters with no pending notices leave zero empty store husks." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53912,5 +53957,54 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class CampaignDefenderNoticeRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignDefenderNoticeRulesPlan
+    {
+        public int MaxNoticeRecipients = 256;
+        public int MaxNoticesPerIssuerWindow = 32;
+        public int NoticeWindowSecs = 3600;
+        public bool PushesOnceAndMarksNoticedInSameBatch = true;
+        public bool CovertOperationsPushNothingMatchingLens = true;
+        public bool NeverRevealsObjectiveStakesRosterOrBond = true;
+        public List<CampaignDefenderNoticeRuleRow> Rules { get; } = new List<CampaignDefenderNoticeRuleRow>();
+        public string Status = "campaign_defender_notice_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoopCommand = "+coop";
+        public string CheckCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class HousingOfflineNoticeQueueRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingOfflineNoticeQueueRulesPlan
+    {
+        public int MaxPendingNoticesPerObject = 32;
+        public int MaxNoticeBytes = 240;
+        public bool DeduplicatesIdenticalQueuedLines = true;
+        public bool Utf8CharBoundaryClamping = true;
+        public bool DeletesDocumentOnConnectedDeliveryLeavingZeroHusks = true;
+        public List<HousingOfflineNoticeQueueRuleRow> Rules { get; } = new List<HousingOfflineNoticeQueueRuleRow>();
+        public string Status = "housing_offline_notice_queue_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckShipCommand = "+ship";
     }
 }
