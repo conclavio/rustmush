@@ -684,6 +684,8 @@
     buildEconomyUnitAuthorityFactsRulesAdvisor,
     buildEconomyDeclaredCadenceRulesAdvisor,
     buildEconomyMindHolderScopeRulesAdvisor,
+    buildEconomyCheckpointDriftRulesAdvisor,
+    buildInventoryIndivisibleLotHoldRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4648,6 +4650,12 @@
   );
   const liveEconomyMindHolderScopeRules = $derived(
     buildEconomyMindHolderScopeRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyCheckpointDriftRules = $derived(
+    buildEconomyCheckpointDriftRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryIndivisibleLotHoldRules = $derived(
+    buildInventoryIndivisibleLotHoldRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26271,6 +26279,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyMindHolderScopeRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Economy Journal Checkpoints &amp; Write-Time Drift Freeze (Format 4 · 10k Entries)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyCheckpointDriftRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCheckpointDriftRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCheckpointDriftRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy format 4 checkpoints 10000 entry cadence 25000 rows per immutable part bloom filter parts first write and write time shadow drift economy freeze">
+                  <div class="order-card-head">
+                    <strong>Journal Checkpoints</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyCheckpointDriftRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyCheckpointDriftRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Indivisible Parts &amp; Exclusive Exact-Lot Hold Custody (1 Holder/Lot · 96B)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryIndivisibleLotHoldRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryIndivisibleLotHoldRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryIndivisibleLotHoldRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="indivisible part lots refusing split merge dissolve exclusive single holder lot hold in 96 ascii bytes exact input refusal and exact lot id relocation">
+                  <div class="order-card-head">
+                    <strong>Indivisible Lot Holds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryIndivisibleLotHoldRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryIndivisibleLotHoldRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

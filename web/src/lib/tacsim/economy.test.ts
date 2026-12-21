@@ -609,6 +609,8 @@ import {
   buildEconomyUnitAuthorityFactsRulesAdvisor,
   buildEconomyDeclaredCadenceRulesAdvisor,
   buildEconomyMindHolderScopeRulesAdvisor,
+  buildEconomyCheckpointDriftRulesAdvisor,
+  buildInventoryIndivisibleLotHoldRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13597,5 +13599,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hld.checkMindsCommand).toBe("+minds");
     expect(hld.checkCoopCommand).toBe("+coop");
     expect(hld.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave ZC: exposes Economy Journal Checkpoints/Drift Freeze and Indivisible Parts/Lot Hold rules", () => {
+    // 1. Economy Journal Checkpoints, Bloom Parts & Write-Time Drift Freeze
+    const chk = buildEconomyCheckpointDriftRulesAdvisor({});
+    expect(chk.status).toBe("economy_checkpoint_drift_rules_ready");
+    expect(chk.checkpointFormat).toBe(4);
+    expect(chk.checkpointHashDomain).toBe("rustmush.economy.checkpoint.v1");
+    expect(chk.maxPartRows).toBe(25000);
+    expect(chk.defaultCheckpointEveryEntries).toBe(10000);
+    expect(chk.checkpointIsNeverAuthorityInvalidReplaysWholeJournal).toBe(true);
+    expect(chk.writtenPartsFirstHeadLastWithOrphanGc).toBe(true);
+    expect(chk.writeTimeShadowDriftFreezesEconomy).toBe(true);
+    expect(chk.rules).toHaveLength(3);
+    expect(chk.checkCreditCommand).toBe("+credit");
+    expect(chk.checkMarketCommand).toBe("+market");
+    expect(chk.checkCoopCommand).toBe("+coop");
+
+    // 2. Indivisible Parts & Exclusive Exact-Lot Hold Custody
+    const lhd = buildInventoryIndivisibleLotHoldRulesAdvisor({});
+    expect(lhd.status).toBe("inventory_indivisible_lot_hold_rules_ready");
+    expect(lhd.maxHolderBytes).toBe(96);
+    expect(lhd.refusedDivisibleOpsCount).toBe(3);
+    expect(lhd.exclusiveHolderOpsCount).toBe(3);
+    expect(lhd.maxHoldersPerLot).toBe(1);
+    expect(lhd.ordinaryLotVerbsRefuseHeldLotWithExactInput).toBe(true);
+    expect(lhd.relocateHeldPreservesExactLotIdForBuyer).toBe(true);
+    expect(lhd.rules).toHaveLength(3);
+    expect(lhd.checkBayCommand).toBe("+bay ship");
+    expect(lhd.checkMarketCommand).toBe("+market");
+    expect(lhd.checkShipCommand).toBe("+ship");
   });
 });

@@ -3040,6 +3040,12 @@ namespace TacSim.UI
         private Button _ecoHldMindsBtn;
         private Button _ecoHldCoopBtn;
         private Button _ecoHldCreditBtn;
+        private Button _ecoChkCreditBtn;
+        private Button _ecoChkMarketBtn;
+        private Button _ecoChkCoopBtn;
+        private Button _invLhdBayBtn;
+        private Button _invLhdMarketBtn;
+        private Button _invLhdShipBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3100,6 +3106,8 @@ namespace TacSim.UI
         public EconomyUnitAuthorityFactsRulesPlan LatestEconomyUnitAuthorityFactsRules { get; private set; }
         public EconomyDeclaredCadenceRulesPlan LatestEconomyDeclaredCadenceRules { get; private set; }
         public EconomyMindHolderScopeRulesPlan LatestEconomyMindHolderScopeRules { get; private set; }
+        public EconomyCheckpointDriftRulesPlan LatestEconomyCheckpointDriftRules { get; private set; }
+        public InventoryIndivisibleLotHoldRulesPlan LatestInventoryIndivisibleLotHoldRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5930,6 +5938,12 @@ namespace TacSim.UI
                 "eco_hld_minds" => _ecoHldMindsBtn,
                 "eco_hld_coop" => _ecoHldCoopBtn,
                 "eco_hld_credit" => _ecoHldCreditBtn,
+                "eco_chk_credit" => _ecoChkCreditBtn,
+                "eco_chk_market" => _ecoChkMarketBtn,
+                "eco_chk_coop" => _ecoChkCoopBtn,
+                "inv_lhd_bay" => _invLhdBayBtn,
+                "inv_lhd_market" => _invLhdMarketBtn,
+                "inv_lhd_ship" => _invLhdShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9449,6 +9463,14 @@ namespace TacSim.UI
             _ecoHldMindsBtn = null;
             _ecoHldCoopBtn = null;
             _ecoHldCreditBtn = null;
+            LatestEconomyCheckpointDriftRules = null;
+            LatestInventoryIndivisibleLotHoldRules = null;
+            _ecoChkCreditBtn = null;
+            _ecoChkMarketBtn = null;
+            _ecoChkCoopBtn = null;
+            _invLhdBayBtn = null;
+            _invLhdMarketBtn = null;
+            _invLhdShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16495,6 +16517,14 @@ namespace TacSim.UI
             _ecoHldMindsBtn = null;
             _ecoHldCoopBtn = null;
             _ecoHldCreditBtn = null;
+            LatestEconomyCheckpointDriftRules = null;
+            LatestInventoryIndivisibleLotHoldRules = null;
+            _ecoChkCreditBtn = null;
+            _ecoChkMarketBtn = null;
+            _ecoChkCoopBtn = null;
+            _invLhdBayBtn = null;
+            _invLhdMarketBtn = null;
+            _invLhdShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -27179,6 +27209,36 @@ namespace TacSim.UI
                 SetRect(_ecoHldCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ecoHldCreditBtn = CreateButton(hldcZb.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hldCreditCmdZb));
                 SetRect(_ecoHldCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEconomyCheckpointDriftRules = TacSimEconomyParsers.BuildEconomyCheckpointDriftRulesAdvisor(tradeForIndustry);
+                var chkZc = LatestEconomyCheckpointDriftRules;
+                var chkcZc = CreateCardRow(_industryOrderCardsRoot, "EconomyCheckpointDriftRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var chklZc = CreateText(chkcZc.transform, $"[CHECKPOINT: {chkZc.StatusLabel}] {chkZc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(chklZc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string chkCreditCmdZc = chkZc.CheckCreditCommand;
+                string chkMarketCmdZc = chkZc.CheckMarketCommand;
+                string chkCoopCmdZc = chkZc.CheckCoopCommand;
+                _ecoChkCreditBtn = CreateButton(chkcZc.transform, "CREDIT", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(chkCreditCmdZc));
+                SetRect(_ecoChkCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ecoChkMarketBtn = CreateButton(chkcZc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(chkMarketCmdZc));
+                SetRect(_ecoChkMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ecoChkCoopBtn = CreateButton(chkcZc.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(chkCoopCmdZc));
+                SetRect(_ecoChkCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestInventoryIndivisibleLotHoldRules = TacSimEconomyParsers.BuildInventoryIndivisibleLotHoldRulesAdvisor(tradeForIndustry);
+                var lhdZc = LatestInventoryIndivisibleLotHoldRules;
+                var lhdcZc = CreateCardRow(_industryOrderCardsRoot, "InventoryIndivisibleLotHoldRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var lhdlZc = CreateText(lhdcZc.transform, $"[LOT HOLD: {lhdZc.StatusLabel}] {lhdZc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lhdlZc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string lhdBayCmdZc = lhdZc.CheckBayCommand;
+                string lhdMarketCmdZc = lhdZc.CheckMarketCommand;
+                string lhdShipCmdZc = lhdZc.CheckShipCommand;
+                _invLhdBayBtn = CreateButton(lhdcZc.transform, "BAY", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(lhdBayCmdZc));
+                SetRect(_invLhdBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _invLhdMarketBtn = CreateButton(lhdcZc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lhdMarketCmdZc));
+                SetRect(_invLhdMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _invLhdShipBtn = CreateButton(lhdcZc.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lhdShipCmdZc));
+                SetRect(_invLhdShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

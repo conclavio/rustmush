@@ -35331,6 +35331,53 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyMindHolderScopeRuleRow { Id = "strict_payer_scope_fits_enforces_personal_unscoped_vs_org_active_treasury", Label = "Payer Scope Rule Separates Personal Accounts From Active Org Treasuries", ValueText = "Character pays unscoped account only · Organization pays own Active scope treasury only", Detail = "payer_scope_fits enforces strict funding hygiene: personal character buyers must pay from an unscoped personal account, while organization buyers must pay from an account bound to one of their own Active scopes." });
             return plan;
         }
+
+        public static EconomyCheckpointDriftRulesPlan BuildEconomyCheckpointDriftRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyCheckpointDriftRulesPlan
+            {
+                CheckpointFormat = 4,
+                CheckpointHashDomain = "rustmush.economy.checkpoint.v1",
+                MaxPartRows = 25000,
+                DefaultCheckpointEveryEntries = 10000,
+                CheckpointIsNeverAuthorityInvalidReplaysWholeJournal = true,
+                WrittenPartsFirstHeadLastWithOrphanGc = true,
+                WriteTimeShadowDriftFreezesEconomy = true,
+                Status = "economy_checkpoint_drift_rules_ready",
+                StatusLabel = "Format 4 · 10,000-Entry Cadence · 25,000 Rows/Part · Parts-First · Drift Freezes Economy",
+                AdvisoryNote = "Economy format-4 checkpoints run every 10,000 journal entries (max 25,000 rows per immutable part + bloom filter, parts written before head) purely as boot accelerators—invalid checkpoints replay whole and any write-time shadow drift immediately freezes the economy.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyCheckpointDriftRuleRow { Id = "format_4_checkpoints_accelerate_boot_without_ever_becoming_authority", Label = "Format-4 Checkpoints Accelerate Boot Without Ever Replacing Journal Truth", ValueText = "Format 4 (exact title lineage) · Every 10,000 entries · Max 25,000 rows/part · Invalid replays whole", Detail = "Checkpoints persist the hash-validated journal fold under rustmush.economy.checkpoint.v1 every 10,000 entries (up to 25,000 rows per immutable idem part plus a bloom key filter); invalid or format-3 checkpoints are ignored and replayed whole." });
+            plan.Rules.Add(new EconomyCheckpointDriftRuleRow { Id = "parts_first_head_last_write_order_and_immutable_part_inheritance", Label = "Parts-First, Head-Last Writes & Immutable Part Inheritance Prevent Tearing", ValueText = "Immutable idem & bloom parts written before checkpoint:{seq} head · Crashed orphans swept next write", Detail = "Checkpoints inherit existing immutable parts by SHA-256 and write only new ranges before committing the head document last so any crash leaves unreferenced parts cleanly swept on the next checkpoint." });
+            plan.Rules.Add(new EconomyCheckpointDriftRuleRow { Id = "write_time_shadow_drift_check_freezes_economy_before_persisting_corrupt_fold", Label = "Write-Time Journal-Shadow Drift Check Freezes Economy Before Persisting", ValueText = "Compares every account, title & hold projection against shadow · Mismatch writes nothing & freezes", Detail = "Before writing any checkpoint, every account, title, and reservation projection is compared against the live journal shadow; any mismatch aborts the write, logs an error, and immediately freezes the economy." });
+            return plan;
+        }
+
+        public static InventoryIndivisibleLotHoldRulesPlan BuildInventoryIndivisibleLotHoldRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryIndivisibleLotHoldRulesPlan
+            {
+                MaxHolderBytes = 96,
+                RefusedDivisibleOpsCount = 3,
+                ExclusiveHolderOpsCount = 3,
+                MaxHoldersPerLot = 1,
+                OrdinaryLotVerbsRefuseHeldLotWithExactInput = true,
+                RelocateHeldPreservesExactLotIdForBuyer = true,
+                Status = "inventory_indivisible_lot_hold_rules_ready",
+                StatusLabel = "Indivisible Parts (No Split/Merge/Dissolve) · 1 Holder/Lot (96B) · Exact-ID Relocate",
+                AdvisoryNote = "Indivisible part lots refuse split, merge, and dissolve across their full lifecycle, while exclusive lot-keyed holds (1 holder per lot, 1..=96B ASCII) block ordinary verbs with ExactInput so only the holder can release, relocate preserving exact LotId, or consume.",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new InventoryIndivisibleLotHoldRuleRow { Id = "indivisible_parts_refuse_split_merge_and_dissolve_across_entire_lifecycle", Label = "Indivisible Parts Stay One Identified Lot From Birth to Fit or Scrap", ValueText = "3 refused ops (split, merge, dissolve -> Indivisible) · Composition-owned IndivisibleGoods seam", Detail = "Goods marked indivisible (such as ship and rig parts) remain one identified lot from creation until fitted or scrapped, refusing split, merge, and dissolve with InventoryError::Indivisible across all verbs." });
+            plan.Rules.Add(new InventoryIndivisibleLotHoldRuleRow { Id = "lot_keyed_exclusive_hold_caps_one_holder_per_lot_in_96_ascii_bytes", Label = "Lot-Keyed Exclusive Hold Allows At Most 1 Holder Per Lot (1..=96B ASCII)", ValueText = "Max 1 holder/lot · 1..=96 ASCII-byte holder key · Ordinary verbs refuse held lots (ExactInput)", Detail = "Holding an exact lot for a market listing or refit order keys custody directly by LotId (format 1, 1..=96 ASCII-byte holder) so at most one holder can claim a lot and every ordinary inventory verb refuses it." });
+            plan.Rules.Add(new InventoryIndivisibleLotHoldRuleRow { Id = "only_matching_holder_may_release_relocate_or_consume_held_lot", Label = "Only Matching Holder May Release, Relocate (Same ID) or Consume Held Lot", ValueText = "3 holder-only ops (release_lot, relocate_held, consume_held) · Relocate preserves exact LotId", Detail = "No external path can steal or split a held lot: only the recorded holder may release it in place, relocate it to a buyer preserving its exact LotId on sale, or consume it during component fitting." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51252,5 +51299,56 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoopCommand = "+coop";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class EconomyCheckpointDriftRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyCheckpointDriftRulesPlan
+    {
+        public int CheckpointFormat = 4;
+        public string CheckpointHashDomain = "rustmush.economy.checkpoint.v1";
+        public int MaxPartRows = 25000;
+        public int DefaultCheckpointEveryEntries = 10000;
+        public bool CheckpointIsNeverAuthorityInvalidReplaysWholeJournal = true;
+        public bool WrittenPartsFirstHeadLastWithOrphanGc = true;
+        public bool WriteTimeShadowDriftFreezesEconomy = true;
+        public List<EconomyCheckpointDriftRuleRow> Rules { get; } = new List<EconomyCheckpointDriftRuleRow>();
+        public string Status = "economy_checkpoint_drift_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class InventoryIndivisibleLotHoldRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryIndivisibleLotHoldRulesPlan
+    {
+        public int MaxHolderBytes = 96;
+        public int RefusedDivisibleOpsCount = 3;
+        public int ExclusiveHolderOpsCount = 3;
+        public int MaxHoldersPerLot = 1;
+        public bool OrdinaryLotVerbsRefuseHeldLotWithExactInput = true;
+        public bool RelocateHeldPreservesExactLotIdForBuyer = true;
+        public List<InventoryIndivisibleLotHoldRuleRow> Rules { get; } = new List<InventoryIndivisibleLotHoldRuleRow>();
+        public string Status = "inventory_indivisible_lot_hold_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
     }
 }
