@@ -1116,6 +1116,10 @@ namespace TacSim.UI
             return root.ToPrettyJson();
         }
 
+        /// <summary>
+        /// Restore a workspace from a snapshot. It takes any number of files, as ExportSnapshotJson
+        /// writes them: only a pull request has a limit, and the payload gate holds that one.
+        /// </summary>
         public bool ImportSnapshotJson(string rawJson, out int restoredCount, out string error)
         {
             restoredCount = 0;
@@ -1141,11 +1145,6 @@ namespace TacSim.UI
                 return false;
             }
             var arr = parsed["files"].AsArray();
-            if (arr.Count > 32)
-            {
-                error = "Workspace snapshot exceeds maximum 32 staged files.";
-                return false;
-            }
             var next = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
             for (int i = 0; i < arr.Count; i++)
             {

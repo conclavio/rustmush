@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import ContentStudio from "./ContentStudio.svelte";
 import type { ContentStudioRequest, ContentStudioResponse, JsonValue } from "$lib/proto";
@@ -299,5 +299,72 @@ describe("ContentStudio.svelte", () => {
     first.unmount();
     render(ContentStudio, { props: { app: makeFakeApp(client) } });
     await waitFor(() => expect(screen.getByText(/Workspace & PR \(1\)/)).toBeTruthy());
+  });
+
+  // --- 53a, unit CS.7: the workspace keeps the author's work ---
+
+  const AUTOSAVE_KEY = "rustmush.content_studio.workspace_autosave.v1";
+
+  const answerReads = (docs: Record<string, [string, JsonValue]>, catalog: JsonValue = SAMPLE_CATALOG) =>
+    (req: ContentStudioRequest): ContentStudioResponse | null => {
+      if (req.op === "catalog") return { status: "catalog", catalog };
+      if (req.op !== "read") return null;
+      const doc = docs[req.id];
+      if (!doc) return { status: "error", code: "not_found", message: `Unknown document ${req.id}.` };
+      return {
+        status: "document", id: req.id, repo_path: doc[0], content: doc[1], latched_version: 1, retired: false,
+      };
+    };
+  const SAMPLE_DOCS: Record<string, [string, JsonValue]> = {
+    "tacsim.crew.ceres": ["crew/ceres.json", CREW_DOC],
+    "tacsim.pack.corvette": ["units/corvette.json", UNIT_DOC],
+  };
+  const rawEditor = (): HTMLTextAreaElement =>
+    document.querySelector("textarea.json-textarea") as HTMLTextAreaElement;
+  const crewNamed = (name: string): string => JSON.stringify(CREW_DOC, null, 2).replace('"Kessler"', JSON.stringify(name));
+  const openRawCrew = async (client: FakeStudioClient): Promise<void> => {
+    render(ContentStudio, { props: { app: makeFakeApp(client) } });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Download for Repo (crew/ceres.json)" })).toBeTruthy(),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Show Raw JSON" }));
+  };
+  const stagedInStorage = (): Array<{ id: string; checked: boolean; currentDoc: JsonValue; baselineDoc: JsonValue | null }> =>
+    JSON.parse(globalThis.localStorage.getItem(AUTOSAVE_KEY) ?? '{"files":[]}').files;
+
+  it("B-046: keeps a saved workspace that it cannot read, and says so", async () => {
+    globalThis.localStorage.setItem(AUTOSAVE_KEY, '{"files": [{"id": "half a sna');
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    expect(screen.getByRole("alert").textContent).toContain("could not be restored");
+
+    // The next edit saves its own workspace, and the old text is still there.
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Second") } });
+    expect(stagedInStorage()).toHaveLength(1);
+    const kept = Object.keys(globalThis.localStorage).filter((k) => k.startsWith(`${AUTOSAVE_KEY}.unreadable.`));
+    expect(kept).toHaveLength(1);
+    expect(globalThis.localStorage.getItem(kept[0]!)).toBe('{"files": [{"id": "half a sna');
+
+    await fireEvent.click(screen.getByRole("button", { name: "Discard Saved Text" }));
+    expect(globalThis.localStorage.getItem(kept[0]!)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("B-046: says when the browser cannot save the workspace", async () => {
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("The quota has been exceeded.");
+    });
+    try {
+      await fireEvent.input(rawEditor(), { target: { value: crewNamed("Second") } });
+      expect(screen.getByRole("alert").textContent).toContain("quota has been exceeded");
+    } finally {
+      full.mockRestore();
+    }
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Third") } });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

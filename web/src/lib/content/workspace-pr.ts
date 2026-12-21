@@ -597,7 +597,11 @@ export class ContentWorkspace {
     )}\n`;
   }
 
-  /** Restore a staged multi-file workspace from a portable JSON snapshot. */
+  /**
+   * Restore a staged multi-file workspace from a portable JSON snapshot. It takes any number of
+   * files, as `exportSnapshotJson` writes them: only a pull request has a limit, and the payload
+   * gate holds that one.
+   */
   importSnapshotJson(rawJson: string): { ok: true; count: number } | { ok: false; error: string } {
     try {
       const parsed = JSON.parse(rawJson) as Record<string, unknown>;
@@ -608,9 +612,6 @@ export class ContentWorkspace {
         !Array.isArray(parsed.files)
       ) {
         return { ok: false, error: "Invalid workspace snapshot format (expected schema 1 files array)." };
-      }
-      if (parsed.files.length > 32) {
-        return { ok: false, error: "Workspace snapshot exceeds maximum 32 staged files." };
       }
       const next = new Map<string, StagedWorkspaceFile>();
       for (const raw of parsed.files) {

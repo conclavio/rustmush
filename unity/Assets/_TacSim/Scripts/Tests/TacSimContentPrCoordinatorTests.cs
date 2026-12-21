@@ -334,5 +334,17 @@ namespace TacSim.Tests
             Assert.That(bundle, Does.Not.Contain("baseline_sha256"));
             Assert.That(bundle, Does.Contain("Dray Mk2"));
         }
+
+        [Test]
+        public void B046_SnapshotOfMoreThan32FilesIsRestored()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            for (int i = 0; i < 40; i++)
+                ws.StageEdit($"tacsim.pack.p{i}", $"units/p{i}.json", JsonNode.Parse(@"{""n"":0}"), JsonNode.Parse(@"{""n"":1}"));
+            var restored = new ContentWorkspaceChangeSet();
+            Assert.IsTrue(restored.ImportSnapshotJson(ws.ExportSnapshotJson(), out int count, out string error), error);
+            Assert.AreEqual(40, count);
+            Assert.AreEqual(ws.ExportSnapshotJson(), restored.ExportSnapshotJson());
+        }
     }
 }

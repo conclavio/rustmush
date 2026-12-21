@@ -78,6 +78,9 @@
   let publishing = $state<boolean>(false);
   let statusMessage = $state<string>("");
   let errorMessage = $state<string>("");
+  let autosaveError = $state<string>("");
+  // A saved workspace that could not be restored: why, and the browser storage key that holds it.
+  let unreadableAutosave = $state<{ key: string; reason: string } | null>(null);
   let refusals = $state<string[]>([]);
   let computedDigest = $state<string | null>(null);
   let cascadePacks = $state<JsonValue[]>([]);
@@ -263,6 +266,7 @@
     syncWorkspaceSnapshot();
     const restoredSelected = selectedPackId ? workspace.get(selectedPackId) : null;
     if (restoredSelected) {
+      baselineJson = restoredSelected.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(restoredSelected.currentDoc)) as JsonValue;
       rawEditorText = JSON.stringify(restoredSelected.currentDoc, null, 2);
       latchedVersion = restoredSelected.latchedVersion;
@@ -528,20 +532,58 @@
     return true;
   }
 
-  onMount(() => {
-    // B-116: auto-restore prior autosaved workspace on reload before loading initial document.
+  /** B-116: take up the workspace that the last session saved, before the first document loads. */
+  function restoreAutosavedWorkspace(): void {
+    let autosaved: string | null = null;
     try {
-      const autosaved = globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY);
-      if (autosaved) {
-        const restored = workspace.importSnapshotJson(autosaved);
-        if (restored.ok && restored.count > 0) {
-          stagedFiles = workspace.list();
-          statusMessage = `Restored ${restored.count} autosaved staged file(s) from previous session.`;
-        }
-      }
+      autosaved = globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY) ?? null;
     } catch {
-      // ignore storage errors in restricted environments
+      // no storage in this browser: the first edit reports that it cannot be saved
     }
+    if (!autosaved) return;
+    const restored = workspace.importSnapshotJson(autosaved);
+    if (restored.ok) {
+      if (restored.count > 0) {
+        stagedFiles = workspace.list();
+        statusMessage = `Restored ${restored.count} autosaved staged file(s) from previous session.`;
+      }
+      return;
+    }
+    // The next edit saves over the autosave key, so the text that could not be read moves away
+    // first. When it cannot be moved it stays, and `syncWorkspaceSnapshot` leaves it alone.
+    let key = `${WORKSPACE_AUTOSAVE_KEY}.unreadable.${Date.now()}`;
+    try {
+      globalThis.localStorage?.setItem(key, autosaved);
+      globalThis.localStorage?.removeItem(WORKSPACE_AUTOSAVE_KEY);
+    } catch {
+      key = WORKSPACE_AUTOSAVE_KEY;
+    }
+    unreadableAutosave = { key, reason: restored.error };
+  }
+
+  function downloadUnreadableAutosave(): void {
+    if (!unreadableAutosave) return;
+    try {
+      const text = globalThis.localStorage?.getItem(unreadableAutosave.key);
+      if (text) downloadFile("content-studio-workspace.unreadable.json", text);
+    } catch (err) {
+      errorMessage = err instanceof Error ? err.message : "Browser storage cannot be read.";
+    }
+  }
+
+  function discardUnreadableAutosave(): void {
+    if (!unreadableAutosave) return;
+    try {
+      globalThis.localStorage?.removeItem(unreadableAutosave.key);
+    } catch {
+      // nothing is left to discard in a browser without storage
+    }
+    unreadableAutosave = null;
+    syncWorkspaceSnapshot();
+  }
+
+  onMount(() => {
+    restoreAutosavedWorkspace();
     rpc = new ContentStudioRpc(app.client);
     void refreshCatalogAndLoad("tacsim.crew.ceres");
     return () => {
@@ -626,14 +668,20 @@
 
   function syncWorkspaceSnapshot(): void {
     stagedFiles = workspace.list();
+    if (unreadableAutosave?.key === WORKSPACE_AUTOSAVE_KEY) {
+      autosaveError = "";
+      return;
+    }
     try {
+      autosaveError = "";
       if (workspace.size > 0) {
         globalThis.localStorage?.setItem(WORKSPACE_AUTOSAVE_KEY, workspace.exportSnapshotJson());
       } else {
         globalThis.localStorage?.removeItem(WORKSPACE_AUTOSAVE_KEY);
       }
-    } catch {
-      // ignore storage errors in restricted environments
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "storage refused the write";
+      autosaveError = `This browser could not save the workspace (${reason}). A reload would lose ${workspace.size} staged file(s): save a snapshot file from Workspace & PR.`;
     }
   }
 
@@ -1282,6 +1330,19 @@
     </div>
   {/if}
 
+  {#if unreadableAutosave}
+    <div class="banner error" role="alert">
+      The workspace saved in this browser could not be restored: {unreadableAutosave.reason}
+      Its text is kept{unreadableAutosave.key === WORKSPACE_AUTOSAVE_KEY
+        ? ", and new edits are not saved in this browser until you discard it"
+        : ""}.
+      <button type="button" class="small-btn" onclick={downloadUnreadableAutosave}>Download Saved Text</button>
+      <button type="button" class="small-btn" onclick={discardUnreadableAutosave}>Discard Saved Text</button>
+    </div>
+  {/if}
+  {#if autosaveError}
+    <div class="banner error" role="alert">{autosaveError}</div>
+  {/if}
   {#if errorMessage}
     <div class="banner error" role="alert">{errorMessage}</div>
   {/if}

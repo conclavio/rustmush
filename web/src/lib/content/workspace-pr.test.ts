@@ -308,6 +308,18 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     );
   });
 
+  it("B-046: restores every workspace it exports, past the pull request's 32-file limit", () => {
+    const ws = new ContentWorkspace();
+    for (let i = 0; i < 40; i++) {
+      ws.stageEdit(`tacsim.pack.p${i}`, `units/p${i}.json`, { n: i }, { n: i + 1 });
+    }
+    const restored = new ContentWorkspace();
+    expect(restored.importSnapshotJson(ws.exportSnapshotJson())).toEqual({ ok: true, count: 40 });
+    expect(restored.list()).toEqual(ws.list());
+    // The limit still holds where it belongs.
+    expect(verifyPrFilePayloads(restored.buildPrFiles()).readyToSubmit).toBe(false);
+  });
+
   it("verifies PR file payloads, detects security/syntax violations, sanitizes idempotently, and verifies offline PR bundles (PR 240)", () => {
     const signedDoc = JSON.stringify(
       { manifest: { id: "tacsim.pack.test", version: 1, digest: "a".repeat(64) }, entries: {} },
