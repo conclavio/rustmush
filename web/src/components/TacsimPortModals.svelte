@@ -544,6 +544,8 @@
     buildDeliberationCostGuardRulesAdvisor,
     buildMindWorkshopRetirementGateRulesAdvisor,
     buildMindFiledSourceReaderRulesAdvisor,
+    buildSimulatorCenterIdentityLaddersRulesAdvisor,
+    buildArenaAtomicMidFieldJoinRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4088,6 +4090,12 @@
   );
   const liveMindFiledSourceReaderRules = $derived(
     buildMindFiledSourceReaderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimulatorCenterIdentityLaddersRules = $derived(
+    buildSimulatorCenterIdentityLaddersRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaAtomicMidFieldJoinRules = $derived(
+    buildArenaAtomicMidFieldJoinRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22351,6 +22359,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindFiledSourceReaderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Simulator Center 3-Room / 12-Pod Identity Ladders</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimulatorCenterIdentityLaddersRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimulatorCenterIdentityLaddersRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimulatorCenterIdentityLaddersRules.checkQuestCommand)}>
+                      Quests
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="simulator center 3 rooms 12 pods 6 per side 2 identity ladders content latch and arena roster doc and pod maps to team room rules">
+                  <div class="order-card-head">
+                    <strong>Simulator Center</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimulatorCenterIdentityLaddersRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimulatorCenterIdentityLaddersRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Atomic Mid-Field Unit Join &amp; Chebyshev Ring Pad Placement</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaAtomicMidFieldJoinRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaAtomicMidFieldJoinRules.checkCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaAtomicMidFieldJoinRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="atomic mid field unit join host ended ic fields only chebyshev ring placement card gc and clone and swap scripted seal rules">
+                  <div class="order-card-head">
+                    <strong>Atomic Field Join</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaAtomicMidFieldJoinRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaAtomicMidFieldJoinRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

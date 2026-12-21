@@ -51024,3 +51024,129 @@ export function buildMindFiledSourceReaderRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface SimulatorCenterIdentityLaddersRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimulatorCenterIdentityLaddersRulesPlan {
+  centerRoomsCount: number;
+  podsPerSide: number;
+  totalPodEntries: number;
+  identityLaddersCount: number;
+  packEntryIdsReplaceNameMatching: boolean;
+  seatedPodPilotCountsInTeamRoom: boolean;
+  rules: SimulatorCenterIdentityLaddersRuleRow[];
+  status: "simulator_center_identity_ladders_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+  checkQuestCommand: string;
+}
+
+export function buildSimulatorCenterIdentityLaddersRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimulatorCenterIdentityLaddersRulesPlan {
+  const rules: SimulatorCenterIdentityLaddersRuleRow[] = [
+    {
+      id: "three_center_rooms_and_twelve_pods_six_per_side",
+      label: "Three Simulator Center Rooms & Twelve Pods (6 per Side in Fixed Slot Order)",
+      valueText: "3 rooms (lobby, sim_red, sim_blue) · 6 pods/side (12 entries) · fieldable_per_side caps legacy worlds",
+      detail: "The simulator center binds three rooms (simulator lobby, red room, blue room) and twelve pod entries (red 1–6, blue 1–6) in load-bearing slot order; worlds on older packs gracefully cap live seating at their fieldable pod count until upgraded.",
+    },
+    {
+      id: "two_deterministic_identity_ladders_never_name_matching",
+      label: "Two Deterministic Identity Ladders (Content Latch + Arena Roster Doc)",
+      valueText: "Rooms/pods via content latch entry IDs · Tanks via tacsim:arena:<entry> slot roster · Renames never break IDs",
+      detail: "Lifecycle code resolves rooms and pods strictly through content-latched pack entry IDs and resolves arena tanks through the persisted tacsim:arena:<entry> slot-to-object roster document—never by renameable object names.",
+    },
+    {
+      id: "pilot_inside_pod_counts_as_in_team_room",
+      label: "Pilot Inside a Pod Counts as Standing in Its Team Room",
+      valueText: "Pod interior placement maps to parent team room · Enables participant match controls from inside pods",
+      detail: "Because boarding places a pilot inside the pod object rather than directly in the team room, center location resolution maps any pod interior back to its red or blue team room so participant commands stay reachable inside pods.",
+    },
+  ];
+  return {
+    centerRoomsCount: 3,
+    podsPerSide: 6,
+    totalPodEntries: 12,
+    identityLaddersCount: 2,
+    packEntryIdsReplaceNameMatching: true,
+    seatedPodPilotCountsInTeamRoom: true,
+    rules,
+    status: "simulator_center_identity_ladders_rules_ready",
+    statusLabel: "3 Rooms · 12 Pods (6/Side) · 2 ID Ladders (Latch + Roster) · Pod Maps to Team Room",
+    advisoryNote:
+      "The simulator center anchors 3 rooms and 12 pods (6 per side) via 2 deterministic identity ladders (content-latched pack entry IDs for rooms/pods and tacsim:arena:<entry> slot rosters for tanks), never matching by name and treating pilots inside pods as present in their team room.",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+    checkQuestCommand: "+quest",
+  };
+}
+
+export interface ArenaAtomicMidFieldJoinRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaAtomicMidFieldJoinRulesPlan {
+  icHostEndedFieldOnly: boolean;
+  chebyshevRowMajorRingPlacement: boolean;
+  atomicCloneAndSwapLeavesArenaUntouchedOnError: boolean;
+  scriptedSealRequiresRetainedSourceAndNeverVoidsField: boolean;
+  reclaimsUnusedCardsAndClearsWithdrawnTombstone: boolean;
+  rules: ArenaAtomicMidFieldJoinRuleRow[];
+  status: "arena_atomic_mid_field_join_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCrewCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildArenaAtomicMidFieldJoinRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaAtomicMidFieldJoinRulesPlan {
+  const rules: ArenaAtomicMidFieldJoinRuleRow[] = [
+    {
+      id: "ic_host_ended_field_only_never_ooc_match_or_squad",
+      label: "Host-Ended IC Fields Only — Never OOC Matches or Dealt Squads",
+      valueText: "EndCondition::Host + every_class + !all_hostile · Opens party book with standing marks · add_home ramp zones",
+      detail: "Mid-field admission runs exclusively in host-ended IC fields (never OOC elimination matches or dealt lobby squads), opening the arriving party's relation book with standing friendships and marks while letting arriving groups register their carrier ramp via add_home.",
+    },
+    {
+      id: "chebyshev_row_major_ring_free_pose_and_gc_reclaim",
+      label: "Chebyshev Row-Major Ring Placement, Card GC & Tombstone Cleanup",
+      valueText: "Nearest free cell within spread rings (ring 0 outward) · Reclaims unused cards · Clears withdrawn tombstone",
+      detail: "If the requested pad cell is occupied, join scans Chebyshev rings outward in deterministic row-major order up to spread cells, reclaims unreferenced card definitions, and removes any stale withdrawn-plot tombstone when a hull rejoins.",
+    },
+    {
+      id: "atomic_clone_and_swap_scripted_seal_never_voids_field",
+      label: "All-or-Nothing Clone-and-Swap — Failed Scripted Seal Refuses Without Voiding",
+      valueText: "Mutates clone then swaps whole · Refuses scripted seal without retained source · Zero partial state",
+      detail: "Every join and scripted-seal runner installation executes on a cloned Arena before swapping in atomically; any missing source, install error, or full spread refuses cleanly leaving the live field untouched and never voiding the match.",
+    },
+  ];
+  return {
+    icHostEndedFieldOnly: true,
+    chebyshevRowMajorRingPlacement: true,
+    atomicCloneAndSwapLeavesArenaUntouchedOnError: true,
+    scriptedSealRequiresRetainedSourceAndNeverVoidsField: true,
+    reclaimsUnusedCardsAndClearsWithdrawnTombstone: true,
+    rules,
+    status: "arena_atomic_mid_field_join_rules_ready",
+    statusLabel: "Host-Ended IC Fields Only · Chebyshev Ring Pad Search · Card GC · Atomic Clone-and-Swap",
+    advisoryNote:
+      "Mid-field unit admission runs strictly on host-ended IC fields (never OOC matches), placing hulls on the nearest free Chebyshev ring cell, reclaiming unused card definitions, and executing clone-and-swap installs so failed joins or missing scripted sources leave the live field untouched.",
+    checkPlansCommand: "+sortie/plans",
+    checkCrewCommand: "+sortie/crew",
+    checkTvCommand: "+tv",
+  };
+}

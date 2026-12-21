@@ -32001,6 +32001,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MindFiledSourceReaderRuleRow { Id = "synchronous_physical_conn_only_never_queued_or_in_resume_feed", Label = "Synchronous Direct Connection Delivery — Never Queued or Stored in Resume Feed", ValueText = "to_conn(conn) only · Re-verifies (actor, lease) binding · Zero async jobs · Zero session resume caching", Detail = "Source bytes stream synchronously via to_conn strictly to the dispatching physical connection after re-checking its exact (actor, lease) binding; source observations are never queued as background jobs and never enter the actor or session resume feed." });
             return plan;
         }
+
+        public static SimulatorCenterIdentityLaddersRulesPlan BuildSimulatorCenterIdentityLaddersRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimulatorCenterIdentityLaddersRulesPlan
+            {
+                CenterRoomsCount = 3,
+                PodsPerSide = 6,
+                TotalPodEntries = 12,
+                IdentityLaddersCount = 2,
+                PackEntryIdsReplaceNameMatching = true,
+                SeatedPodPilotCountsInTeamRoom = true,
+                Status = "simulator_center_identity_ladders_rules_ready",
+                StatusLabel = "3 Rooms · 12 Pods (6/Side) · 2 ID Ladders (Latch + Roster) · Pod Maps to Team Room",
+                AdvisoryNote = "The simulator center anchors 3 rooms and 12 pods (6 per side) via 2 deterministic identity ladders (content-latched pack entry IDs for rooms/pods and tacsim:arena:<entry> slot rosters for tanks), never matching by name and treating pilots inside pods as present in their team room.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship",
+                CheckQuestCommand = "+quest"
+            };
+            plan.Rules.Add(new SimulatorCenterIdentityLaddersRuleRow { Id = "three_center_rooms_and_twelve_pods_six_per_side", Label = "Three Simulator Center Rooms & Twelve Pods (6 per Side in Fixed Slot Order)", ValueText = "3 rooms (lobby, sim_red, sim_blue) · 6 pods/side (12 entries) · fieldable_per_side caps legacy worlds", Detail = "The simulator center binds three rooms (simulator lobby, red room, blue room) and twelve pod entries (red 1–6, blue 1–6) in load-bearing slot order; worlds on older packs gracefully cap live seating at their fieldable pod count until upgraded." });
+            plan.Rules.Add(new SimulatorCenterIdentityLaddersRuleRow { Id = "two_deterministic_identity_ladders_never_name_matching", Label = "Two Deterministic Identity Ladders (Content Latch + Arena Roster Doc)", ValueText = "Rooms/pods via content latch entry IDs · Tanks via tacsim:arena:<entry> slot roster · Renames never break IDs", Detail = "Lifecycle code resolves rooms and pods strictly through content-latched pack entry IDs and resolves arena tanks through the persisted tacsim:arena:<entry> slot-to-object roster document—never by renameable object names." });
+            plan.Rules.Add(new SimulatorCenterIdentityLaddersRuleRow { Id = "pilot_inside_pod_counts_as_in_team_room", Label = "Pilot Inside a Pod Counts as Standing in Its Team Room", ValueText = "Pod interior placement maps to parent team room · Enables participant match controls from inside pods", Detail = "Because boarding places a pilot inside the pod object rather than directly in the team room, center location resolution maps any pod interior back to its red or blue team room so participant commands stay reachable inside pods." });
+            return plan;
+        }
+
+        public static ArenaAtomicMidFieldJoinRulesPlan BuildArenaAtomicMidFieldJoinRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaAtomicMidFieldJoinRulesPlan
+            {
+                IcHostEndedFieldOnly = true,
+                ChebyshevRowMajorRingPlacement = true,
+                AtomicCloneAndSwapLeavesArenaUntouchedOnError = true,
+                ScriptedSealRequiresRetainedSourceAndNeverVoidsField = true,
+                ReclaimsUnusedCardsAndClearsWithdrawnTombstone = true,
+                Status = "arena_atomic_mid_field_join_rules_ready",
+                StatusLabel = "Host-Ended IC Fields Only · Chebyshev Ring Pad Search · Card GC · Atomic Clone-and-Swap",
+                AdvisoryNote = "Mid-field unit admission runs strictly on host-ended IC fields (never OOC matches), placing hulls on the nearest free Chebyshev ring cell, reclaiming unused card definitions, and executing clone-and-swap installs so failed joins or missing scripted sources leave the live field untouched.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCrewCommand = "+sortie/crew",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ArenaAtomicMidFieldJoinRuleRow { Id = "ic_host_ended_field_only_never_ooc_match_or_squad", Label = "Host-Ended IC Fields Only — Never OOC Matches or Dealt Squads", ValueText = "EndCondition::Host + every_class + !all_hostile · Opens party book with standing marks · add_home ramp zones", Detail = "Mid-field admission runs exclusively in host-ended IC fields (never OOC elimination matches or dealt lobby squads), opening the arriving party's relation book with standing friendships and marks while letting arriving groups register their carrier ramp via add_home." });
+            plan.Rules.Add(new ArenaAtomicMidFieldJoinRuleRow { Id = "chebyshev_row_major_ring_free_pose_and_gc_reclaim", Label = "Chebyshev Row-Major Ring Placement, Card GC & Tombstone Cleanup", ValueText = "Nearest free cell within spread rings (ring 0 outward) · Reclaims unused cards · Clears withdrawn tombstone", Detail = "If the requested pad cell is occupied, join scans Chebyshev rings outward in deterministic row-major order up to spread cells, reclaims unreferenced card definitions, and removes any stale withdrawn-plot tombstone when a hull rejoins." });
+            plan.Rules.Add(new ArenaAtomicMidFieldJoinRuleRow { Id = "atomic_clone_and_swap_scripted_seal_never_voids_field", Label = "All-or-Nothing Clone-and-Swap — Failed Scripted Seal Refuses Without Voiding", ValueText = "Mutates clone then swaps whole · Refuses scripted seal without retained source · Zero partial state", Detail = "Every join and scripted-seal runner installation executes on a cloned Arena before swapping in atomically; any missing source, install error, or full spread refuses cleanly leaving the live field untouched and never voiding the match." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44312,5 +44357,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SimulatorCenterIdentityLaddersRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimulatorCenterIdentityLaddersRulesPlan
+    {
+        public int CenterRoomsCount = 3;
+        public int PodsPerSide = 6;
+        public int TotalPodEntries = 12;
+        public int IdentityLaddersCount = 2;
+        public bool PackEntryIdsReplaceNameMatching = true;
+        public bool SeatedPodPilotCountsInTeamRoom = true;
+        public List<SimulatorCenterIdentityLaddersRuleRow> Rules { get; } = new List<SimulatorCenterIdentityLaddersRuleRow>();
+        public string Status = "simulator_center_identity_ladders_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+        public string CheckQuestCommand = "+quest";
+    }
+
+    public sealed class ArenaAtomicMidFieldJoinRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaAtomicMidFieldJoinRulesPlan
+    {
+        public bool IcHostEndedFieldOnly = true;
+        public bool ChebyshevRowMajorRingPlacement = true;
+        public bool AtomicCloneAndSwapLeavesArenaUntouchedOnError = true;
+        public bool ScriptedSealRequiresRetainedSourceAndNeverVoidsField = true;
+        public bool ReclaimsUnusedCardsAndClearsWithdrawnTombstone = true;
+        public List<ArenaAtomicMidFieldJoinRuleRow> Rules { get; } = new List<ArenaAtomicMidFieldJoinRuleRow>();
+        public string Status = "arena_atomic_mid_field_join_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckTvCommand = "+tv";
     }
 }
