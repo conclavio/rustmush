@@ -34726,6 +34726,57 @@ namespace TacSim.UI
             plan.Rules.Add(new IndustryOreDepositSurveyRuleRow { Id = "claim_tenure_priority_and_pagination_ceilings_with_unified_fact_namespace", Label = "Claim Tenure, Priority & Pagination Caps Across 2 Industry Fact Events", ValueText = "8 claims/subject · Priority 1,000 · 10y claim (1,000y staff) · 128 pages / 64 rows · 4,096 applied markers", Detail = "Mining claims cap at 8 per subject, priority 1,000, 315,360,000s standard term (31,536,000,000s staff cap), 240-byte reasons, 128 list pages of 64 rows, and 4,096 applied idempotency markers across extraction and work-order fact events." });
             return plan;
         }
+
+        public static IndustryBayRefitProviderRulesPlan BuildIndustryBayRefitProviderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryBayRefitProviderRulesPlan
+            {
+                ActionsCount = 6,
+                KernelPinnedPaidActionsCount = 4,
+                CadenceSecs = 3600,
+                MaxWorkUnits = 167,
+                OfferSeconds = 300,
+                MaxBaysPerPolicy = 64,
+                ClockPolicy = "bay.refit",
+                HullLockHeadBlocksLaunchAndSecondBay = true,
+                CancelReleasesAllFourHoldsCleanly = true,
+                Status = "industry_bay_refit_provider_rules_ready",
+                StatusLabel = "6 Actions (4 Paid) · 300s Offer · 3,600s/Unit (Max 167) · 64 Bays · 4-Hold Lock",
+                AdvisoryNote = "Industry bay refits run 6 actions (4 kernel-pinned paid legs) across up to 64 bays per policy on a 3,600s work-unit cadence (max 167 units, 300s offer TTL); accepting locks fee, bay slot, hull head, and part lot, install returns removed parts as new lots, and cancel unwinds all 4 holds.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new IndustryBayRefitProviderRuleRow { Id = "six_bay_refit_actions_with_four_kernel_pinned_paid_legs_and_300s_offer_window", Label = "6 Bay Refit Actions (4 Kernel-Pinned Paid Legs) & 300s Offer Window", ValueText = "6 actions (init, offer, accept, advance, install, cancel) · 300s real-time offer · Max 64 bays/policy", Detail = "Bay refit exposes 6 protocol actions across up to 64 sorted bays per policy: quotes expire after 300 real-time seconds, while accept, advance, install, and cancel run as 4 kernel-pinned authoritative paid actions under the bay.refit clock." });
+            plan.Rules.Add(new IndustryBayRefitProviderRuleRow { Id = "accept_locks_fee_slot_hull_head_and_part_lot_across_167_hourly_work_units", Label = "Accept Locks Fee, Slot, Hull Head & Part Lot Over 167 Hourly Units", ValueText = "3,600s/work unit cadence · Max 167 work units (1 week - 1h) · Hull lock blocks launch & second bay", Detail = "Accepting a refit quote holds the fee, bay slot, hull lock head (blocking launch or entry into another bay), and incoming part lot in bay stores while advancing 1 work unit per 3,600s up to a 167-unit ceiling." });
+            plan.Rules.Add(new IndustryBayRefitProviderRuleRow { Id = "install_swaps_component_returns_removed_part_and_cancel_releases_all_four_holds", Label = "Install Returns Removed Part as New Lot; Cancel Releases All 4 Holds", ValueText = "Atomic component swap + removed part returned to bay stores · Cancel cleanly unwinds all 4 holds", Detail = "Completing install captures the held fee, swaps the component through tactics component_refit, consumes the incoming lot, and returns the removed part to bay stores as a new lot; canceling releases all four holds without stranding parts or hull locks." });
+            return plan;
+        }
+
+        public static MarketDelegatedLotSettlementRulesPlan BuildMarketDelegatedLotSettlementRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketDelegatedLotSettlementRulesPlan
+            {
+                LotOpsCount = 5,
+                PaidLotOpsCount = 3,
+                CustodianLotOpsCount = 2,
+                MaxLotEndpointChoices = 64,
+                MaxLotQuantity = 1000000000,
+                MaxGrade = 100,
+                StrictZeroMintMatterConservation = true,
+                PaidLegsBoundToContractWithDurableReceipts = true,
+                Status = "market_delegated_lot_settlement_rules_ready",
+                StatusLabel = "5 Lot Ops (3 Paid · 2 Custodian) · 64 Endpoints · Zero Mint · Durable Replay Guards",
+                AdvisoryNote = "Market lot settlement runs 5 ops (reserve, release, plus 3 paid contract legs: consume, draw, deliver) across up to 64 endpoints with strict zero-mint matter conservation, deterministic listing holds, and durable draw-receipt or transfer-marker replay guards.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new MarketDelegatedLotSettlementRuleRow { Id = "one_authoritative_market_lot_action_covers_five_ops_with_zero_minting", Label = "One Authoritative Market Lot Action Covers 5 Ops With Zero Minting", ValueText = "5 ops (reserve, consume, release, draw, deliver) · Max 64 endpoints · 1,000,000,000 max lot · Grade 100", Detail = "All physical storefront inventory moves run through one delegated market_lot authoritative action across up to 64 live endpoint choices with zero minting: every sale moves existing matter between endpoints and creates nothing." });
+            plan.Rules.Add(new MarketDelegatedLotSettlementRuleRow { Id = "deterministic_listing_holder_locks_out_seller_unreserve_and_reconciles_crashes", Label = "Deterministic Listing Holder Prevents Seller Pull-Out & Reconciles Crashes", ValueText = "2 custodian ops (reserve, release) · Deterministic listing reservation ID · Sweep reconciles orphans", Detail = "Every lot listing derives its reservation identifier deterministically from listing, endpoint, and commodity under a market-scoped holder so sellers cannot release a live hold out from under buyers and sweeps reconcile crash orphans." });
+            plan.Rules.Add(new MarketDelegatedLotSettlementRuleRow { Id = "three_paid_legs_require_server_authenticated_contracts_and_replay_guards", Label = "3 Paid Legs Bind to Active Paid Contracts With Durable Replay Receipts", ValueText = "3 paid ops (consume, draw, deliver) · market_lot_draws receipt & inventory.transferred marker guards", Detail = "Consume, draw, and standing-bid deliver are projected exclusively over the actor's own paid contracts matching frozen quote terms field for field, writing durable draw receipts or transfer markers as epoch-free replay guards." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49994,5 +50045,60 @@ namespace TacSim.UI
         public string CheckSurveyCommand = "+survey";
         public string CheckWorksCommand = "+works";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class IndustryBayRefitProviderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryBayRefitProviderRulesPlan
+    {
+        public int ActionsCount = 6;
+        public int KernelPinnedPaidActionsCount = 4;
+        public int CadenceSecs = 3600;
+        public int MaxWorkUnits = 167;
+        public int OfferSeconds = 300;
+        public int MaxBaysPerPolicy = 64;
+        public string ClockPolicy = "bay.refit";
+        public bool HullLockHeadBlocksLaunchAndSecondBay = true;
+        public bool CancelReleasesAllFourHoldsCleanly = true;
+        public List<IndustryBayRefitProviderRuleRow> Rules { get; } = new List<IndustryBayRefitProviderRuleRow>();
+        public string Status = "industry_bay_refit_provider_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class MarketDelegatedLotSettlementRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketDelegatedLotSettlementRulesPlan
+    {
+        public int LotOpsCount = 5;
+        public int PaidLotOpsCount = 3;
+        public int CustodianLotOpsCount = 2;
+        public int MaxLotEndpointChoices = 64;
+        public int MaxLotQuantity = 1000000000;
+        public int MaxGrade = 100;
+        public bool StrictZeroMintMatterConservation = true;
+        public bool PaidLegsBoundToContractWithDurableReceipts = true;
+        public List<MarketDelegatedLotSettlementRuleRow> Rules { get; } = new List<MarketDelegatedLotSettlementRuleRow>();
+        public string Status = "market_delegated_lot_settlement_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckCreditCommand = "+credit";
     }
 }

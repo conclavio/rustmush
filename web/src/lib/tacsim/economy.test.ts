@@ -585,6 +585,8 @@ import {
   buildMarketPublicDepthProjectionRulesAdvisor,
   buildMarketStorefrontTapeBoundsRulesAdvisor,
   buildIndustryOreDepositSurveyRulesAdvisor,
+  buildIndustryBayRefitProviderRulesAdvisor,
+  buildMarketDelegatedLotSettlementRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13160,5 +13162,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(dep.checkSurveyCommand).toBe("+survey");
     expect(dep.checkWorksCommand).toBe("+works");
     expect(dep.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave YQ: exposes Industry Bay Refit Protocol/Hull Lock Head and Delegated Market Lot Settlement rules", () => {
+    // 1. Industry Bay Refit Protocol & Hull Lock Head
+    const bay = buildIndustryBayRefitProviderRulesAdvisor({});
+    expect(bay.status).toBe("industry_bay_refit_provider_rules_ready");
+    expect(bay.actionsCount).toBe(6);
+    expect(bay.kernelPinnedPaidActionsCount).toBe(4);
+    expect(bay.cadenceSecs).toBe(3600);
+    expect(bay.maxWorkUnits).toBe(167);
+    expect(bay.offerSeconds).toBe(300);
+    expect(bay.maxBaysPerPolicy).toBe(64);
+    expect(bay.clockPolicy).toBe("bay.refit");
+    expect(bay.hullLockHeadBlocksLaunchAndSecondBay).toBe(true);
+    expect(bay.cancelReleasesAllFourHoldsCleanly).toBe(true);
+    expect(bay.rules).toHaveLength(3);
+    expect(bay.checkBayCommand).toBe("+bay ship");
+    expect(bay.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(bay.checkWorksCommand).toBe("+works");
+
+    // 2. Delegated Market Lot Settlement & Paid Contract Legs
+    const lot = buildMarketDelegatedLotSettlementRulesAdvisor({});
+    expect(lot.status).toBe("market_delegated_lot_settlement_rules_ready");
+    expect(lot.lotOpsCount).toBe(5);
+    expect(lot.paidLotOpsCount).toBe(3);
+    expect(lot.custodianLotOpsCount).toBe(2);
+    expect(lot.maxLotEndpointChoices).toBe(64);
+    expect(lot.maxLotQuantity).toBe(1000000000);
+    expect(lot.maxGrade).toBe(100);
+    expect(lot.strictZeroMintMatterConservation).toBe(true);
+    expect(lot.paidLegsBoundToContractWithDurableReceipts).toBe(true);
+    expect(lot.rules).toHaveLength(3);
+    expect(lot.checkMarketCommand).toBe("+market");
+    expect(lot.checkVendorsCommand).toBe("+market/vendors");
+    expect(lot.checkCreditCommand).toBe("+credit");
   });
 });

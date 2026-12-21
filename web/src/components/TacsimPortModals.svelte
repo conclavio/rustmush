@@ -660,6 +660,8 @@
     buildMarketPublicDepthProjectionRulesAdvisor,
     buildMarketStorefrontTapeBoundsRulesAdvisor,
     buildIndustryOreDepositSurveyRulesAdvisor,
+    buildIndustryBayRefitProviderRulesAdvisor,
+    buildMarketDelegatedLotSettlementRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4552,6 +4554,12 @@
   );
   const liveIndustryOreDepositSurveyRules = $derived(
     buildIndustryOreDepositSurveyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryBayRefitProviderRules = $derived(
+    buildIndustryBayRefitProviderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketDelegatedLotSettlementRules = $derived(
+    buildMarketDelegatedLotSettlementRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25599,6 +25607,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryOreDepositSurveyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Industry Bay Refit Protocol &amp; Hull Lock Head (6 Actions · 300s Offer · 167 Units)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryBayRefitProviderRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryBayRefitProviderRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryBayRefitProviderRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="industry bay refit 6 actions 4 kernel pinned paid legs 300s offer 3600s hourly cadence 167 max units 64 bays and 4 hold hull lock">
+                  <div class="order-card-head">
+                    <strong>Bay Refit &amp; Hull Lock</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryBayRefitProviderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryBayRefitProviderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Delegated Market Lot Settlement &amp; Paid Contract Legs (5 Ops · Zero Mint · Replay Guards)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketDelegatedLotSettlementRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketDelegatedLotSettlementRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketDelegatedLotSettlementRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="delegated market lot settlement 5 ops 3 paid legs 2 custodian ops 64 endpoints zero minting deterministic listing hold and durable replay receipts">
+                  <div class="order-card-head">
+                    <strong>Market Lot Settlement</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketDelegatedLotSettlementRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketDelegatedLotSettlementRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

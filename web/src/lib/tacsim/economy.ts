@@ -58610,3 +58610,141 @@ export function buildIndustryOreDepositSurveyRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface IndustryBayRefitProviderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryBayRefitProviderRulesPlan {
+  actionsCount: number;
+  kernelPinnedPaidActionsCount: number;
+  cadenceSecs: number;
+  maxWorkUnits: number;
+  offerSeconds: number;
+  maxBaysPerPolicy: number;
+  clockPolicy: string;
+  hullLockHeadBlocksLaunchAndSecondBay: boolean;
+  cancelReleasesAllFourHoldsCleanly: boolean;
+  rules: IndustryBayRefitProviderRuleRow[];
+  status: "industry_bay_refit_provider_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildIndustryBayRefitProviderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryBayRefitProviderRulesPlan {
+  const rules: IndustryBayRefitProviderRuleRow[] = [
+    {
+      id: "six_bay_refit_actions_with_four_kernel_pinned_paid_legs_and_300s_offer_window",
+      label: "6 Bay Refit Actions (4 Kernel-Pinned Paid Legs) & 300s Offer Window",
+      valueText: "6 actions (init, offer, accept, advance, install, cancel) · 300s real-time offer · Max 64 bays/policy",
+      detail: "Bay refit exposes 6 protocol actions across up to 64 sorted bays per policy: quotes expire after 300 real-time seconds, while accept, advance, install, and cancel run as 4 kernel-pinned authoritative paid actions under the bay.refit clock.",
+    },
+    {
+      id: "accept_locks_fee_slot_hull_head_and_part_lot_across_167_hourly_work_units",
+      label: "Accept Locks Fee, Slot, Hull Head & Part Lot Over 167 Hourly Units",
+      valueText: "3,600s/work unit cadence · Max 167 work units (1 week - 1h) · Hull lock blocks launch & second bay",
+      detail: "Accepting a refit quote holds the fee, bay slot, hull lock head (blocking launch or entry into another bay), and incoming part lot in bay stores while advancing 1 work unit per 3,600s up to a 167-unit ceiling.",
+    },
+    {
+      id: "install_swaps_component_returns_removed_part_and_cancel_releases_all_four_holds",
+      label: "Install Returns Removed Part as New Lot; Cancel Releases All 4 Holds",
+      valueText: "Atomic component swap + removed part returned to bay stores · Cancel cleanly unwinds all 4 holds",
+      detail: "Completing install captures the held fee, swaps the component through tactics component_refit, consumes the incoming lot, and returns the removed part to bay stores as a new lot; canceling releases all four holds without stranding parts or hull locks.",
+    },
+  ];
+  return {
+    actionsCount: 6,
+    kernelPinnedPaidActionsCount: 4,
+    cadenceSecs: 3600,
+    maxWorkUnits: 167,
+    offerSeconds: 300,
+    maxBaysPerPolicy: 64,
+    clockPolicy: "bay.refit",
+    hullLockHeadBlocksLaunchAndSecondBay: true,
+    cancelReleasesAllFourHoldsCleanly: true,
+    rules,
+    status: "industry_bay_refit_provider_rules_ready",
+    statusLabel: "6 Actions (4 Paid) · 300s Offer · 3,600s/Unit (Max 167) · 64 Bays · 4-Hold Lock",
+    advisoryNote:
+      "Industry bay refits run 6 actions (4 kernel-pinned paid legs) across up to 64 bays per policy on a 3,600s work-unit cadence (max 167 units, 300s offer TTL); accepting locks fee, bay slot, hull head, and part lot, install returns removed parts as new lots, and cancel unwinds all 4 holds.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkWorksCommand: "+works",
+  };
+}
+
+export interface MarketDelegatedLotSettlementRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketDelegatedLotSettlementRulesPlan {
+  lotOpsCount: number;
+  paidLotOpsCount: number;
+  custodianLotOpsCount: number;
+  maxLotEndpointChoices: number;
+  maxLotQuantity: number;
+  maxGrade: number;
+  strictZeroMintMatterConservation: boolean;
+  paidLegsBoundToContractWithDurableReceipts: boolean;
+  rules: MarketDelegatedLotSettlementRuleRow[];
+  status: "market_delegated_lot_settlement_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildMarketDelegatedLotSettlementRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketDelegatedLotSettlementRulesPlan {
+  const rules: MarketDelegatedLotSettlementRuleRow[] = [
+    {
+      id: "one_authoritative_market_lot_action_covers_five_ops_with_zero_minting",
+      label: "One Authoritative Market Lot Action Covers 5 Ops With Zero Minting",
+      valueText: "5 ops (reserve, consume, release, draw, deliver) · Max 64 endpoints · 1,000,000,000 max lot · Grade 100",
+      detail: "All physical storefront inventory moves run through one delegated market_lot authoritative action across up to 64 live endpoint choices with zero minting: every sale moves existing matter between endpoints and creates nothing.",
+    },
+    {
+      id: "deterministic_listing_holder_locks_out_seller_unreserve_and_reconciles_crashes",
+      label: "Deterministic Listing Holder Prevents Seller Pull-Out & Reconciles Crashes",
+      valueText: "2 custodian ops (reserve, release) · Deterministic listing reservation ID · Sweep reconciles orphans",
+      detail: "Every lot listing derives its reservation identifier deterministically from listing, endpoint, and commodity under a market-scoped holder so sellers cannot release a live hold out from under buyers and sweeps reconcile crash orphans.",
+    },
+    {
+      id: "three_paid_legs_require_server_authenticated_contracts_and_replay_guards",
+      label: "3 Paid Legs Bind to Active Paid Contracts With Durable Replay Receipts",
+      valueText: "3 paid ops (consume, draw, deliver) · market_lot_draws receipt & inventory.transferred marker guards",
+      detail: "Consume, draw, and standing-bid deliver are projected exclusively over the actor's own paid contracts matching frozen quote terms field for field, writing durable draw receipts or transfer markers as epoch-free replay guards.",
+    },
+  ];
+  return {
+    lotOpsCount: 5,
+    paidLotOpsCount: 3,
+    custodianLotOpsCount: 2,
+    maxLotEndpointChoices: 64,
+    maxLotQuantity: 1000000000,
+    maxGrade: 100,
+    strictZeroMintMatterConservation: true,
+    paidLegsBoundToContractWithDurableReceipts: true,
+    rules,
+    status: "market_delegated_lot_settlement_rules_ready",
+    statusLabel: "5 Lot Ops (3 Paid · 2 Custodian) · 64 Endpoints · Zero Mint · Durable Replay Guards",
+    advisoryNote:
+      "Market lot settlement runs 5 ops (reserve, release, plus 3 paid contract legs: consume, draw, deliver) across up to 64 endpoints with strict zero-mint matter conservation, deterministic listing holds, and durable draw-receipt or transfer-marker replay guards.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkCreditCommand: "+credit",
+  };
+}
