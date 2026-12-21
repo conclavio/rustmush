@@ -30760,5 +30760,997 @@
       "summary": "Station Portfolio Grade A (95%) · 1/1 stations (1 rooms, 0/0 hubs) · 0/0 cast placed · 0e/1w",
       "markdownReport": "## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Stations:** 1 pack(s) (1/1 release-ready · 0 major hubs [0 populated] / 1 outposts · 1 rooms · 0 exits · avg 100%)\n- **Cast Roster:** 0 character(s) across 0 pack(s) (0/0 placed · 0 orphan(s))\n\n### Station Neighborhoods (Weakest First)\n\n| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n| `neighborhood.ahuna_flank` (Ahuna Flank) | outpost | 1 / 0 | 0 | A (100%) | ready |\n\n### Findings\n\n- **[WARNING / MISSING_STATION_OR_CAST_HALF]** Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement."
     }
+  },
+  "catalogBallisticsPowerSuiteMatrix": {
+    "shippedSupportAndWeapons": [
+      {
+        "packId": "ammunition/ap_30.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.ap_30",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "023dd9fd58d88c33980a1809e33786533a024dc276b71a1e99419f763da6865c",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.ammunition.ap_30": {
+              "kind": "ammunition",
+              "def": {
+                "label": "30 mm AP",
+                "damage": 20,
+                "penetration_class": "ap",
+                "count_per_load": 120,
+                "note": "Doc 49 unit CC.2's load (Q-49-22): 120 rounds, forty pulls of three, about six and a half minutes of fire at the autocannon's 10,000 ms cycle. 20 damage is 16b cut AE.2's, a sixth of the 105 mm round's 120. The penetration class is carried and nothing reads it yet, so no armour shrugs a round off."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "ammunition/ball_762.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.ball_762",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "9dc4b050a12c20e0cc633e87aeee25aa9c5914d1219fcf1b7b3020f68cb2928f",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.ammunition.ball_762": {
+              "kind": "ammunition",
+              "def": {
+                "label": "7.62 mm ball",
+                "damage": 3,
+                "penetration_class": "ball",
+                "count_per_load": 600,
+                "note": "Doc 49 unit CC.2's load (Q-49-22): a 600-round belt, sixty bursts of ten. 3 damage is cut C's, deliberately low: the coaxial gun is for infantry, drones and soft targets, and wears a track down over a match rather than standing in for the cannon."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "ammunition/he_105.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.he_105",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "bd7fc2de0c682e84fe204a28f86cc23e0b0df02c84da4e16a0926fec5a6806cc",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.ammunition.he_105": {
+              "kind": "ammunition",
+              "def": {
+                "label": "105 mm HE",
+                "damage": 120,
+                "penetration_class": "he",
+                "count_per_load": 24,
+                "note": "Doc 49 unit CC.2's load (Q-49-22): 24 rounds, six minutes of fire at the cannon's 15,000 ms cycle. 120 damage is cut C's, chosen against the line tank's own armour: four rounds through its 400 cm front hull facet and one more through its 200 internals, three through a 250 side, and two through the 150 rear."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "ammunition/laser_charge.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.laser_charge",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "96066c09d5ebefb27436b6a1f293397297113070f81d595fce79f6c2e479fa6f",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.ammunition.laser_charge": {
+              "kind": "ammunition",
+              "def": {
+                "label": "laser charge",
+                "damage": 120,
+                "penetration_class": "beam",
+                "count_per_load": 500,
+                "note": "Doc 49 unit CC.3 (Q-49-6, Q-49-27): a beam's damage is counted at a fifth against a section's armour and in full against its internals, so 120 is weak against a tank's faces and quick against a drone's thin ones: against armour a charge spends a fifth of what a 105 shell does, and a drone falls in three. Lasers are the anti-drone fit on the ground; a laser variant keeps a projectile main gun for armour. 500 charges are kept (Q-49-28): heat, not the store, is the laser's limit. Doc 49 unit CC.3 raised it from 25. Cut X.1 set 25 so the arithmetic, not the prose, kept the laser off a tank's armour; the kernel's beam rule does that now."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "ammunition/missile_round.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.missile_round",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "9c4c4cb04834e29e69e30a0fdf020a2c808d59dc8f51fc6b0f8bd1eff4babd82",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.ammunition.missile_round": {
+              "kind": "ammunition",
+              "def": {
+                "label": "anti-armor missile",
+                "damage": 350,
+                "penetration_class": "shaped",
+                "count_per_load": 4,
+                "note": "Doc 49 unit CC.2's load (Q-49-22): four rounds, one every 30,000 ms, two minutes of fire. 350 damage is 16b cut AE.2's: seven eighths of a stock tank's 400 cm front hull and half a heavy's 700. The penetration class is carried and nothing reads it yet."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "cores/cores.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.cores",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "a5c8d97b007d7fcec0e34d97be7d45fa6df18d99e50a5658ce72e74aa1e049f7",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.core.doctrine": {
+              "kind": "core",
+              "def": {
+                "label": "doctrine core",
+                "class": "I",
+                "governed": true,
+                "note": "Class I of doc 17 section 9 (17b cut M3.1): a think every second at 1,500 operations, twelve contact rows with the odds on two, two condition slots and thirty-two memory keys. The box the Registry's doctrine is rated for, fitted to the scout car and the drone, which their pilots fly. Compute is scarce in 2350, so the automation that runs on it is excellent and narrow, and the people above it are decisive. The figures are the class table's and are not authored here; a core is its class and whether it is governed."
+              }
+            },
+            "tacsim.core.line": {
+              "kind": "core",
+              "def": {
+                "label": "line core",
+                "class": "II",
+                "governed": true,
+                "note": "Class II of doc 17 section 9 (17b cut M3.1): a think every half second at 3,000 operations, sixteen contact rows with the odds on four, four condition slots and sixty-four memory keys. The box a line machine carries, fitted in the line tanks' turret beside the fire control, and in the bipeds' torso. A mind rated below the box thinks at its own rating: the hardware never raises what a licence allows."
+              }
+            },
+            "tacsim.core.command": {
+              "kind": "core",
+              "def": {
+                "label": "command core",
+                "class": "III",
+                "governed": true,
+                "note": "Class III of doc 17 section 9 (17b cut M3.1): a think every quarter second at 4,500 operations, twenty-four contact rows with the odds on eight, six condition slots and a hundred and twenty-eight memory keys. Named for the command vehicles that carry it and not for commanding: no core of any class gives an order (D-UM-52). Fitted in the heavy's hull, under the armour."
+              }
+            },
+            "tacsim.core.doctrine_ungoverned": {
+              "kind": "core",
+              "def": {
+                "label": "doctrine core",
+                "class": "I",
+                "governed": false,
+                "note": "The doctrine core with its governor taken out (doc 17h cut M8b; doc 17 section 10, D-UM-42): the same Class I box, fitted only by the ungoverning refit or born of a heirloom or grey die. Nothing on the outside says so; the bit is learned through evidence only. No chassis carries it as shipped."
+              }
+            },
+            "tacsim.core.line_ungoverned": {
+              "kind": "core",
+              "def": {
+                "label": "line core",
+                "class": "II",
+                "governed": false,
+                "note": "The line core with its governor taken out (doc 17h cut M8b; doc 17 section 10, D-UM-42): the same Class II box, fitted only by the ungoverning refit or born of a grey die. No chassis carries it as shipped."
+              }
+            },
+            "tacsim.core.command_ungoverned": {
+              "kind": "core",
+              "def": {
+                "label": "command core",
+                "class": "III",
+                "governed": false,
+                "note": "The command core with its governor taken out (doc 17h cut M8b; doc 17 section 10, D-UM-42): the same Class III box, fitted only by the ungoverning refit or born of a heirloom or grey die. No chassis carries it as shipped."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "plants/plants.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.plants",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "c43273d380345d4c3cb507fa42721adb1b72ffd1d57d7bbe5d751e5ac55f94b2",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.plant.light_mk1": {
+              "kind": "plant",
+              "def": {
+                "label": "light power plant",
+                "mass_kg": 300,
+                "states": [
+                  "off",
+                  "starting",
+                  "online"
+                ],
+                "note": "The plant in the prospector rig, the scout, the drone and the target (doc 39 cut IN.1, Q-39-35): 300 kg, priced at 5,000 cr in goods.json."
+              }
+            },
+            "tacsim.plant.vehicle_mk1": {
+              "kind": "plant",
+              "def": {
+                "label": "vehicle power plant",
+                "mass_kg": 1800,
+                "states": [
+                  "off",
+                  "starting",
+                  "online"
+                ],
+                "note": "The plant in the line tanks, the escort, the heavy and the carrier: 1.8 t, 22,000 cr."
+              }
+            },
+            "tacsim.plant.walker_mk1": {
+              "kind": "plant",
+              "def": {
+                "label": "walker power plant",
+                "mass_kg": 2500,
+                "states": [
+                  "off",
+                  "starting",
+                  "online"
+                ],
+                "note": "The bipeds' plant: 2.5 t, 26,000 cr."
+              }
+            },
+            "tacsim.plant.hauler_mk1": {
+              "kind": "plant",
+              "def": {
+                "label": "hauler power plant",
+                "mass_kg": 30000,
+                "states": [
+                  "off",
+                  "starting",
+                  "online"
+                ],
+                "note": "The Dray's and the Dray-P's plant: 30 t, 30,000 cr."
+              }
+            },
+            "tacsim.plant.capital_mk1": {
+              "kind": "plant",
+              "def": {
+                "label": "capital power plant",
+                "mass_kg": 60000,
+                "states": [
+                  "off",
+                  "starting",
+                  "online"
+                ],
+                "note": "The corvette's and the Halcyon's plant. Unpriced and no part: capital hulls are not built (doc 39 Q-39-20), so goods.json carries no row and the bay stocks none. The mass is provisional and nothing reads it yet."
+              }
+            },
+            "tacsim.plant.station_mk1": {
+              "kind": "plant",
+              "def": {
+                "label": "station power plant",
+                "mass_kg": 8000,
+                "states": [
+                  "off",
+                  "starting",
+                  "online"
+                ],
+                "note": "The relay station's plant. Unpriced and no part: stations are not built (doc 39 Q-39-20). The mass is provisional and nothing reads it yet."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/autocannon_30.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.autocannon_30",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "86b3b99ca90ba8e216b13d172cf40eda2af650aa93d803e9bbcf9fb30e719fa7",
+            "requires": [
+              {
+                "id": "tacsim.pack.ap_30",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.autocannon_30": {
+              "kind": "weapon",
+              "def": {
+                "label": "30 mm autocannon",
+                "delivery": "direct",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 100000,
+                    "dispersion_mrad": 4
+                  },
+                  {
+                    "max_range_cm": 200000,
+                    "dispersion_mrad": 8
+                  }
+                ],
+                "cycle_ms": 10000,
+                "ammunition": "tacsim.ammunition.ap_30",
+                "burst_rounds": 3,
+                "muzzle_speed_cms": 105000,
+                "heat_per_shot": 0,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-3): a pull of three rounds every 10,000 ms; with the 120-round load (Q-49-22) that is forty pulls, about six and a half minutes of fire. Each round of a pull is its own draw, so what lands is a count and not all or nothing. The bands and the muzzle speed are 16b cut AE.2's: 1 km and 2 km, both past any sight on this map, and 1,050 m/s."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/cannon_105.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.cannon_105",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "c089f8032ac2faab8718c94afb3b765ebc208a4f70ba0aa214d15cf7b8a2e171",
+            "requires": [
+              {
+                "id": "tacsim.pack.he_105",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.cannon_105": {
+              "kind": "weapon",
+              "def": {
+                "label": "105 mm cannon",
+                "delivery": "direct",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 150000,
+                    "dispersion_mrad": 3
+                  },
+                  {
+                    "max_range_cm": 300000,
+                    "dispersion_mrad": 6
+                  }
+                ],
+                "cycle_ms": 15000,
+                "ammunition": "tacsim.ammunition.he_105",
+                "burst_rounds": 1,
+                "muzzle_speed_cms": 100000,
+                "heat_per_shot": 0,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-3): one round every 15,000 ms, thirty Engaged pulses between rounds, the main decision of a duel; with the 24-round load (Q-49-22) that is six minutes of fire. The bands and the muzzle speed are cut C's: 3 km, longer than the 2.56 km arena's diagonal, so range never ends an engagement on this map, with the inner band at 1.5 km; and 1 km/s, so a shot across the whole arena is about 2.5 s in flight."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/laser_mk1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.laser_mk1",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "a253135fc2be2a4b68be2a53e364497275d4ef308b6c73b4da9518fe4c997f39",
+            "requires": [
+              {
+                "id": "tacsim.pack.laser_charge",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.laser_mk1": {
+              "kind": "weapon",
+              "def": {
+                "label": "Mk1 pulse laser",
+                "delivery": "beam",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 120000,
+                    "dispersion_mrad": 2
+                  },
+                  {
+                    "max_range_cm": 240000,
+                    "dispersion_mrad": 5
+                  }
+                ],
+                "cycle_ms": 5000,
+                "ammunition": "tacsim.ammunition.laser_charge",
+                "burst_rounds": 1,
+                "muzzle_speed_cms": 0,
+                "heat_per_shot": 20,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-19): one charge every 5,000 ms, the floor every mount a player or a mind fires is held to. The rest is cut X.1's. muzzle_speed_cms is 0 because a beam arrives at once: the loader refuses any other value for a beam, and the arena schedules its impact at now. Its reach is 1.2 km in the inner band and 2.4 km outside, against the 105's 1.5 km and 3 km. Heat is its limit (doc 49 unit CC.3, Q-49-28): 20 a pulse against a 60 ceiling, and a pulse that would carry the platform past the ceiling is refused, so sustained fire locks out now and then."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/mg_coax.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.mg_coax",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "33eeb12f95eabe3a15e57825dca7296bfec1b515924f9682538a56c75af73e6b",
+            "requires": [
+              {
+                "id": "tacsim.pack.ball_762",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.mg_coax": {
+              "kind": "weapon",
+              "def": {
+                "label": "coaxial machine gun",
+                "delivery": "direct",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 60000,
+                    "dispersion_mrad": 8
+                  },
+                  {
+                    "max_range_cm": 120000,
+                    "dispersion_mrad": 16
+                  }
+                ],
+                "cycle_ms": 5000,
+                "ammunition": "tacsim.ammunition.ball_762",
+                "burst_rounds": 10,
+                "muzzle_speed_cms": 85000,
+                "heat_per_shot": 0,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-3): a burst of ten every 5,000 ms, at the floor every mount a player or a mind fires is held to, so the shipped content proves the floor is reachable and not merely asserted. A 600-round belt (Q-49-22) is sixty bursts, five minutes of fire. 1.2 km is inside visual detection at 60 cells (600 m) plus signature, so the coaxial gun is for a contact already classified."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/missile_lr.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.missile_lr",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "d72a77bd5049f2f1a0221d37170a83f56e80cb2d3691c9e23b5f0a226491ea3e",
+            "requires": [
+              {
+                "id": "tacsim.pack.missile_round",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.missile_lr": {
+              "kind": "weapon",
+              "def": {
+                "label": "missile rack",
+                "delivery": "direct",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 60000,
+                    "dispersion_mrad": 12
+                  },
+                  {
+                    "max_range_cm": 300000,
+                    "dispersion_mrad": 2
+                  }
+                ],
+                "cycle_ms": 30000,
+                "ammunition": "tacsim.ammunition.missile_round",
+                "burst_rounds": 1,
+                "muzzle_speed_cms": 25000,
+                "heat_per_shot": 0,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-3): one round every 30,000 ms; with the load of four (Q-49-22) that is two minutes of fire. The rest is 16b cut AE.2's. 250 m/s: a shot at the edge of a sight, 600 m, is 2.4 s in the air, and one on a teammate's plot at 900 m 3.6 s. The impact re-validates within one cell of where the target was, so a machine on the move (a stock tank on the grass makes 2.8 cells in 2.4 s) walks out from under it, and one that has stopped (a machine holding a square, a range target, a hulk) takes 350. The round is traced from where it was fired, so the shooter may move once it is away. Inside 600 m the cone is 12 mrad, because a rack does not aim the way a gun does; the 2 mrad band past it is a shared plot's. The outer edge is the cannon's 3 km on purpose: tempo.alert_range_cm is derived from the longest reach fielded."
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedShipped": {
+      "totalSupportPacks": 7,
+      "readyPackCount": 7,
+      "blockedPackCount": 0,
+      "resolutionCount": 0,
+      "ammunitionCount": 5,
+      "coreCount": 6,
+      "plantCount": 6,
+      "totalSupportEntries": 17,
+      "coveredPenetrationClasses": [
+        "ap",
+        "ball",
+        "beam",
+        "he",
+        "shaped"
+      ],
+      "missingPenetrationClasses": [],
+      "coveredCoreClasses": [
+        "I",
+        "II",
+        "III"
+      ],
+      "missingCoreClasses": [],
+      "hasGovernedCore": true,
+      "hasUngovernedCore": true,
+      "coveredPlantTiers": [
+        "Light / Drone",
+        "Armored Vehicle",
+        "Biped / Walker",
+        "Station / Aux",
+        "Orbital Hauler",
+        "Capital Ship"
+      ],
+      "missingPlantTiers": [],
+      "totalWeaponsChecked": 5,
+      "linkedWeaponAmmoCount": 5,
+      "unresolvedWeaponAmmoCount": 0,
+      "unusedAmmoIds": [],
+      "errorCount": 0,
+      "warningCount": 0,
+      "suiteScore": 100,
+      "grade": "A",
+      "packs": [
+        {
+          "packId": "ammunition/ap_30.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 1,
+          "coreCount": 0,
+          "plantCount": 0,
+          "entryCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "ammunition/ball_762.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 1,
+          "coreCount": 0,
+          "plantCount": 0,
+          "entryCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "ammunition/he_105.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 1,
+          "coreCount": 0,
+          "plantCount": 0,
+          "entryCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "ammunition/laser_charge.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 1,
+          "coreCount": 0,
+          "plantCount": 0,
+          "entryCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "ammunition/missile_round.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 1,
+          "coreCount": 0,
+          "plantCount": 0,
+          "entryCount": 1,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "cores/cores.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 0,
+          "coreCount": 6,
+          "plantCount": 0,
+          "entryCount": 6,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "plants/plants.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 0,
+          "coreCount": 0,
+          "plantCount": 6,
+          "entryCount": 6,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [],
+      "summary": "Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w",
+      "markdownReport": "## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Packs:** 7 support pack(s) (7/7 release-ready) · 17 total entries (0 resolution / 5 ammo / 6 core / 6 plant)\n- **Coverage:** Penetration 5/5 (ap, ball, beam, he, shaped) · Cores 3/3 (governed=yes, ungoverned=yes) · Plants 6/6\n- **Weapon Cross-Links:** 5/5 weapon(s) matched (0 unresolved, 0 unused ammo)\n\n### Support Packs (Weakest First)\n\n| Pack | Res | Ammo | Core | Plant | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `ammunition/ap_30.json` | 0 | 1 | 0 | 0 | A (100%) | ready |\n| `ammunition/ball_762.json` | 0 | 1 | 0 | 0 | A (100%) | ready |\n| `ammunition/he_105.json` | 0 | 1 | 0 | 0 | A (100%) | ready |\n| `ammunition/laser_charge.json` | 0 | 1 | 0 | 0 | A (100%) | ready |\n| `ammunition/missile_round.json` | 0 | 1 | 0 | 0 | A (100%) | ready |\n| `cores/cores.json` | 0 | 0 | 6 | 0 | A (100%) | ready |\n| `plants/plants.json` | 0 | 0 | 0 | 6 | A (100%) | ready |"
+    },
+    "degradedSupportSuite": [
+      {
+        "packId": "ammunition/dup_a.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.dup_a",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.ammunition.he_105": {
+              "kind": "ammunition",
+              "def": {
+                "label": "105mm HE",
+                "damage": 120,
+                "penetration_class": "he",
+                "count_per_load": 24
+              }
+            },
+            "tacsim.ammunition.orphan_ap": {
+              "kind": "ammunition",
+              "def": {
+                "label": "Unused AP",
+                "damage": 30,
+                "penetration_class": "ap",
+                "count_per_load": 100
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "ammunition/dup_b.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.dup_b",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.ammunition.he_105": {
+              "kind": "ammunition",
+              "def": {
+                "label": "",
+                "damage": 0,
+                "penetration_class": "plasma",
+                "count_per_load": 0
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "cores/partial_cores.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.partial_cores",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.core.doctrine": {
+              "kind": "core",
+              "def": {
+                "label": "doctrine core",
+                "class": "I",
+                "governed": true
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "plants/partial_plants.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.partial_plants",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.plant.light_mk1": {
+              "kind": "plant",
+              "def": {
+                "label": "light power plant",
+                "mass_kg": 300,
+                "states": [
+                  "off",
+                  "starting",
+                  "online"
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/mismatched.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.mismatched_wpns",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.weapon.bad_laser": {
+              "kind": "weapon",
+              "def": {
+                "label": "Bad Laser",
+                "delivery": "beam",
+                "ammunition": "tacsim.ammunition.he_105"
+              }
+            },
+            "tacsim.weapon.ghost_cannon": {
+              "kind": "weapon",
+              "def": {
+                "label": "Ghost Cannon",
+                "delivery": "direct",
+                "ammunition": "tacsim.ammunition.missing_shell"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "totalSupportPacks": 4,
+      "readyPackCount": 1,
+      "blockedPackCount": 3,
+      "resolutionCount": 0,
+      "ammunitionCount": 3,
+      "coreCount": 1,
+      "plantCount": 1,
+      "totalSupportEntries": 5,
+      "coveredPenetrationClasses": [
+        "ap",
+        "he"
+      ],
+      "missingPenetrationClasses": [
+        "ball",
+        "beam",
+        "shaped"
+      ],
+      "coveredCoreClasses": [
+        "I"
+      ],
+      "missingCoreClasses": [
+        "II",
+        "III"
+      ],
+      "hasGovernedCore": true,
+      "hasUngovernedCore": false,
+      "coveredPlantTiers": [
+        "Light / Drone"
+      ],
+      "missingPlantTiers": [
+        "Armored Vehicle",
+        "Biped / Walker",
+        "Station / Aux",
+        "Orbital Hauler",
+        "Capital Ship"
+      ],
+      "totalWeaponsChecked": 2,
+      "linkedWeaponAmmoCount": 1,
+      "unresolvedWeaponAmmoCount": 1,
+      "unusedAmmoIds": [
+        "tacsim.ammunition.orphan_ap"
+      ],
+      "errorCount": 6,
+      "warningCount": 12,
+      "suiteScore": 0,
+      "grade": "F",
+      "packs": [
+        {
+          "packId": "ammunition/dup_b.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 1,
+          "coreCount": 0,
+          "plantCount": 0,
+          "entryCount": 1,
+          "readinessScore": 51,
+          "grade": "D",
+          "readyForRelease": false,
+          "errorCount": 3,
+          "warningCount": 1
+        },
+        {
+          "packId": "plants/partial_plants.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 0,
+          "coreCount": 0,
+          "plantCount": 1,
+          "entryCount": 1,
+          "readinessScore": 75,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 0,
+          "warningCount": 5
+        },
+        {
+          "packId": "cores/partial_cores.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 0,
+          "coreCount": 1,
+          "plantCount": 0,
+          "entryCount": 1,
+          "readinessScore": 76,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 0,
+          "warningCount": 3
+        },
+        {
+          "packId": "ammunition/dup_a.json",
+          "resolutionCount": 0,
+          "ammunitionCount": 2,
+          "coreCount": 0,
+          "plantCount": 0,
+          "entryCount": 2,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "SUPPORT_PACK_NOT_READY",
+          "targetId": "ammunition/dup_b.json",
+          "message": "Support pack 'ammunition/dup_b.json' is not release-ready (Grade D 51%, 3e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "SUPPORT_PACK_NOT_READY",
+          "targetId": "plants/partial_plants.json",
+          "message": "Support pack 'plants/partial_plants.json' is not release-ready (Grade B 75%, 0e/5w)."
+        },
+        {
+          "severity": "error",
+          "code": "SUPPORT_PACK_NOT_READY",
+          "targetId": "cores/partial_cores.json",
+          "message": "Support pack 'cores/partial_cores.json' is not release-ready (Grade B 76%, 0e/3w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_SUPPORT_ENTRY_ID",
+          "targetId": "tacsim.ammunition.he_105",
+          "message": "Duplicate support entry 'tacsim.ammunition.he_105' declared across packs: ammunition/dup_a.json, ammunition/dup_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "UNKNOWN_WEAPON_AMMO_REF",
+          "targetId": "tacsim.weapon.ghost_cannon",
+          "message": "Weapon 'tacsim.weapon.ghost_cannon' (weapons/mismatched.json) references unknown ammunition 'tacsim.ammunition.missing_shell'."
+        },
+        {
+          "severity": "error",
+          "code": "WEAPON_AMMO_DELIVERY_MISMATCH",
+          "targetId": "tacsim.weapon.bad_laser",
+          "message": "Weapon 'tacsim.weapon.bad_laser' (beam delivery) is paired with incompatible 'he' ammunition 'tacsim.ammunition.he_105'."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PENETRATION_CLASS",
+          "targetId": "ball",
+          "message": "Ammunition suite has zero 'ball' penetration-class entries across the 5 canonical classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PENETRATION_CLASS",
+          "targetId": "beam",
+          "message": "Ammunition suite has zero 'beam' penetration-class entries across the 5 canonical classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PENETRATION_CLASS",
+          "targetId": "shaped",
+          "message": "Ammunition suite has zero 'shaped' penetration-class entries across the 5 canonical classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_CORE_CLASS",
+          "targetId": "II",
+          "message": "Compute core suite is missing Class II hardware."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_CORE_CLASS",
+          "targetId": "III",
+          "message": "Compute core suite is missing Class III hardware."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_CORE_GOVERNANCE_PAIR",
+          "targetId": "ungoverned",
+          "message": "Compute core suite has zero ungoverned core variants."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PLANT_TIER",
+          "targetId": "Armored Vehicle",
+          "message": "Power plant suite has zero 'Armored Vehicle' mass-tier plants."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PLANT_TIER",
+          "targetId": "Biped / Walker",
+          "message": "Power plant suite has zero 'Biped / Walker' mass-tier plants."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PLANT_TIER",
+          "targetId": "Station / Aux",
+          "message": "Power plant suite has zero 'Station / Aux' mass-tier plants."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PLANT_TIER",
+          "targetId": "Orbital Hauler",
+          "message": "Power plant suite has zero 'Orbital Hauler' mass-tier plants."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PLANT_TIER",
+          "targetId": "Capital Ship",
+          "message": "Power plant suite has zero 'Capital Ship' mass-tier plants."
+        },
+        {
+          "severity": "warning",
+          "code": "UNUSED_AMMUNITION_ENTRY",
+          "targetId": "tacsim.ammunition.orphan_ap",
+          "message": "Ammunition 'tacsim.ammunition.orphan_ap' is not referenced by any weapon pack in the suite."
+        }
+      ],
+      "summary": "Ground Support Matrix Grade F (0%) · 1/4 packs · 3 ammo (2/5 pen) · 1 core (1/3 cls) · 1 plant (1/6 tier) · 1/2 weapons linked · 6e/12w",
+      "markdownReport": "## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix\n\n- **Score:** Grade F (0%) — 6 error(s), 12 warning(s)\n- **Packs:** 4 support pack(s) (1/4 release-ready) · 5 total entries (0 resolution / 3 ammo / 1 core / 1 plant)\n- **Coverage:** Penetration 2/5 (ap, he) · Cores 1/3 (governed=yes, ungoverned=no) · Plants 1/6\n- **Weapon Cross-Links:** 1/2 weapon(s) matched (1 unresolved, 1 unused ammo)\n\n### Support Packs (Weakest First)\n\n| Pack | Res | Ammo | Core | Plant | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `ammunition/dup_b.json` | 0 | 1 | 0 | 0 | D (51%) | blocked |\n| `plants/partial_plants.json` | 0 | 0 | 0 | 1 | B (75%) | blocked |\n| `cores/partial_cores.json` | 0 | 0 | 1 | 0 | B (76%) | blocked |\n| `ammunition/dup_a.json` | 0 | 2 | 0 | 0 | A (100%) | ready |\n\n### Findings\n\n- **[ERROR / SUPPORT_PACK_NOT_READY]** Support pack 'ammunition/dup_b.json' is not release-ready (Grade D 51%, 3e/1w).\n- **[ERROR / SUPPORT_PACK_NOT_READY]** Support pack 'plants/partial_plants.json' is not release-ready (Grade B 75%, 0e/5w).\n- **[ERROR / SUPPORT_PACK_NOT_READY]** Support pack 'cores/partial_cores.json' is not release-ready (Grade B 76%, 0e/3w).\n- **[ERROR / DUPLICATE_SUPPORT_ENTRY_ID]** Duplicate support entry 'tacsim.ammunition.he_105' declared across packs: ammunition/dup_a.json, ammunition/dup_b.json.\n- **[ERROR / UNKNOWN_WEAPON_AMMO_REF]** Weapon 'tacsim.weapon.ghost_cannon' (weapons/mismatched.json) references unknown ammunition 'tacsim.ammunition.missing_shell'.\n- **[ERROR / WEAPON_AMMO_DELIVERY_MISMATCH]** Weapon 'tacsim.weapon.bad_laser' (beam delivery) is paired with incompatible 'he' ammunition 'tacsim.ammunition.he_105'.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'ball' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'beam' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'shaped' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_CORE_CLASS]** Compute core suite is missing Class II hardware.\n- **[WARNING / MISSING_CORE_CLASS]** Compute core suite is missing Class III hardware.\n- **[WARNING / MISSING_CORE_GOVERNANCE_PAIR]** Compute core suite has zero ungoverned core variants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Armored Vehicle' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Biped / Walker' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Station / Aux' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Orbital Hauler' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Capital Ship' mass-tier plants.\n- **[WARNING / UNUSED_AMMUNITION_ENTRY]** Ammunition 'tacsim.ammunition.orphan_ap' is not referenced by any weapon pack in the suite."
+    }
   }
 }

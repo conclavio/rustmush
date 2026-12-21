@@ -1235,6 +1235,7 @@
               kind="ammunition"
               {def}
               {documentJson}
+              {stagedFiles}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -1623,6 +1624,7 @@
               kind="core"
               {def}
               {documentJson}
+              {stagedFiles}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -1665,6 +1667,7 @@
               kind="plant"
               {def}
               {documentJson}
+              {stagedFiles}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -3489,6 +3492,7 @@
               kind="resolution"
               {def}
               {documentJson}
+              {stagedFiles}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />

@@ -1475,3 +1475,481 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
     afterReadiness,
   };
 }
+
+// =========================================================================
+// Multi-Pack Ground Ballistics, Ammunition, Compute Core & Power Plant
+// Support Suite Matrix (PR 274 / Engine #156)
+// =========================================================================
+
+export type BallisticsPowerGrade = "A" | "B" | "C" | "D" | "F";
+
+export type BallisticsPowerSuiteFindingCode =
+  | "EMPTY_SUPPORT_SUITE"
+  | "SUPPORT_PACK_NOT_READY"
+  | "DUPLICATE_SUPPORT_ENTRY_ID"
+  | "UNKNOWN_WEAPON_AMMO_REF"
+  | "WEAPON_AMMO_DELIVERY_MISMATCH"
+  | "MISSING_PENETRATION_CLASS"
+  | "MISSING_CORE_CLASS"
+  | "MISSING_CORE_GOVERNANCE_PAIR"
+  | "MISSING_PLANT_TIER"
+  | "UNUSED_AMMUNITION_ENTRY";
+
+export interface BallisticsPowerCatalogPackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface BallisticsPowerSuiteFinding {
+  severity: "error" | "warning";
+  code: BallisticsPowerSuiteFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface SupportPackSummaryRow {
+  packId: string;
+  resolutionCount: number;
+  ammunitionCount: number;
+  coreCount: number;
+  plantCount: number;
+  entryCount: number;
+  readinessScore: number;
+  grade: BallisticsPowerGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+}
+
+export interface CatalogBallisticsPowerSuiteReport {
+  totalSupportPacks: number;
+  readyPackCount: number;
+  blockedPackCount: number;
+  resolutionCount: number;
+  ammunitionCount: number;
+  coreCount: number;
+  plantCount: number;
+  totalSupportEntries: number;
+  coveredPenetrationClasses: string[];
+  missingPenetrationClasses: string[];
+  coveredCoreClasses: string[];
+  missingCoreClasses: string[];
+  hasGovernedCore: boolean;
+  hasUngovernedCore: boolean;
+  coveredPlantTiers: string[];
+  missingPlantTiers: string[];
+  totalWeaponsChecked: number;
+  linkedWeaponAmmoCount: number;
+  unresolvedWeaponAmmoCount: number;
+  unusedAmmoIds: string[];
+  errorCount: number;
+  warningCount: number;
+  suiteScore: number;
+  grade: BallisticsPowerGrade;
+  packs: SupportPackSummaryRow[];
+  findings: BallisticsPowerSuiteFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const CANONICAL_AMMO_PEN_CLASSES: readonly string[] = [
+  "ap",
+  "ball",
+  "beam",
+  "he",
+  "shaped",
+];
+
+const CANONICAL_PLANT_TIER_LABELS: readonly string[] = [
+  "Light / Drone",
+  "Armored Vehicle",
+  "Biped / Walker",
+  "Station / Aux",
+  "Orbital Hauler",
+  "Capital Ship",
+];
+
+function supportSuiteGradeForScore(score: number): BallisticsPowerGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+/** Returns true if `doc` contains at least one `resolution`, `ammunition`, `core`, or `plant` entry. */
+export function isBallisticsPowerPackDoc(doc: JsonValue | null | undefined): boolean {
+  if (!isRecord(doc) || !isRecord(doc.entries)) return false;
+  for (const val of Object.values(doc.entries)) {
+    if (!isRecord(val) || !isRecord(val.def)) continue;
+    const k = val.kind;
+    if (k === "resolution" || k === "ammunition" || k === "core" || k === "plant") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasWeaponEntriesBp(doc: JsonValue | null | undefined): boolean {
+  if (!isRecord(doc) || !isRecord(doc.entries)) return false;
+  for (const val of Object.values(doc.entries)) {
+    if (isRecord(val) && val.kind === "weapon" && isRecord(val.def)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Cross-audits multi-pack ground combat support catalogs (`ammunition/*.json`,
+ * `cores/cores.json`, `plants/plants.json`, `resolution` packs, plus optional
+ * `weapons/*.json` packs for cross-pack ammunition & delivery verification).
+ */
+export function auditCatalogBallisticsPowerSuite(
+  inputs: readonly BallisticsPowerCatalogPackInput[],
+): CatalogBallisticsPowerSuiteReport {
+  const packRows: SupportPackSummaryRow[] = [];
+  const entryIdOwners = new Map<string, string[]>();
+  const ammoById = new Map<string, { penetrationClass: string; damage: number }>();
+  const ammoConsumerCount = new Map<string, number>();
+  const penSeen = new Set<string>();
+  const coreSeen = new Set<string>();
+  const plantTierSeen = new Set<string>();
+
+  let resolutionCount = 0;
+  let ammunitionCount = 0;
+  let coreCount = 0;
+  let plantCount = 0;
+  let hasGovernedCore = false;
+  let hasUngovernedCore = false;
+
+  interface WeaponInputPack {
+    packId: string;
+    doc: JsonValue;
+  }
+  const weaponPacks: WeaponInputPack[] = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (!input || !input.doc) continue;
+    const isSupport = isBallisticsPowerPackDoc(input.doc);
+    const isWeapon = hasWeaponEntriesBp(input.doc);
+    if (!isSupport && !isWeapon) continue;
+
+    const root = isRecord(input.doc) ? input.doc : {};
+    const manifest = isRecord(root.manifest) ? root.manifest : {};
+    const manifestId = typeof manifest.id === "string" ? manifest.id.trim() : "";
+    const trimmedPackId = (input.packId ?? "").trim();
+    const packId = trimmedPackId || manifestId || `support_${i + 1}`;
+
+    if (isWeapon) {
+      weaponPacks.push({ packId, doc: input.doc });
+    }
+    if (!isSupport) continue;
+
+    const ready = analyzeBallisticsPowerPackReadiness(input.doc);
+    const entriesObj = (root.entries ?? {}) as Record<string, unknown>;
+    const eIds = Object.keys(entriesObj).sort(compareOrdinalBp);
+
+    for (const eid of eIds) {
+      const raw = entriesObj[eid];
+      if (!isRecord(raw) || !isRecord(raw.def)) continue;
+      const k = String(raw.kind ?? "");
+      if (k !== "resolution" && k !== "ammunition" && k !== "core" && k !== "plant") continue;
+
+      const owners = entryIdOwners.get(eid) ?? [];
+      owners.push(packId);
+      entryIdOwners.set(eid, owners);
+
+      const def = raw.def;
+      if (k === "resolution") {
+        resolutionCount += 1;
+      } else if (k === "ammunition") {
+        ammunitionCount += 1;
+        const pen = typeof def.penetration_class === "string" ? def.penetration_class.trim() : "";
+        const dmg = typeof def.damage === "number" && Number.isFinite(def.damage) ? def.damage : 0;
+        if (pen) penSeen.add(pen);
+        if (!ammoById.has(eid)) {
+          ammoById.set(eid, { penetrationClass: pen, damage: dmg });
+        }
+      } else if (k === "core") {
+        coreCount += 1;
+        const cls = typeof def.class === "string" ? def.class.trim() : "";
+        if (cls) coreSeen.add(cls);
+        if (def.governed === false) hasUngovernedCore = true;
+        else hasGovernedCore = true;
+      } else if (k === "plant") {
+        plantCount += 1;
+        const pa = analyzePowerPlant(def);
+        if (pa.sizeTier) plantTierSeen.add(pa.sizeTier);
+      }
+    }
+
+    packRows.push({
+      packId,
+      resolutionCount: ready.resolutionCount,
+      ammunitionCount: ready.ammunitionCount,
+      coreCount: ready.coreCount,
+      plantCount: ready.plantCount,
+      entryCount: ready.totalEntries,
+      readinessScore: ready.readinessScore,
+      grade: ready.grade,
+      readyForRelease: ready.readyForRelease,
+      errorCount: ready.totalErrors,
+      warningCount: ready.totalWarnings,
+    });
+  }
+
+  // Sort weakest-first deterministically
+  packRows.sort(
+    (a, b) =>
+      (a.readyForRelease ? 1 : 0) - (b.readyForRelease ? 1 : 0) ||
+      a.readinessScore - b.readinessScore ||
+      b.errorCount - a.errorCount ||
+      compareOrdinalBp(a.packId, b.packId),
+  );
+
+  // Cross-pack weapon -> ammunition linkage
+  let totalWeaponsChecked = 0;
+  let linkedWeaponAmmoCount = 0;
+  let unresolvedWeaponAmmoCount = 0;
+  const weaponCrossFindings: BallisticsPowerSuiteFinding[] = [];
+
+  for (const wp of weaponPacks) {
+    const entriesObj = ((wp.doc as Record<string, unknown>).entries ?? {}) as Record<string, unknown>;
+    const wIds = Object.keys(entriesObj)
+      .filter((k) => {
+        const raw = entriesObj[k];
+        return isRecord(raw) && raw.kind === "weapon" && isRecord(raw.def);
+      })
+      .sort(compareOrdinalBp);
+
+    for (const wid of wIds) {
+      const def = (entriesObj[wid] as Record<string, unknown>).def as Record<string, unknown>;
+      totalWeaponsChecked += 1;
+      const delivery = typeof def.delivery === "string" && def.delivery.trim() ? def.delivery.trim() : "direct";
+      const ammoRef = typeof def.ammunition === "string" ? def.ammunition.trim() : "";
+      if (ammunitionCount === 0) continue;
+      if (!ammoRef || ammoRef === "none") continue;
+
+      const ammoInfo = ammoById.get(ammoRef);
+      if (!ammoInfo) {
+        unresolvedWeaponAmmoCount += 1;
+        weaponCrossFindings.push({
+          severity: "error",
+          code: "UNKNOWN_WEAPON_AMMO_REF",
+          targetId: wid,
+          message: `Weapon '${wid}' (${wp.packId}) references unknown ammunition '${ammoRef}'.`,
+        });
+      } else {
+        linkedWeaponAmmoCount += 1;
+        ammoConsumerCount.set(ammoRef, (ammoConsumerCount.get(ammoRef) ?? 0) + 1);
+        const weaponIsBeam = delivery === "beam";
+        const ammoIsBeam = ammoInfo.penetrationClass === "beam";
+        if (weaponIsBeam !== ammoIsBeam) {
+          weaponCrossFindings.push({
+            severity: "error",
+            code: "WEAPON_AMMO_DELIVERY_MISMATCH",
+            targetId: wid,
+            message: `Weapon '${wid}' (${delivery} delivery) is paired with incompatible '${ammoInfo.penetrationClass}' ammunition '${ammoRef}'.`,
+          });
+        }
+      }
+    }
+  }
+
+  const coveredPenetrationClasses = CANONICAL_AMMO_PEN_CLASSES.filter((p) => penSeen.has(p));
+  const missingPenetrationClasses = CANONICAL_AMMO_PEN_CLASSES.filter((p) => !penSeen.has(p));
+  const coveredCoreClasses = CANONICAL_CORE_CLASSES.filter((c) => coreSeen.has(c));
+  const missingCoreClasses = CANONICAL_CORE_CLASSES.filter((c) => !coreSeen.has(c));
+  const coveredPlantTiers = CANONICAL_PLANT_TIER_LABELS.filter((t) => plantTierSeen.has(t));
+  const missingPlantTiers = CANONICAL_PLANT_TIER_LABELS.filter((t) => !plantTierSeen.has(t));
+
+  const unusedAmmoIds: string[] = [];
+  if (ammunitionCount > 0 && totalWeaponsChecked > 0) {
+    const sortedAmmoIds = Array.from(ammoById.keys()).sort(compareOrdinalBp);
+    for (const aid of sortedAmmoIds) {
+      if ((ammoConsumerCount.get(aid) ?? 0) === 0) {
+        unusedAmmoIds.push(aid);
+      }
+    }
+  }
+
+  const totalSupportPacks = packRows.length;
+  const readyPackCount = packRows.filter((p) => p.readyForRelease).length;
+  const blockedPackCount = totalSupportPacks - readyPackCount;
+  const totalSupportEntries = resolutionCount + ammunitionCount + coreCount + plantCount;
+
+  const findings: BallisticsPowerSuiteFinding[] = [];
+  if (totalSupportPacks === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_SUPPORT_SUITE",
+      targetId: "suite",
+      message: "No valid resolution, ammunition, compute core, or power plant packs were supplied to audit.",
+    });
+  } else {
+    for (const pr of packRows) {
+      if (!pr.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "SUPPORT_PACK_NOT_READY",
+          targetId: pr.packId,
+          message: `Support pack '${pr.packId}' is not release-ready (Grade ${pr.grade} ${pr.readinessScore}%, ${pr.errorCount}e/${pr.warningCount}w).`,
+        });
+      }
+    }
+
+    const sortedEntryIds = Array.from(entryIdOwners.keys()).sort(compareOrdinalBp);
+    for (const eid of sortedEntryIds) {
+      const owners = entryIdOwners.get(eid)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(compareOrdinalBp);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_SUPPORT_ENTRY_ID",
+          targetId: eid,
+          message: `Duplicate support entry '${eid}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    weaponCrossFindings.sort(
+      (a, b) =>
+        compareOrdinalBp(a.code, b.code) ||
+        compareOrdinalBp(a.targetId, b.targetId) ||
+        compareOrdinalBp(a.message, b.message),
+    );
+    findings.push(...weaponCrossFindings);
+
+    if (ammunitionCount > 0) {
+      for (const mp of missingPenetrationClasses) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_PENETRATION_CLASS",
+          targetId: mp,
+          message: `Ammunition suite has zero '${mp}' penetration-class entries across the 5 canonical classes.`,
+        });
+      }
+    }
+
+    if (coreCount > 0) {
+      for (const mc of missingCoreClasses) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_CORE_CLASS",
+          targetId: mc,
+          message: `Compute core suite is missing Class ${mc} hardware.`,
+        });
+      }
+      if (!hasGovernedCore) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_CORE_GOVERNANCE_PAIR",
+          targetId: "governed",
+          message: "Compute core suite has zero governed core variants.",
+        });
+      }
+      if (!hasUngovernedCore) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_CORE_GOVERNANCE_PAIR",
+          targetId: "ungoverned",
+          message: "Compute core suite has zero ungoverned core variants.",
+        });
+      }
+    }
+
+    if (plantCount > 0) {
+      for (const mt of missingPlantTiers) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_PLANT_TIER",
+          targetId: mt,
+          message: `Power plant suite has zero '${mt}' mass-tier plants.`,
+        });
+      }
+    }
+
+    for (const uaid of unusedAmmoIds) {
+      findings.push({
+        severity: "warning",
+        code: "UNUSED_AMMUNITION_ENTRY",
+        targetId: uaid,
+        message: `Ammunition '${uaid}' is not referenced by any weapon pack in the suite.`,
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const suiteScore =
+    totalSupportPacks === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
+  const grade = supportSuiteGradeForScore(suiteScore);
+
+  const summary = `Ground Support Matrix Grade ${grade} (${suiteScore}%) · ${readyPackCount}/${totalSupportPacks} packs · ${ammunitionCount} ammo (${coveredPenetrationClasses.length}/5 pen) · ${coreCount} core (${coveredCoreClasses.length}/3 cls) · ${plantCount} plant (${coveredPlantTiers.length}/6 tier) · ${linkedWeaponAmmoCount}/${totalWeaponsChecked} weapons linked · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalSupportPacks} support pack(s) (${readyPackCount}/${totalSupportPacks} release-ready) · ${totalSupportEntries} total entries (${resolutionCount} resolution / ${ammunitionCount} ammo / ${coreCount} core / ${plantCount} plant)`,
+    `- **Coverage:** Penetration ${coveredPenetrationClasses.length}/5 (${coveredPenetrationClasses.length > 0 ? coveredPenetrationClasses.join(", ") : "none"}) · Cores ${coveredCoreClasses.length}/3 (governed=${hasGovernedCore ? "yes" : "no"}, ungoverned=${hasUngovernedCore ? "yes" : "no"}) · Plants ${coveredPlantTiers.length}/6`,
+    `- **Weapon Cross-Links:** ${linkedWeaponAmmoCount}/${totalWeaponsChecked} weapon(s) matched (${unresolvedWeaponAmmoCount} unresolved, ${unusedAmmoIds.length} unused ammo)`,
+  ];
+
+  if (packRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Support Packs (Weakest First)",
+      "",
+      "| Pack | Res | Ammo | Core | Plant | Readiness | Status |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const pr of packRows) {
+      mdLines.push(
+        `| \`${pr.packId}\` | ${pr.resolutionCount} | ${pr.ammunitionCount} | ${pr.coreCount} | ${pr.plantCount} | ${pr.grade} (${pr.readinessScore}%) | ${pr.readyForRelease ? "ready" : "blocked"} |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalSupportPacks,
+    readyPackCount,
+    blockedPackCount,
+    resolutionCount,
+    ammunitionCount,
+    coreCount,
+    plantCount,
+    totalSupportEntries,
+    coveredPenetrationClasses,
+    missingPenetrationClasses,
+    coveredCoreClasses,
+    missingCoreClasses,
+    hasGovernedCore,
+    hasUngovernedCore,
+    coveredPlantTiers,
+    missingPlantTiers,
+    totalWeaponsChecked,
+    linkedWeaponAmmoCount,
+    unresolvedWeaponAmmoCount,
+    unusedAmmoIds,
+    errorCount,
+    warningCount,
+    suiteScore,
+    grade,
+    packs: packRows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

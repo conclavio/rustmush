@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -1534,6 +1535,577 @@ namespace TacSim.UI
                 BeforeReadiness = before,
                 AfterReadiness = after,
             };
+        }
+
+        // =========================================================================
+        // Multi-Pack Ground Ballistics, Ammunition, Compute Core & Power Plant
+        // Support Suite Matrix (PR 274 / Engine #156)
+        // =========================================================================
+
+        public sealed class StudioBallisticsPowerCatalogPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioBallisticsPowerSuiteFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioSupportPackSummaryRow
+        {
+            public string PackId = string.Empty;
+            public int ResolutionCount;
+            public int AmmunitionCount;
+            public int CoreCount;
+            public int PlantCount;
+            public int EntryCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public sealed class StudioCatalogBallisticsPowerSuiteReport
+        {
+            public int TotalSupportPacks;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int ResolutionCount;
+            public int AmmunitionCount;
+            public int CoreCount;
+            public int PlantCount;
+            public int TotalSupportEntries;
+            public readonly List<string> CoveredPenetrationClasses = new List<string>();
+            public readonly List<string> MissingPenetrationClasses = new List<string>();
+            public readonly List<string> CoveredCoreClasses = new List<string>();
+            public readonly List<string> MissingCoreClasses = new List<string>();
+            public bool HasGovernedCore;
+            public bool HasUngovernedCore;
+            public readonly List<string> CoveredPlantTiers = new List<string>();
+            public readonly List<string> MissingPlantTiers = new List<string>();
+            public int TotalWeaponsChecked;
+            public int LinkedWeaponAmmoCount;
+            public int UnresolvedWeaponAmmoCount;
+            public readonly List<string> UnusedAmmoIds = new List<string>();
+            public int ErrorCount;
+            public int WarningCount;
+            public int SuiteScore;
+            public string Grade = "F";
+            public readonly List<StudioSupportPackSummaryRow> Packs = new List<StudioSupportPackSummaryRow>();
+            public readonly List<StudioBallisticsPowerSuiteFinding> Findings = new List<StudioBallisticsPowerSuiteFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] CanonicalAmmoPenClasses =
+        {
+            "ap",
+            "ball",
+            "beam",
+            "he",
+            "shaped",
+        };
+
+        private static readonly string[] CanonicalCoreClassLabels =
+        {
+            "I",
+            "II",
+            "III",
+        };
+
+        private static readonly string[] CanonicalPlantTierLabels =
+        {
+            "Light / Drone",
+            "Armored Vehicle",
+            "Biped / Walker",
+            "Station / Aux",
+            "Orbital Hauler",
+            "Capital Ship",
+        };
+
+        private static string SupportSuiteGradeForScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        public static bool IsBallisticsPowerPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            var dict = entries.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var rec = kv.Value;
+                if (rec == null || !rec.IsObject || rec["def"] == null || !rec["def"].IsObject) continue;
+                string k = rec.Str("kind", string.Empty);
+                if (k == "resolution" || k == "ammunition" || k == "core" || k == "plant")
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool HasWeaponEntriesBp(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            var dict = entries.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var rec = kv.Value;
+                if (rec != null && rec.IsObject &&
+                    string.Equals(rec.Str("kind", string.Empty), "weapon", StringComparison.Ordinal) &&
+                    rec["def"] != null && rec["def"].IsObject)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static StudioCatalogBallisticsPowerSuiteReport AuditCatalogBallisticsPowerSuite(
+            IReadOnlyList<StudioBallisticsPowerCatalogPackInput> inputs)
+        {
+            var rep = new StudioCatalogBallisticsPowerSuiteReport();
+            var entryIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var ammoById = new Dictionary<string, (string penetrationClass, double damage)>(StringComparer.Ordinal);
+            var ammoConsumerCount = new Dictionary<string, int>(StringComparer.Ordinal);
+            var penSeen = new HashSet<string>(StringComparer.Ordinal);
+            var coreSeen = new HashSet<string>(StringComparer.Ordinal);
+            var plantTierSeen = new HashSet<string>(StringComparer.Ordinal);
+            var weaponPacks = new List<(string packId, JsonNode doc)>();
+
+            int resolutionCount = 0;
+            int ammunitionCount = 0;
+            int coreCount = 0;
+            int plantCount = 0;
+            bool hasGovernedCore = false;
+            bool hasUngovernedCore = false;
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || input.Doc == null) continue;
+                    bool isSupport = IsBallisticsPowerPackDoc(input.Doc);
+                    bool isWeapon = HasWeaponEntriesBp(input.Doc);
+                    if (!isSupport && !isWeapon) continue;
+
+                    var manifest = input.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : $"support_{i + 1}");
+
+                    if (isWeapon) weaponPacks.Add((packId, input.Doc));
+                    if (!isSupport) continue;
+
+                    var ready = AnalyzePackReadiness(input.Doc);
+                    var entriesDict = input.Doc["entries"].AsObject();
+                    var eIds = new List<string>();
+                    if (entriesDict != null)
+                    {
+                        foreach (var kv in entriesDict) eIds.Add(kv.Key);
+                        eIds.Sort(StringComparer.Ordinal);
+                    }
+
+                    for (int ei = 0; ei < eIds.Count; ei++)
+                    {
+                        string eid = eIds[ei];
+                        var raw = entriesDict[eid];
+                        if (raw == null || !raw.IsObject || raw["def"] == null || !raw["def"].IsObject) continue;
+                        string k = raw.Str("kind", string.Empty);
+                        if (k != "resolution" && k != "ammunition" && k != "core" && k != "plant") continue;
+
+                        if (!entryIdOwners.TryGetValue(eid, out var owners))
+                        {
+                            owners = new List<string>();
+                            entryIdOwners[eid] = owners;
+                        }
+                        owners.Add(packId);
+
+                        var def = raw["def"];
+                        if (k == "resolution")
+                        {
+                            resolutionCount++;
+                        }
+                        else if (k == "ammunition")
+                        {
+                            ammunitionCount++;
+                            string pen = def.Str("penetration_class", string.Empty).Trim();
+                            var dmgNode = def["damage"];
+                            double dmg = dmgNode != null && dmgNode.IsNumber ? dmgNode.AsDouble(0.0) : 0.0;
+                            if (!string.IsNullOrEmpty(pen)) penSeen.Add(pen);
+                            if (!ammoById.ContainsKey(eid))
+                                ammoById[eid] = (pen, dmg);
+                        }
+                        else if (k == "core")
+                        {
+                            coreCount++;
+                            string cls = def.Str("class", string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(cls)) coreSeen.Add(cls);
+                            var govNode = def["governed"];
+                            if (govNode != null && govNode.Kind == JsonKind.Bool && !govNode.AsBool(true))
+                                hasUngovernedCore = true;
+                            else
+                                hasGovernedCore = true;
+                        }
+                        else if (k == "plant")
+                        {
+                            plantCount++;
+                            var pa = AnalyzePowerPlant(def);
+                            if (!string.IsNullOrEmpty(pa.SizeTier)) plantTierSeen.Add(pa.SizeTier);
+                        }
+                    }
+
+                    rep.Packs.Add(new StudioSupportPackSummaryRow
+                    {
+                        PackId = packId,
+                        ResolutionCount = ready.ResolutionCount,
+                        AmmunitionCount = ready.AmmunitionCount,
+                        CoreCount = ready.CoreCount,
+                        PlantCount = ready.PlantCount,
+                        EntryCount = ready.TotalEntries,
+                        ReadinessScore = ready.ReadinessScore,
+                        Grade = ready.Grade,
+                        ReadyForRelease = ready.ReadyForRelease,
+                        ErrorCount = ready.TotalErrors,
+                        WarningCount = ready.TotalWarnings,
+                    });
+                }
+            }
+
+            // Sort weakest-first deterministically
+            rep.Packs.Sort((a, b) =>
+            {
+                int c = (a.ReadyForRelease ? 1 : 0).CompareTo(b.ReadyForRelease ? 1 : 0);
+                if (c != 0) return c;
+                c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            // Cross-pack weapon -> ammunition linkage
+            int totalWeaponsChecked = 0;
+            int linkedWeaponAmmoCount = 0;
+            int unresolvedWeaponAmmoCount = 0;
+            var weaponCrossFindings = new List<StudioBallisticsPowerSuiteFinding>();
+
+            for (int wi = 0; wi < weaponPacks.Count; wi++)
+            {
+                var wp = weaponPacks[wi];
+                var entriesDict = wp.doc["entries"].AsObject();
+                var wIds = new List<string>();
+                if (entriesDict != null)
+                {
+                    foreach (var kv in entriesDict)
+                    {
+                        if (kv.Value != null && kv.Value.IsObject &&
+                            string.Equals(kv.Value.Str("kind", string.Empty), "weapon", StringComparison.Ordinal) &&
+                            kv.Value["def"] != null && kv.Value["def"].IsObject)
+                        {
+                            wIds.Add(kv.Key);
+                        }
+                    }
+                }
+                wIds.Sort(StringComparer.Ordinal);
+
+                for (int i = 0; i < wIds.Count; i++)
+                {
+                    string wid = wIds[i];
+                    var def = entriesDict[wid]["def"];
+                    totalWeaponsChecked++;
+                    string rawDel = def.Str("delivery", "direct").Trim();
+                    string delivery = !string.IsNullOrEmpty(rawDel) ? rawDel : "direct";
+                    string ammoRef = def.Str("ammunition", string.Empty).Trim();
+                    if (ammunitionCount == 0) continue;
+                    if (string.IsNullOrEmpty(ammoRef) || string.Equals(ammoRef, "none", StringComparison.Ordinal)) continue;
+
+                    if (!ammoById.TryGetValue(ammoRef, out var ammoInfo))
+                    {
+                        unresolvedWeaponAmmoCount++;
+                        weaponCrossFindings.Add(new StudioBallisticsPowerSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "UNKNOWN_WEAPON_AMMO_REF",
+                            TargetId = wid,
+                            Message = $"Weapon '{wid}' ({wp.packId}) references unknown ammunition '{ammoRef}'.",
+                        });
+                    }
+                    else
+                    {
+                        linkedWeaponAmmoCount++;
+                        ammoConsumerCount[ammoRef] = (ammoConsumerCount.TryGetValue(ammoRef, out int cc) ? cc : 0) + 1;
+                        bool weaponIsBeam = string.Equals(delivery, "beam", StringComparison.Ordinal);
+                        bool ammoIsBeam = string.Equals(ammoInfo.penetrationClass, "beam", StringComparison.Ordinal);
+                        if (weaponIsBeam != ammoIsBeam)
+                        {
+                            weaponCrossFindings.Add(new StudioBallisticsPowerSuiteFinding
+                            {
+                                Severity = "error",
+                                Code = "WEAPON_AMMO_DELIVERY_MISMATCH",
+                                TargetId = wid,
+                                Message = $"Weapon '{wid}' ({delivery} delivery) is paired with incompatible '{ammoInfo.penetrationClass}' ammunition '{ammoRef}'.",
+                            });
+                        }
+                    }
+                }
+            }
+
+            for (int i = 0; i < CanonicalAmmoPenClasses.Length; i++)
+            {
+                string p = CanonicalAmmoPenClasses[i];
+                if (penSeen.Contains(p)) rep.CoveredPenetrationClasses.Add(p);
+                else rep.MissingPenetrationClasses.Add(p);
+            }
+            for (int i = 0; i < CanonicalCoreClassLabels.Length; i++)
+            {
+                string c = CanonicalCoreClassLabels[i];
+                if (coreSeen.Contains(c)) rep.CoveredCoreClasses.Add(c);
+                else rep.MissingCoreClasses.Add(c);
+            }
+            for (int i = 0; i < CanonicalPlantTierLabels.Length; i++)
+            {
+                string t = CanonicalPlantTierLabels[i];
+                if (plantTierSeen.Contains(t)) rep.CoveredPlantTiers.Add(t);
+                else rep.MissingPlantTiers.Add(t);
+            }
+
+            if (ammunitionCount > 0 && totalWeaponsChecked > 0)
+            {
+                var sortedAmmoIds = new List<string>(ammoById.Keys);
+                sortedAmmoIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedAmmoIds.Count; i++)
+                {
+                    string aid = sortedAmmoIds[i];
+                    if (!ammoConsumerCount.TryGetValue(aid, out int cnt) || cnt == 0)
+                        rep.UnusedAmmoIds.Add(aid);
+                }
+            }
+
+            int totalSupportPacks = rep.Packs.Count;
+            int readyPackCount = 0;
+            for (int i = 0; i < rep.Packs.Count; i++)
+                if (rep.Packs[i].ReadyForRelease) readyPackCount++;
+            int blockedPackCount = totalSupportPacks - readyPackCount;
+            int totalSupportEntries = resolutionCount + ammunitionCount + coreCount + plantCount;
+
+            if (totalSupportPacks == 0)
+            {
+                rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_SUPPORT_SUITE",
+                    TargetId = "suite",
+                    Message = "No valid resolution, ammunition, compute core, or power plant packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var pr = rep.Packs[i];
+                    if (!pr.ReadyForRelease)
+                    {
+                        rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "SUPPORT_PACK_NOT_READY",
+                            TargetId = pr.PackId,
+                            Message = $"Support pack '{pr.PackId}' is not release-ready (Grade {pr.Grade} {pr.ReadinessScore}%, {pr.ErrorCount}e/{pr.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedEntryIds = new List<string>(entryIdOwners.Keys);
+                sortedEntryIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedEntryIds.Count; i++)
+                {
+                    string eid = sortedEntryIds[i];
+                    var owners = entryIdOwners[eid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_SUPPORT_ENTRY_ID",
+                            TargetId = eid,
+                            Message = $"Duplicate support entry '{eid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                weaponCrossFindings.Sort((a, b) =>
+                {
+                    int c = string.CompareOrdinal(a.Code, b.Code);
+                    if (c != 0) return c;
+                    c = string.CompareOrdinal(a.TargetId, b.TargetId);
+                    if (c != 0) return c;
+                    return string.CompareOrdinal(a.Message, b.Message);
+                });
+                rep.Findings.AddRange(weaponCrossFindings);
+
+                if (ammunitionCount > 0)
+                {
+                    for (int i = 0; i < rep.MissingPenetrationClasses.Count; i++)
+                    {
+                        string mp = rep.MissingPenetrationClasses[i];
+                        rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_PENETRATION_CLASS",
+                            TargetId = mp,
+                            Message = $"Ammunition suite has zero '{mp}' penetration-class entries across the 5 canonical classes.",
+                        });
+                    }
+                }
+
+                if (coreCount > 0)
+                {
+                    for (int i = 0; i < rep.MissingCoreClasses.Count; i++)
+                    {
+                        string mc = rep.MissingCoreClasses[i];
+                        rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_CORE_CLASS",
+                            TargetId = mc,
+                            Message = $"Compute core suite is missing Class {mc} hardware.",
+                        });
+                    }
+                    if (!hasGovernedCore)
+                    {
+                        rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_CORE_GOVERNANCE_PAIR",
+                            TargetId = "governed",
+                            Message = "Compute core suite has zero governed core variants.",
+                        });
+                    }
+                    if (!hasUngovernedCore)
+                    {
+                        rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_CORE_GOVERNANCE_PAIR",
+                            TargetId = "ungoverned",
+                            Message = "Compute core suite has zero ungoverned core variants.",
+                        });
+                    }
+                }
+
+                if (plantCount > 0)
+                {
+                    for (int i = 0; i < rep.MissingPlantTiers.Count; i++)
+                    {
+                        string mt = rep.MissingPlantTiers[i];
+                        rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_PLANT_TIER",
+                            TargetId = mt,
+                            Message = $"Power plant suite has zero '{mt}' mass-tier plants.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < rep.UnusedAmmoIds.Count; i++)
+                {
+                    string uaid = rep.UnusedAmmoIds[i];
+                    rep.Findings.Add(new StudioBallisticsPowerSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "UNUSED_AMMUNITION_ENTRY",
+                        TargetId = uaid,
+                        Message = $"Ammunition '{uaid}' is not referenced by any weapon pack in the suite.",
+                    });
+                }
+            }
+
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (string.Equals(rep.Findings[i].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            int suiteScore = totalSupportPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
+            string grade = SupportSuiteGradeForScore(suiteScore);
+
+            rep.TotalSupportPacks = totalSupportPacks;
+            rep.ReadyPackCount = readyPackCount;
+            rep.BlockedPackCount = blockedPackCount;
+            rep.ResolutionCount = resolutionCount;
+            rep.AmmunitionCount = ammunitionCount;
+            rep.CoreCount = coreCount;
+            rep.PlantCount = plantCount;
+            rep.TotalSupportEntries = totalSupportEntries;
+            rep.HasGovernedCore = hasGovernedCore;
+            rep.HasUngovernedCore = hasUngovernedCore;
+            rep.TotalWeaponsChecked = totalWeaponsChecked;
+            rep.LinkedWeaponAmmoCount = linkedWeaponAmmoCount;
+            rep.UnresolvedWeaponAmmoCount = unresolvedWeaponAmmoCount;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.SuiteScore = suiteScore;
+            rep.Grade = grade;
+            rep.Summary = $"Ground Support Matrix Grade {grade} ({suiteScore}%) · {readyPackCount}/{totalSupportPacks} packs · {ammunitionCount} ammo ({rep.CoveredPenetrationClasses.Count}/5 pen) · {coreCount} core ({rep.CoveredCoreClasses.Count}/3 cls) · {plantCount} plant ({rep.CoveredPlantTiers.Count}/6 tier) · {linkedWeaponAmmoCount}/{totalWeaponsChecked} weapons linked · {errorCount}e/{warningCount}w";
+
+            var md = new StringBuilder();
+            md.Append("## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix\n\n");
+            md.Append($"- **Score:** Grade {grade} ({suiteScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalSupportPacks} support pack(s) ({readyPackCount}/{totalSupportPacks} release-ready) · {totalSupportEntries} total entries ({resolutionCount} resolution / {ammunitionCount} ammo / {coreCount} core / {plantCount} plant)\n");
+            string penStr = rep.CoveredPenetrationClasses.Count > 0 ? string.Join(", ", rep.CoveredPenetrationClasses) : "none";
+            md.Append($"- **Coverage:** Penetration {rep.CoveredPenetrationClasses.Count}/5 ({penStr}) · Cores {rep.CoveredCoreClasses.Count}/3 (governed={(hasGovernedCore ? "yes" : "no")}, ungoverned={(hasUngovernedCore ? "yes" : "no")}) · Plants {rep.CoveredPlantTiers.Count}/6\n");
+            md.Append($"- **Weapon Cross-Links:** {linkedWeaponAmmoCount}/{totalWeaponsChecked} weapon(s) matched ({unresolvedWeaponAmmoCount} unresolved, {rep.UnusedAmmoIds.Count} unused ammo)");
+
+            if (rep.Packs.Count > 0)
+            {
+                md.Append("\n\n### Support Packs (Weakest First)\n\n");
+                md.Append("| Pack | Res | Ammo | Core | Plant | Readiness | Status |\n");
+                md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var pr = rep.Packs[i];
+                    md.Append($"\n| `{pr.PackId}` | {pr.ResolutionCount} | {pr.AmmunitionCount} | {pr.CoreCount} | {pr.PlantCount} | {pr.Grade} ({pr.ReadinessScore}%) | {(pr.ReadyForRelease ? "ready" : "blocked")} |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
         }
     }
 }
