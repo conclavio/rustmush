@@ -33159,6 +33159,52 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsComponentRefitRuleRow { Id = "tactics_owned_structural_validation_and_opaque_refit_patch", Label = "Tactics-Owned Structural Validation & Opaque RefitPatch Boundary", ValueText = "RefitChoice crosses boundary only · RefitPatch opaque to policy · RefitJournal drives custody", Detail = "Policies authorize only a RefitChoice naming target root, removed ID, and installed component; Tactics validates the full structural refit and emits an opaque RefitPatch plus read-only RefitJournal for custody publication." });
             return plan;
         }
+
+        public static InventoryLotHoldRulesPlan BuildInventoryLotHoldRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryLotHoldRulesPlan
+            {
+                MaxHolderBytes = 96,
+                HoldFormatVersion = 1,
+                MaxHoldersPerLot = 1,
+                IndivisiblePartsRefuseSplitMergeDissolve = true,
+                OnlyHolderMayReleaseRelocateOrConsume = true,
+                OrdinaryLotVerbsRefuseHeldLots = true,
+                Status = "inventory_indivisible_lot_hold_rules_ready",
+                StatusLabel = "Indivisible Part Identity · 1 Holder/Lot · 96-Byte Holder Key · Ordinary Verbs Locked",
+                AdvisoryNote = "Indivisible part lots refuse split, merge, and dissolve throughout their lifetime, while lot-keyed custody holds (format v1, 1..96 ASCII bytes) guarantee at most one active holder—market listing or bay refit order—can release, relocate_held, or consume_held the lot.",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new InventoryLotHoldRuleRow { Id = "indivisible_part_lots_keep_identity_and_refuse_split_merge_dissolve", Label = "Indivisible Part Lots Keep Single-Lot Identity Until Fit or Scrap", ValueText = "IndivisibleGoods seam (class: part) · split, merge, and dissolve refuse with Indivisible", Detail = "Indivisible goods such as ship parts stay one identified lot from creation until fitted or scrapped; splitting, merging, or dissolving an indivisible lot is refused across every inventory path." });
+            plan.Rules.Add(new InventoryLotHoldRuleRow { Id = "lot_keyed_single_holder_custody_lock_with_96_byte_ascii_holder", Label = "Single-Holder Custody Lock Keyed by Lot ID (1..96 ASCII Bytes)", ValueText = "Format v1 · At most 1 holder per lot · Holder text 1..96 ASCII bytes (market listing or bay order)", Detail = "Lot holds are keyed strictly by LotId with a format-1 holder identifier of 1 to 96 ASCII bytes so at most one market listing or bay refit order can hold a lot at any time." });
+            plan.Rules.Add(new InventoryLotHoldRuleRow { Id = "holder_exclusive_relocate_consume_and_ordinary_verb_refusal", Label = "Holder-Exclusive Release, Relocate & Consume; Ordinary Verbs Refuse", ValueText = "relocate_held keeps same LotId to buyer · consume_held fits part · Ordinary verbs return ExactInput", Detail = "Only the active holder may release a hold, transfer the exact lot ID to a buyer via relocate_held, or fit it via consume_held; ordinary lot verbs reject any held lot with ExactInput." });
+            return plan;
+        }
+
+        public static InventorySalvageRecoveryRulesPlan BuildInventorySalvageRecoveryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventorySalvageRecoveryRulesPlan
+            {
+                MaxSalvageWrecks = 32,
+                MaxSalvageEndpointsPerWreck = 16,
+                MaxSalvageSitesPerOffer = 64,
+                SeparateFromFiveInventoryVerbs = true,
+                RelocatesExistingLotNeverMints = true,
+                MovesCustodyOnlyNotTitleAndUniformRefusal = true,
+                Status = "inventory_wreck_salvage_recovery_rules_ready",
+                StatusLabel = "32 Wrecks · 16 Endpoints/Wreck · 64 Sites/Offer · Provenance-Preserving Relocate",
+                AdvisoryNote = "Stranded wreck salvage runs via inv_salvage (capped at 32 wrecks, 16 endpoints/wreck without truncation, and 64 offer sites), relocating original lots via checked_relocate without minting or transferring title while returning a uniform 'There is no such wreck.' refusal.",
+                CheckSalvageCommand = "+salvage",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new InventorySalvageRecoveryRuleRow { Id = "separate_inv_salvage_action_and_bounded_wreck_endpoint_site_caps", Label = "Dedicated inv_salvage Action & Bounded Wreck/Endpoint/Site Caps", ValueText = "Action inv_salvage · Up to 32 wrecks · 16 endpoints/wreck (refuses, never truncates) · 64 sites/offer", Detail = "Wreck recovery runs as a dedicated inv_salvage action separate from the five inventory verbs so reserved market holds remain locked, refusing endpoint lists over 16 rather than silently truncating stock." });
+            plan.Rules.Add(new InventorySalvageRecoveryRuleRow { Id = "checked_relocate_preserves_provenance_and_never_mints_new_lots", Label = "Relocates Original Stranded Lot Intact Without Minting", ValueText = "checked_relocate keeps id, commodity, quantity, grade, lineage & depth · Updates endpoint & revision only", Detail = "Recovery never mints new commodities; it calls checked_relocate so the salvaged lot keeps its exact original ID, commodity, quantity, grade, lineage, and depth while updating only its endpoint and revision." });
+            plan.Rules.Add(new InventorySalvageRecoveryRuleRow { Id = "custody_only_transfer_fail_closed_source_and_uniform_refusal", Label = "Custody-Only Gate, Fail-Closed Source & Existence-Hiding Refusal", ValueText = "Moves matter via may_take_from_vault only (never title) · Uniform 'There is no such wreck.' refusal", Detail = "Salvage moves custody under the vault take gate without transferring legal title, fails closed when SalvageSource is unwired, and answers every unauthorized or missing target with the same 'There is no such wreck.' line." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46732,5 +46778,55 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckQuoteCommand = "+bay/quote ship";
         public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class InventoryLotHoldRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryLotHoldRulesPlan
+    {
+        public int MaxHolderBytes = 96;
+        public int HoldFormatVersion = 1;
+        public int MaxHoldersPerLot = 1;
+        public bool IndivisiblePartsRefuseSplitMergeDissolve = true;
+        public bool OnlyHolderMayReleaseRelocateOrConsume = true;
+        public bool OrdinaryLotVerbsRefuseHeldLots = true;
+        public List<InventoryLotHoldRuleRow> Rules { get; } = new List<InventoryLotHoldRuleRow>();
+        public string Status = "inventory_indivisible_lot_hold_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class InventorySalvageRecoveryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventorySalvageRecoveryRulesPlan
+    {
+        public int MaxSalvageWrecks = 32;
+        public int MaxSalvageEndpointsPerWreck = 16;
+        public int MaxSalvageSitesPerOffer = 64;
+        public bool SeparateFromFiveInventoryVerbs = true;
+        public bool RelocatesExistingLotNeverMints = true;
+        public bool MovesCustodyOnlyNotTitleAndUniformRefusal = true;
+        public List<InventorySalvageRecoveryRuleRow> Rules { get; } = new List<InventorySalvageRecoveryRuleRow>();
+        public string Status = "inventory_wreck_salvage_recovery_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
     }
 }

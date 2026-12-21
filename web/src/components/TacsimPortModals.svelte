@@ -596,6 +596,8 @@
     buildMarketPriceHistoryRulesAdvisor,
     buildIndustryFacilityCostRulesAdvisor,
     buildTacticsComponentRefitRulesAdvisor,
+    buildInventoryLotHoldRulesAdvisor,
+    buildInventorySalvageRecoveryRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4296,6 +4298,12 @@
   );
   const liveTacticsComponentRefitRules = $derived(
     buildTacticsComponentRefitRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventoryLotHoldRules = $derived(
+    buildInventoryLotHoldRulesAdvisor(app.tacsim.trade),
+  );
+  const liveInventorySalvageRecoveryRules = $derived(
+    buildInventorySalvageRecoveryRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23807,6 +23815,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsComponentRefitRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Indivisible Part Lots &amp; Single-Holder Custody Lot Holds (96B)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventoryLotHoldRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryLotHoldRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventoryLotHoldRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="indivisible part lots single holder custody lot hold 96 byte holder key and ordinary verb lock rules">
+                  <div class="order-card-head">
+                    <strong>Indivisible Lot Holds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventoryLotHoldRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventoryLotHoldRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Stranded Wreck Lot Salvage Recovery (32 Wrecks &amp; Relocate-Only)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInventorySalvageRecoveryRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventorySalvageRecoveryRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInventorySalvageRecoveryRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="stranded wreck lot salvage recovery 32 wrecks 16 endpoints 64 sites provenance preserving relocate custody only and uniform refusal rules">
+                  <div class="order-card-head">
+                    <strong>Wreck Salvage Recovery</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveInventorySalvageRecoveryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInventorySalvageRecoveryRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

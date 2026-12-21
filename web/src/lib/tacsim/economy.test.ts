@@ -521,6 +521,8 @@ import {
   buildMarketPriceHistoryRulesAdvisor,
   buildIndustryFacilityCostRulesAdvisor,
   buildTacticsComponentRefitRulesAdvisor,
+  buildInventoryLotHoldRulesAdvisor,
+  buildInventorySalvageRecoveryRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12041,5 +12043,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rft.checkBayCommand).toBe("+bay ship");
     expect(rft.checkQuoteCommand).toBe("+bay/quote ship");
     expect(rft.checkWorksCommand).toBe("+works");
+  });
+
+  it("Wave XK: exposes indivisible lot holds (96B holder, 1 holder/lot) and wreck salvage recovery (32 wrecks, 16 endpoints, 64 sites, relocate-only) rules", () => {
+    // 1. Indivisible Part Lots & Single-Holder Custody Lot Holds
+    const hld = buildInventoryLotHoldRulesAdvisor({});
+    expect(hld.status).toBe("inventory_indivisible_lot_hold_rules_ready");
+    expect(hld.maxHolderBytes).toBe(96);
+    expect(hld.holdFormatVersion).toBe(1);
+    expect(hld.maxHoldersPerLot).toBe(1);
+    expect(hld.indivisiblePartsRefuseSplitMergeDissolve).toBe(true);
+    expect(hld.onlyHolderMayReleaseRelocateOrConsume).toBe(true);
+    expect(hld.ordinaryLotVerbsRefuseHeldLots).toBe(true);
+    expect(hld.rules).toHaveLength(3);
+    expect(hld.checkBayCommand).toBe("+bay ship");
+    expect(hld.checkMarketCommand).toBe("+market");
+    expect(hld.checkShipCommand).toBe("+ship");
+
+    // 2. Stranded Wreck Lot Salvage Recovery
+    const slv = buildInventorySalvageRecoveryRulesAdvisor({});
+    expect(slv.status).toBe("inventory_wreck_salvage_recovery_rules_ready");
+    expect(slv.maxSalvageWrecks).toBe(32);
+    expect(slv.maxSalvageEndpointsPerWreck).toBe(16);
+    expect(slv.maxSalvageSitesPerOffer).toBe(64);
+    expect(slv.separateFromFiveInventoryVerbs).toBe(true);
+    expect(slv.relocatesExistingLotNeverMints).toBe(true);
+    expect(slv.movesCustodyOnlyNotTitleAndUniformRefusal).toBe(true);
+    expect(slv.rules).toHaveLength(3);
+    expect(slv.checkSalvageCommand).toBe("+salvage");
+    expect(slv.checkShipCommand).toBe("+ship");
+    expect(slv.checkChartCommand).toBe("+chart");
   });
 });
