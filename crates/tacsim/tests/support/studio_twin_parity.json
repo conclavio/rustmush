@@ -17627,5 +17627,524 @@
       "summary": "Outer Frontier Loop (3 legs) (100% cargo): Grade F (42%) · BLOCKED · 4.7 AU / 18d · 149.5t burn (1 refuel) · 2/3 landings · 2e/2w",
       "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Outer Frontier Loop (3 legs)\n\n- **Verdict:** Grade F (42%) — BLOCKED (2 error(s), 2 warning(s))\n- **Loadout:** 100t cargo (100%) · 65t tank · 120 kg provisions (-96 kg vs 216 kg needed)\n- **Totals:** 4.7 AU · 18d (14.5d flight + 3.5d layover) · 6106.3 km/s dV · 149.5t burn · 25.5t refueled across 1 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Vesta | 0.4 | 2.6 | 1083.3 | 25.5 | 61% | +25.5t | OK (2x) |\n| Vesta -> Titan | 2.1 | 5.9 | 2482.3 | 61.2 | 6% | — | Orbital (0.36x) |\n| Titan -> Ceres | 2.2 | 6 | 2540.7 | 62.8 | Dry (-59t) | — | OK (1.72x) |\n\n### Findings\n\n- **[WARNING / TIGHT_LEG_FUEL_MARGIN]** Leg 'Vesta -> Titan' arrives with only 6% tank reserve (< 15%).\n- **[WARNING / ORBITAL_ONLY_DESTINATION]** Landing thrusters (50 mg) cannot clear Titan gravity (138 mg); orbital shuttle required.\n- **[ERROR / ROUTE_FUEL_EXHAUSTED]** Leg 'Titan -> Ceres' runs dry by 59t (3.8t remaining at departure).\n- **[ERROR / PROVISIONS_EXHAUSTED]** Voyage requires 216 kg provisions over 18d (6 berths), short by 96 kg."
     }
+  },
+  "mindDoctrineFleetMatrix": {
+    "healthyBundles": [
+      {
+        "id": "scout_picket",
+        "manifestDoc": {
+          "name": "Scout Picket",
+          "content_id": "house.scout_picket",
+          "content_version": 1,
+          "status": "unfiled_combat_content",
+          "declared_class": "I",
+          "ops_ceiling": 1500,
+          "mind_abi": "rhai=1.26.0;api=10;stock=3",
+          "source_sha256": "dddad20a18f77f3f8fd2e384989ecf6e8dad8449c2ac09887c2421f3dda083be",
+          "source_bytes": 176,
+          "envelope_sha256": "9074bf312807ef3716db2b0082565f7b00d906e238e475096f3c9827686f7ad9",
+          "profiles": [
+            {
+              "name": "Standard",
+              "behavior": "Balanced fire discipline."
+            },
+            {
+              "name": "Guard",
+              "behavior": "Tighter range hold."
+            }
+          ],
+          "memory_keys": [
+            "state"
+          ],
+          "functions": [
+            "engage",
+            "think"
+          ]
+        },
+        "envelopeDoc": {
+          "declared_class": "I",
+          "mind_abi": "rhai=1.26.0;api=10;stock=3",
+          "schema": {
+            "sections": [
+              {
+                "id": "combat",
+                "label": "Combat",
+                "station": "weapons",
+                "fields": [
+                  {
+                    "id": "band_m",
+                    "label": "Engagement Band",
+                    "widget": {
+                      "kind": "slider",
+                      "min": 100,
+                      "max": 1000,
+                      "step": 50,
+                      "default": 400,
+                      "scale": 1,
+                      "unit": "m"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "presets": {
+            "Standard": {
+              "band_m": 400
+            },
+            "Guard": {
+              "band_m": 300
+            }
+          }
+        },
+        "envelopeRawText": "{\"declared_class\":\"I\",\"mind_abi\":\"rhai=1.26.0;api=10;stock=3\",\"schema\":{\"sections\":[{\"id\":\"combat\",\"label\":\"Combat\",\"station\":\"weapons\",\"fields\":[{\"id\":\"band_m\",\"label\":\"Engagement Band\",\"widget\":{\"kind\":\"slider\",\"min\":100,\"max\":1000,\"step\":50,\"default\":400,\"scale\":1,\"unit\":\"m\"}}]}]},\"presets\":{\"Standard\":{\"band_m\":400},\"Guard\":{\"band_m\":300}}}",
+        "scriptSource": "fn engage(v, c) { let t = best_hostile(v); if t != () { lock(t.id); } }\nfn think(v, c) { let band = card(\"band_m\"); if band > 0 { engage(v, c); } set_mem(\"state\", 1); hold(); }"
+      },
+      {
+        "id": "line_vanguard",
+        "manifestDoc": {
+          "name": "Line Vanguard",
+          "content_id": "house.line_vanguard",
+          "content_version": 1,
+          "status": "unfiled_combat_content",
+          "declared_class": "II",
+          "ops_ceiling": 3000,
+          "mind_abi": "rhai=1.26.0;api=10;stock=3",
+          "source_sha256": "dddad20a18f77f3f8fd2e384989ecf6e8dad8449c2ac09887c2421f3dda083be",
+          "source_bytes": 176,
+          "envelope_sha256": "bce335c8bf879135541eaed981c43f7f9836cadedbaa6e8570be7694f8129959",
+          "profiles": [
+            {
+              "name": "Standard",
+              "behavior": "Balanced fire discipline."
+            },
+            {
+              "name": "Guard",
+              "behavior": "Tighter range hold."
+            }
+          ],
+          "memory_keys": [
+            "state"
+          ],
+          "functions": [
+            "engage",
+            "think"
+          ]
+        },
+        "envelopeDoc": {
+          "declared_class": "II",
+          "mind_abi": "rhai=1.26.0;api=10;stock=3",
+          "schema": {
+            "sections": [
+              {
+                "id": "combat",
+                "label": "Combat",
+                "station": "weapons",
+                "fields": [
+                  {
+                    "id": "band_m",
+                    "label": "Engagement Band",
+                    "widget": {
+                      "kind": "slider",
+                      "min": 100,
+                      "max": 1000,
+                      "step": 50,
+                      "default": 400,
+                      "scale": 1,
+                      "unit": "m"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "presets": {
+            "Standard": {
+              "band_m": 400
+            },
+            "Guard": {
+              "band_m": 300
+            }
+          }
+        },
+        "envelopeRawText": "{\"declared_class\":\"II\",\"mind_abi\":\"rhai=1.26.0;api=10;stock=3\",\"schema\":{\"sections\":[{\"id\":\"combat\",\"label\":\"Combat\",\"station\":\"weapons\",\"fields\":[{\"id\":\"band_m\",\"label\":\"Engagement Band\",\"widget\":{\"kind\":\"slider\",\"min\":100,\"max\":1000,\"step\":50,\"default\":400,\"scale\":1,\"unit\":\"m\"}}]}]},\"presets\":{\"Standard\":{\"band_m\":400},\"Guard\":{\"band_m\":300}}}",
+        "scriptSource": "fn engage(v, c) { let t = best_hostile(v); if t != () { lock(t.id); } }\nfn think(v, c) { let band = card(\"band_m\"); if band > 0 { engage(v, c); } set_mem(\"state\", 1); hold(); }"
+      },
+      {
+        "id": "command_overwatch",
+        "manifestDoc": {
+          "name": "Command Overwatch",
+          "content_id": "house.command_overwatch",
+          "content_version": 1,
+          "status": "unfiled_combat_content",
+          "declared_class": "III",
+          "ops_ceiling": 4500,
+          "mind_abi": "rhai=1.26.0;api=10;stock=3",
+          "source_sha256": "dddad20a18f77f3f8fd2e384989ecf6e8dad8449c2ac09887c2421f3dda083be",
+          "source_bytes": 176,
+          "envelope_sha256": "9d36dc97ffd2e24972e91c47e1ccd41c7a27108539fe16e7cd07712e3a9bf63a",
+          "profiles": [
+            {
+              "name": "Standard",
+              "behavior": "Balanced fire discipline."
+            },
+            {
+              "name": "Guard",
+              "behavior": "Tighter range hold."
+            }
+          ],
+          "memory_keys": [
+            "state"
+          ],
+          "functions": [
+            "engage",
+            "think"
+          ]
+        },
+        "envelopeDoc": {
+          "declared_class": "III",
+          "mind_abi": "rhai=1.26.0;api=10;stock=3",
+          "schema": {
+            "sections": [
+              {
+                "id": "combat",
+                "label": "Combat",
+                "station": "weapons",
+                "fields": [
+                  {
+                    "id": "band_m",
+                    "label": "Engagement Band",
+                    "widget": {
+                      "kind": "slider",
+                      "min": 100,
+                      "max": 1000,
+                      "step": 50,
+                      "default": 400,
+                      "scale": 1,
+                      "unit": "m"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "presets": {
+            "Standard": {
+              "band_m": 400
+            },
+            "Guard": {
+              "band_m": 300
+            }
+          }
+        },
+        "envelopeRawText": "{\"declared_class\":\"III\",\"mind_abi\":\"rhai=1.26.0;api=10;stock=3\",\"schema\":{\"sections\":[{\"id\":\"combat\",\"label\":\"Combat\",\"station\":\"weapons\",\"fields\":[{\"id\":\"band_m\",\"label\":\"Engagement Band\",\"widget\":{\"kind\":\"slider\",\"min\":100,\"max\":1000,\"step\":50,\"default\":400,\"scale\":1,\"unit\":\"m\"}}]}]},\"presets\":{\"Standard\":{\"band_m\":400},\"Guard\":{\"band_m\":300}}}",
+        "scriptSource": "fn engage(v, c) { let t = best_hostile(v); if t != () { lock(t.id); } }\nfn think(v, c) { let band = card(\"band_m\"); if band > 0 { engage(v, c); } set_mem(\"state\", 1); hold(); }"
+      }
+    ],
+    "expectedHealthy": {
+      "canonicalAbi": "rhai=1.26.0;api=10;stock=3",
+      "totalDoctrines": 3,
+      "completeTriadCount": 3,
+      "abiAlignedCount": 3,
+      "abiDriftedCount": 0,
+      "readyDoctrineCount": 3,
+      "coveredClassCount": 3,
+      "missingClasses": [],
+      "avgReadinessScore": 100,
+      "errorCount": 0,
+      "warningCount": 0,
+      "fleetScore": 100,
+      "grade": "A",
+      "classCoverage": [
+        {
+          "coreClass": "I",
+          "opsCap": 1500,
+          "count": 1,
+          "covered": true
+        },
+        {
+          "coreClass": "II",
+          "opsCap": 3000,
+          "count": 1,
+          "covered": true
+        },
+        {
+          "coreClass": "III",
+          "opsCap": 4500,
+          "count": 1,
+          "covered": true
+        }
+      ],
+      "rows": [
+        {
+          "id": "command_overwatch",
+          "name": "Command Overwatch",
+          "contentId": "house.command_overwatch",
+          "declaredClass": "III",
+          "opsCeiling": 4500,
+          "mindAbi": "rhai=1.26.0;api=10;stock=3",
+          "abiAligned": true,
+          "hasManifest": true,
+          "hasEnvelope": true,
+          "hasScript": true,
+          "triadComplete": true,
+          "presetCount": 2,
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "readyForFleet": true
+        },
+        {
+          "id": "line_vanguard",
+          "name": "Line Vanguard",
+          "contentId": "house.line_vanguard",
+          "declaredClass": "II",
+          "opsCeiling": 3000,
+          "mindAbi": "rhai=1.26.0;api=10;stock=3",
+          "abiAligned": true,
+          "hasManifest": true,
+          "hasEnvelope": true,
+          "hasScript": true,
+          "triadComplete": true,
+          "presetCount": 2,
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "readyForFleet": true
+        },
+        {
+          "id": "scout_picket",
+          "name": "Scout Picket",
+          "contentId": "house.scout_picket",
+          "declaredClass": "I",
+          "opsCeiling": 1500,
+          "mindAbi": "rhai=1.26.0;api=10;stock=3",
+          "abiAligned": true,
+          "hasManifest": true,
+          "hasEnvelope": true,
+          "hasScript": true,
+          "triadComplete": true,
+          "presetCount": 2,
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "readyForFleet": true
+        }
+      ],
+      "findings": [],
+      "summary": "Mind Fleet Grade A (100%) · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w",
+      "markdownMatrix": "## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Canonical ABI:** `rhai=1.26.0;api=10;stock=3` (3/3 aligned, 0 drifted)\n- **Triads & Readiness:** 3/3 complete triad(s) · 3/3 fleet-ready · avg readiness 100%\n- **Core Class Coverage:** 3/3 (Class I, II, III covered)\n\n### Core Class Tier Coverage\n\n| Class | Ops Cap | Doctrines | Status |\n| :---: | :---: | :---: | :---: |\n| Class I | 1500 | 1 | Covered |\n| Class II | 3000 | 1 | Covered |\n| Class III | 4500 | 1 | Covered |\n\n### Doctrine Matrix (Weakest First)\n\n| Doctrine | Class | Ops | ABI | Triad | Presets | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `command_overwatch` | III | 4500 | OK | Full | 2 | A (100%) |\n| `line_vanguard` | II | 3000 | OK | Full | 2 | A (100%) |\n| `scout_picket` | I | 1500 | OK | Full | 2 | A (100%) |"
+    },
+    "driftedBundles": [
+      {
+        "id": "legacy_alpha",
+        "manifestDoc": {
+          "name": "Shared Doctrine",
+          "content_id": "house.dup_id",
+          "declared_class": "II",
+          "ops_ceiling": 3000,
+          "mind_abi": "rhai=1.25.0;api=9;stock=2",
+          "functions": [
+            "think"
+          ],
+          "memory_keys": []
+        },
+        "envelopeDoc": {
+          "declared_class": "I",
+          "mind_abi": "rhai=1.25.0;api=9;stock=2",
+          "schema": {
+            "sections": [
+              {
+                "id": "main",
+                "label": "Main",
+                "station": "helm",
+                "fields": [
+                  {
+                    "id": "range_m",
+                    "label": "Range",
+                    "widget": {
+                      "kind": "slider",
+                      "min": 100,
+                      "max": 500,
+                      "step": 50,
+                      "default": 300,
+                      "scale": 1,
+                      "unit": "m"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "presets": {
+            "Standard": {
+              "range_m": 300
+            }
+          }
+        },
+        "scriptSource": null
+      },
+      {
+        "id": "broken_beta",
+        "manifestDoc": {
+          "name": "Shared Doctrine",
+          "content_id": "house.dup_id",
+          "declared_class": "II",
+          "ops_ceiling": 9000,
+          "mind_abi": "rhai=1.26.0;api=10;stock=3",
+          "functions": [
+            "helper"
+          ],
+          "memory_keys": []
+        },
+        "envelopeDoc": null,
+        "scriptSource": null
+      }
+    ],
+    "expectedDrifted": {
+      "canonicalAbi": "rhai=1.26.0;api=10;stock=3",
+      "totalDoctrines": 2,
+      "completeTriadCount": 0,
+      "abiAlignedCount": 1,
+      "abiDriftedCount": 1,
+      "readyDoctrineCount": 0,
+      "coveredClassCount": 1,
+      "missingClasses": [
+        "I",
+        "III"
+      ],
+      "avgReadinessScore": 76,
+      "errorCount": 5,
+      "warningCount": 5,
+      "fleetScore": 0,
+      "grade": "F",
+      "classCoverage": [
+        {
+          "coreClass": "I",
+          "opsCap": 1500,
+          "count": 0,
+          "covered": false
+        },
+        {
+          "coreClass": "II",
+          "opsCap": 3000,
+          "count": 2,
+          "covered": true
+        },
+        {
+          "coreClass": "III",
+          "opsCap": 4500,
+          "count": 0,
+          "covered": false
+        }
+      ],
+      "rows": [
+        {
+          "id": "broken_beta",
+          "name": "Shared Doctrine",
+          "contentId": "house.dup_id",
+          "declaredClass": "II",
+          "opsCeiling": 9000,
+          "mindAbi": "rhai=1.26.0;api=10;stock=3",
+          "abiAligned": true,
+          "hasManifest": true,
+          "hasEnvelope": false,
+          "hasScript": false,
+          "triadComplete": false,
+          "presetCount": 0,
+          "readinessScore": 66,
+          "readinessGrade": "C",
+          "errorCount": 2,
+          "warningCount": 0,
+          "readyForFleet": false
+        },
+        {
+          "id": "legacy_alpha",
+          "name": "Shared Doctrine",
+          "contentId": "house.dup_id",
+          "declaredClass": "II",
+          "opsCeiling": 3000,
+          "mindAbi": "rhai=1.25.0;api=9;stock=2",
+          "abiAligned": false,
+          "hasManifest": true,
+          "hasEnvelope": true,
+          "hasScript": false,
+          "triadComplete": false,
+          "presetCount": 1,
+          "readinessScore": 85,
+          "readinessGrade": "B",
+          "errorCount": 1,
+          "warningCount": 0,
+          "readyForFleet": false
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "PARTIAL_TRIAD_BUNDLE",
+          "doctrineId": "broken_beta",
+          "message": "Doctrine 'broken_beta' is missing triad sibling(s): envelope, script."
+        },
+        {
+          "severity": "error",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "doctrineId": "broken_beta",
+          "message": "Doctrine 'broken_beta' has 2 readiness error(s) (score 66%)."
+        },
+        {
+          "severity": "error",
+          "code": "ABI_VERSION_DRIFT",
+          "doctrineId": "legacy_alpha",
+          "message": "Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'."
+        },
+        {
+          "severity": "error",
+          "code": "CLASS_MISMATCH_IN_BUNDLE",
+          "doctrineId": "legacy_alpha",
+          "message": "Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope."
+        },
+        {
+          "severity": "warning",
+          "code": "PARTIAL_TRIAD_BUNDLE",
+          "doctrineId": "legacy_alpha",
+          "message": "Doctrine 'legacy_alpha' is missing triad sibling(s): script."
+        },
+        {
+          "severity": "error",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "doctrineId": "legacy_alpha",
+          "message": "Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_CONTENT_ID",
+          "doctrineId": "broken_beta",
+          "message": "Duplicate content_id 'house.dup_id' shared by broken_beta, legacy_alpha."
+        },
+        {
+          "severity": "warning",
+          "code": "DUPLICATE_DOCTRINE_NAME",
+          "doctrineId": "broken_beta",
+          "message": "Duplicate doctrine name shared by broken_beta, legacy_alpha."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_CLASS_TIER_COVERAGE",
+          "doctrineId": "class_I",
+          "message": "Fleet mind catalog has zero Class I (1500 ops) doctrines."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_CLASS_TIER_COVERAGE",
+          "doctrineId": "class_III",
+          "message": "Fleet mind catalog has zero Class III (4500 ops) doctrines."
+        }
+      ],
+      "summary": "Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w",
+      "markdownMatrix": "## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n- **Score:** Grade F (0%) — 5 error(s), 5 warning(s)\n- **Canonical ABI:** `rhai=1.26.0;api=10;stock=3` (1/2 aligned, 1 drifted)\n- **Triads & Readiness:** 0/2 complete triad(s) · 0/2 fleet-ready · avg readiness 76%\n- **Core Class Coverage:** 1/3 (missing: Class I, Class III)\n\n### Core Class Tier Coverage\n\n| Class | Ops Cap | Doctrines | Status |\n| :---: | :---: | :---: | :---: |\n| Class I | 1500 | 0 | Missing |\n| Class II | 3000 | 2 | Covered |\n| Class III | 4500 | 0 | Missing |\n\n### Doctrine Matrix (Weakest First)\n\n| Doctrine | Class | Ops | ABI | Triad | Presets | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `broken_beta` | II | 9000 | OK | Partial | 0 | C (66%) |\n| `legacy_alpha` | II | 3000 | Drifted | Partial | 1 | B (85%) |\n\n### Findings\n\n- **[WARNING / PARTIAL_TRIAD_BUNDLE]** Doctrine 'broken_beta' is missing triad sibling(s): envelope, script.\n- **[ERROR / DOCTRINE_READINESS_ERRORS]** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[ERROR / ABI_VERSION_DRIFT]** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[ERROR / CLASS_MISMATCH_IN_BUNDLE]** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[WARNING / PARTIAL_TRIAD_BUNDLE]** Doctrine 'legacy_alpha' is missing triad sibling(s): script.\n- **[ERROR / DOCTRINE_READINESS_ERRORS]** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[ERROR / DUPLICATE_CONTENT_ID]** Duplicate content_id 'house.dup_id' shared by broken_beta, legacy_alpha.\n- **[WARNING / DUPLICATE_DOCTRINE_NAME]** Duplicate doctrine name shared by broken_beta, legacy_alpha.\n- **[WARNING / MISSING_CLASS_TIER_COVERAGE]** Fleet mind catalog has zero Class I (1500 ops) doctrines.\n- **[WARNING / MISSING_CLASS_TIER_COVERAGE]** Fleet mind catalog has zero Class III (4500 ops) doctrines."
+    }
   }
 }

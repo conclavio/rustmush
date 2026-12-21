@@ -2322,3 +2322,425 @@ export function healMindSuite(
     afterReadiness,
   };
 }
+
+// =========================================================================
+// Fleet-Wide Mind Doctrine Suite Compatibility & ABI Coverage Matrix (PR 260 / Engine #142)
+// =========================================================================
+
+export const CANONICAL_MIND_ABI = "rhai=1.26.0;api=10;stock=3";
+
+export type MindFleetFindingCode =
+  | "EMPTY_MIND_FLEET"
+  | "INCOMPLETE_MIND_BUNDLE"
+  | "ABI_VERSION_DRIFT"
+  | "CLASS_MISMATCH_IN_BUNDLE"
+  | "PARTIAL_TRIAD_BUNDLE"
+  | "DOCTRINE_READINESS_ERRORS"
+  | "DUPLICATE_CONTENT_ID"
+  | "DUPLICATE_DOCTRINE_NAME"
+  | "MISSING_CLASS_TIER_COVERAGE";
+
+export interface MindDoctrineBundleInput {
+  id: string;
+  manifestDoc?: JsonValue | null;
+  envelopeDoc?: JsonValue | null;
+  envelopeRawText?: string | null;
+  scriptSource?: string | null;
+}
+
+export interface MindDoctrineFleetRow {
+  id: string;
+  name: string;
+  contentId: string;
+  declaredClass: string;
+  opsCeiling: number;
+  mindAbi: string;
+  abiAligned: boolean;
+  hasManifest: boolean;
+  hasEnvelope: boolean;
+  hasScript: boolean;
+  triadComplete: boolean;
+  presetCount: number;
+  readinessScore: number;
+  readinessGrade: MindSuiteReadinessGrade;
+  errorCount: number;
+  warningCount: number;
+  readyForFleet: boolean;
+}
+
+export interface MindFleetClassCoverageRow {
+  coreClass: "I" | "II" | "III";
+  opsCap: number;
+  count: number;
+  covered: boolean;
+}
+
+export interface MindFleetFinding {
+  severity: "error" | "warning";
+  code: MindFleetFindingCode;
+  doctrineId: string;
+  message: string;
+}
+
+export interface MindDoctrineFleetMatrixReport {
+  canonicalAbi: string;
+  totalDoctrines: number;
+  completeTriadCount: number;
+  abiAlignedCount: number;
+  abiDriftedCount: number;
+  readyDoctrineCount: number;
+  coveredClassCount: number;
+  missingClasses: Array<"I" | "II" | "III">;
+  avgReadinessScore: number;
+  errorCount: number;
+  warningCount: number;
+  fleetScore: number;
+  grade: MindSuiteReadinessGrade;
+  classCoverage: MindFleetClassCoverageRow[];
+  rows: MindDoctrineFleetRow[];
+  findings: MindFleetFinding[];
+  summary: string;
+  markdownMatrix: string;
+}
+
+const FLEET_TARGET_CLASSES: ReadonlyArray<"I" | "II" | "III"> = ["I", "II", "III"];
+
+function cmpOrdinalMind(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function roundIntAwayMind(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function mindFleetGrade(score: number): MindSuiteReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+/**
+ * Audit a multi-doctrine fleet of Mind triads (manifest + envelope + Rhai script)
+ * across canonical ABI compatibility, triad completeness, Core Class I/II/III
+ * coverage, content_id/name uniqueness, and weakest-first readiness ranking
+ * (PR 260 / Engine #142).
+ */
+export function auditMindDoctrineFleetMatrix(
+  bundles: readonly MindDoctrineBundleInput[],
+): MindDoctrineFleetMatrixReport {
+  const sortedBundles = [...(bundles ?? [])].sort((a, b) =>
+    cmpOrdinalMind((a.id ?? "").trim(), (b.id ?? "").trim()),
+  );
+
+  const rows: MindDoctrineFleetRow[] = [];
+  const findings: MindFleetFinding[] = [];
+  const contentIdOwners = new Map<string, string[]>();
+  const lowerNameOwners = new Map<string, string[]>();
+  const classCounts: Record<string, number> = { "0": 0, I: 0, II: 0, III: 0 };
+
+  if (sortedBundles.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_MIND_FLEET",
+      doctrineId: "fleet",
+      message: "No mind doctrines provided in fleet bundle list.",
+    });
+  }
+
+  for (const b of sortedBundles) {
+    const id = (b.id ?? "").trim() || "unnamed";
+    const hasManifest = Boolean(
+      b.manifestDoc && typeof b.manifestDoc === "object" && !Array.isArray(b.manifestDoc),
+    );
+    const hasEnvelope = Boolean(
+      b.envelopeDoc && typeof b.envelopeDoc === "object" && !Array.isArray(b.envelopeDoc),
+    );
+    const scriptText = typeof b.scriptSource === "string" ? b.scriptSource : "";
+    const hasScript = scriptText.trim().length > 0;
+    const triadComplete = hasManifest && hasEnvelope && hasScript;
+
+    const man = hasManifest ? analyzeDoctrineManifest(b.manifestDoc!) : null;
+    const env = hasEnvelope ? analyzeMindEnvelope(b.envelopeDoc!) : null;
+    const scr = hasScript ? analyzeMindScript(scriptText) : null;
+
+    let readiness: MindSuiteReadinessReport | null = null;
+    if (hasManifest) {
+      readiness = analyzeMindSuiteReadiness(b.manifestDoc!, "mind_manifest", {
+        scriptSource: hasScript ? scriptText : undefined,
+        envelopeDoc: hasEnvelope ? b.envelopeDoc! : null,
+        envelopeRawText: b.envelopeRawText ?? undefined,
+      });
+    } else if (hasEnvelope) {
+      readiness = analyzeMindSuiteReadiness(b.envelopeDoc!, "mind_envelope");
+    } else if (hasScript) {
+      readiness = analyzeMindSuiteReadiness(
+        { kind: "mind_script", source: scriptText } as JsonValue,
+        "mind_script",
+      );
+    }
+
+    const name = man?.name && man.name !== "Unnamed Doctrine" ? man.name : id;
+    const contentId = man?.contentId ?? "";
+    const declaredClass =
+      man?.declaredClass || env?.declaredClass || (scr?.recommendedClass && scr.recommendedClass !== "exceeds" ? scr.recommendedClass : "I");
+    const opsCeiling = man ? man.opsCeiling : classOpsCap(declaredClass);
+    const mindAbi = man?.mindAbi || env?.mindAbi || "";
+    const abiAligned = !mindAbi || mindAbi === CANONICAL_MIND_ABI;
+    const presetCount = env
+      ? env.presetNames.length
+      : man
+        ? man.profiles.length
+        : 0;
+    const readinessScore = readiness ? readiness.readinessScore : 0;
+    const readinessGrade: MindSuiteReadinessGrade = readiness ? readiness.grade : "F";
+    const readinessErrors = readiness ? readiness.totalErrors : 1;
+    const readinessWarnings = readiness ? readiness.totalWarnings : 0;
+
+    if (!hasManifest && !hasEnvelope && !hasScript) {
+      findings.push({
+        severity: "error",
+        code: "INCOMPLETE_MIND_BUNDLE",
+        doctrineId: id,
+        message: `Doctrine '${id}' contains no manifest, envelope, or script payload.`,
+      });
+    } else {
+      if (mindAbi && !abiAligned) {
+        findings.push({
+          severity: "error",
+          code: "ABI_VERSION_DRIFT",
+          doctrineId: id,
+          message: `Doctrine '${id}' targets ABI '${mindAbi}' instead of canonical '${CANONICAL_MIND_ABI}'.`,
+        });
+      }
+      if (
+        man &&
+        env &&
+        man.declaredClass &&
+        env.declaredClass &&
+        man.declaredClass !== env.declaredClass
+      ) {
+        findings.push({
+          severity: "error",
+          code: "CLASS_MISMATCH_IN_BUNDLE",
+          doctrineId: id,
+          message: `Doctrine '${id}' declares Class ${man.declaredClass} in manifest vs Class ${env.declaredClass} in envelope.`,
+        });
+      }
+      if (!triadComplete) {
+        const missingParts: string[] = [];
+        if (!hasManifest) missingParts.push("manifest");
+        if (!hasEnvelope) missingParts.push("envelope");
+        if (!hasScript) missingParts.push("script");
+        findings.push({
+          severity: "warning",
+          code: "PARTIAL_TRIAD_BUNDLE",
+          doctrineId: id,
+          message: `Doctrine '${id}' is missing triad sibling(s): ${missingParts.join(", ")}.`,
+        });
+      }
+      if (readiness && readiness.totalErrors > 0) {
+        findings.push({
+          severity: "error",
+          code: "DOCTRINE_READINESS_ERRORS",
+          doctrineId: id,
+          message: `Doctrine '${id}' has ${readiness.totalErrors} readiness error(s) (score ${readiness.readinessScore}%).`,
+        });
+      }
+    }
+
+    if (declaredClass in classCounts) {
+      classCounts[declaredClass] = (classCounts[declaredClass] ?? 0) + 1;
+    }
+
+    if (contentId) {
+      const list = contentIdOwners.get(contentId) ?? [];
+      list.push(id);
+      contentIdOwners.set(contentId, list);
+    }
+    const lowerName = name.trim().toLowerCase();
+    if (lowerName) {
+      const list = lowerNameOwners.get(lowerName) ?? [];
+      list.push(id);
+      lowerNameOwners.set(lowerName, list);
+    }
+
+    const readyForFleet =
+      (hasManifest || hasEnvelope || hasScript) &&
+      readinessScore >= 85 &&
+      readinessErrors === 0 &&
+      abiAligned &&
+      !(man && env && man.declaredClass && env.declaredClass && man.declaredClass !== env.declaredClass);
+
+    rows.push({
+      id,
+      name,
+      contentId,
+      declaredClass,
+      opsCeiling,
+      mindAbi,
+      abiAligned,
+      hasManifest,
+      hasEnvelope,
+      hasScript,
+      triadComplete,
+      presetCount,
+      readinessScore,
+      readinessGrade,
+      errorCount: readinessErrors,
+      warningCount: readinessWarnings,
+      readyForFleet,
+    });
+  }
+
+  // Duplicate content_ids
+  const sortedContentIds = [...contentIdOwners.keys()].sort(cmpOrdinalMind);
+  for (const cid of sortedContentIds) {
+    const owners = contentIdOwners.get(cid)!;
+    if (owners.length > 1) {
+      const sortedOwners = [...owners].sort(cmpOrdinalMind);
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_CONTENT_ID",
+        doctrineId: sortedOwners[0] ?? cid,
+        message: `Duplicate content_id '${cid}' shared by ${sortedOwners.join(", ")}.`,
+      });
+    }
+  }
+
+  // Duplicate doctrine names
+  const sortedLowerNames = [...lowerNameOwners.keys()].sort(cmpOrdinalMind);
+  for (const ln of sortedLowerNames) {
+    const owners = lowerNameOwners.get(ln)!;
+    if (owners.length > 1) {
+      const sortedOwners = [...owners].sort(cmpOrdinalMind);
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_DOCTRINE_NAME",
+        doctrineId: sortedOwners[0] ?? ln,
+        message: `Duplicate doctrine name shared by ${sortedOwners.join(", ")}.`,
+      });
+    }
+  }
+
+  // Class I / II / III tier coverage
+  const classCoverage: MindFleetClassCoverageRow[] = [];
+  const missingClasses: Array<"I" | "II" | "III"> = [];
+  let coveredClassCount = 0;
+  for (const cls of FLEET_TARGET_CLASSES) {
+    const cnt = classCounts[cls] ?? 0;
+    const cap = classOpsCap(cls);
+    const covered = cnt > 0;
+    classCoverage.push({ coreClass: cls, opsCap: cap, count: cnt, covered });
+    if (covered) {
+      coveredClassCount += 1;
+    } else {
+      missingClasses.push(cls);
+      if (rows.length > 0) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_CLASS_TIER_COVERAGE",
+          doctrineId: `class_${cls}`,
+          message: `Fleet mind catalog has zero Class ${cls} (${cap} ops) doctrines.`,
+        });
+      }
+    }
+  }
+
+  // Sort rows weakest-first
+  rows.sort(
+    (a, b) =>
+      a.readinessScore - b.readinessScore ||
+      b.errorCount - a.errorCount ||
+      cmpOrdinalMind(a.id, b.id),
+  );
+
+  let completeTriadCount = 0;
+  let abiAlignedCount = 0;
+  let abiDriftedCount = 0;
+  let readyDoctrineCount = 0;
+  let sumReadiness = 0;
+  for (const r of rows) {
+    if (r.triadComplete) completeTriadCount += 1;
+    if (r.abiAligned) abiAlignedCount += 1;
+    else abiDriftedCount += 1;
+    if (r.readyForFleet) readyDoctrineCount += 1;
+    sumReadiness += r.readinessScore;
+  }
+
+  const avgReadinessScore =
+    rows.length === 0 ? 0 : roundIntAwayMind(sumReadiness / rows.length);
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const fleetScore =
+    rows.length === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
+  const grade = mindFleetGrade(fleetScore);
+
+  const summary = `Mind Fleet Grade ${grade} (${fleetScore}%) · ${rows.length} doctrine(s) · ${abiAlignedCount}/${rows.length} ABI OK · ${completeTriadCount}/${rows.length} full triad · ${coveredClassCount}/3 classes · avg ${avgReadinessScore}% · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Mind Doctrine Fleet Compatibility & ABI Matrix",
+    "",
+    `- **Score:** Grade ${grade} (${fleetScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Canonical ABI:** \`${CANONICAL_MIND_ABI}\` (${abiAlignedCount}/${rows.length} aligned, ${abiDriftedCount} drifted)`,
+    `- **Triads & Readiness:** ${completeTriadCount}/${rows.length} complete triad(s) · ${readyDoctrineCount}/${rows.length} fleet-ready · avg readiness ${avgReadinessScore}%`,
+    `- **Core Class Coverage:** ${coveredClassCount}/3${missingClasses.length > 0 ? ` (missing: Class ${missingClasses.join(", Class ")})` : " (Class I, II, III covered)"}`,
+    "",
+    "### Core Class Tier Coverage",
+    "",
+    "| Class | Ops Cap | Doctrines | Status |",
+    "| :---: | :---: | :---: | :---: |",
+  ];
+
+  for (const cc of classCoverage) {
+    mdLines.push(
+      `| Class ${cc.coreClass} | ${cc.opsCap} | ${cc.count} | ${cc.covered ? "Covered" : "Missing"} |`,
+    );
+  }
+
+  if (rows.length > 0) {
+    mdLines.push(
+      "",
+      "### Doctrine Matrix (Weakest First)",
+      "",
+      "| Doctrine | Class | Ops | ABI | Triad | Presets | Readiness |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const r of rows) {
+      mdLines.push(
+        `| \`${r.id}\` | ${r.declaredClass} | ${r.opsCeiling} | ${r.abiAligned ? "OK" : "Drifted"} | ${r.triadComplete ? "Full" : "Partial"} | ${r.presetCount} | ${r.readinessGrade} (${r.readinessScore}%) |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    canonicalAbi: CANONICAL_MIND_ABI,
+    totalDoctrines: rows.length,
+    completeTriadCount,
+    abiAlignedCount,
+    abiDriftedCount,
+    readyDoctrineCount,
+    coveredClassCount,
+    missingClasses,
+    avgReadinessScore,
+    errorCount,
+    warningCount,
+    fleetScore,
+    grade,
+    classCoverage,
+    rows,
+    findings,
+    summary,
+    markdownMatrix: mdLines.join("\n"),
+  };
+}

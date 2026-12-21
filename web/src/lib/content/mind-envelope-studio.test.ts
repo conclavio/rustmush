@@ -8,6 +8,7 @@ import {
   analyzeMindEnvelope,
   analyzeMindSuiteReadiness,
   auditDoctrineTriad,
+  auditMindDoctrineFleetMatrix,
   clampAndSyncEnvelopePresets,
   healMindSuite,
   repairDoctrineManifest,
@@ -533,5 +534,37 @@ describe("mind-envelope-studio", () => {
     expect(afterFns).toHaveLength(32);
     expect(afterFns).toContain("think");
     expect(healMindSuite(mHeal.doc, "mind_manifest").changed).toBe(false);
+  });
+
+  it("audits all 4 live shipped Mind doctrine triads in crates/tacsim/content/minds/ with canonical ABI alignment", () => {
+    const mindsRoot = path.resolve(__dirname, "../../../../crates/tacsim/content/minds");
+    const shippedSpecs = [
+      { dir: "house", stem: "coprates_drill" },
+      { dir: "house", stem: "meridiani_field" },
+      { dir: "house", stem: "safe_conduct" },
+      { dir: "acceptance", stem: "field_pilot" },
+    ];
+    const bundles = shippedSpecs.map(({ dir, stem }) => {
+      const base = path.join(mindsRoot, dir, stem);
+      const manifestDoc = JSON.parse(readFileSync(`${base}.manifest.json`, "utf-8")) as JsonValue;
+      const envelopeRawText = readFileSync(`${base}.envelope.json`, "utf-8");
+      const envelopeDoc = JSON.parse(envelopeRawText) as JsonValue;
+      const scriptSource = readFileSync(`${base}.rhai`, "utf-8");
+      return { id: stem, manifestDoc, envelopeDoc, envelopeRawText, scriptSource };
+    });
+
+    const rep = auditMindDoctrineFleetMatrix(bundles);
+    expect(rep.totalDoctrines).toBe(4);
+    expect(rep.completeTriadCount).toBe(4);
+    expect(rep.abiAlignedCount).toBe(4);
+    expect(rep.abiDriftedCount).toBe(0);
+    expect(rep.coveredClassCount).toBe(1); // All 4 shipped triads are Class II
+    expect(rep.missingClasses).toEqual(["I", "III"]);
+    expect(rep.markdownMatrix).toContain("## Mind Doctrine Fleet Compatibility & ABI Matrix");
+
+    const empty = auditMindDoctrineFleetMatrix([]);
+    expect(empty.fleetScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.findings[0]?.code).toBe("EMPTY_MIND_FLEET");
   });
 });

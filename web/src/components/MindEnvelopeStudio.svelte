@@ -2,6 +2,8 @@
   // Visual House Doctrine Mind Envelope UI Schema & Preset Tuning Studio
   // + House/Acceptance Doctrine Manifest Inspector (Content Studio PR 38).
   import type { JsonValue } from "../lib/proto";
+  import type { StagedWorkspaceFile } from "../lib/content/workspace-pr";
+  import { detectComponentDocShape } from "../lib/content/catalog-editor";
   import {
     DOCTRINE_MANIFEST_CLASS_PRESETS,
     addEnvelopePreset,
@@ -9,6 +11,7 @@
     analyzeMindEnvelope,
     analyzeMindSuiteReadiness,
     applyDoctrineManifestClassPreset,
+    auditMindDoctrineFleetMatrix,
     clampAndSyncEnvelopePresets,
     duplicateEnvelopePreset,
     formatEnvelopeValue,
@@ -18,21 +21,35 @@
     repairDoctrineManifest,
     updateEnvelopePresetValue,
     updateEnvelopeWidgetField,
+    type MindDoctrineBundleInput,
   } from "../lib/content/mind-envelope-studio";
 
   let {
     documentJson,
     shape,
+    stagedFiles = [],
     onChange,
   }: {
     documentJson: JsonValue;
     shape: "mind_envelope" | "mind_manifest";
+    stagedFiles?: readonly StagedWorkspaceFile[];
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
   let selectedPreset = $state<string>("");
   let newPresetName = $state<string>("");
   let editSchemaBounds = $state<boolean>(false);
+  let fleetCopyNote = $state<string>("");
+
+  function normalizeMindStem(raw: string): string {
+    const base = raw.replace(/\\/g, "/").split("/").pop() ?? raw;
+    return base
+      .replace(/\.manifest\.json$/i, "")
+      .replace(/\.envelope\.json$/i, "")
+      .replace(/\.rhai$/i, "")
+      .replace(/\.json$/i, "")
+      .trim() || "active_doctrine";
+  }
 
   const envelope = $derived(
     shape === "mind_envelope" ? analyzeMindEnvelope(documentJson) : null,
@@ -41,6 +58,51 @@
     shape === "mind_manifest" ? analyzeDoctrineManifest(documentJson) : null,
   );
   const suiteReadiness = $derived(analyzeMindSuiteReadiness(documentJson, shape));
+  const fleetMatrix = $derived.by(() => {
+    const byStem = new Map<string, MindDoctrineBundleInput>();
+    const activeStem =
+      shape === "mind_manifest" && manifest?.contentId
+        ? manifest.contentId
+        : shape === "mind_manifest" && manifest?.name && manifest.name !== "Unnamed Doctrine"
+          ? manifest.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")
+          : "active_doctrine";
+    byStem.set(activeStem, {
+      id: activeStem,
+      manifestDoc: shape === "mind_manifest" ? documentJson : null,
+      envelopeDoc: shape === "mind_envelope" ? documentJson : null,
+    });
+    for (const sf of stagedFiles) {
+      const sShape = detectComponentDocShape(sf.currentDoc);
+      if (sShape !== "mind_manifest" && sShape !== "mind_envelope" && sShape !== "mind_script") {
+        continue;
+      }
+      const stem = normalizeMindStem(sf.repoPath || sf.id);
+      const existing = byStem.get(stem) ?? { id: stem };
+      if (sShape === "mind_manifest" && !existing.manifestDoc) {
+        existing.manifestDoc = sf.currentDoc;
+      } else if (sShape === "mind_envelope" && !existing.envelopeDoc) {
+        existing.envelopeDoc = sf.currentDoc;
+      } else if (sShape === "mind_script" && !existing.scriptSource) {
+        const src = (sf.currentDoc as Record<string, unknown> | null)?.source;
+        if (typeof src === "string") existing.scriptSource = src;
+      }
+      byStem.set(stem, existing);
+    }
+    return auditMindDoctrineFleetMatrix(Array.from(byStem.values()));
+  });
+
+  async function copyFleetMatrixMarkdown(): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(fleetMatrix.markdownMatrix);
+        fleetCopyNote = "Copied Fleet Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    fleetCopyNote = "Generated Fleet Matrix (.md)";
+  }
 
   const activePreset = $derived(
     envelope
@@ -77,6 +139,17 @@
           Heal Mind Suite ({suiteReadiness.autoFixableCount})
         </button>
       {/if}
+    </div>
+    <div class="env-summary" data-testid="mind-fleet-matrix-bar">
+      <span class="pill">{fleetMatrix.summary}</span>
+      <button
+        type="button"
+        class="toggle-btn"
+        data-testid="copy-mind-fleet-md-btn"
+        onclick={() => void copyFleetMatrixMarkdown()}
+      >
+        {fleetCopyNote || "Copy Fleet Matrix (.md)"}
+      </button>
     </div>
     <div class="env-summary">
       <span class="pill accent">Class {envelope.declaredClass}</span>
@@ -447,6 +520,17 @@
           Normalize Doctrine
         </button>
       {/if}
+    </div>
+    <div class="env-summary" data-testid="mind-fleet-matrix-bar">
+      <span class="pill">{fleetMatrix.summary}</span>
+      <button
+        type="button"
+        class="toggle-btn"
+        data-testid="copy-mind-fleet-md-btn"
+        onclick={() => void copyFleetMatrixMarkdown()}
+      >
+        {fleetCopyNote || "Copy Fleet Matrix (.md)"}
+      </button>
     </div>
 
     <div class="preset-bar" data-testid="doctrine-manifest-class-presets">

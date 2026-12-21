@@ -3,6 +3,7 @@
   // Cab Templates, Mining Tools, Goods & Resources Studio.
   import type { JsonValue } from "$lib/proto";
   import type { CatalogData } from "$lib/content/store";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     addRecipeLine,
     addSpaceFitMount,
@@ -176,10 +177,12 @@
   let {
     documentJson,
     catalog = null,
+    stagedFiles = [],
     onChange,
   }: {
     documentJson: JsonValue | null;
     catalog?: CatalogData | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
@@ -4667,7 +4670,7 @@
       </label>
     </div>
   {:else if (shape === "mind_envelope" || shape === "mind_manifest") && documentJson && typeof documentJson === "object"}
-    <MindEnvelopeStudio {documentJson} {shape} {onChange} />
+    <MindEnvelopeStudio {documentJson} {shape} {stagedFiles} {onChange} />
   {:else if (shape === "raiders_table" || shape === "proving_scenarios" || shape === "picket_cast") && documentJson}
     <EncounterStudio {documentJson} {shape} {catalog} {onChange} />
   {:else if (shape === "relay_service" || shape === "proving_conduct") && documentJson}

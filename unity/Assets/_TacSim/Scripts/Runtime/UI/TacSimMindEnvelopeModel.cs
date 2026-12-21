@@ -1969,5 +1969,470 @@ namespace TacSim.UI
                 AfterReadiness = after,
             };
         }
+
+        // =========================================================================
+        // Fleet-Wide Mind Doctrine Suite Compatibility & ABI Coverage Matrix (PR 260 / Engine #142)
+        // =========================================================================
+
+        public const string CanonicalMindAbi = "rhai=1.26.0;api=10;stock=3";
+
+        public sealed class StudioMindDoctrineBundleInput
+        {
+            public string Id = string.Empty;
+            public JsonNode ManifestDoc;
+            public JsonNode EnvelopeDoc;
+            public string EnvelopeRawText;
+            public string ScriptSource;
+        }
+
+        public sealed class StudioMindDoctrineFleetRow
+        {
+            public string Id = string.Empty;
+            public string Name = string.Empty;
+            public string ContentId = string.Empty;
+            public string DeclaredClass = "I";
+            public long OpsCeiling = 1500;
+            public string MindAbi = string.Empty;
+            public bool AbiAligned = true;
+            public bool HasManifest;
+            public bool HasEnvelope;
+            public bool HasScript;
+            public bool TriadComplete;
+            public int PresetCount;
+            public int ReadinessScore;
+            public string ReadinessGrade = "F";
+            public int ErrorCount;
+            public int WarningCount;
+            public bool ReadyForFleet;
+        }
+
+        public sealed class StudioMindFleetClassCoverageRow
+        {
+            public string CoreClass = "I";
+            public int OpsCap = 1500;
+            public int Count;
+            public bool Covered;
+        }
+
+        public sealed class StudioMindFleetFinding
+        {
+            public string Severity = "warning";
+            public string Code = string.Empty;
+            public string DoctrineId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioMindDoctrineFleetMatrixReport
+        {
+            public string CanonicalAbi = CanonicalMindAbi;
+            public int TotalDoctrines;
+            public int CompleteTriadCount;
+            public int AbiAlignedCount;
+            public int AbiDriftedCount;
+            public int ReadyDoctrineCount;
+            public int CoveredClassCount;
+            public readonly List<string> MissingClasses = new List<string>();
+            public int AvgReadinessScore;
+            public int ErrorCount;
+            public int WarningCount;
+            public int FleetScore;
+            public string Grade = "F";
+            public readonly List<StudioMindFleetClassCoverageRow> ClassCoverage = new List<StudioMindFleetClassCoverageRow>();
+            public readonly List<StudioMindDoctrineFleetRow> Rows = new List<StudioMindDoctrineFleetRow>();
+            public readonly List<StudioMindFleetFinding> Findings = new List<StudioMindFleetFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownMatrix = string.Empty;
+        }
+
+        private static readonly string[] FleetTargetClasses = new[] { "I", "II", "III" };
+
+        private static int RoundIntAwayMind(double val)
+        {
+            return val >= 0.0 ? (int)Math.Floor(val + 0.5) : -(int)Math.Floor(-val + 0.5);
+        }
+
+        private static string MindFleetGrade(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        public static StudioMindDoctrineFleetMatrixReport AuditMindDoctrineFleetMatrix(
+            IReadOnlyList<StudioMindDoctrineBundleInput> bundles)
+        {
+            var sortedBundles = new List<StudioMindDoctrineBundleInput>();
+            if (bundles != null)
+            {
+                for (int i = 0; i < bundles.Count; i++)
+                    if (bundles[i] != null) sortedBundles.Add(bundles[i]);
+            }
+            sortedBundles.Sort((a, b) => string.CompareOrdinal((a.Id ?? string.Empty).Trim(), (b.Id ?? string.Empty).Trim()));
+
+            var rep = new StudioMindDoctrineFleetMatrixReport();
+            var contentIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var lowerNameOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var classCounts = new Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                ["0"] = 0,
+                ["I"] = 0,
+                ["II"] = 0,
+                ["III"] = 0,
+            };
+
+            if (sortedBundles.Count == 0)
+            {
+                rep.Findings.Add(new StudioMindFleetFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_MIND_FLEET",
+                    DoctrineId = "fleet",
+                    Message = "No mind doctrines provided in fleet bundle list.",
+                });
+            }
+
+            for (int bi = 0; bi < sortedBundles.Count; bi++)
+            {
+                var b = sortedBundles[bi];
+                string id = (b.Id ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(id)) id = "unnamed";
+                bool hasManifest = b.ManifestDoc != null && b.ManifestDoc.IsObject;
+                bool hasEnvelope = b.EnvelopeDoc != null && b.EnvelopeDoc.IsObject;
+                string scriptText = b.ScriptSource ?? string.Empty;
+                bool hasScript = !string.IsNullOrWhiteSpace(scriptText);
+                bool triadComplete = hasManifest && hasEnvelope && hasScript;
+
+                var man = hasManifest ? AnalyzeDoctrineManifest(b.ManifestDoc) : null;
+                var env = hasEnvelope ? AnalyzeEnvelope(b.EnvelopeDoc) : null;
+                var scr = hasScript ? TacSimMindScriptModel.Analyze(scriptText) : null;
+
+                StudioMindSuiteReadinessReport readiness = null;
+                if (hasManifest)
+                {
+                    readiness = AnalyzeMindSuiteReadiness(b.ManifestDoc, "mind_manifest", new StudioMindSuiteTriadContext
+                    {
+                        ScriptSource = hasScript ? scriptText : string.Empty,
+                        EnvelopeDoc = hasEnvelope ? b.EnvelopeDoc : null,
+                        EnvelopeRawText = b.EnvelopeRawText,
+                    });
+                }
+                else if (hasEnvelope)
+                {
+                    readiness = AnalyzeMindSuiteReadiness(b.EnvelopeDoc, "mind_envelope");
+                }
+                else if (hasScript)
+                {
+                    var scrDoc = JsonNode.NewObject();
+                    scrDoc["kind"] = JsonNode.FromString("mind_script");
+                    scrDoc["source"] = JsonNode.FromString(scriptText);
+                    readiness = AnalyzeMindSuiteReadiness(scrDoc, "mind_script");
+                }
+
+                string name = man != null && !string.IsNullOrEmpty(man.Name) && man.Name != "Unnamed Doctrine" ? man.Name : id;
+                string contentId = man != null ? (man.ContentId ?? string.Empty) : string.Empty;
+                string declaredClass = man != null && !string.IsNullOrEmpty(man.DeclaredClass)
+                    ? man.DeclaredClass
+                    : env != null && !string.IsNullOrEmpty(env.DeclaredClass)
+                        ? env.DeclaredClass
+                        : (scr != null && !string.IsNullOrEmpty(scr.RecommendedClass) && scr.RecommendedClass != "exceeds"
+                            ? scr.RecommendedClass
+                            : "I");
+                long opsCeiling = man != null ? man.OpsCeiling : ClassOpsCap(declaredClass);
+                string mindAbi = man != null && !string.IsNullOrEmpty(man.MindAbi)
+                    ? man.MindAbi
+                    : (env != null && !string.IsNullOrEmpty(env.MindAbi) ? env.MindAbi : string.Empty);
+                bool abiAligned = string.IsNullOrEmpty(mindAbi) || string.Equals(mindAbi, CanonicalMindAbi, StringComparison.Ordinal);
+                int presetCount = env != null ? env.PresetNames.Count : (man != null ? man.ProfileCount : 0);
+                int readinessScore = readiness != null ? readiness.ReadinessScore : 0;
+                string readinessGrade = readiness != null ? readiness.Grade : "F";
+                int readinessErrors = readiness != null ? readiness.TotalErrors : 1;
+                int readinessWarnings = readiness != null ? readiness.TotalWarnings : 0;
+
+                if (!hasManifest && !hasEnvelope && !hasScript)
+                {
+                    rep.Findings.Add(new StudioMindFleetFinding
+                    {
+                        Severity = "error",
+                        Code = "INCOMPLETE_MIND_BUNDLE",
+                        DoctrineId = id,
+                        Message = $"Doctrine '{id}' contains no manifest, envelope, or script payload.",
+                    });
+                }
+                else
+                {
+                    if (!string.IsNullOrEmpty(mindAbi) && !abiAligned)
+                    {
+                        rep.Findings.Add(new StudioMindFleetFinding
+                        {
+                            Severity = "error",
+                            Code = "ABI_VERSION_DRIFT",
+                            DoctrineId = id,
+                            Message = $"Doctrine '{id}' targets ABI '{mindAbi}' instead of canonical '{CanonicalMindAbi}'.",
+                        });
+                    }
+                    if (man != null && env != null &&
+                        !string.IsNullOrEmpty(man.DeclaredClass) &&
+                        !string.IsNullOrEmpty(env.DeclaredClass) &&
+                        !string.Equals(man.DeclaredClass, env.DeclaredClass, StringComparison.Ordinal))
+                    {
+                        rep.Findings.Add(new StudioMindFleetFinding
+                        {
+                            Severity = "error",
+                            Code = "CLASS_MISMATCH_IN_BUNDLE",
+                            DoctrineId = id,
+                            Message = $"Doctrine '{id}' declares Class {man.DeclaredClass} in manifest vs Class {env.DeclaredClass} in envelope.",
+                        });
+                    }
+                    if (!triadComplete)
+                    {
+                        var missingParts = new List<string>();
+                        if (!hasManifest) missingParts.Add("manifest");
+                        if (!hasEnvelope) missingParts.Add("envelope");
+                        if (!hasScript) missingParts.Add("script");
+                        rep.Findings.Add(new StudioMindFleetFinding
+                        {
+                            Severity = "warning",
+                            Code = "PARTIAL_TRIAD_BUNDLE",
+                            DoctrineId = id,
+                            Message = $"Doctrine '{id}' is missing triad sibling(s): {string.Join(", ", missingParts)}.",
+                        });
+                    }
+                    if (readiness != null && readiness.TotalErrors > 0)
+                    {
+                        rep.Findings.Add(new StudioMindFleetFinding
+                        {
+                            Severity = "error",
+                            Code = "DOCTRINE_READINESS_ERRORS",
+                            DoctrineId = id,
+                            Message = $"Doctrine '{id}' has {readiness.TotalErrors} readiness error(s) (score {readiness.ReadinessScore}%).",
+                        });
+                    }
+                }
+
+                if (classCounts.ContainsKey(declaredClass))
+                    classCounts[declaredClass] = classCounts[declaredClass] + 1;
+
+                if (!string.IsNullOrEmpty(contentId))
+                {
+                    if (!contentIdOwners.TryGetValue(contentId, out var list))
+                    {
+                        list = new List<string>();
+                        contentIdOwners[contentId] = list;
+                    }
+                    list.Add(id);
+                }
+
+                string lowerName = name.Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(lowerName))
+                {
+                    if (!lowerNameOwners.TryGetValue(lowerName, out var list))
+                    {
+                        list = new List<string>();
+                        lowerNameOwners[lowerName] = list;
+                    }
+                    list.Add(id);
+                }
+
+                bool classMismatch = man != null && env != null &&
+                    !string.IsNullOrEmpty(man.DeclaredClass) &&
+                    !string.IsNullOrEmpty(env.DeclaredClass) &&
+                    !string.Equals(man.DeclaredClass, env.DeclaredClass, StringComparison.Ordinal);
+
+                bool readyForFleet =
+                    (hasManifest || hasEnvelope || hasScript) &&
+                    readinessScore >= 85 &&
+                    readinessErrors == 0 &&
+                    abiAligned &&
+                    !classMismatch;
+
+                rep.Rows.Add(new StudioMindDoctrineFleetRow
+                {
+                    Id = id,
+                    Name = name,
+                    ContentId = contentId,
+                    DeclaredClass = declaredClass,
+                    OpsCeiling = opsCeiling,
+                    MindAbi = mindAbi,
+                    AbiAligned = abiAligned,
+                    HasManifest = hasManifest,
+                    HasEnvelope = hasEnvelope,
+                    HasScript = hasScript,
+                    TriadComplete = triadComplete,
+                    PresetCount = presetCount,
+                    ReadinessScore = readinessScore,
+                    ReadinessGrade = readinessGrade,
+                    ErrorCount = readinessErrors,
+                    WarningCount = readinessWarnings,
+                    ReadyForFleet = readyForFleet,
+                });
+            }
+
+            // Duplicate content_ids
+            var sortedContentIds = new List<string>(contentIdOwners.Keys);
+            sortedContentIds.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < sortedContentIds.Count; i++)
+            {
+                string cid = sortedContentIds[i];
+                var owners = contentIdOwners[cid];
+                if (owners.Count > 1)
+                {
+                    var sortedOwners = new List<string>(owners);
+                    sortedOwners.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioMindFleetFinding
+                    {
+                        Severity = "error",
+                        Code = "DUPLICATE_CONTENT_ID",
+                        DoctrineId = sortedOwners[0],
+                        Message = $"Duplicate content_id '{cid}' shared by {string.Join(", ", sortedOwners)}.",
+                    });
+                }
+            }
+
+            // Duplicate doctrine names
+            var sortedLowerNames = new List<string>(lowerNameOwners.Keys);
+            sortedLowerNames.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < sortedLowerNames.Count; i++)
+            {
+                string ln = sortedLowerNames[i];
+                var owners = lowerNameOwners[ln];
+                if (owners.Count > 1)
+                {
+                    var sortedOwners = new List<string>(owners);
+                    sortedOwners.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioMindFleetFinding
+                    {
+                        Severity = "warning",
+                        Code = "DUPLICATE_DOCTRINE_NAME",
+                        DoctrineId = sortedOwners[0],
+                        Message = $"Duplicate doctrine name shared by {string.Join(", ", sortedOwners)}.",
+                    });
+                }
+            }
+
+            // Core Class I / II / III tier coverage
+            int coveredClassCount = 0;
+            for (int i = 0; i < FleetTargetClasses.Length; i++)
+            {
+                string cls = FleetTargetClasses[i];
+                int cnt = classCounts[cls];
+                int cap = (int)ClassOpsCap(cls);
+                bool covered = cnt > 0;
+                rep.ClassCoverage.Add(new StudioMindFleetClassCoverageRow
+                {
+                    CoreClass = cls,
+                    OpsCap = cap,
+                    Count = cnt,
+                    Covered = covered,
+                });
+                if (covered)
+                {
+                    coveredClassCount++;
+                }
+                else
+                {
+                    rep.MissingClasses.Add(cls);
+                    if (rep.Rows.Count > 0)
+                    {
+                        rep.Findings.Add(new StudioMindFleetFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_CLASS_TIER_COVERAGE",
+                            DoctrineId = "class_" + cls,
+                            Message = $"Fleet mind catalog has zero Class {cls} ({cap} ops) doctrines.",
+                        });
+                    }
+                }
+            }
+            rep.CoveredClassCount = coveredClassCount;
+
+            // Sort rows weakest-first
+            rep.Rows.Sort((a, b) =>
+            {
+                int cmp = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (cmp != 0) return cmp;
+                cmp = b.ErrorCount.CompareTo(a.ErrorCount);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.Id, b.Id);
+            });
+
+            int completeTriadCount = 0;
+            int abiAlignedCount = 0;
+            int abiDriftedCount = 0;
+            int readyDoctrineCount = 0;
+            int sumReadiness = 0;
+            for (int i = 0; i < rep.Rows.Count; i++)
+            {
+                var r = rep.Rows[i];
+                if (r.TriadComplete) completeTriadCount++;
+                if (r.AbiAligned) abiAlignedCount++;
+                else abiDriftedCount++;
+                if (r.ReadyForFleet) readyDoctrineCount++;
+                sumReadiness += r.ReadinessScore;
+            }
+
+            int errCount = 0;
+            int warnCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") errCount++;
+                else warnCount++;
+            }
+
+            rep.TotalDoctrines = rep.Rows.Count;
+            rep.CompleteTriadCount = completeTriadCount;
+            rep.AbiAlignedCount = abiAlignedCount;
+            rep.AbiDriftedCount = abiDriftedCount;
+            rep.ReadyDoctrineCount = readyDoctrineCount;
+            rep.AvgReadinessScore = rep.Rows.Count == 0 ? 0 : RoundIntAwayMind((double)sumReadiness / rep.Rows.Count);
+            rep.ErrorCount = errCount;
+            rep.WarningCount = warnCount;
+            rep.FleetScore = rep.Rows.Count == 0 ? 0 : Math.Max(0, Math.Min(100, 100 - errCount * 18 - warnCount * 6));
+            rep.Grade = MindFleetGrade(rep.FleetScore);
+            rep.Summary = $"Mind Fleet Grade {rep.Grade} ({rep.FleetScore}%) · {rep.TotalDoctrines} doctrine(s) · {abiAlignedCount}/{rep.TotalDoctrines} ABI OK · {completeTriadCount}/{rep.TotalDoctrines} full triad · {coveredClassCount}/3 classes · avg {rep.AvgReadinessScore}% · {errCount}e/{warnCount}w";
+
+            var md = new StringBuilder();
+            md.Append("## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n");
+            md.Append($"- **Score:** Grade {rep.Grade} ({rep.FleetScore}%) — {errCount} error(s), {warnCount} warning(s)\n");
+            md.Append($"- **Canonical ABI:** `{CanonicalMindAbi}` ({abiAlignedCount}/{rep.TotalDoctrines} aligned, {abiDriftedCount} drifted)\n");
+            md.Append($"- **Triads & Readiness:** {completeTriadCount}/{rep.TotalDoctrines} complete triad(s) · {readyDoctrineCount}/{rep.TotalDoctrines} fleet-ready · avg readiness {rep.AvgReadinessScore}%\n");
+            string classSuffix = rep.MissingClasses.Count > 0
+                ? $" (missing: Class {string.Join(", Class ", rep.MissingClasses)})"
+                : " (Class I, II, III covered)";
+            md.Append($"- **Core Class Coverage:** {coveredClassCount}/3{classSuffix}\n\n");
+            md.Append("### Core Class Tier Coverage\n\n");
+            md.Append("| Class | Ops Cap | Doctrines | Status |\n");
+            md.Append("| :---: | :---: | :---: | :---: |");
+            for (int i = 0; i < rep.ClassCoverage.Count; i++)
+            {
+                var cc = rep.ClassCoverage[i];
+                md.Append($"\n| Class {cc.CoreClass} | {cc.OpsCap} | {cc.Count} | {(cc.Covered ? "Covered" : "Missing")} |");
+            }
+
+            if (rep.Rows.Count > 0)
+            {
+                md.Append("\n\n### Doctrine Matrix (Weakest First)\n\n");
+                md.Append("| Doctrine | Class | Ops | ABI | Triad | Presets | Readiness |\n");
+                md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Rows.Count; i++)
+                {
+                    var r = rep.Rows[i];
+                    md.Append($"\n| `{r.Id}` | {r.DeclaredClass} | {r.OpsCeiling} | {(r.AbiAligned ? "OK" : "Drifted")} | {(r.TriadComplete ? "Full" : "Partial")} | {r.PresetCount} | {r.ReadinessGrade} ({r.ReadinessScore}%) |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownMatrix = md.ToString();
+            return rep;
+        }
     }
 }
