@@ -46116,3 +46116,127 @@ export function buildIsidisOpPageRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface OnboardingChargenGateRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OnboardingChargenGateRulesPlan {
+  allowedVerbsCount: number;
+  allowedQueriesCount: number;
+  runsBeforeComsysAliasStage: boolean;
+  blocksAnyLineResolvingToExit: boolean;
+  respectsOpenInputContextDepth: boolean;
+  rules: OnboardingChargenGateRuleRow[];
+  status: "onboarding_chargen_gate_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkQuestCommand: string;
+  checkShipCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildOnboardingChargenGateRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OnboardingChargenGateRulesPlan {
+  const rules: OnboardingChargenGateRuleRow[] = [
+    {
+      id: "nineteen_verb_six_query_allowlist_and_pre_comsys_gate",
+      label: "Pre-Comsys Onboarding Gate — 19 Allowed Verbs & 6 Read-Only Hydration Queries",
+      valueText: "Inert unless chargen_required · 19 verbs (look/say/pose/chargen/comsys mgmt) · 6 hydration queries",
+      detail: "The onboarding gate runs before the comsys alias stage—gating channel speech while leaving channel management open—admitting strictly 19 onboarding verbs and 6 read-only hydration queries (room, who, commands.list, tacsim.sheet, tacsim.avatar, comsys.state).",
+    },
+    {
+      id: "exit_resolution_override_blocks_alias_collisions",
+      label: "Exit-Resolution Override Blocks Any Exit Alias Collision",
+      valueText: "Any input matching find_exit is blocked · overrides allowlisted verbs · holds in unapproved start room",
+      detail: "Unapproved non-staff characters stay held inside start_room_unapproved, and any command resolving to an exit via find_exit is blocked unconditionally even if an exit alias collides with an allowlisted verb.",
+    },
+    {
+      id: "input_context_depth_pending_status_and_approval_transition",
+      label: "Open Input Context Respect, Pending Approval State & Start-Room Transition",
+      valueText: "Honors input_depth > 0 · distinguishes Pending approval · on_approved moves to start_room",
+      detail: "OnboardingHook passes through open interactive input contexts (input_depth > 0), distinguishes pending approval jobs from unstarted drafts, and moves newly approved characters to start_room with a staff warning guard if the room is missing.",
+    },
+  ];
+  return {
+    allowedVerbsCount: 19,
+    allowedQueriesCount: 6,
+    runsBeforeComsysAliasStage: true,
+    blocksAnyLineResolvingToExit: true,
+    respectsOpenInputContextDepth: true,
+    rules,
+    status: "onboarding_chargen_gate_rules_ready",
+    statusLabel: "19 Allowed Verbs · 6 Read-Only Queries · Pre-Comsys Gate · Exit-Collision Block · Approval Move",
+    advisoryNote:
+      "When character approval gating is enabled, unapproved non-staff players remain in the unapproved start room behind a pre-comsys allowlist of 19 onboarding verbs and 6 read-only hydration queries (blocking any line resolving to an exit even on alias collision), respecting open input contexts and moving approved characters directly to the start room.",
+    checkQuestCommand: "+quest",
+    checkShipCommand: "+ship",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface UnderwritingCoverageWindowRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnderwritingCoverageWindowRulesPlan {
+  requiresNonzeroClockGeneration: boolean;
+  startInclusiveEndExclusive: boolean;
+  rollbackCannotPullPreStartLoss: boolean;
+  postExpiryClaimDelayStillMatures: boolean;
+  expiryNeverReleasesRetainedLiability: boolean;
+  rules: UnderwritingCoverageWindowRuleRow[];
+  status: "underwriting_coverage_window_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildUnderwritingCoverageWindowRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnderwritingCoverageWindowRulesPlan {
+  const rules: UnderwritingCoverageWindowRuleRow[] = [
+    {
+      id: "nonzero_world_ic_generation_lock_across_timestamps",
+      label: "Nonzero WorldIc Generation Lock Across Start, End, Loss & Now Timestamps",
+      valueText: "Requires generation != 0 on all 4 timestamps · any clock generation mismatch refuses with Clock error",
+      detail: "CoverageWindow verifies every timestamp (start, end, loss_at, now) carries a matching nonzero WorldIc generation so clock resets or cross-world timestamps refuse immediately with CoverageError::Clock.",
+    },
+    {
+      id: "half_open_term_interval_and_rollback_immunity",
+      label: "Half-Open [start, end) Coverage Term — Start Inclusive, End Exclusive, Rollback-Proof",
+      valueText: "Covered iff start <= loss_at < end · losses at/after end refuse OutsideTerm · rollback safe",
+      detail: "Coverage binds strictly on the half-open interval [start, end) where start is inclusive and end is exclusive: losses at or past end refuse with OutsideTerm, and a clock rollback can never drag a pre-start loss into coverage.",
+    },
+    {
+      id: "checked_claim_delay_and_post_expiry_liability_retention",
+      label: "Checked Claim Delay Maturity Past Policy Expiry — Retained Liability Intact",
+      valueText: "loss_payment_due = loss_at + claim_delay_seconds (checked) · matures past end · liability retained",
+      detail: "Covered losses compute payment maturity via checked addition of claim_delay_seconds to loss_at and can cross delay_elapsed after the policy expires, ensuring policy expiry never discharges retained claim liability.",
+    },
+  ];
+  return {
+    requiresNonzeroClockGeneration: true,
+    startInclusiveEndExclusive: true,
+    rollbackCannotPullPreStartLoss: true,
+    postExpiryClaimDelayStillMatures: true,
+    expiryNeverReleasesRetainedLiability: true,
+    rules,
+    status: "underwriting_coverage_window_rules_ready",
+    statusLabel: "Nonzero WorldIc Generation Lock · Half-Open [start, end) · Checked Claim Delay · Post-Expiry Maturity",
+    advisoryNote:
+      "Underwriting coverage windows lock start, end, loss_at, and now onto a single nonzero WorldIc clock generation (refusing mismatches), enforce half-open [start, end) terms immune to clock rollbacks, and mature covered losses through checked claim_delay_seconds even after policy expiry without ever releasing retained claim liability.",
+    checkShipCommand: "+ship",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+  };
+}
