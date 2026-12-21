@@ -55752,3 +55752,141 @@ export function buildTacticsDetachmentPlanningRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface SimCarrierJourneyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimCarrierJourneyRulesPlan {
+  tickCadenceSecs: number;
+  maxCarrierSubtreeRecords: number;
+  maxJourneysVisitedPerFire: number;
+  maxJourneysWorkedPerFire: number;
+  maxJourneyAnomalyBytes: number;
+  maxCarrierJourneysPerWorld: number;
+  journeyStatesCount: number;
+  promotedPausesLegTimerAndShiftsScheduleOnResume: boolean;
+  legCursorIsIdempotencyKeyForCrashHealing: boolean;
+  rules: SimCarrierJourneyRuleRow[];
+  status: "sim_carrier_journey_tick_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildSimCarrierJourneyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimCarrierJourneyRulesPlan {
+  const rules: SimCarrierJourneyRuleRow[] = [
+    {
+      id: "single_carrier_root_moves_anchored_subtree_capped_at_256_records",
+      label: "Single Carrier Root Moves Anchored Subtree (256-Record Cap)",
+      valueText: "MAX_CARRIER_SUBTREE = 256 · Max 512 journeys/world · 513th departure refused rather than truncated",
+      detail: "Carrier journeys move only the carrier root's placement while hosted interiors, occupants, mounts, cargo, and stations ride along; subtrees past 256 records and departures past 512 active world journeys are refused cleanly.",
+    },
+    {
+      id: "coarse_1s_tick_budget_atomic_outbox_and_leg_cursor_crash_healing",
+      label: "1 s Coarse Tick Budget (64 Visited / 16 Worked) & Idempotent Leg Cursor",
+      valueText: "sim.journey tick (1 s) · 64 visited / 16 worked per fire · Leg cursor heals boot crashes atomically",
+      detail: "Each 1-second sim.journey pull visits up to 64 and advances up to 16 due journeys over a rotation cursor, committing journey state and world mutations in one atomic Outbox where the leg cursor makes reboot replay idempotent.",
+    },
+    {
+      id: "six_journey_states_promoted_pauses_leg_timer_240b_anomaly_notes",
+      label: "6 Journey States; Promoted Pauses Leg Timer & Shifts Resume Schedule",
+      valueText: "Cruising, Promoted, Diverted, Arrived, Captured, Failed · Promoted holds countdown · 240B anomaly cap",
+      detail: "Promoting a cruising carrier into a tactical or docking domain pauses its leg countdown and shifts remaining leg due times on resume; failures store up to 240 bytes of diagnosis for human intervention.",
+    },
+  ];
+  return {
+    tickCadenceSecs: 1,
+    maxCarrierSubtreeRecords: 256,
+    maxJourneysVisitedPerFire: 64,
+    maxJourneysWorkedPerFire: 16,
+    maxJourneyAnomalyBytes: 240,
+    maxCarrierJourneysPerWorld: 512,
+    journeyStatesCount: 6,
+    promotedPausesLegTimerAndShiftsScheduleOnResume: true,
+    legCursorIsIdempotencyKeyForCrashHealing: true,
+    rules,
+    status: "sim_carrier_journey_tick_rules_ready",
+    statusLabel: "512 World Journeys · 256 Subtree Cap · 1 s Tick (64/16) · Promoted Pauses Timer",
+    advisoryNote:
+      "Carrier journeys move the carrier root and its anchored subtree (max 256 records, 512 world journeys) on a 1 s coarse tick visiting 64 / advancing 16 per fire with atomic Outbox commits, idempotent leg cursors, and Promoted leg-timer pausing.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkPassageCommand: "+passage",
+  };
+}
+
+export interface SimRelayTopologyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimRelayTopologyRulesPlan {
+  maxRelayNodes: number;
+  maxRelayPairs: number;
+  maxRelayCoverage: number;
+  maxRelayRegistryBytes: number;
+  halvesPerRelayPair: number;
+  linkStatesCount: number;
+  nodeLossPermanentNeverRemovedByRepair: boolean;
+  responsibleNodeLossIrrevocablyVoidsCover: boolean;
+  rules: SimRelayTopologyRuleRow[];
+  status: "sim_relay_topology_loss_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPairCommand: string;
+  checkStockCommand: string;
+  checkFleetCommand: string;
+}
+
+export function buildSimRelayTopologyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimRelayTopologyRulesPlan {
+  const rules: SimRelayTopologyRuleRow[] = [
+    {
+      id: "hard_relay_registry_bounds_32_nodes_64_pairs_64_coverage_128kib",
+      label: "Hard Relay Catalog Caps (32 Nodes, 64 Pairs, 64 Coverage, 128 KiB)",
+      valueText: "relay:registry v1 · Max 32 nodes · 64 pairs (Exchange/Private) · 64 coverage · 128 KiB serialized cap",
+      detail: "The atomic relay:registry catalog enforces hard caps at load, pack install, and every mutation: at most 32 relay nodes, 64 relay pairs, 64 coverage entries, and 131,072 serialized bytes.",
+    },
+    {
+      id: "derived_link_state_from_both_halves_with_independent_structural_damage",
+      label: "Derived LinkState (Live/Degraded/Dead) From Both Relay Halves",
+      valueText: "Dead if either half destroyed · Live only if both enabled, powered, staffed & undamaged · Else Degraded",
+      detail: "RelayPair carries no competing link-state field: LinkState derives strictly from its two halves, where structural damage stays independent of the operator's power switch and any destroyed half makes the pair Dead.",
+    },
+    {
+      id: "permanent_attributed_node_loss_irrevocably_voids_insurance_cover",
+      label: "Permanent NodeLoss Records Irrevocably Void Responsible Insurance Cover",
+      valueText: "At most 1 NodeLoss/node (never removed by repair) · Responsible principal fails cover_voided permanently",
+      detail: "Physical destruction records one permanent attributed NodeLoss per node (sharing a persistence batch with the tactical post-image, never cleared by repair) that irrevocably cancels insurance cover for the responsible principal.",
+    },
+  ];
+  return {
+    maxRelayNodes: 32,
+    maxRelayPairs: 64,
+    maxRelayCoverage: 64,
+    maxRelayRegistryBytes: 131072,
+    halvesPerRelayPair: 2,
+    linkStatesCount: 3,
+    nodeLossPermanentNeverRemovedByRepair: true,
+    responsibleNodeLossIrrevocablyVoidsCover: true,
+    rules,
+    status: "sim_relay_topology_loss_rules_ready",
+    statusLabel: "32 Nodes · 64 Pairs · 128 KiB Cap · Derived LinkState · Irrevocable Loss Void",
+    advisoryNote:
+      "The bounded relay:registry (32 nodes, 64 pairs, 64 coverage, 128 KiB) derives Live/Degraded/Dead strictly from both pair halves and records permanent attributed NodeLoss entries—never removed by repair—that irrevocably void the responsible party's insurance cover.",
+    checkPairCommand: "+relaypair",
+    checkStockCommand: "+relaypair/stock",
+    checkFleetCommand: "+relayfleet",
+  };
+}

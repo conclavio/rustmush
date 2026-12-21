@@ -618,6 +618,8 @@
     buildTacticsSensorIngressRulesAdvisor,
     buildTacticsUnitStatusRulesAdvisor,
     buildTacticsDetachmentPlanningRulesAdvisor,
+    buildSimCarrierJourneyRulesAdvisor,
+    buildSimRelayTopologyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4384,6 +4386,12 @@
   );
   const liveTacticsDetachmentPlanningRules = $derived(
     buildTacticsDetachmentPlanningRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimCarrierJourneyRules = $derived(
+    buildSimCarrierJourneyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimRelayTopologyRules = $derived(
+    buildSimRelayTopologyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24423,6 +24431,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsDetachmentPlanningRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Carrier Journeys, Coarse Tick Budgets &amp; Promoted Pause (512 Cap)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimCarrierJourneyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimCarrierJourneyRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimCarrierJourneyRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="carrier journey 512 world journeys 256 subtree cap 1 second coarse tick 64 visited 16 worked idempotent leg cursor and promoted timer pause rules">
+                  <div class="order-card-head">
+                    <strong>Carrier Journey Tick</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimCarrierJourneyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimCarrierJourneyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay Topology Bounds, Derived Link States &amp; Permanent NodeLoss</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimRelayTopologyRules.checkPairCommand)}>
+                      Relay Pairs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimRelayTopologyRules.checkStockCommand)}>
+                      Relay Stock
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimRelayTopologyRules.checkFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="relay registry 32 nodes 64 pairs 64 coverage 128 kib derived link state and permanent node loss irrevocable insurance void rules">
+                  <div class="order-card-head">
+                    <strong>Relay Topology &amp; Loss</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimRelayTopologyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimRelayTopologyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
