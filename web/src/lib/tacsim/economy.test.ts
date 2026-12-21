@@ -645,6 +645,8 @@ import {
   buildRollAuthoredForkQuotaRulesAdvisor,
   buildRollGrossProceedsSplitRulesAdvisor,
   buildRollRegistryRecallFenceRulesAdvisor,
+  buildHousingAccessPredicateRulesAdvisor,
+  buildPropagationDispatchQueueRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -14216,5 +14218,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rcl.checkMindsCommand).toBe("+minds");
     expect(rcl.checkCoopCommand).toBe("+coop");
     expect(rcl.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave ZU: exposes Fail-Closed Tenancy Access and Cross-Owner Dispatch Queue rules", () => {
+    // 1. Fail-Closed Tenancy Access & Inspection Footing
+    const acc = buildHousingAccessPredicateRulesAdvisor({});
+    expect(acc.status).toBe("housing_access_predicate_rules_ready");
+    expect(acc.accessFootingsCount).toBe(5);
+    expect(acc.inspectionModesCount).toBe(2);
+    expect(acc.noImpliedLandlordEntryTitleNeverAdmits).toBe(true);
+    expect(acc.carryMirrorsEnterIdenticallyByConstruction).toBe(true);
+    expect(acc.strictestCombinatorAlwaysFavorsRefused).toBe(true);
+    expect(acc.rules).toHaveLength(3);
+    expect(acc.checkCoopCommand).toBe("+coop");
+    expect(acc.checkCreditCommand).toBe("+credit");
+    expect(acc.checkMarketCommand).toBe("+market");
+
+    // 2. Durable Cross-Owner Dispatch Queue & Reconciliation
+    const dsp = buildPropagationDispatchQueueRulesAdvisor({});
+    expect(dsp.status).toBe("propagation_dispatch_queue_rules_ready");
+    expect(dsp.maxDispatches).toBe(256);
+    expect(dsp.maxAcceptPerTick).toBe(16);
+    expect(dsp.shortMessageBytes).toBe(1024);
+    expect(dsp.maxContentBytes).toBe(66048);
+    expect(dsp.maxDispatchKeyBytes).toBe(96);
+    expect(dsp.withdrawalIsSourceDurableAcknowledgment).toBe(true);
+    expect(dsp.rules).toHaveLength(3);
+    expect(dsp.checkRelayPairCommand).toBe("+relaypair");
+    expect(dsp.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(dsp.checkPlansCommand).toBe("+sortie/plans");
   });
 });

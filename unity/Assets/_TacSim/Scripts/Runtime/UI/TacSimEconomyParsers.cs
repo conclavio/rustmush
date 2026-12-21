@@ -36202,6 +36202,51 @@ namespace TacSim.UI
             plan.Rules.Add(new RollRegistryRecallFenceRuleRow { Id = "recall_fence_rechecks_invocation_commit_and_live_org_authority", Label = "RecallFence Re-Verifies Action, Commit Token, Actor & Live Org Authority", ValueText = "Prepare-time RecallFence recheck · Re-parses request & verifies live Org standing", Detail = "During owner prepare, RecallFence re-parses the invocation against action, commit token, actor, and filed revision ID and rechecks live Org authorization at the IC timestamp before committing." });
             return plan;
         }
+
+        public static HousingAccessPredicateRulesPlan BuildHousingAccessPredicateRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingAccessPredicateRulesPlan
+            {
+                AccessFootingsCount = 5,
+                InspectionModesCount = 2,
+                NoImpliedLandlordEntryTitleNeverAdmits = true,
+                CarryMirrorsEnterIdenticallyByConstruction = true,
+                StrictestCombinatorAlwaysFavorsRefused = true,
+                Status = "housing_access_predicate_rules_ready",
+                StatusLabel = "Fail-Closed 5 Footings · No Implied Landlord Entry · Carry == Enter · Strictest Refuses",
+                AdvisoryNote = "Housing access fails closed across 5 footings (Refused < Inspection < Guest < Tenant < Staff): tenants and guests enter at every live status, building title never implies entry, WhileDelinquent requires a past stamp, and carry mirrors enter identically.",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new HousingAccessPredicateRuleRow { Id = "tenants_and_guests_enter_at_every_live_status_with_no_implied_landlord_entry", Label = "Tenants & Guests Always Enter Live Homes; Title Never Implies Landlord Entry", ValueText = "5 footings: Refused < Inspection < Guest < Tenant < Staff · No lockouts on delinquency", Detail = "Tenants and tenant-managed guests enter at every live status (including Delinquent), while holding property title grants zero physical entry unless an explicit written inspection term names the inspector." });
+            plan.Rules.Add(new HousingAccessPredicateRuleRow { Id = "while_delinquent_inspection_requires_past_stamp_and_strictest_favors_refused", Label = "WhileDelinquent Requires Past Delinquency Stamp & Strictest Favors Refused", ValueText = "2 inspection modes (Always, WhileDelinquent) · Access::strictest keeps narrowest answer", Detail = "WhileDelinquent admits an inspector only while the tenancy is behind with a delinquency stamp already in the past, and Access::strictest combines multiple policies so Refused always wins over any permissive answer." });
+            plan.Rules.Add(new HousingAccessPredicateRuleRow { Id = "carry_mirrors_enter_identically_across_move_and_carry_hooks", Label = "Carry Mirrors Enter Identically By Construction Across Move & Carry Hooks", ValueText = "may_take delegates directly to may_enter · Fail-closed default · Staff cleanup bypass", Detail = "Anyone refused entry to a let room is also refused reaching in to take from it because may_take delegates directly to may_enter, with every unmatched case defaulting to Refused and Staff as the sole post-end bypass." });
+            return plan;
+        }
+
+        public static PropagationDispatchQueueRulesPlan BuildPropagationDispatchQueueRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationDispatchQueueRulesPlan
+            {
+                MaxDispatches = 256,
+                MaxAcceptPerTick = 16,
+                ShortMessageBytes = 1024,
+                MaxContentBytes = 66048,
+                MaxDispatchKeyBytes = 96,
+                WithdrawalIsSourceDurableAcknowledgment = true,
+                Status = "propagation_dispatch_queue_rules_ready",
+                StatusLabel = "Max 256 Dispatches · 16/Tick · 66,048 B Max · 96 B Key · Withdrawal Ack",
+                AdvisoryNote = "Cross-owner propagation dispatch caps active queues at 256 envelopes and 16 accepted per delivery tick (keys <= 96 B, payloads <= 66,048 B), retaining every receipt on unavailable snapshots until source withdrawal acknowledges completion.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new PropagationDispatchQueueRuleRow { Id = "bounded_cross_owner_dispatch_queue_and_per_tick_acceptance_cap", Label = "Bounded Dispatch Queue (Max 256 Active · Max 16 Accepted/Tick)", ValueText = "Max 256 dispatches · Max 16/tick acceptance · Content 1..=66,048 B", Detail = "Cross-owner dispatch reconciliation caps active Mail and Channel envelopes at 256 total and accepts at most 16 new dispatches per delivery tick ordered deterministically by issued timestamp and key." });
+            plan.Rules.Add(new PropagationDispatchQueueRuleRow { Id = "versioned_dispatch_ref_validation_and_key_constraints", Label = "Versioned DispatchRef Carries Frozen Endpoints & Key Rules (<= 96 B)", ValueText = "Version 1 · Key <= 96 ASCII alnum/:/_ · Short threshold 1,024 B · Detachment prefix dt:", Detail = "DispatchRef freezes accounting and endpoint inputs without carrying content or read authority, validating version 1, 1..=96-byte ASCII keys, 1..=66,048-byte payloads, and dt: keys with empty origin/fallback for detachments." });
+            plan.Rules.Add(new PropagationDispatchQueueRuleRow { Id = "source_withdrawal_is_durable_acknowledgment_and_unavailable_retains_receipts", Label = "Source Withdrawal Acts As Durable Acknowledgment; Unavailable Retains Receipts", ValueText = "Sources hold intents until terminal envelope · Unavailable snapshot retains all receipts", Detail = "Envelopes retain terminal receipts until the source withdraws its intent (the durable acknowledgment for completion or cancellation), and any unavailable source snapshot leaves every existing receipt untouched." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -53066,5 +53111,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoopCommand = "+coop";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class HousingAccessPredicateRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingAccessPredicateRulesPlan
+    {
+        public int AccessFootingsCount = 5;
+        public int InspectionModesCount = 2;
+        public bool NoImpliedLandlordEntryTitleNeverAdmits = true;
+        public bool CarryMirrorsEnterIdenticallyByConstruction = true;
+        public bool StrictestCombinatorAlwaysFavorsRefused = true;
+        public List<HousingAccessPredicateRuleRow> Rules { get; } = new List<HousingAccessPredicateRuleRow>();
+        public string Status = "housing_access_predicate_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class PropagationDispatchQueueRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationDispatchQueueRulesPlan
+    {
+        public int MaxDispatches = 256;
+        public int MaxAcceptPerTick = 16;
+        public int ShortMessageBytes = 1024;
+        public int MaxContentBytes = 66048;
+        public int MaxDispatchKeyBytes = 96;
+        public bool WithdrawalIsSourceDurableAcknowledgment = true;
+        public List<PropagationDispatchQueueRuleRow> Rules { get; } = new List<PropagationDispatchQueueRuleRow>();
+        public string Status = "propagation_dispatch_queue_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }
