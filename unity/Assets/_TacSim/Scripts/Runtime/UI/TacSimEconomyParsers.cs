@@ -35623,6 +35623,53 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsMovementCustodyReaderRuleRow { Id = "fail_closed_held_record_flag_on_any_active_unit_or_record_disagreement", Label = "Fail-Closed held_record Latch On Any Active-Unit Or Duplicate-Record Disagreement", ValueText = "Non-active record, duplicate claims, missing claim, or stray claim sets held_record = true", Detail = "If an active unit lacks a matching active record, an inactive object still carries a claim, or multiple records reference one object, MovementCustodyReader latches held_record true so Sim blocks movement fail-closed." });
             return plan;
         }
+
+        public static MarketMindHouseProtocolRulesPlan BuildMarketMindHouseProtocolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketMindHouseProtocolRulesPlan
+            {
+                ProtocolVersionsCount = 2,
+                ClosedTransitionsCount = 3,
+                ContentDomainsCount = 6,
+                ManifestOwner = "tacsim",
+                ManifestKind = "registry_manifest",
+                ManifestId = "combat",
+                ManifestVersion = 1,
+                DataRefsConferZeroParticipantGrant = true,
+                Status = "market_mind_house_protocol_rules_ready",
+                StatusLabel = "HouseV1/V2 · 3 Transitions (Fund/Grant/Refund) · 6 Domains · Combat v1",
+                AdvisoryNote = "House mind commerce reconstructs closed Fund/Grant/Refund actions (purchase/settle/refund_house_mind) across HouseV1 and HouseV2 with 6 versioned content domains and a pinned tacsim registry_manifest combat v1 locator where data refs confer zero participant grant.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new MarketMindHouseProtocolRuleRow { Id = "closed_three_transition_house_purchase_protocol_across_v1_and_v2", Label = "Closed 3-Transition House Purchase Protocol (Fund / Grant / Refund · v1 & v2)", ValueText = "2 versions (HouseV1, HouseV2) · 3 actions (purchase_house_mind, settle_house_mind, refund_house_mind)", Detail = "House mind purchases reconstruct exact closed action descriptors across HouseV1 and HouseV2 for Fund (purchase_house_mind), Grant (settle_house_mind), and Refund (refund_house_mind) with no alternate entry point." });
+            plan.Rules.Add(new MarketMindHouseProtocolRuleRow { Id = "six_versioned_house_content_domains_for_product_listing_and_quote", Label = "6 Versioned House Content Domains (product, listing, quote × v1/v2)", ValueText = "market.house_product.v1/v2 · market.house_listing.v1/v2 · market.house_quote.v1/v2", Detail = "Every product, listing, and quote payload hashes under one of 6 exact versioned domains so v1 and v2 house offerings never collide or alias across upgrades." });
+            plan.Rules.Add(new MarketMindHouseProtocolRuleRow { Id = "pinned_combat_manifest_locator_and_zero_grant_from_data_refs", Label = "Pinned tacsim/registry_manifest/combat v1 Locator & Zero Participant Grant From Data Refs", ValueText = "Exact locator tacsim:registry_manifest:combat v1 · Data refs never confer participant authority", Detail = "Descriptor construction validates the exact tacsim registry_manifest combat v1 locator plus economy and retention participant references, enforcing that data references alone never grant participant execution rights." });
+            return plan;
+        }
+
+        public static MarketOriginalMindTradeProtocolRulesPlan BuildMarketOriginalMindTradeProtocolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketOriginalMindTradeProtocolRulesPlan
+            {
+                ProtocolVersionsCount = 2,
+                SourceFormVariantsCount = 3,
+                ContentDomainsPerVersionCount = 3,
+                ConsentIdentityNeverConfersSourceAccessCapability = true,
+                V2SourceFormMapsExactlyToSignedPaidForm = true,
+                Status = "market_original_mind_trade_protocol_rules_ready",
+                StatusLabel = "SealedV1 / SourceFormsV2 · 3 SourceForms (sealed/open/open_resale) · 3 Domains/v",
+                AdvisoryNote = "Original mind trading separates SealedV1 (format 1) and SourceFormsV2 (format 2) across 3 versioned domains per protocol (product, listing, quote) and 3 signed v2 SourceForm choices (sealed, open, open_resale), ensuring consent data never authorizes source reads.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new MarketOriginalMindTradeProtocolRuleRow { Id = "dual_original_purchase_protocols_sealed_v1_and_source_forms_v2", Label = "2 Original Mind Purchase Protocols: SealedV1 (Format 1) & SourceFormsV2 (Format 2)", ValueText = "original_mind_purchase_v1 (SealedV1) · original_mind_purchase_v2 (SourceFormsV2)", Detail = "Original mind trading distinguishes legacy SealedV1 (format 1) from SourceFormsV2 (format 2), carrying explicit versioned transition payloads so v1 and v2 purchase intents remain strictly separate." });
+            plan.Rules.Add(new MarketOriginalMindTradeProtocolRuleRow { Id = "three_signed_source_form_choices_sealed_open_and_open_resale", Label = "3 Signed v2 SourceForm Choices: sealed, open & open_resale", ValueText = "SourceForm -> PaidForm (Sealed, Open, OpenResale) · Exact snake_case JSON binding", Detail = "Version 2 listings require an explicit signed SourceForm choice (sealed, open, or open_resale) mapping 1-to-1 onto PaidForm without implicit defaults or ambiguity." });
+            plan.Rules.Add(new MarketOriginalMindTradeProtocolRuleRow { Id = "versioned_original_domains_and_zero_source_read_or_mutation_authority", Label = "3 Versioned Domains Per Protocol & Zero Source-Read Or Owner-Mutation Authority", ValueText = "market.original_{product,listing,quote}.v1/v2 · Consent data never authorizes source reads", Detail = "Product, listing, and quote digests separate cleanly across v1 and v2 domains, and closed consent protocol identity never confers source-read capability or owner mutation authority on its own." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -51860,5 +51907,56 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class MarketMindHouseProtocolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketMindHouseProtocolRulesPlan
+    {
+        public int ProtocolVersionsCount = 2;
+        public int ClosedTransitionsCount = 3;
+        public int ContentDomainsCount = 6;
+        public string ManifestOwner = "tacsim";
+        public string ManifestKind = "registry_manifest";
+        public string ManifestId = "combat";
+        public int ManifestVersion = 1;
+        public bool DataRefsConferZeroParticipantGrant = true;
+        public List<MarketMindHouseProtocolRuleRow> Rules { get; } = new List<MarketMindHouseProtocolRuleRow>();
+        public string Status = "market_mind_house_protocol_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class MarketOriginalMindTradeProtocolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketOriginalMindTradeProtocolRulesPlan
+    {
+        public int ProtocolVersionsCount = 2;
+        public int SourceFormVariantsCount = 3;
+        public int ContentDomainsPerVersionCount = 3;
+        public bool ConsentIdentityNeverConfersSourceAccessCapability = true;
+        public bool V2SourceFormMapsExactlyToSignedPaidForm = true;
+        public List<MarketOriginalMindTradeProtocolRuleRow> Rules { get; } = new List<MarketOriginalMindTradeProtocolRuleRow>();
+        public string Status = "market_original_mind_trade_protocol_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
     }
 }

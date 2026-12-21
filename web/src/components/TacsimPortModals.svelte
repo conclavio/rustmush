@@ -696,6 +696,8 @@
     buildEconomyBootReplayRulesAdvisor,
     buildEconomyLiveContractSeamRulesAdvisor,
     buildTacticsMovementCustodyReaderRulesAdvisor,
+    buildMarketMindHouseProtocolRulesAdvisor,
+    buildMarketOriginalMindTradeProtocolRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4696,6 +4698,12 @@
   );
   const liveTacticsMovementCustodyReaderRules = $derived(
     buildTacticsMovementCustodyReaderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketMindHouseProtocolRules = $derived(
+    buildMarketMindHouseProtocolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketOriginalMindTradeProtocolRules = $derived(
+    buildMarketOriginalMindTradeProtocolRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26607,6 +26615,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsMovementCustodyReaderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>House Mind Purchase Closed Action Protocol (HouseV1/V2 · 3 Transitions · 6 Domains)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketMindHouseProtocolRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketMindHouseProtocolRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketMindHouseProtocolRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="market house mind purchase closed action protocol house v1 and v2 three fund grant refund transitions six content domains pinned tacsim combat v1 manifest and zero grant from data refs">
+                  <div class="order-card-head">
+                    <strong>House Mind Protocol</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketMindHouseProtocolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketMindHouseProtocolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Original Mind Trade Consent Protocol &amp; Source Forms (SealedV1/V2 · 3 Forms)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketOriginalMindTradeProtocolRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketOriginalMindTradeProtocolRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketOriginalMindTradeProtocolRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="market original mind trade consent protocol sealed v1 and source forms v2 three signed source forms sealed open open resale three domains per version and zero source read authority">
+                  <div class="order-card-head">
+                    <strong>Original Trade Protocol</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketOriginalMindTradeProtocolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketOriginalMindTradeProtocolRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -621,6 +621,8 @@ import {
   buildEconomyBootReplayRulesAdvisor,
   buildEconomyLiveContractSeamRulesAdvisor,
   buildTacticsMovementCustodyReaderRulesAdvisor,
+  buildMarketMindHouseProtocolRulesAdvisor,
+  buildMarketOriginalMindTradeProtocolRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13805,5 +13807,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mvc.checkShipCommand).toBe("+ship");
     expect(mvc.checkChartCommand).toBe("+chart");
     expect(mvc.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave ZI: exposes House Mind Purchase Protocol and Original Mind Trade Source-Form rules", () => {
+    // 1. House Mind Purchase Closed Action Protocol
+    const mhp = buildMarketMindHouseProtocolRulesAdvisor({});
+    expect(mhp.status).toBe("market_mind_house_protocol_rules_ready");
+    expect(mhp.protocolVersionsCount).toBe(2);
+    expect(mhp.closedTransitionsCount).toBe(3);
+    expect(mhp.contentDomainsCount).toBe(6);
+    expect(mhp.manifestOwner).toBe("tacsim");
+    expect(mhp.manifestKind).toBe("registry_manifest");
+    expect(mhp.manifestId).toBe("combat");
+    expect(mhp.manifestVersion).toBe(1);
+    expect(mhp.dataRefsConferZeroParticipantGrant).toBe(true);
+    expect(mhp.rules).toHaveLength(3);
+    expect(mhp.checkMindsCommand).toBe("+minds");
+    expect(mhp.checkMarketCommand).toBe("+market");
+    expect(mhp.checkCreditCommand).toBe("+credit");
+
+    // 2. Original Mind Trade Consent Protocol & Source Forms
+    const mtp = buildMarketOriginalMindTradeProtocolRulesAdvisor({});
+    expect(mtp.status).toBe("market_original_mind_trade_protocol_rules_ready");
+    expect(mtp.protocolVersionsCount).toBe(2);
+    expect(mtp.sourceFormVariantsCount).toBe(3);
+    expect(mtp.contentDomainsPerVersionCount).toBe(3);
+    expect(mtp.consentIdentityNeverConfersSourceAccessCapability).toBe(true);
+    expect(mtp.v2SourceFormMapsExactlyToSignedPaidForm).toBe(true);
+    expect(mtp.rules).toHaveLength(3);
+    expect(mtp.checkMindsCommand).toBe("+minds");
+    expect(mtp.checkMarketCommand).toBe("+market");
+    expect(mtp.checkCoopCommand).toBe("+coop");
   });
 });
