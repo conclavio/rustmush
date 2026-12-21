@@ -586,6 +586,8 @@
     buildStockTankResetRulesAdvisor,
     buildMindHoldingsSeamRulesAdvisor,
     buildArenaDefinitionSeamRulesAdvisor,
+    buildMatchSideNetsRulesAdvisor,
+    buildSimLobbySurfaceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4256,6 +4258,12 @@
   );
   const liveArenaDefinitionSeamRules = $derived(
     buildArenaDefinitionSeamRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMatchSideNetsRules = $derived(
+    buildMatchSideNetsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimLobbySurfaceRules = $derived(
+    buildSimLobbySurfaceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23527,6 +23535,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaDefinitionSeamRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Closed Side Radio Nets (RedNet &amp; BlueNet Dropout Isolation)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMatchSideNetsRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchSideNetsRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchSideNetsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="closed side radio nets rednet bluenet shut see lock callsign alias title checkout sweep and link dead retention rules">
+                  <div class="order-card-head">
+                    <strong>Closed Side Radio Nets</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMatchSideNetsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchSideNetsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Unified Simulator Lobby Surface (16 Selectors &amp; 1 s Boarding Tick)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimLobbySurfaceRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimLobbySurfaceRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimLobbySurfaceRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="unified simulator lobby surface 16 selectors 3 content latch center rooms pods and 1 second boarding timeout tick rules">
+                  <div class="order-card-head">
+                    <strong>Simulator Lobby Surface</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimLobbySurfaceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimLobbySurfaceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
