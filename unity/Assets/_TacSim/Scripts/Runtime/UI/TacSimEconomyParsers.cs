@@ -31223,6 +31223,60 @@ namespace TacSim.UI
             plan.Rules.Add(new WorkshopTariffScheduleRuleRow { Id = "ceiling_multiplier_guaranteed_under_bay_max_fee", Label = "Maximum-Multiplier Replacement Labor Proven Under Bay Fee Ceiling", ValueText = "labor_cost_replace_component at max_multiplier_permille <= BAY_MAX_FEE_MINOR", Detail = "Content tests pin that even at the operator's ceiling multiplier, component replacement labor never exceeds the bay's hard BAY_MAX_FEE_MINOR cap, preventing unquotable or overflowed refit bills." });
             return plan;
         }
+
+        public static TenCommodityFamiliesRulesPlan BuildTenCommodityFamiliesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TenCommodityFamiliesRulesPlan
+            {
+                FixedCommodityFamiliesCount = 10,
+                RawFamiliesCount = 4,
+                RefinedFamiliesCount = 4,
+                OperationalFamiliesCount = 2,
+                MaxCodeBytes = 8,
+                MaxMinorScale = 4,
+                NegativePolicyStrictlyForbidden = true,
+                RegisteredCreateOnlyAtBoot = true,
+                Status = "ten_commodity_families_rules_ready",
+                StatusLabel = "10 Fixed Families (4 Raw / 4 Refined / 2 Ops) · NegativePolicy::Forbid · 1–8 B Code · Create-Only Boot",
+                AdvisoryNote = "The digest-pinned ResourceTable fixes exactly 10 unique commodity families (4 raw, 4 refined, 2 operational), registering each create-only at boot as a transferable instrument under NegativePolicy::Forbid with 1–8 byte codes and 0–4 scale (shipped whole units).",
+                CheckMarketCommand = "+market",
+                CheckWorksCommand = "+works",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new TenCommodityFamiliesRuleRow { Id = "ten_exact_s4a_commodity_families_raw_refined_operational", Label = "10 Fixed S4A Commodity Families (4 Raw, 4 Refined, 2 Operational)", ValueText = "Raw (metals, volatiles, carbon, strategic) · Refined (alloys, composites, electronics, propellant) · Ops (parts, munitions)", Detail = "The compiled, digest-pinned ResourceTable fixes exactly 10 unique commodity families—4 raw, 4 refined, and 2 operational—refusing missing, unknown, or duplicate families at load." });
+            plan.Rules.Add(new TenCommodityFamiliesRuleRow { Id = "strict_negative_policy_forbid_on_physical_commodities", Label = "Transferable Instruments Under NegativePolicy::Forbid (Zero Faucet Debt)", ValueText = "Transferable · NegativePolicy::Forbid · no negative commodity balances (unlike credit SystemOnly)", Detail = "Every commodity family registers as a transferable economy instrument under NegativePolicy::Forbid because physical tonnes cannot be owed into existence—unlike settlement credit's SystemOnly faucet." });
+            plan.Rules.Add(new TenCommodityFamiliesRuleRow { Id = "create_only_boot_registration_code_and_scale_bounds", Label = "Create-Only Boot Registration, 1–8 B Display Code & 0–4 Scale Cap", ValueText = "Version >= 1 · 1–8 B code · 0–4 scale (shipped 0 whole units) · registered create-only at boot", Detail = "Commodity instruments register create-only at boot (never behind the content latch) with validated 1–8 byte display codes and 0–4 minor scale (shipped at scale 0 for whole tonnes)." });
+            return plan;
+        }
+
+        public static HullLogisticsInteriorBoundsRulesPlan BuildHullLogisticsInteriorBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HullLogisticsInteriorBoundsRulesPlan
+            {
+                MaxDryMassTonnes = 1000000,
+                MaxStowageCompartments = 8,
+                MaxCompartmentKeys = 8,
+                MaxBerths = 16,
+                MaxOccupantAllowanceKg = 1000,
+                MaxCoastKms = 299792,
+                MinInteriorRooms = 2,
+                MaxInteriorRooms = 16,
+                MaxInteriorExits = 32,
+                MaxInteriorDetailsPerRoom = 32,
+                MaxTenderReachCm = 10000,
+                RecoveryProfilesCount = 3,
+                Status = "hull_logistics_interior_bounds_rules_ready",
+                StatusLabel = "8 Compartments · 16 Berths · 2–16 Rooms (32 Exits) · 100 m Tender · 3 Tow Profiles (2x/3x)",
+                AdvisoryNote = "Authored hull logistics and walkable interiors cap dry mass at 1,000,000 t, stowage at 8 compartments, berths at 16, interiors at 2–16 rooms (32 exits, exitless hold/rig bays), tender reach at 10,000 cm (100 m), and towing across 3 RecoveryProfile couplings (Standard 2x, RecoveryOptimized 3x, Heavy 2x).",
+                CheckShipCommand = "+ship",
+                CheckBayShipCommand = "+bay ship",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new HullLogisticsInteriorBoundsRuleRow { Id = "hull_logistics_stowage_berth_and_drive_ceilings", Label = "Hull Logistics Ceilings (8 Compartments, 16 Berths, Light-Speed Coast Cap)", ValueText = "Max 1,000,000 t dry · 8 compartments (8 keys) · 16 berths (1,000 kg/occ) · 299,792 km/s coast", Detail = "Hull logistics blocks cap dry mass at 1,000,000 t, stowage at 8 compartments (8 tags/limits each), berths at 16 (up to 1,000 kg occupant allowance), and coast drive speed at 299,792 km/s; stowage-only vehicles omit drives and never plan passages." });
+            plan.Rules.Add(new HullLogisticsInteriorBoundsRuleRow { Id = "walkable_interior_two_to_sixteen_rooms_and_exitless_bays", Label = "Walkable Interior (2–16 Rooms, 32 Exits, 32 Details) & Exitless Hold/Vehicle Bays", ValueText = "2..=16 rooms (space + exitless store) · 32 exits · 256 B short / 4 KiB desc · 32 details · vehicle bays", Detail = "Ship interiors declare 2 to 16 rooms (at least one walkable space room and an exitless store room backing the hold vault), up to 32 exits, 32 room details (64 B name / 2 KiB text), and optional exitless rig bays—unread by bind() so edits never move DefinitionRef." });
+            plan.Rules.Add(new HullLogisticsInteriorBoundsRuleRow { Id = "tender_reach_and_three_recovery_tow_couplings", Label = "Tender Service Reach (100 m, stow.bulk) & 3 Recovery Tow Profiles", ValueText = "Max 10,000 cm (100 m) tender reach · max 1,000,000 t tow cap · Standard (2x), RecoveryOptimized (3x), Heavy (2x)", Detail = "Field tenders store munitions/alloys/fittings in a stow.bulk compartment with up to 10,000 cm (100 m) service reach, while towing uses 3 closed RecoveryProfile couplings (Standard 2x, RecoveryOptimized 3x, Heavy 2x optimized speed) or an explicit tow_cap_t up to 1,000,000 t." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42692,5 +42746,63 @@ namespace TacSim.UI
         public string CheckBayShipCommand = "+bay ship";
         public string CheckBayQuoteShipCommand = "+bay/quote ship";
         public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class TenCommodityFamiliesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TenCommodityFamiliesRulesPlan
+    {
+        public int FixedCommodityFamiliesCount = 10;
+        public int RawFamiliesCount = 4;
+        public int RefinedFamiliesCount = 4;
+        public int OperationalFamiliesCount = 2;
+        public int MaxCodeBytes = 8;
+        public int MaxMinorScale = 4;
+        public bool NegativePolicyStrictlyForbidden = true;
+        public bool RegisteredCreateOnlyAtBoot = true;
+        public List<TenCommodityFamiliesRuleRow> Rules { get; } = new List<TenCommodityFamiliesRuleRow>();
+        public string Status = "ten_commodity_families_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckWorksCommand = "+works";
+        public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class HullLogisticsInteriorBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HullLogisticsInteriorBoundsRulesPlan
+    {
+        public int MaxDryMassTonnes = 1000000;
+        public int MaxStowageCompartments = 8;
+        public int MaxCompartmentKeys = 8;
+        public int MaxBerths = 16;
+        public int MaxOccupantAllowanceKg = 1000;
+        public int MaxCoastKms = 299792;
+        public int MinInteriorRooms = 2;
+        public int MaxInteriorRooms = 16;
+        public int MaxInteriorExits = 32;
+        public int MaxInteriorDetailsPerRoom = 32;
+        public int MaxTenderReachCm = 10000;
+        public int RecoveryProfilesCount = 3;
+        public List<HullLogisticsInteriorBoundsRuleRow> Rules { get; } = new List<HullLogisticsInteriorBoundsRuleRow>();
+        public string Status = "hull_logistics_interior_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckBayShipCommand = "+bay ship";
+        public string CheckTvCommand = "+tv";
     }
 }

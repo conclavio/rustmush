@@ -48882,3 +48882,149 @@ export function buildWorkshopTariffScheduleRulesAdvisor(
     checkWorksCommand: "+works",
   };
 }
+
+// ── Wave VU (PR 208): Ten Commodity Families + Hull Logistics, Walkable Interior & Tow/Tender Bounds Rules ──
+
+export interface TenCommodityFamiliesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TenCommodityFamiliesRulesPlan {
+  fixedCommodityFamiliesCount: number;
+  rawFamiliesCount: number;
+  refinedFamiliesCount: number;
+  operationalFamiliesCount: number;
+  maxCodeBytes: number;
+  maxMinorScale: number;
+  negativePolicyStrictlyForbidden: boolean;
+  registeredCreateOnlyAtBoot: boolean;
+  rules: TenCommodityFamiliesRuleRow[];
+  status: "ten_commodity_families_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkWorksCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildTenCommodityFamiliesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TenCommodityFamiliesRulesPlan {
+  const rules: TenCommodityFamiliesRuleRow[] = [
+    {
+      id: "ten_exact_s4a_commodity_families_raw_refined_operational",
+      label: "10 Fixed S4A Commodity Families (4 Raw, 4 Refined, 2 Operational)",
+      valueText: "Raw (metals, volatiles, carbon, strategic) · Refined (alloys, composites, electronics, propellant) · Ops (parts, munitions)",
+      detail: "The compiled, digest-pinned ResourceTable fixes exactly 10 unique commodity families—4 raw, 4 refined, and 2 operational—refusing missing, unknown, or duplicate families at load.",
+    },
+    {
+      id: "strict_negative_policy_forbid_on_physical_commodities",
+      label: "Transferable Instruments Under NegativePolicy::Forbid (Zero Faucet Debt)",
+      valueText: "Transferable · NegativePolicy::Forbid · no negative commodity balances (unlike credit SystemOnly)",
+      detail: "Every commodity family registers as a transferable economy instrument under NegativePolicy::Forbid because physical tonnes cannot be owed into existence—unlike settlement credit's SystemOnly faucet.",
+    },
+    {
+      id: "create_only_boot_registration_code_and_scale_bounds",
+      label: "Create-Only Boot Registration, 1–8 B Display Code & 0–4 Scale Cap",
+      valueText: "Version >= 1 · 1–8 B code · 0–4 scale (shipped 0 whole units) · registered create-only at boot",
+      detail: "Commodity instruments register create-only at boot (never behind the content latch) with validated 1–8 byte display codes and 0–4 minor scale (shipped at scale 0 for whole tonnes).",
+    },
+  ];
+  return {
+    fixedCommodityFamiliesCount: 10,
+    rawFamiliesCount: 4,
+    refinedFamiliesCount: 4,
+    operationalFamiliesCount: 2,
+    maxCodeBytes: 8,
+    maxMinorScale: 4,
+    negativePolicyStrictlyForbidden: true,
+    registeredCreateOnlyAtBoot: true,
+    rules,
+    status: "ten_commodity_families_rules_ready",
+    statusLabel: "10 Fixed Families (4 Raw / 4 Refined / 2 Ops) · NegativePolicy::Forbid · 1–8 B Code · Create-Only Boot",
+    advisoryNote:
+      "The digest-pinned ResourceTable fixes exactly 10 unique commodity families (4 raw, 4 refined, 2 operational), registering each create-only at boot as a transferable instrument under NegativePolicy::Forbid with 1–8 byte codes and 0–4 scale (shipped whole units).",
+    checkMarketCommand: "+market",
+    checkWorksCommand: "+works",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}
+
+export interface HullLogisticsInteriorBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HullLogisticsInteriorBoundsRulesPlan {
+  maxDryMassTonnes: number;
+  maxStowageCompartments: number;
+  maxCompartmentKeys: number;
+  maxBerths: number;
+  maxOccupantAllowanceKg: number;
+  maxCoastKms: number;
+  minInteriorRooms: number;
+  maxInteriorRooms: number;
+  maxInteriorExits: number;
+  maxInteriorDetailsPerRoom: number;
+  maxTenderReachCm: number;
+  recoveryProfilesCount: number;
+  rules: HullLogisticsInteriorBoundsRuleRow[];
+  status: "hull_logistics_interior_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkBayShipCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildHullLogisticsInteriorBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HullLogisticsInteriorBoundsRulesPlan {
+  const rules: HullLogisticsInteriorBoundsRuleRow[] = [
+    {
+      id: "hull_logistics_stowage_berth_and_drive_ceilings",
+      label: "Hull Logistics Ceilings (8 Compartments, 16 Berths, Light-Speed Coast Cap)",
+      valueText: "Max 1,000,000 t dry · 8 compartments (8 keys) · 16 berths (1,000 kg/occ) · 299,792 km/s coast",
+      detail: "Hull logistics blocks cap dry mass at 1,000,000 t, stowage at 8 compartments (8 tags/limits each), berths at 16 (up to 1,000 kg occupant allowance), and coast drive speed at 299,792 km/s; stowage-only vehicles omit drives and never plan passages.",
+    },
+    {
+      id: "walkable_interior_two_to_sixteen_rooms_and_exitless_bays",
+      label: "Walkable Interior (2–16 Rooms, 32 Exits, 32 Details) & Exitless Hold/Vehicle Bays",
+      valueText: "2..=16 rooms (space + exitless store) · 32 exits · 256 B short / 4 KiB desc · 32 details · vehicle bays",
+      detail: "Ship interiors declare 2 to 16 rooms (at least one walkable space room and an exitless store room backing the hold vault), up to 32 exits, 32 room details (64 B name / 2 KiB text), and optional exitless rig bays—unread by bind() so edits never move DefinitionRef.",
+    },
+    {
+      id: "tender_reach_and_three_recovery_tow_couplings",
+      label: "Tender Service Reach (100 m, stow.bulk) & 3 Recovery Tow Profiles",
+      valueText: "Max 10,000 cm (100 m) tender reach · max 1,000,000 t tow cap · Standard (2x), RecoveryOptimized (3x), Heavy (2x)",
+      detail: "Field tenders store munitions/alloys/fittings in a stow.bulk compartment with up to 10,000 cm (100 m) service reach, while towing uses 3 closed RecoveryProfile couplings (Standard 2x, RecoveryOptimized 3x, Heavy 2x optimized speed) or an explicit tow_cap_t up to 1,000,000 t.",
+    },
+  ];
+  return {
+    maxDryMassTonnes: 1000000,
+    maxStowageCompartments: 8,
+    maxCompartmentKeys: 8,
+    maxBerths: 16,
+    maxOccupantAllowanceKg: 1000,
+    maxCoastKms: 299792,
+    minInteriorRooms: 2,
+    maxInteriorRooms: 16,
+    maxInteriorExits: 32,
+    maxInteriorDetailsPerRoom: 32,
+    maxTenderReachCm: 10000,
+    recoveryProfilesCount: 3,
+    rules,
+    status: "hull_logistics_interior_bounds_rules_ready",
+    statusLabel: "8 Compartments · 16 Berths · 2–16 Rooms (32 Exits) · 100 m Tender · 3 Tow Profiles (2x/3x)",
+    advisoryNote:
+      "Authored hull logistics and walkable interiors cap dry mass at 1,000,000 t, stowage at 8 compartments, berths at 16, interiors at 2–16 rooms (32 exits, exitless hold/rig bays), tender reach at 10,000 cm (100 m), and towing across 3 RecoveryProfile couplings (Standard 2x, RecoveryOptimized 3x, Heavy 2x).",
+    checkShipCommand: "+ship",
+    checkBayShipCommand: "+bay ship",
+    checkTvCommand: "+tv",
+  };
+}

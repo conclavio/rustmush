@@ -2355,6 +2355,15 @@ namespace TacSim.UI
         private Button _defWrkWorksBtn;
         public AuthoredArenaGroundBoundsRulesPlan LatestAuthoredArenaGroundBoundsRules { get; private set; }
         public WorkshopTariffScheduleRulesPlan LatestWorkshopTariffScheduleRules { get; private set; }
+        // Wave VU (PR 208): Ten Commodity Families + Hull Logistics & Walkable Interior Bounds
+        private Button _defResMarketBtn;
+        private Button _defResWorksBtn;
+        private Button _defResChartBtn;
+        private Button _defLogShipBtn;
+        private Button _defLogBayBtn;
+        private Button _defLogTvBtn;
+        public TenCommodityFamiliesRulesPlan LatestTenCommodityFamiliesRules { get; private set; }
+        public HullLogisticsInteriorBoundsRulesPlan LatestHullLogisticsInteriorBoundsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4669,6 +4678,12 @@ namespace TacSim.UI
                 "def_wrk_bay" => _defWrkBayBtn,
                 "def_wrk_quote" => _defWrkQuoteBtn,
                 "def_wrk_works" => _defWrkWorksBtn,
+                "def_res_market" => _defResMarketBtn,
+                "def_res_works" => _defResWorksBtn,
+                "def_res_chart" => _defResChartBtn,
+                "def_log_ship" => _defLogShipBtn,
+                "def_log_bay" => _defLogBayBtn,
+                "def_log_tv" => _defLogTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7500,6 +7515,14 @@ namespace TacSim.UI
             _defWrkBayBtn = null;
             _defWrkQuoteBtn = null;
             _defWrkWorksBtn = null;
+            LatestTenCommodityFamiliesRules = null;
+            LatestHullLogisticsInteriorBoundsRules = null;
+            _defResMarketBtn = null;
+            _defResWorksBtn = null;
+            _defResChartBtn = null;
+            _defLogShipBtn = null;
+            _defLogBayBtn = null;
+            _defLogTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13858,6 +13881,14 @@ namespace TacSim.UI
             _defWrkBayBtn = null;
             _defWrkQuoteBtn = null;
             _defWrkWorksBtn = null;
+            LatestTenCommodityFamiliesRules = null;
+            LatestHullLogisticsInteriorBoundsRules = null;
+            _defResMarketBtn = null;
+            _defResWorksBtn = null;
+            _defResChartBtn = null;
+            _defLogShipBtn = null;
+            _defLogBayBtn = null;
+            _defLogTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21921,6 +21952,37 @@ namespace TacSim.UI
                 SetRect(_defWrkQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _defWrkWorksBtn = CreateButton(wrkcVt.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wrkWorksCmdVt));
                 SetRect(_defWrkWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VU (PR 208): Ten Commodity Families + Hull Logistics & Walkable Interior Bounds
+                LatestTenCommodityFamiliesRules = TacSimEconomyParsers.BuildTenCommodityFamiliesRulesAdvisor(tradeForIndustry);
+                var resVu = LatestTenCommodityFamiliesRules;
+                var rescVu = CreateCardRow(_industryOrderCardsRoot, "TenCommodityFamiliesCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var reslVu = CreateText(rescVu.transform, $"[COMMODITY FAMILIES: {resVu.StatusLabel}] {resVu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(reslVu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string resMarketCmdVu = resVu.CheckMarketCommand;
+                string resWorksCmdVu = resVu.CheckWorksCommand;
+                string resChartCmdVu = resVu.CheckGroundChartCommand;
+                _defResMarketBtn = CreateButton(rescVu.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(resMarketCmdVu));
+                SetRect(_defResMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defResWorksBtn = CreateButton(rescVu.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(resWorksCmdVu));
+                SetRect(_defResWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defResChartBtn = CreateButton(rescVu.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(resChartCmdVu));
+                SetRect(_defResChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHullLogisticsInteriorBoundsRules = TacSimEconomyParsers.BuildHullLogisticsInteriorBoundsRulesAdvisor(tradeForIndustry);
+                var logVu = LatestHullLogisticsInteriorBoundsRules;
+                var logcVu = CreateCardRow(_industryOrderCardsRoot, "HullLogisticsInteriorBoundsCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var loglVu = CreateText(logcVu.transform, $"[HULL LOGISTICS: {logVu.StatusLabel}] {logVu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(loglVu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string logShipCmdVu = logVu.CheckShipCommand;
+                string logBayCmdVu = logVu.CheckBayShipCommand;
+                string logTvCmdVu = logVu.CheckTvCommand;
+                _defLogShipBtn = CreateButton(logcVu.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(logShipCmdVu));
+                SetRect(_defLogShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defLogBayBtn = CreateButton(logcVu.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(logBayCmdVu));
+                SetRect(_defLogBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defLogTvBtn = CreateButton(logcVu.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(logTvCmdVu));
+                SetRect(_defLogTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

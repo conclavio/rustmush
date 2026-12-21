@@ -512,6 +512,8 @@
     buildAuthoredPowerPlantRulesAdvisor,
     buildAuthoredArenaGroundBoundsRulesAdvisor,
     buildWorkshopTariffScheduleRulesAdvisor,
+    buildTenCommodityFamiliesRulesAdvisor,
+    buildHullLogisticsInteriorBoundsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3960,6 +3962,12 @@
   );
   const liveWorkshopTariffScheduleRules = $derived(
     buildWorkshopTariffScheduleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTenCommodityFamiliesRules = $derived(
+    buildTenCommodityFamiliesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHullLogisticsInteriorBoundsRules = $derived(
+    buildHullLogisticsInteriorBoundsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21455,6 +21463,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopTariffScheduleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ten S4A Commodity Families &amp; NegativePolicy::Forbid</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTenCommodityFamiliesRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTenCommodityFamiliesRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTenCommodityFamiliesRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ten s4a commodity families 4 raw 4 refined 2 operational negative policy forbid and create only boot registration rules">
+                  <div class="order-card-head">
+                    <strong>Ten Commodity Families</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTenCommodityFamiliesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTenCommodityFamiliesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hull Logistics, Walkable Interior &amp; Tow/Tender Bounds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullLogisticsInteriorBoundsRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullLogisticsInteriorBoundsRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullLogisticsInteriorBoundsRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hull logistics interior bounds 8 compartments 16 berths 2 to 16 rooms 32 exits 100 m tender reach and 3 recovery tow profiles rules">
+                  <div class="order-card-head">
+                    <strong>Hull Logistics &amp; Interior</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHullLogisticsInteriorBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullLogisticsInteriorBoundsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
