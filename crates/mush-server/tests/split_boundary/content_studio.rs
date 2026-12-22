@@ -91,7 +91,7 @@ async fn invoke_over_ipc(
 ) -> ContentStudioResponse {
     let mut tries = 0;
     mush_storykit::wait_for(
-        mush_storykit::STEP_TIMEOUT,
+        mush_storykit::STEP_UNLOADED,
         "the content studio's answer",
         async || {
             // Each try is a request of its own, so it needs an id of its own.
