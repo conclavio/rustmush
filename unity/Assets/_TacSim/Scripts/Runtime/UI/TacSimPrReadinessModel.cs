@@ -1775,6 +1775,8 @@ namespace TacSim.UI
                     waveIndexOfGroup[gs[gi].GroupId] = wi + 1;
             }
 
+            // The wave that each wave's branch grows from, by 1-based index; 0 is the base branch.
+            var baseWaveOf = new int[draftWaves.Count + 1];
             for (int wi = 0; wi < draftWaves.Count; wi++)
             {
                 var dw = draftWaves[wi];
@@ -1811,9 +1813,19 @@ namespace TacSim.UI
                 reqWaveIndices.Sort();
 
                 string suggestedBranch = $"content/wave-{waveIndex}-{primaryDomain}";
-                string waveBase = reqWaveIndices.Count == 0
-                    ? normBase
-                    : rep.Waves[reqWaveIndices[reqWaveIndices.Count - 1] - 1].SuggestedBranch;
+                // A branch has one base, so the waves that this one needs, and theirs, form one line in order.
+                var line = new SortedSet<int>();
+                for (int ri = 0; ri < reqWaveIndices.Count; ri++)
+                {
+                    for (int idx = reqWaveIndices[ri]; idx > 0; idx = baseWaveOf[idx]) line.Add(idx);
+                }
+                int baseWave = 0;
+                foreach (int idx in line)
+                {
+                    baseWaveOf[idx] = baseWave;
+                    baseWave = idx;
+                }
+                baseWaveOf[waveIndex] = baseWave;
                 string suggestedTitle = fileIds.Count == 1
                     ? $"feat(content): wave {waveIndex} — {primaryDomain} ({fileIds[0]})"
                     : $"feat(content): wave {waveIndex} — {string.Join(" + ", domains)} ({fileIds.Count} files)";
@@ -1824,7 +1836,7 @@ namespace TacSim.UI
                     WaveId = waveId,
                     Tier = dw.tier,
                     SuggestedBranch = suggestedBranch,
-                    BaseBranch = waveBase,
+                    BaseBranch = normBase,
                     SuggestedTitle = suggestedTitle,
                     FileCount = fileIds.Count,
                     TotalBytes = waveBytes,
@@ -1846,6 +1858,11 @@ namespace TacSim.UI
 
                 rep.TotalBytes += waveBytes;
                 rep.Waves.Add(bundle);
+            }
+            for (int wi = 0; wi < rep.Waves.Count; wi++)
+            {
+                int baseWave = baseWaveOf[wi + 1];
+                if (baseWave > 0) rep.Waves[wi].BaseBranch = rep.Waves[baseWave - 1].SuggestedBranch;
             }
 
             for (int wi = 0; wi < rep.Waves.Count; wi++)
@@ -1895,7 +1912,7 @@ namespace TacSim.UI
             rep.TotalWaves = rep.Waves.Count;
             for (int wi = 0; wi < rep.Waves.Count; wi++)
             {
-                if (rep.Waves[wi].RequiresWaveIds.Count == 0) rep.IndependentWaveCount++;
+                if (rep.Waves[wi].BaseBranch == normBase) rep.IndependentWaveCount++;
                 if (rep.Waves[wi].ReadyToOpen) rep.ReadyWaveCount++;
             }
             rep.StackedWaveCount = rep.TotalWaves - rep.IndependentWaveCount;
@@ -1960,6 +1977,8 @@ namespace TacSim.UI
         // (PR 272 / Engine #154)
         // =========================================================================
 
+        private const string ContentPrefix = "crates/tacsim/content";
+
         public sealed class StudioWorkspacePrWaveStackFinding
         {
             public string Severity = "warning"; // "error" | "warning"
@@ -1995,7 +2014,7 @@ namespace TacSim.UI
         {
             public string BaseBranch = "main";
             public string RemoteName = "origin";
-            public string ContentPrefix = "crates/tacsim/content";
+            public string ContentPrefix = TacSimPrReadinessModel.ContentPrefix;
             public bool DraftPr;
             public int TotalFiles;
             public int TotalBytes;
@@ -2029,16 +2048,11 @@ namespace TacSim.UI
             return (val ?? string.Empty).Replace("'", "''");
         }
 
-        private static string ResolveWaveSourcePath(string repoPath, string contentPrefix)
+        private static string BlockedWaveNote(StudioWorkspacePrWaveExportStep s)
         {
-            string norm = (repoPath ?? string.Empty).Replace('\\', '/').TrimStart('/');
-            if (string.IsNullOrEmpty(norm)) return contentPrefix;
-            if (norm.StartsWith("crates/", StringComparison.Ordinal) ||
-                norm.StartsWith(contentPrefix + "/", StringComparison.Ordinal))
-            {
-                return norm;
-            }
-            return contentPrefix + "/" + norm;
+            return s.ReadyToOpen && s.UnsignedFileCount == 0
+                ? $"# [blocked] This wave builds on {s.BaseBranch}, which is blocked."
+                : $"# [blocked] Resolve {s.RefusedFileCount} refusal(s) and {s.UnsignedFileCount} unsigned file(s) before running this wave.";
         }
 
         private static string EscapeJsonStr(string s)
@@ -2084,14 +2098,11 @@ namespace TacSim.UI
             int maxBytesPerWave = 512 * 1024,
             string baseBranch = "main",
             bool splitByDomain = true,
-            string contentPrefix = "crates/tacsim/content",
             string remoteName = "origin",
             bool draftPr = false)
         {
             string normBase = !string.IsNullOrWhiteSpace(baseBranch) ? baseBranch.Trim() : "main";
             string normRemote = !string.IsNullOrWhiteSpace(remoteName) ? remoteName.Trim() : "origin";
-            string normPrefix = (contentPrefix ?? "crates/tacsim/content").Replace('\\', '/').Trim('/');
-            if (string.IsNullOrEmpty(normPrefix)) normPrefix = "crates/tacsim/content";
 
             var plan = PlanWorkspacePrWaves(files, maxFilesPerWave, maxBytesPerWave, normBase, splitByDomain);
 
@@ -2101,8 +2112,9 @@ namespace TacSim.UI
                 for (int i = 0; i < files.Count; i++)
                 {
                     var f = files[i];
-                    if (f != null && !string.IsNullOrEmpty(f.Id))
-                        fileById[f.Id] = f;
+                    string id = f?.Id?.Trim();
+                    if (!string.IsNullOrEmpty(id) && !fileById.ContainsKey(id))
+                        fileById[id] = f;
                 }
             }
 
@@ -2110,7 +2122,6 @@ namespace TacSim.UI
             {
                 BaseBranch = normBase,
                 RemoteName = normRemote,
-                ContentPrefix = normPrefix,
                 DraftPr = draftPr,
                 TotalFiles = plan.TotalFiles,
                 TotalBytes = plan.TotalBytes,
@@ -2118,6 +2129,8 @@ namespace TacSim.UI
                 StackedWaveCount = plan.StackedWaveCount,
             };
 
+            var filesOfStep = new List<List<(string path, string content)>>();
+            var executableBranches = new HashSet<string>(StringComparer.Ordinal) { normBase };
             int executableWaveCount = 0;
             int unsignedTotalCount = 0;
             int refusedTotalCount = 0;
@@ -2147,17 +2160,25 @@ namespace TacSim.UI
                     unsignedTotalCount += unsignedInWave;
                     refusedTotalCount += refusedInWave;
 
-                    bool executable = w.ReadyToOpen && unsignedInWave == 0;
-                    if (executable) executableWaveCount++;
+                    bool executable = w.ReadyToOpen && unsignedInWave == 0 && executableBranches.Contains(w.BaseBranch);
+                    if (executable)
+                    {
+                        executableWaveCount++;
+                        executableBranches.Add(w.SuggestedBranch);
+                    }
 
-                    var sourcePaths = new List<string>(w.RepoPaths.Count);
-                    for (int pi = 0; pi < w.RepoPaths.Count; pi++)
-                        sourcePaths.Add(ResolveWaveSourcePath(w.RepoPaths[pi], normPrefix));
+                    var waveFiles = new List<StagedContentFile>(w.FileIds.Count);
+                    for (int fi = 0; fi < w.FileIds.Count; fi++) waveFiles.Add(fileById[w.FileIds[fi]]);
+                    var prFiles = TacSimContentPrCoordinator.BuildStagedPrFiles(waveFiles);
+                    filesOfStep.Add(prFiles);
+                    var sourcePaths = new List<string>(prFiles.Count);
+                    for (int pi = 0; pi < prFiles.Count; pi++) sourcePaths.Add(prFiles[pi].path);
 
                     string commitMessage = $"content(studio): {w.SuggestedTitle}";
-                    string stackChainLabel = w.RequiresWaveIds.Count == 0
+                    string after = w.RequiresWaveIds.Count > 0 ? $" (after {string.Join(", ", w.RequiresWaveIds)})" : string.Empty;
+                    string stackChainLabel = w.BaseBranch == normBase
                         ? $"independent -> {w.BaseBranch}"
-                        : $"stacked on {w.BaseBranch} (after {string.Join(", ", w.RequiresWaveIds)})";
+                        : $"stacked on {w.BaseBranch}{after}";
 
                     var bodySb = new StringBuilder();
                     bodySb.Append($"## Content Studio Wave {w.WaveIndex}/{plan.TotalWaves}: {w.SuggestedTitle}\n\n");
@@ -2256,10 +2277,16 @@ namespace TacSim.UI
                 bashSb.Append($"\n\n# Wave {s.WaveIndex}/{totalWaves}: {s.SuggestedBranch} ({s.StackChainLabel})");
                 if (!s.Executable)
                 {
-                    bashSb.Append($"\n# [blocked] Resolve {s.RefusedFileCount} refusal(s) and {s.UnsignedFileCount} unsigned file(s) before running this wave.");
+                    bashSb.Append('\n').Append(BlockedWaveNote(s));
                     continue;
                 }
                 bashSb.Append($"\ngit checkout -B '{EscapeShellSingleQuote(s.SuggestedBranch)}' '{EscapeShellSingleQuote(s.BaseBranch)}'");
+                foreach (var (path, content) in filesOfStep[i])
+                {
+                    string target = EscapeShellSingleQuote(path);
+                    bashSb.Append($"\nmkdir -p '{target.Substring(0, target.LastIndexOf('/'))}'");
+                    bashSb.Append($"\nprintf '%s' '{EscapeShellSingleQuote(content)}' > '{target}'");
+                }
                 bashSb.Append($"\ngit add -- {string.Join(" ", addParts)}");
                 bashSb.Append($"\ngit commit -m '{EscapeShellSingleQuote(s.CommitMessage)}'");
                 bashSb.Append($"\ngit push -u '{EscapeShellSingleQuote(normRemote)}' '{EscapeShellSingleQuote(s.SuggestedBranch)}'");
@@ -2282,10 +2309,17 @@ namespace TacSim.UI
                 psSb.Append($"\n\n# Wave {s.WaveIndex}/{totalWaves}: {s.SuggestedBranch} ({s.StackChainLabel})");
                 if (!s.Executable)
                 {
-                    psSb.Append($"\n# [blocked] Resolve {s.RefusedFileCount} refusal(s) and {s.UnsignedFileCount} unsigned file(s) before running this wave.");
+                    psSb.Append('\n').Append(BlockedWaveNote(s));
                     continue;
                 }
                 psSb.Append($"\ngit checkout -B '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' '{EscapePowerShellSingleQuote(s.BaseBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                foreach (var (path, content) in filesOfStep[i])
+                {
+                    string target = EscapePowerShellSingleQuote(path);
+                    psSb.Append($"\n[void](New-Item -ItemType Directory -Force -Path '{target.Substring(0, target.LastIndexOf('/'))}')");
+                    // Base64, since Windows PowerShell reads a script without a byte order mark as ANSI text.
+                    psSb.Append($"\n[IO.File]::WriteAllBytes((Join-Path $PWD '{target}'), [Convert]::FromBase64String('{Convert.ToBase64String(Encoding.UTF8.GetBytes(content))}'))");
+                }
                 psSb.Append($"\ngit add -- {string.Join(", ", addParts)}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\ngit commit -m '{EscapePowerShellSingleQuote(s.CommitMessage)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\ngit push -u '{EscapePowerShellSingleQuote(normRemote)}' '{EscapePowerShellSingleQuote(s.SuggestedBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
@@ -2299,7 +2333,7 @@ namespace TacSim.UI
             mj.Append("  \"schema\": \"tacsim.studio.pr_wave_stack.v1\",\n");
             mj.Append($"  \"base_branch\": \"{EscapeJsonStr(normBase)}\",\n");
             mj.Append($"  \"remote_name\": \"{EscapeJsonStr(normRemote)}\",\n");
-            mj.Append($"  \"content_prefix\": \"{EscapeJsonStr(normPrefix)}\",\n");
+            mj.Append($"  \"content_prefix\": \"{EscapeJsonStr(ContentPrefix)}\",\n");
             mj.Append($"  \"draft_pr\": {(draftPr ? "true" : "false")},\n");
             mj.Append($"  \"ready_to_execute\": {(readyToExecute ? "true" : "false")},\n");
             mj.Append($"  \"total_waves\": {totalWaves},\n");
