@@ -715,12 +715,6 @@ namespace TacSim.Tests
                     Assert.That(modal.ErrorMessage, Does.Contain("already exists"));
                     Assert.AreEqual(0, modal.Workspace.Count);
 
-                    // B-68: Storefront bundle refuses scaffolding stub when existing lane pack is not loaded
-                    Assert.IsFalse(modal.CreateStorefrontBundleFromWizard(
-                        "ceres_freeport", "ceres_port", "room.c10", "new_factor", "New Factor", "Clerk",
-                        50000, "company", new[] { new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 20 } }));
-                    Assert.That(modal.ErrorMessage, Does.Contain("is not loaded"));
-
                     // Load tacsim.crew.ceres, edit, then Undo -> B-70 removes zero-diff file from Workspace
                     Assert.IsTrue(ws.TryDequeueOutbound(out string readWire));
                     ulong readId = JsonNode.Parse(readWire)["d"].ULong("id");
@@ -908,11 +902,203 @@ namespace TacSim.Tests
         {
             WithOpenCrew((modal, ws) =>
             {
-                Reply(ws, modal.RequestRead(CrewPack), $@"{{""status"":""document"",""id"":""{CrewPack}"",""repo_path"":""crew/ceres.json"",""latched_version"":2,""retired"":false,""content"":{CrewJson("Live")},""shipped"":{CrewJson("Shipped")}}}");
+                ReadsSent(ws);
+                Reply(ws, modal.RequestRead(CrewPack), DocumentReply(CrewPack, CrewJson("Live")));
                 Assert.AreEqual("Live", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+                Reply(ws, ReadsSent(ws)["repository/" + CrewPack], DocumentReply(CrewPack, CrewJson("Shipped")));
                 Assert.That(modal.StatusMessage, Does.Contain("the repository's differs"));
                 Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Edited")));
                 Assert.That(modal.Workspace.Get(CrewPack).BaselinePrettyJson, Does.Contain("Shipped"));
+
+                // The same when the edit is there before the repository's text.
+                modal.ClearWorkspace();
+                Reply(ws, modal.RequestRead(CrewPack), DocumentReply(CrewPack, CrewJson("Live")));
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Edited")));
+                Reply(ws, ReadsSent(ws)["repository/" + CrewPack], DocumentReply(CrewPack, CrewJson("Shipped")));
+                Assert.That(modal.Workspace.Get(CrewPack).BaselinePrettyJson, Does.Contain("Shipped"));
+                Assert.AreEqual("Edited", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+            });
+        }
+
+        private static string DocumentReply(string id, string contentJson, string repoPath = "crew/ceres.json") =>
+            $@"{{""status"":""document"",""id"":""{id}"",""repo_path"":""{repoPath}"",""latched_version"":2,""retired"":false,""content"":{contentJson}}}";
+
+        private const string NotFoundReply = @"{""status"":""error"",""code"":""not_found"",""message"":""Unknown document.""}";
+
+        /// <summary>The ids of the reads sent since the last call, by the document that each asks for.</summary>
+        private static Dictionary<string, ulong> ReadsSent(MushWsClient ws)
+        {
+            var reads = new Dictionary<string, ulong>();
+            while (ws.TryDequeueOutbound(out string wire))
+            {
+                var d = JsonNode.Parse(wire)["d"];
+                var request = d["request"]["request"];
+                if (request.Str("op") == "read") reads[request.Str("id")] = d.ULong("id");
+            }
+            return reads;
+        }
+
+        [Test]
+        public void B048_ARefusedCheckOfAnUneditedPackLeavesItReadable()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                Reply(ws, modal.RequestCheck(true), $@"{{""status"":""checked"",""id"":""{CrewPack}"",""repo_path"":""crew/ceres.json"",""refusals"":[""no such room""],""digest"":null,""pack"":null,""cascade"":[]}}");
+                Assert.That(modal.ErrorMessage, Does.Contain("no such room"));
+                Assert.AreEqual(0, modal.Workspace.Count);
+                const string other = "tacsim.crew.other";
+                Reply(ws, modal.RequestRead(other), DocumentReply(other, CrewJson("Other"), "crew/other.json"));
+                ReadsSent(ws);
+                Reply(ws, modal.RequestRead(CrewPack), DocumentReply(CrewPack, CrewJson("Kessler")));
+                Assert.AreEqual(CrewPack, modal.SelectedDocumentId);
+                Assert.IsFalse(ReadsSent(ws).ContainsKey(CrewPack) && modal.StatusMessage.StartsWith("Loading"), "It must not read again without end.");
+            });
+        }
+
+        [Test]
+        public void B044_ARefusedPullRequestOffersTheBaseBranchTextAsTheBaseline()
+        {
+            string refusal(string word) => $@"{{{word}""files"":[{{""path"":""crates/tacsim/content/crew/ceres.json"",""status"":""upstream_drift"",""base_content"":{JsonNode.FromString(CrewJson("Merged")).ToJson()}}}]}}";
+            foreach (bool preflight in new[] { false, true })
+            {
+                WithOpenCrew((modal, ws) =>
+                {
+                    Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Third")));
+                    if (preflight)
+                        modal.TakePreflightResponse(ContentPrPreflightResponse.Parse(JsonNode.Parse(refusal(@"""ok"":false,""has_conflicts"":true,""base_branch"":""main"",""base_sha"":""abc"","))));
+                    else
+                        modal.TakePrResponse(ContentPrResponse.Parse(JsonNode.Parse(refusal(@"""error"":""The base branch has changed."","))));
+                    Assert.That(modal.ErrorMessage, Does.Contain("compare your text"));
+                    Assert.That(modal.Workspace.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
+
+                    modal.SelectTab(ContentStudioTab.Workspace);
+                    Field(modal, "_fieldCInput").text = "token-of-this-test";
+                    var apply = typeof(TacSimContentStudioModal).GetMethod("ApplyActiveInspectorEdits", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    apply.Invoke(modal, null);
+                    Assert.That(modal.StatusMessage, Does.Contain("Your text is unchanged"));
+                    var staged = modal.Workspace.Get(CrewPack);
+                    Assert.That(staged.BaselinePrettyJson, Does.Contain("Merged"));
+                    // Undo unstages the pack when it is back at this text.
+                    Assert.That(modal.BaselineDocument.ToJson(), Does.Contain("Merged"));
+                    Assert.AreEqual("Third", staged.CurrentDoc["entries"]["npc.kessler"]["def"].Str("name"));
+
+                    // Later edits start from it too, also once this one is cleared.
+                    modal.ClearWorkspace();
+                    Assert.AreEqual("Merged", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+                });
+            }
+        }
+
+        [Test]
+        public void B050_TheStorefrontWizardReadsThePacksItChangesFirst()
+        {
+            const string station = "neighborhood.ceres_freeport";
+            const string cast = "tacsim.cast.ceres_freeport";
+            const string lane = "tacsim.lane.ceres_phobos";
+            var goods = new[] { new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 20 } };
+            bool run(TacSimContentStudioModal modal) => modal.CreateStorefrontBundleFromWizard(
+                "ceres_freeport", "ceres_port", "room.c10", "new_factor", "New Factor", "Clerk", 50000, "company", goods);
+
+            WithOpenCrew((modal, ws) =>
+            {
+                ReadsSent(ws);
+                Assert.IsFalse(run(modal));
+                var reads = ReadsSent(ws);
+                Assert.AreEqual(6, reads.Count);
+                // The cast was published live and never merged, so the catalog does not list it.
+                Reply(ws, reads[cast], DocumentReply(cast, CrewJson("Live"), "cast/ceres_freeport.json"));
+                Reply(ws, reads["repository/" + cast], DocumentReply(cast, CrewJson("Shipped"), "cast/ceres_freeport.json"));
+                foreach (string id in new[] { station, "repository/" + station, lane })
+                {
+                    Assert.AreEqual(0, modal.Workspace.Count);
+                    Reply(ws, reads[id], NotFoundReply);
+                }
+                Reply(ws, reads["repository/" + lane], NotFoundReply);
+                Assert.AreEqual(3, modal.Workspace.Count, modal.ErrorMessage);
+                var staged = modal.Workspace.Get(cast);
+                Assert.AreEqual("Live", staged.CurrentDoc["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.That(staged.BaselinePrettyJson, Does.Contain("Shipped"));
+                Assert.AreEqual(2, staged.LatchedVersion);
+            });
+            WithOpenCrew((modal, ws) =>
+            {
+                ReadsSent(ws);
+                Assert.IsFalse(run(modal));
+                var reads = ReadsSent(ws);
+                Reply(ws, reads[cast], @"{""status"":""error"",""code"":""too_large"",""message"":""Too large.""}");
+                Assert.That(modal.ErrorMessage, Does.Contain("could not be read (Too large.)"));
+                foreach (var read in reads)
+                    if (read.Key != cast) Reply(ws, read.Value, NotFoundReply);
+                Assert.AreEqual(0, modal.Workspace.Count);
+
+                Assert.IsFalse(run(modal));
+                modal.PruneExpiredPending(Time.realtimeSinceStartup + 999f);
+                Assert.That(modal.ErrorMessage, Does.Contain("no answer from the server"));
+            });
+        }
+
+        [Test]
+        public void B048_ARequestWithoutAnAnswerIsReported()
+        {
+            string Pack(string id, int version, string requires) =>
+                $@"{{""manifest"":{{""id"":""{id}"",""version"":{version},""digest"":"""",""requires"":[{requires}]}},""entries"":{{}}}}";
+            WithOpenCrew((modal, ws) =>
+            {
+                while (ws.TryDequeueOutbound(out _)) { }
+                string pinsMid = @"{""id"":""mid"",""version"":1}";
+                modal.Workspace.StageEdit("z_root", "cast/z_root.json", JsonNode.Parse(Pack("z_root", 1, "")), JsonNode.Parse(Pack("z_root", 2, "")));
+                modal.Workspace.StageEdit("a_top", "cast/a_top.json", JsonNode.Parse(Pack("a_top", 5, pinsMid)), JsonNode.Parse(Pack("a_top", 6, pinsMid)));
+                modal.Workspace.StageEdit("lost", "cast/lost.json", null, JsonNode.Parse(Pack("lost", 1, "")));
+                Assert.AreEqual(3, modal.RequestCheckAllStaged());
+                var checks = new Dictionary<string, ulong>();
+                while (ws.TryDequeueOutbound(out string wire))
+                {
+                    var d = JsonNode.Parse(wire)["d"];
+                    checks[FindCheckRequest(d).Str("id")] = d.ULong("id");
+                }
+                // The answer for z_root raises a pin in a_top, which was signed before it.
+                Reply(ws, checks["a_top"], CheckedReply("a_top", Pack("a_top", 6, pinsMid)));
+                Reply(ws, checks["z_root"], CheckedReply("z_root", Pack("z_root", 2, ""), $@"[{{""id"":""mid"",""repo_path"":""cast/mid.json"",""version"":2,""digest"":""m"",""pack"":{Pack("mid", 2, @"{""id"":""z_root"",""version"":2}")},""baseline"":{Pack("mid", 1, @"{""id"":""z_root"",""version"":1}")}}}]"));
+                Assert.IsFalse(ws.TryDequeueOutbound(out _));
+
+                modal.PruneExpiredPending(Time.realtimeSinceStartup + 999f);
+                Assert.That(modal.ErrorMessage, Does.Contain("No answer from the server: Check lost"));
+                Assert.IsTrue(ws.TryDequeueOutbound(out string again), "Check All goes on without the lost answer.");
+                Assert.AreEqual("a_top", FindCheckRequest(JsonNode.Parse(again)["d"]).Str("id"));
+            });
+        }
+
+        [Test]
+        public void B049_TheStationViewDoesNotStartOrMixUpCastPacks()
+        {
+            const string cast = "tacsim.cast.ceres_freeport";
+            JsonNode station(string slug) => JsonNode.Parse($@"{{""manifest"":{{""id"":""neighborhood.{slug}"",""version"":1,""kind"":""neighborhood""}},""entries"":{{""structure.hub"":{{""kind"":""structure"",""def"":{{""floors"":[{{""index"":1,""name"":""Deck"",""height_m"":4,""z_offset_m"":0}}]}}}},""room.c01"":{{""kind"":""room"",""def"":{{""name"":""Berth"",""surface"":{{""floor"":[""structure.hub"",1]}},""footprint"":{{""rect"":[[0,0],[9,9]]}}}}}}}}}}");
+            WithOpenCrew((modal, ws) =>
+            {
+                var view = modal.StationLayoutView;
+                string add(string name) => view.TriggerUpsertStationNpc(null, name, "minor", "Clerk.", "room.c01");
+
+                // Nobody has read the cast, so an edit must not start an empty one in its place.
+                view.Refresh(station("ceres_freeport"), modal.Catalog);
+                Assert.AreEqual(string.Empty, add("Mira"));
+                Assert.AreEqual(0, modal.Workspace.Count);
+
+                view.SetCompanionDocs(JsonNode.Parse(CrewJson("Live")), cast, "cast/ceres_freeport.json", null, "", "", "", castBaseline: JsonNode.Parse(CrewJson("Shipped")));
+                Assert.AreEqual("npc.mira", add("Mira"));
+                Assert.That(modal.Workspace.Get(cast).BaselinePrettyJson, Does.Contain("Shipped"));
+
+                // An edit made elsewhere is what the next one starts from.
+                var elsewhere = JsonNode.Parse(modal.Workspace.Get(cast).CurrentDoc.ToJson().Replace("Mira", "Mira Later"));
+                modal.Workspace.StageEdit(cast, "cast/ceres_freeport.json", null, elsewhere);
+                view.Refresh(station("ceres_freeport"), modal.Catalog);
+                Assert.AreEqual("npc.okafor", add("Okafor"));
+                Assert.That(modal.Workspace.Get(cast).CurrentDoc.ToJson(), Does.Contain("Mira Later"));
+
+                // Another station does not take over this one's cast.
+                view.Refresh(station("luna_yard"), modal.Catalog);
+                Assert.IsNull(view.CompanionCastDoc);
+                Assert.AreEqual(string.Empty, add("Late"));
+                Assert.AreEqual(1, modal.Workspace.Count);
             });
         }
 

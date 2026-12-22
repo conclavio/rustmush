@@ -914,6 +914,45 @@ namespace TacSim.UI
             entry.Refusals.Clear();
         }
 
+        /// <summary>
+        /// Compare the staged file at <paramref name="path"/> with <paramref name="baseText"/> from now
+        /// on, which is what the base branch holds, or null when it has no such file. The author's text
+        /// stays as it is. Returns the pack's id, or null when no staged file has that path.
+        /// </summary>
+        public string Rebase(string path, string baseText)
+        {
+            string full = TacSimContentPrCoordinator.FullRepoPath(path);
+            foreach (var entry in _files.Values)
+            {
+                if (!string.Equals(TacSimContentPrCoordinator.FullRepoPath(entry.RepoPath), full, StringComparison.Ordinal))
+                    continue;
+                if (baseText == null)
+                {
+                    entry.BaselinePrettyJson = string.Empty;
+                    return entry.Id;
+                }
+                if (full.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
+                {
+                    var script = JsonNode.NewObject();
+                    script["kind"] = JsonNode.FromString("mind_script");
+                    script["repo_path"] = JsonNode.FromString(entry.RepoPath);
+                    script["source"] = JsonNode.FromString(baseText);
+                    entry.BaselinePrettyJson = script.ToPrettyJson();
+                    return entry.Id;
+                }
+                try
+                {
+                    entry.BaselinePrettyJson = JsonNode.Parse(baseText).ToPrettyJson();
+                    return entry.Id;
+                }
+                catch (FormatException)
+                {
+                    return null;
+                }
+            }
+            return null;
+        }
+
         public void SetPreserveHistorical(string id, bool preserve)
         {
             if (string.IsNullOrEmpty(id)) return;
@@ -940,6 +979,8 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(id) || sentRevision != RevisionOf(id)) return false;
             if (!_files.TryGetValue(id, out StagedContentFile entry))
             {
+                // A refused pack that was not edited comes back without a text, so there is none to stage.
+                if (signedDoc == null) return true;
                 entry = new StagedContentFile
                 {
                     Id = id,

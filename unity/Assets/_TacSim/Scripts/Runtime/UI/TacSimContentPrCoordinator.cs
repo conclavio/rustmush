@@ -62,6 +62,8 @@ namespace TacSim.UI
         public string NextCommand = string.Empty;
         public string Error = string.Empty;
         public readonly List<string> FilesChanged = new List<string>();
+        /// <summary>With a refusal: the files whose base branch text is not the one the edit started from.</summary>
+        public readonly List<ContentPrPreflightFileReport> DriftedFiles = new List<ContentPrPreflightFileReport>();
 
         public static ContentPrResponse Parse(JsonNode node)
         {
@@ -75,6 +77,7 @@ namespace TacSim.UI
             {
                 r.Ok = false;
                 r.Error = node.Str("error", "PR coordinator returned an error.");
+                ContentPrPreflightFileReport.ReadList(node["files"], r.DriftedFiles);
                 return r;
             }
             r.Ok = node.Bool("ok", false);
@@ -99,6 +102,27 @@ namespace TacSim.UI
         public string Status = "clean";
         public bool UpstreamExists;
         public string Detail = string.Empty;
+        /// <summary>What the base branch holds of a drifted file, or null when it has no such file.</summary>
+        public string BaseContent;
+
+        internal static void ReadList(JsonNode node, List<ContentPrPreflightFileReport> target)
+        {
+            var files = node != null ? node.AsArray() : null;
+            if (files == null) return;
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (!f.IsObject) continue;
+                target.Add(new ContentPrPreflightFileReport
+                {
+                    Path = f.Str("path", string.Empty),
+                    Status = f.Str("status", "clean"),
+                    UpstreamExists = f.Bool("upstream_exists", false),
+                    Detail = f.Str("detail", string.Empty),
+                    BaseContent = f.ContainsKey("base_content") ? f["base_content"].AsString() : null,
+                });
+            }
+        }
     }
 
     public sealed class StudioBranchSummary
@@ -139,22 +163,7 @@ namespace TacSim.UI
             r.BaseSha = node.Str("base_sha", string.Empty);
             r.HasConflicts = node.Bool("has_conflicts", false);
             r.HasErrors = node.Bool("has_errors", false);
-            var files = node["files"].AsArray();
-            if (files != null)
-            {
-                for (int i = 0; i < files.Count; i++)
-                {
-                    var f = files[i];
-                    if (!f.IsObject) continue;
-                    r.Files.Add(new ContentPrPreflightFileReport
-                    {
-                        Path = f.Str("path", string.Empty),
-                        Status = f.Str("status", "clean"),
-                        UpstreamExists = f.Bool("upstream_exists", false),
-                        Detail = f.Str("detail", string.Empty),
-                    });
-                }
-            }
+            ContentPrPreflightFileReport.ReadList(node["files"], r.Files);
             var branches = node["studio_branches"].AsArray();
             if (branches != null)
             {

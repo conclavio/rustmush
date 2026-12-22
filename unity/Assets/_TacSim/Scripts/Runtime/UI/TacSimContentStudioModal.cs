@@ -194,7 +194,9 @@ namespace TacSim.UI
             Read,
             Check,
             Publish,
-            Assist
+            Assist,
+            // The repository's text of a pack whose live text was read.
+            ReadRepository
         }
 
         private sealed class PendingStudioRequest
@@ -212,7 +214,30 @@ namespace TacSim.UI
             public JsonNode Baseline;
             // Sent by Check & Sign All, which goes on with what is still unsigned after the last reply.
             public bool CheckAll;
+            // Set for a read that a tool asked for. The pack is not opened.
+            public SideLoad Side;
         }
+
+        // What the server has of a pack that a tool changes without opening it.
+        private sealed class LoadedPack
+        {
+            // Null when the server has no such pack.
+            public JsonNode Doc;
+            public JsonNode Baseline;
+            public int? LatchedVersion;
+        }
+
+        private sealed class SideLoad
+        {
+            public string Purpose;
+            public int Waiting;
+            public bool Failed;
+            public readonly Dictionary<string, LoadedPack> Packs = new Dictionary<string, LoadedPack>(StringComparer.Ordinal);
+            public Action<Dictionary<string, LoadedPack>> Then;
+        }
+
+        // In front of an id, it asks for the repository's text (REPOSITORY_ID_PREFIX in mush-proto).
+        private const string RepositoryIdPrefix = "repository/";
 
         private MushWsClient _ws;
         private TacSimHudController _explicitHud;
@@ -284,6 +309,8 @@ namespace TacSim.UI
         private string _workspacePrToken = string.Empty;
         private bool _workspaceFormDirty;
         public ContentPrPreflightResponse LastPreflightResult { get; private set; }
+        // The files that the last answer refused because the base branch has moved on from their baseline.
+        private readonly List<ContentPrPreflightFileReport> _driftedFiles = new List<ContentPrPreflightFileReport>();
         public bool IsPrSubmitInFlight => _prSubmitInFlight;
         public bool IsPrConfirmArmed => _prConfirmArmed;
 
@@ -399,6 +426,7 @@ namespace TacSim.UI
         private void Update()
         {
             if (!Application.isPlaying) return;
+            PruneExpiredPending(Time.realtimeSinceStartup);
 
             var hud = ResolveActiveHud();
             bool otherInputFocused = hud != null && hud.IsTextInputFocused && !HasFocusedInput;
@@ -720,9 +748,36 @@ namespace TacSim.UI
         {
             LastPreflightResult = null;
             _prConfirmArmed = false;
+            _driftedFiles.Clear();
         }
 
         public bool ApplyWizardResult(WizardResult result, bool allowPatchExisting = false)
+        {
+            return ApplyWizardResult(result, allowPatchExisting, null);
+        }
+
+        // What an edit of a pack that a tool changes starts from: the staged baseline, that of the open
+        // document, or the one that was read for the tool.
+        private JsonNode BaselineForTool(string packId, Dictionary<string, LoadedPack> loaded, out int? latched)
+        {
+            var staged = Workspace.Get(packId);
+            if (staged != null)
+            {
+                latched = staged.LatchedVersion;
+                return TryParseBaselineObject(staged.BaselinePrettyJson);
+            }
+            if (string.Equals(SelectedDocumentId, packId, StringComparison.Ordinal))
+            {
+                latched = LatchedVersion;
+                return BaselineDocument;
+            }
+            LoadedPack read = null;
+            loaded?.TryGetValue(packId, out read);
+            latched = read?.LatchedVersion;
+            return read?.Baseline;
+        }
+
+        private bool ApplyWizardResult(WizardResult result, bool allowPatchExisting, Dictionary<string, LoadedPack> loaded)
         {
             if (result == null || result.Primary == null || result.Primary.Doc == null) return false;
             if (!allowPatchExisting)
@@ -745,13 +800,7 @@ namespace TacSim.UI
                     }
                 }
             }
-            var prevPrimary = Workspace.Get(result.Primary.Id);
-            JsonNode primaryBase = prevPrimary != null
-                ? (!string.IsNullOrEmpty(prevPrimary.BaselinePrettyJson) ? JsonNode.Parse(prevPrimary.BaselinePrettyJson) : null)
-                : (string.Equals(SelectedDocumentId, result.Primary.Id, StringComparison.Ordinal) ? BaselineDocument : null);
-            int? primaryLatch = prevPrimary != null
-                ? prevPrimary.LatchedVersion
-                : (string.Equals(SelectedDocumentId, result.Primary.Id, StringComparison.Ordinal) ? LatchedVersion : null);
+            JsonNode primaryBase = BaselineForTool(result.Primary.Id, loaded, out int? primaryLatch);
             Workspace.StageEdit(
                 result.Primary.Id,
                 result.Primary.RepoPath,
@@ -763,13 +812,7 @@ namespace TacSim.UI
                 var c = result.Companions[i];
                 if (c != null && c.Doc != null)
                 {
-                    var prevComp = Workspace.Get(c.Id);
-                    JsonNode compBase = prevComp != null
-                        ? (!string.IsNullOrEmpty(prevComp.BaselinePrettyJson) ? JsonNode.Parse(prevComp.BaselinePrettyJson) : null)
-                        : (string.Equals(SelectedDocumentId, c.Id, StringComparison.Ordinal) ? BaselineDocument : null);
-                    int? compLatch = prevComp != null
-                        ? prevComp.LatchedVersion
-                        : (string.Equals(SelectedDocumentId, c.Id, StringComparison.Ordinal) ? LatchedVersion : null);
+                    JsonNode compBase = BaselineForTool(c.Id, loaded, out int? compLatch);
                     Workspace.StageEdit(
                         c.Id,
                         c.RepoPath,
@@ -980,6 +1023,11 @@ namespace TacSim.UI
                 goods);
         }
 
+        /// <summary>
+        /// Stage a storefront on the station, its cast and the lane pack. Packs that are neither staged
+        /// nor open are read from the server first: then this returns false, and the bundle is staged
+        /// when the last answer is in.
+        /// </summary>
         public bool CreateStorefrontBundleFromWizard(
             string stationSlug,
             string portId,
@@ -990,6 +1038,21 @@ namespace TacSim.UI
             int capitalMajor,
             string faction,
             IReadOnlyList<StorefrontGoodSpec> goods)
+        {
+            return CreateStorefrontBundle(stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, null);
+        }
+
+        private bool CreateStorefrontBundle(
+            string stationSlug,
+            string portId,
+            string roomId,
+            string vendorSlug,
+            string orgName,
+            string clerkName,
+            int capitalMajor,
+            string faction,
+            IReadOnlyList<StorefrontGoodSpec> goods,
+            Dictionary<string, LoadedPack> loaded)
         {
             var validation = TacSimStorefrontBundleModel.Validate(
                 stationSlug,
@@ -1011,27 +1074,23 @@ namespace TacSim.UI
             string castPackId = "tacsim.cast." + st;
             const string lanePackId = "tacsim.lane.ceres_phobos";
 
-            JsonNode existingStation = ResolveExistingDocForBundle(stationPackId);
-            JsonNode existingCast = ResolveExistingDocForBundle(castPackId);
-            JsonNode existingLane = ResolveExistingDocForBundle(lanePackId);
+            JsonNode existingStation = ResolveExistingDocForBundle(stationPackId, loaded);
+            JsonNode existingCast = ResolveExistingDocForBundle(castPackId, loaded);
+            JsonNode existingLane = ResolveExistingDocForBundle(lanePackId, loaded);
 
-            // B-68: refuse scaffolding 1-entry stubs over live catalog packs that have not been loaded yet.
-            if (Catalog != null && Catalog.Packs != null)
+            // B-68, B-050: only the server can say that a pack does not exist, so that a new one may be
+            // started. The catalog lists none that was published live and never merged.
+            if (loaded == null)
             {
-                string[] bundleIds = { stationPackId, castPackId, lanePackId };
-                JsonNode[] bundleDocs = { existingStation, existingCast, existingLane };
-                for (int b = 0; b < bundleIds.Length; b++)
+                var unread = new List<string>();
+                if (existingStation == null) unread.Add(stationPackId);
+                if (existingCast == null) unread.Add(castPackId);
+                if (existingLane == null) unread.Add(lanePackId);
+                if (unread.Count > 0)
                 {
-                    if (bundleDocs[b] != null) continue;
-                    for (int p = 0; p < Catalog.Packs.Count; p++)
-                    {
-                        if (string.Equals(Catalog.Packs[p].Id, bundleIds[b], StringComparison.Ordinal))
-                        {
-                            ErrorMessage = $"Refused: live catalog pack \"{bundleIds[b]}\" is not loaded; load it before patching a storefront bundle.";
-                            RefreshBanner();
-                            return false;
-                        }
-                    }
+                    LoadPacks("The storefront bundle", unread, packs => CreateStorefrontBundle(
+                        stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, packs));
+                    return false;
                 }
             }
 
@@ -1047,16 +1106,87 @@ namespace TacSim.UI
                 goods,
                 existingStation,
                 existingCast,
-                existingLane), allowPatchExisting: true);
+                existingLane), true, loaded);
         }
 
-        private JsonNode ResolveExistingDocForBundle(string packId)
+        // Read packs that a tool needs without opening them, then go on with `then`. If one cannot be
+        // read, the author is told and nothing is changed.
+        private void LoadPacks(string purpose, List<string> packIds, Action<Dictionary<string, LoadedPack>> then)
+        {
+            PruneExpiredPending(Time.realtimeSinceStartup);
+            var load = new SideLoad { Purpose = purpose, Waiting = packIds.Count * 2, Then = then };
+            ErrorMessage = string.Empty;
+            StatusMessage = $"{purpose} reads {string.Join(", ", packIds)} first...";
+            for (int i = 0; i < packIds.Count && !load.Failed; i++)
+            {
+                load.Packs[packIds[i]] = new LoadedPack();
+                SendSideRead(load, PendingOp.Read, packIds[i], packIds[i]);
+                SendSideRead(load, PendingOp.ReadRepository, packIds[i], RepositoryIdPrefix + packIds[i]);
+            }
+            RefreshBanner();
+        }
+
+        private void SendSideRead(SideLoad load, PendingOp op, string packId, string documentId)
+        {
+            var req = new PendingStudioRequest
+            {
+                Op = op,
+                TargetId = packId,
+                SentAtRealtime = Time.realtimeSinceStartup,
+                Side = load,
+            };
+            ulong id = _ws != null && _ws.CanEnqueueOutbound
+                ? _ws.SendContentStudioInvoke(MushProtocol.BuildContentStudioReadRequest(documentId))
+                : 0;
+            if (id != 0) _pending[id] = req;
+            else TakeSideRead(req, null, "not connected to the server");
+        }
+
+        private void TakeSideRead(PendingStudioRequest req, JsonNode result, string failure = "")
+        {
+            var load = req.Side;
+            if (load.Failed) return;
+            string status = result != null ? result.Str("status", string.Empty) : string.Empty;
+            bool absent = status == "error" && result.Str("code", string.Empty) == "not_found";
+            if (status != "document" && !absent)
+            {
+                load.Failed = true;
+                string reason = result != null ? result.Str("message", "no document in the answer") : failure;
+                ErrorMessage = $"{load.Purpose} was not staged: {req.TargetId} could not be read ({reason}).";
+                StatusMessage = string.Empty;
+                return;
+            }
+            if (!absent)
+            {
+                var pack = load.Packs[req.TargetId];
+                if (req.Op == PendingOp.ReadRepository)
+                {
+                    pack.Baseline = result["content"].Clone();
+                }
+                else
+                {
+                    pack.Doc = result["content"].Clone();
+                    pack.Baseline = pack.Baseline ?? pack.Doc;
+                    pack.LatchedVersion = LatchedVersionIn(result);
+                }
+            }
+            if (--load.Waiting == 0) load.Then(load.Packs);
+        }
+
+        private static int? LatchedVersionIn(JsonNode result)
+        {
+            return result.ContainsKey("latched_version") && !result["latched_version"].IsNull
+                ? (int?)result.Int("latched_version", 1)
+                : null;
+        }
+
+        private JsonNode ResolveExistingDocForBundle(string packId, Dictionary<string, LoadedPack> loaded)
         {
             var staged = Workspace.Get(packId);
             if (staged != null && staged.CurrentDoc != null) return staged.CurrentDoc;
             if (string.Equals(SelectedDocumentId, packId, StringComparison.Ordinal) && ActiveDocument != null)
                 return ActiveDocument;
-            return null;
+            return loaded != null && loaded.TryGetValue(packId, out LoadedPack read) ? read.Doc : null;
         }
 
         public StudioCloneVerificationReport LastCloneVerification { get; private set; }
@@ -2223,18 +2353,62 @@ namespace TacSim.UI
             }
             var payload = TacSimContentPrCoordinator.BuildPreflightRequestPayload(Workspace, baseBranch);
             var resp = await TacSimContentPrCoordinator.RunPreflightAsync(baseUrl, bearerToken, payload);
-            LastPreflightResult = resp.Ok ? resp : null;
-            if (!resp.Ok)
+            TakePreflightResponse(resp);
+            return resp;
+        }
+
+        public void TakePreflightResponse(ContentPrPreflightResponse resp)
+        {
+            // `ok` is also false when the check ran and found something to mend.
+            bool answered = string.IsNullOrEmpty(resp.Error);
+            LastPreflightResult = answered ? resp : null;
+            _driftedFiles.Clear();
+            ErrorMessage = string.Empty;
+            if (!answered)
+            {
                 ErrorMessage = "Preflight failed: " + resp.Error;
+            }
             else if (resp.HasConflicts)
-                ErrorMessage = $"Upstream drift detected against {resp.BaseBranch} @ {resp.BaseSha}.";
+            {
+                _driftedFiles.AddRange(resp.Files.FindAll(f => f.Status == "upstream_drift"));
+                ErrorMessage = $"Upstream drift detected against {resp.BaseBranch} @ {resp.BaseSha}. {CompareWithBaseHint}";
+            }
+            else if (!resp.Ok)
+            {
+                var refused = resp.Files.Find(f => f.Status == "invalid");
+                ErrorMessage = $"Preflight refused {refused?.Path}: {refused?.Detail}";
+            }
             else
             {
-                ErrorMessage = string.Empty;
                 StatusMessage = $"Preflight clean against {resp.BaseBranch} @ {resp.BaseSha}.";
             }
             RefreshBanner();
-            return resp;
+        }
+
+        private const string CompareWithBaseHint =
+            "This also happens after your own pull request is merged. Click Apply on the Workspace tab to compare your text with what the base branch has now.";
+
+        // The base branch has moved on from the text the edits started from, and the server can read out
+        // only the text it was built with. So the refusal carries what the base branch has.
+        private void CompareWithBaseBranch()
+        {
+            var adopted = new List<string>();
+            var missed = new List<string>();
+            for (int i = 0; i < _driftedFiles.Count; i++)
+            {
+                string id = Workspace.Rebase(_driftedFiles[i].Path, _driftedFiles[i].BaseContent);
+                (id == null ? missed : adopted).Add(_driftedFiles[i].Path);
+                if (id != null && string.Equals(id, SelectedDocumentId, StringComparison.Ordinal))
+                    BaselineDocument = TryParseBaselineObject(Workspace.Get(id).BaselinePrettyJson);
+            }
+            InvalidateWorkspacePrState();
+            ErrorMessage = missed.Count > 0
+                ? $"Not a staged document: {string.Join(", ", missed)}. If it is a kept -vN copy, switch that off."
+                : string.Empty;
+            StatusMessage = adopted.Count > 0
+                ? $"Now compared with the base branch: {string.Join(", ", adopted)}. Your text is unchanged. The diff shows as removed what the base branch has and your text has not, so put back what should stay, then click Apply again."
+                : string.Empty;
+            RefreshAllViews();
         }
 
         private static JsonNode TryParseBaselineObject(string baselinePrettyJson)
@@ -2470,11 +2644,23 @@ namespace TacSim.UI
                     stale.Add(kv.Key);
                 }
             }
-            if (stale != null)
+            if (stale == null) return;
+            for (int i = 0; i < stale.Count; i++)
             {
-                for (int i = 0; i < stale.Count; i++)
-                    _pending.Remove(stale[i]);
+                if (!_pending.TryGetValue(stale[i], out PendingStudioRequest req)) continue;
+                _pending.Remove(stale[i]);
+                if (req.Side != null)
+                {
+                    TakeSideRead(req, null, "no answer from the server");
+                }
+                else if (req.Op != PendingOp.ReadRepository)
+                {
+                    StatusMessage = string.Empty;
+                    ErrorMessage = $"No answer from the server: {req.Op} {req.TargetId}. Try again.";
+                    ContinueCheckAll(req, failed: true);
+                }
             }
+            RefreshBanner();
         }
 
         // ---- Response Handling ----
@@ -2490,6 +2676,18 @@ namespace TacSim.UI
 
             if (result == null || !result.IsObject)
                 return;
+
+            if (req.Side != null)
+            {
+                TakeSideRead(req, result);
+                RefreshBanner();
+                return;
+            }
+            if (req.Op == PendingOp.ReadRepository)
+            {
+                TakeRepositoryText(req, result);
+                return;
+            }
 
             string status = result.Str("status", string.Empty);
             switch (status)
@@ -2522,7 +2720,7 @@ namespace TacSim.UI
                     {
                         break;
                     }
-                    if (Workspace.Get(docId) != null)
+                    if (Workspace.Get(docId)?.CurrentDoc != null)
                     {
                         // Staged while the read was on its way: the server's text is older.
                         RequestRead(docId);
@@ -2530,14 +2728,11 @@ namespace TacSim.UI
                     }
                     SelectedDocumentId = docId;
                     SelectedRepoPath = result.Str("repo_path", string.Empty);
-                    LatchedVersion = result.ContainsKey("latched_version") && !result["latched_version"].IsNull
-                        ? (int?)result.Int("latched_version", 1)
-                        : null;
+                    LatchedVersion = LatchedVersionIn(result);
                     IsRetired = result.Bool("retired", false);
                     ActiveDocument = result["content"].IsObject ? result["content"].Clone() : JsonNode.NewObject();
-                    // A pull request is compared with the repository, which a live publish is not in.
-                    bool liveOnly = result["shipped"].IsObject;
-                    BaselineDocument = (liveOnly ? result["shipped"] : ActiveDocument).Clone();
+                    BaselineDocument = ActiveDocument.Clone();
+                    RequestRepositoryText(docId, BaselineDocument);
                     SelectedEntryId = _pendingEntryFocusId;
                     _pendingEntryFocusId = string.Empty;
                     ComputedDigest = string.Empty;
@@ -2547,8 +2742,7 @@ namespace TacSim.UI
                     RelocateSelectedNpcLive = false;
                     History.Clear();
                     ErrorMessage = string.Empty;
-                    StatusMessage = $"Loaded {SelectedRepoPath} ({SelectedDocumentId})." +
-                        (liveOnly ? " This is the live text; the repository's differs." : string.Empty);
+                    StatusMessage = $"Loaded {SelectedRepoPath} ({SelectedDocumentId}).";
                     OnDocumentLoaded?.Invoke(SelectedDocumentId, ActiveDocument);
                     break;
                 }
@@ -2664,6 +2858,47 @@ namespace TacSim.UI
 
             ContinueCheckAll(req, string.Equals(status, "error", StringComparison.Ordinal));
             RefreshAllViews(keepTypedText: !string.Equals(status, "document", StringComparison.Ordinal));
+        }
+
+        // A pull request is compared with the repository, which a live publish is not in. The two texts
+        // come in two replies, because together they can be too large for one.
+        private void RequestRepositoryText(string documentId, JsonNode liveText)
+        {
+            if (_ws == null || !_ws.CanEnqueueOutbound) return;
+            ulong id = _ws.SendContentStudioInvoke(
+                MushProtocol.BuildContentStudioReadRequest(RepositoryIdPrefix + documentId));
+            if (id == 0) return;
+            _pending[id] = new PendingStudioRequest
+            {
+                Op = PendingOp.ReadRepository,
+                TargetId = documentId,
+                SentAtRealtime = Time.realtimeSinceStartup,
+                Baseline = liveText,
+            };
+        }
+
+        // An error here means that the repository holds no other text, or that a pull request will be
+        // refused and offer the base branch's.
+        private void TakeRepositoryText(PendingStudioRequest req, JsonNode result)
+        {
+            if (result.Str("status", string.Empty) != "document" || !result["content"].IsObject) return;
+            string live = req.Baseline.ToPrettyJson();
+            var staged = Workspace.Get(req.TargetId);
+            if (staged != null && string.Equals(staged.BaselinePrettyJson, live, StringComparison.Ordinal))
+            {
+                staged.BaselinePrettyJson = result["content"].ToPrettyJson();
+                InvalidateWorkspacePrState();
+            }
+            if (!string.Equals(SelectedDocumentId, req.TargetId, StringComparison.Ordinal) ||
+                BaselineDocument == null ||
+                !string.Equals(BaselineDocument.ToPrettyJson(), live, StringComparison.Ordinal))
+                return;
+            BaselineDocument = result["content"].Clone();
+            if (staged == null)
+            {
+                StatusMessage = $"Loaded {SelectedRepoPath} ({SelectedDocumentId}). This is the live text; the repository's differs.";
+                RefreshBanner();
+            }
         }
 
         // Show the staged copy of the open document after a reply changed it, also when it is only a
@@ -2917,6 +3152,11 @@ namespace TacSim.UI
                         RefreshBanner();
                         return;
                     }
+                    if (_driftedFiles.Count > 0)
+                    {
+                        CompareWithBaseBranch();
+                        return;
+                    }
                     // B-115: enforce readiness/signing gate, endpoint TLS safety, two-click confirm, and double-click lock.
                     if (!TryValidateWorkspacePrSubmission(out string blockReason))
                     {
@@ -3075,6 +3315,27 @@ namespace TacSim.UI
             }
         }
 
+        public void TakePrResponse(ContentPrResponse resp)
+        {
+            _driftedFiles.Clear();
+            _driftedFiles.AddRange(resp.DriftedFiles);
+            if (!resp.Ok)
+            {
+                ErrorMessage = "PR submission failed: " + resp.Error +
+                    (_driftedFiles.Count > 0 ? " " + CompareWithBaseHint : string.Empty);
+                StatusMessage = string.Empty;
+            }
+            else
+            {
+                ErrorMessage = string.Empty;
+                LastPrBranch = resp.Branch;
+                LastPrUrl = resp.PrUrl;
+                StatusMessage = !string.IsNullOrEmpty(resp.PrUrl)
+                    ? $"Opened PR on {resp.Branch}: {resp.PrUrl}"
+                    : $"Committed {resp.FilesChanged.Count} file(s) to branch {resp.Branch} ({resp.CommitSha}).";
+            }
+        }
+
         private async void SubmitWorkspacePrAsync(string token, JsonNode payload)
         {
             if (_prSubmitInFlight) return;
@@ -3082,21 +3343,7 @@ namespace TacSim.UI
             if (_applyFieldBtn != null) _applyFieldBtn.interactable = false;
             try
             {
-                var resp = await TacSimContentPrCoordinator.SubmitPrAsync(PrBaseUrl, token, payload);
-                if (!resp.Ok)
-                {
-                    ErrorMessage = "PR submission failed: " + resp.Error;
-                    StatusMessage = string.Empty;
-                }
-                else
-                {
-                    ErrorMessage = string.Empty;
-                    LastPrBranch = resp.Branch;
-                    LastPrUrl = resp.PrUrl;
-                    StatusMessage = !string.IsNullOrEmpty(resp.PrUrl)
-                        ? $"Opened PR on {resp.Branch}: {resp.PrUrl}"
-                        : $"Committed {resp.FilesChanged.Count} file(s) to branch {resp.Branch} ({resp.CommitSha}).";
-                }
+                TakePrResponse(await TacSimContentPrCoordinator.SubmitPrAsync(PrBaseUrl, token, payload));
             }
             catch (Exception ex)
             {
@@ -3391,15 +3638,15 @@ namespace TacSim.UI
                     SelectedEntryId = roomId;
                     RefreshEntryList();
                 },
-                (packId, repoPath, companionDoc, msg) =>
+                (packId, repoPath, companionDoc, baseline, msg) =>
                 {
-                    var existing = Workspace.Get(packId);
-                    // Without a loaded baseline there is none: the edited text would hide what it changes.
-                    JsonNode baseline = existing != null ? TryParseBaselineObject(existing.BaselinePrettyJson) : null;
-                    Workspace.StageEdit(packId, repoPath, baseline, companionDoc);
+                    int? latched = Catalog.Packs.Find(p => string.Equals(p.Id, packId, StringComparison.Ordinal))?.LatchedVersion;
+                    Workspace.StageEdit(packId, repoPath, baseline, companionDoc, latched);
+                    InvalidateWorkspacePrState();
                     StatusMessage = msg;
                     RefreshBanner();
-                });
+                },
+                Workspace.Get);
 
             // Visual Ship & Combat Unit Designer View (mounted inside rightPane when Units tab is active)
             _unitDesignerView = new TacSimUnitDesignerView(
