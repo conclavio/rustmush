@@ -336,7 +336,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
   });
 
   it("shell top-bar quests badge shows crimson quest-recover (!) until Step 6 mined ore is stowed, then flips to quest-turnin (?)", async () => {
-    const { ws } = await mountGame();
+    const { app, ws } = await mountGame();
     ws.deliver(
       {
         t: "panel",
@@ -410,6 +410,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
       seq,
     );
     quests(false, 2);
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     await tick();
 
     const blockedBtn = screen.getByRole("button", { name: /^quests\s*\(!\)$/ });
