@@ -106,8 +106,7 @@
       : [
           "tacsim.unit.line_tank",
           "tacsim.unit.scout_mk1",
-          "tacsim.unit.walker_med",
-          "tacsim.unit.light_tank",
+          "tacsim.unit.biped_mk2",
         ],
   );
 

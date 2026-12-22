@@ -1222,14 +1222,12 @@ export function applyArenaScenarioPreset(
       { name: "North Pass", x: midX, y: northY },
       { name: "South Pass", x: midX, y: southY },
     ];
-    modes = [
-      { mode: "hold_north", spot: "North Pass", radius_cells: 5, hold_ms: 90_000 },
-      { mode: "hold_south", spot: "South Pass", radius_cells: 5, hold_ms: 90_000 },
-    ];
+    // An arena declares each mode once, so one of the two passes is the one to hold.
+    modes = [{ mode: "hold", spot: "North Pass", radius_cells: 5, hold_ms: 90_000 }];
     teamUnits = [
       "tacsim.unit.line_tank",
       "tacsim.unit.line_tank",
-      "tacsim.unit.walker_med",
+      "tacsim.unit.biped_mk2",
       "tacsim.unit.scout_mk1",
     ];
   } else if (presetId === "citadel_siege") {
@@ -1266,7 +1264,7 @@ export function applyArenaScenarioPreset(
       "tacsim.unit.line_tank",
       "tacsim.unit.line_tank",
       "tacsim.unit.line_tank",
-      "tacsim.unit.walker_med",
+      "tacsim.unit.biped_mk2",
       "tacsim.unit.scout_mk1",
     ];
   } else if (presetId === "recon_skirmish") {
@@ -1293,7 +1291,7 @@ export function applyArenaScenarioPreset(
       { name: "Beta Dish", x: midX, y: southY },
     ];
     modes = [{ mode: "hold", spot: "Center Relay", radius_cells: 5, hold_ms: 60_000 }];
-    teamUnits = ["tacsim.unit.scout_mk1", "tacsim.unit.light_tank"];
+    teamUnits = ["tacsim.unit.scout_mk1", "tacsim.unit.scout_mk1"];
   } else {
     // crossroads_basin
     const northY = Math.min(rows - 12, midY + flankOffsetY);
