@@ -328,7 +328,15 @@ namespace TacSim.UI
             if (includeStarterCast) companionSummary.Add("starter Cast NPCs");
             if (includeRegionPack) companionSummary.Add("Region Biome pack");
             string suffix = companionSummary.Count > 0 ? " + " + string.Join(" + ", companionSummary) : string.Empty;
-            res.Summary = $"Generated {deckCount}-deck {archetype} station {stationName} ({repoPath}){suffix}.";
+            // Check knows the packs that the server has applied, not the ones that are only staged.
+            var publishOrder = new List<string>();
+            if (includeRegionPack) publishOrder.Add(regionId);
+            publishOrder.Add(packId);
+            if (includeStarterCast) publishOrder.Add("tacsim.cast." + slug);
+            string orderNote = publishOrder.Count > 1
+                ? $" Publish in this order: {string.Join(", ", publishOrder)}. Check refuses a pack until the packs it requires are published."
+                : string.Empty;
+            res.Summary = $"Generated {deckCount}-deck {archetype} station {stationName} ({repoPath}){suffix}.{orderNote}";
             return res;
         }
 
@@ -2777,6 +2785,8 @@ namespace TacSim.UI
             envelopeDoc["rules"] = JsonNode.NewObject();
             envelopeDoc["schema"] = schemaObj;
 
+            // The manifest pins the bytes of the exported file, which ends in a newline.
+            scriptSource += "\n";
             long sourceBytes = System.Text.Encoding.UTF8.GetByteCount(scriptSource);
             string sourceSha256 = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(scriptSource);
             string envelopeCanonicalText = envelopeDoc.ToPrettyJson() + "\n";
@@ -2814,7 +2824,7 @@ namespace TacSim.UI
                     Doc = manifestDoc,
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(manifestPath, manifestPath),
                 },
-                Summary = $"Generated {arch} mind doctrine triad {label} (Class {declaredClass}, {opsCeiling} ops, {profilesArr.Count} presets, 3 files).",
+                Summary = $"Generated {arch} mind doctrine triad {label} (Class {declaredClass}, {opsCeiling} ops, {profilesArr.Count} presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
             };
             result.Companions.Add(new WizardGeneratedFile
             {

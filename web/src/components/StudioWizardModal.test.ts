@@ -108,9 +108,13 @@ describe("StudioWizardModal.svelte", () => {
     render(StudioWizardModal, { onGenerate, onClose: vi.fn() });
 
     expect(screen.getByLabelText("New Content Creation Wizard")).toBeTruthy();
+    expect(screen.getByText(/Publish the region first, then the station, then its cast/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
     expect(onGenerate).toHaveBeenCalledTimes(1);
     const res = onGenerate.mock.calls[0]![0];
+    expect(res.summary).toContain(
+      "region.vesta_outpost, neighborhood.vesta_outpost, tacsim.cast.vesta_outpost",
+    );
     expect(res.primary.repoPath).toContain("atlas/neighborhood.");
     // B-203: the station brings its own ground, and does not stand on the Ceres Freeport's.
     expect(res.companions).toHaveLength(2);

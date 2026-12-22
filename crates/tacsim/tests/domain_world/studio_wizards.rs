@@ -20,6 +20,11 @@ use mush_testkit::TestWorld;
 use serde_json::Value;
 use tacsim::TacsimConfig;
 
+fn golden(path: &std::path::Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).expect("a golden file"))
+        .expect("a golden file is JSON")
+}
+
 fn support_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/studio_wizards")
 }
@@ -142,9 +147,7 @@ fn every_offered_wizard_passes_check_and_publish() {
 
     let mut refused: Vec<String> = Vec::new();
     for path in paths {
-        let golden: Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).expect("a golden file"))
-                .expect("a golden file is JSON");
+        let golden = golden(&path);
         let wizard = golden["wizard"].as_str().expect("a wizard");
         for case in golden["cases"].as_array().expect("cases") {
             for file in case["files"].as_array().expect("files") {
@@ -164,8 +167,9 @@ fn every_offered_wizard_passes_check_and_publish() {
                 };
                 refused.extend(refusals.iter().map(|r| format!("{what}: check: {r}")));
                 // A manifest pins the bytes of the envelope's file, and the live shelf keeps the
-                // envelope without the file's last newline, so a doctrine is checked as the pull
-                // request that carries it and not published.
+                // envelope without the file's last newline. So a published envelope makes the server
+                // refuse its manifest, and a doctrine goes out by pull request only. Its digests are
+                // held by `a_doctrine_pins_the_bytes_of_its_exported_files`.
                 if !refusals.is_empty() || wizard == "mind" {
                     continue;
                 }
@@ -185,4 +189,72 @@ fn every_offered_wizard_passes_check_and_publish() {
         }
     }
     assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+/// What `LaunchRecipe::draft` compares when a doctrine ships, on the text that both clients export:
+/// the script as it stands, which has to end in a newline or the export adds one, and the indented
+/// envelope with a newline after it. Check passes over a digest whose sibling file it does not hold.
+#[test]
+fn a_doctrine_pins_the_bytes_of_its_exported_files() {
+    let mind = golden(&support_dir().join("mind.json"));
+    for case in mind["cases"].as_array().expect("cases") {
+        let [script, envelope, manifest] = case["files"].as_array().expect("files").as_slice()
+        else {
+            panic!("a doctrine is three files");
+        };
+        let source = script["source"].as_str().expect("a script");
+        assert!(source.ends_with('\n'), "{}", case["name"]);
+        let envelope = serde_json::to_string_pretty(&envelope["doc"]).expect("an envelope") + "\n";
+        let pins = &manifest["doc"];
+        assert_eq!(
+            pins["source_sha256"],
+            mush_roll::source_digest(source).to_hex(),
+            "{}",
+            case["name"]
+        );
+        assert_eq!(pins["source_bytes"], source.len(), "{}", case["name"]);
+        assert_eq!(
+            pins["envelope_sha256"],
+            mush_roll::source_digest(&envelope).to_hex(),
+            "{}",
+            case["name"]
+        );
+    }
+}
+
+/// Check applies nothing, so a new station waits for its region and a cast for its station. The
+/// wizard's summary gives the order to publish them in.
+#[test]
+fn a_station_waits_for_its_published_region() {
+    let (mut tw, staff) = world();
+    let station = golden(&support_dir().join("station.json"));
+    let answers: Vec<Vec<String>> = station["cases"][0]["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .map(|file| {
+            let request = ContentStudioRequest::Check {
+                id: file["id"].as_str().expect("an id").to_owned(),
+                content: file["doc"].clone(),
+                live_check: true,
+            };
+            let ContentStudioResponse::Checked { refusals, .. } = ask(&mut tw, staff, request)
+            else {
+                panic!("not a check result");
+            };
+            refusals
+        })
+        .collect();
+    let [region, station, cast] = answers.as_slice() else {
+        panic!("a station is three files");
+    };
+    assert!(region.is_empty(), "{region:?}");
+    assert!(
+        matches!(station.as_slice(), [one] if one.contains("requires region.vesta_outpost@1")),
+        "{station:?}"
+    );
+    assert!(
+        matches!(cast.as_slice(), [one] if one.contains("requires neighborhood.vesta_outpost@1")),
+        "{cast:?}"
+    );
 }

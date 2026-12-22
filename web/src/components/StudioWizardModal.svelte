@@ -889,6 +889,11 @@
         <input type="checkbox" bind:checked={includeRegionPack} />
         <span>Also generate companion Region Biome pack (atlas/region.&lt;slug&gt;.json). Without it the station stands on the Ceres Freeport's ground.</span>
       </label>
+      {#if includeRegionPack || includeStarterCast}
+        <p class="full-row">
+          Publish {includeRegionPack ? "the region first, then the station" : "the station first"}{includeStarterCast ? ", then its cast" : ""}. Check refuses a pack until the packs it requires are published.
+        </p>
+      {/if}
     {:else if domain === "unit"}
       <label class="field-label">
         <span>Unit / Ship Archetype</span>

@@ -516,6 +516,16 @@ export function buildNewStationDraft(opts: {
   const companionLabels: string[] = [];
   if (opts.includeStarterCast !== false) companionLabels.push("starter Cast NPCs");
   if (includeRegion) companionLabels.push("Region Biome pack");
+  // Check knows the packs that the server has applied, not the ones that are only staged.
+  const publishOrder = [
+    ...(includeRegion ? [regionId] : []),
+    packId,
+    ...(opts.includeStarterCast !== false ? [`tacsim.cast.${slug}`] : []),
+  ];
+  const orderNote =
+    publishOrder.length > 1
+      ? ` Publish in this order: ${publishOrder.join(", ")}. Check refuses a pack until the packs it requires are published.`
+      : "";
 
   return {
     primary: {
@@ -526,7 +536,7 @@ export function buildNewStationDraft(opts: {
       registrationSnippet: newPackRegistrationSnippet(packId, repoPath),
     },
     companions,
-    summary: `Generated ${deckCount}-deck ${opts.archetype} station ${stationName} (${repoPath})${companionLabels.length > 0 ? ` + ${companionLabels.join(" + ")}` : ""}.`,
+    summary: `Generated ${deckCount}-deck ${opts.archetype} station ${stationName} (${repoPath})${companionLabels.length > 0 ? ` + ${companionLabels.join(" + ")}` : ""}.${orderNote}`,
   };
 }
 
@@ -3059,6 +3069,8 @@ export function buildNewMindDoctrineDraft(opts: {
     schema,
   };
 
+  // The manifest pins the bytes of the exported file, which ends in a newline.
+  scriptSource += "\n";
   const sourceBytes = new TextEncoder().encode(scriptSource).length;
   const sourceSha256 = sha256HexUtf8(scriptSource);
   const envelopeCanonicalText = JSON.stringify(envelopeDoc, null, 2) + "\n";
@@ -3112,7 +3124,7 @@ export function buildNewMindDoctrineDraft(opts: {
         registrationSnippet: newPackRegistrationSnippet(scriptPath, scriptPath),
       },
     ],
-    summary: `Generated ${arch} mind doctrine triad ${label} (Class ${declaredClass}, ${opsCeiling} ops, ${profiles.length} presets, 3 files).`,
+    summary: `Generated ${arch} mind doctrine triad ${label} (Class ${declaredClass}, ${opsCeiling} ops, ${profiles.length} presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.`,
   };
 }
 

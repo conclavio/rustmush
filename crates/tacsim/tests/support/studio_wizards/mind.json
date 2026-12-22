@@ -7,7 +7,7 @@
         {
           "id": "minds/house/iron_picket.rhai",
           "repo_path": "minds/house/iron_picket.rhai",
-          "source": "fn pick_target(v, max_range) {\n    let foe = best_hostile(v);\n    if foe != () && range_to(v, foe.id) <= max_range {\n        return foe;\n    }\n    return ();\n}\n\nfn think(v, c) {\n    let max_range = c.get(\"engage_range_m\");\n    let stand_off = c.get(\"stand_off_m\");\n    let foe = pick_target(v, max_range);\n    if foe != () {\n        this.phase = \"engage\";\n        lock(foe.id);\n        let goal = stand_off_cell(v, foe.id, stand_off);\n        if goal != () { goto(goal); }\n        if !would_overheat(v) { fire(0, 1); }\n        trace(\"picket_fire\");\n        return;\n    }\n    this.phase = \"watch\";\n    hold();\n}"
+          "source": "fn pick_target(v, max_range) {\n    let foe = best_hostile(v);\n    if foe != () && range_to(v, foe.id) <= max_range {\n        return foe;\n    }\n    return ();\n}\n\nfn think(v, c) {\n    let max_range = c.get(\"engage_range_m\");\n    let stand_off = c.get(\"stand_off_m\");\n    let foe = pick_target(v, max_range);\n    if foe != () {\n        this.phase = \"engage\";\n        lock(foe.id);\n        let goal = stand_off_cell(v, foe.id, stand_off);\n        if goal != () { goto(goal); }\n        if !would_overheat(v) { fire(0, 1); }\n        trace(\"picket_fire\");\n        return;\n    }\n    this.phase = \"watch\";\n    hold();\n}\n"
         },
         {
           "id": "minds/house/iron_picket.envelope.json",
@@ -88,8 +88,8 @@
             "declared_class": "I",
             "ops_ceiling": 1500,
             "mind_abi": "rhai=1.26.0;api=10;stock=3",
-            "source_sha256": "150198725959f3869a83f023791ecaf331695ba702ac9f4eda2d82a511ad75ac",
-            "source_bytes": 610,
+            "source_sha256": "8b886b48044833b160692ef892d8d18dacec8d4fa11da8046447e5059d251c27",
+            "source_bytes": 611,
             "envelope_sha256": "fd13409b99e1b267a7572b877c0a5f18517ed7949fb0a8362d66d71768c3d41d",
             "profiles": [
               {
@@ -120,7 +120,7 @@
         {
           "id": "minds/house/iron_picket_2.rhai",
           "repo_path": "minds/house/iron_picket_2.rhai",
-          "source": "fn engage_foe(v, foe, stand_off, burst_cap) {\n    lock(foe.id);\n    let goal = stand_off_cell(v, foe.id, stand_off);\n    if goal != () { goto(goal); }\n    if !would_overheat(v) {\n        this.salvos = burst_cap;\n        fire(0, burst_cap);\n        trace(\"vanguard_salvo\");\n    }\n}\n\nfn think(v, c) {\n    let max_range = c.get(\"engage_range_m\");\n    let stand_off = c.get(\"stand_off_m\");\n    let burst_cap = c.get(\"burst_cap\");\n    let foe = best_hostile(v);\n    if foe != () && range_to(v, foe.id) <= max_range {\n        this.phase = \"engage\";\n        engage_foe(v, foe, stand_off, burst_cap);\n        return;\n    }\n    this.phase = \"hold\";\n    hold();\n}"
+          "source": "fn engage_foe(v, foe, stand_off, burst_cap) {\n    lock(foe.id);\n    let goal = stand_off_cell(v, foe.id, stand_off);\n    if goal != () { goto(goal); }\n    if !would_overheat(v) {\n        this.salvos = burst_cap;\n        fire(0, burst_cap);\n        trace(\"vanguard_salvo\");\n    }\n}\n\nfn think(v, c) {\n    let max_range = c.get(\"engage_range_m\");\n    let stand_off = c.get(\"stand_off_m\");\n    let burst_cap = c.get(\"burst_cap\");\n    let foe = best_hostile(v);\n    if foe != () && range_to(v, foe.id) <= max_range {\n        this.phase = \"engage\";\n        engage_foe(v, foe, stand_off, burst_cap);\n        return;\n    }\n    this.phase = \"hold\";\n    hold();\n}\n"
         },
         {
           "id": "minds/house/iron_picket_2.envelope.json",
@@ -236,8 +236,8 @@
             "declared_class": "II",
             "ops_ceiling": 3000,
             "mind_abi": "rhai=1.26.0;api=10;stock=3",
-            "source_sha256": "2589fdfe5e1ce2b3518021052af1463770f97a10d400307f70599e63787f5f5c",
-            "source_bytes": 653,
+            "source_sha256": "9cd15dd1f44a43952f175b810ca227080d85cef4b3b53ab7a8e4b3ea4691c8bd",
+            "source_bytes": 654,
             "envelope_sha256": "bca8baf1d8f1ac734bf9bda42a328a6770045c017cc9a614b000764484e7c848",
             "profiles": [
               {
@@ -273,7 +273,7 @@
         {
           "id": "minds/house/iron_picket_3.rhai",
           "repo_path": "minds/house/iron_picket_3.rhai",
-          "source": "fn select_contact(v, max_range) {\n    let foe = best_hostile(v);\n    if foe != () && range_to(v, foe.id) <= max_range {\n        return foe;\n    }\n    return ();\n}\n\nfn execute_fire(v, foe, stand_off, burst_cap) {\n    lock(foe.id);\n    let goal = stand_off_cell(v, foe.id, stand_off);\n    if goal != () { goto(goal); }\n    if !would_overheat(v) {\n        this.salvos = burst_cap;\n        fire(0, burst_cap);\n        trace(\"overwatch_fire\");\n    }\n}\n\nfn think(v, c) {\n    let max_range = c.get(\"engage_range_m\");\n    let stand_off = c.get(\"stand_off_m\");\n    let burst_cap = c.get(\"burst_cap\");\n    let stealth = c.get(\"use_emcon\");\n    let foe = select_contact(v, max_range);\n    if foe != () {\n        emcon(stealth);\n        this.phase = \"engage\";\n        execute_fire(v, foe, stand_off, burst_cap);\n        return;\n    }\n    emcon(false);\n    this.phase = \"overwatch\";\n    hold();\n}"
+          "source": "fn select_contact(v, max_range) {\n    let foe = best_hostile(v);\n    if foe != () && range_to(v, foe.id) <= max_range {\n        return foe;\n    }\n    return ();\n}\n\nfn execute_fire(v, foe, stand_off, burst_cap) {\n    lock(foe.id);\n    let goal = stand_off_cell(v, foe.id, stand_off);\n    if goal != () { goto(goal); }\n    if !would_overheat(v) {\n        this.salvos = burst_cap;\n        fire(0, burst_cap);\n        trace(\"overwatch_fire\");\n    }\n}\n\nfn think(v, c) {\n    let max_range = c.get(\"engage_range_m\");\n    let stand_off = c.get(\"stand_off_m\");\n    let burst_cap = c.get(\"burst_cap\");\n    let stealth = c.get(\"use_emcon\");\n    let foe = select_contact(v, max_range);\n    if foe != () {\n        emcon(stealth);\n        this.phase = \"engage\";\n        execute_fire(v, foe, stand_off, burst_cap);\n        return;\n    }\n    emcon(false);\n    this.phase = \"overwatch\";\n    hold();\n}\n"
         },
         {
           "id": "minds/house/iron_picket_3.envelope.json",
@@ -416,8 +416,8 @@
             "declared_class": "III",
             "ops_ceiling": 4500,
             "mind_abi": "rhai=1.26.0;api=10;stock=3",
-            "source_sha256": "1d75627ff8f472a901ceeb987f3789c6de9542f0d8dfafb46948d9f809668637",
-            "source_bytes": 883,
+            "source_sha256": "2d1c00fb3ed59358e66767695cf0325f8c0959d702d8b82e58e5674c68b5a610",
+            "source_bytes": 884,
             "envelope_sha256": "1c07e4879bae2b311dea73ace885a1fceecc941e16534ff145df2fa7bc762504",
             "profiles": [
               {
