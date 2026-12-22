@@ -310,7 +310,7 @@ namespace TacSim.Tests
                 view.TriggerRemoveConductCase("evasion");
                 view.TriggerRepairProvingConduct();
 
-                // 11. Mind Envelope + presets + clamp, and Doctrine Manifest + repair
+                // 11. Mind Envelope and Doctrine Manifest
                 var envDoc = JsonNode.Parse(@"{
                     ""schema"": { ""sections"": [{ ""id"": ""c"", ""label"": ""Conduct"", ""station"": ""helm"", ""fields"": [{ ""id"": ""leash"", ""label"": ""Leash"", ""widget"": { ""kind"": ""slider"", ""min"": 50, ""max"": 400, ""step"": 50, ""default"": 150, ""scale"": 1, ""unit"": ""m"" } }] }] },
                     ""profiles"": { ""Escort"": { ""leash"": 999 }, ""Transit"": { ""leash"": 150 } },
@@ -318,14 +318,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(envDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastMindEnvelopeReport);
-                Assert.Greater(view.TriggerClampAndSyncEnvelope(), 0);
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerAddEnvelopePreset("Picket");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                string dupPre = view.TriggerDuplicateEnvelopePreset("Escort");
-                Assert.IsFalse(string.IsNullOrEmpty(dupPre));
-                view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.IsTrue(view.TriggerRemoveEnvelopePreset(dupPre));
 
                 var manDoc = JsonNode.Parse(@"{
                     ""name"": ""Bad Doctrine"",
@@ -337,7 +329,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(manDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastDoctrineManifestReport);
-                Assert.Greater(view.TriggerRepairDoctrineManifest(), 0);
 
                 // 12. Arena pack + key spots + waypoints + hold modes + spawns + heal
                 var arenaDoc = JsonNode.Parse(@"{

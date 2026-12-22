@@ -334,13 +334,7 @@ namespace TacSim.UI
                     TriggerApplyMindTemplate(tmpl);
                 return;
             }
-            if (_shape == ComponentDocShape.MindEnvelope)
-            {
-                if (slot == 1) { TriggerClampAndSyncEnvelope(); return; }
-                if (slot == 2) { TriggerGenerateEnvelopePosturePreset("aggressive"); return; }
-                if (slot == 3) { TriggerGenerateEnvelopePosturePreset("balanced"); return; }
-                if (slot == 4) { TriggerGenerateEnvelopePosturePreset("defensive"); return; }
-            }
+            if (_shape == ComponentDocShape.MindEnvelope || _shape == ComponentDocShape.MindManifest) return;
 
             if (_shape == ComponentDocShape.RulesPack && _doc["entries"].IsObject && !string.IsNullOrEmpty(_entryId))
             {
@@ -484,17 +478,6 @@ namespace TacSim.UI
                 else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "berths", -1L, 1L), $"Reduced berths on {_entryId}.");
                 else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "payload_ceiling_kg", 50L, 50L), $"Increased payload ceiling on {_entryId}.");
                 else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "payload_ceiling_kg", -50L, 50L), $"Reduced payload ceiling on {_entryId}.");
-            }
-            else if (_shape == ComponentDocShape.MindEnvelope && slot == 1)
-            {
-                TriggerClampAndSyncEnvelope();
-            }
-            else if (_shape == ComponentDocShape.MindManifest)
-            {
-                if (slot == 1) TriggerRepairDoctrineManifest();
-                else if (slot == 2) TriggerApplyDoctrineManifestClassPreset("class_1_doctrine");
-                else if (slot == 3) TriggerApplyDoctrineManifestClassPreset("class_2_line");
-                else if (slot == 4) TriggerApplyDoctrineManifestClassPreset("class_3_command");
             }
         }
 
@@ -1438,6 +1421,12 @@ namespace TacSim.UI
             if (_doc != null) Refresh(_doc, _entryId, _catalog);
         }
 
+        private const string HouseMindNote =
+            "A house mind is read only here. Its script, controls and manifest pin each other by digest, so edit the three files together in the repository.";
+
+        private bool IsHouseScript =>
+            TacSimMindEnvelopeModel.IsHouseMindPath(_doc.Str("repo_path", string.Empty));
+
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimMindEnvelopeModel.AnalyzeEnvelope(_doc);
@@ -1453,7 +1442,7 @@ namespace TacSim.UI
                 },
             });
             string activePreset = rep.PresetNames.Count > 0 ? rep.PresetNames[0] : string.Empty;
-            _headerText.text = $"Mind Doctrine Envelope (Class {rep.DeclaredClass})  [Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
+            _headerText.text = $"Mind Doctrine Envelope (Class {rep.DeclaredClass})  [Advice score {suiteReady.ReadinessScore}%]";
             _telemetryText.text = $"Controls: {rep.Fields.Count} ({rep.SectionCount} sections)  |  Presets: {string.Join(", ", rep.PresetNames)}  |  ABI: {rep.MindAbi}";
             _chartTitleText.text = string.IsNullOrEmpty(activePreset) ? "ENVELOPE DEFAULTS" : $"PRESET '{activePreset}' CONTROL DECK";
             Dictionary<string, JsonNode> activeMap = !string.IsNullOrEmpty(activePreset) && rep.Presets.TryGetValue(activePreset, out var m) ? m : null;
@@ -1470,8 +1459,9 @@ namespace TacSim.UI
             }
             _detailText.text = rep.Findings.Count > 0
                 ? $"Findings ({rep.ErrorCount} err, {rep.WarningCount} warn): {rep.Findings[0].Message}"
-                : "All envelope bounds, choices, and presets verified.";
-            SetActionLabels("Clamp & Sync", "+ Aggressive", "+ Balanced", "+ Defensive");
+                : "The controls and presets agree.";
+            _detailText.text += "\n" + HouseMindNote;
+            SetActionLabels(null, null, null, null);
         }
 
         private void RenderMindManifest(List<(string label, float pct, string value, Color color)> bars)
@@ -1488,7 +1478,7 @@ namespace TacSim.UI
                     ManifestDoc = _doc,
                 },
             });
-            _headerText.text = $"Mind Doctrine Manifest: {rep.Name} (Class {rep.DeclaredClass})  [Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
+            _headerText.text = $"Mind Doctrine Manifest: {rep.Name} (Class {rep.DeclaredClass})  [Advice score {suiteReady.ReadinessScore}%]";
             _telemetryText.text = $"Ops Ceiling: {rep.OpsCeiling}  |  Profiles: {rep.ProfileCount}  |  Functions: {rep.FunctionCount}  |  Memory Keys: {rep.MemoryKeyCount}\n{LastMindFleetMatrix.Summary}";
             _chartTitleText.text = "DOCTRINE MANIFEST FOOTPRINT";
             long cap = rep.DeclaredClass == "III" ? 4500L : rep.DeclaredClass == "II" ? 3000L : 1500L;
@@ -1496,92 +1486,24 @@ namespace TacSim.UI
             bars.Add(("Functions", (float)Math.Min(1.0, rep.FunctionCount / 20.0), $"{rep.FunctionCount} fn", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Memory Keys", (float)Math.Min(1.0, rep.MemoryKeyCount / 64.0), $"{rep.MemoryKeyCount} / 64 keys", new Color(0.56f, 0.44f, 0.92f)));
             _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : $"ABI: {rep.MindAbi}  |  Source: {rep.SourceBytes} B";
-            SetActionLabels("Normalize Doc", "Class I", "Class II", "Class III");
-        }
-
-        public bool TriggerApplyDoctrineManifestClassPreset(string presetId)
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindManifest || string.IsNullOrWhiteSpace(presetId)) return false;
-            var next = TacSimMindEnvelopeModel.ApplyDoctrineManifestClassPreset(_doc, presetId);
-            if (ReferenceEquals(next, _doc)) return false;
-            _onCommitDoc?.Invoke(next, $"Applied doctrine manifest class preset '{presetId}'.");
-            return true;
-        }
-
-        public int TriggerClampAndSyncEnvelope()
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope) return 0;
-            var fixedDoc = TacSimMindEnvelopeModel.ClampAndSyncPresets(_doc, out int count);
-            if (count > 0) _onCommitDoc?.Invoke(fixedDoc, $"Repaired & synced {count} envelope field/preset item(s).");
-            return count;
-        }
-
-        public void TriggerAddEnvelopePreset(string presetName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrWhiteSpace(presetName)) return;
-            var next = TacSimMindEnvelopeModel.AddPreset(_doc, presetName);
-            if (!ReferenceEquals(next, _doc))
-                _onCommitDoc?.Invoke(next, $"Added mind envelope preset '{presetName.Trim()}'.");
+            if (rep.IsHouseOrAcceptance) _detailText.text += "\n" + HouseMindNote;
+            SetActionLabels(null, null, null, null);
         }
 
         public void TriggerApplyMindTemplate(string templateKind)
         {
-            if (_doc == null || _shape != ComponentDocShape.MindScript || string.IsNullOrWhiteSpace(templateKind)) return;
+            if (_doc == null || _shape != ComponentDocShape.MindScript || IsHouseScript || string.IsNullOrWhiteSpace(templateKind)) return;
             var next = _doc.Clone();
             next["source"] = JsonNode.FromString(TacSimMindScriptModel.BuildStarterTemplate(templateKind));
             _onCommitDoc?.Invoke(next, $"Applied {templateKind} Rhai mind template.");
         }
 
-        public string TriggerGenerateEnvelopePosturePreset(string posture)
+        public TacSimMindEnvelopeModel.StudioMindSuiteHealResult TriggerHealMindSuite()
         {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope) return string.Empty;
-            var next = TacSimMindEnvelopeModel.GeneratePosturePreset(_doc, posture, out string createdName);
-            if (!string.IsNullOrEmpty(createdName))
-                _onCommitDoc?.Invoke(next, $"Generated '{createdName}' posture preset.");
-            return createdName;
-        }
-
-        public string TriggerDuplicateEnvelopePreset(string presetName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrEmpty(presetName)) return string.Empty;
-            var next = TacSimMindEnvelopeModel.DuplicatePreset(_doc, presetName, out string newName);
-            if (!string.IsNullOrEmpty(newName))
-                _onCommitDoc?.Invoke(next, $"Duplicated mind envelope preset as '{newName}'.");
-            return newName;
-        }
-
-        public bool TriggerRemoveEnvelopePreset(string presetName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrEmpty(presetName)) return false;
-            var next = TacSimMindEnvelopeModel.RemovePreset(_doc, presetName, out bool removed, out _);
-            if (removed)
-                _onCommitDoc?.Invoke(next, $"Removed mind envelope preset '{presetName}'.");
-            return removed;
-        }
-
-        public int TriggerRepairDoctrineManifest()
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindManifest) return 0;
-            var fixedDoc = TacSimMindEnvelopeModel.RepairDoctrineManifest(_doc, out int count);
-            if (count > 0) _onCommitDoc?.Invoke(fixedDoc, $"Normalized {count} doctrine manifest field(s).");
-            return count;
-        }
-
-        public TacSimMindEnvelopeModel.StudioMindSuiteHealResult TriggerHealMindSuite(
-            TacSimMindEnvelopeModel.StudioMindSuiteTriadContext triad = null)
-        {
-            if (_doc == null) return null;
-            string suiteKind = _shape == ComponentDocShape.MindScript
-                ? "mind_script"
-                : _shape == ComponentDocShape.MindEnvelope
-                    ? "mind_envelope"
-                    : _shape == ComponentDocShape.MindManifest
-                        ? "mind_manifest"
-                        : "unknown";
-            if (suiteKind == "unknown") return null;
-            var res = TacSimMindEnvelopeModel.HealMindSuite(_doc, suiteKind, triad);
+            if (_doc == null || _shape != ComponentDocShape.MindScript || IsHouseScript) return null;
+            var res = TacSimMindEnvelopeModel.HealMindSuite(_doc, "mind_script");
             if (res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} ({res.TotalActions} action(s), readiness {res.BeforeReadiness.ReadinessScore}% -> {res.AfterReadiness.ReadinessScore}%).");
+                _onCommitDoc?.Invoke(res.Doc, $"Healed mind_script ({res.TotalActions} action(s)).");
             return res;
         }
 
@@ -2287,7 +2209,7 @@ namespace TacSim.UI
             LastMindAnalysis = analysis;
             LastMindCallGraphAudit = callGraph;
             LastMindSuiteReadiness = suiteReady;
-            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)} · Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
+            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)} · Advice score {suiteReady.ReadinessScore}%]";
             _telemetryText.text =
                 $"Lines: {analysis.LineCount}  |  Bytes: {analysis.ByteCount} B  |  Est. Ops/Think: ~{analysis.EstimatedOps}  |  Fns: {analysis.Functions.Count}/32 (Reachable {callGraph.ReachableFunctions.Count}/{callGraph.DefinedFunctions.Count}, Dead {callGraph.DeadFunctions.Count})  |  Mem: {analysis.MemoryKeys.Count}  |  Card: {analysis.CardParams.Count}\n" +
                 $"APIs: {(analysis.ApiCalls.Count > 0 ? string.Join(", ", analysis.ApiCalls) : "none")}  |  Traces: {analysis.TraceTags.Count}  |  Complexity: {callGraph.CyclomaticComplexity} (Depth {callGraph.MaxCallDepth})";
@@ -2305,12 +2227,18 @@ namespace TacSim.UI
             _detailText.text = analysis.Warnings.Count > 0
                 ? "Warnings: " + string.Join(" | ", analysis.Warnings)
                 : "Valid `fn think(v, c)` hook; ready for server sandbox Check & Sign.";
+            if (IsHouseScript)
+            {
+                _detailText.text += "\n" + HouseMindNote;
+                SetActionLabels(null, null, null, null);
+                return;
+            }
             SetActionLabels("Picket Tmpl", "Escort Tmpl", "Miner Tmpl", "Flanker Tmpl");
         }
 
         public int TriggerPruneDeadMindFunctions()
         {
-            if (_doc == null || _shape != ComponentDocShape.MindScript) return 0;
+            if (_doc == null || _shape != ComponentDocShape.MindScript || IsHouseScript) return 0;
             string source = _doc.Str("source", string.Empty);
             string nextSrc = TacSimMindScriptModel.PruneDeadFunctions(source, out var pruned, out int bytesSaved);
             if (pruned.Count == 0) return 0;
@@ -2483,10 +2411,17 @@ namespace TacSim.UI
 
         private void SetActionLabels(string l1, string l2, string l3, string l4)
         {
-            if (_actionLbl1 != null) _actionLbl1.text = l1;
-            if (_actionLbl2 != null) _actionLbl2.text = l2;
-            if (_actionLbl3 != null) _actionLbl3.text = l3;
-            if (_actionLbl4 != null) _actionLbl4.text = l4;
+            SetActionLabel(_actionBtn1, _actionLbl1, l1);
+            SetActionLabel(_actionBtn2, _actionLbl2, l2);
+            SetActionLabel(_actionBtn3, _actionLbl3, l3);
+            SetActionLabel(_actionBtn4, _actionLbl4, l4);
+        }
+
+        /// <summary>A null label hides the button: the document has no such action.</summary>
+        private static void SetActionLabel(Button button, Text label, string text)
+        {
+            if (button != null) button.gameObject.SetActive(text != null);
+            if (label != null) label.text = text ?? string.Empty;
         }
 
         private void RenderBars(List<(string label, float pct, string value, Color color)> bars)

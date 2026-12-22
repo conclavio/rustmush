@@ -170,6 +170,7 @@
   import {
     analyzeMindSuiteReadiness,
     healMindSuite,
+    isHouseMindPath,
   } from "$lib/content/mind-envelope-studio";
   import {
     GOVERNED_HARDWARE_PRESETS,
@@ -192,6 +193,7 @@
   import ResolutionAmmoCorePlantStudio from "./ResolutionAmmoCorePlantStudio.svelte";
   import ArenaStudio from "./ArenaStudio.svelte";
   import RelayServiceAndConductStudio from "./RelayServiceAndConductStudio.svelte";
+  import HealPreview from "./HealPreview.svelte";
   import MindEnvelopeStudio from "./MindEnvelopeStudio.svelte";
 
   let {
@@ -208,6 +210,7 @@
 
   let selectedId = $state<string>("");
   let searchQuery = $state<string>("");
+  let showMindHeal = $state<boolean>(false);
   let weaponRolePresetId = $state<string>("tank_cannon");
   let weaponCompareTargetId = $state<string>("tacsim.weapon.cannon_105");
   let weaponCompareTargetWidthM = $state<number>(3.5);
@@ -4990,6 +4993,7 @@
     {@const analysis = analyzeMindScript(sourceText)}
     {@const callGraph = auditMindCallGraph(sourceText)}
     {@const mindSuiteReady = analyzeMindSuiteReadiness(documentJson, "mind_script")}
+    {@const houseMind = isHouseMindPath(String(mindDoc.repo_path ?? ""))}
     <div class="inspector-pane">
       <div class="inspector-head">
         <h4>
@@ -5003,22 +5007,30 @@
       <div class="calc-box" data-testid="mind-suite-readiness-bar">
         <div class="calc-head">
           <strong>
-            Mind Suite Readiness: Grade {mindSuiteReady.grade} ({mindSuiteReady.readinessScore}%) · {mindSuiteReady.itemCount} fn(s) · {mindSuiteReady.totalErrors} err / {mindSuiteReady.totalWarnings} warn
+            Advice score: {mindSuiteReady.readinessScore}% · {mindSuiteReady.itemCount} fn(s) · {mindSuiteReady.totalErrors} err / {mindSuiteReady.totalWarnings} warn
           </strong>
-          {#if mindSuiteReady.autoFixableCount > 0}
+          {#if !houseMind && mindSuiteReady.autoFixableCount > 0}
             <button
               type="button"
               class="mini-btn"
               data-testid="mind-suite-heal-btn"
-              onclick={() => {
-                const res = healMindSuite(documentJson, "mind_script");
-                if (res.changed) onChange(res.doc);
-              }}
+              onclick={() => (showMindHeal = true)}
             >
               Heal Mind Suite ({mindSuiteReady.autoFixableCount})
             </button>
           {/if}
         </div>
+        {#if showMindHeal && mindSuiteReady.autoFixableCount > 0}
+          {@const healed = healMindSuite(mindDoc as JsonValue, "mind_script").doc}
+          <HealPreview
+            files={[{ id: String(mindDoc.repo_path ?? "mind"), before: mindDoc as JsonValue, after: healed }]}
+            onAccept={() => {
+              showMindHeal = false;
+              onChange(healed);
+            }}
+            onCancel={() => (showMindHeal = false)}
+          />
+        {/if}
       </div>
 
       <div class="calc-box">
@@ -5026,6 +5038,7 @@
           <strong>
             Static Analysis: {analysis.lineCount} lines · {analysis.byteCount} B · ~{analysis.estimatedOps} ops/think · {analysis.loopCount} loop(s) · {analysis.branchCount} branch(es)
           </strong>
+          {#if !houseMind}
           <div class="mind-template-btns">
             <button
               type="button"
@@ -5076,6 +5089,7 @@
               Kiter Template
             </button>
           </div>
+          {/if}
         </div>
 
         <div class="bar-list">
@@ -5117,11 +5131,11 @@
         <div class="calc-box" data-testid="mind-callgraph-audit">
           <div class="calc-head">
             <strong>
-              Call-Graph &amp; Memory Hygiene: {callGraph.qualityScore}% (Grade {callGraph.qualityGrade}) ·
+              Call-Graph &amp; Memory Hygiene: {callGraph.qualityScore}% ·
               Reachable {callGraph.reachableFunctions.length}/{callGraph.definedFunctions.length} fns ·
               Depth {callGraph.maxCallDepth} · Complexity {callGraph.cyclomaticComplexity}
             </strong>
-            {#if callGraph.deadFunctions.length > 0 && callGraph.reachableFunctions.includes("think")}
+            {#if !houseMind && callGraph.deadFunctions.length > 0 && callGraph.reachableFunctions.includes("think")}
               <button
                 type="button"
                 class="mini-btn"
@@ -5174,12 +5188,19 @@
       </div>
 
       <label class="field-label">
-        <span>Rhai Source (server compiles via standard sandbox on Check &amp; Sign)</span>
+        <span>
+          {#if houseMind}
+            Rhai Source. A house mind is read only here: its script, controls and manifest pin each other by digest, so edit the three files together in the repository.
+          {:else}
+            Rhai Source (server compiles via standard sandbox on Check &amp; Sign)
+          {/if}
+        </span>
         <textarea
           class="rhai-editor"
           rows="16"
           spellcheck="false"
           aria-label="Rhai tactical mind script editor"
+          readonly={houseMind}
           value={sourceText}
           oninput={(e) =>
             onChange({

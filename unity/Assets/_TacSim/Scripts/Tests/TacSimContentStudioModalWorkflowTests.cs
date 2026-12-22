@@ -923,7 +923,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_MindDoctrineTemplatesAndEnvelopePostures_CommitValidZeroWarningDocs()
+        public void ComponentStudioView_MindTemplate_CommitsAZeroWarningDoc()
         {
             var host = new GameObject("MindPostureHost");
             try
@@ -938,25 +938,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, analysis.Warnings.Count);
                 Assert.AreEqual("I", analysis.RecommendedClass);
                 Assert.AreEqual(1177, analysis.EstimatedOps);
-
-                committed = null;
-                var envDoc = JsonNode.Parse(@"{
-                    ""declared_class"": ""II"",
-                    ""mind_abi"": ""tacsim.mind.v2"",
-                    ""schema"": { ""sections"": [{ ""id"": ""combat"", ""label"": ""Combat"", ""station"": ""weapons"", ""fields"": [
-                        { ""id"": ""stand_off_m"", ""label"": ""Stand-Off"", ""widget"": { ""kind"": ""slider"", ""min"": 200, ""max"": 1000, ""step"": 100, ""default"": 600, ""unit"": ""m"" } },
-                        { ""id"": ""doctrine_mode"", ""label"": ""Mode"", ""widget"": { ""kind"": ""choice"", ""choices"": [""hold"", ""screen"", ""assault""], ""default"": ""screen"" } },
-                        { ""id"": ""emcon_auto"", ""label"": ""EMCON"", ""widget"": { ""kind"": ""toggle"", ""default"": true } }
-                    ] }] },
-                    ""presets"": {}
-                }");
-                view.Refresh(envDoc, "", ContentStudioCatalog.Empty());
-                string pname = view.TriggerGenerateEnvelopePosturePreset("aggressive");
-                Assert.AreEqual("aggressive", pname);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastMindEnvelopeReport.Score);
-                Assert.AreEqual(800, view.LastMindEnvelopeReport.Presets["aggressive"]["stand_off_m"].AsInt(-1));
             }
             finally
             {
@@ -1474,7 +1455,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_PicketEngagementManifestClassAndArenaQuickActions_ApplyCleanly()
+        public void ComponentStudioView_PicketEngagementAndArenaQuickActions_ApplyCleanly()
         {
             var host = new GameObject("PicketManifestArenaHost");
             try
@@ -1498,16 +1479,6 @@ namespace TacSim.Tests
                 view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
                 Assert.AreEqual("laser_brawl", view.LastPicketEngagementSim.Verdict);
                 Assert.AreEqual(1257.2, view.LastPicketEngagementSim.TimeToTorpedoS, 0.01);
-
-                committed = null;
-                var manifestDoc = JsonNode.Parse(@"{ ""name"": ""picket.doctrine"", ""mind_abi"": ""v1"", ""declared_class"": ""I"", ""ops_ceiling"": 1500 }");
-                view.Refresh(manifestDoc, string.Empty, ContentStudioCatalog.Empty());
-                view.TriggerAction(4); // class_3_command
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-                Assert.AreEqual("III", view.LastDoctrineManifestReport.DeclaredClass);
-                Assert.AreEqual(4500L, view.LastDoctrineManifestReport.OpsCeiling);
-                Assert.AreEqual(4, view.LastDoctrineManifestReport.ProfileCount);
 
                 committed = null;
                 var arenaDoc = JsonNode.Parse(@"{

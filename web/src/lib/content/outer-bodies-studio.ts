@@ -552,7 +552,7 @@ function orbitFromElements(
   epochIc: number,
 ): { orbitAu: number; phaseDeg: number; periodDays: number } {
   const jd = julianDay(epochIc);
-  const at = rows.findLastIndex((row) => julianDay(row[0]!) <= jd);
+  const at = rows.filter((row) => julianDay(row[0]!) <= jd).length - 1;
   const lower = rows[Math.max(at, 0)]!;
   const upper = rows[at + 1];
   let [x, y, z] = propagateRow(lower, jd);
