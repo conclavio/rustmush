@@ -1262,13 +1262,31 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B054_CheckingAnUneditedPackKeepsTheTextItWasLoadedAs()
+        public void B210_CheckingAnUneditedPackStagesNothingAndALaterEditGetsItsBaseline()
         {
             WithOpenCrew((modal, ws) =>
             {
-                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("Kessler")));
+                string cascade = @"[{""id"":""mid"",""repo_path"":""cast/mid.json"",""version"":2,""digest"":""m"",""pack"":{""manifest"":{""id"":""mid"",""version"":2}},""baseline"":null}]";
+                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("Kessler"), cascade));
+                Assert.AreEqual(0, modal.Workspace.Count);
+                Assert.AreEqual(0, modal.CascadePackCount);
+                Assert.AreEqual("checked", modal.ActiveCheckStatusKind);
+                Assert.That(modal.StatusMessage, Does.Contain("nothing was staged"));
+
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Edited")));
                 Assert.That(modal.Workspace.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
             });
+        }
+
+        [Test]
+        public void B210_AnEditFillsInABaselineThatIsMissing()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit(CrewPack, "crew/ceres.json", null, JsonNode.Parse(CrewJson("First")));
+            ws.StageEdit(CrewPack, "crew/ceres.json", JsonNode.Parse(CrewJson("Kessler")), JsonNode.Parse(CrewJson("Second")));
+            Assert.That(ws.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
+            ws.StageEdit(CrewPack, "crew/ceres.json", JsonNode.Parse(CrewJson("Other")), JsonNode.Parse(CrewJson("Third")));
+            Assert.That(ws.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
         }
 
         [Test]

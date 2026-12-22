@@ -21,7 +21,6 @@ namespace TacSim.UI
     {
         private const int SortingOrderHiddenBehindLogin = 15;
         private const int SortingOrderActiveOnline = 23;
-        private const int MaxPooledListButtons = 48;
         public const int MaxPendingRequests = 64;
         public const float PendingRequestTimeoutSec = 30f;
         // The server's model call may take 60 s, and one repair call as long again.
@@ -66,6 +65,10 @@ namespace TacSim.UI
                 (_bodyInput != null && _bodyInput.isFocused) ||
                 (_assistBriefInput != null && _assistBriefInput.isFocused) ||
                 (_rawJsonInput != null && _rawJsonInput.isFocused) ||
+                (_packList != null && _packList.Filter.isFocused) ||
+                (_entryList != null && _entryList.Filter.isFocused) ||
+                (_wizardNameInput != null && _wizardNameInput.isFocused) ||
+                (_wizardSlugInput != null && _wizardSlugInput.isFocused) ||
                 (_stationLayoutView != null && _stationLayoutView.HasFocusedInput));
 
         public bool CanOpenViaHotkey =>
@@ -210,9 +213,9 @@ namespace TacSim.UI
             // The NPC or quest that the draft was asked for.
             public string AssistEntryId;
             public float SentAtRealtime;
-            // The workspace's edit count of TargetId when the request left, and the text that pack was
-            // loaded as (null when it is not the open document).
+            // The workspace's edit count of TargetId when the request left.
             public long Revision;
+            // Set for a read of the repository's text: the live text that the pack was loaded as.
             public JsonNode Baseline;
             // Sent by Check & Sign All, which goes on with what is still unsigned after the last reply.
             public bool CheckAll;
@@ -257,12 +260,8 @@ namespace TacSim.UI
         private readonly List<string> _relocateNpcIds = new List<string>();
 
         private readonly List<Image> _tabImages = new List<Image>();
-        private readonly List<Button> _packButtons = new List<Button>();
-        private readonly List<Text> _packButtonLabels = new List<Text>();
-        private readonly List<string> _packButtonIds = new List<string>();
-        private readonly List<Button> _entryButtons = new List<Button>();
-        private readonly List<Text> _entryButtonLabels = new List<Text>();
-        private readonly List<string> _entryButtonIds = new List<string>();
+        private TacSimStudioScrollList _packList;
+        private TacSimStudioScrollList _entryList;
 
         private Text _docHeaderText;
         private Text _bannerText;
@@ -301,8 +300,29 @@ namespace TacSim.UI
         private Button _assistBtn;
         private Button _relocateToggleBtn;
         private Text _relocateToggleLabel;
-        private Transform _packListContainer;
-        private Transform _entryListContainer;
+        private RectTransform _packPane;
+        private RectTransform _entryPane;
+        private GameObject _preview3DPane;
+        private RawImage _preview3DImage;
+        private Button _showVisualsBtn;
+        private Text _showVisualsLabel;
+        private Button _revertBtn;
+        private Text _revertBtnLabel;
+        private Button _unstageBtn;
+        private Text _unstageBtnLabel;
+        // The press that the next one confirms: the button, the file and its edit count.
+        private string _dropAsked = string.Empty;
+        private Button _wizardBtn;
+        private Text _wizardBtnLabel;
+        private GameObject _wizardPanel;
+        private Text _wizardTitleText;
+        private Text _wizardNoteText;
+        private InputField _wizardNameInput;
+        private InputField _wizardSlugInput;
+        private Button _wizardKindBtn;
+        private Text _wizardKindLabel;
+        private ContentStudioTab _wizardTab;
+        private string _wizardKind = string.Empty;
         private string _prBaseUrl = "http://127.0.0.1:8080";
         private bool _prBaseUrlExplicit;
         private bool _prSubmitInFlight;
@@ -418,12 +438,13 @@ namespace TacSim.UI
             ComputedDigest = string.Empty;
             ShowRawJson = false;
             RelocateSelectedNpcLive = false;
+            _dropAsked = string.Empty;
+            if (_wizardPanel != null) _wizardPanel.SetActive(false);
             ErrorMessage = string.Empty;
             StatusMessage = "Ready.";
             if (_windowRoot != null) _windowRoot.SetActive(false);
             if (_canvas != null) _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
             LastLiveRoom = null;
-            _preview3D.SetEnabled(false);
             RefreshAllViews();
         }
 
@@ -464,12 +485,24 @@ namespace TacSim.UI
             }
         }
 
+        private bool TabHas3DPreview => ActiveTab == ContentStudioTab.Stations || ActiveTab == ContentStudioTab.Units;
+
+        /// <summary>
+        /// Turn the 3D preview on or off. Only the Stations and Units tabs have one. It goes off by itself
+        /// when the studio closes, the session ends or another tab opens.
+        /// </summary>
         public void Set3DPreviewEnabled(bool enabled)
         {
+            enabled = enabled && IsStudioOpen && TabHas3DPreview;
             _preview3D.SetEnabled(enabled);
             Sync3DPreview();
-            if (_preview3DBtnLabel != null)
-                _preview3DBtnLabel.text = enabled ? "3D: On" : "3D: Off";
+            if (_preview3DPane == null) return;
+            _preview3DBtnLabel.text = enabled ? "3D: On" : "3D: Off";
+            _preview3DImage.texture = _preview3D.Texture;
+            _preview3DPane.SetActive(enabled);
+            // The lists make room, so that the preview covers nothing.
+            SetRect(_packPane, new Vector2(0f, enabled ? 0.69f : 0.52f), new Vector2(0.28f, 1f), Vector2.zero, new Vector2(-6f, 0f));
+            SetRect(_entryPane, new Vector2(0f, enabled ? 0.36f : 0f), new Vector2(0.28f, enabled ? 0.67f : 0.50f), Vector2.zero, new Vector2(-6f, 0f));
         }
 
         public void Toggle3DPreview()
@@ -718,6 +751,76 @@ namespace TacSim.UI
             _refusals.Clear();
             StatusMessage = "Cleared all staged workspace files.";
             RefreshAllViews();
+        }
+
+        private void AskRevertStagedFile()
+        {
+            string id = SelectedEntryId;
+            if (!AskedTwice("revert", id, "Revert", "Its text goes back to the baseline, and its edits are lost.")) return;
+            if (!string.Equals(SelectedDocumentId, id, StringComparison.Ordinal)) RequestRead(id);
+            // Undo can bring the edits back while the file stays open.
+            ApplyDocumentEdit(BaselineDocument);
+            StatusMessage = $"Reverted {SelectedRepoPath}. Undo brings the edits back until you open another file.";
+            RefreshBanner();
+        }
+
+        private void AskUnstageFile()
+        {
+            string id = SelectedEntryId;
+            if (!AskedTwice("unstage", id, "Unstage", "It leaves the workspace, and its edits are lost.")) return;
+            string path = Workspace.Get(id).RepoPath;
+            Workspace.Remove(id);
+            InvalidateWorkspacePrState();
+            if (string.Equals(SelectedDocumentId, id, StringComparison.Ordinal))
+            {
+                SelectedDocumentId = string.Empty;
+                SelectedRepoPath = string.Empty;
+                LatchedVersion = null;
+                IsRetired = false;
+                BaselineDocument = null;
+                ActiveDocument = null;
+                ComputedDigest = string.Empty;
+                _refusals.Clear();
+                _cascadePacks.Clear();
+                History.Clear();
+            }
+            ErrorMessage = string.Empty;
+            StatusMessage = $"Unstaged {path}.";
+            RefreshAllViews();
+        }
+
+        // Whether this press confirms the last one. An edit of the file, or another file, asks anew.
+        private bool AskedTwice(string act, string id, string label, string loss)
+        {
+            var staged = Workspace.Get(id);
+            if (staged == null) return false;
+            string ask = $"{act}|{id}|{Workspace.RevisionOf(id)}";
+            bool confirmed = string.Equals(_dropAsked, ask, StringComparison.Ordinal);
+            _dropAsked = confirmed ? string.Empty : ask;
+            if (confirmed) return true;
+            ErrorMessage = string.Empty;
+            StatusMessage = $"{label} {staged.RepoPath}? {loss} Press {label} again to confirm.";
+            RefreshBanner();
+            RefreshWorkspaceFileButtons();
+            return false;
+        }
+
+        private void RefreshWorkspaceFileButtons()
+        {
+            if (_revertBtn == null) return;
+            bool here = ActiveTab == ContentStudioTab.Workspace;
+            _assistBriefInput.gameObject.SetActive(!here);
+            _assistBtn.gameObject.SetActive(!here);
+            _revertBtn.gameObject.SetActive(here);
+            _unstageBtn.gameObject.SetActive(here);
+            var staged = here ? Workspace.Get(SelectedEntryId) : null;
+            string file = staged != null ? $"|{staged.Id}|{Workspace.RevisionOf(staged.Id)}" : string.Empty;
+            if (staged == null || !_dropAsked.EndsWith(file, StringComparison.Ordinal)) _dropAsked = string.Empty;
+            // A new file has no baseline to go back to.
+            _revertBtn.interactable = staged != null && TryParseBaselineObject(staged.BaselinePrettyJson) != null;
+            _unstageBtn.interactable = staged != null;
+            _revertBtnLabel.text = _dropAsked == "revert" + file ? "Revert: sure?" : "Revert File";
+            _unstageBtnLabel.text = _dropAsked == "unstage" + file ? "Unstage: sure?" : "Unstage File";
         }
 
         private bool HasExistingPackOrPath(string id, string repoPath)
@@ -1257,6 +1360,14 @@ namespace TacSim.UI
             foreach (var file in Workspace.GetAllFiles()) docs.Add(file.CurrentDoc);
             docs.Add(ActiveDocument);
             return TacSimGunCatalogModel.ForStudio(Catalog, docs);
+        }
+
+        // The doctrine texts that a picket's pins can be compared with.
+        private Dictionary<string, string> StagedDoctrineSources()
+        {
+            var docs = new List<JsonNode>();
+            foreach (var file in Workspace.GetAllFiles()) docs.Add(file.CurrentDoc);
+            return TacSimEncounterStudioModel.DoctrineSourcesOf(docs);
         }
 
         private static int? LatchedVersionIn(JsonNode result)
@@ -2172,16 +2283,131 @@ namespace TacSim.UI
             return true;
         }
 
-        private void TriggerQuickWizardForActiveTab()
+        private const string NoWizardReason = "No wizard makes a workspace. Open another tab.";
+
+        /// <summary>
+        /// The wizards whose files belong to a tab. Those in UnofferedWizards are left out, because the
+        /// server refuses what they make.
+        /// </summary>
+        public static string[] WizardsOf(ContentStudioTab tab)
         {
-            int n = Workspace.Count + 1;
-            if (ActiveTab == ContentStudioTab.Units)
-                CreateNewUnitFromWizard("custom_ship_" + n, "Custom Ship " + n, "corvette");
-            else if (ActiveTab == ContentStudioTab.Looks)
-                CreateNewLookFromWizard("custom_look_" + n, "Custom Look " + n);
-            else if (ActiveTab == ContentStudioTab.Components)
-                CreateNewComponentFromWizard("custom_weapon_" + n, "Custom Weapon " + n, "weapon");
-            else if (ActiveTab == ContentStudioTab.Corridor)
+            switch (tab)
+            {
+                case ContentStudioTab.Stations: return new[] { "station", "region" };
+                case ContentStudioTab.Npcs: return new[] { "cast" };
+                case ContentStudioTab.Quests: return new[] { "quest" };
+                case ContentStudioTab.Units: return new[] { "unit" };
+                case ContentStudioTab.Looks: return new[] { "look" };
+                case ContentStudioTab.Components: return new[] { "component", "arena", "mind" };
+                case ContentStudioTab.Corridor: return new[] { "storefront" };
+                default: return Array.Empty<string>();
+            }
+        }
+
+        private static string WizardNote(string kind)
+        {
+            switch (kind)
+            {
+                case "station": return "An orbital hub with two decks, its cast and its region.";
+                case "region": return "A crater basin on Vesta.";
+                case "cast": return "The people who run a station, placed at Ceres Freeport.";
+                case "quest": return "A first quest at Ceres Freeport, given by Petrossian.";
+                case "unit": return "A corvette.";
+                case "look": return "A look for a vehicle, with starter sprites.";
+                case "component": return "A gun.";
+                case "arena": return "A crossroads ground with a spot to hold.";
+                case "mind": return "A picket's script, its controls and its manifest. They go out by pull request only.";
+                case "storefront": return "A shop that sells structural alloys at the first port with rooms. It changes that station, its cast and the trade lane.";
+                default: return string.Empty;
+            }
+        }
+
+        private void BuildWizardForm(Transform parent)
+        {
+            _wizardPanel = CreatePanel(parent, "WizardForm", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.05f, 0.08f, 0.13f, 1f), TacSimUiTheme.ChromeKind.Card);
+            var form = _wizardPanel.transform;
+            _wizardTitleText = CreateText(form, string.Empty, 14, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
+            SetRect(_wizardTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(0.60f, 1f), new Vector2(14f, -40f), new Vector2(0f, -12f));
+            _wizardKindBtn = CreateButton(form, "Another Kind", new Color(0.20f, 0.24f, 0.34f), NextWizardKind);
+            SetRect(_wizardKindBtn.GetComponent<RectTransform>(), new Vector2(0.62f, 1f), new Vector2(1f, 1f), new Vector2(0f, -40f), new Vector2(-14f, -12f));
+            _wizardKindLabel = _wizardKindBtn.GetComponentInChildren<Text>();
+            _wizardNoteText = CreateText(form, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.78f, 0.88f, 0.96f));
+            SetRect(_wizardNoteText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -84f), new Vector2(-14f, -48f));
+
+            var nameLabel = CreateText(form, "Name", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
+            SetRect(nameLabel.rectTransform, new Vector2(0f, 1f), new Vector2(0.49f, 1f), new Vector2(14f, -110f), new Vector2(0f, -90f));
+            _wizardNameInput = CreateInputField(form, "WizardNameInput", "Vesta Outpost", false);
+            SetRect(_wizardNameInput.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0.49f, 1f), new Vector2(14f, -140f), new Vector2(0f, -112f));
+            var slugLabel = CreateText(form, "Slug, for the file name and the ids", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
+            SetRect(slugLabel.rectTransform, new Vector2(0.51f, 1f), new Vector2(1f, 1f), new Vector2(0f, -110f), new Vector2(-14f, -90f));
+            _wizardSlugInput = CreateInputField(form, "WizardSlugInput", "Blank: made from the name", false);
+            SetRect(_wizardSlugInput.GetComponent<RectTransform>(), new Vector2(0.51f, 1f), new Vector2(1f, 1f), new Vector2(0f, -140f), new Vector2(-14f, -112f));
+
+            var createBtn = CreateButton(form, "Create Draft", new Color(0.16f, 0.36f, 0.24f), SubmitWizardForm);
+            SetRect(createBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0.24f, 1f), new Vector2(14f, -180f), new Vector2(0f, -150f));
+            var cancelBtn = CreateButton(form, "Cancel", new Color(0.20f, 0.24f, 0.34f), () => _wizardPanel.SetActive(false));
+            SetRect(cancelBtn.GetComponent<RectTransform>(), new Vector2(0.25f, 1f), new Vector2(0.40f, 1f), new Vector2(0f, -180f), new Vector2(0f, -150f));
+            _wizardPanel.SetActive(false);
+        }
+
+        private void OpenWizardForm()
+        {
+            var kinds = WizardsOf(ActiveTab);
+            if (kinds.Length == 0) return;
+            _wizardTab = ActiveTab;
+            _wizardNameInput.SetTextWithoutNotify(string.Empty);
+            _wizardSlugInput.SetTextWithoutNotify(string.Empty);
+            ShowWizardKind(kinds[0]);
+            _wizardPanel.SetActive(true);
+        }
+
+        private void NextWizardKind()
+        {
+            var kinds = WizardsOf(_wizardTab);
+            ShowWizardKind(kinds[(Array.IndexOf(kinds, _wizardKind) + 1) % kinds.Length]);
+        }
+
+        private void ShowWizardKind(string kind)
+        {
+            var kinds = WizardsOf(_wizardTab);
+            _wizardKind = kind;
+            _wizardTitleText.text = "New " + kind;
+            _wizardNoteText.text = WizardNote(kind);
+            _wizardKindBtn.gameObject.SetActive(kinds.Length > 1);
+            _wizardKindLabel.text = "Kind: " + string.Join(" / ", Array.ConvertAll(kinds, k => k == kind ? $"[{k}]" : k));
+        }
+
+        private void SubmitWizardForm()
+        {
+            string name = _wizardNameInput.text.Trim();
+            string slug = TacSimContentWizardModel.SanitizeSlug(
+                string.IsNullOrWhiteSpace(_wizardSlugInput.text) ? name : _wizardSlugInput.text, string.Empty);
+            if (name.Length == 0 || slug.Length == 0)
+            {
+                ErrorMessage = name.Length == 0
+                    ? $"Give the new {_wizardKind} a name first."
+                    : "The slug needs a letter from a to z or a digit.";
+                RefreshBanner();
+                return;
+            }
+            ErrorMessage = string.Empty;
+            RunWizard(_wizardKind, slug, name);
+            // A refused draft leaves the form open, so that the slug can be changed.
+            if (string.IsNullOrEmpty(ErrorMessage)) _wizardPanel.SetActive(false);
+        }
+
+        private void RunWizard(string kind, string slug, string name)
+        {
+            if (kind == "station") CreateNewStationFromWizard(slug, name);
+            else if (kind == "region") CreateNewRegionBiomeFromWizard(slug, name);
+            else if (kind == "cast") CreateNewCastPackFromWizard(slug, name, primaryRoom: "room.c04_concourse", secondaryRoom: "room.c07_exchange");
+            else if (kind == "quest") CreateNewQuestPackFromWizard(slug, name);
+            else if (kind == "unit") CreateNewUnitFromWizard(slug, name);
+            else if (kind == "look") CreateNewLookFromWizard(slug, name);
+            else if (kind == "component") CreateNewComponentFromWizard(slug, name);
+            else if (kind == "arena") CreateNewArenaFromWizard(slug, name);
+            else if (kind == "mind") CreateNewMindDoctrineFromWizard(slug, name);
+            else if (kind == "storefront")
             {
                 string stationSlug = "ceres_freeport";
                 string portId = "ceres_port";
@@ -2213,21 +2439,24 @@ namespace TacSim.UI
                     stationSlug,
                     portId,
                     roomId,
-                    "custom_factor_" + n,
-                    "Custom Factor " + n,
-                    "Factor Clerk " + n,
+                    slug,
+                    name,
+                    "Factor Clerk " + (Workspace.Count + 1),
                     60000,
                     "structural_alloys",
                     720,
                     240);
             }
-            else
-                CreateNewStationFromWizard("custom_station_" + n, "Custom Station " + n, "orbital_hub", 2);
         }
 
         private void Sync3DPreview()
         {
             if (!_preview3D.IsEnabled) return;
+            if (!IsStudioOpen || !TabHas3DPreview)
+            {
+                Set3DPreviewEnabled(false);
+                return;
+            }
             if (ActiveTab == ContentStudioTab.Stations && ActiveDocument != null)
             {
                 var bp = TacSimStationLayoutModel.ParseBlueprint(ActiveDocument);
@@ -2327,6 +2556,7 @@ namespace TacSim.UI
                 ActiveDocument != null;
             bool showCorridorVisuals = !ShowRawJson && ShowCorridorVisuals && ActiveTab == ContentStudioTab.Corridor && ActiveDocument != null;
             if (_rawJsonPanel != null) _rawJsonPanel.SetActive(ShowRawJson);
+            if (_wizardPanel != null && ActiveTab != _wizardTab) _wizardPanel.SetActive(false);
             if (_stationLayoutView != null) _stationLayoutView.SetVisible(showStationBlueprint);
             if (_unitDesignerView != null) _unitDesignerView.SetVisible(showUnitDesigner);
             if (_lookStudioView != null) _lookStudioView.SetVisible(showLookStudio);
@@ -2552,18 +2782,22 @@ namespace TacSim.UI
         {
             var adopted = new List<string>();
             var missed = new List<string>();
+            var same = new List<string>();
             for (int i = 0; i < _driftedFiles.Count; i++)
             {
                 string id = Workspace.Rebase(_driftedFiles[i].Path, _driftedFiles[i].BaseContent);
-                (id == null ? missed : adopted).Add(_driftedFiles[i].Path);
                 if (id != null && string.Equals(id, SelectedDocumentId, StringComparison.Ordinal))
                     BaselineDocument = TryParseBaselineObject(Workspace.Get(id).BaselinePrettyJson);
+                (id == null ? missed : Workspace.RemoveIfUnchanged(id) ? same : adopted).Add(_driftedFiles[i].Path);
             }
             InvalidateWorkspacePrState();
             ErrorMessage = missed.Count > 0
                 ? $"Not a staged document: {string.Join(", ", missed)}. If it is a kept -vN copy, switch that off."
                 : string.Empty;
-            StatusMessage = adopted.Count > 0
+            StatusMessage = same.Count > 0
+                ? $"The base branch has the same text already, so these are not staged any more: {string.Join(", ", same)}. "
+                : string.Empty;
+            StatusMessage += adopted.Count > 0
                 ? $"Now compared with the base branch: {string.Join(", ", adopted)}. Your text is unchanged. The diff shows as removed what the base branch has and your text has not, so put back what should stay, then click Apply again."
                 : string.Empty;
             RefreshAllViews();
@@ -2711,7 +2945,6 @@ namespace TacSim.UI
                 TargetId = documentId,
                 SentAtRealtime = Time.realtimeSinceStartup,
                 Revision = Workspace.RevisionOf(documentId),
-                Baseline = string.Equals(documentId, SelectedDocumentId, StringComparison.Ordinal) ? BaselineDocument : null,
             };
             return id;
         }
@@ -2931,20 +3164,21 @@ namespace TacSim.UI
                     string checkedRepo = result.Str("repo_path", SelectedRepoPath);
                     string dig = result.ContainsKey("digest") && !result["digest"].IsNull ? result.Str("digest", string.Empty) : string.Empty;
                     JsonNode signedPack = result["pack"].IsObject ? result["pack"].Clone() : null;
-                    if (!Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, checkedRefusals, checkedCascade, req.Revision, req.Baseline))
+                    if (!Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, checkedRefusals, checkedCascade, req.Revision))
                     {
                         ErrorMessage = string.Empty;
                         StatusMessage = $"{checkedId} changed while it was checked, so it is not signed. Check it again.";
                         break;
                     }
 
+                    bool isStaged = Workspace.Get(checkedId) != null;
                     bool isActive = string.Equals(checkedId, SelectedDocumentId, StringComparison.Ordinal);
                     if (isActive)
                     {
                         _refusals.Clear();
                         _refusals.AddRange(checkedRefusals);
                         _cascadePacks.Clear();
-                        _cascadePacks.AddRange(checkedCascade);
+                        if (isStaged) _cascadePacks.AddRange(checkedCascade);
                         ComputedDigest = dig;
                     }
                     ShowActiveStagedCopy();
@@ -2953,6 +3187,11 @@ namespace TacSim.UI
                     {
                         ErrorMessage = $"Validation refused ({checkedRefusals.Count}): {checkedRefusals[0]}";
                         StatusMessage = string.Empty;
+                    }
+                    else if (!isStaged)
+                    {
+                        ErrorMessage = string.Empty;
+                        StatusMessage = $"{checkedRepo} passed the check. It has no edits, so nothing was staged.";
                     }
                     else
                     {
@@ -3119,8 +3358,7 @@ namespace TacSim.UI
             ComputedDigest = string.Empty;
             ErrorMessage = string.Empty;
             _refusals.Clear();
-            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument, LatchedVersion);
-            InvalidateWorkspacePrState();
+            SyncActiveDocumentWithWorkspace();
             OnDocumentEdited?.Invoke(SelectedDocumentId, ActiveDocument);
             RefreshAllViews();
         }
@@ -3152,19 +3390,9 @@ namespace TacSim.UI
         private void SyncActiveDocumentWithWorkspace()
         {
             if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null) return;
-            // B-70: revert from workspace when Undo/Redo returns the document to its loaded baseline.
-            if (BaselineDocument != null &&
-                string.Equals(
-                    TacSimContentPrCoordinator.FormatStagedFileContent(SelectedRepoPath, ActiveDocument),
-                    TacSimContentPrCoordinator.FormatStagedFileContent(SelectedRepoPath, BaselineDocument),
-                    StringComparison.Ordinal))
-            {
-                Workspace.Remove(SelectedDocumentId);
-            }
-            else
-            {
-                Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument, LatchedVersion);
-            }
+            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument, LatchedVersion);
+            // B-70: a pack that is back at the text it was loaded as is not an edit.
+            Workspace.RemoveIfUnchanged(SelectedDocumentId);
             InvalidateWorkspacePrState();
         }
 
@@ -3673,8 +3901,9 @@ namespace TacSim.UI
             SetRect(_preview3DBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-216f, -34f), new Vector2(-122f, -8f));
             _preview3DBtnLabel = _preview3DBtn.GetComponentInChildren<Text>();
 
-            var wizardBtn = CreateButton(_windowRoot.transform, "New Wizard", new Color(0.16f, 0.36f, 0.24f), TriggerQuickWizardForActiveTab);
-            SetRect(wizardBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-334f, -34f), new Vector2(-222f, -8f));
+            _wizardBtn = CreateButton(_windowRoot.transform, "New Wizard", new Color(0.16f, 0.36f, 0.24f), OpenWizardForm);
+            SetRect(_wizardBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-380f, -34f), new Vector2(-222f, -8f));
+            _wizardBtnLabel = _wizardBtn.GetComponentInChildren<Text>();
 
             // Sub-tab bar
             var tabBar = CreatePanel(_windowRoot.transform, "SubTabBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -70f), new Vector2(-12f, -40f), Color.clear);
@@ -3724,7 +3953,8 @@ namespace TacSim.UI
             var packPane = CreatePanel(bodyRoot.transform, "PackPane", new Vector2(0f, 0.52f), new Vector2(0.28f, 1f), Vector2.zero, new Vector2(-6f, 0f), new Color(0.05f, 0.08f, 0.13f, 0.92f), TacSimUiTheme.ChromeKind.Card);
             var packHdr = CreateText(packPane.transform, "DOCUMENTS / PACKS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.6f, 0.8f, 0.96f));
             SetRect(packHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -24f), new Vector2(-8f, -4f));
-            _packListContainer = CreatePanel(packPane.transform, "PackList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear).transform;
+            _packPane = packPane.GetComponent<RectTransform>();
+            _packList = CreateScrollList(packPane.transform, "PackList", -26f, id => RequestRead(id));
 
             // Left column bottom: Entry list inside active document
             var entryPane = CreatePanel(bodyRoot.transform, "EntryPane", new Vector2(0f, 0f), new Vector2(0.28f, 0.50f), Vector2.zero, new Vector2(-6f, 0f), new Color(0.05f, 0.08f, 0.13f, 0.92f), TacSimUiTheme.ChromeKind.Card);
@@ -3733,7 +3963,16 @@ namespace TacSim.UI
             _addEntryBtn = CreateButton(entryPane.transform, "Add Entry", new Color(0.14f, 0.30f, 0.22f), AddEntryForActiveTab);
             SetRect(_addEntryBtn.GetComponent<RectTransform>(), new Vector2(0.66f, 1f), new Vector2(1f, 1f), new Vector2(0f, -26f), new Vector2(-6f, -4f));
             _addEntryBtnLabel = _addEntryBtn.GetComponentInChildren<Text>();
-            _entryListContainer = CreatePanel(entryPane.transform, "EntryList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -30f), Color.clear).transform;
+            _entryPane = entryPane.GetComponent<RectTransform>();
+            _entryList = CreateScrollList(entryPane.transform, "EntryList", -28f, SelectEntry);
+
+            // Left column, below the lists while the 3D preview is on
+            _preview3DPane = CreatePanel(bodyRoot.transform, "Preview3DPane", new Vector2(0f, 0f), new Vector2(0.28f, 0.34f), Vector2.zero, new Vector2(-6f, 0f), new Color(0.05f, 0.08f, 0.13f, 0.92f), TacSimUiTheme.ChromeKind.Card);
+            var previewGo = new GameObject("Preview3DImage");
+            previewGo.transform.SetParent(_preview3DPane.transform, false);
+            SetRect(previewGo.AddComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -6f));
+            _preview3DImage = previewGo.AddComponent<RawImage>();
+            _preview3DPane.SetActive(false);
 
             // Right column: Inspector & Raw JSON
             var rightPane = CreatePanel(bodyRoot.transform, "RightPane", new Vector2(0.285f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), Vector2.zero, new Color(0.05f, 0.08f, 0.13f, 0.92f), TacSimUiTheme.ChromeKind.Card);
@@ -3746,6 +3985,15 @@ namespace TacSim.UI
             _relocateToggleBtn = CreateButton(_structuredPanel.transform, "Relocate Live: Off", new Color(0.18f, 0.22f, 0.30f), () => ToggleRelocateNpc(SelectedEntryId));
             SetRect(_relocateToggleBtn.GetComponent<RectTransform>(), new Vector2(0.73f, 1f), new Vector2(1f, 1f), new Vector2(0f, -28f), Vector2.zero);
             _relocateToggleLabel = _relocateToggleBtn.GetComponentInChildren<Text>();
+
+            // The way back from the form to the view that its `Form` button hid
+            _showVisualsBtn = CreateButton(_structuredPanel.transform, "Graph View", new Color(0.20f, 0.24f, 0.34f), () =>
+            {
+                if (ActiveTab == ContentStudioTab.Corridor) SetCorridorVisualsVisible(true);
+                else SetQuestNpcGraphVisible(true);
+            });
+            SetRect(_showVisualsBtn.GetComponent<RectTransform>(), new Vector2(0.51f, 1f), new Vector2(0.72f, 1f), new Vector2(0f, -28f), Vector2.zero);
+            _showVisualsLabel = _showVisualsBtn.GetComponentInChildren<Text>();
 
             // Summary / live calculator / DAG / digest box
             var summaryBox = CreatePanel(_structuredPanel.transform, "SummaryBox", new Vector2(0f, 0.68f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -34f), new Color(0.03f, 0.05f, 0.09f, 0.94f), TacSimUiTheme.ChromeKind.Input);
@@ -3795,6 +4043,14 @@ namespace TacSim.UI
             _assistBtn = CreateButton(_structuredPanel.transform, "LLM Assist Draft", new Color(0.28f, 0.22f, 0.46f), TriggerActiveAssist);
             SetRect(_assistBtn.GetComponent<RectTransform>(), new Vector2(0.775f, 0f), new Vector2(1f, 0.095f), Vector2.zero, Vector2.zero);
 
+            // In the place of the assist bar on the Workspace tab, for the file whose diff is shown
+            _revertBtn = CreateButton(_structuredPanel.transform, "Revert File", new Color(0.40f, 0.30f, 0.14f), AskRevertStagedFile);
+            SetRect(_revertBtn.GetComponent<RectTransform>(), new Vector2(0.54f, 0f), new Vector2(0.76f, 0.095f), Vector2.zero, Vector2.zero);
+            _revertBtnLabel = _revertBtn.GetComponentInChildren<Text>();
+            _unstageBtn = CreateButton(_structuredPanel.transform, "Unstage File", new Color(0.45f, 0.16f, 0.18f), AskUnstageFile);
+            SetRect(_unstageBtn.GetComponent<RectTransform>(), new Vector2(0.775f, 0f), new Vector2(1f, 0.095f), Vector2.zero, Vector2.zero);
+            _unstageBtnLabel = _unstageBtn.GetComponentInChildren<Text>();
+
             // Raw JSON panel
             _rawJsonPanel = CreatePanel(rightPane.transform, "RawJsonPanel", Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f), Color.clear);
             var rawHdr = CreateText(_rawJsonPanel.transform, "CANONICAL PACK / TABLE JSON", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.7f, 0.88f, 1f));
@@ -3827,6 +4083,7 @@ namespace TacSim.UI
                 {
                     int? latched = Catalog.Packs.Find(p => string.Equals(p.Id, packId, StringComparison.Ordinal))?.LatchedVersion;
                     Workspace.StageEdit(packId, repoPath, baseline, companionDoc, latched);
+                    Workspace.RemoveIfUnchanged(packId);
                     InvalidateWorkspacePrState();
                     StatusMessage = msg;
                     RefreshBanner();
@@ -3907,6 +4164,8 @@ namespace TacSim.UI
                     RefreshInspector();
                 },
                 () => SetCorridorVisualsVisible(false));
+
+            BuildWizardForm(rightPane.transform);
 
             _windowRoot.SetActive(false);
             RefreshAllViews();
@@ -4001,6 +4260,14 @@ namespace TacSim.UI
             if (_redoBtn != null) _redoBtn.interactable = History.CanRedo;
             if (_checkBtn != null) _checkBtn.interactable = ActiveDocument != null;
             if (_publishBtn != null) _publishBtn.interactable = ActiveDocument != null;
+            if (_preview3DBtn != null) _preview3DBtn.interactable = TabHas3DPreview;
+            if (_wizardBtn != null)
+            {
+                bool hasWizard = WizardsOf(ActiveTab).Length > 0;
+                _wizardBtn.interactable = hasWizard;
+                _wizardBtnLabel.text = hasWizard ? "New Wizard" : NoWizardReason;
+                _wizardBtnLabel.fontSize = hasWizard ? 12 : 10;
+            }
         }
 
         private void RefreshBanner()
@@ -4032,39 +4299,20 @@ namespace TacSim.UI
 
         private void RefreshPackList()
         {
-            if (_packListContainer == null) return;
-            var packs = Catalog.BuildTabPackList(ActiveTab, Workspace);
-            int count = Math.Min(packs.Count, MaxPooledListButtons);
-            EnsurePooledButtons(_packListContainer, _packButtons, _packButtonLabels, _packButtonIds, count, OnPackButtonClicked);
-
-            float rowH = 24f;
-            for (int i = 0; i < _packButtons.Count; i++)
+            if (_packList == null) return;
+            var items = new List<(string id, string label)>();
+            foreach (var pk in Catalog.BuildTabPackList(ActiveTab, Workspace))
             {
-                bool active = i < count;
-                _packButtons[i].gameObject.SetActive(active);
-                if (!active) continue;
-                var pk = packs[i];
-                _packButtonIds[i] = pk.Id;
-                bool selected = string.Equals(pk.Id, SelectedDocumentId, StringComparison.Ordinal);
                 bool staged = Workspace.Get(pk.Id) != null;
                 string verTag = pk.Version > 0 ? $" (v{pk.Version})" : " [new]";
-                _packButtonLabels[i].text = $"{(staged ? "* " : string.Empty)}{pk.RepoPath}{verTag}";
-                _packButtons[i].GetComponent<Image>().color = selected
-                    ? new Color(0.18f, 0.36f, 0.50f)
-                    : new Color(0.09f, 0.13f, 0.20f);
-                SetRect(_packButtons[i].GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -(i + 1) * (rowH + 2f)), new Vector2(0f, -i * (rowH + 2f)));
+                items.Add((pk.Id, $"{(staged ? "* " : string.Empty)}{pk.RepoPath}{verTag}"));
             }
-        }
-
-        private void OnPackButtonClicked(int idx)
-        {
-            if (idx < 0 || idx >= _packButtonIds.Count) return;
-            RequestRead(_packButtonIds[idx]);
+            _packList.Show(ActiveTab.ToString(), items, SelectedDocumentId);
         }
 
         private void RefreshEntryList()
         {
-            if (_entryListContainer == null) return;
+            if (_entryList == null) return;
             var items = new List<(string id, string label)>();
 
             if (ActiveTab == ContentStudioTab.Workspace)
@@ -4076,6 +4324,8 @@ namespace TacSim.UI
                     string tag = f.Refusals.Count > 0 ? "ERR" : (f.IsChecked ? "OK" : "MOD");
                     items.Add((f.Id, $"[{tag}] {f.RepoPath}"));
                 }
+                // The marked row is the file whose diff is shown, and the one that Revert and Unstage take.
+                if (Workspace.Get(SelectedDocumentId) != null) SelectedEntryId = SelectedDocumentId;
             }
             else if (ActiveDocument != null)
             {
@@ -4155,22 +4405,10 @@ namespace TacSim.UI
                 SelectedEntryId = string.Empty;
             }
 
-            int count = Math.Min(items.Count, MaxPooledListButtons);
-            EnsurePooledButtons(_entryListContainer, _entryButtons, _entryButtonLabels, _entryButtonIds, count, OnEntryButtonClicked);
-            float rowH = 24f;
-            for (int i = 0; i < _entryButtons.Count; i++)
-            {
-                bool active = i < count;
-                _entryButtons[i].gameObject.SetActive(active);
-                if (!active) continue;
-                _entryButtonIds[i] = items[i].id;
-                bool selected = string.Equals(items[i].id, SelectedEntryId, StringComparison.Ordinal);
-                _entryButtonLabels[i].text = items[i].label;
-                _entryButtons[i].GetComponent<Image>().color = selected
-                    ? new Color(0.18f, 0.36f, 0.50f)
-                    : new Color(0.09f, 0.13f, 0.20f);
-                SetRect(_entryButtons[i].GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -(i + 1) * (rowH + 2f)), new Vector2(0f, -i * (rowH + 2f)));
-            }
+            _entryList.Show(
+                ActiveTab == ContentStudioTab.Workspace ? "Workspace" : $"{ActiveTab}|{SelectedDocumentId}",
+                items,
+                SelectedEntryId);
 
             if (_addEntryBtnLabel != null)
             {
@@ -4199,22 +4437,23 @@ namespace TacSim.UI
             }
         }
 
-        private void OnEntryButtonClicked(int idx)
-        {
-            if (idx < 0 || idx >= _entryButtonIds.Count) return;
-            SelectedEntryId = _entryButtonIds[idx];
-            if (ActiveTab == ContentStudioTab.Workspace)
-                RequestRead(SelectedEntryId);
-            else
-                RefreshInspector();
-        }
-
         private void RefreshInspector()
         {
             if (_inspectorTitleText == null || _inspectorSummaryText == null) return;
 
             if (_relocateToggleBtn != null)
                 _relocateToggleBtn.gameObject.SetActive(ActiveTab == ContentStudioTab.Npcs && !string.IsNullOrEmpty(SelectedEntryId));
+            RefreshWorkspaceFileButtons();
+            if (_showVisualsBtn != null)
+            {
+                bool corridor = ActiveTab == ContentStudioTab.Corridor;
+                bool hidden = corridor
+                    ? !ShowCorridorVisuals
+                    : (ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) && !ShowQuestNpcGraph;
+                _showVisualsBtn.gameObject.SetActive(hidden);
+                _showVisualsLabel.text = corridor ? "Map View" : "Graph View";
+                SetRect(_inspectorTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(hidden ? 0.50f : 0.72f, 1f), new Vector2(0f, -28f), Vector2.zero);
+            }
 
             // B-147: mask PR Bearer Token as Password on Workspace tab, Standard on all other tabs.
             if (_fieldCInput != null)
@@ -4370,6 +4609,7 @@ namespace TacSim.UI
                 {
                     if (_componentStudioView != null)
                     {
+                        _componentStudioView.DoctrineSources = StagedDoctrineSources();
                         _componentStudioView.Refresh(
                             ActiveDocument, SelectedEntryId, Catalog, GunsForViews(),
                             TacSimStagedCatalogOverlayModel.HullUnits(Workspace.GetAllFiles(), Catalog));
@@ -4523,28 +4763,17 @@ namespace TacSim.UI
             return long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) ? v : fallback;
         }
 
-        private void EnsurePooledButtons(
-            Transform parent,
-            List<Button> buttons,
-            List<Text> labels,
-            List<string> ids,
-            int needed,
-            Action<int> onClick)
+        // A list that fills its pane below `top`, with its filter box above it.
+        private TacSimStudioScrollList CreateScrollList(Transform pane, string name, float top, Action<string> onPick)
         {
-            while (buttons.Count < needed)
-            {
-                int idx = buttons.Count;
-                var btn = CreateButton(parent, string.Empty, new Color(0.09f, 0.13f, 0.20f), () => onClick(idx), tintViaColorBlock: false);
-                var txt = btn.GetComponentInChildren<Text>();
-                if (txt != null)
-                {
-                    txt.alignment = TextAnchor.MiddleLeft;
-                    txt.fontSize = 11;
-                }
-                buttons.Add(btn);
-                labels.Add(txt);
-                ids.Add(string.Empty);
-            }
+            var filter = CreateInputField(pane, name + "Filter", string.Empty, false);
+            SetRect(filter.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(6f, top - 24f), new Vector2(-6f, top));
+            var view = CreatePanel(pane, name, Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, top - 28f), Color.clear);
+            return new TacSimStudioScrollList(
+                view,
+                filter,
+                (rows, onClick) => CreateButton(rows, string.Empty, new Color(0.09f, 0.13f, 0.20f), onClick, tintViaColorBlock: false),
+                onPick);
         }
 
         private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)

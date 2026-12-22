@@ -143,8 +143,8 @@ namespace TacSim.Tests
             TacSimContentWizardModel.BuildNewComponentDraft("rail_75", "75 mm railgun", name));
 
         /// <summary>
-        /// Press the modal's `New Wizard` button on the corridor tab. The catalog lists the ports in the
-        /// server's order, a mining site first.
+        /// Press the modal's `New Wizard` button on the corridor tab and send its form. The catalog lists
+        /// the ports in the server's order, a mining site first.
         /// </summary>
         private static WizardResult PressNewWizardOnTheCorridorTab()
         {
@@ -176,6 +176,7 @@ namespace TacSim.Tests
                     var label = button.GetComponentInChildren<Text>(true);
                     if (label != null && label.text == "New Wizard") button.onClick.Invoke();
                 }
+                TacSimStudioWindowTests.FillWizardForm(go, "Custom Factor 4", "custom_factor_4");
 
                 WizardGeneratedFile Staged(string id)
                 {

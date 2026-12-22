@@ -929,6 +929,10 @@ namespace TacSim.UI
                 };
                 _files[id] = entry;
             }
+            else if (string.IsNullOrEmpty(entry.BaselinePrettyJson) && baselineDoc != null)
+            {
+                entry.BaselinePrettyJson = baselineDoc.ToPrettyJson();
+            }
             Touch(id);
             if (!string.IsNullOrEmpty(repoPath))
                 entry.RepoPath = repoPath;
@@ -990,8 +994,8 @@ namespace TacSim.UI
         /// <summary>
         /// Take the server's answer to a check. If the author has edited the pack since
         /// <paramref name="sentRevision"/>, the answer is about older text, so it is dropped and the
-        /// pack stays unsigned. <paramref name="baselineDoc"/> is what a pack that was not staged
-        /// before was loaded as. Returns whether the answer was taken.
+        /// pack stays unsigned. A pack that is not staged has no edits, and checking it stages
+        /// nothing. Returns whether the answer was taken.
         /// </summary>
         public bool MarkChecked(
             string id,
@@ -1000,22 +1004,10 @@ namespace TacSim.UI
             string digest,
             IReadOnlyList<string> refusals,
             IReadOnlyList<CascadePackEntry> cascade,
-            long sentRevision,
-            JsonNode baselineDoc = null)
+            long sentRevision)
         {
             if (string.IsNullOrWhiteSpace(id) || sentRevision != RevisionOf(id)) return false;
-            if (!_files.TryGetValue(id, out StagedContentFile entry))
-            {
-                // A refused pack that was not edited comes back without a text, so there is none to stage.
-                if (signedDoc == null) return true;
-                entry = new StagedContentFile
-                {
-                    Id = id,
-                    RepoPath = repoPath ?? string.Empty,
-                    BaselinePrettyJson = baselineDoc != null ? baselineDoc.ToPrettyJson() : string.Empty,
-                };
-                _files[id] = entry;
-            }
+            if (!_files.TryGetValue(id, out StagedContentFile entry)) return true;
             if (ServerPathApplies(entry, repoPath))
                 entry.RepoPath = repoPath;
             entry.Refusals.Clear();
@@ -1273,6 +1265,17 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(id) || !_files.Remove(id)) return false;
             Touch(id);
             return true;
+        }
+
+        /// <summary>Take a staged file out when its text is that of its baseline. Returns whether it was.</summary>
+        public bool RemoveIfUnchanged(string id)
+        {
+            var staged = Get(id);
+            if (staged == null || string.IsNullOrEmpty(staged.BaselinePrettyJson)) return false;
+            return string.Equals(
+                TacSimContentPrCoordinator.FormatStagedFileContent(staged.RepoPath, staged.SignedDoc ?? staged.CurrentDoc),
+                TacSimContentPrCoordinator.FormatBaselineContent(staged.RepoPath, staged.BaselinePrettyJson),
+                StringComparison.Ordinal) && Remove(id);
         }
 
         public void Clear()
