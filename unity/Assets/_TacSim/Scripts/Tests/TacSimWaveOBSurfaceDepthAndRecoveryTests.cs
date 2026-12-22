@@ -19,6 +19,8 @@ namespace TacSim.Tests
             Assert.AreEqual("+tv/1 mine 8", TacSimEconomyParsers.FormatSurfaceTargetedMineCommand(1, "auto", 12, false));
             Assert.AreEqual("+tv/2 plan C117,C118,B family=volatiles go",
                 TacSimEconomyParsers.FormatSurfaceRoutePlanCommand(2, new[] { "c117", "C118", "c117", "b" }, "volatiles", true));
+            Assert.AreEqual("+tv/1 plan C117 go",
+                TacSimEconomyParsers.FormatSurfaceRoutePlanCommand(1, new[] { "C117", "C-NW" }, "auto", true));
             Assert.AreEqual("+tv/3 plan show", TacSimEconomyParsers.FormatSurfacePlanShowCommand(3));
             Assert.AreEqual("+tv/1 launch mind=filed:kestrel_1 org=house_kestrel go",
                 TacSimEconomyParsers.FormatSurfaceMindLaunchCommand(1, "filed:kestrel_1", "house_kestrel", true));

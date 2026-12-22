@@ -92,7 +92,7 @@ namespace TacSim.Tests
             var bayReport = TacSimEconomyParsers.ParseBayLines(new[]
             {
                 "Phoenix (#77) stands in a workshop.",
-                "Condition: damaged.",
+                "Condition: operational.",
                 "armor hull  400.00cr  2h00",
                 "mend reactor  650.00cr  3h30",
                 "unjam autocannon  150.00cr  0h30",
@@ -132,7 +132,7 @@ namespace TacSim.Tests
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
                 {
                     "Phoenix (#77) stands in a workshop.",
-                    "Condition: damaged.",
+                    "Condition: operational.",
                     "armor hull  400.00cr  2h00",
                     "mend reactor  650.00cr  3h30",
                     "unjam autocannon  150.00cr  0h30"

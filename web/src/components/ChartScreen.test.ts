@@ -303,6 +303,7 @@ describe("ChartScreen quest destination guidance", () => {
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     const focusComposer = vi.fn();
 
     // 1. Step 3 with fuel & stores OK but 0/5 metals -> [CHECK BEFORE UNDOCK] with ✗ metals 0/5

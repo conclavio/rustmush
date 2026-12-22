@@ -1399,9 +1399,10 @@ export class GameApp {
       }
     } else if (d.feed === TV_STATUS_FEED) {
       // A rig's projection changed (doc 20 cut SM.9, decision D13): the quarry, when it is
-      // the screen, pulls the site map again; anywhere else the cue is dropped.
-      if (d.kind === "keyframe" && this.screens.active === QUARRY_SCREEN.def.id) {
-        this.refreshQuarrySite();
+      // the screen, pulls the site map again. The quests read whether the rig is home.
+      if (d.kind === "keyframe") {
+        this.quests.observeRigStatus(d.data);
+        if (this.screens.active === QUARRY_SCREEN.def.id) this.refreshQuarrySite();
       }
     } else if (d.feed === REPLAY_FEED) {
       // A finished match (16b cut I.2; 16c N9): the pushed grid opens it, the
@@ -3928,19 +3929,23 @@ export class GameApp {
 
   // -- mail ---------------------------------------------------------------
 
-  /** Switch the panel (and the server-side current folder) to `name`. */
+  /** The server drops an open void offer at any command, so the offer closes here with it. */
+  #sendMailLine(line: string): void {
+    if (this.client.sendLine(line)) this.tacsim.closeVoidOffer();
+  }
+
+  /** Switch the panel (and the server-side current folder, which a typed `@mail <n>` counts in) to `name`. */
   mailSwitchFolder(name: string): void {
-    // `@mail <n>` ordinals resolve against the server-side current folder,
-    // so the panel switches it first (mush-mail/src/query.rs).
-    this.client.sendLine(`@mail/folder ${name}`);
+    this.#sendMailLine(`@mail/folder ${name}`);
     this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: name } });
   }
 
-  /** Open one message: the body renders in scrollback (classic), then the
-   * panel refreshes so the read-marker shows. */
-  mailOpen(index: number): void {
-    this.scrollback.pushText("ev-echo", `> @mail ${index}`);
-    this.client.sendLine(`@mail ${index}`);
+  /** Open one message by its id, which holds whatever folder the server has selected: the body
+   * renders in scrollback (classic), then the panel refreshes so the read-marker shows. */
+  mailOpen(id: number): void {
+    const line = `@mail id:${id}`;
+    this.scrollback.pushText("ev-echo", `> ${line}`);
+    this.#sendMailLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);
@@ -3952,7 +3957,7 @@ export class GameApp {
     const clean = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
     const line = `@mail/quick ${clean(to)}=${clean(subject)}/${clean(body)}`;
     this.scrollback.pushText("ev-echo", `> ${line}`);
-    this.client.sendLine(line);
+    this.#sendMailLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);

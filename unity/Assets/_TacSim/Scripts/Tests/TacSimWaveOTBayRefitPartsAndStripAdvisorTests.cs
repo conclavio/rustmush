@@ -52,7 +52,7 @@ namespace TacSim.Tests
         private static readonly string[] CrippledBayLines =
         {
             "Vanguard (#88) stands in a workshop.",
-            "Condition: crippled.",
+            "Condition: wreck.",
             "hull  damaged  120/400",
             "      laser_mount  damaged",
             "      thermal_sight  intact",
@@ -114,7 +114,7 @@ namespace TacSim.Tests
             var lightBay = TacSimEconomyParsers.ParseBayLines(new[]
             {
                 "Vanguard (#88) stands in a workshop.",
-                "Condition: damaged.",
+                "Condition: operational.",
                 "hull  damaged  360/400",
                 "      cannon_105  intact",
                 "armor hull  500.00cr  1h00"

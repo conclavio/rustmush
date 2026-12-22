@@ -1,6 +1,9 @@
 // Doc 48 (`EX.1`–`EX.8`, `PL.1`–`PL.9`) Economy, 24-Week Price History, Open Jobs,
 // Shipyards, Works, Bay & Parts Market helpers for the Web Corridor Port UI.
 
+import { isValidSurfacePlanAddress } from "../quarry";
+import type { QuestRefitHoldReadiness } from "../stores/quests.svelte";
+
 export interface EconomyGoodOption {
   code: string;
   label: string;
@@ -4640,8 +4643,8 @@ export function evaluateCoopDrydockReadiness(params: {
   hullUnit?: string | null;
   hullDocked: boolean;
   voyageUnderWay: boolean;
-  cargoKg: number;
-  provisionsCrewDays: number;
+  /** The quest strip's own reading of the hold. */
+  hold: Pick<QuestRefitHoldReadiness, "cargoEmpty" | "cargoKg"> | null;
   bayReport?: ParsedBayReport | null;
 }): CoopDrydockReadiness {
   const cls = `${params.hullClass ?? ""} ${params.hullUnit ?? ""}`.trim().toLowerCase();
@@ -4655,8 +4658,7 @@ export function evaluateCoopDrydockReadiness(params: {
   }
 
   const dockedOk = params.hullDocked && !params.voyageUnderWay;
-  const cargoOk = Math.max(0, params.cargoKg) <= 0;
-  const storesOk = Math.max(0, params.provisionsCrewDays) <= 0;
+  const cargoOk = params.hold?.cargoEmpty ?? true;
   const noOpenOrder = params.bayReport?.activeOrderStatus !== "open";
   const undamaged = !params.bayReport?.hasDamage;
   const checks: CoopDrydockCheck[] = [
@@ -4668,12 +4670,7 @@ export function evaluateCoopDrydockReadiness(params: {
     {
       label: "Cargo Hold Empty",
       ok: cargoOk,
-      detail: cargoOk ? "0 t cargo (propellant tank allowed)" : `${(params.cargoKg / 1000).toFixed(1)} t cargo must be cleared`,
-    },
-    {
-      label: "Provisions Empty",
-      ok: storesOk,
-      detail: storesOk ? "0 d crew stores" : `${Math.round(params.provisionsCrewDays)} d provisions must be cleared`,
+      detail: cargoOk ? "0 t cargo (tank and stores stay aboard)" : `${((params.hold?.cargoKg ?? 0) / 1000).toFixed(1)} t cargo must be cleared`,
     },
     {
       label: "Bay Clear & Sound",
@@ -4752,6 +4749,11 @@ export function foldBayLines(current: readonly string[], rawLine: string): strin
   }
 
   return null;
+}
+
+/** The server calls a sound section or component `intact`. */
+export function isSoundCondition(condition: string): boolean {
+  return condition === "intact" || condition === "nominal";
 }
 
 /**
@@ -5045,13 +5047,10 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
     }
   }
 
+  // The refit's own test reads sections, parts and repairs. The condition word says what the hull can do.
   rep.hasDamage =
-    (rep.conditionState !== null &&
-      rep.conditionState !== "nominal" &&
-      rep.conditionState !== "intact" &&
-      rep.conditionState !== "ok") ||
-    rep.sections.some((s) => s.current < s.max || (s.condition !== "nominal" && s.condition !== "intact")) ||
-    rep.components.some((c) => c.condition !== "nominal" && c.condition !== "intact") ||
+    rep.sections.some((s) => s.current < s.max || !isSoundCondition(s.condition)) ||
+    rep.components.some((c) => !isSoundCondition(c.condition)) ||
     rep.quotedJobs.some((j) => j.kind !== "rearm" && j.kind !== "recharge");
   rep.hasShortAmmo =
     rep.components.some((c) => c.ammoCurrent !== null && c.ammoMax !== null && c.ammoCurrent < c.ammoMax) ||
@@ -7400,7 +7399,10 @@ export function formatSurfaceTargetedMineCommand(
   return parts.join(" ");
 }
 
-/** Wave OB: `+tv/<n> plan <targets> [family=<good>] [go]` — multi-pocket/block route plan. */
+/**
+ * Wave OB: `+tv/<n> plan <targets> [family=<good>] [go]` — multi-pocket/block route plan.
+ * One field name in the list would make the server refuse all of it, so only addresses go in.
+ */
 export function formatSurfaceRoutePlanCommand(
   rigSlot: number | null | undefined,
   targets: readonly string[],
@@ -7411,8 +7413,8 @@ export function formatSurfaceRoutePlanCommand(
   const cleanTargets: string[] = [];
   const seen = new Set<string>();
   for (const raw of targets) {
-    const tok = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "");
-    if (!tok || seen.has(tok)) continue;
+    const tok = raw.trim().toUpperCase();
+    if (!isValidSurfacePlanAddress(tok) || seen.has(tok)) continue;
     seen.add(tok);
     cleanTargets.push(tok);
   }

@@ -1177,11 +1177,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     }
     await tick();
 
-    // Header + all 24 IC weeks survive inside both marketHistoryLines (clients:G5) and modalLog!
+    // Header + all 24 IC weeks survive inside marketHistoryLines (clients:G5). The desk asked for them,
+    // so the strip of answers leaves them out.
     const parsedHistory = parseMarketHistoryLines(app.tacsim.marketHistoryLines);
     expect(parsedHistory.goodLabel).toBe("Volatiles");
     expect(parsedHistory.rowsNewestFirst).toHaveLength(24);
-    expect(parseMarketHistoryLines(app.tacsim.modalLog).rowsNewestFirst).toHaveLength(24);
+    expect(app.tacsim.modalLog).toEqual([]);
     expect(screen.getByText(/101\.00 – 124\.00/)).toBeTruthy();
 
     // 2. C-21, H-42 & G6: Switch to Jobs & Crew tab & verify Crew Terms, disabled empty haul, Survey preview+confirm, and Escort `#99`
@@ -1466,7 +1467,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     let bayLines: string[] = [];
     for (const raw of [
       "Salt Moth (#99) stands in a workshop.",
-      "  Condition: damaged.",
+      "  Condition: operational.",
       "    hull_front                   damaged       40/100",
       "      autocannon_30mm            nominal 120/200 rounds",
       "      drive_core                 damaged",
@@ -1480,7 +1481,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bay.hasReport).toBe(true);
     expect(bay.hullName).toBe("Salt Moth");
     expect(bay.hullRef).toBe("#99");
-    expect(bay.conditionState).toBe("damaged");
+    expect(bay.conditionState).toBe("operational");
     expect(bay.sections).toHaveLength(1);
     expect(bay.sections[0]?.pct).toBe(40);
     expect(bay.components).toHaveLength(2);
@@ -1704,7 +1705,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     let bayLines: string[] = [];
     for (const raw of [
       "Salt Moth (#99) stands in a workshop.",
-      "  Condition: damaged.",
+      "  Condition: operational.",
       "    hull_front damaged 40/100",
     ]) {
       bayLines = foldBayLines(bayLines, raw) ?? bayLines;
@@ -2482,6 +2483,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+tv/2 plan C117,C118,B family=volatiles go",
     );
     expect(formatSurfaceRoutePlanCommand(1, [], "metals", true)).toBe("");
+    // B-130: the server takes blocks and pockets, and one field name would sink the whole plan.
+    expect(formatSurfaceRoutePlanCommand(1, ["C117", "C-NW"], "auto", true)).toBe("+tv/1 plan C117 go");
+    expect(formatSurfaceRoutePlanCommand(1, ["C-NW"], "auto", true)).toBe("");
     expect(formatSurfacePlanShowCommand(3)).toBe("+tv/3 plan show");
     expect(formatSurfaceMindLaunchCommand(1, "filed:kestrel_1", "house_kestrel", true)).toBe(
       "+tv/1 launch mind=filed:kestrel_1 org=house_kestrel go",
@@ -3520,7 +3524,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const bayReport = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "armor hull  400.00cr  2h00",
       "mend reactor  650.00cr  3h30",
       "unjam autocannon  150.00cr  0h30",
@@ -3799,7 +3803,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const bayReport = parseBayLines([
       "Vanguard (#88) stands in a workshop.",
-      "Condition: crippled.",
+      "Condition: wreck.",
       "hull  damaged  120/400",
       "      laser_mount  damaged",
       "      thermal_sight  intact",
@@ -3871,7 +3875,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Lightly damaged hull -> repair worthwhile!
     const lightBay = parseBayLines([
       "Vanguard (#88) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "hull  damaged  360/400",
       "      cannon_105  intact",
       "armor hull  500.00cr  1h00",
@@ -3946,7 +3950,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const bayReport = parseBayLines([
       "Vanguard (#88) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "hull  intact  400/400",
       "      cannon_105  intact  15/40 rounds",
       "      coax_mg  intact  1250/2000 rounds",
@@ -4197,7 +4201,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const bayReport = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "hull  damaged  300/400",
       "      cannon_105  intact  10/40 rounds",
       "armor hull  400.00cr  2h00",
@@ -4619,7 +4623,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ]);
     const bayReport = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "hull  damaged  300/400",
       "      cannon_105  intact  10/40 rounds",
       "armor hull  400.00cr  2h00",
@@ -4692,7 +4696,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // No bale and 0 stowed spares -> stock_bale with quote commands for 2t alloys & 1t parts!
     const cleanBay = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
-      "Condition: intact.",
+      "Condition: operational.",
       "Nothing needs doing.",
     ]);
     const stockPlan = buildFieldRepairBalePlanner(cleanBay, trade, "#77");
@@ -4705,7 +4709,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Intact ship with an opened unused bale -> return_bale with +bay/return #77!
     const baleBay = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
-      "Condition: intact.",
+      "Condition: operational.",
       "Her bale after it: 1500 kg of alloys and 500 kg of fittings left.",
     ]);
     const returnPlan = buildFieldRepairBalePlanner(baleBay, trade, "#77");
@@ -4812,14 +4816,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wrkPlan.refreshWrecksCommand).toBe("@salvage/status");
   });
 
+  it("reads the server's report of a sound hull as sound, and lets the yard refit her (B-034)", () => {
+    // The lines of `bay_work/command.rs` for a hull that needs nothing.
+    const bay = parseBayLines([
+      "Salt Moth (#99) stands in a workshop.",
+      "  Condition: operational.",
+      "    hull                         intact       100/100",
+      "      drive                      intact",
+      "  Nothing needs doing.",
+      "  Your right: title (everything).",
+    ]);
+    expect(bay.hasDamage).toBe(false);
+    const refit = (bayReport: ReturnType<typeof parseBayLines>) =>
+      evaluateCoopDrydockReadiness({
+        hullClass: "dray",
+        hullDocked: true,
+        voyageUnderWay: false,
+        hold: { cargoEmpty: true, cargoKg: 0 },
+        bayReport,
+      }).canRefitProspector;
+    expect(refit(bay)).toBe(true);
+    // A damaged section stops the refit, whatever the condition word says.
+    const hurt = parseBayLines(["  Condition: operational.", "    hull                         damaged       40/100"]);
+    expect(hurt.hasDamage).toBe(true);
+    expect(refit(hurt)).toBe(false);
+  });
+
   it("Wave PG: evaluates Dray <-> Prospector variant refit gates/ROI and carrier journey departure preflight", () => {
     const drydock = evaluateCoopDrydockReadiness({
       hullClass: "dray",
       hullUnit: "tacsim.unit.dray",
       hullDocked: true,
       voyageUnderWay: false,
-      cargoKg: 0,
-      provisionsCrewDays: 0,
+      hold: { cargoEmpty: true, cargoKg: 0 },
       bayReport: null,
     });
     const mockMining = {
@@ -4939,7 +4968,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     };
     const bay = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "hull  damaged  60/100",
       "Her bale after it: 0 kg of alloys and 500 kg of fittings left.",
     ]);
@@ -5095,7 +5124,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Bay repair cashflow sequencer: flight-critical first, skips missing-part jobs, caps at cash limit
     const bay = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "hull  damaged  60/100",
       "rebuild hull  400.00cr  2h00",
       "mend drive  300.00cr  1h30",
@@ -5128,7 +5157,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Workshop quotes 420.00cr (42,000 minor) => 1.75x (1750 permille) High Markup!
     const highMarkupBay = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "hull  damaged  60/100",
       "      thruster  damaged",
       "mend hull  120.00cr  1h00",
@@ -5678,7 +5707,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "Charter: in force.",
       "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
     ]);
-    const bay = parseBayLines(["Phoenix (#77) stands in a workshop.", "Condition: sound."]);
+    const bay = parseBayLines(["Phoenix (#77) stands in a workshop.", "Condition: operational."]);
     const blocked = buildHullResaleReadinessAdvisor(
       {
         venueId: "ceres",

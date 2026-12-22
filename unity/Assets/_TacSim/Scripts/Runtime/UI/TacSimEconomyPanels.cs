@@ -7503,55 +7503,6 @@ namespace TacSim.UI
         }
         public bool WaitsForSecondPress => _twice.Waits;
 
-        public bool IsAnyInputFocused =>
-            (_jobIdInput != null && _jobIdInput.isFocused) ||
-            (_surveyIdInput != null && _surveyIdInput.isFocused) ||
-            (_haulQtyInput != null && _haulQtyInput.isFocused) ||
-            (_haulFeeInput != null && _haulFeeInput.isFocused) ||
-            (_workOrderIdInput != null && _workOrderIdInput.isFocused) ||
-            (_bayHullInput != null && _bayHullInput.isFocused) ||
-            (_debtIdInput != null && _debtIdInput.isFocused) ||
-            (_postTargetInput != null && _postTargetInput.isFocused) ||
-            (_postPriceInput != null && _postPriceInput.isFocused) ||
-            (_postDaysInput != null && _postDaysInput.isFocused) ||
-            (_treasuryFromInput != null && _treasuryFromInput.isFocused) ||
-            (_treasuryToInput != null && _treasuryToInput.isFocused) ||
-            (_treasuryAmountInput != null && _treasuryAmountInput.isFocused) ||
-            (_treasuryAssetOrForInput != null && _treasuryAssetOrForInput.isFocused) ||
-            (_treasuryReasonInput != null && _treasuryReasonInput.isFocused) ||
-            (_custodyObjInput != null && _custodyObjInput.isFocused) ||
-            (_custodyPrincipalInput != null && _custodyPrincipalInput.isFocused) ||
-            (_custodyDetailInput != null && _custodyDetailInput.isFocused) ||
-            (_custodyUpkeepInput != null && _custodyUpkeepInput.isFocused) ||
-            (_custodyVaultInput != null && _custodyVaultInput.isFocused) ||
-            (_grantUnitInput != null && _grantUnitInput.isFocused) ||
-            (_grantCharInput != null && _grantCharInput.isFocused) ||
-            (_facTermsIdInput != null && _facTermsIdInput.isFocused) ||
-            (_facTermsMarginInput != null && _facTermsMarginInput.isFocused) ||
-            (_woPackInput != null && _woPackInput.isFocused) ||
-            (_woRecipeInput != null && _woRecipeInput.isFocused) ||
-            (_woFacilityInput != null && _woFacilityInput.isFocused) ||
-            (_woQtyInput != null && _woQtyInput.isFocused) ||
-            (_woAccountInput != null && _woAccountInput.isFocused) ||
-            (_woSourceVaultInput != null && _woSourceVaultInput.isFocused) ||
-            (_woDestVaultInput != null && _woDestVaultInput.isFocused) ||
-            (_woBeneficiaryInput != null && _woBeneficiaryInput.isFocused) ||
-            (_woRestampPolicyInput != null && _woRestampPolicyInput.isFocused) ||
-            (_extPlaceInput != null && _extPlaceInput.isFocused) ||
-            (_extDepositInput != null && _extDepositInput.isFocused) ||
-            (_extEndpointInput != null && _extEndpointInput.isFocused) ||
-            (_extClaimIdInput != null && _extClaimIdInput.isFocused) ||
-            (_extIssuerInput != null && _extIssuerInput.isFocused) ||
-            (_extPrincipalInput != null && _extPrincipalInput.isFocused) ||
-            (_extContractInput != null && _extContractInput.isFocused) ||
-            (_wreckIdInput != null && _wreckIdInput.isFocused) ||
-            (_wreckFromEpInput != null && _wreckFromEpInput.isFocused) ||
-            (_wreckLotIdInput != null && _wreckLotIdInput.isFocused) ||
-            (_wreckToEpInput != null && _wreckToEpInput.isFocused) ||
-            (_invLedgerEpInput != null && _invLedgerEpInput.isFocused) ||
-            (_shipMindLicInput != null && _shipMindLicInput.isFocused) ||
-            (_shipMindOrgInput != null && _shipMindOrgInput.isFocused);
-
         public static bool IsValidHullDbref(string candidate)
         {
             return !string.IsNullOrWhiteSpace(candidate) && RxHullDbref.IsMatch(candidate.Trim());
@@ -17358,7 +17309,7 @@ namespace TacSim.UI
                         var comp = bay.Components[ci];
                         string ammoStr = comp.HasAmmo ? $" · {comp.AmmoCurrent}/{comp.AmmoMax} rds" : string.Empty;
                         var ccRow = CreateCardRow(_industryOrderCardsRoot, $"BayComp_{ci}",
-                            comp.Condition != "nominal" ? new Color(0.28f, 0.18f, 0.10f, 0.92f) : new Color(0.08f, 0.16f, 0.24f, 0.92f), 28f);
+                            !TacSimEconomyParsers.IsSoundCondition(comp.Condition) ? new Color(0.28f, 0.18f, 0.10f, 0.92f) : new Color(0.08f, 0.16f, 0.24f, 0.92f), 28f);
                         var cLbl = CreateText(ccRow.transform, $"  [COMP] {comp.Name} ({comp.Condition}){ammoStr}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                         SetRect(cLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-116f, -2f));
                         if (bay.InWorkshop && !bay.IsScrapped)
@@ -28957,7 +28908,7 @@ namespace TacSim.UI
             le.preferredWidth = 76f;
             le.flexibleWidth = 0.35f;
 
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 12, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.5f, 0.62f, 0.72f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
             var val = CreateText(go.transform, defaultVal, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);

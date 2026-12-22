@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import QuarryScreen from "./QuarryScreen.svelte";
@@ -122,6 +123,7 @@ describe("QuarryScreen's side pane", () => {
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -387,6 +389,7 @@ describe("QuarryScreen's side pane", () => {
     const quarry = new QuarryStore();
     quarry.rig = 1;
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -976,6 +979,7 @@ describe("QuarryScreen's side pane", () => {
             scanDone: Boolean(opts.mineDone),
             soundDone: Boolean(opts.mineDone),
             mineDone: Boolean(opts.mineDone),
+            recoverRig: Boolean(opts.mineDone),
           },
           activeDestinationPort: opts.mineDone
             ? { questTitle: "Surface Prospecting", portId: "ceres", portLabel: "Ceres Freeport" }
@@ -2063,6 +2067,41 @@ describe("QuarryScreen's side pane", () => {
     await fireEvent.click(autoBtn);
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 plan C,D family=strategic go");
     r.unmount();
+  });
+
+  it("B-130: a field cannot join a route plan, and the queue does not follow the player to another rig", async () => {
+    const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+    const rig = (slot: number) => ({ slot, mark: `#${slot}`, cell: [2, slot], charge_pct: 90, hopper: "0 of 6 t", act: null, leg: null, line: `${slot} ok`, run: null, queued: null, plan: null });
+    rawSite.site.addressed = 1;
+    rawSite.site.rigs = [rig(1), rig(2)];
+    rawSite.site.readings = [
+      { target: "C117", cell: [4, 4], m: 80, dir: "NE", line: "C117  80m NE   strategic_ore rich" },
+      { target: "C-NW", cell: [5, 5], m: 140, dir: "E", line: "C-NW  140m E   strategic_ore rich" },
+    ];
+    const quarry = new QuarryStore();
+    quarry.applySite(rawSite, Date.now());
+    const app = {
+      quarry,
+      focusComposer: vi.fn(),
+      refreshQuarry: vi.fn(),
+      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: false,
+        spaceFire: { hullPct: 100 },
+        ambient: { docked: true, settledPad: true },
+        trade: { venueId: "ceres", voyage: null },
+        miningClaimLines: [],
+      },
+    } as unknown as GameApp;
+    render(QuarryScreen, { props: { app } });
+    const plan = screen.getAllByRole("button", { name: "+Plan" });
+    expect(plan).toHaveLength(1);
+    await fireEvent.click(plan[0]!);
+    expect(screen.getByLabelText("queued surface route plan").textContent).toContain("Plan (1): C117");
+    quarry.stepRig();
+    await tick();
+    expect(screen.queryByLabelText("queued surface route plan")).toBeNull();
   });
 
   it("Wave NN: Claims portfolio steps multi-claim Renew Ready, adds Work Floor navigator guarded while under way, and requires 2-click Release confirmation", async () => {

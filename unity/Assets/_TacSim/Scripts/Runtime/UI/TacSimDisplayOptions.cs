@@ -82,9 +82,6 @@ namespace TacSim.UI
         public event Action OnArenaVfxPreferencesChanged;
 
         public bool IsOpen => _modalOverlay != null && _modalOverlay.activeSelf;
-        public bool IsAnyInputFocused =>
-            (_customWidthInput != null && _customWidthInput.isFocused) ||
-            (_customHeightInput != null && _customHeightInput.isFocused);
         public int SelectedUiScalePct => _selectedUiScalePct;
         public TacSimResolutionChoice SelectedResolutionForTests => GetSelectedResolution();
         public TacSimOptionsTab ActiveTab { get; private set; } = TacSimOptionsTab.Display;
@@ -1268,7 +1265,7 @@ namespace TacSim.UI
 
         private InputField CreateNumericInputField(Transform parent, string placeholderText, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
         {
-            var go = new GameObject("Input_" + placeholderText, typeof(RectTransform), typeof(Image), typeof(InputField));
+            var go = new GameObject("Input_" + placeholderText, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
             SetRect(go.GetComponent<RectTransform>(), anchorMin, anchorMax, offsetMin, offsetMax);
             var img = go.GetComponent<Image>();
@@ -1280,7 +1277,7 @@ namespace TacSim.UI
             var txt = CreateText(go.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
 
-            var input = go.GetComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             input.targetGraphic = img;
             input.placeholder = ph;
             input.textComponent = txt;

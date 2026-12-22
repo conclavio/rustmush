@@ -3,10 +3,10 @@
 // live `mail_notice` envelopes.
 //
 // Reading a message is NOT a query (it mutates: marks Read) — the panel
-// submits the ordinary `Line("@mail <n>")`; the body renders in scrollback
+// submits the ordinary `Line("@mail id:<id>")`; the body renders in scrollback
 // exactly as over SSH, and the panel re-requests its list afterwards.
-// `index` is the `@mail <n>` ordinal within the player's CURRENT server-side
-// folder, so switching folders sends `@mail/folder <name>` first.
+// `index` is the ordinal within the listed folder. A typed `@mail <n>` counts in
+// the server's CURRENT folder, so a pick here sends `@mail/folder <name>` too.
 
 export interface MailFolder {
   name: string;
@@ -25,7 +25,7 @@ export interface MailEntry {
    * (`each_key_duplicate`). Mirrors ScrollbackStore's `id`.
    */
   rowId: number;
-  /** 1-based `@mail <n>` ordinal within the listed folder. */
+  /** 1-based ordinal within the listed folder. */
   index: number;
   id: number;
   from: { id: string; name: string };

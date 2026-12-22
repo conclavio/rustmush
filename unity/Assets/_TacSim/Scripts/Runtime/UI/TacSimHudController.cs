@@ -185,25 +185,9 @@ namespace TacSim.UI
         {
             get
             {
-                var term = ResolveActiveMindTerminal();
                 var studio = ResolveActiveContentStudio();
-                return (_chatInput != null && _chatInput.isFocused) ||
-                       (_commsSearchInput != null && _commsSearchInput.isFocused) ||
-                       (_exchangeSearchInput != null && _exchangeSearchInput.isFocused) ||
-                       (_npcSayInput != null && _npcSayInput.isFocused) ||
-                       (_sailingLegQtyInput != null && _sailingLegQtyInput.isFocused) ||
-                       (_sailingLegLimitInput != null && _sailingLegLimitInput.isFocused) ||
-                       (CommandPalette != null && CommandPalette.IsSearchFocused) ||
-                       (KeybindHelp != null && KeybindHelp.IsAnyInputFocused) ||
-                       (SocialModal != null && SocialModal.IsAnyInputFocused) ||
-                       (SceneIntelModal != null && SceneIntelModal.IsAnyInputFocused) ||
-                       (InventoryModal != null && InventoryModal.IsAnyInputFocused) ||
-                       (EconomyPanels != null && EconomyPanels.IsAnyInputFocused) ||
-                       (DisplayOptions != null && DisplayOptions.IsAnyInputFocused) ||
-                       (BugReportModal != null && BugReportModal.IsAnyInputFocused) ||
-                       (term != null && term.HasFocusedInput) ||
+                return TacSimTextFields.AnyFocused ||
                        (studio != null && studio.HasFocusedInput) ||
-                       (Application.isPlaying && TacSimMindTerminal.IsAnyInputFocused) ||
                        (Application.isPlaying && TacSimContentStudioModal.IsAnyInputFocused) ||
                        (_loginPanel != null && _loginPanel.activeSelf);
             }
@@ -3585,7 +3569,9 @@ namespace TacSim.UI
             SetLoginStatus($"Authenticated as <b>{MushProtocol.EscapeUnityRichText(session.Account)}</b> ({session.Characters.Count} characters available).");
         }
 
-        private void SelectAvatar(PlayerAvatarPreset preset)
+        internal PlayerAvatarPreset LoginAvatarPick => _selectedAvatar;
+
+        internal void SelectAvatar(PlayerAvatarPreset preset)
         {
             _selectedAvatar = preset;
             for (int i = 0; i < _avatarButtons.Count; i++)
@@ -6031,7 +6017,7 @@ namespace TacSim.UI
             if (QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining) && mining.MineDone)
             {
                 int oreQty = _boundTradeState.GetHoldCommodityQuantity(mining.TargetOreSlug);
-                needsRigRecovery = oreQty == 0;
+                needsRigRecovery = mining.RecoverRig && oreQty == 0;
                 oreHoldReady = oreQty > 0;
             }
         }
@@ -11669,7 +11655,7 @@ namespace TacSim.UI
         {
             var go = CreatePanel(parent, "InputField", anchorMin, anchorMax, offsetMin, offsetMax, new Color(0.08f, 0.13f, 0.20f, 0.95f));
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.08f, 0.13f, 0.20f, 0.95f));
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
 
             var ph = CreateText(go.transform, placeholder, 13, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.5f, 0.62f, 0.72f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));

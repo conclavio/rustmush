@@ -10,6 +10,7 @@ import type { GameApp } from "$lib/game.svelte";
 import { QuestsStore, preflightTag } from "$lib/stores/quests.svelte";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
+import { RULES_CARDS } from "$lib/tacsim/rulesCards";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
 
 const quote = (
@@ -121,6 +122,27 @@ async function openAdvisor(onCmd = vi.fn()): Promise<ReturnType<typeof vi.fn>> {
   onCmd.mockClear();
   return onCmd;
 }
+
+it("keeps the static rules text out of the advisor, and shows one topic at a time (B-127)", async () => {
+  const onCmd = await openAdvisor();
+  const advisor = screen.getByLabelText("refining profit analyzer and corridor risk trade matrix").textContent ?? "";
+  const card = RULES_CARDS.find((c) => c.name === "Faction Control Writes")!;
+  expect(RULES_CARDS.filter((c) => advisor.includes(c.read().advisoryNote))).toEqual([]);
+
+  await fireEvent.click(screen.getByRole("button", { name: "Rules Reference" }));
+  const desk = screen.getByLabelText("rules reference");
+  expect(desk.querySelectorAll("*").length).toBeLessThan(40);
+  await fireEvent.input(screen.getByLabelText("Find a rules topic"), { target: { value: "contest faction" } });
+  await fireEvent.click(screen.getByRole("button", { name: card.title }));
+  expect(desk.textContent).toContain(card.read().advisoryNote);
+  await fireEvent.click(within(desk).getByRole("button", { name: "Market" }));
+  expect(onCmd).toHaveBeenCalledWith(card.read().asks[2]!.command);
+  // Every topic has its text and its commands.
+  for (const { title, asks, advisoryNote } of RULES_CARDS.map((c) => ({ ...c, ...c.read() }))) {
+    expect(advisoryNote.length, title).toBeGreaterThan(20);
+    for (const ask of asks) expect(ask.command, title).toMatch(/^[+@]?\w/);
+  }
+}, 60_000);
 
 const LOOP_CARDS = [
   "round-trip net profit circuits",
@@ -292,12 +314,16 @@ describe("nothing named for a check can write (B-028)", () => {
       .getAllByRole("button")
       .filter((b) => /\bcheck\b|\bstock$/i.test((b.textContent ?? "").trim()));
     const stock = buttons.filter((b) => /^(?:Relay|Foundry) Stock$/.test((b.textContent ?? "").trim()));
-    expect(stock).toHaveLength(6);
+    expect(stock).toHaveLength(2);
     for (const b of buttons) await fireEvent.click(b);
     const sent = onCmd.mock.calls.map((c) => String(c[0]));
     expect(sent.filter((c) => !READS.test(c))).toEqual([]);
     onCmd.mockClear();
     for (const b of stock) await fireEvent.click(b);
-    expect(onCmd.mock.calls.map((c) => c[0])).toEqual(Array(6).fill("+relaypair"));
+    expect(onCmd.mock.calls.map((c) => c[0])).toEqual(Array(2).fill("+relaypair"));
+    // The rules cards send through the same check, one topic at a time.
+    const asks = RULES_CARDS.flatMap((c) => c.read().asks).filter((a) => /\bcheck\b|\bstock$/i.test(a.label));
+    expect(asks.filter((a) => !READS.test(a.command))).toEqual([]);
+    expect(asks.filter((a) => /^(?:Relay|Foundry) Stock$/.test(a.label)).map((a) => a.command)).toEqual(Array(4).fill("+relaypair"));
   }, 60_000);
 });
