@@ -23,6 +23,7 @@ npm run dev         # proxies /api and /ws to mushd, running in another terminal
 
 ```
 npm run build      # Rust/WASM renderer + typecheck + Vite -> web/dist
+npm run size       # what the login page loads from web/dist, against its budget
 npm run check      # svelte-check only
 npm test           # vitest run (ws, render, stores, auth, sheet, roll, worldgen, unit, ...)
 npm run test:watch # vitest watch mode
@@ -31,6 +32,40 @@ npm run test:watch # vitest watch mode
 `web/dist` and `node_modules` are gitignored; `src/lib/proto/` is **committed**
 (see below). Both `npm run build` and `npm test` invoke Cargo through
 `scripts/build-wasm.mjs`; protocol generation is a separate step.
+
+## What loads when
+
+A browser gets the page in two steps (doc 53, ruling Q-53-27):
+
+- **Before the login form:** the main script, `three` and the styles. This holds the shell, the scene,
+  the cockpit and the other small screens.
+- **When it is first opened:** the three studios of the build screen, each on its own; the windows over
+  the scene (trade desk, cargo, sailing plan and the rest, `TacsimPortModals.svelte`); and the mind
+  workshop with CodeMirror.
+
+**The budget.** What loads before the login form stays under 5 MB, and it holds no studio code.
+`npm run size` reads both from `web/dist`, and CI fails on either. The ruling does not say if 5 MB
+counts minified or compressed bytes. The check counts **minified** bytes, the stricter reading. On
+2026-12-22 the split took the main script from 5,287 kB to 2,186 kB, and all that the login page loads
+from 6,653 kB to 2,959 kB. Gzipped, those are 1,492 kB to 648 kB and 1,824 kB to 822 kB.
+
+**To load a panel when it is opened,** draw it through `LazyPanel.svelte` and take its import out:
+
+```svelte
+<LazyPanel name="the Unit Designer" load={() => import("./UnitDesignerStudio.svelte")} props={{ app }} />
+```
+
+For a window that opens over the screen, pass `open` and `onClose` as well. It is then fetched when it
+first opens, and stays mounted when it closes. `LazyPanel` draws the loading line. When the file cannot
+be fetched it offers a second try. When a deploy has replaced the file, it says that the page must be
+reloaded. It never reloads by itself. The Content Studio saves its workspace in the browser at each
+edit, so a reload loses none of it. It says so when the browser could not save.
+
+One ordinary `import` of a studio file from a game screen puts the studio back into the main script.
+Import only the type, or move the shared part out of `lib/content` and `lib/designer`.
+
+**No source file may pass 10,000 lines** (`crates/mush-contract-tests/long-files.toml`). The longer
+ones are listed there with a line count that may only fall.
 
 ## Tests
 
@@ -116,6 +151,7 @@ src/
 ├── components/
 │   ├── Login.svelte          # /api/auth login+register card (friendly errors)
 │   ├── CharSelect.svelte     # character grid from the login payload
+│   ├── LazyPanel.svelte      # a panel or window whose code is fetched when it is first opened (see "What loads when")
 │   ├── Game.svelte           # the shell (I4): tab strip of numbered screens, WHO rail toggle, the composer + palette under every screen but channels (16b cut B.1), legend chips, key help
 │   ├── SceneScreen.svelte    # screen 1: room band + scrollback + vitals strip
 │   ├── RoomBand.svelte       # RoomView + ambient: zone, weather, IC clock, scene pill, exits with nav keys, presence pills
@@ -142,7 +178,7 @@ src/
 │   ├── RollsPanel.svelte     # the rolls screen: wod.roll readout (M6b)
 │   ├── ActionsPanel.svelte   # the actions screen: legal.actions offers
 │   ├── LlmPanel.svelte       # the llm screen: staff cost dashboard
-│   └── WorldgenPanel.svelte  # the build screen: worldgen.draft preview (M7 — see below)
+│   └── WorldgenPanel.svelte  # the build screen: the three studios' tabs, and worldgen.draft preview (M7 — see below)
 └── lib/
     ├── proto/                # GENERATED wire types (cargo gen-ts) — committed
     ├── ws.ts                 # WsClient: connect/send/dispatch/resume/keepalive/backoff
@@ -158,6 +194,7 @@ src/
     ├── roll.ts                # Owod20Outcome types + roll-readout formatting (hand-written)
     ├── worldgen.ts             # worldgen.draft payload parsing + @gen/* Line builders (hand-written)
     ├── auth.ts               # /api/auth/* wrappers + friendly error mapping
+    ├── lazy.ts               # for LazyPanel: is this page older than the server's, and a second fetch of lost styles
     ├── theme.ts, storage.ts, history.ts
     └── stores/               # rune stores: scrollback, channels, who, mail, session, sheet, rolls, worldgen,
                               #   screens, commands, vitals, presence (I4), unit (I8)

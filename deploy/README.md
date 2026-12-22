@@ -326,7 +326,8 @@ VPS=root@conclav.io ; KEY=./hostinger
 # 1. Caddy: install the committed Caddyfile over the live one, validate, reload.
 #    Diff first — the only intended change against the 2026-10-31 file is the
 #    `(game)` snippet's upstream (`http://127.0.0.1:{args[0]}`, no `transport
-#    http` block, no `tls_insecure_skip_verify`); keep any global block the box has.
+#    http` block, no `tls_insecure_skip_verify`) and, since 2026-12-22, its
+#    `encode` line; keep any global block the box has.
 scp -i $KEY deploy/caddy/Caddyfile $VPS:/etc/caddy/Caddyfile.new
 ssh -i $KEY $VPS 'diff -u /etc/caddy/Caddyfile /etc/caddy/Caddyfile.new; caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile && mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile && systemctl reload caddy && systemctl --no-pager status caddy | head -5'
 # 2. The gateway: ship the tree, build, deploy WITH A SWAP. The `[web]` block is
