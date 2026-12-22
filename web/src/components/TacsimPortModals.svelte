@@ -1220,7 +1220,7 @@
   let legGoodDraft = $state<string>("metals");
   let legQtyModeDraft = $state<SailingOrderQtyMode>("count");
   let legQtyDraft = $state<number>(10);
-  let legPriceLimitDraft = $state<string>("");
+  let legPriceLimitDraft = $state<string | number | null>("");
   let legShortPolicyDraft = $state<SailingOrderShortPolicy>("partial");
   let legAwaitRigSlotDraft = $state<number>(0);
   let legAwaitUntilHoursDraft = $state<string | number>("");
@@ -1279,9 +1279,9 @@
   let salvageAuthWhoDraft = $state<string>("");
   let salvageAuthUntilDraft = $state<string>("");
   let salvageRegistrySiteDraft = $state<string>("");
-  /** A box's whole number, or null when it holds none. */
-  const wholeOrNull = (draft: string): number | null => {
-    const n = Number.parseInt(draft, 10);
+  /** A box's whole number, or null when it holds none. A number box stores a number, and null when it is empty. */
+  const wholeOrNull = (draft: string | number | null): number | null => {
+    const n = Number.parseInt(String(draft), 10);
     return Number.isFinite(n) && n > 0 ? n : null;
   };
   const salvageRetrieveCmd = $derived(
@@ -2021,14 +2021,13 @@
     legGoodDraft === "propellant" || legGoodDraft === "provisions",
   );
   const legBuilderPreviewCmd = $derived.by(() => {
-    const parsedLimit = Number.parseInt(String(legPriceLimitDraft ?? "").trim(), 10);
     const parsedAwaitHours = Number.parseInt(String(legAwaitUntilHoursDraft ?? "").trim(), 10);
     return formatSailingOrderLegCommand({
       action: legActionDraft,
       goodSlug: legGoodDraft,
       quantity: legQtyDraft,
       qtyMode: legQtyModeDraft,
-      priceLimitMajor: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : null,
+      priceLimitMajor: wholeOrNull(legPriceLimitDraft),
       shortPolicy: legShortPolicyDraft,
       destPortId: app.tacsim.selectedDestination,
       viaKirkwood: effectiveSailViaKirkwood,
@@ -2207,13 +2206,12 @@
   );
   const sailingLegPreview = $derived.by(() => {
     if (legActionDraft !== "buy" && legActionDraft !== "sell") return null;
-    const parsedLimit = Number.parseInt(legPriceLimitDraft.trim(), 10);
     return evaluateSailingOrderLegPreview(
       legActionDraft,
       legGoodDraft,
       legQtyModeDraft,
       legQtyDraft,
-      Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : null,
+      wholeOrNull(legPriceLimitDraft),
       app.tacsim.selectedDestination,
       trade,
       st,
@@ -28025,7 +28023,7 @@
                     {#if liveBayTriagePlan.selected.jobCount > 0}
                       <div
                         class="bay-alert"
-                        class:warn={!liveBayTriagePlan.selected.affordable || liveBayTriagePlan.selected.missingStorePartsCount > 0}
+                        class:warn={!liveBayTriagePlan.selected.affordable || liveBayTriagePlan.selected.missingStorePartsCount > 0 || liveBayTriagePlan.selected.laterStorePartsCount > 0}
                         aria-label="selected repair budget summary"
                       >
                         <strong>Selected Triage:</strong> {liveBayTriagePlan.selected.jobCount} job(s) · Est.{" "}
@@ -28037,6 +28035,9 @@
                         {/if}
                         {#if liveBayTriagePlan.selected.missingStorePartsCount > 0}
                           {" "}· {liveBayTriagePlan.selected.missingStorePartsCount} job(s) missing store part
+                        {/if}
+                        {#if liveBayTriagePlan.selected.laterStorePartsCount > 0}
+                          {" "}· one store part an order: order the other {liveBayTriagePlan.selected.laterStorePartsCount} after it
                         {/if}
                       </div>
                     {/if}
