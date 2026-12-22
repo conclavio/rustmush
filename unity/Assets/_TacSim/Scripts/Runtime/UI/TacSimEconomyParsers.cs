@@ -4435,6 +4435,10 @@ namespace TacSim.UI
         public int OrganizerId;
         public string InspectCommand = string.Empty;
         public string ActiveCommand = string.Empty;
+        /// <summary>
+        /// The commands below act on the player's own drafts, by number. They stay empty on an invitation
+        /// to another organizer's draft (B-035).
+        /// </summary>
         public string DiscardCommand = string.Empty;
         public string ActivateMiningCommand = string.Empty;
         public string ActivateCombatCommand = string.Empty;
@@ -4629,7 +4633,10 @@ namespace TacSim.UI
             var board = new ParsedSortieBoard();
             if (rawLines == null || rawLines.Count == 0) return board;
 
-            var draftMap = new Dictionary<int, ParsedSortieDraft>();
+            var draftMap = new Dictionary<string, ParsedSortieDraft>(StringComparer.Ordinal);
+            ParsedSortieDraft lastDraft = null;
+            // The server prints the discard line of a draft to its organizer alone.
+            int ownOrganizerId = -1;
             var slotMap = new Dictionary<int, ParsedSortieSlot>();
             int currentSlot = 0;
 
@@ -4664,18 +4671,23 @@ namespace TacSim.UI
                         int.TryParse(dm.Groups[1].Value, out int dId);
                         int.TryParse(dm.Groups[2].Value, out int rev);
                         int.TryParse(dm.Groups[3].Value, out int orgId);
-                        draftMap[dId] = new ParsedSortieDraft
+                        lastDraft = new ParsedSortieDraft
                         {
                             DraftId = dId,
                             Revision = rev,
                             OrganizerId = orgId,
                             InspectCommand = $"+sortie/plan {orgId}:{dId}",
-                            ActiveCommand = $"+sortie/active {dId}",
-                            DiscardCommand = $"+sortie/discard {dId}:{rev}",
-                            ActivateMiningCommand = $"+sortie/activate {dId}:{rev}=mining",
-                            ActivateCombatCommand = $"+sortie/activate {dId}:{rev}=combat",
-                            ActivateRecoveryCommand = $"+sortie/activate {dId}:{rev}=recovery"
+                            ActiveCommand = $"+sortie/active {orgId}:{dId}"
                         };
+                        draftMap[$"{orgId}:{dId}"] = lastDraft;
+                        continue;
+                    }
+
+                    var discard = TacSimEconomyParsers.RxSortieDiscardHint.Match(line);
+                    if (discard.Success)
+                    {
+                        if (lastDraft != null && discard.Groups[1].Value == $"{lastDraft.DraftId}:{lastDraft.Revision}")
+                            ownOrganizerId = lastDraft.OrganizerId;
                         continue;
                     }
 
@@ -4860,7 +4872,16 @@ namespace TacSim.UI
                 }
             }
 
-            foreach (var d in draftMap.Values) board.Drafts.Add(d);
+            foreach (var d in draftMap.Values)
+            {
+                board.Drafts.Add(d);
+                if (d.OrganizerId != ownOrganizerId) continue;
+                string own = $"{d.DraftId}:{d.Revision}";
+                d.DiscardCommand = $"+sortie/discard {own}";
+                d.ActivateMiningCommand = $"+sortie/activate {own}=mining";
+                d.ActivateCombatCommand = $"+sortie/activate {own}=combat";
+                d.ActivateRecoveryCommand = $"+sortie/activate {own}=recovery";
+            }
             board.Drafts.Sort((a, b) => a.DraftId.CompareTo(b.DraftId));
 
             if (board.ActiveDraftId > 0 && board.ActivationRev > 0)
@@ -9795,7 +9816,7 @@ namespace TacSim.UI
             @"^Work point:\s+(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex RxSortieDiscardHint = new Regex(
+        internal static readonly Regex RxSortieDiscardHint = new Regex(
             @"^Discard:\s+\+sortie/discard\s+(\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 

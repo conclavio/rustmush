@@ -959,10 +959,13 @@ namespace TacSim.UI
                 string fid = _firstUnpaidFineId;
                 string cmd = TacSimComplianceAndTicketsState.BuildPayFineCommand(fid);
                 if (string.IsNullOrEmpty(cmd)) return;
-                string baseLbl = $"PAY UNPAID FINE #{fid}";
-                if (!_twice.Press(cmd, string.Empty, _payFirstFineBtn, baseLbl, $"CONFIRM PAY #{fid}"))
-                    return;
-                OnCommandRequested?.Invoke(cmd);
+                string amount = FineAmount(fid);
+                if (amount.Length > 0)
+                {
+                    if (!_twice.Press(cmd, amount, _payFirstFineBtn, $"PAY FINE #{fid} ({amount})", $"CONFIRM PAY #{fid} ({amount})"))
+                        return;
+                    OnCommandRequested?.Invoke(cmd);
+                }
                 RequestComplianceAndTicketsRefresh();
             });
             _payFirstFineBtnLabel = _payFirstFineBtn.GetComponentInChildren<Text>();
@@ -2345,6 +2348,14 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>What a fine costs. The offense's own line on the same record names it. Empty when it was not read.</summary>
+        private string FineAmount(string fineId)
+        {
+            var lines = _compliance.Snapshot.Offenses.ConvertAll(o => $"{o.Polity}: {o.Detail}");
+            var fine = TacSimEconomyParsers.ParseDebtLines(lines, out _).Find(d => d.Id == fineId);
+            return fine != null ? fine.AmountText : string.Empty;
+        }
+
         private void RefreshComplianceUi()
         {
             var snap = _compliance.Snapshot;
@@ -2383,9 +2394,12 @@ namespace TacSim.UI
             {
                 bool hasFine = !string.IsNullOrEmpty(_firstUnpaidFineId);
                 _payFirstFineBtn.gameObject.SetActive(hasFine);
+                string amount = hasFine ? FineAmount(_firstUnpaidFineId) : string.Empty;
                 if (hasFine && _payFirstFineBtnLabel != null &&
-                    !_twice.IsArmed(TacSimComplianceAndTicketsState.BuildPayFineCommand(_firstUnpaidFineId)))
-                    _payFirstFineBtnLabel.text = $"PAY UNPAID FINE #{_firstUnpaidFineId}";
+                    !_twice.IsArmed(TacSimComplianceAndTicketsState.BuildPayFineCommand(_firstUnpaidFineId), amount))
+                    _payFirstFineBtnLabel.text = amount.Length > 0
+                        ? $"PAY FINE #{_firstUnpaidFineId} ({amount})"
+                        : $"READ FINE #{_firstUnpaidFineId}";
             }
 
             if (_endUserSummaryText != null)

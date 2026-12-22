@@ -7229,6 +7229,7 @@ namespace TacSim.UI
                     string cmd = duty == "combat" ? d.ActivateCombatCommand
                         : duty == "recovery" ? d.ActivateRecoveryCommand
                         : d.ActivateMiningCommand;
+                    if (string.IsNullOrEmpty(cmd)) return false;
                     _emitCommand?.Invoke(cmd);
                     return true;
                 }
@@ -13599,7 +13600,8 @@ namespace TacSim.UI
                     $"[{(d.IsDelinquent ? "DELINQUENT" : "DUE")}] Debt #{d.Id} · {d.AmountText} to {d.Creditor}",
                     12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-128f, -2f));
-                var btn = CreateButton(card.transform, "PAY NOW", new Color(0.56f, 0.26f, 0.16f), () => _emitCommand?.Invoke(capCmd));
+                var btn = CreateConfirmButton(card.transform, "PAY NOW", "CONFIRM PAY", new Color(0.56f, 0.26f, 0.16f),
+                    () => ShowConfirmText($"Press again to pay {d.AmountText} for debt #{d.Id}."), () => capCmd);
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
             }
 
@@ -13790,11 +13792,14 @@ namespace TacSim.UI
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(q.IsOpen ? -136f : -10f, -2f));
                 if (q.IsOpen)
                 {
-                    var btn = CreateButton(
+                    string total = string.Format(CultureInfo.InvariantCulture, "{0:0.00}cr", q.TotalMinor / 100m);
+                    var btn = CreateConfirmButton(
                         card.transform,
                         quoteShort ? "SHORT CREDITS" : "ACCEPT QUOTE",
+                        "CONFIRM ACCEPT",
                         quoteShort ? new Color(0.42f, 0.22f, 0.18f) : new Color(0.14f, 0.52f, 0.36f),
-                        () => { if (!quoteShort) _emitCommand?.Invoke(aCmd); });
+                        () => ShowConfirmText($"Press again to pay {total} for quote #{q.QuoteId}."),
+                        () => quoteShort ? string.Empty : aCmd);
                     btn.interactable = !quoteShort;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-8f, -4f));
                 }
@@ -14444,14 +14449,15 @@ namespace TacSim.UI
                     var draft = sortieBoard.Drafts[d];
                     string actMining = draft.ActivateMiningCommand;
                     string actCombat = draft.ActivateCombatCommand;
-                    var dc = CreateCardRow(_jobCardsRoot, $"SortieDraft_{draft.DraftId}", new Color(0.09f, 0.15f, 0.28f, 0.94f), 42f);
+                    var dc = CreateCardRow(_jobCardsRoot, $"SortieDraft_{draft.OrganizerId}_{draft.DraftId}", new Color(0.09f, 0.15f, 0.28f, 0.94f), 42f);
                     var dl = CreateText(dc.transform,
                         $"[DRAFT #{draft.DraftId} r{draft.Revision}] Organizer #{draft.OrganizerId}",
                         11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(dl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
-                    var mBtn = CreateButton(dc.transform, "MINING", new Color(0.16f, 0.46f, 0.38f), () => _emitCommand?.Invoke(actMining));
+                    if (string.IsNullOrEmpty(actMining)) continue;
+                    var mBtn = CreateConfirmButton(dc.transform, "MINING", "CONFIRM", new Color(0.16f, 0.46f, 0.38f), null, () => actMining);
                     SetRect(mBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 5f), new Vector2(-104f, -5f));
-                    var cBtn = CreateButton(dc.transform, "COMBAT", new Color(0.48f, 0.24f, 0.18f), () => _emitCommand?.Invoke(actCombat));
+                    var cBtn = CreateConfirmButton(dc.transform, "COMBAT", "CONFIRM", new Color(0.48f, 0.24f, 0.18f), null, () => actCombat);
                     SetRect(cBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 5f), new Vector2(-8f, -5f));
                 }
             }

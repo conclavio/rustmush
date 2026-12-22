@@ -7318,8 +7318,16 @@ namespace TacSim.UI
             CreateBtn(mgmtRow, "HISTORY", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("sim history"));
             CreateBtn(mgmtRow, "DEBRIEF", new Color(0.22f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("sim report"));
             CreateBtn(mgmtRow, "LEAVE", new Color(0.38f, 0.24f, 0.20f), () => OnCommandRequested?.Invoke("sim leave"));
-            CreateBtn(mgmtRow, "CONCEDE", new Color(0.44f, 0.26f, 0.14f), () => OnCommandRequested?.Invoke("sim concede"));
-            CreateBtn(mgmtRow, "ABORT", new Color(0.46f, 0.18f, 0.20f), () => OnCommandRequested?.Invoke("sim abort"));
+            Button concedeBtn = null;
+            concedeBtn = CreateBtn(mgmtRow, "CONCEDE", new Color(0.44f, 0.26f, 0.14f), () =>
+            {
+                if (_twice.Press("sim concede", string.Empty, concedeBtn, "CONCEDE", "CONFIRM CONCEDE")) OnCommandRequested?.Invoke("sim concede");
+            });
+            Button abortBtn = null;
+            abortBtn = CreateBtn(mgmtRow, "ABORT", new Color(0.46f, 0.18f, 0.20f), () =>
+            {
+                if (_twice.Press("sim abort", string.Empty, abortBtn, "ABORT", "CONFIRM ABORT")) OnCommandRequested?.Invoke("sim abort");
+            });
             _arenaLobbyReturnIcBtn = CreateBtn(mgmtRow, "RETURN IC (+ic)", new Color(0.16f, 0.40f, 0.36f), () =>
             {
                 _arenaLobbyModal.SetActive(false);

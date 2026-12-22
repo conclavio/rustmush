@@ -766,7 +766,7 @@ namespace TacSim.UI
             if (_lastParsedSailingPlan == null) return false;
             var found = _lastParsedSailingPlan.Orders.Find(o => o.OrderId == orderId);
             if (found == null || found.IsInflight || string.IsNullOrEmpty(found.StrikeCommand)) return false;
-            OnCommandSubmitted?.Invoke(found.StrikeCommand);
+            _sailingOrderRowPool[_lastParsedSailingPlan.Orders.IndexOf(found)].StrikeButton.onClick.Invoke();
             return true;
         }
         public bool CanMoveSailingOrderForTests(int orderId, bool moveUp)
@@ -6515,8 +6515,9 @@ namespace TacSim.UI
                     AddQuickBtn(questWantsTrade ? "[Q] Visual Trade Board" : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
                     if (questWantsMining || questWantsLease)
                     {
-                        AddQuickBtn("[Q] Buy License", () => OnCommandSubmitted?.Invoke("+license/buy go"), isQuestHighlight: true);
-                        AddQuickBtn("[Q] Lease Rig", () => OnCommandSubmitted?.Invoke("+tv/lease go"), isQuestHighlight: true);
+                        // A number key presses these, so they ask for the price and spend nothing (Q-53-7).
+                        AddQuickBtn("[Q] Buy License", () => OnCommandSubmitted?.Invoke("+license/buy"), isQuestHighlight: true);
+                        AddQuickBtn("[Q] Lease Rig", () => OnCommandSubmitted?.Invoke("+tv/lease"), isQuestHighlight: true);
                     }
                     else
                     {
@@ -8259,6 +8260,13 @@ namespace TacSim.UI
                 ShowTradeNote("Not filed: the orders before these are still on their way. Try again in a moment.");
                 return false;
             }
+            // A plan that was never read is not an empty one: it can end at another port.
+            if (_boundTradeState == null || !_boundTradeState.SailingPlanRead)
+            {
+                OnCommandSubmitted?.Invoke("+ship/orders");
+                ShowTradeNote("Not filed: your sailing plan was not read yet. Try again when it is here.");
+                return false;
+            }
             int free = CurrentSailingPlan().RemainingSlots;
             if (free >= orders) return true;
             ShowTradeNote($"Not filed: this run needs {orders} orders, and the plan has room for {free}.");
@@ -8280,6 +8288,19 @@ namespace TacSim.UI
                     OnCommandSubmitted?.Invoke("+ship/orders");
                 });
             return true;
+        }
+
+        /// <summary>The second press of an entry in the detail window. Closing the window drops it.</summary>
+        private TacSimSecondPress _detailTwice;
+
+        /// <summary>The first press asks the server for its price. The second one takes the offer.</summary>
+        public void QuoteThenGo(string quote)
+        {
+            _detailTwice ??= new TacSimSecondPress(() => _modalPanel != null && _modalPanel.activeSelf);
+            string go = quote + " go";
+            bool second = _detailTwice.Press(go);
+            OnCommandSubmitted?.Invoke(second ? go : quote);
+            if (!second) ShowTradeNote($"Press again to send: {go}");
         }
 
         private void ShowTradeNote(string text)
@@ -10890,10 +10911,16 @@ namespace TacSim.UI
                     _twice.Disarm();
                     OnCommandSubmitted?.Invoke(skipCmd);
                 };
+                void ShowStrikeWaits(bool waits)
+                {
+                    var label = row.StrikeButton.GetComponentInChildren<Text>();
+                    if (label != null) label.text = waits ? "CONFIRM" : "STRIKE";
+                }
+                ShowStrikeWaits(false);
+                _twice.Redrawn(strikeCmd, ord.Summary, ShowStrikeWaits);
                 row.OnStrike = () =>
                 {
-                    _twice.Disarm();
-                    OnCommandSubmitted?.Invoke(strikeCmd);
+                    if (_twice.Press(strikeCmd, ord.Summary, ShowStrikeWaits)) OnCommandSubmitted?.Invoke(strikeCmd);
                 };
                 bool editable = !ord.IsTerminal && !ord.IsInflight;
                 row.MoveUpButton.gameObject.SetActive(editable);

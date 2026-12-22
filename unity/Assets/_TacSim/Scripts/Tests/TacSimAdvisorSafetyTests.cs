@@ -148,6 +148,7 @@ namespace TacSim.Tests
                     var trade = BuildTrade();
                     // Luna has no route to Ceres, and the brief prefers a sale back at Ceres.
                     trade.SelectedDestinationPort = "luna";
+                    TacSimSecondPressTests.ReadEmptyPlan(trade);
                     hud.BindTradeState(trade);
 
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);

@@ -94,7 +94,8 @@ namespace TacSim.UI
         private Button _coopBuyoutBtn;
         private Text _coopBuyoutBtnLabel;
         private Button _coopReleaseBtn;
-        /// <summary>The second press of the buyout and the release.</summary>
+        private const string LicenseBuy = "+license/buy go";
+        /// <summary>The second press of the buyout, the release and the license.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private ParsedCoopStatement _lastCoopStatement;
         private ParsedAccountStanding _lastAccountStanding;
@@ -174,6 +175,14 @@ namespace TacSim.UI
             if (_extractActionBtn == null || !_extractActionBtn.interactable) return false;
             _extractActionBtn.onClick.Invoke();
             return true;
+        }
+        private void ShowLicenseWaits(bool waits)
+        {
+            if (_licenseActionBtnLabel == null) return;
+            string state = _lastAccountStanding != null ? _lastAccountStanding.LicenseState : string.Empty;
+            _licenseActionBtnLabel.text = waits ? "CONFIRM LICENSE"
+                : state == "active" || state == "grace" ? "EXTEND LIC"
+                : "BUY LICENSE";
         }
         public bool TriggerCheckLicenseForTests()
         {
@@ -390,7 +399,9 @@ namespace TacSim.UI
 
             CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => OnCommandRequested?.Invoke("+credit"));
             _licenseCheckBtn = CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
-            _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () => OnCommandRequested?.Invoke("+license/buy go"));
+            _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () =>
+                // The first press asks the server for its price, and the sheet shows the answer.
+                OnCommandRequested?.Invoke(_twice.Press(LicenseBuy, string.Empty, ShowLicenseWaits) ? LicenseBuy : "+license/buy"));
             _licenseActionBtnLabel = _licenseActionBtn.GetComponentInChildren<Text>();
             _conditionCheckBtn = CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+sortie/condition"));
             _extractActionBtn = CreateButton(actRow.transform, "EXTRACT", new Color(0.54f, 0.18f, 0.18f), () => OnCommandRequested?.Invoke("+sortie/extract"));
@@ -1261,12 +1272,7 @@ namespace TacSim.UI
             if (_licenseActionBtn != null)
             {
                 _licenseActionBtn.interactable = standing.LicenseState != "suspended";
-                if (_licenseActionBtnLabel != null)
-                {
-                    _licenseActionBtnLabel.text = (standing.LicenseState == "active" || standing.LicenseState == "grace")
-                        ? "EXTEND LIC"
-                        : "BUY LICENSE";
-                }
+                ShowLicenseWaits(_twice.IsArmed(LicenseBuy));
             }
             var cond = _trade != null
                 ? TacSimSortieParsers.ParsePilotConditionLines(_trade.PilotConditionLines)

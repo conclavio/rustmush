@@ -353,6 +353,8 @@ namespace TacSim.World
         public bool HasMarketBulletin => BulletinByGood.Count > 0;
         public List<string> SailingOrderLines { get; } = new List<string>();
         public List<string> SailingPlanMetaLines { get; } = new List<string>();
+        /// <summary>Whether the server has shown the plan, or its absence, since login.</summary>
+        public bool SailingPlanRead { get; private set; }
         public List<string> CoopStatementLines { get; } = new List<string>();
         public List<string> AccountStandingLines { get; } = new List<string>();
         public List<string> PilotConditionLines { get; } = new List<string>();
@@ -5763,6 +5765,7 @@ namespace TacSim.World
             BulletinCadence = "daily";
             SailingOrderLines.Clear();
             SailingPlanMetaLines.Clear();
+            SailingPlanRead = false;
             CoopStatementLines.Clear();
             AccountStandingLines.Clear();
             PilotConditionLines.Clear();
@@ -7041,6 +7044,8 @@ namespace TacSim.World
                     SailingOrderLines.Clear();
                     SailingPlanMetaLines.Clear();
                     SailingPlanMetaLines.Add(line);
+                    // The other header lists only what is left of the plan from one order on.
+                    if (line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0) SailingPlanRead = true;
                     consumedShipAndSailing = true;
                     mutated = true;
                 }
@@ -7076,6 +7081,7 @@ namespace TacSim.World
                 {
                     SailingOrderLines.Clear();
                     SailingPlanMetaLines.Clear();
+                    SailingPlanRead = true;
                     consumedShipAndSailing = true;
                     mutated = true;
                 }

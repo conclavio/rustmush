@@ -40,6 +40,10 @@ namespace TacSim.Tests
             Assert.IsFalse(queue.IsInFlight);
         }
 
+        /// <summary>The server says that no plan is filed, so a run knows where the hull starts.</summary>
+        internal static void ReadEmptyPlan(TacSimTradeAndShipState trade) =>
+            trade.IngestServerLine("No sailing plan is filed for the Starling.", 1f, out _);
+
         [Test]
         public void SendsOnlyTheCommandThatWaited_WithTheWordsItWasShownWith()
         {
@@ -248,6 +252,17 @@ namespace TacSim.Tests
                     sent.Clear();
                 }
 
+                // Nobody read the plan since login: it can end at another port, so the run waits for it.
+                OpenSpreads();
+                hud.TriggerBulletinSpreadLoadPlanForTests(0);
+                hud.TriggerBulletinSpreadLoadPlanForTests(0);
+                CollectionAssert.AreEqual(new[] { "+ship/orders", "+ship/orders" }, sent, "B-133");
+                Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
+                trade.IngestServerLine("The sailing plan from order 2, as it stands now:", 1f, out _);
+                Assert.IsFalse(trade.SailingPlanRead, "this header leaves out the orders before it");
+                ReadEmptyPlan(trade);
+                Assert.IsTrue(trade.SailingPlanRead);
+
                 OpenSpreads();
                 Assert.IsTrue(hud.TriggerBulletinSpreadLoadPlanForTests(0));
                 Assert.IsTrue(Shows(root, "CONFIRM PLAN"), "B-132");
@@ -342,10 +357,122 @@ namespace TacSim.Tests
                 coord.ExecutePlayerCommand("+party");
                 CollectionAssert.AreEqual(new[] { "+field/void", "+party" }, sent);
 
+                // The trade window asks the server for its own rows when it opens.
+                typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", Private).SetValue(coord, true);
+                var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", Private).GetValue(coord);
+                var wire = new List<string>();
+                ws.OnLineSent += wire.Add;
+                var open = typeof(TacSimGameCoordinator).GetMethod("OpenVisualTradeTerminal", Private);
+                Offer();
+                open.Invoke(coord, new object[] { "SAILING PLAN", true });
+                open.Invoke(coord, new object[] { "EXCHANGE", false });
+                CollectionAssert.IsEmpty(wire, "B-037");
+                Assert.IsTrue(coord.Hud.SceneIntelModal.HoldsVoidOffer);
+                coord.Hud.SceneIntelModal.CloseVoidOffer();
+                open.Invoke(coord, new object[] { "SAILING PLAN", true });
+                CollectionAssert.AreEqual(new[] { "+credit", "+ship", "+ship/orders" }, wire);
+
                 Offer();
                 Time.unscaledTime += 26f;
                 coord.ExecutePlayerCommand("+party");
                 Assert.AreEqual(3, sent.Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void TheLaunchBoard_ActsOnThePlayersOwnDraftOnly_AndAsksAgain()
+        {
+            var root = new GameObject("LaunchBoardRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += sent.Add;
+                hud.OpenTradeAndSailingModal("JOBS", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
+                // An invitation that bears the same numbers as the player's own draft.
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Draft 1, revision 2, organizer #7 — +sortie/plan 7:1",
+                    "Discard: +sortie/discard 1:2",
+                    "Draft 1, revision 2, organizer #42 — +sortie/plan 42:1"
+                });
+                sent.Clear();
+                Assert.AreEqual(2, hud.EconomyPanels.LatestSortieBoard.Drafts.Count, "B-035");
+                Assert.AreEqual(1, hud.EconomyPanels.LatestSortieBoard.Drafts.FindAll(d => d.ActivateMiningCommand.Length > 0).Count);
+                Assert.AreEqual(0, Part(root, "SortieDraft_42_1").GetComponentsInChildren<Button>(true).Length);
+                var own = Part(root, "SortieDraft_7_1");
+                Click(own, "COMBAT");
+                CollectionAssert.IsEmpty(sent);
+                Click(own, "CONFIRM");
+                CollectionAssert.AreEqual(new[] { "+sortie/activate 1:2=combat" }, sent);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void AFine_IsPaidOnTheSecondPress_WithItsAmountOnTheButton()
+        {
+            var root = new GameObject("FineRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                hud.SceneIntelModal.SetOpen(true);
+                var sent = new List<string>();
+                hud.SceneIntelModal.OnCommandRequested += sent.Add;
+                const string restriction = "Restrictions in force:\n  Martian Republic: trade refused. It lifts on paying fine #44.";
+                hud.SceneIntelModal.IngestServerOutput("Your record:\n" + restriction, string.Empty);
+                // No amount was read: the button asks for the record again and pays nothing.
+                Click(root, "READ FINE #44");
+                CollectionAssert.Contains(sent, "+record");
+                Assert.IsFalse(sent.Exists(c => c.StartsWith("+debts/pay")));
+
+                sent.Clear();
+                hud.SceneIntelModal.IngestServerOutput(
+                    "Your record:\nProven offenses:\n" +
+                    "  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, past its grace: it holds your hull at its ports until paid (+debts/pay 44).\n" +
+                    restriction, string.Empty);
+                Click(root, "PAY FINE #44 (500.00cr)");
+                CollectionAssert.IsEmpty(sent);
+                Click(root, "CONFIRM PAY #44 (500.00cr)");
+                CollectionAssert.Contains(sent, "+debts/pay #44");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void TheSimulator_AsksAgainBeforeTheMatchIsGivenUp()
+        {
+            var root = new GameObject("GiveUpRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var sent = new List<string>();
+                hud.Overlays.OnCommandRequested += sent.Add;
+                hud.Overlays.ShowArenaLobbyModal(true);
+                sent.Clear();
+                var row = Part(root, "SimMgmtRow");
+                foreach (string act in new[] { "CONCEDE", "ABORT" })
+                {
+                    Click(row, act);
+                    CollectionAssert.IsEmpty(sent);
+                    Click(row, "CONFIRM " + act);
+                    CollectionAssert.AreEqual(new[] { "sim " + act.ToLowerInvariant() }, sent);
+                    sent.Clear();
+                }
             }
             finally
             {
@@ -419,11 +546,21 @@ namespace TacSim.Tests
             Assert.IsFalse(trade.HasActiveVoyage);
         }
 
+        private const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
         private static bool Shows(GameObject root, string label)
         {
             foreach (var text in root.GetComponentsInChildren<Text>(true))
                 if (text.text == label) return true;
             return false;
+        }
+
+        private static GameObject Part(GameObject root, string name)
+        {
+            foreach (var part in root.GetComponentsInChildren<Transform>(true))
+                if (part.gameObject.name == name) return part.gameObject;
+            Assert.Fail($"no part '{name}'");
+            return null;
         }
 
         private static void Click(GameObject root, string label)

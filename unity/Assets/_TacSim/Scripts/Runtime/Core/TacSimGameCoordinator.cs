@@ -3852,15 +3852,15 @@ namespace TacSim.Core
                                 }
                                 if (!bayMining.ScanDone)
                                 {
-                                    bayActions.Add(("Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
+                                    bayActions.Add(("Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
                                     bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                                 }
                             }
                         }
                         bayActions.Add(("Launch Down Stern Ramp", () => ExecutePlayerCommand("surface:launch")));
                         if (!hasBayQuest || bayMining.ScanDone)
-                            bayActions.Add(("Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
-                        bayActions.Add(("Lease Surface Rig", () => ExecutePlayerCommand("+tv/lease go")));
+                            bayActions.Add(("Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                        bayActions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
                         bayActions.Add(("Return to Hold", () => ExecutePlayerCommand("+tv/bay out")));
                         Hud.ShowDetailModal(
                             "DRAY-P VEHICLE BAY — PROSPECTOR RIG CRADLE",
@@ -4259,8 +4259,8 @@ namespace TacSim.Core
                         !qMining.MineDone;
                     if (ShouldShowRosalindProspectorPrep(name, hasPreMineQuest, ShipInterior?.LoadedUnitId))
                     {
-                        topics.Add(("[PROSPECTING] Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
-                        topics.Add(("[PROSPECTING] Lease Surface Rig", () => ExecutePlayerCommand("+tv/lease go")));
+                        topics.Add(("[PROSPECTING] Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                        topics.Add(("[PROSPECTING] Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
                         topics.Add(("[PROSPECTING] Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                     }
                     topics.Add(("Ask about volatiles & fuel", () => ExecutePlayerCommand($"say {name}, what are Occator's volatiles and reaction mass lines looking like?")));
@@ -4714,12 +4714,19 @@ namespace TacSim.Core
             Hud?.Overlays?.ShowArenaLobbyModal(true);
         }
 
+        /// <summary>Sends a query that no person typed. It would drop a void offer that is open (Q-53-9).</summary>
+        private void SendOwnQuery(string query)
+        {
+            if (Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
+            _ws.SendLine(query);
+        }
+
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
         {
             _awaitingAppendedTradePage = false;
             Hud.OpenTradeAndSailingModal(title, openSailingTab);
             TradeState.NotifyMarketRefreshRequested();
-            if (_ws == null || !_ws.IsConnected)
+            if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
                 return;
 
             FlushPendingRoomMovesBeforeAction();
@@ -4727,16 +4734,16 @@ namespace TacSim.Core
             {
                 _ws.SendPanelSubscribe("port.trade");
                 if (openSailingTab)
-                    _ws.SendLine("+ship/orders");
+                    SendOwnQuery("+ship/orders");
             }
             else
             {
-                _ws.SendLine("+credit");
-                _ws.SendLine("+ship");
+                SendOwnQuery("+credit");
+                SendOwnQuery("+ship");
                 if (openSailingTab)
-                    _ws.SendLine("+ship/orders");
+                    SendOwnQuery("+ship/orders");
                 else
-                    _ws.SendLine("+market/list");
+                    SendOwnQuery("+market/list");
             }
         }
 
@@ -4753,9 +4760,9 @@ namespace TacSim.Core
             }
             else
             {
-                _ws.SendLine("+market/list");
-                _ws.SendLine("+ship");
-                _ws.SendLine("+credit");
+                SendOwnQuery("+market/list");
+                SendOwnQuery("+ship");
+                SendOwnQuery("+credit");
             }
         }
 
@@ -4893,9 +4900,9 @@ namespace TacSim.Core
             }
             else
             {
-                _ws.SendLine("+credit");
-                _ws.SendLine("+ship");
-                _ws.SendLine("+market/list");
+                SendOwnQuery("+credit");
+                SendOwnQuery("+ship");
+                SendOwnQuery("+market/list");
             }
         }
 
