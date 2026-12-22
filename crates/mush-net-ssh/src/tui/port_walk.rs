@@ -6155,6 +6155,14 @@ impl PortWalkState {
         let Some(kind) = self.drawer else {
             return out;
         };
+        // Letting go of a key, or holding it, is no press: it neither cancels nor confirms.
+        if matches!(
+            key,
+            Key::Release(_) | Key::CharRelease(_) | Key::CharRepeat(_)
+        ) {
+            out.redraw = false;
+            return out;
+        }
 
         // Free-text hull name editing inside Co-op drawer
         if kind == PortDrawerKind::Coop && self.editing_hull_name {
@@ -6351,7 +6359,9 @@ impl PortWalkState {
                     }
                     Key::Char('>' | 'p') => {
                         if let Some(after) = self.trade_next_after {
-                            self.trade_page_asked = Some(after);
+                            // The highest cursor asked for: every further page lies below it, one
+                            // answered again after a later ask included.
+                            self.trade_page_asked = self.trade_page_asked.max(Some(after));
                             out.queries
                                 .push((PORT_TRADE_FEED.to_string(), json!({ "after": after })));
                             self.push_drawer_log(format!(
@@ -18665,7 +18675,7 @@ mod tests {
     }
 
     /// B-473: a lot that the server sells only whole is quoted whole. When that is more than the
-    /// player set, the first press shows the total and asks.
+    /// player set, the first press shows the total and asks; letting go of its key does not cancel.
     #[test]
     fn a_lot_sold_whole_is_quoted_whole_and_asks_first() {
         let mut st = PortWalkState::new();
@@ -18684,6 +18694,7 @@ mod tests {
                 press(&mut st, key).commands.is_empty(),
                 "another key cancels"
             );
+            let _ = press(&mut st, Key::CharRelease('b'));
             assert_eq!(press(&mut st, key).commands, ["+market/quote 68=40"]);
         }
 
@@ -18740,6 +18751,20 @@ mod tests {
         }
         let _ = st.observe_port_trade(&page("stickney", &[12, 11], None), now);
         assert_eq!(ids(&st), [12, 11], "another port's list is no further page");
+
+        // The third press lands between the two answers to the first ones.
+        let mut st = PortWalkState::new();
+        let _ = st.observe_port_trade(&page("ceres", &[73, 71], Some(71)), now);
+        st.open_trade_subtab(0, &[], &mut Vec::new(), now);
+        let second = page("ceres", &[66, 64], Some(64));
+        let ask = |st: &mut PortWalkState| press(st, Key::Char('>')).queries[0].1["after"].clone();
+        assert_eq!((ask(&mut st), ask(&mut st)), (71.into(), 71.into()));
+        let _ = st.observe_port_trade(&second, now);
+        assert_eq!(ask(&mut st), 64);
+        let _ = st.observe_port_trade(&second, now);
+        assert_eq!(ids(&st), [73, 71, 66, 64], "the same page again");
+        let _ = st.observe_port_trade(&page("ceres", &[60, 58], None), now);
+        assert_eq!(ids(&st), [73, 71, 66, 64, 60, 58]);
     }
 
     /// B-373 and B-371: a frame with a shorter list leaves the cursor on the row that is drawn as
