@@ -222,11 +222,8 @@ namespace TacSim.UI
                 foreach (var kv in g.Measures) copy.Measures[kv.Key] = kv.Value;
                 cat.Goods.Add(copy);
             }
-            for (int i = 0; i < baseCat.Units.Count; i++)
-            {
-                var u = baseCat.Units[i];
-                cat.Units.Add(new StudioUnitCatalogEntry { PackId = u.PackId, RepoPath = u.RepoPath, UnitId = u.UnitId, Label = u.Label, UnitClass = u.UnitClass, IsShip = u.IsShip, SectionCount = u.SectionCount });
-            }
+            // The overlay puts a new row in place of a unit and never writes to one, so the rows are shared whole.
+            cat.Units.AddRange(baseCat.Units);
             for (int i = 0; i < baseCat.Npcs.Count; i++)
             {
                 var n = baseCat.Npcs[i];

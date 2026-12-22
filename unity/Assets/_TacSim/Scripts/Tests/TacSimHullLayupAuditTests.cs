@@ -360,8 +360,30 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void StudioModal_ComponentView_CountsAStagedUnit()
+        public void HullUnits_KeepTheServersFiguresOfAUnitThatIsNotStaged()
         {
+            var catalog = StationOnServer();
+            var skiff = new StudioUnitCatalogEntry { UnitId = "tacsim.unit.skiff", UnitClass = "hauler", IsShip = true, DryMassT = 240 };
+            catalog.Units.Add(skiff);
+            StagedContentFile[] Hulls(int work) => new[] { new StagedContentFile { Id = "hulls", RepoPath = "industry/hulls-v2.json", CurrentDoc = SkiffHulls(work) } };
+
+            var units = TacSimStagedCatalogOverlayModel.HullUnits(Hulls(0), catalog);
+            var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(Hulls(0), catalog).HealedFiles.Find(f => f.Id == "hulls");
+            Assert.AreEqual(288, healed.NextDoc["entries"]["skiff"]["def"].Int("work_units", 0));
+
+            Assert.AreEqual(1, TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Hulls(48), catalog).Rows[0].ErrorCount);
+            Assert.AreEqual(0, TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Hulls(288), catalog).Rows[0].ErrorCount);
+            var drift = TacSimHullLayupAuditModel.Audit(SkiffHulls(48), units, SampleGoods()).Findings;
+            Assert.IsTrue(drift.Exists(f => f.Code == "WORK_UNITS_DRY_MASS_DRIFT"));
+            CollectionAssert.AreEqual(catalog.Units, units);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void StudioModal_ComponentView_ReadsTheMassOfAStagedUnitAndOfAServerUnit(bool staged)
+        {
+            string serverSkiff = staged ? string.Empty
+                : @", { ""pack_id"": ""tacsim.pack.skiff"", ""unit_id"": ""tacsim.unit.skiff"", ""class"": ""hauler"", ""is_ship"": true, ""dry_mass_t"": 240 }";
             var go = new UnityEngine.GameObject("HullStagedUnitModal");
             try
             {
@@ -372,10 +394,10 @@ namespace TacSim.Tests
                     modal.BindClient(ws);
                     modal.SetStudioOpen(true);
                     Reply(ws, 1, @"{ ""status"": ""catalog"", ""catalog"": {
-                        ""units"": [{ ""pack_id"": ""tacsim.pack.space_station"", ""unit_id"": ""tacsim.unit.space_station"", ""class"": ""station"", ""is_ship"": true }],
+                        ""units"": [{ ""pack_id"": ""tacsim.pack.space_station"", ""unit_id"": ""tacsim.unit.space_station"", ""class"": ""station"", ""is_ship"": true }" + serverSkiff + @"],
                         ""packs"": [{ ""id"": ""tacsim.industry.hulls"", ""repo_path"": ""industry/hulls-v2.json"", ""family"": ""component"", ""kind"": ""rules_definition"", ""version"": 3, ""entry_count"": 1 }]
                     } }");
-                    modal.Workspace.StageEdit("tacsim.pack.skiff", "units/skiff.json", null, JsonNode.Parse(SkiffUnit));
+                    if (staged) modal.Workspace.StageEdit("tacsim.pack.skiff", "units/skiff.json", null, JsonNode.Parse(SkiffUnit));
                     modal.SelectTab(ContentStudioTab.Components);
                     Reply(ws, 2, @"{ ""status"": ""document"", ""id"": ""tacsim.industry.hulls"", ""repo_path"": ""industry/hulls-v2.json"",
                         ""latched_version"": 3, ""retired"": false, ""content"": " + SkiffHulls(0).ToJson() + " }");
