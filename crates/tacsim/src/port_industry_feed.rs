@@ -718,26 +718,31 @@ fn bay_hulls(
         let told = known && bay_work::command::may_inspect(hook, actor, hull);
         return told.then_some(hull).into_iter().collect();
     }
-    // Staff act for every organization, so a title is theirs only by the reader's own rule. The
-    // other rights are given to a person, and nobody has them for being staff.
-    let own = |hull: ObjId, right: Right| {
-        right != Right::Title
-            || w.module_state::<mush_economy::EconomyStore>()
-                .and_then(|economy| economy.snapshot().asset(hull))
-                .is_some_and(|asset| reader.share(w, &asset.title_owner).is_some())
-            || present(store.bay_hull(hull)).is_some_and(|record| booked_by(record, actor))
+    let is_staff = crate::commands::is_staff(w, actor);
+    let worked_on = |hull: ObjId| {
+        present(store.bay_hull(hull)).is_some_and(|record| {
+            booked_by(record, actor) || record.berth.as_ref().is_some_and(|at| at.by == actor)
+        })
     };
-    let mut theirs: Vec<(bool, ObjId)> = bay_work::rigs_in_bays(w)
+    let mut theirs: Vec<(Share, ObjId)> = bay_work::rigs_in_bays(w)
         .into_iter()
         .filter_map(|hull| {
-            let right = bay_work::right_in(hook, actor, hull)?;
-            // One grant may be over every rig of an organization: those come after the reader's own.
-            own(hull, right).then_some((right == Right::Grant, hull))
+            let share = match bay_work::own_right_in(hook, actor, hull) {
+                // One grant may be over every rig of an organization: those come after the
+                // reader's own.
+                Some(Right::Grant) => Share::Organization,
+                Some(_) => Share::Own,
+                // Staff may do more. That is their business where they did it, or when they ask.
+                None if is_staff && bay_work::right_in(hook, actor, hull).is_some() => {
+                    reader.of_organization(|| worked_on(hull))?
+                }
+                None => return None,
+            };
+            Some((share, hull))
         })
         .collect();
     theirs.sort_unstable();
     let theirs: Vec<ObjId> = theirs.into_iter().map(|(_, hull)| hull).collect();
-    let is_staff = crate::commands::is_staff(w, actor);
     let beside = room
         .map_or(&[][..], |room| w.contents_of(room))
         .iter()

@@ -683,6 +683,25 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
         let block = bay_block(&mut rig, GOD, second, args);
         assert_eq!(block.is_some(), shown);
     }
+    // B-489: a member of staff who is the Co-op's mechanic too is shown it by that right of their
+    // own, which the title they act by would hide.
+    let mechanic = crate::site_record_rig::staff_member(&mut rig);
+    assert!(bay_block(&mut rig, mechanic, second, plain()).is_none());
+    let line = format!("@org/grant #{}=#{coop} unit.maintain_refit", mechanic.0);
+    let granted = run(&mut rig.tw, GOD, &line);
+    let seen = bay_block(&mut rig, mechanic, second, plain());
+    assert!(seen.is_some(), "{granted}");
+    // What staff berthed as staff, here out of a ship of their own, is theirs to follow before there
+    // is an order for it.
+    let line = format!("@asset/transfer #{}=#{}", dray.0, GOD.0);
+    let moved = run(&mut rig.tw, GOD, &line);
+    let home = rig.tw.world().get(GOD).and_then(|god| god.location);
+    teleport(&mut rig.tw, GOD, floor);
+    let berthed = run(&mut rig.tw, GOD, &format!("+bay/berth #{}", second.0));
+    teleport(&mut rig.tw, GOD, home.expect("GOD stands somewhere"));
+    let seen = bay_block(&mut rig, GOD, second, plain());
+    assert!(seen.is_some(), "{moved}\n{berthed}");
+    assert!(bay_block(&mut rig, GOD, escort, plain()).is_none());
     let _ = ic_now(&rig.tw);
 }
 

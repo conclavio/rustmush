@@ -345,7 +345,7 @@ fn carrier_of_bay(w: &World, room: ObjId) -> Option<ObjId> {
 
 /// **Every rig that stands where [`facility_of`] has a rig worked on**: in a port's workshop, or in
 /// a carrier's bay. A right over a hull comes from many records, so a list of what somebody may have
-/// worked on starts here and asks [`right_in`] of each (B-489).
+/// worked on starts here and asks [`own_right_in`] of each (B-489).
 pub(crate) fn rigs_in_bays(w: &World) -> BTreeSet<ObjId> {
     let berthed = workshops(w)
         .into_iter()
@@ -682,6 +682,21 @@ pub fn right_of(ctx: &Ctx<'_>, hull: ObjId) -> Option<Right> {
 
 /// [`right_of`] for `actor`, the one who asks, through a command's context or a feed's.
 pub(crate) fn right_in(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Right> {
+    right_by(ctx, actor, hull, mush_economy::acts_for)
+}
+
+/// [`right_in`] without what staff may do for being staff. Staff act for every organization, so
+/// there her title hides a grant, a lease or a custody of their own (B-489).
+pub(crate) fn own_right_in(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Right> {
+    right_by(ctx, actor, hull, mush_economy::acts_for_by_right)
+}
+
+fn right_by(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+    acts_for: crate::port::owned::ActsFor,
+) -> Option<Right> {
     let w = ctx.world();
     let custody = crate::surface::salvage::custody_of(ctx, hull);
     if custody.as_ref().is_some_and(|row| row.holder != actor) {
@@ -693,7 +708,7 @@ pub(crate) fn right_in(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Ri
     // Doc 39 cut IN.9 (§4.13): a commissioned hull titled to an organization the actor acts for
     // is theirs to work as its title holder's officer.
     if crate::port::owned::owned(w, hull).is_some()
-        && crate::port::owned::titled_for(w, hull, actor)
+        && crate::port::owned::titled_by(w, hull, actor, acts_for)
     {
         return Some(Right::Title);
     }
