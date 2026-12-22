@@ -89,11 +89,13 @@
     onCheckAll,
     onSelectFile,
     onRevertFile,
+    refusePrune,
     onRevertAll,
     onToggleHistorical,
     onApplyBatchEdits,
     onExportSnapshot,
     onImportSnapshot,
+    onAdoptBase,
     preflightFn = runContentPrPreflight,
     submitPrFn = submitContentPr,
     onStatus,
@@ -108,14 +110,18 @@
     onCheckAll: () => Promise<void>;
     onSelectFile: (packId: string) => void;
     onRevertFile: (packId: string) => void;
+    /** Whether one of these packs holds typed text that a prune would lose. It tells the author so. */
+    refusePrune?: (packIds: readonly string[]) => boolean;
     onRevertAll?: () => void;
     onToggleHistorical: (packId: string, preserve: boolean) => void;
     onApplyBatchEdits?: (
       updates: Array<{ id: string; nextDoc: JsonValue }>,
       summary: string,
-    ) => void;
+    ) => boolean | void;
     onExportSnapshot?: () => void;
     onImportSnapshot?: (rawJson?: string) => void;
+    /** Compare the staged files with what the base branch holds now. Returns what to tell the author. */
+    onAdoptBase?: (drifted: PreflightFileReport[]) => string;
     preflightFn?: (
       token: string,
       payload: PreflightContentPrRequest,
@@ -179,10 +185,10 @@
       localNotice = res.summary;
       return;
     }
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -194,10 +200,10 @@
       localNotice = res.summary;
       return;
     }
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.healedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -211,14 +217,15 @@
       codeBoundIds,
       preflightResult,
     );
+    if (refusePrune?.(res.prunedIds)) return;
     for (const id of res.prunedIds) {
       onRevertFile(id);
     }
     if (res.updatedDocs.length > 0) {
-      onApplyBatchEdits(
+      if (onApplyBatchEdits(
         res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
         res.summary,
-      );
+      ) === false) return;
     }
     for (const id of res.snapshotsEnabledIds) {
       onToggleHistorical(id, true);
@@ -264,40 +271,40 @@
 
   function applyBatchBundle(): void {
     if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       bundlePreview.affectedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       bundlePreview.summary,
-    );
+    ) === false) return;
     localNotice = `Applied balance bundle: ${bundlePreview.summary}`;
   }
 
   function applyBatchBundleWithHeal(): void {
     if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
     const res = applyBatchWithRegressionHeal(stagedFiles, bundlePreview.affectedFiles, catalog);
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
 
   function applyBatchPreview(): void {
     if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       batchPreview.affectedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       batchPreview.summary,
-    );
+    ) === false) return;
     localNotice = `Applied batch macro: ${batchPreview.summary}`;
   }
 
   function applyBatchPreviewWithHeal(): void {
     if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
     const res = applyBatchWithRegressionHeal(stagedFiles, batchPreview.affectedFiles, catalog);
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -359,6 +366,8 @@
   let repoStatus = $state<RepoStatusResponse | null>(null);
   let preflightResult = $state<PreflightContentPrResponse | null>(null);
   let prResponse = $state<SubmitContentPrResponse | null>(null);
+  // The files that the last answer refused because the base branch has moved on from their baseline.
+  let driftedFiles = $state<PreflightFileReport[]>([]);
   let busy = $state<boolean>(false);
   let confirmPrArmed = $state<boolean>(false);
   let localNotice = $state<string>("");
@@ -380,6 +389,7 @@
     if (key !== lastPreflightKey) {
       lastPreflightKey = key;
       preflightResult = null;
+      driftedFiles = [];
       confirmPrArmed = false;
     }
   });
@@ -495,7 +505,7 @@
 
   function pruneUnchangedFiles(): void {
     const ids = [...readinessReport.unchangedFileIds];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || refusePrune?.(ids)) return;
     for (const id of ids) {
       onRevertFile(id);
     }
@@ -508,14 +518,15 @@
       localNotice = res.summary;
       return;
     }
+    if (refusePrune?.(res.prunedIds)) return;
     for (const id of res.prunedIds) {
       onRevertFile(id);
     }
     if (res.updatedDocs.length > 0 && onApplyBatchEdits) {
-      onApplyBatchEdits(
+      if (onApplyBatchEdits(
         res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
         res.summary,
-      );
+      ) === false) return;
     }
     for (const id of res.snapshotsEnabledIds) {
       onToggleHistorical(id, true);
@@ -525,6 +536,7 @@
   }
 
   function autoFixReadyIssues(): void {
+    if (refusePrune?.(readinessReport.unchangedFileIds)) return;
     const parts: string[] = [];
     if (releaseImpact.latchedMissingSnapshotIds.length > 0) {
       for (const id of releaseImpact.latchedMissingSnapshotIds) {
@@ -541,10 +553,10 @@
     if (onApplyBatchEdits) {
       const synced = syncStagedRequiresVersions(stagedFiles, catalogPacks);
       if (synced.syncedPins > 0 && synced.updates.length > 0) {
-        onApplyBatchEdits(
+        if (onApplyBatchEdits(
           synced.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
           synced.summary,
-        );
+        ) === false) return;
         parts.push(`synced ${synced.syncedPins} requires pin(s)`);
       }
     }
@@ -640,6 +652,7 @@
       return;
     }
     preflightResult = res.data;
+    driftedFiles = res.data.files.filter((f) => f.status === "upstream_drift");
     if (res.data.has_conflicts) {
       localError = `Upstream drift detected against ${res.data.base_branch} @ ${res.data.base_sha}. Reload or reconcile drifted files before opening PR.`;
     } else if (res.data.has_errors) {
@@ -648,6 +661,15 @@
       localNotice = `Preflight clean against ${res.data.base_branch} @ ${res.data.base_sha} (${res.data.studio_branches.length} open studio branch(es)).`;
     }
     onStatus?.(localNotice || localError);
+  }
+
+  function adoptBase(): void {
+    if (!onAdoptBase) return;
+    localNotice = onAdoptBase(driftedFiles);
+    localError = "";
+    driftedFiles = [];
+    preflightResult = null;
+    confirmPrArmed = false;
   }
 
   function buildPayloadFiles(): Array<{ path: string; content: string }> {
@@ -693,17 +715,20 @@
     busy = true;
     localError = "";
     localNotice = "";
+    driftedFiles = [];
+    const runKey = workspacePreflightKey;
     const res = await submitPrFn(prToken, {
       branch_slug: branchSlug,
       title: prTitle,
       body: prBody,
       base_branch: baseBranch,
       dry_run: dryRun,
-      files: buildPayloadFiles(),
+      files: await buildPreflightPrFilesAsync(stagedFiles),
     });
     busy = false;
     if (!res.ok) {
       localError = res.error;
+      if (runKey === workspacePreflightKey) driftedFiles = res.files ?? [];
       onError?.(res.error);
       return;
     }
@@ -941,6 +966,13 @@
 
   {#if localError}
     <div class="ws-banner err" role="alert">{localError}</div>
+  {/if}
+  {#if driftedFiles.length > 0 && onAdoptBase}
+    <div class="ws-banner">
+      The base branch has another text of {driftedFiles.length} file(s) than the one you started from. This also happens
+      after your own pull request is merged.
+      <button type="button" onclick={adoptBase}>Compare With Base Branch</button>
+    </div>
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>

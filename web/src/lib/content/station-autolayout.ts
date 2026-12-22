@@ -228,7 +228,7 @@ export function stampStationWingTemplate(
       to: r1.roomId,
       forwardName: "up",
       reverseName: "down",
-      mode: "lift",
+      mode: "ladder",
     }).doc;
     createdExitCount++;
     curDoc = addStationExit(curDoc, {
@@ -1262,12 +1262,12 @@ export function autoPackAndRepairStationGeometry(
           to: targetRm.id,
           forwardName: goingUp ? "up" : "down",
           reverseName: goingUp ? "down" : "up",
-          mode: "lift",
+          mode: "ladder",
         }).doc;
         connectedSet.add(isoDeck);
         addedLiftExits++;
         actions.push(
-          `Connected isolated Deck ${isoDeck} via lift between '${anchorRm.id}' (D${anchorDeck}) and '${targetRm.id}' (D${isoDeck}).`,
+          `Connected isolated Deck ${isoDeck} via ladder between '${anchorRm.id}' (D${anchorDeck}) and '${targetRm.id}' (D${isoDeck}).`,
         );
       }
     }

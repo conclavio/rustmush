@@ -342,7 +342,7 @@ impl ReplayPicture {
         match camera {
             ReplayCamera::Overview => {
                 let mut frame = Frame::new(vw, vh);
-                let scene = replay_scene(&frame, &doc, ground, t_ms, focus, &mut self.ground);
+                let scene = replay_scene(&frame, &doc, ground, t_ms, focus, look, &mut self.ground);
                 scene.draw(&mut frame);
                 let h = frame.hash();
                 if self.kitty_overview_hash != Some(h) {
@@ -372,7 +372,8 @@ impl ReplayPicture {
                     .max(100);
                 let Some(cockpit) = doc.cockpit_at(t_ms, focus, cell_cm) else {
                     let mut frame = Frame::new(vw, vh);
-                    let scene = replay_scene(&frame, &doc, ground, t_ms, focus, &mut self.ground);
+                    let scene =
+                        replay_scene(&frame, &doc, ground, t_ms, focus, look, &mut self.ground);
                     scene.draw(&mut frame);
                     let h = frame.hash();
                     if self.kitty_overview_hash != Some(h) {
@@ -501,7 +502,7 @@ impl Picture for ReplayPicture {
             .filter(|m| m.get("match").and_then(Value::as_i64) == Some(doc.match_id));
         match camera {
             ReplayCamera::Overview => {
-                let scene = replay_scene(frame, &doc, ground, t_ms, focus, &mut self.ground);
+                let scene = replay_scene(frame, &doc, ground, t_ms, focus, look, &mut self.ground);
                 scene.draw(frame);
             }
             ReplayCamera::Iso25d | ReplayCamera::FirstPerson => {
@@ -538,7 +539,8 @@ impl Picture for ReplayPicture {
                     }
                     draw_follow_banner(frame, &doc, t_ms, focus, camera);
                 } else {
-                    let scene = replay_scene(frame, &doc, ground, t_ms, focus, &mut self.ground);
+                    let scene =
+                        replay_scene(frame, &doc, ground, t_ms, focus, look, &mut self.ground);
                     scene.draw(frame);
                 }
             }
@@ -1085,13 +1087,16 @@ fn outcome_words(outcome: &str) -> &'static str {
 
 /// The replay's scene for `frame` at arena millisecond `t_ms`, focused on
 /// roster unit `focus`, over `ground` when it is held (the field is drawn
-/// dark until it is). `cache` keeps the drawn ground between draws.
+/// dark until it is). `cache` keeps the drawn ground between draws. At `look`'s
+/// zoom over `1.0x` the field box shows the part of the field around the unit in
+/// focus; the whole field always fits, so nothing under `1.0x` is drawn.
 fn replay_scene(
     frame: &Frame,
     doc: &Replay,
     ground: Option<&Value>,
     t_ms: i64,
     focus: usize,
+    look: &Look,
     cache: &mut Option<(GroundKey, Frame)>,
 ) -> Scene {
     let (w, h) = (frame.width() as i64, frame.height() as i64);
@@ -1111,8 +1116,19 @@ fn replay_scene(
     let fh = (ch * px_per_cell).floor() as i64;
     let fx = (w - fw) / 2;
     let fy = strip + (room.1 - fh).max(0) / 2;
+    let at = doc.frame_at(t_ms);
+    let zoom = f64::from(look.zoom_permille.clamp(1_000, 4_000)) / 1_000.0;
+    let (ww, wh) = (cw / zoom, ch / zoom);
+    let (mx, my) = at
+        .units
+        .get(focus)
+        .copied()
+        .flatten()
+        .map_or((cw / 2.0, ch / 2.0), |slot| (slot.0 + 0.5, slot.1 + 0.5));
+    let west = (mx - ww / 2.0).clamp(0.0, cw - ww);
+    let south = (my - wh / 2.0).clamp(0.0, ch - wh);
     let mut scene = Scene::new(Viewport {
-        world: (0.0, 0.0, cw, ch),
+        world: (west, south, west + ww, south + wh),
         frame: (fx, fy, fw, fh),
         transform: Transform::Linear,
     });
@@ -1127,6 +1143,12 @@ fn replay_scene(
         border: Some(FIELD_EDGE),
     });
     if let (Some(map), Some(ground)) = (&map, ground) {
+        // The whole field at this zoom, so a moving focus only slides it.
+        let (gw, gh) = (
+            (fw as f64 * zoom).floor() as i64,
+            (fh as f64 * zoom).floor() as i64,
+        );
+        let px_per_cell = px_per_cell * zoom;
         let key = GroundKey {
             match_id: doc.match_id,
             surface: ground
@@ -1135,15 +1157,15 @@ fn replay_scene(
                 .unwrap_or("")
                 .to_string(),
             cells,
-            px: (fw, fh),
+            px: (gw, gh),
         };
         if cache.as_ref().is_none_or(|(k, _)| *k != key) {
             let biome = map.biome();
             let terrain = terrain_from_feed(ground);
-            let mut image = Frame::new(fw.max(0) as usize, fh.max(0) as usize);
-            for py in 0..fh.max(0) {
+            let mut image = Frame::new(gw.max(0) as usize, gh.max(0) as usize);
+            for py in 0..gh.max(0) {
                 let cy = ch as i64 - 1 - (py as f64 / px_per_cell) as i64;
-                for px in 0..fw.max(0) {
+                for px in 0..gw.max(0) {
                     let cx = (px as f64 / px_per_cell) as i64;
                     let base = biome_ground_rgb(biome, map.get(cx, cy));
                     let rgb = match terrain.as_ref() {
@@ -1157,7 +1179,7 @@ fn replay_scene(
         }
         if let Some((_, image)) = cache.as_ref() {
             scene.push(Item::Image {
-                at: (fx, fy),
+                at: scene.viewport.to_px((0.0, ch)),
                 frame: image.clone(),
             });
         }
@@ -1194,7 +1216,6 @@ fn replay_scene(
         }
     }
 
-    let at = doc.frame_at(t_ms);
     let place = |slot: Slot| (slot.0 + 0.5, slot.1 + 0.5);
 
     // The trails: every keyframe up to the cursor, then where it is drawn;
@@ -1322,6 +1343,27 @@ fn replay_scene(
             colour: if wreck { DIM } else { TEXT },
             scale: s as usize,
         });
+    }
+
+    // Zoomed in, what lies outside the window is covered again, and the edge redrawn.
+    if zoom > 1.0 {
+        let (l, t, r, b) = (fx - 1, fy - 1, fx + fw + 1, fy + fh + 1);
+        for (rect, fill) in [
+            ((0, 0, w, t), PANEL),
+            ((0, b, w, h - b), PANEL),
+            ((0, t, l, b - t), PANEL),
+            ((r, t, w - r, b - t), PANEL),
+            ((l, t, r - l, 1), FIELD_EDGE),
+            ((l, b - 1, r - l, 1), FIELD_EDGE),
+            ((l, t, 1, b - t), FIELD_EDGE),
+            ((r - 1, t, 1, b - t), FIELD_EDGE),
+        ] {
+            scene.push(Item::Panel {
+                rect,
+                fill,
+                border: None,
+            });
+        }
     }
 
     // The title strip.
@@ -1516,6 +1558,36 @@ mod tests {
         let mut frame = Frame::new(w, h);
         assert!(ReplayPicture::new().draw(&mut frame, f, &Look::default()));
         frame
+    }
+
+    /// B-146: zoom draws the part of the field around the unit in focus and leaves the title
+    /// and the timeline alone; `1.0x` and under is the whole field, pixel for pixel.
+    #[test]
+    fn b146_the_overview_zooms_on_the_unit_in_focus() {
+        let f = feeds(Some(5_000), true);
+        let at = |zoom_permille: u16| {
+            let mut frame = Frame::new(400, 300);
+            let look = Look {
+                zoom_permille,
+                ..Look::default()
+            };
+            assert!(ReplayPicture::new().draw(&mut frame, &f, &look));
+            frame
+        };
+        let whole = draw(&f, 400, 300);
+        assert!(at(1_000) == whole && at(500) == whole);
+        let near = at(2_000);
+        let rows = |frame: &Frame, ys: std::ops::Range<usize>| -> Vec<Rgb> {
+            ys.flat_map(|y| (0..400).map(move |x| (x, y)))
+                .map(|(x, y)| frame.get(x, y))
+                .collect()
+        };
+        assert!(rows(&near, 0..11) == rows(&whole, 0..11), "the title strip");
+        assert!(
+            rows(&near, 277..300) == rows(&whole, 277..300),
+            "the timeline"
+        );
+        assert!(rows(&near, 11..277) != rows(&whole, 11..277), "the field");
     }
 
     /// The fixture's document reads whole: four units, three keyframes, two

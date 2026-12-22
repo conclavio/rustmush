@@ -300,7 +300,10 @@ const CLEARANCE_RE = new RegExp(
     `(${DEST}), arrival in ([0-9.]+) IC days\\.\\r?$`,
   "m",
 );
-const LOCK_SEALS_RE = new RegExp(`^The ${HULL}'s lock seals\\. Berth clamps release; `, "m");
+const LOCK_SEALS_RE = new RegExp(
+  `^The ${HULL}'s lock seals\\. (?:Berth clamps release; |The pad drops away under the drive\\.)`,
+  "m",
+);
 const AT_PORT_RES = [
   new RegExp(`^${HULL} docks at [^.;()]+\\.\\r?$`, "m"),
   new RegExp(`^\\d\\d:\\d\\d UTC ${HULL} (?:docked|settled on the pad) at [^.;()]+\\.`, "m"),
