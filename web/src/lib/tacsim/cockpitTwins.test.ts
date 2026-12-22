@@ -202,6 +202,9 @@ describe("B-215 and B-220: the engineering strip", () => {
     app.tacsim.observeSpaceCockpit(frame({ bubble_active: false, crits: ["drive"], damaged_subsystems: ["drive", "sensor"], patches: [] }));
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
+    expect(screen.getByLabelText("main drive damage").textContent).toContain("damaged");
+    await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
+    await tick();
     expect(button("emergency coolant blowdown")!.disabled).toBe(true);
     expect(button("emergency coolant blowdown")!.title).toBe("Works only in a combat bubble");
     expect(button("deploy ecm decoy canister")!.disabled).toBe(true);
@@ -209,6 +212,35 @@ describe("B-215 and B-220: the engineering strip", () => {
     expect(screen.queryAllByRole("button", { name: /repair/i })).toEqual([]);
     expect(screen.getByLabelText("main drive damage").textContent).toContain("damaged");
     expect(screen.getByLabelText("sensors damage").textContent).toContain("damaged");
+    deck.unmount();
+  });
+
+  it("shows old damage without arming the bridge keys", async () => {
+    const app = helmApp();
+    const onCmd = vi.fn();
+    app.tacsim.observeSpaceCockpit(frame({ bubble_active: false, damaged_subsystems: ["sensor"], patches: [] }));
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    const press = async (): Promise<void> => {
+      for (const key of ["u", "k", "p", "r"]) await fireEvent.keyDown(window, { key });
+    };
+    await tick();
+    expect(screen.getByLabelText("sensors damage").textContent).toContain("damaged");
+    await press();
+    app.tacsim.orbitalCruiseView = true;
+    await tick();
+    await press();
+    expect(onCmd).not.toHaveBeenCalled();
+
+    app.tacsim.orbitalCruiseView = false;
+    await tick();
+    const tactical = screen.getByRole("button", { name: /Tactical/i });
+    await fireEvent.click(tactical);
+    expect(screen.getAllByLabelText("sensors damage")).toHaveLength(1);
+    await fireEvent.keyDown(window, { key: "k" });
+    expect(onCmd.mock.calls).toEqual([["+helm/emcon combat"]]);
+    await fireEvent.click(tactical);
+    await press();
+    expect(onCmd).toHaveBeenCalledTimes(1);
     deck.unmount();
   });
 

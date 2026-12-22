@@ -119,6 +119,7 @@
     type OrbitalContactFilter,
     type OrbitalContactSort,
     type SpaceManeuver,
+    type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
   import { parseAccountStandingLines } from "$lib/tacsim/economy";
   import {
@@ -576,11 +577,11 @@
     }
     stage?.setBridgeHoloZoomLevel(bridgeHoloZoom);
   });
+  // The bare-key bridge orders are live while this strip is open: open it for a fight or on a press only.
   const showTacticalStrip = $derived(
     tacticalExpanded ||
       app.tacsim.spaceFire.mounts.length > 0 ||
       app.tacsim.spaceFire.lock !== null ||
-      (app.tacsim.spaceFire.damagedSubsystems?.length ?? 0) > 0 ||
       app.tacsim.spaceFire.picket?.hailed === true,
   );
   const liveVoyageEtaText = $derived.by(() => {
@@ -2490,6 +2491,20 @@
 
 <svelte:window onkeydown={onSceneWindowKeyDown} />
 
+{#snippet damagePill(fault: SpaceSubsystemDamageItem)}
+  <span
+    class="sv-pill"
+    class:warn={fault.state !== "patched"}
+    aria-label={`${fault.label.toLowerCase()} damage`}
+    >{fault.label}
+    {fault.state === "open"
+      ? "damaged"
+      : fault.state === "patching"
+        ? `patching ${fault.remainingSec}s`
+        : "patched"}</span
+  >
+{/snippet}
+
 {#if app.tacsim.available}
   <div class="port-bar" role="toolbar" aria-label="port and ship actions">
     <button
@@ -3428,6 +3443,16 @@
           </div>
         {/if}
 
+        {#if !showTacticalStrip && spaceEngineering.damage.length > 0}
+          <div class="visor-tac-strip" aria-label="ship damage">
+            <div class="space-vitals-bar">
+              {#each spaceEngineering.damage as fault (fault.slug)}
+                {@render damagePill(fault)}
+              {/each}
+            </div>
+          </div>
+        {/if}
+
         {#if showTacticalStrip}
           <div class="visor-tac-strip" aria-label="space fire control and mounts">
             {#if spacePicket?.hailed}
@@ -3740,17 +3765,7 @@
                 {/if}
                 {#each spaceEngineering.damage as fault (fault.slug)}
                   {#if fault.state !== "open" || !spaceEngineering.crits.some((c) => c.slug === fault.slug)}
-                    <span
-                      class="sv-pill"
-                      class:warn={fault.state !== "patched"}
-                      aria-label={`${fault.label.toLowerCase()} damage`}
-                      >{fault.label}
-                      {fault.state === "open"
-                        ? "damaged"
-                        : fault.state === "patching"
-                          ? `patching ${fault.remainingSec}s`
-                          : "patched"}</span
-                    >
+                    {@render damagePill(fault)}
                   {/if}
                 {/each}
                 {#each spaceEngineering.crits as crit (crit.slug)}
