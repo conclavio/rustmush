@@ -835,6 +835,9 @@ fn space_panel_pair_for_hull_with_context(
             {
                 feed.insert("fire".into(), super::view::fire_feed(&picture));
             }
+            if let Some(feed) = cockpit.as_object_mut() {
+                feed.insert("picket".into(), super::customs::picket_feed(w, hull));
+            }
             (active.bubble.holotank_feed(own_ship_id), cockpit)
         })
         .or_else(|| build_tier1_space_panel_payloads_with_context(w, hull, viewer, ctx))
@@ -1420,7 +1423,8 @@ fn build_tier1_space_panel_payloads_with_context(
         "disabled": tier1_ship.status.is_disabled(),
         "hull_status": tier1_ship.status.feed_word(),
         "pdc_mode": "AUTO",
-        "emcon": "STD",
+        "emcon": standing_emcon(w, hull).unwrap_or(tier1_ship.emcon).code_str(),
+        "picket": super::customs::picket_feed(w, hull),
         // B-220: `crits` stays empty out here, because a client offers `+helm/repair` for each
         // one and the server takes it only in a bubble. Her real damage has its own field.
         "bubble_active": false,
@@ -2193,6 +2197,15 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     );
     push_space_panels(ctx, hull);
     Ok(())
+}
+
+/// The posture `hull`'s standing `+helm/emcon` order asks for: what she takes when a bubble
+/// opens on her (review 53a B-137). `None` when no such order stands.
+fn standing_emcon(w: &World, hull: ObjId) -> Option<EmconPosture> {
+    match mush_sim::tick::standing_order(w, hull, OrderChannel::Posture)?.value() {
+        OrderValue::Emcon { level } => Some(emcon_posture_for_level(*level)),
+        _ => None,
+    }
 }
 
 fn helm_emcon(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {

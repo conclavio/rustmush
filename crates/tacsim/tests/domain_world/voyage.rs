@@ -13708,6 +13708,95 @@ fn sfr26c_a_customs_ruling_is_one_submitted_action_and_settles_nothing_until_it_
     assert_eq!(landed_rulings(&rig, hull)[0].finding, CustomsFinding::Ran);
 }
 
+/// **Review 53a B-116: `space.cockpit` says whether a customs picket holds the ship.**
+///
+/// The banner of the web and Unity reads `picket`. A client that asks after the hail finds it
+/// set, an order that customs has not yet recorded is named, and a clearance or a landed run
+/// ends it. The frame pushed when the bubble closes says that she is in none.
+#[test]
+fn b116_the_cockpit_feed_says_which_picket_holds_the_ship() {
+    let picket = |rig: &mut Rig, who: ObjId| {
+        query_space_panel(&mut rig.tw, who, tacsim::space::SPACE_COCKPIT_FEED)["picket"].clone()
+    };
+    let nobody = serde_json::json!({ "hailed": false, "pending": null });
+    let hailed = serde_json::json!({ "hailed": true, "pending": null });
+
+    let (mut rig, pilot, hull, _) = hove_to_at_the_picket("Payer", 2);
+    assert_eq!(
+        picket(&mut rig, pilot),
+        hailed,
+        "asked long after the hail was spoken"
+    );
+    let _ = run(&mut rig.tw, pilot, "+helm/submit");
+    assert_eq!(
+        picket(&mut rig, pilot),
+        serde_json::json!({ "hailed": true, "pending": "submit" })
+    );
+    for submit in drain_space_and_industry(&mut rig.tw) {
+        land(&mut rig, &submit).expect("the ruling lands");
+    }
+    let _ = one_second(&mut rig, pilot);
+    assert_eq!(picket(&mut rig, pilot), nobody, "she is cleared");
+
+    assert!(tacsim::space::clear_interdiction_bubble(
+        rig.tw.world_mut(),
+        hull
+    ));
+    let t = rig.tw.world().now().saturating_add(1);
+    rig.tw.set_now(t);
+    let events = rig.tw.fire_due(t.saturating_mul(1_000));
+    let last = events
+        .iter()
+        .rev()
+        .find_map(|(_, event)| match event {
+            OutputEvent::Panel { feed, data, .. }
+                if feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
+            {
+                Some(data)
+            }
+            _ => None,
+        })
+        .expect("a frame as the bubble closes");
+    assert_eq!(last["bubble_active"], serde_json::json!(false), "{last}");
+    assert_eq!(last["picket"], nobody);
+
+    let (mut rig, pilot, _, _) = hove_to_at_the_picket("Bolter", 0);
+    let _ = run(&mut rig.tw, pilot, "+helm/run");
+    assert_eq!(
+        picket(&mut rig, pilot),
+        serde_json::json!({ "hailed": true, "pending": "run" })
+    );
+    for submit in drain_space_and_industry(&mut rig.tw) {
+        land(&mut rig, &submit).expect("the run lands");
+    }
+    let _ = one_second(&mut rig, pilot);
+    assert_eq!(picket(&mut rig, pilot), nobody, "she has run");
+}
+
+/// **Review 53a B-137: outside a combat bubble `space.cockpit` carries the posture the crew
+/// ordered**, so the posture key of every client goes on from it.
+#[test]
+fn b137_the_cockpit_feed_outside_a_bubble_carries_the_ordered_posture() {
+    let mut rig = stocked();
+    let (pilot, _) = chartered(&mut rig, "Quiet", 1);
+    board(&mut rig, pilot);
+    let posture = |rig: &mut Rig| {
+        let feed = query_space_panel(&mut rig.tw, pilot, tacsim::space::SPACE_COCKPIT_FEED);
+        assert_eq!(feed["bubble_active"], serde_json::json!(false), "{feed}");
+        feed["emcon"].clone()
+    };
+    assert_eq!(posture(&mut rig), serde_json::json!("STD"));
+    for (order, word) in [
+        ("combat", "COMBAT"),
+        ("ghost", "GHOST"),
+        ("passive", "PASSIVE"),
+    ] {
+        let said = run(&mut rig.tw, pilot, &format!("+helm/emcon {order}"));
+        assert!(said.contains("EMCON posture set"), "{said}");
+        assert_eq!(posture(&mut rig), serde_json::json!(word));
+    }
+}
+
 /// The landed ledger row of haul `contract`, as the landed submissions wrote it.
 fn haul_ledger(rig: &Rig, contract: u64) -> Option<tacsim::services::haul::HaulLedger> {
     rig.typed
@@ -18715,17 +18804,6 @@ fn query_space_panel(
         .unwrap_or_else(|| panic!("{feed} reply panel missing"))
 }
 
-/// The `space.cockpit` fields of review 53a B-215 and B-220, as JSON pointers to their object and
-/// their name. The server sends them before the clients read them. A fixture blessed without one
-/// passes; one that holds it is compared like any other field. Drop this list once the clients
-/// read them and their fixtures are blessed again.
-const FIELDS_AHEAD_OF_THE_FIXTURES: [(&str, &str); 4] = [
-    ("", "bubble_active"),
-    ("", "damaged_subsystems"),
-    ("", "patches"),
-    ("/mining", "bloom_permille"),
-];
-
 fn verify_or_bless_space_fixture(filename: &str, live: &serde_json::Value) {
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/lib/fixtures/space");
@@ -18743,22 +18821,9 @@ fn verify_or_bless_space_fixture(filename: &str, live: &serde_json::Value) {
     });
     let fixture: serde_json::Value = serde_json::from_str(&raw)
         .unwrap_or_else(|e| panic!("fixture {filename} invalid JSON: {e}"));
-    let mut live = live.clone();
-    for (object, field) in FIELDS_AHEAD_OF_THE_FIXTURES {
-        let blessed = fixture
-            .pointer(object)
-            .is_some_and(|held| held.get(field).is_some());
-        if !blessed
-            && let Some(sent) = live
-                .pointer_mut(object)
-                .and_then(serde_json::Value::as_object_mut)
-        {
-            let _ = sent.remove(field);
-        }
-    }
     assert_eq!(
         space_frame_shape(&fixture),
-        space_frame_shape(&live),
+        space_frame_shape(live),
         "{filename} drifted from the live server frame shape: rerun with TACSIM_BLESS=1 and update client decoders"
     );
 }
