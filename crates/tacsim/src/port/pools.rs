@@ -921,7 +921,7 @@ fn advance(
                 }
                 return Ok(Advance::Same);
             }
-            let c = crate::port::works::open_contract(ctx.w, id).ok_or("the order closed")?;
+            let c = crate::port::works::open_contract(ctx.w, id)?.ok_or("the order closed")?;
             if c.owed.is_some() || c.order.is_none() {
                 return Ok(Advance::Same);
             }
@@ -970,7 +970,7 @@ fn advance(
             if let Some(again) = rebook(ctx, spec, order, id) {
                 return Ok(again);
             }
-            let Some(c) = crate::port::works::open_contract(ctx.w, id) else {
+            let Some(c) = crate::port::works::open_contract(ctx.w, id)? else {
                 return Err("the order closed before its collection".to_owned());
             };
             match crate::port::works::order_state(ctx, &c)? {
@@ -1004,7 +1004,7 @@ fn advance(
         Phase::Provisioning => {
             let hull = order.hull.ok_or("no hull")?;
             if let Some(owed) = order.owed.clone() {
-                if crate::port::works::landed(ctx, owed.to) >= owed.act {
+                if crate::port::works::landed(ctx, owed.to)? >= owed.act {
                     order.owed = None;
                     return Ok(Advance::Changed);
                 }
@@ -1114,7 +1114,7 @@ fn rebook(ctx: &Ctx<'_>, spec: &Spec<'_>, order: &mut HouseOrder, id: u64) -> Op
     if open
         && order
             .carry
-            .is_none_or(|old| crate::port::works::open_contract(ctx.w, old).is_none())
+            .is_none_or(|old| matches!(crate::port::works::open_contract(ctx.w, old), Ok(None)))
     {
         order.carry = Some(id);
     }
@@ -1213,7 +1213,7 @@ fn supply_part(
         return Ok(Advance::Changed);
     };
     // Closed: collected into the hull's escrow (or failed, and the next fire books again).
-    let Some(c) = crate::port::works::open_contract(ctx.w, id) else {
+    let Some(c) = crate::port::works::open_contract(ctx.w, id)? else {
         order.part = None;
         return Ok(Advance::Changed);
     };
@@ -1449,7 +1449,7 @@ fn buy(
         }
         Sink::Hold(vault) => {
             let owed = WorksAct {
-                act: crate::port::works::landed(ctx, vault.0)
+                act: crate::port::works::landed(ctx, vault.0)?
                     .checked_add(1)
                     .ok_or("the hold's ledger is full")?,
                 by: helm,

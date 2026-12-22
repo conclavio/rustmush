@@ -4,6 +4,7 @@
   "crew_status": null,
   "enabled": true,
   "hulls": {
+    "record_unreadable": false,
     "rows": [
       {
         "berth_arrears_minor": 0,
@@ -16,7 +17,7 @@
         "is_active": true,
         "mark": "FPC-D-0402",
         "orders_plan": {
-          "author_id": "#892",
+          "author_id": "#893",
           "cursor_step_id": 1,
           "departs_utc": null,
           "hold": null,
@@ -103,7 +104,7 @@
             "left_behind_count": 0,
             "occupants": 2,
             "payload_kg": 108784,
-            "pilot_id": "#892",
+            "pilot_id": "#893",
             "plan": {
               "burn_t": 40,
               "crew_days": 8,
@@ -138,7 +139,7 @@
       {
         "accepted_ic": 292421,
         "canceled_at_ic": null,
-        "captain_id": "#892",
+        "captain_id": "#893",
         "contract_id": 12,
         "deadline_ic": 31828421,
         "delivered_at_ic": null,

@@ -342,6 +342,10 @@ pub(crate) fn is_active_member(w: &World, actor: ObjId, org: OrgId) -> bool {
         .is_some_and(|m| m.status == MembershipStatus::Active)
 }
 
+#[cfg(test)]
+#[path = "../tests/support/port_sample.rs"]
+pub(crate) mod port_sample;
+
 /// What the five feeds' own tests share.
 #[cfg(test)]
 pub(crate) mod test_rig {
@@ -378,6 +382,75 @@ pub(crate) mod test_rig {
         store.seeded_keys.insert((lane.clone(), version));
         store.applied.insert(lane, version);
         Ok(())
+    }
+
+    /// Lay the shipped lane's Ceres up with nothing in it: a ship is seen through the port with the
+    /// First Captain programme.
+    pub(crate) fn port_map_at_ceres(tw: &mut TestWorld) -> Result<(), Box<dyn std::error::Error>> {
+        stage_lane(tw.world_mut())?;
+        let (lane, ceres) = (
+            CanonicalId::new(crate::definitions::content::LANE_PACK)?,
+            CanonicalId::new("ceres_port")?,
+        );
+        let map = crate::port::map::PortMap::new(lane.clone(), ceres.clone());
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .port_maps
+            .insert((lane, ceres), map);
+        Ok(())
+    }
+
+    /// The `n`th ship a yard built, titled to `owner`.
+    pub(crate) fn yard_ship(
+        tw: &mut TestWorld,
+        n: u32,
+        name: &str,
+        owner: PrincipalId,
+    ) -> Result<ObjId, Box<dyn std::error::Error>> {
+        use crate::port::map::HullRow;
+        use crate::port::owned::{Held, OwnedBody, OwnedHull};
+        let staff = ObjId(1);
+        let hull = tw
+            .world_mut()
+            .create(mush_core::ObjKind::Thing, name, staff, None)?;
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: staff,
+            switches: Default::default(),
+            args: Default::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(crate::NS.into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        let issuer = mush_org::SystemPrincipalId::new("tacsim.registry").ok_or("an issuer")?;
+        mush_economy::issue_title(&mut ctx, hull, owner, None, issuer, None)
+            .map_err(|e| format!("the title: {e}"))?;
+        let row = HullRow {
+            n: 1,
+            mark: format!("SYN-{n:02}"),
+            hull: hull.0,
+            rooms: std::collections::BTreeMap::new(),
+            exits: Vec::new(),
+        };
+        let owned = OwnedHull {
+            hull,
+            design: CanonicalId::new("tacsim.unit.dray")?,
+            mark: row.mark.clone(),
+            home: CanonicalId::new("ceres_port")?,
+            provenance: 1,
+            body: OwnedBody::Ship(row),
+        };
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .yard
+            .owned
+            .insert(hull, Held::Present(Box::new(owned)));
+        Ok(hull)
     }
 
     /// `feed` as `actor`'s client pulls it, or nothing when the query is refused.

@@ -13,6 +13,31 @@ value in each file to the frame that the server sends today, so write a decoder 
 `port_feed_samples_match_the_live_frames` in `crates/tacsim/tests/domain_world/port_feed_samples.rs`,
 and `TACSIM_BLESS=1` rewrites the files.
 
+What that captain has none of is in four more files, each with only the sections it is about:
+
+| File | Shows |
+| --- | --- |
+| `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
+| `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
+| `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, a player in processing after capture, and a passenger delivered |
+| `port_operations_field.json` | A rig at work under a plan, a block under a paper, and a field operation |
+
+Some objects have a `kind`, and other keys for each one. These kinds are in no sample:
+
+| Object | `kind` | Keys beside it |
+| --- | --- | --- |
+| `crew_status.location` | `unit` | `unit_id`, `unit_name` |
+| | `carrier` | `hull_id`, `hull_name` |
+| | `stranded` | `unit_id`, `unit_name`, `site`, `port_name` |
+| | `port` | `port`, `venue`, `port_name` |
+| | `captured` | `carrier_id`, `captor_id`, `since_ic` |
+| `crew_status.hold` | `captured` | `carrier_id` |
+| | `pickup` | none |
+| A `job` in the bay | `rebuild` | `section` |
+| | `mend`, `unjam` | `component` |
+| | `rearm` | `component`, `rounds`, `good`, `units` |
+| | `magazine` | `mount`, `rounds`, `good`, `units` |
+
 There are no generated TypeScript types for these frames. The server builds them as JSON and not from
 Rust structs, so a set of types would be a second copy that nothing compares with the first. The
 sample files are the contract.
@@ -91,24 +116,37 @@ A feed may add header values of its own, such as `active_hull_id` in `port.fleet
 
 Three places need a rule of their own:
 
-- **A list can carry the flag**: `passengers`, `rigs`, `claims`, `known_salvage`, `custody` and
-  `promoted_sites`. When it is true, `total` is null and rows may be missing, so do not say how many
-  there are. The rows that were sent are good.
+- **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `rigs`, `claims`,
+  `known_salvage`, `custody`, `promoted_sites` and `active_fields`. When it is true, `total` is null
+  and rows may be missing, so do not say how many there are. The rows that were sent are good. With
+  `orders`, `open_contract_count` is null too, unless the missing order is known to be closed.
+  In `active_fields`, `claims` and `salvage` nobody can tell whose the missing row is, so every player
+  gets the flag, and it does not mean that the row is theirs.
 - **A row of `claims` can carry it for one block.** The row then names the block and its site, and the
   rest is null. It is sent also when the client asked for the player's own claims only, because it may
   be one of them. Do not show the block as open ground.
-- **A row of `orders` in `port.industry`** has it when the work order or the materials delivered to it
-  cannot be read. Every `can_*` is then false, and `blocked_text` says why. A closed or delivered order
-  keeps its `phase`, because the contract itself holds that.
+- **A row of `orders` in `port.industry`** is made from several records, and the flag says that at
+  least one of them cannot be read: the work order, the materials delivered to it, or, once there is
+  something to collect, the goods. Every `can_*` is then false, and `blocked_text` says why. Only what
+  comes from the lost record is null: `delivered` and `shortfall` of a line of the `bill` when the
+  materials do not read, and `phase`, `phase_text`, `progress_units` and `total_units` when what
+  decides them does not. A value that is not null is good. So a running order whose materials do not
+  read still shows its progress, and a closed or delivered one keeps its `phase` whatever is lost.
 
 In `facilities` only `free_slots` is null then. `may_order` still holds, because an order waits in
 line for a slot. A `coop` that is `{ "record_unreadable": true }` and nothing else is not a player who
 never enrolled.
 
-Some records that cannot be read are still left out without a word: a faction or a relay link in
-`port.network`, a price series, an account, contract or debt in `port.finance`, a rig lease whose
-record no longer names its pilot, and the crew record behind `crew_status`. The server drops those
-when it starts, or no longer knows whose they are.
+Some records that cannot be read are still left out without a word. The server drops them when it
+starts and logs each one, or can no longer tell whose they are:
+
+- `port.industry`: a facility, and an order whose contract no longer says who booked it.
+- `port.finance`: an account, a debt, a contract, a price series, and an offer in `order_depth`.
+- `port.fleet`: the crew record behind `crew_status`, which is then null.
+- `port.operations`: a rig lease that no longer names its pilot, and a ticket.
+- `port.network`: a faction, a membership, a stance, who holds a region, a relay link, and an order or
+  report.
+- In every feed, a port whose own map does not read, with the ships and rooms that are listed in it.
 
 ## Ids
 

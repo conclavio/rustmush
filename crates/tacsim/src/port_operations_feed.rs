@@ -751,17 +751,16 @@ fn crew_aboard(
             }))
 }
 
-fn build_active_fields_json(
-    ctx: Option<&HookReadContext<'_>>,
-    w: &World,
-    actor: ObjId,
-) -> Vec<Value> {
-    let Some(book) = w.module_state::<FieldBook>() else {
-        return Vec::new();
-    };
+/// The fields the reader has a part in. An operation that does not read marks the list for every
+/// reader alike: whose it is nobody can tell, and a mark for its own crew alone would tell a
+/// stranger from them.
+fn build_active_fields_json(ctx: Option<&HookReadContext<'_>>, w: &World, actor: ObjId) -> Value {
     let mut out = Vec::new();
-    for (site, hosted) in book.running() {
+    let mut unreadable = false;
+    let running = w.module_state::<FieldBook>().into_iter();
+    for (site, hosted) in running.flat_map(FieldBook::running) {
         let live = &hosted.live;
+        unreadable |= !parties::operations_read(ctx, live);
         // `+field`'s own order: the party the actor leads now, by the operation's current roster
         // and not by the leader named at admission, then the unit they pilot. Crew aboard a
         // carrier come last; `+field` has no such case.
@@ -805,7 +804,7 @@ fn build_active_fields_json(
         });
         out.push(merged(row, site_fields(w, Some(site))));
     }
-    out
+    marked(capped(out, NO_CAP, |row| row), unreadable)
 }
 
 /// The names and the comments are those `+jobs` and `+job` print to the opener and the assignee.
@@ -876,9 +875,7 @@ fn build_port_operations_frame(
         build_claims_json(ctx, w, actor, now_ic, &sites, own_only, lapsed)
     });
     frame.section("salvage", || build_salvage_json(ctx, w, actor, &sites));
-    frame.section("active_fields", || {
-        capped(build_active_fields_json(ctx, w, actor), NO_CAP, |row| row)
-    });
+    frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
     frame.section("jobs", || {
         build_jobs_json(w, actor, params.include_closed_jobs.unwrap_or(false))
     });
@@ -1037,7 +1034,7 @@ mod tests {
             operator,
             hull,
             slot: 1,
-            site: CanonicalId::new("occator_rim")?,
+            site: CanonicalId::new("occator_port")?,
         });
         Ok(rig)
     }
@@ -1052,7 +1049,7 @@ mod tests {
         rec.operator = Some(operator);
         rec.excursion = rig.excursion.as_ref().map(|out| out.id);
         rec.state = TvState::Out;
-        rec.site = Some(CanonicalId::new("occator_rim")?);
+        rec.site = Some(CanonicalId::new("occator_port")?);
         rec.pose = Some(TvPose {
             x_cm: 12_500,
             y_cm: 24_500,
@@ -1532,6 +1529,51 @@ mod tests {
         })
     }
 
+    /// The field `operation` fights at Occator Rim from `carrier`, as it was admitted: under
+    /// `leader`, with `aboard` in her.
+    fn field_of(
+        operation: &crate::detachment::sortie::OperationRecord,
+        leader: ObjId,
+        carrier: ObjId,
+        aboard: Vec<ObjId>,
+    ) -> Result<FieldLive, Box<dyn std::error::Error>> {
+        let party = crate::arena::PartyId::nth(0).ok_or("party A")?;
+        Ok(FieldLive {
+            format: crate::field::record::FIELD_LIVE_FORMAT,
+            field: crate::surface::site_record::FieldId {
+                site: CanonicalId::new("occator_port")?,
+                ordinal: 1,
+            },
+            opened_ic: 100,
+            segment: 1,
+            at_ms: 0,
+            parties: vec![FieldParty {
+                party,
+                key: PartyKey::Operation {
+                    operation: operation.id,
+                },
+                leader: Some(leader),
+                stance_hostile: Vec::new(),
+                director: false,
+            }],
+            units: vec![FieldUnit {
+                unit: carrier,
+                party,
+                pilot: None,
+                epoch: None,
+                aboard,
+                arrived: true,
+                away: None,
+            }],
+            homes: Vec::new(),
+            fire: None,
+            owed_exits: Vec::new(),
+            held: Vec::new(),
+            tally: Vec::new(),
+            carried: Vec::new(),
+        })
+    }
+
     /// Seat each of `seats` at a station of its name aboard `hull`.
     fn crew_stations(
         tw: &mut mush_testkit::TestWorld,
@@ -1623,41 +1665,8 @@ mod tests {
             .ok_or("sortie handles")?
             .operations
             .clone();
-        let party = crate::arena::PartyId::nth(0).ok_or("party A")?;
-        let live = FieldLive {
-            format: crate::field::record::FIELD_LIVE_FORMAT,
-            field: crate::surface::site_record::FieldId {
-                site: CanonicalId::new("occator_rim")?,
-                ordinal: 1,
-            },
-            opened_ic: 100,
-            segment: 1,
-            at_ms: 0,
-            parties: vec![FieldParty {
-                party,
-                key: PartyKey::Operation {
-                    operation: operation.id,
-                },
-                leader: Some(old),
-                stance_hostile: Vec::new(),
-                director: false,
-            }],
-            units: vec![FieldUnit {
-                unit: carrier,
-                party,
-                pilot: None,
-                epoch: None,
-                aboard: vec![mate, gunner, ashore, captive, taken, passenger],
-                arrived: true,
-                away: None,
-            }],
-            homes: Vec::new(),
-            fire: None,
-            owed_exits: Vec::new(),
-            held: Vec::new(),
-            tally: Vec::new(),
-            carried: Vec::new(),
-        };
+        let aboard = vec![mate, gunner, ashore, captive, taken, passenger];
+        let live = field_of(&operation, old, carrier, aboard)?;
         commit(&mut tw, &operations, &operation.id.clone(), operation)?;
         if let Some(book) = tw.world_mut().module_state_mut::<FieldBook>() {
             book.host_for_test(live);
@@ -1701,6 +1710,97 @@ mod tests {
             let said = tw.seen_by(&events, reader).join("\n");
             check_eq!(said.contains(crate::field::NO_FIELD), !stands);
         }
+
+        // B-552: when the operation does not read, nobody can tell who leads it. The leader has no
+        // row, and the list says that it is not whole. It says the same to a stranger, so nothing in
+        // it tells the two apart.
+        let foreign = wired_world()
+            .world()
+            .module_state::<SortieHandles>()
+            .cloned()
+            .ok_or("sortie handles")?;
+        *tw.world_mut()
+            .module_state_mut::<SortieHandles>()
+            .ok_or("sortie handles")? = foreign;
+        for reader in [new, passenger] {
+            let args = json!({ "sections": ["active_fields"] });
+            let frame = pull(&mut tw, reader, args).ok_or("the feed answers")?;
+            check_eq!(
+                frame["active_fields"],
+                json!({ "rows": [], "total": null, "truncated": false, "record_unreadable": true })
+            );
+        }
+        Ok(())
+    }
+
+    /// **B-557**: the sample of what `port_operations.json` has no example of: a rig at work under
+    /// a plan, a block with a paper over it, and a field that is running.
+    #[test]
+    fn the_field_sample_matches_the_live_frame() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        let now = tw.world().world_ic_now().at;
+        let carrier = tw
+            .world_mut()
+            .create(ObjKind::Thing, "Salt Moth", ObjId(1), None)?;
+        let tv = tw
+            .world_mut()
+            .create(ObjKind::Thing, "OWP-TV-01", ObjId(1), None)?;
+        let place = tw
+            .world_mut()
+            .create(ObjKind::Thing, "Block C", ObjId(1), None)?;
+
+        set_lease(
+            &mut tw,
+            lease_of(1, tv, carrier, alice, TvLeaseStatus::Active),
+        );
+        let out = planned(rig_out(tv, carrier, alice)?, carrier, alice)?;
+        set_rec(&mut tw, projection_out(tv, alice, &out)?);
+        let families = handles_mut(&mut tw)?.families.clone();
+        commit(&mut tw, &families.excursions, &RigKey(tv), out)?;
+
+        let site = CanonicalId::new("occator_port")?;
+        let mut tenure = BlockTenure::new(site.clone(), 'C', place);
+        tenure.paper = Some(crate::surface::claims::BlockPaper {
+            issuer: CanonicalId::new("pallas_syndicate")?,
+            row: CanonicalId::new("occator_outer")?,
+            contract: 9,
+            state: PaperState::Suspended,
+            suspended_ic: Some(now - 100),
+        });
+        commit(
+            &mut tw,
+            &families.claims,
+            &BlockKey { site, letter: 'C' },
+            tenure,
+        )?;
+
+        let operation = operation_of(alice, carrier, &[alice])?;
+        let live = field_of(&operation, alice, carrier, vec![alice])?;
+        let operations = tw
+            .world()
+            .module_state::<SortieHandles>()
+            .ok_or("sortie handles")?
+            .operations
+            .clone();
+        commit(&mut tw, &operations, &operation.id.clone(), operation)?;
+        if let Some(book) = tw.world_mut().module_state_mut::<FieldBook>() {
+            book.host_for_test(live);
+        }
+        let args = json!({ "sections": ["rigs", "claims", "active_fields"] });
+        let frame = pull(&mut tw, alice, args).ok_or("the feed answers")?;
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        crate::port_feed_wire::port_sample::hold_sample(
+            "port_operations_field.json",
+            &frame,
+            &[
+                "/rigs/rows/0/telemetry/plan",
+                "/rigs/rows/0/telemetry/run",
+                "/claims/rows/0/paper",
+                "/active_fields/rows/0/party_units",
+            ],
+        )?;
         Ok(())
     }
 
@@ -1753,7 +1853,7 @@ mod tests {
                     w,
                     alice,
                     &json!({
-                        "site": "occator_rim",
+                        "site": "occator_port",
                         "own_claims_only": true,
                         "include_returned_leases": true,
                         "include_closed_jobs": true
@@ -1816,7 +1916,7 @@ mod tests {
         rec.operator = Some(alice);
         rec.excursion = out.excursion.as_ref().map(|out| out.id);
         rec.state = TvState::Out;
-        rec.site = Some(CanonicalId::new("occator_rim")?);
+        rec.site = Some(CanonicalId::new("occator_port")?);
         rec.pose = Some(TvPose {
             x_cm: 12_500,
             y_cm: 24_500,

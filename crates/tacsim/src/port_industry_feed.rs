@@ -10,6 +10,7 @@
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.industry`.
 
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::sync::Arc;
 
@@ -17,7 +18,6 @@ use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::Amount;
 use mush_industry::{FacilityRecord, WorkOrder, WorkOrderId, WorkOrderState};
-use mush_org::PrincipalId;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,8 +32,8 @@ use crate::port::works::{
     YARD_HEAVY_CAPABILITY,
 };
 use crate::port_feed_wire::{
-    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, merged, panel_reply,
-    port_of_entry,
+    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, marked, merged,
+    panel_reply, port_of_entry,
 };
 use crate::store::TacsimStore;
 
@@ -207,18 +207,6 @@ fn build_facility_json(
     })
 }
 
-fn actor_may_view_contract(w: &World, actor: ObjId, c: &WorksContract) -> bool {
-    if c.requester == actor {
-        return true;
-    }
-    if matches!(c.beneficiary, PrincipalId::Organization(_))
-        && mush_economy::acts_for(w, actor, &c.beneficiary)
-    {
-        return true;
-    }
-    false
-}
-
 fn close_label(close: Close) -> &'static str {
     match close {
         Close::Collected => "collected",
@@ -322,8 +310,8 @@ fn build_order_json(
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
-    now_ic: i64,
     local_facilities: &[ObjId],
+    lots_read: &dyn Fn() -> bool,
     c: &WorksContract,
 ) -> Value {
     let facility = works::facility_record(w, c.facility);
@@ -352,9 +340,13 @@ fn build_order_json(
             "shortfall": shortfall,
         }));
     }
-    let record_unreadable = work_order.is_err() || covered.is_none();
     let stands = phase_of(c, work_order, covered);
     let phase = stands.as_ref().map(|(phase, ..)| *phase);
+    // `+works/collect` takes the escrow's lots too, and refuses while they do not read.
+    let to_collect =
+        c.closed.is_none() && matches!(phase, Some("delivered" | "canceled" | "failed"));
+    let record_unreadable =
+        work_order.is_err() || covered.is_none() || (to_collect && !lots_read());
 
     let grace_ends_ic = c
         .delivered_ic
@@ -366,7 +358,7 @@ fn build_order_json(
     let may_act =
         c.closed.is_none() && is_requester && at_current_port && !settling && !record_unreadable;
     let can_deliver = may_act && phase == Some("booked");
-    let can_collect = may_act && matches!(phase, Some("delivered" | "canceled" | "failed"));
+    let can_collect = may_act && to_collect;
     let cancel_past_half = stands
         .as_ref()
         .is_some_and(|(.., done, total)| *total > 0 && done.saturating_mul(2) > *total);
@@ -406,7 +398,7 @@ fn build_order_json(
         "total_units": stands.as_ref().map(|(.., total)| *total),
         "delivered_ic": c.delivered_ic,
         "storage_charged_ic_days": c.storage_days,
-        "storage_grace_remaining_ic_secs": grace_ends_ic.map(|ends| ends.saturating_sub(now_ic).max(0)),
+        "storage_grace_remaining_ic_secs": grace_ends_ic.map(|ends| ends.saturating_sub(w.world_ic_now().at).max(0)),
         // Storage is charged by the whole day, so the first charge falls a day after the grace.
         "first_storage_charge_ic": grace_ends_ic.map(|ends| ends.saturating_add(DAY_SECS)),
         "settling": settling,
@@ -601,7 +593,7 @@ fn orders_in_view<'a>(
         .iter()
         .copied()
         .filter(|c| include_closed || c.closed.is_none())
-        .filter(|c| actor_may_view_contract(w, actor, c))
+        .filter(|c| works::may_view(w, actor, Some(c.requester), Some(&c.beneficiary)))
         .collect();
     seen.sort_by_key(|c| {
         (
@@ -657,9 +649,13 @@ fn build_port_industry_frame(
         json!(STORAGE_GRACE_SECS / DAY_SECS),
     );
     frame.put("max_open_contracts", json!(MAX_OPEN_CONTRACTS_PER_ACTOR));
+    // An order whose own contract does not read has no row. It counts as an open one until it says
+    // that it closed.
+    let dark = works::dark_contracts(w, actor);
+    let open_dark = dark.iter().any(|(_, body)| !body.closed);
     frame.put(
         "open_contract_count",
-        json!(orders_in_view(w, actor, &contracts, false).len()),
+        json!((!open_dark).then(|| orders_in_view(w, actor, &contracts, false).len())),
     );
 
     frame.section("facilities", || {
@@ -673,10 +669,15 @@ fn build_port_industry_frame(
         })
     });
     frame.section("orders", || {
-        let seen = orders_in_view(w, actor, &contracts, params.include_closed.unwrap_or(false));
-        capped(seen, MAX_ORDERS, |c| {
-            build_order_json(ctx, w, store, actor, now_ic, &local_facilities, c)
-        })
+        let include_closed = params.include_closed.unwrap_or(false);
+        let seen = orders_in_view(w, actor, &contracts, include_closed);
+        // One walk of the lots serves every order, and only an order to collect asks for it.
+        let lots = OnceCell::new();
+        let lots_read = || *lots.get_or_init(|| ctx.is_some_and(works::lots_read_in));
+        let list = capped(seen, MAX_ORDERS, |c| {
+            build_order_json(ctx, w, store, actor, &local_facilities, &lots_read, c)
+        });
+        marked(list, open_dark || (include_closed && !dark.is_empty()))
     });
     frame.section("bay", || {
         json!(build_bay_json(
@@ -699,6 +700,7 @@ mod tests {
     use crate::port::works::{Goods, WorksState};
     use crate::port_feed_wire::test_rig::{name_faults, pull, rows};
     use mush_core::{Flags, ObjKind};
+    use mush_org::PrincipalId;
     use mush_proto::PanelFrameKind;
     use mush_tactics::unit::SectionId;
 
@@ -1022,6 +1024,155 @@ mod tests {
         let frame = pull(&mut tw, bob, PORT_INDUSTRY_FEED, all).ok_or("the feed answers")?;
         check_eq!(frame["orders"]["total"], json!(10));
         check_eq!(frame["orders"]["truncated"], json!(false));
+        Ok(())
+    }
+
+    /// **B-552**: an order whose own contract does not read has no row, so the list says that it is
+    /// not whole, and nobody counts the open ones. Only those who are shown the order are told, and
+    /// one that says it closed only when they ask for closed ones.
+    #[test]
+    fn an_order_whose_contract_does_not_read_is_told_to_those_who_see_it() -> TestResult {
+        use crate::port::works::DarkContract;
+
+        let mut tw = enabled_world();
+        let (staff, alice) = (ObjId(1), tw.spawn_player("Alice"));
+        let bob = tw.spawn_player("Bob");
+        let mut open = sample_contract(1, alice, ObjId(0), None)?;
+        // Staff act for every organization, so they see an order for one.
+        open.beneficiary = PrincipalId::Organization(mush_org::OrgId(7));
+        let closed = sample_contract(2, bob, ObjId(0), Some(Close::Seized))?;
+        let mut torn = Vec::new();
+        for contract in [open, closed] {
+            let mut body = serde_json::to_value(&contract)?;
+            body["quantity"] = json!("many");
+            torn.push((contract.id, DarkContract::of(&body)));
+        }
+        // One that names nobody is nobody's to be told of.
+        torn.push((3, DarkContract::of(&json!({ "requester": "somebody" }))));
+        let readable = sample_contract(4, bob, ObjId(0), None)?;
+        let store = tw
+            .world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?;
+        for (id, dark) in torn {
+            store.works.insert(id, WorksState::Unreadable(dark));
+        }
+        store
+            .works
+            .insert(4, WorksState::Present(Box::new(readable)));
+        for (reader, ask_closed, unreadable, rows, open) in [
+            (alice, false, true, 0, Value::Null),
+            (staff, false, true, 0, Value::Null),
+            (bob, false, false, 1, json!(1)),
+            (bob, true, true, 1, json!(1)),
+        ] {
+            let args = json!({ "include_closed": ask_closed });
+            let frame = pull(&mut tw, reader, PORT_INDUSTRY_FEED, args).ok_or("answers")?;
+            let list = &frame["orders"];
+            check_eq!(list["record_unreadable"], json!(unreadable));
+            check_eq!(list["total"].is_null(), unreadable);
+            check_eq!(self::rows(list)?.len(), rows);
+            check_eq!(frame["open_contract_count"], open);
+        }
+        Ok(())
+    }
+
+    /// **B-557**: the sample of what `port_industry.json` has no example of: a ship in the bay with
+    /// work under way and an opened bale, and an order that waits to be collected.
+    #[test]
+    fn the_bay_sample_matches_the_live_frame() -> TestResult {
+        use crate::port_feed_wire::port_sample::hold_sample;
+        use crate::port_feed_wire::test_rig::{port_map_at_ceres, wired_world, yard_ship};
+
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let alice = tw.spawn_player("Alice");
+        let hull = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        let shop = tw
+            .world_mut()
+            .create(ObjKind::Room, "Refit Hall", ObjId(1), None)?;
+        let now = tw.world().world_ic_now().at;
+
+        let mut record = BayHull::new(hull);
+        record.orders = 1;
+        record.repaired_kg = 200;
+        record.bale = Some(Bale {
+            alloys_kg: 450,
+            fittings_kg: 220,
+        });
+        record.berth = Some(crate::port::bay_work::BerthRow {
+            workshop: shop,
+            carrier: None,
+            bay_room: None,
+            slot: None,
+            by: alice,
+            at_ic: now - 200,
+        });
+        let quoted = |job, part_minor| QuotedJob {
+            job,
+            cost_minor: 2_500,
+            secs: 3_600,
+            points: 10,
+            part_minor,
+        };
+        record.order = Some(BayOrder {
+            seq: 1,
+            requester: alice,
+            right: Right::Title,
+            facility: shop,
+            class: FacilityClass::Workshop,
+            jobs: vec![
+                quoted(
+                    BayJob::Armor {
+                        section: SectionId::new("bow")?,
+                    },
+                    0,
+                ),
+                quoted(
+                    BayJob::Replace {
+                        component: mush_tactics::unit::ComponentId::new("drive")?,
+                        lot: Some(mush_inventory::LotId(9)),
+                    },
+                    90_000,
+                ),
+            ],
+            fee_minor: 95_000,
+            contract: None,
+            munitions_vault: None,
+            part_vault: None,
+            goods: Vec::new(),
+            store_goods: Vec::new(),
+            store_vault: None,
+            draw_act: None,
+            bale_after: None,
+            unit_revision: 1,
+            started_ic: now - 100,
+            due_ic: now + 7_100,
+            status: OrderStatus::Open,
+            closed_ic: None,
+            note: None,
+            paused: None,
+            fee_terms: None,
+        });
+        let mut delivered = sample_contract(301, alice, shop, None)?;
+        delivered.delivered_ic = Some(now - 100);
+        let store = tw
+            .world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?;
+        store.bay_hulls.insert(hull, BayHullState::Present(record));
+        store
+            .works
+            .insert(301, WorksState::Present(Box::new(delivered)));
+        let args = json!({ "sections": ["bay", "orders"] });
+        let frame = pull(&mut tw, alice, PORT_INDUSTRY_FEED, args).ok_or("answers")?;
+        check_eq!(frame["orders"]["rows"][0]["phase"], json!("delivered"));
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        hold_sample(
+            "port_industry_bay.json",
+            &frame,
+            &["/bay/active_order", "/bay/bale", "/bay/berthed"],
+        )?;
         Ok(())
     }
 

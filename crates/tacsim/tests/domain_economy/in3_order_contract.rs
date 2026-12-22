@@ -38,11 +38,13 @@ use mush_inventory::InventoryFamilies;
 use mush_inventory::record::EndpointRef;
 use tacsim::port::HullRow;
 use tacsim::port::families::PortHandles;
-use tacsim::port::works::{Close, ORDER_DARK, SLOTS_DARK, STATE_DARK, WorksContract, WorksState};
+use tacsim::port::works::{
+    Close, ORDER_DARK, SLOTS_DARK, STATE_DARK, WorksContract, WorksHandles, WorksState,
+};
 
 use crate::driving_rig::{
     Rig, board, cid, file_and_launch, hold_pool, hold_vault_of, ic_now, load, port_map, prospector,
-    run, seed_hold, station_room, stocked_tuned, store, to_ic, typed,
+    reboot_editing, run, seed_hold, station_room, stocked_tuned, store, to_ic, typed,
 };
 
 const STICKNEY: &str = "stickney_port";
@@ -577,7 +579,20 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
     assert!(row["blocked_text"].is_string(), "{row}");
     let out = run(&mut rig.tw, captain, &format!("+works/collect {a}"));
     assert!(out.contains(ORDER_DARK), "{out}");
+    // Collecting takes the lots too, so they alone are enough to stop it.
+    let mut lots_dark = lit.0.clone();
+    lots_dark.0.inventory.lots = dark.0.0.inventory.lots.clone();
+    read_through(&mut rig, &lots_dark, &lit.1);
+    let frame = industry_feed(&mut rig, captain);
+    let row = &frame["orders"]["rows"][0];
+    assert_eq!(row["record_unreadable"], true, "{row}");
+    assert_eq!(row["can_collect"], false);
+    assert!(row["blocked_text"].is_string(), "{row}");
+    let out = run(&mut rig.tw, captain, &format!("+works/collect {a}"));
+    assert!(out.contains(ORDER_DARK), "{out}");
     read_through(&mut rig, &lit.0, &lit.1);
+    // However many lots the game holds, the order's own are found among them.
+    crowd_the_lots(&mut rig, stranger_hold);
     let out = typed_in(&mut rig, captain, &format!("+works/collect {a}"), 2);
     swept(&mut rig);
     assert!(out.contains("move into your hold"), "{out}");
@@ -871,23 +886,39 @@ fn families(rig: &Rig) -> (IndustryHandles, InventoryFamilies) {
     (industry.clone(), inventory)
 }
 
-/// **B-552: an order whose records do not read is never taken for an empty one.** `+works` says
-/// it cannot tell, `port.industry` sends null and offers nothing, every verb refuses, and the arm
-/// waits; when the records read again the order goes on where it was.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[allow(clippy::too_many_lines)]
-async fn b552_an_order_that_does_not_read_is_neither_short_nor_closed() {
-    let tuned = || {
-        stocked_tuned(|cfg| {
-            cfg.packs.push(tacsim::PackSource {
-                name: "<test tacsim.test.works>".into(),
-                bytes: recipes(),
-            });
-        })
-    };
-    let (dark_industry, dark_inventory) = families(&tuned());
-    let mut rig = tuned();
-    let (industry, inventory) = families(&rig);
+/// Put more lots in `hold` than one listing reads, all of them ahead of any the game made.
+fn crowd_the_lots(rig: &mut Rig, hold: mush_economy::VaultId) {
+    use mush_inventory::{Grade, Lineage, Lot, LotId};
+    let lots = families(rig).0.0.inventory.lots;
+    for n in 1..=4_200 {
+        let lot = Lot::new(
+            LotId(n),
+            EndpointRef(hold),
+            cid(FITTINGS),
+            1,
+            Grade::new(1).expect("a grade"),
+            Lineage::Origin {
+                source: mush_economy::ExternalRef {
+                    provider: "test".into(),
+                    kind: "crowd".into(),
+                    id: n.to_string().into(),
+                    revision: None,
+                },
+            },
+            0,
+        )
+        .expect("a lot");
+        let engine = rig.tw.engine_mut();
+        let mut txn = engine.action_transaction(&lots).expect("a transaction");
+        txn.insert(&lots, &LotId(n), lot).expect("the lot");
+        let (_, install) = txn.prepare().expect("prepares").into_parts();
+        engine.install_prepared_action(install).expect("installs");
+    }
+}
+
+/// A captain docked at Stickney with a plant's bill in the hold, at the works' counter.
+fn captain_with_a_bill() -> (Rig, ObjId, mush_economy::VaultId) {
+    let mut rig = with_the_test_recipes();
     let (captain, row) = prospector(&mut rig, "DarkOrder", 1, "Pale Rook");
     let _account = mint(&mut rig, captain);
     seed_hold(&mut rig, &row, ALLOYS, 24, 9_760);
@@ -899,6 +930,122 @@ async fn b552_an_order_that_does_not_read_is_neither_short_nor_closed() {
         .world_mut()
         .move_to(captain, counter)
         .expect("to the counter");
+    (rig, captain, hold)
+}
+
+fn with_the_test_recipes() -> Rig {
+    stocked_tuned(|cfg| {
+        cfg.packs.push(tacsim::PackSource {
+            name: "<test tacsim.test.works>".into(),
+            bytes: recipes(),
+        });
+    })
+}
+
+/// Put this world's works ledgers in place, or another composition's, through which no ledger
+/// reads.
+fn ledgers_through(rig: &mut Rig, ledgers: &WorksHandles) {
+    let w = rig.tw.world_mut();
+    *w.module_state_mut::<WorksHandles>().expect("works") = ledgers.clone();
+}
+
+fn ledgers_of(rig: &Rig) -> WorksHandles {
+    let handles = rig.tw.world().module_state::<WorksHandles>();
+    handles.expect("works handles").clone()
+}
+
+/// **B-552: the arm does not give up on what it cannot read.** A draft that landed while the work
+/// orders do not read is not a draft that never came, and goods that moved while the move's ledger
+/// does not read are not goods that stayed. A contract that itself does not read is told to the one
+/// who booked it, and to nobody else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b552_the_arm_waits_for_a_draft_and_a_move_it_cannot_read() {
+    let other = with_the_test_recipes();
+    let (dark_industry, _) = families(&other);
+    let dark_ledgers = ledgers_of(&other);
+    let (mut rig, captain, hold) = captain_with_a_bill();
+    let (industry, inventory) = families(&rig);
+    let ledgers = ledgers_of(&rig);
+    let account = tacsim::port::credit::own_account(rig.tw.world(), captain)
+        .map(|a| a.id)
+        .expect("the captain's account");
+
+    // (1) The draft lands, and more pulses than the arm waits for a lost one pass in the dark.
+    let _ = typed_in(&mut rig, captain, "+works/order hauler_plant", 0);
+    let id = new_id(&rig, &[]);
+    let booked = contract(&rig, id);
+    let held = money(&rig, account).1;
+    assert_eq!((booked.order, booked.unbound), (None, 0));
+    assert!(held > 0, "the booking fee is held");
+    read_through(&mut rig, &dark_industry, &inventory);
+    settle(&mut rig, 12);
+    assert_eq!(contract(&rig, id), booked);
+    assert_eq!(money(&rig, account).1, held);
+    read_through(&mut rig, &industry, &inventory);
+    settle(&mut rig, 1);
+    assert!(contract(&rig, id).order.is_some(), "the draft binds");
+
+    // (2) The alloys move, and the ledger that says so does not read.
+    let deliver = format!("+works/deliver {id}={ALLOYS} 24");
+    let _ = typed_in(&mut rig, captain, &deliver, 0);
+    assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 0, "the goods moved");
+    let moving = contract(&rig, id);
+    assert!(moving.owed.is_some());
+    ledgers_through(&mut rig, &dark_ledgers);
+    settle(&mut rig, 8);
+    assert_eq!(contract(&rig, id), moving, "still owed, and no try spent");
+    ledgers_through(&mut rig, &ledgers);
+    settle(&mut rig, 1);
+    let settled = contract(&rig, id);
+    assert_eq!((settled.acts, settled.owed), (1, None));
+
+    // (3) The next restart cannot read the contract.
+    let visitor = rig.tw.spawn_player("Visitor");
+    let counter = station_room(&rig.tw, STICKNEY, "room.p11_service");
+    let key = tacsim::port::works::works_key(id);
+    let mut rig = reboot_editing(rig, &key, &[captain, visitor], |doc| {
+        doc["quantity"] = serde_json::json!("many");
+    });
+    for who in [captain, visitor] {
+        let at = rig.tw.world_mut().move_to(who, counter);
+        at.expect("to the counter");
+    }
+    let said = run(&mut rig.tw, captain, "+works");
+    assert!(
+        said.contains(&format!("Order {id}: {STATE_DARK}")),
+        "{said}"
+    );
+    let frame = industry_feed(&mut rig, captain);
+    assert_eq!(
+        frame["orders"],
+        serde_json::json!({
+            "rows": [], "total": null, "truncated": false, "record_unreadable": true,
+        })
+    );
+    assert!(frame["open_contract_count"].is_null(), "{frame}");
+    for verb in ["cancel", "collect", "buy"] {
+        let said = run(&mut rig.tw, captain, &format!("+works/{verb} {id}"));
+        assert!(said.contains(ORDER_DARK), "{verb}: {said}");
+    }
+    let said = run(&mut rig.tw, visitor, "+works");
+    assert!(!said.contains(STATE_DARK), "{said}");
+    let said = run(&mut rig.tw, visitor, &format!("+works/collect {id}"));
+    assert!(said.contains("You have no such order here."), "{said}");
+    let frame = industry_feed(&mut rig, visitor);
+    assert_eq!(frame["orders"]["record_unreadable"], false);
+    assert_eq!(frame["orders"]["total"], 0);
+    assert_eq!(frame["open_contract_count"], 0);
+}
+
+/// **B-552: an order whose records do not read is never taken for an empty one.** `+works` says
+/// it cannot tell, `port.industry` sends null and offers nothing, every verb refuses, and the arm
+/// waits; when the records read again the order goes on where it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)]
+async fn b552_an_order_that_does_not_read_is_neither_short_nor_closed() {
+    let (dark_industry, dark_inventory) = families(&with_the_test_recipes());
+    let (mut rig, captain, hold) = captain_with_a_bill();
+    let (industry, inventory) = families(&rig);
     let id = booked(&mut rig, captain, "+works/order hauler_plant");
     let out = typed_in(
         &mut rig,

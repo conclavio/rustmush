@@ -141,9 +141,10 @@ mod tests {
 
         let mut tacsim = crate::store::TacsimStore::default();
         let escrow_vault = VaultId(60);
-        tacsim
-            .works
-            .insert(escrow_vault.0, crate::port::works::WorksState::Unreadable);
+        tacsim.works.insert(
+            escrow_vault.0,
+            crate::port::works::WorksState::Unreadable(Default::default()),
+        );
         let locker_vault = VaultId(70);
         tacsim.lockers.insert(
             (player, smol_str::SmolStr::new("ceres")),
@@ -360,9 +361,10 @@ mod tests {
         let ordinary_vault = VaultId(72);
 
         let mut tacsim = crate::store::TacsimStore::default();
-        tacsim
-            .works
-            .insert(escrow_vault.0, crate::port::works::WorksState::Unreadable);
+        tacsim.works.insert(
+            escrow_vault.0,
+            crate::port::works::WorksState::Unreadable(Default::default()),
+        );
         tacsim.lockers.insert(
             (trader, smol_str::SmolStr::new("ceres")),
             crate::port::locker::Locker {

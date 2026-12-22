@@ -467,6 +467,29 @@ pub(crate) fn current_leader(reads: &impl OperationReads, party: &FieldParty) ->
     }
 }
 
+/// **Whether every operation in `live` reads**: for a feed that must not take a party it cannot
+/// tell the crew of for one the reader has no part in. One without its record reads, as nobody's.
+#[must_use]
+pub(crate) fn operations_read(
+    hook: Option<&mush_core::HookReadContext<'_>>,
+    live: &super::FieldLive,
+) -> bool {
+    live.parties.iter().all(|party| match party.key {
+        PartyKey::Operation { operation } => hook.is_some_and(|hook| {
+            hook.world()
+                .module_state::<crate::detachment::sortie::SortieHandles>()
+                .is_some_and(|handles| {
+                    hook.action_state(&handles.operations, &operation)
+                        .inspect_err(|error| {
+                            tracing::warn!(%error, "tacsim: an operation cannot be read");
+                        })
+                        .is_ok()
+                })
+        }),
+        PartyKey::Unit { .. } | PartyKey::Fixture { .. } => true,
+    })
+}
+
 /// **Whether `who` holds a slot of an operation now**, read as [`roster_leader`] reads it: its
 /// command roster once reconciled, its planned slots before.
 fn roster_names(record: &crate::detachment::sortie::OperationRecord, who: ObjId) -> bool {

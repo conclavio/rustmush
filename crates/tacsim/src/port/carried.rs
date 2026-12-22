@@ -169,7 +169,10 @@ pub(crate) fn carried_step(
             let Some(net) = pool.checked_sub(unlisted) else {
                 continue;
             };
-            let net = net.saturating_sub(crate::port::supply::moving(ctx, row.vault, &ask.good));
+            let Ok(moving) = crate::port::supply::moving(ctx, row.vault, &ask.good) else {
+                continue;
+            };
+            let net = net.saturating_sub(moving);
             let net = net.saturating_sub(crate::port::mill::drawn(
                 vendor,
                 &ask.good,

@@ -34,6 +34,7 @@ use crate::port::berth::{arrears_of, berth_namespace};
 use crate::port::board::money;
 use crate::port::coop::{name_of, titled_to, trade_hulls};
 use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, What};
+use crate::port::owned;
 use crate::port::passenger::store::{self as passenger_store, Booking, Phase as PassengerPhase};
 use crate::port::ship::{
     Berth, HullView, berth_of, damage_line, hull_view, may_view_stowage, resolve_actor_hull,
@@ -667,9 +668,15 @@ fn build_port_fleet_frame(
     frame.section("hulls", || {
         let seen = hulls_in_view(w, actor, active, params.hull_id);
         let completed = params.include_completed_orders.unwrap_or(false);
-        capped(seen, MAX_FLEET_HULLS, |hull| {
+        let list = capped(seen, MAX_FLEET_HULLS, |hull| {
             build_hull_json(w, store, actor, active, hull, completed)
-        })
+        });
+        // Whoever holds title to a yard-built ship is told when her register row does not read. A
+        // captive is told nothing of a ship, as in the rows.
+        let unreadable = crew::held(w, actor).is_none()
+            && owned::dark_titled_for(w, actor)
+                .any(|hull| params.hull_id.is_none_or(|asked| asked == hull));
+        marked(list, unreadable)
     });
     frame.section("passengers", || {
         let completed = params.include_completed_passengers.unwrap_or(false);
@@ -688,7 +695,9 @@ mod tests {
     use crate::port::families::PortHandles;
     use crate::port::orders::{HoldNote, LogLine, OnShort, Orders};
     use crate::port::passenger::{self, store::BookingKey};
-    use crate::port_feed_wire::test_rig::{self, name_faults, rows, stage_lane, wired_world};
+    use crate::port_feed_wire::test_rig::{
+        self, handles_mut, name_faults, port_map_at_ceres, rows, stage_lane, wired_world, yard_ship,
+    };
     use mush_core::{Flags, ObjKind};
     use mush_proto::PanelFrameKind;
     use smol_str::SmolStr;
@@ -932,73 +941,18 @@ mod tests {
     /// has the highest number. The ship they are aboard is first of all.
     #[test]
     fn a_cut_hull_list_keeps_the_readers_own() -> TestResult {
-        use crate::port::map::HullRow;
-        use crate::port::owned::{Held, OwnedBody, OwnedHull};
-
         let mut tw = wired_world();
-        // Every ship here is seen through the port with the First Captain programme.
-        stage_lane(tw.world_mut())?;
-        let (lane, ceres) = (
-            CanonicalId::new(crate::definitions::content::LANE_PACK)?,
-            CanonicalId::new("ceres_port")?,
-        );
-        let map = crate::port::map::PortMap::new(lane.clone(), ceres.clone());
-        tw.world_mut()
-            .module_state_mut::<TacsimStore>()
-            .ok_or("the store")?
-            .port_maps
-            .insert((lane, ceres), map);
+        port_map_at_ceres(&mut tw)?;
         // Staff act for every organization, so they hold title to its ships as an officer does.
         let staff = ObjId(1);
         let mut hulls = Vec::new();
-        for n in 1..=MAX_FLEET_HULLS + 2 {
-            let hull = tw
-                .world_mut()
-                .create(ObjKind::Thing, &format!("Dray {n}"), staff, None)?;
-            let owner = if n == MAX_FLEET_HULLS + 2 {
+        for n in 1..=u32::try_from(MAX_FLEET_HULLS)? + 2 {
+            let owner = if n == u32::try_from(MAX_FLEET_HULLS)? + 2 {
                 PrincipalId::Object(staff)
             } else {
                 PrincipalId::Organization(mush_org::OrgId(7))
             };
-            let mut out = mush_core::Outbox::new();
-            let engine = tw.engine_mut();
-            let mut ctx = mush_core::Ctx {
-                w: &mut engine.world,
-                actor: staff,
-                switches: Default::default(),
-                args: Default::default(),
-                out: &mut out,
-                reg: &engine.registry,
-                module: Some(crate::NS.into()),
-                typed_state: mush_core::ModuleActionState::unavailable(),
-            };
-            let issuer = mush_org::SystemPrincipalId::new("tacsim.registry").ok_or("an issuer")?;
-            mush_economy::issue_title(&mut ctx, hull, owner, None, issuer, None)
-                .map_err(|e| format!("the title: {e}"))?;
-            let row = HullRow {
-                n: 1,
-                mark: format!("SYN-{n:02}"),
-                hull: hull.0,
-                rooms: std::collections::BTreeMap::new(),
-                exits: Vec::new(),
-            };
-            let owned = OwnedHull {
-                hull,
-                design: CanonicalId::new("tacsim.unit.dray")?,
-                mark: row.mark.clone(),
-                home: CanonicalId::new("ceres_port")?,
-                provenance: 1,
-                body: OwnedBody::Ship(row),
-            };
-            let store = tw
-                .world_mut()
-                .module_state_mut::<TacsimStore>()
-                .ok_or("the store")?;
-            store
-                .yard
-                .owned
-                .insert(hull, Held::Present(Box::new(owned)));
-            hulls.push(hull);
+            hulls.push(yard_ship(&mut tw, n, &format!("Dray {n}"), owner)?);
         }
         let own = hulls.pop().ok_or("the reader's own")?;
         let listed = hulls_of(tw.world(), staff, None);
@@ -1033,19 +987,237 @@ mod tests {
 
         // A stranger who asks for a hull by its number learns nothing, not even that there is one.
         let bob = tw.spawn_player("Bob");
+        let no_hulls =
+            json!({ "rows": [], "total": 0, "truncated": false, "record_unreadable": false });
         for hull in [own, ObjId(4_000_000)] {
             let asked = json!({ "hull_id": hull.to_string() });
             let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, asked).ok_or("answers")?;
-            check_eq!(
-                frame["hulls"],
-                json!({ "rows": [], "total": 0, "truncated": false })
-            );
+            check_eq!(frame["hulls"], no_hulls);
         }
 
         let aboard = hulls.remove(4);
         let listed = hulls_of(tw.world(), staff, Some(aboard));
         check_eq!(listed.get(..2), Some([aboard, own].as_slice()));
         check_eq!(listed.get(2..), Some(hulls.as_slice()));
+
+        // B-552: a ship whose register row does not read has no row here, so whoever holds her
+        // title is told that the list is not whole. A stranger who asks for her still learns
+        // nothing.
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .yard
+            .owned
+            .insert(own, crate::port::owned::Held::Unreadable);
+        let ask = |hull: ObjId| json!({ "hull_id": hull.to_string() });
+        for (args, unreadable) in [(json!({}), true), (ask(own), true), (ask(aboard), false)] {
+            let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, args).ok_or("answers")?;
+            check_eq!(frame["hulls"]["record_unreadable"], json!(unreadable));
+            check_eq!(frame["hulls"]["total"].is_null(), unreadable);
+        }
+        let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
+        check_eq!(frame["hulls"], no_hulls);
+        // Nor does her owner, once taken: a captive is shown no ship.
+        if let Some(book) = tw.world_mut().module_state_mut::<CrewBook>() {
+            book.insert_for_test(CrewRecord {
+                format: CREW_FORMAT,
+                character: staff,
+                location: CrewLocation::Captured {
+                    carrier: aboard,
+                    captor: bob,
+                    since_ic: 0,
+                },
+                condition: CrewCondition::Fit,
+                at_ic: 0,
+                organizer: None,
+                extraction: None,
+                treatment: None,
+                resolve_permille: None,
+            });
+        }
+        let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
+        check_eq!(frame["hulls"], no_hulls);
+        Ok(())
+    }
+
+    /// **B-557**: the sample of what the other two fleet samples have no example of: a plan that is
+    /// held, with a step of each kind, and a crew member who is not at liberty.
+    #[test]
+    fn the_held_sample_matches_the_live_frame() -> TestResult {
+        use crate::field::crew::Extraction;
+
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let alice = tw.spawn_player("Alice");
+        let hull = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        let mut plan = Orders::fresh(hull, alice, 1);
+        plan.state = PlanState::Held;
+        plan.cursor = Some(1);
+        plan.hold = Some(HoldNote {
+            order: 1,
+            reason: "The hold is full.".to_owned(),
+            since: 100,
+            retry: false,
+        });
+        plan.log.push(LogLine {
+            utc: 100,
+            ic: 2_400,
+            order: 1,
+            text: "The hold is full.".to_owned(),
+        });
+        let metals = CanonicalId::new("metals")?;
+        let depart = |not_before, not_after_s, via| -> Result<What, Box<dyn std::error::Error>> {
+            Ok(What::Depart {
+                to: CanonicalId::new("stickney")?,
+                not_before,
+                not_after_s,
+                on_fail: OnShort::Skip,
+                crew: vec![ObjId(12)],
+                throttle_permille: Some(800),
+                via,
+            })
+        };
+        let steps = [
+            What::Buy {
+                good: metals.clone(),
+                qty: orders::Qty::Units(10),
+                max_major: Some(40),
+                on_short: OnShort::Partial,
+            },
+            What::Buy {
+                good: CanonicalId::new("volatiles")?,
+                qty: orders::Qty::Fill,
+                max_major: None,
+                on_short: OnShort::Hold,
+            },
+            What::Sell {
+                good: metals,
+                qty: orders::Qty::All,
+                min_major: Some(30),
+                on_short: OnShort::Skip,
+            },
+            depart(NotBefore::Utc(900), None, None)?,
+            depart(
+                NotBefore::UtcDaily("19:30".to_owned()),
+                Some(3_600),
+                Some(CanonicalId::new("luna")?),
+            )?,
+            What::AwaitTv {
+                slot: Some(1),
+                until_ic_h: 2,
+            },
+            What::Stop,
+        ];
+        for (id, what) in (1..).zip(steps) {
+            let held = id == 1;
+            plan.orders.push(Order {
+                id,
+                state: if held {
+                    OrderState::Held
+                } else {
+                    OrderState::Pending
+                },
+                attempt: u32::from(held),
+                refusals: u8::from(held),
+                retry_at: held.then_some(160),
+                announced: false,
+                reached: None,
+                what,
+                awaited: None,
+            });
+        }
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .orders
+            .insert(hull, plan);
+        let ceres = SmolStr::new_static("ceres");
+        let record = CrewRecord {
+            format: CREW_FORMAT,
+            character: alice,
+            location: CrewLocation::Processing {
+                port: ceres.clone(),
+                release_due_ic: 90_000,
+                charge: Some(mush_economy::ObligationId(4)),
+            },
+            condition: CrewCondition::Injured,
+            at_ic: 500,
+            organizer: None,
+            extraction: Some(Extraction {
+                port: ceres.clone(),
+                requested_ic: 400,
+                due_ic: 80_000,
+                abandoned: false,
+                forced: true,
+                capture: None,
+            }),
+            treatment: Some(Treatment {
+                port: ceres,
+                started_ic: 500,
+                due_ic: 85_000,
+                medical: true,
+            }),
+            resolve_permille: None,
+        };
+        if let Some(book) = tw.world_mut().module_state_mut::<CrewBook>() {
+            book.insert_for_test(record);
+        }
+        let npc = tw
+            .world_mut()
+            .create(ObjKind::Npc, "Leila", ObjId(1), None)?;
+        let booking = Booking {
+            schema: 1,
+            id: 12,
+            revision: 2,
+            npc,
+            captain: alice,
+            hull,
+            traveller_key: "leila".to_owned(),
+            origin: "ceres".to_owned(),
+            destination: "stickney".to_owned(),
+            purse: 1,
+            payee: 2,
+            fare_minor: 35_000,
+            accepted_ic: 100,
+            deadline_ic: 90_000,
+            contract: 12,
+            phase: PassengerPhase::Delivered,
+            journey: Some(passenger::store::JourneyProof {
+                route: "stickney_ceres_direct".to_owned(),
+                departed_ic: 200,
+                arrival_ic: 2_000,
+            }),
+            delivered: Some(passenger::store::OutcomeStamp {
+                at_ic: 2_100,
+                at_utc: 2_100,
+            }),
+            cancelled: None,
+        };
+        let families = handles_mut(&mut tw)?.families.clone();
+        test_rig::commit(&mut tw, &families.passengers, &BookingKey(12), booking)?;
+        let mut index = passenger::store::BookingIndex::default();
+        index.current.insert(npc.0, 12);
+        test_rig::commit(&mut tw, &families.passenger_index, &0, index)?;
+        let args = json!({ "include_completed_passengers": true });
+        let frame = test_rig::pull(&mut tw, alice, PORT_FLEET_FEED, args).ok_or("answers")?;
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        check_eq!(
+            rows(&frame["hulls"]["rows"][0]["orders_plan"]["steps"])?.len(),
+            7
+        );
+        crate::port_feed_wire::port_sample::hold_sample(
+            "port_fleet_held.json",
+            &frame,
+            &[
+                "/hulls/rows/0/orders_plan/hold",
+                "/hulls/rows/0/orders_plan/recent_log/rows",
+                "/crew_status/location",
+                "/crew_status/hold",
+                "/crew_status/treatment",
+                "/crew_status/extraction",
+                "/passengers/rows/0/journey",
+            ],
+        )?;
         Ok(())
     }
 

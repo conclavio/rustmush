@@ -1912,6 +1912,7 @@
   "now_utc": 292493,
   "open_contract_count": 1,
   "orders": {
+    "record_unreadable": false,
     "rows": [
       {
         "at_current_port": true,

@@ -39,9 +39,9 @@ use std::sync::Arc;
 use mush_core::{
     ActionErrorCode, ActionInvocation, ActionProvider, ActionTxn, AuthoritativeActionOutput,
     CanonicalId, CmdError, Ctx, DefinitionDescriptor, DefinitionId, DefinitionKind, DefinitionRef,
-    ModError, ObjId, PerceivedRef, ProjectedParameter, ProjectedParameterKind,
-    ProjectedParameterSchema, ProjectedTargetSchema, ProviderOfferDraft, Registrar, RevisionSet,
-    RulesValue, StateFamilyHandle, SubjectKey, World,
+    ModError, ModuleActionStateReadError, ObjId, PerceivedRef, ProjectedParameter,
+    ProjectedParameterKind, ProjectedParameterSchema, ProjectedTargetSchema, ProviderOfferDraft,
+    Registrar, RevisionSet, RulesValue, StateFamilyHandle, StateFamilyPage, SubjectKey, World,
 };
 use mush_economy::{AccountId, AccountStatus, Amount, CustodyRef, EconomyStore, VaultId};
 use mush_industry::{
@@ -95,7 +95,7 @@ pub const MAX_MOVE_LOTS: usize = 32;
 pub const MAX_OPEN_CONTRACTS_PER_ACTOR: usize = 16;
 /// Owed moves one offer projects.
 const MAX_OFFER_ROWS: usize = 16;
-/// Lot pages a collection reads looking for the escrow's lots.
+/// Lot pages a listing of an endpoint reads.
 const MAX_LOT_PAGES: usize = 16;
 /// Lots a lot page reads.
 const LOT_PAGE: usize = 256;
@@ -489,7 +489,41 @@ pub enum WorksState {
     /// The record.
     Present(Box<WorksContract>),
     /// The document would not read.
-    Unreadable,
+    Unreadable(DarkContract),
+}
+
+/// **What an unreadable contract still names**, each field as far as its document could be read,
+/// so that the one who booked it is told so and nobody else is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DarkContract {
+    /// Who booked it.
+    pub requester: Option<ObjId>,
+    /// Whom it is for.
+    pub beneficiary: Option<PrincipalId>,
+    /// Where.
+    pub facility: Option<ObjId>,
+    /// Whether it says how it closed.
+    pub closed: bool,
+}
+
+impl DarkContract {
+    /// What `body` still names.
+    pub(crate) fn of(body: &Value) -> Self {
+        fn field<T: serde::de::DeserializeOwned>(body: &Value, name: &str) -> Option<T> {
+            serde_json::from_value(body.get(name)?.clone()).ok()
+        }
+        Self {
+            requester: field(body, "requester"),
+            beneficiary: field(body, "beneficiary"),
+            facility: field(body, "facility"),
+            closed: field::<Close>(body, "closed").is_some(),
+        }
+    }
+
+    /// Whether this may be an open order at `facility`: nothing it still says rules that out.
+    fn may_be_open_at(&self, facility: ObjId) -> bool {
+        !self.closed && self.facility.is_none_or(|at| at == facility)
+    }
 }
 
 // ---- the store ------------------------------------------------------------------------------
@@ -529,7 +563,7 @@ pub(crate) fn allow_escrow_buy(actor: ObjId, escrow: u64) -> EscrowBuyScope {
 
 /// Whether `vault` is an open works/yard contract escrow whose facility stands at `venue`.
 fn escrow_at_venue(w: &World, venue: &mush_market::MarketId, vault: VaultId) -> bool {
-    let Some(c) = open_contract(w, vault.0) else {
+    let Ok(Some(c)) = open_contract(w, vault.0) else {
         return false;
     };
     let Some(facility) = facility_record(w, c.facility) else {
@@ -589,8 +623,33 @@ fn contracts(w: &World) -> Vec<WorksContract> {
 fn contract(w: &World, id: u64) -> Option<WorksContract> {
     match w.module_state::<TacsimStore>()?.works_contract(id)? {
         WorksState::Present(c) => Some((**c).clone()),
-        WorksState::Unreadable => None,
+        WorksState::Unreadable(_) => None,
     }
+}
+
+/// Whether `actor` is shown an order: the one who booked it, and one who acts for the
+/// organization it is for.
+pub(crate) fn may_view(
+    w: &World,
+    actor: ObjId,
+    requester: Option<ObjId>,
+    beneficiary: Option<&PrincipalId>,
+) -> bool {
+    requester == Some(actor)
+        || beneficiary.is_some_and(|whom| {
+            matches!(whom, PrincipalId::Organization(_)) && mush_economy::acts_for(w, actor, whom)
+        })
+}
+
+/// **The orders of `actor` whose own contract does not read** (B-552), by number, those that say
+/// they are closed included. One that names neither its requester nor its beneficiary is nobody's
+/// here: only the log at the boot tells of it.
+pub(crate) fn dark_contracts(w: &World, actor: ObjId) -> Vec<(u64, &DarkContract)> {
+    w.module_state::<TacsimStore>()
+        .into_iter()
+        .flat_map(TacsimStore::works_dark)
+        .filter(|(_, dark)| may_view(w, actor, dark.requester, dark.beneficiary.as_ref()))
+        .collect()
 }
 
 // ---- reads ----------------------------------------------------------------------------------
@@ -889,34 +948,63 @@ pub(crate) fn stores(ctx: &mut Ctx<'_>, facility: &FacilityRecord) -> Result<Vau
     Ok(id)
 }
 
-/// The lots at the escrow (a bounded walk of the lot family; the escrow's lots are its outputs
-/// and any part lot delivered into it).
+/// **Every record of a family**, handed to `each` page by page until it answers one. There is no
+/// cap on the pages: a caller closes an order over what the walk did not find, so a walk that
+/// stopped early would lose the goods. Each page starts after the last, so it ends.
 ///
 /// # Errors
 ///
-/// A page does not read (B-552). What was read before it is not the escrow's contents.
+/// A page does not read (B-552). What was read before it is not the whole.
+fn walk<'a, V: 'a, T>(
+    mut page: impl FnMut(Option<&str>) -> Result<StateFamilyPage<'a, V>, ModuleActionStateReadError>,
+    mut each: impl FnMut(&'a V) -> Option<T>,
+) -> Result<Option<T>, String> {
+    let mut cursor: Option<String> = None;
+    loop {
+        let read = page(cursor.as_deref()).map_err(|error| unread(ORDER_DARK, &error))?;
+        if let Some(found) = read.entries().iter().find_map(|entry| each(entry.value())) {
+            return Ok(Some(found));
+        }
+        match read.next_after() {
+            Some(next) => cursor = Some(next.to_string()),
+            None => return Ok(None),
+        }
+    }
+}
+
+/// The lots at the escrow (a walk of the lot family; the escrow's lots are its outputs and any
+/// part lot delivered into it), at most a move's worth.
+///
+/// # Errors
+///
+/// As [`walk`]'s.
 pub(crate) fn escrow_lots(ctx: &Ctx<'_>, escrow: EndpointRef) -> Result<LotLines, String> {
     let Some((_, inventory)) = handles(ctx.w) else {
         return Err(unread(ORDER_DARK, &"no inventory cell"));
     };
     let mut out = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_LOT_PAGES {
-        let page = ctx
-            .scan_action_state(&inventory.lots, cursor.as_deref(), LOT_PAGE)
-            .map_err(|error| unread(ORDER_DARK, &error))?;
-        for entry in page.entries() {
-            let lot = entry.value();
-            if lot.endpoint() == escrow && out.len() < MAX_MOVE_LOTS {
+    walk(
+        |after| ctx.scan_action_state(&inventory.lots, after, LOT_PAGE),
+        |lot| {
+            if lot.endpoint() == escrow {
                 out.push((lot.id(), lot.commodity().clone(), lot.quantity()));
             }
-        }
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
-    }
+            (out.len() >= MAX_MOVE_LOTS).then_some(())
+        },
+    )?;
     Ok(out)
+}
+
+/// Whether [`escrow_lots`] reads now, for a feed that offers what `+works/collect` would do. One
+/// answer serves every order: the walk is over all the lots there are.
+pub(crate) fn lots_read_in(hook: &mush_core::HookReadContext<'_>) -> bool {
+    handles(hook.world()).is_some_and(|(_, inventory)| {
+        walk(
+            |after| hook.scan_action_state(&inventory.lots, after, LOT_PAGE),
+            |_| None::<()>,
+        )
+        .is_ok()
+    })
 }
 
 /// **Whether a part lot may go into a build** (doc 38a/b F-07): its provenance reads, it was
@@ -1224,6 +1312,11 @@ fn show(ctx: &mut Ctx<'_>, front: Front) -> Result<(), String> {
             c.recipe.as_str(),
             c.quantity
         ));
+    }
+    for (id, dark) in dark_contracts(ctx.w, ctx.actor) {
+        if dark.requester == Some(ctx.actor) && dark.may_be_open_at(facility.object()) {
+            lines.push(format!("  Order {id}: {STATE_DARK}."));
+        }
     }
     let _ = entry;
     for line in lines {
@@ -1609,6 +1702,12 @@ fn mine(ctx: &Ctx<'_>, front: Front, raw: &str) -> Result<(FacilityRecord, Works
         .trim_start_matches('#')
         .parse::<u64>()
         .map_err(|_| NO_ORDER)?;
+    if dark_contracts(ctx.w, ctx.actor)
+        .iter()
+        .any(|(dark, body)| *dark == id && body.may_be_open_at(facility.object()))
+    {
+        return Err(ORDER_DARK.to_owned());
+    }
     let c = contract(ctx.w, id)
         .filter(|c| c.facility == facility.object() && c.closed.is_none())
         .ok_or(NO_ORDER)?;
@@ -2137,9 +2236,20 @@ fn bulk_lots(lots: &[(LotId, CanonicalId, u64)]) -> Vec<(LotId, CanonicalId, u64
 
 // ---- the house arm's seams (doc 39 cut IN.10) -----------------------------------------------
 
-/// An open contract by its number.
-pub(crate) fn open_contract(w: &World, id: u64) -> Option<WorksContract> {
-    contract(w, id).filter(|c| c.closed.is_none())
+/// An open contract by its number, `None` when it closed or there is none.
+///
+/// # Errors
+///
+/// The contract does not read (B-552). A house's agent books a closed order again, so an unread
+/// one is never handed to it as closed.
+pub(crate) fn open_contract(w: &World, id: u64) -> Result<Option<WorksContract>, String> {
+    let state = w
+        .module_state::<TacsimStore>()
+        .and_then(|store| store.works_contract(id));
+    if matches!(state, Some(WorksState::Unreadable(_))) {
+        return Err(ORDER_DARK.to_owned());
+    }
+    Ok(contract(w, id).filter(|c| c.closed.is_none()))
 }
 
 /// **Whether a house order's contract ended before its output** (doc 48e, production G11, for
@@ -2175,9 +2285,9 @@ pub(crate) fn ended_early(ctx: &Ctx<'_>, id: u64) -> Option<bool> {
 ///
 /// # Errors
 ///
-/// The move does not check, or the escrow does not read.
+/// The move does not check, or the contract or its escrow does not read.
 pub(crate) fn carry_into(ctx: &mut Ctx<'_>, id: u64, to: EndpointRef) -> Result<bool, String> {
-    let Some(mut c) = open_contract(ctx.w, id) else {
+    let Some(mut c) = open_contract(ctx.w, id)? else {
         return Ok(true);
     };
     if c.owed.is_some() {
@@ -2230,9 +2340,9 @@ pub(crate) fn lots_in(ctx: &Ctx<'_>, endpoint: EndpointRef) -> Vec<(LotId, Canon
 }
 
 /// **The unheld lots of `good` in an endpoint**, with each one's quantity and grade, at most
-/// `max` (doc 50b): the same bounded walk
-/// as [`lots_in`], filtered by good and by hold inside the walk, so lots of other goods, or held
-/// ones, never crowd out the ones asked for.
+/// `max` (doc 50b): a bounded walk of the family,
+/// filtered by good and by hold inside the walk, so lots of other goods, or held ones, never crowd
+/// out the ones asked for.
 pub(crate) fn unheld_lots_of(
     ctx: &Ctx<'_>,
     endpoint: EndpointRef,
@@ -2282,7 +2392,7 @@ pub(crate) fn supply_from(
     from: EndpointRef,
     (goods, lots): (Vec<Goods>, Vec<(LotId, CanonicalId, u64)>),
 ) -> Result<(), String> {
-    let mut c = open_contract(ctx.w, id).ok_or(NO_ORDER)?;
+    let mut c = open_contract(ctx.w, id)?.ok_or(NO_ORDER)?;
     if c.owed.is_some() {
         return Err(SETTLING.to_owned());
     }
@@ -2326,7 +2436,7 @@ pub(crate) fn collect_into(
     requester: ObjId,
     to: EndpointRef,
 ) -> Result<(), String> {
-    let mut c = open_contract(ctx.w, id).ok_or(NO_ORDER)?;
+    let mut c = open_contract(ctx.w, id)?.ok_or(NO_ORDER)?;
     if !matches!(
         order_state(ctx, &c)?,
         Some(WorkOrderState::Completed { .. })
@@ -2363,7 +2473,7 @@ pub(crate) fn collect_into(
 ///
 /// Nothing to collect yet, the order still settling, or the commission refused.
 pub(crate) fn commission_as(ctx: &mut Ctx<'_>, id: u64, requester: ObjId) -> Result<(), String> {
-    let mut c = open_contract(ctx.w, id).ok_or(NO_ORDER)?;
+    let mut c = open_contract(ctx.w, id)?.ok_or(NO_ORDER)?;
     if !matches!(
         order_state(ctx, &c)?,
         Some(WorkOrderState::Completed { .. })
@@ -2596,7 +2706,12 @@ fn settle(ctx: &mut Ctx<'_>, c: &mut WorksContract) -> bool {
     let Some(owed) = c.owed.clone() else {
         return false;
     };
-    if landed(ctx, c.id) >= owed.act {
+    // A ledger that does not read: whether the goods moved is not known, so the move stays owed
+    // and spends no try.
+    let Ok(acts) = landed(ctx, c.id) else {
+        return true;
+    };
+    if acts >= owed.act {
         // Read before anything is settled: how a returned bill closes is its work order's.
         let failed = if owed.then == Then::Returned {
             match order_state(ctx, c) {
@@ -2652,13 +2767,25 @@ fn settle(ctx: &mut Ctx<'_>, c: &mut WorksContract) -> bool {
     true
 }
 
-pub(crate) fn landed(ctx: &Ctx<'_>, contract: u64) -> u32 {
-    let Some(handles) = ctx.w.module_state::<WorksHandles>() else {
-        return 0;
-    };
+/// **The last move landed under `contract`'s ledger**, 0 before the first.
+///
+/// # Errors
+///
+/// The ledger does not read, or is another contract's (B-552). Taken for 0, a move that landed
+/// would be reported as never made, and the next one would settle without moving anything.
+pub(crate) fn landed(ctx: &Ctx<'_>, contract: u64) -> Result<u32, String> {
+    let handles = ctx
+        .w
+        .module_state::<WorksHandles>()
+        .ok_or_else(|| unread(ORDER_DARK, &"no works ledgers"))?;
     match ctx.action_state(&handles.ledgers, &contract) {
-        Ok(Some(ledger)) if ledger.contract == contract => ledger.acts,
-        _ => 0,
+        Ok(None) => Ok(0),
+        Ok(Some(ledger)) if ledger.contract == contract => Ok(ledger.acts),
+        Ok(Some(_)) => Err(unread(
+            ORDER_DARK,
+            &"a works ledger is stored under another contract's key",
+        )),
+        Err(error) => Err(unread(ORDER_DARK, &error)),
     }
 }
 
@@ -2667,8 +2794,12 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
     let Some(facility) = facility_record(ctx.w, c.facility) else {
         return;
     };
-    // Bind the draft once it landed.
-    let Some(id) = c.order.or_else(|| bind(ctx, c)) else {
+    // Bind the draft once it landed. While the work orders do not read nobody knows whether it
+    // did, so the fire does not count.
+    let Ok(bound) = c.order.map_or_else(|| bind(ctx, c), |id| Ok(Some(id))) else {
+        return;
+    };
+    let Some(id) = bound else {
         c.unbound = c.unbound.saturating_add(1);
         if c.unbound >= MAX_UNBOUND_FIRES {
             let _ = mush_industry::money::settle_booking(ctx, c.id, None);
@@ -2960,25 +3091,22 @@ fn commission_parts(
     }
 }
 
-/// The contract's work order: the requester's order whose source is the escrow (a bounded walk
-/// of the work-order family; a contract binds once).
-fn bind(ctx: &Ctx<'_>, c: &WorksContract) -> Option<u64> {
-    let (industry, _) = handles(ctx.w)?;
+/// The contract's work order: the requester's order whose source is the escrow (a walk of the
+/// work-order family; a contract binds once). `None` when its draft has not landed.
+///
+/// # Errors
+///
+/// As [`walk`]'s.
+fn bind(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Option<u64>, String> {
+    let (industry, _) = handles(ctx.w).ok_or_else(|| unread(ORDER_DARK, &"no industry cell"))?;
     let requester = PrincipalId::Object(c.requester);
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_LOT_PAGES {
-        let page = ctx
-            .scan_action_state(&industry.work_orders, cursor.as_deref(), LOT_PAGE)
-            .ok()?;
-        for entry in page.entries() {
-            let order = entry.value();
-            if order.requester() == &requester && order.material_source() == Some(c.escrow()) {
-                return Some(order.id().0);
-            }
-        }
-        cursor = Some(page.next_after()?.to_string());
-    }
-    None
+    walk(
+        |after| ctx.scan_action_state(&industry.work_orders, after, LOT_PAGE),
+        |order| {
+            (order.requester() == &requester && order.material_source() == Some(c.escrow()))
+                .then(|| order.id().0)
+        },
+    )
 }
 
 /// A cancelled or failed order's escrow back to the requester's docked hold (the house's to its
@@ -3364,7 +3492,8 @@ fn owed_rows(w: &World, actor: ObjId) -> OwedOffer {
                 required.insert(key.clone(), parts_val);
             }
             if !matches!(owed.then, Then::Commissioned | Then::Pooled | Then::Held)
-                && open_contract(w, owed.to).is_some_and(|target| target.front == Front::Yard)
+                && open_contract(w, owed.to)
+                    .is_ok_and(|to| to.is_some_and(|target| target.front == Front::Yard))
             {
                 hold_parts.insert(key.clone(), json!(owed.to));
             }
@@ -3869,6 +3998,46 @@ mod tests {
             then: Then::Supplied,
             tries: 1,
         }
+    }
+
+    /// **B-552: a house's agent is told that a record does not read.** An unread contract is not a
+    /// closed one, which it would book again, and goods on their way out of a storefront are not
+    /// counted as gone or as still there while the move's ledger does not read.
+    #[test]
+    fn b552_an_unread_contract_is_not_closed_and_an_unread_move_not_landed() {
+        let mut tw = crate::port_feed_wire::test_rig::wired_world();
+        let mut closed = json!({ "requester": 5, "closed": Close::Seized });
+        let w = tw.world_mut();
+        let store = w.module_state_mut::<TacsimStore>().expect("the store");
+        for id in [1, 2] {
+            let dark = DarkContract::of(&closed);
+            assert_eq!(dark.closed, id == 1);
+            store.works.insert(id, WorksState::Unreadable(dark));
+            closed["closed"] = json!("somehow");
+        }
+        w.module_state_mut::<crate::port_tick::PortTickState>()
+            .expect("the tick's state")
+            .supply_owed
+            .insert(9, act());
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        let ctx = Ctx {
+            w: &mut engine.world,
+            actor: ObjId(5),
+            switches: Default::default(),
+            args: Default::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(crate::NS.into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        for id in [1, 2] {
+            assert_eq!(open_contract(ctx.w, id), Err(ORDER_DARK.to_owned()));
+        }
+        assert_eq!(open_contract(ctx.w, 3), Ok(None));
+        let good = CanonicalId::new("structural_alloys").expect("an id");
+        assert_eq!(crate::port::supply::moving(&ctx, 77, &good), Ok(0));
+        assert!(crate::port::supply::moving(&ctx, 10, &good).is_err());
     }
 
     #[test]

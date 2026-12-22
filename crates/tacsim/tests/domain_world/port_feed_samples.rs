@@ -1,6 +1,7 @@
 //! **The clients' samples of the five port feeds** (doc 53a, B-557): `port_industry.json`,
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
-//! `web/src/lib/fixtures/port/`, beside `port_trade.json`.
+//! `web/src/lib/fixtures/port/`, beside `port_trade.json`, and `port_fleet_under_way.json` for the
+//! same captain once she has left. The other files there are written by the feeds' own tests.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there. A client is written against these files, so a key that the server renames, drops
@@ -21,23 +22,9 @@ use tacsim::surface::site_record::{
     KnownItem, KnownSalvage, KnownWhat, PromotedBy, Promotion, SiteKey, SiteRecord,
 };
 
-/// The kinds of the values in a frame: every key, and of a list each kind of row once, so that the
-/// numbers, the names and how many rows there are do not count.
-fn shape(v: &Value) -> Value {
-    match v {
-        Value::Object(fields) => fields.iter().map(|(k, v)| (k.clone(), shape(v))).collect(),
-        Value::Array(items) => {
-            let mut kinds: Vec<Value> = items.iter().map(shape).collect();
-            kinds.sort_by_key(Value::to_string);
-            kinds.dedup();
-            Value::Array(kinds)
-        }
-        Value::Null => json!("null"),
-        Value::Bool(_) => json!("bool"),
-        Value::Number(_) => json!("number"),
-        Value::String(_) => json!("string"),
-    }
-}
+#[path = "../support/port_sample.rs"]
+mod port_sample;
+use port_sample::hold_sample;
 
 /// Land everything that is staged, the industry's submissions too.
 fn settle(rig: &mut Rig) {
@@ -82,7 +69,9 @@ where
 fn ground_business(rig: &mut Rig, digger: ObjId, hull: ObjId) {
     let families = handles(&rig.tw).families;
     let now = ic_now(&rig.tw);
-    let mut tenure = BlockTenure::new(cid(AHUNA), 'C', hull);
+    let blocks = &port_map(&rig.tw, AHUNA).site.expect("a site").blocks;
+    let place = ObjId(blocks["C"]);
+    let mut tenure = BlockTenure::new(cid(AHUNA), 'C', place);
     tenure.claim = Some(BlockClaim {
         holder: mush_org::PrincipalId::Object(digger),
         account: Some(AccountId::mint("DiggerAcct", 302).expect("an account id")),
@@ -104,6 +93,11 @@ fn ground_business(rig: &mut Rig, digger: ObjId, hull: ObjId) {
     };
     put(rig, &families.claims, &key, tenure);
 
+    let wreck = rig
+        .tw
+        .world_mut()
+        .create(mush_core::ObjKind::Thing, "Grey Tern", digger, None)
+        .expect("a wreck");
     let site = cid("occator_port");
     let mut record = SiteRecord::new(site.clone());
     record.ordinal = 1;
@@ -124,7 +118,7 @@ fn ground_business(rig: &mut Rig, digger: ObjId, hull: ObjId) {
         items: vec![KnownItem(KnownWhat::Wreck, 10, 20)],
     });
     record.custody.push(SalvageCustody {
-        hull: ObjId(hull.0 + 1),
+        hull: wreck,
         holder: digger,
         carrier: hull,
         recovered_by: digger,
@@ -213,25 +207,6 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
         .put_envelope(order)
         .expect("the order is kept");
     mate
-}
-
-/// Hold `web/src/lib/fixtures/port/{name}` to `frame`, or write it under `TACSIM_BLESS=1`.
-fn hold_sample(name: &str, frame: &Value) {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../web/src/lib/fixtures/port")
-        .join(name);
-    if std::env::var_os("TACSIM_BLESS").is_some() {
-        let text = serde_json::to_string_pretty(frame).expect("the frame encodes");
-        std::fs::write(&path, format!("{text}\n")).expect("the sample is written");
-    }
-    let text = std::fs::read_to_string(&path).expect("the sample exists");
-    let sample: Value = serde_json::from_str(&text).expect("the sample parses");
-    assert_eq!(
-        shape(&sample),
-        shape(frame),
-        "{name} no longer has the shape of the live frame: rerun with TACSIM_BLESS=1 and fix its \
-         clients"
-    );
 }
 
 /// The first row of the list at `path`, which must have one: an empty list shows a client nothing.
@@ -354,7 +329,7 @@ fn port_feed_samples_match_the_live_frames() {
     let out = run(&mut rig.tw, captain, "+ship/order depart ceres");
     assert!(out.contains("filed"), "{out}");
     // The burn is staged and not landed, so the step is in flight.
-    let _ = fire(&mut rig);
+    let (_, burn) = fire(&mut rig);
     let fleet = support::pull_feed(
         &mut rig.tw,
         captain,
@@ -366,9 +341,35 @@ fn port_feed_samples_match_the_live_frames() {
     assert!(hull["voyage"]["pending"].is_object(), "{hull}");
     assert_eq!(first(&fleet, "/passengers")["phase"], "aboard");
 
-    hold_sample("port_industry.json", &industry);
-    hold_sample("port_finance.json", &finance);
-    hold_sample("port_fleet.json", &fleet);
-    hold_sample("port_operations.json", &operations);
-    hold_sample("port_network.json", &network);
+    // ---- The two of them on their way ----
+    land_quietly(&mut rig, &burn);
+    for _ in 0..2 {
+        let (_, queued) = fire(&mut rig);
+        land_quietly(&mut rig, &queued);
+    }
+    let under_way = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        json!({ "sections": ["hulls"] }),
+    );
+
+    for (name, frame, shown) in [
+        ("port_industry.json", &industry, &[][..]),
+        ("port_finance.json", &finance, &[]),
+        ("port_fleet.json", &fleet, &[]),
+        (
+            "port_fleet_under_way.json",
+            &under_way,
+            &[
+                "/hulls/rows/0/voyage/passage",
+                "/hulls/rows/0/voyage/departed",
+                "/hulls/rows/0/orders_plan/recent_log/rows",
+            ],
+        ),
+        ("port_operations.json", &operations, &[]),
+        ("port_network.json", &network, &[]),
+    ] {
+        hold_sample(name, frame, shown).expect("the sample");
+    }
 }
