@@ -85,8 +85,10 @@ charter ends. The stake stays yours. The reaction mass and stores aboard stay wi
 her, and anyone aboard is seen ashore to the berth gallery. A Dray-P goes back
 with an empty bay: return any rig to Occator first. The buyout waits for an empty
 bay too. If the Co-op takes a Dray-P back (a week without a departure, or staff),
-Occator takes its rigs back out of the bay first: a rig within its paid term
-returns your deposit, one past it keeps it.
+Occator takes its rigs back first. A rig within its paid term returns your deposit,
+less the repair of any damage and the cost of fetching a rig left on a site. For a
+wreck, or a rig past repair or past its term, Occator keeps it all. What the deposit
+does not cover is a debt (`+debts`).
 
 ## A week without a departure
 

@@ -793,8 +793,13 @@ recover it with `+tv/<n>`.
 A leased rig wrecked out of the bay is **written off** when you hand it back
 (`+tv/<n> lease return go`, at the counter, wherever the wreck is), or without you
 once it has lain out for 28 IC days (`help ships`). The lease
-ends, Occator keeps the deposit, and the wreck stays where it fell. A damaged
-hull that comes home goes back with its damage and no repair charge.
+ends, Occator keeps the deposit, and the wreck stays where it fell.
+
+A damaged rig you hand back is restored at your cost. The charge comes out of the
+deposit, and what the deposit does not cover is a debt (`+debts`). Structural wear is
+free up to a tenth of the hull's points; damaged parts are charged whole, and a rig
+past repair costs the whole deposit. `+tv/<n> lease return` shows the charge before
+you sign.
 
 **A combat crew.** At the Slack Line in Ceres, `+sortie/crew` also offers Rook
 Adeyemi, an escort driver under a combat contract only. Hire him with the printed

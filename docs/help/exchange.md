@@ -275,9 +275,12 @@ stores. A yard order buys its parts from the workshop's stores at its port.
 Posts a job to bring in a hull of yours that lies out on a site; with no port named
 she goes to Ceres. The fee is escrowed when you post, and cannot be under Tycho
 Mutual's own quote, which the preview shows. If nobody takes the job within 28 IC
-days, or whoever took it does not deliver in 28 more, Tycho Mutual takes it, and a
-late taker's bond is yours. A hull carried in for a retrieval is held for the job:
-nobody gains a salvage claim on her. `+salvage/jobs` lists the open ones.
+days, or whoever took it does not deliver in 28 more, Tycho Mutual takes it, but only
+if it is bound for Ceres. A job to another port stays on the board for players, and
+your fee comes back if nobody does it in time. A late taker's bond is yours. If they
+have the hull aboard already, the job ends and she is held for you in their bay. A
+hull carried in for a retrieval is held for the job: nobody gains a salvage claim on
+her. `+salvage/jobs` lists the open ones.
 
 ## Hauls
 

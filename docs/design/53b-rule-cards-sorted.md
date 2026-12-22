@@ -35,6 +35,9 @@ rule. Each has one verdict:
 | no rule in play | the card describes something no player can meet today | 24 |
 | | **All** | **510** |
 
+`buildRigMindDispatchRulesAdvisor` is sorted "written", but what it says of an ungoverned core is
+learned in play and is on no page.
+
 Several cards often shared one missing rule. It was written once, and each of those cards names the
 same page.
 
@@ -76,6 +79,7 @@ proof for a card about internals, where only the constants that looked doubtful 
 | `field` | a unit with a lost link fires nothing | a rule left armed at `FIRE FREE` still fires (`arena/intents.rs`) |
 | `field` | five ports take captives | six |
 | `field`, `mining` | a wrecked leased rig is written off only at the counter | also after 28 IC days left out (`port/tv.rs`) |
+| `field`, `ships`, `coop` | a damaged leased rig goes back with no repair charge | its restoration comes out of the deposit, and the rest is a debt (`port/tv.rs`) |
 | `mining`, `ships`, `travel` | six mining sites | seven; Urvara Reach is twice as wide (`surface/address.rs`) |
 | `travel` | mining arrives in later cuts | it is in play |
 | `quests` | abandoning is always final | the guided series can be taken up again |
@@ -84,9 +88,12 @@ proof for a card about internals, where only the constants that looked doubtful 
 `mush-market`, `mush-mind` and `mush-atlas` builds each sentence from the constants and looks for it on
 the page. When a constant moves, the test prints the sentence the page should now carry.
 
-**One server line is wrong and was not changed here.** `TOLD_LAPSED` in
-`crates/tacsim/src/surface/retrieval.rs` tells a lapsed taker of a retrieval "Nothing is charged",
-while the lapse gives their bond to the poster.
+Two lines that gave away what Q-53-4 keeps for play were taken off `hardware` and `mining`.
+
+**Two server lines are wrong and were not changed here.** Both are in
+`crates/tacsim/src/surface/retrieval.rs`. `TOLD_LAPSED` tells a lapsed taker of a retrieval "Nothing
+is charged", while the lapse gives their bond to the poster. `POST_PREVIEW` says that Tycho Mutual
+takes any job nobody accepts, while it takes only those bound for Ceres.
 
 **For the second half.** Fifteen more builders read only the port or the hull class, so most of their
 text is fixed too. Doc 53 counts them as planners and they are not in these tables. Raids run only

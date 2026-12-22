@@ -35,11 +35,14 @@ customs picket, by a party to a private sale, or at the Registry on a witness's
 record. It binds only at ports held by the polity that proved it, so a pilot
 wanted at Ceres is clean at Stickney.
 
-The ship's pilot answers for it, on charter too; for a ship an organization owns,
-the organization does. Passengers and hired crew never do. A fine your account
-cannot cover is a debt with 28 IC days of grace. Past that, your ship may not
-leave that polity's ports until you pay it with `+debts/pay <id>`. She can always
-lift from a mining site's pad.
+The ship's pilot answers for it, on charter too. For a ship an organization owns,
+the organization answers, but not for strategic ore at the Kirkwood picket: there
+the pilot flying her does. The picket reads that pilot's papers and takes the fine
+from their own account, and a run costs them the standing. The transit duty is still
+the organization's. Passengers and hired crew never answer. A fine your account
+cannot cover is a debt with 28 IC days of grace. Past that, your ship may not leave
+that polity's ports until you pay it with `+debts/pay <id>`. She can always lift
+from a mining site's pad.
 
 ## What it costs besides money
 
@@ -50,6 +53,9 @@ earns it. At -10 or lower, or while a fine stands unpaid, that polity's boards
 refuse your trade in restricted goods, and under the Freeport no character on your
 account can buy or renew a prospecting license.
 
+An organization's unpaid fine counts against everybody who may take its ships out as
+if it were their own, until the organization pays it.
+
 ## Duties, and goods that were taken
 
 While the Republic holds the Kirkwood approach, its customs office takes a transit
@@ -57,8 +63,10 @@ duty from every laden ship that passes the depot: 2% of the cargo's catalog valu
 at least 50 cr. Reaction mass, provisions and an empty hold pay nothing, and the
 direct lane does not pass the depot. The terms are fixed when you file the
 passage; `+ship/plan` and the haul rows on the job board show the duty before you
-do. Lawful cargo is never taken for it: what your account cannot cover is a debt.
-No other holder charges this duty.
+do. Lawful cargo is never taken for it: what your account cannot cover is a debt
+with 28 IC days of grace. Past that it counts as an unpaid fine: the ship is held at
+the Republic's ports, Stickney for one, until it is paid. No other holder charges
+this duty.
 
 The Freeport takes no import duty at Isidis. If the Republic comes to hold it, a
 sale there of ore, water ice or reaction mass pays 5% of the goods' catalog value

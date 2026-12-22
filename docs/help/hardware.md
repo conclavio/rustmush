@@ -44,9 +44,9 @@ yourself, from anywhere:
 `+enduser` (or `+enduser/show`) reads where you stand. `+enduser/apply` says what a
 registration costs and writes nothing; `+enduser/apply go` pays the Registry
 2500.00cr from your own credit account and lists you, in one step. You register
-once: it does not lapse, and it cannot be sold or handed to another character.
-A heirloom die in a back room needs it like any other Class III. The Registry may
-suspend a registration; `+enduser` then says so, and staff can tell you why.
+once: it does not lapse, and it cannot be sold or handed to another character. The
+Registry may suspend a registration; `+enduser` then says so, and staff can tell you
+why.
 
 ## The fitting shop's counter: +core
 

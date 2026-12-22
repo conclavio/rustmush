@@ -514,6 +514,10 @@ fn the_help_quotes_the_corridor_as_it_is() {
         ("law", format!("a debt with {grace} IC days of grace")),
         (
             "law",
+            format!("cannot cover is a debt with {grace} IC days of grace. Past that it counts"),
+        ),
+        (
+            "law",
             format!(
                 "{} points for a private sale that is reported, {} for a hold fine you do not \
                  pay on the spot, and {} for running the picket",
@@ -752,6 +756,7 @@ fn the_help_quotes_the_ground_as_it_is() {
     let wide = Scheme::WIDEST;
     let holds = |word: Word| word.tonnes_range();
     let left = tv::WRITE_OFF_LEFT_IC_DAYS;
+    assert_eq!(tv::WEAR_FREE_DIVISOR, 10, "help field: a tenth of the hull");
     let reroll = opening::DEFAULT_ORE_REROLL_IC_DAYS;
     // A kilometer over regolith is 100 cells of 10 m.
     let regolith_km = crate::surface::drive::cu_of_cost(

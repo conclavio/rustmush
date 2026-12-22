@@ -184,10 +184,11 @@ its hopper holds; `+tv/1` reads rig 1 alone. A term that runs out is re-debited
 at your next `+tv/lease` act, even one your lapsed license refuses; if your
 account cannot pay it, Occator keeps the deposit and the rig must go back.
 
-`+tv/1 lease return go` at the same counter hands rig 1 back: the rig must be in
-the bay and its hopper empty, and your deposit is released. Without go it says
-what would happen. Ore leaves a hopper only by the rig's own unload into the hold
-or a dump onto the spoil; a hopper never sells.
+`+tv/1 lease return go` at the same counter hands rig 1 back: the rig must be in the
+bay and its hopper empty, and your deposit is released, less the repair of any
+damage (`help field`). Without go it says what would happen. Ore leaves a hopper
+only by the rig's own unload into the hold or a dump onto the spoil; a hopper never
+sells.
 
 A leased rig that lies on a site as a casualty or a wreck for 28 IC days is written
 off without you: the lease ends, Occator keeps the deposit, and the cost of fetching
