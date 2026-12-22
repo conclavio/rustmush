@@ -3744,6 +3744,7 @@ impl TuiApp {
     fn handle_key_with_budget(&mut self, key: Key, r: &mut InputResult, budget: &mut BurstBudget) {
         let flying = self.mode == Mode::Nav;
         let asked = r.queries.len();
+        let said = r.submit.len();
         self.handle_key_inner(key, r, budget);
         // The market's page asks a key raised (entering the screen, `r`, a
         // page key): out until their keyframes answer.
@@ -3762,6 +3763,13 @@ impl TuiApp {
             self.pixel_moved = true;
         }
         r.extend_submits(self.pixel.take_orders());
+        // Typed, keyed or picked, every order of this key is in the burst now.
+        for order in r.submit.get(said..).unwrap_or(&[]) {
+            self.pixel.note_order(order);
+        }
+        for notice in self.pixel.take_notices() {
+            self.push_local_line(&notice);
+        }
     }
 
     fn flush_burst_ui(&mut self, budget: &mut BurstBudget, end_of_burst: bool) {
@@ -7358,7 +7366,7 @@ impl TuiApp {
                         pdc_cmd.to_string(),
                     ])),
                 });
-                let next_emcon = st::next_space_emcon(&snap.emcon);
+                let next_emcon = self.pixel.next_emcon(&snap);
                 let emcon_cmd = format!("+helm/emcon {next_emcon}");
                 consider("space cycle emcon posture", &|| PaletteEntry {
                     insert: emcon_cmd.clone(),
@@ -7393,9 +7401,7 @@ impl TuiApp {
                             "+helm/guidance retrograde".to_string(),
                         ])),
                     });
-                    if let Some(lid) = &snap.lock_id
-                        && matches!(lid.trim().to_ascii_uppercase().as_str(), "A" | "B" | "C")
-                    {
+                    if let Some(lid) = self.pixel.target_rock(&contacts, &snap) {
                         let mcmd = format!("+helm/match {lid}");
                         consider(&format!("match velocity lock {lid}"), &|| PaletteEntry {
                             insert: mcmd.clone(),
@@ -15477,6 +15483,24 @@ mod tests {
         // under the picture: `k` prefills no `lock `.
         let r = held.feed_input(b"k");
         assert!(r.submit.is_empty() && held.mode() == Mode::Nav);
+    }
+
+    /// B-115 (Q-53-14): the question a fire key asks at a neutral lock is on the screen the
+    /// pilot looks at, under the picture.
+    #[test]
+    fn b115_the_fire_question_is_shown_under_the_picture() {
+        let mut app = flying_app(|f| {
+            f["lock_designator"] = "BA".into();
+            for c in f["contacts"].as_array_mut().expect("contacts") {
+                if c["designator"] == "BA" {
+                    c["relation"] = "neutral".into();
+                }
+            }
+        });
+        assert!(app.feed_input(b"g").submit.is_empty());
+        let text = super::super::frame_text(&mut app, 120, 40);
+        assert!(text.contains("BA is neutral. Press a"), "{text}");
+        assert_eq!(app.feed_input(b"g").submit, ["FIRE ALL"]);
     }
 
     /// **The global keys pass through the picture** (§7.3): `^G` does
