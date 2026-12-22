@@ -82,7 +82,7 @@ namespace TacSim.Tests
         private static readonly string[] BayDamageLines =
         {
             "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
+            "Condition: operational.",
             "hull  damaged  60/100",
             "Her bale after it: 0 kg of alloys and 500 kg of fittings left."
         };

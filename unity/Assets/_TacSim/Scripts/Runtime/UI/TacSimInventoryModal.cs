@@ -231,9 +231,6 @@ namespace TacSim.UI
         private readonly List<PooledPortOfferRow> _offerPool = new List<PooledPortOfferRow>();
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
-        public bool IsAnyInputFocused =>
-            (_searchInput != null && _searchInput.isFocused) ||
-            (_lockerSearchInput != null && _lockerSearchInput.isFocused);
         public InventoryCategoryFilter ActiveFilter => _activeFilter;
         public InventorySortMode ActiveSortMode => _sortMode;
         public string ActiveSearchQuery => _searchQuery;
@@ -2034,7 +2031,7 @@ namespace TacSim.UI
         {
             var go = CreatePanel(parent, "InputField", aMin, aMax, oMin, oMax, new Color(0.06f, 0.11f, 0.17f, 0.96f));
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.06f, 0.11f, 0.17f, 0.96f));
-            var field = go.AddComponent<InputField>();
+            var field = TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.55f, 0.68f, 0.78f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 1f), new Vector2(-6f, -1f));
             var txt = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);

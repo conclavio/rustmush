@@ -3563,11 +3563,7 @@ namespace TacSim.UI
                 }
             }
 
-            if (!string.IsNullOrEmpty(rep.ConditionState) &&
-                rep.ConditionState != "nominal" && rep.ConditionState != "intact" && rep.ConditionState != "ok")
-            {
-                rep.HasDamage = true;
-            }
+            // The refit's own test reads sections, parts and repairs. The condition word says what the hull can do.
             for (int i = 0; i < rep.Sections.Count; i++)
             {
                 var sec = rep.Sections[i];
@@ -3669,19 +3665,15 @@ namespace TacSim.UI
                 res.CurrentVariant = "unknown";
 
             bool dockedOk = trade != null && !string.IsNullOrEmpty(trade.ShipDockedPort) && !trade.IsVoyageUnderWay;
-            long cargoKg = trade != null ? Math.Max(0L, trade.HoldMassKg) : 0L;
-            bool cargoOk = cargoKg <= 0L;
-            int storesD = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
-            bool storesOk = storesD <= 0;
+            bool cargoOk = trade == null || QuestRefitHoldReadiness.Of(trade).CargoEmpty;
             bool noOpenOrder = bayReport == null || !string.Equals(bayReport.ActiveOrderStatus, "open", StringComparison.OrdinalIgnoreCase);
             bool undamaged = bayReport == null || !bayReport.HasDamage;
 
             res.Checks.Add(new CoopDrydockCheck { Label = "Docked at Co-op Port", Ok = dockedOk, Detail = dockedOk ? "Ship berthed & stationary" : "Must be docked (not under way)" });
-            res.Checks.Add(new CoopDrydockCheck { Label = "Cargo Hold Empty", Ok = cargoOk, Detail = cargoOk ? "0 t cargo (tank allowed)" : $"{cargoKg / 1000.0:0.0} t cargo must be cleared" });
-            res.Checks.Add(new CoopDrydockCheck { Label = "Provisions Empty", Ok = storesOk, Detail = storesOk ? "0 d crew stores" : $"{storesD} d provisions must be cleared" });
+            res.Checks.Add(new CoopDrydockCheck { Label = "Cargo Hold Empty", Ok = cargoOk, Detail = cargoOk ? "0 t cargo (tank and stores stay aboard)" : $"{trade.HoldMassKg / 1000.0:0.0} t cargo must be cleared" });
             res.Checks.Add(new CoopDrydockCheck { Label = "Bay Clear & Sound", Ok = noOpenOrder && undamaged, Detail = !noOpenOrder ? "Open bay order in progress" : (!undamaged ? "Repair hull damage before refit" : "No open bay work or damage") });
 
-            bool allOk = dockedOk && cargoOk && storesOk && noOpenOrder && undamaged && res.CurrentVariant != "other";
+            bool allOk = dockedOk && cargoOk && noOpenOrder && undamaged && res.CurrentVariant != "other";
             res.AllChecksGreen = allOk;
             res.CanRefitProspector = allOk && res.CurrentVariant != "prospector";
             res.CanRefitStandard = allOk && res.CurrentVariant != "standard";

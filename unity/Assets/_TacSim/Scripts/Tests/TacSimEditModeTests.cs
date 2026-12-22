@@ -11823,7 +11823,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetRefitHoldReadiness(tradeState, out var blocked));
                 Assert.IsFalse(blocked.Ready);
                 Assert.IsFalse(blocked.CargoEmpty);
-                Assert.IsFalse(blocked.ProvisionsEmpty);
                 Assert.AreEqual(12, blocked.PropellantTonnes);
                 string blockedMarkup = TacSimGameCoordinator.FormatRefitHoldCheckMarkup(blocked);
                 StringAssert.Contains("[CLEAR HOLD FIRST]", blockedMarkup);

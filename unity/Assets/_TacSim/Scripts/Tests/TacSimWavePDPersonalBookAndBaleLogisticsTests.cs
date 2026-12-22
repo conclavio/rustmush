@@ -50,14 +50,14 @@ namespace TacSim.Tests
         private static readonly string[] CleanBayLines =
         {
             "Phoenix (#77) stands in a workshop.",
-            "Condition: intact.",
+            "Condition: operational.",
             "Nothing needs doing."
         };
 
         private static readonly string[] BaleBayLines =
         {
             "Phoenix (#77) stands in a workshop.",
-            "Condition: intact.",
+            "Condition: operational.",
             "Her bale after it: 1500 kg of alloys and 500 kg of fittings left."
         };
 

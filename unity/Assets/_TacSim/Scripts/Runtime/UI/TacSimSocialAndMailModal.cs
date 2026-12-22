@@ -526,31 +526,6 @@ namespace TacSim.UI
             _activeHullId = hullId ?? string.Empty;
         }
 
-        public bool IsAnyInputFocused
-        {
-            get
-            {
-                if (!IsOpen) return false;
-                return (_mailToInput != null && _mailToInput.isFocused) ||
-                       (_mailSubjInput != null && _mailSubjInput.isFocused) ||
-                       (_mailBodyInput != null && _mailBodyInput.isFocused) ||
-                       (_chanSpeakInput != null && _chanSpeakInput.isFocused) ||
-                       (_chanJoinAliasInput != null && _chanJoinAliasInput.isFocused) ||
-                       (_chanJoinNameInput != null && _chanJoinNameInput.isFocused) ||
-                       (_partyCreateInput != null && _partyCreateInput.isFocused) ||
-                       (_partyInviteInput != null && _partyInviteInput.isFocused) ||
-                       (_partyRoleWhoInput != null && _partyRoleWhoInput.isFocused) ||
-                       (_partyRoleLabelInput != null && _partyRoleLabelInput.isFocused) ||
-                       (_noteCatInput != null && _noteCatInput.isFocused) ||
-                       (_noteBodyInput != null && _noteBodyInput.isFocused) ||
-                       (_homeGuestInput != null && _homeGuestInput.isFocused) ||
-                       (_interceptTargetInput != null && _interceptTargetInput.isFocused) ||
-                       (_orderRecipientInput != null && _orderRecipientInput.isFocused) ||
-                       (_orderBodyInput != null && _orderBodyInput.isFocused) ||
-                       (_musterOpInput != null && _musterOpInput.isFocused);
-            }
-        }
-
         public static string FormatDurationShort(int seconds)
         {
             if (seconds < 60) return $"{Mathf.Max(0, seconds)}s";
@@ -2842,7 +2817,7 @@ namespace TacSim.UI
         {
             var go = CreatePanel(parent, "SocialInput", aMin, aMax, oMin, oMax, new Color(0.08f, 0.14f, 0.22f, 0.96f));
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.08f, 0.14f, 0.22f, 0.96f));
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.50f, 0.64f, 0.76f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, -2f));
             var val = CreateText(go.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);

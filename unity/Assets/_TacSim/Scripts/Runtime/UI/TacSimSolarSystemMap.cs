@@ -693,6 +693,7 @@ namespace TacSim.UI
                 var route = CurrentFrame.FindRouteForBodyOrPort(bodyId);
                 SelectedPortId = route != null ? route.To : null;
             }
+            RebuildSidebarList();
             RefreshSelectedDossier();
             _dirty = true;
             RedrawOrreryTexture();
@@ -1320,10 +1321,12 @@ namespace TacSim.UI
 
         public bool TriggerSelectedClusterAutopilot()
         {
+            // The press answers the label. If the ship or the list changed since, the label is drawn again and nothing is sent.
+            string shown = _activeClusterAutopilotCmd;
             RefreshClusterAutopilotButton();
-            if (!IsClusterAutopilotVisible || !IsClusterAutopilotInteractable || string.IsNullOrEmpty(_activeClusterAutopilotCmd))
+            if (!IsClusterAutopilotVisible || !IsClusterAutopilotInteractable || string.IsNullOrEmpty(shown) || shown != _activeClusterAutopilotCmd)
                 return false;
-            OnCommandRequested?.Invoke(_activeClusterAutopilotCmd);
+            OnCommandRequested?.Invoke(shown);
             return true;
         }
 

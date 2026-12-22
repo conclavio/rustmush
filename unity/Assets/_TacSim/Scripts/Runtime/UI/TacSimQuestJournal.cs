@@ -166,20 +166,31 @@ namespace TacSim.UI
     public readonly struct QuestRefitHoldReadiness
     {
         public readonly bool CargoEmpty;
-        public readonly bool ProvisionsEmpty;
         public readonly int CargoTonnes;
         public readonly int ProvisionsDays;
         public readonly int PropellantTonnes;
         public readonly bool Ready;
 
-        public QuestRefitHoldReadiness(bool cargoEmpty, bool provisionsEmpty, int cargoTonnes, int provisionsDays, int propellantTonnes)
+        public QuestRefitHoldReadiness(bool cargoEmpty, int cargoTonnes, int provisionsDays, int propellantTonnes)
         {
             CargoEmpty = cargoEmpty;
-            ProvisionsEmpty = provisionsEmpty;
             CargoTonnes = Mathf.Max(0, cargoTonnes);
             ProvisionsDays = Mathf.Max(0, provisionsDays);
             PropellantTonnes = Mathf.Max(0, propellantTonnes);
             Ready = cargoEmpty;
+        }
+
+        /// <summary>The one reading of the hold for a refit. The tank and the stores stay aboard.</summary>
+        public static QuestRefitHoldReadiness Of(TacSimTradeAndShipState trade)
+        {
+            bool hasCargoLots = false;
+            foreach (var lot in trade.CargoLots)
+                hasCargoLots |= lot != null && lot.Quantity > 0;
+            return new QuestRefitHoldReadiness(
+                trade.HoldMassKg <= 0L && trade.HoldMassTonnes <= 0 && !hasCargoLots,
+                trade.HoldMassTonnes,
+                trade.StoresCrewDays,
+                trade.TankTonnes);
         }
     }
 
@@ -880,23 +891,7 @@ namespace TacSim.UI
             {
                 return false;
             }
-            bool hasCargoLots = false;
-            for (int i = 0; i < trade.CargoLots.Count; i++)
-            {
-                if (trade.CargoLots[i] != null && trade.CargoLots[i].Quantity > 0)
-                {
-                    hasCargoLots = true;
-                    break;
-                }
-            }
-            bool cargoEmpty = trade.HoldMassTonnes <= 0 && !hasCargoLots;
-            bool provisionsEmpty = trade.StoresCrewDays <= 0;
-            readiness = new QuestRefitHoldReadiness(
-                cargoEmpty,
-                provisionsEmpty,
-                trade.HoldMassTonnes,
-                trade.StoresCrewDays,
-                trade.TankTonnes);
+            readiness = QuestRefitHoldReadiness.Of(trade);
             return true;
         }
 
