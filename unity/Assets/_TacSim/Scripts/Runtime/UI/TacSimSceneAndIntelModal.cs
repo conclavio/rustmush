@@ -206,8 +206,6 @@ namespace TacSim.UI
         private InputField _intelFilterInput;
         private Text _intelLogText;
         private Button _clearIntelBtn;
-        private Text _clearIntelBtnLabel;
-        private bool _armedClearIntel;
         private InputField _npcTargetInput;
         private Text _npcRelationshipText;
         private InputField _npcLoreTopicInput;
@@ -245,8 +243,6 @@ namespace TacSim.UI
         private InputField _buildAnswerInput;
         private Button _buildGoBtn;
         private Button _buildWithdrawBtn;
-        private Text _buildWithdrawBtnLabel;
-        private bool _armedBuildWithdraw;
 
         private OocArenaController _arena;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
@@ -583,9 +579,8 @@ namespace TacSim.UI
         }
 
         private Button _fieldOpenFireBtn;
-        private string _armedConfirmKey = string.Empty;
-        private Text _armedConfirmLabel;
-        private string _armedConfirmOriginalText = string.Empty;
+        /// <summary>The second press of every button in this window that spends or ends something.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
 
         public Button PayFirstFineButtonForTests => _payFirstFineBtn;
         public Button LeaveSceneButtonForTests => _leaveBtn;
@@ -593,31 +588,6 @@ namespace TacSim.UI
         public Button FieldOpenFireButtonForTests => _fieldOpenFireBtn;
         public TacSimComplianceAndTicketsState ComplianceStateForTests => _compliance;
         public TacSimFieldAndRigsState FieldRigsStateForTests => _fieldRigs;
-
-        private void DisarmConfirmButtons()
-        {
-            if (_armedConfirmLabel != null && !string.IsNullOrEmpty(_armedConfirmOriginalText))
-                _armedConfirmLabel.text = _armedConfirmOriginalText;
-            _armedConfirmKey = string.Empty;
-            _armedConfirmLabel = null;
-            _armedConfirmOriginalText = string.Empty;
-        }
-
-        private bool ConsumeOrArmConfirm(string key, Button btn, string baseLabel, string armedLabel)
-        {
-            if (string.Equals(_armedConfirmKey, key, StringComparison.Ordinal))
-            {
-                DisarmConfirmButtons();
-                return true;
-            }
-            DisarmConfirmButtons();
-            _armedConfirmKey = key;
-            _armedConfirmOriginalText = baseLabel;
-            _armedConfirmLabel = btn != null ? btn.GetComponentInChildren<Text>() : null;
-            if (_armedConfirmLabel != null)
-                _armedConfirmLabel.text = armedLabel;
-            return false;
-        }
 
         private void BuildRpSceneTab(Transform body)
         {
@@ -665,13 +635,13 @@ namespace TacSim.UI
             CreateButton(row2.transform, "RECAP", new Color(0.18f, 0.36f, 0.42f), () => OnCommandRequested?.Invoke("+recap"));
             _leaveBtn = CreateButton(row2.transform, "LEAVE SCENE", new Color(0.44f, 0.26f, 0.18f), () =>
             {
-                if (!ConsumeOrArmConfirm("scene_leave", _leaveBtn, "LEAVE SCENE", "CONFIRM LEAVE"))
+                if (!_twice.Press("+timestop/leave", _scene?.Title ?? string.Empty, _leaveBtn, "LEAVE SCENE", "CONFIRM LEAVE"))
                     return;
                 OnCommandRequested?.Invoke("+timestop/leave");
             });
             _endBtn = CreateButton(row2.transform, "END SCENE", new Color(0.52f, 0.18f, 0.20f), () =>
             {
-                if (!ConsumeOrArmConfirm("scene_end", _endBtn, "END SCENE", "CONFIRM END"))
+                if (!_twice.Press("+timestop/end", _scene?.Title ?? string.Empty, _endBtn, "END SCENE", "CONFIRM END"))
                     return;
                 OnCommandRequested?.Invoke("+timestop/end");
             });
@@ -990,7 +960,7 @@ namespace TacSim.UI
                 string cmd = TacSimComplianceAndTicketsState.BuildPayFineCommand(fid);
                 if (string.IsNullOrEmpty(cmd)) return;
                 string baseLbl = $"PAY UNPAID FINE #{fid}";
-                if (!ConsumeOrArmConfirm($"pay_fine:{fid}", _payFirstFineBtn, baseLbl, $"CONFIRM PAY #{fid}"))
+                if (!_twice.Press(cmd, string.Empty, _payFirstFineBtn, baseLbl, $"CONFIRM PAY #{fid}"))
                     return;
                 OnCommandRequested?.Invoke(cmd);
                 RequestComplianceAndTicketsRefresh();
@@ -1076,7 +1046,6 @@ namespace TacSim.UI
             var iRefBtn = CreateButton(intelPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestNpcIntelRefresh);
             SetRect(iRefBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 1f), new Vector2(0.70f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
             _clearIntelBtn = CreateButton(intelPane.transform, "CLEAR MINE", new Color(0.48f, 0.18f, 0.20f), HandleClearIntelClicked);
-            _clearIntelBtnLabel = _clearIntelBtn.GetComponentInChildren<Text>();
             SetRect(_clearIntelBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
 
             _intelLogText = CreateText(intelPane.transform, "Click REFRESH to debrief your NPC informants and readable faction intel pools.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
@@ -1114,23 +1083,15 @@ namespace TacSim.UI
 
         private void RequestNpcIntelRefresh()
         {
-            _armedClearIntel = false;
-            if (_clearIntelBtnLabel != null) _clearIntelBtnLabel.text = "CLEAR MINE";
             string filter = _intelFilterInput != null ? _intelFilterInput.text : string.Empty;
             OnCommandRequested?.Invoke(TacSimSceneAndNpcIntelState.BuildIntelQueryCommand(filter));
         }
 
         private void HandleClearIntelClicked()
         {
-            if (!_armedClearIntel)
-            {
-                _armedClearIntel = true;
-                if (_clearIntelBtnLabel != null) _clearIntelBtnLabel.text = "CONFIRM";
-                return;
-            }
-            _armedClearIntel = false;
-            if (_clearIntelBtnLabel != null) _clearIntelBtnLabel.text = "CLEAR MINE";
-            OnCommandRequested?.Invoke(TacSimSceneAndNpcIntelState.BuildIntelClearCommand());
+            string cmd = TacSimSceneAndNpcIntelState.BuildIntelClearCommand();
+            if (!_twice.Press(cmd, string.Empty, _clearIntelBtn, "CLEAR MINE", "CONFIRM")) return;
+            OnCommandRequested?.Invoke(cmd);
             RequestNpcIntelRefresh();
         }
 
@@ -1190,7 +1151,7 @@ namespace TacSim.UI
                 string brg = _selectedBearing;
                 string cmd = TacSimFieldAndRigsState.BuildFieldFireContactCommand(brg);
                 if (string.IsNullOrEmpty(cmd)) return;
-                if (!ConsumeOrArmConfirm($"field_fire:{brg}", _fieldOpenFireBtn, "OPEN FIRE", "CONFIRM FIRE"))
+                if (!_twice.Press(cmd, string.Empty, _fieldOpenFireBtn, "OPEN FIRE", $"CONFIRM FIRE {brg.ToUpperInvariant()}"))
                     return;
                 // Review B-162: Do NOT immediately fire `+field`/`+tv` behind `+field/fire` —
                 // if friendly fire occurs, the server pushes VOID_OFFERED unsolicited and any
@@ -1291,6 +1252,18 @@ namespace TacSim.UI
             RefreshFieldRigsUi();
         }
 
+        /// <summary>True while the server holds a void offer open for this player.</summary>
+        public bool HoldsVoidOffer => _fieldRigs.Snapshot.FriendlyFireVoidPending;
+
+        /// <summary>The server drops a void offer at the player's next command (Q-53-9).</summary>
+        public void CloseVoidOffer()
+        {
+            if (!HoldsVoidOffer) return;
+            _fieldRigs.Snapshot.FriendlyFireVoidPending = false;
+            _fieldRigs.Snapshot.FriendlyFireAlert = string.Empty;
+            RefreshFieldRigsUi();
+        }
+
         private void RequestFieldAndRigsRefresh(bool force = false)
         {
             // Review B-162: Server expires a pending friendly-fire void offer on the next command;
@@ -1333,7 +1306,6 @@ namespace TacSim.UI
             });
             SetRect(_buildGoBtn.GetComponent<RectTransform>(), new Vector2(0.55f, 1f), new Vector2(0.77f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
             _buildWithdrawBtn = CreateButton(right.transform, "WITHDRAW", new Color(0.50f, 0.18f, 0.20f), HandleBuildWithdrawClicked);
-            _buildWithdrawBtnLabel = _buildWithdrawBtn.GetComponentInChildren<Text>();
             SetRect(_buildWithdrawBtn.GetComponent<RectTransform>(), new Vector2(0.78f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
 
             _buildDetailText = CreateText(right.transform, "Click INSPECT LATEST to view proposal details, validator findings, and questions.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
@@ -1350,8 +1322,6 @@ namespace TacSim.UI
 
         private void RequestSiteBuilderRefresh()
         {
-            _armedBuildWithdraw = false;
-            if (_buildWithdrawBtnLabel != null) _buildWithdrawBtnLabel.text = "WITHDRAW";
             OnCommandRequested?.Invoke("+build/status");
         }
 
@@ -1406,16 +1376,10 @@ namespace TacSim.UI
         {
             var sel = _siteBuilder.Snapshot.Selected;
             if (sel == null) return;
-            if (!_armedBuildWithdraw)
-            {
-                _armedBuildWithdraw = true;
-                if (_buildWithdrawBtnLabel != null) _buildWithdrawBtnLabel.text = "CONFIRM";
-                return;
-            }
-            _armedBuildWithdraw = false;
-            if (_buildWithdrawBtnLabel != null) _buildWithdrawBtnLabel.text = "WITHDRAW";
             string cmd = TacSimWorldgenBuilderState.BuildWithdrawCommand(sel.Id);
-            if (!string.IsNullOrEmpty(cmd)) { OnCommandRequested?.Invoke(cmd); RequestSiteBuilderRefresh(); }
+            if (!_twice.Press(cmd, string.Empty, _buildWithdrawBtn, "WITHDRAW", "CONFIRM")) return;
+            OnCommandRequested?.Invoke(cmd);
+            RequestSiteBuilderRefresh();
         }
 
         private void RequestComplianceAndTicketsRefresh()
@@ -1562,7 +1526,7 @@ namespace TacSim.UI
 
         public void SelectTab(SceneIntelTab tab)
         {
-            DisarmConfirmButtons();
+            _twice.Disarm();
             ActiveTab = tab;
             for (int i = 0; i < TabCount; i++)
             {
@@ -1586,7 +1550,7 @@ namespace TacSim.UI
         public void SetOpen(bool open)
         {
             if (_modalRoot == null) return;
-            if (!open) DisarmConfirmButtons();
+            if (!open) _twice.Disarm();
             _modalRoot.SetActive(open);
             if (open)
             {
@@ -1626,14 +1590,12 @@ namespace TacSim.UI
             _firstUnpaidFineId = string.Empty;
             _selectedRigSlot = 1;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
-            DisarmConfirmButtons();
+            _twice.Disarm();
             _worldAffairs.Reset();
             _compliance.Reset();
             _sceneNpcIntel.Reset();
             _fieldRigs.Reset();
             _siteBuilder.Reset();
-            _armedClearIntel = false;
-            _armedBuildWithdraw = false;
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_sceneBannerRoot != null) _sceneBannerRoot.SetActive(false);
             RefreshSceneUi();
@@ -2421,7 +2383,8 @@ namespace TacSim.UI
             {
                 bool hasFine = !string.IsNullOrEmpty(_firstUnpaidFineId);
                 _payFirstFineBtn.gameObject.SetActive(hasFine);
-                if (hasFine && _payFirstFineBtnLabel != null)
+                if (hasFine && _payFirstFineBtnLabel != null &&
+                    !_twice.IsArmed(TacSimComplianceAndTicketsState.BuildPayFineCommand(_firstUnpaidFineId)))
                     _payFirstFineBtnLabel.text = $"PAY UNPAID FINE #{_firstUnpaidFineId}";
             }
 

@@ -280,7 +280,6 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _lotSplitButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _lotMergeToggleButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _lotDissolveButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private string _armedDissolveLotId = string.Empty;
         private GameObject _marketDirectoryCard;
         private Text _marketDirectoryText;
         private Button _marketVendorsBtn;
@@ -3406,7 +3405,6 @@ namespace TacSim.UI
         private string _bestBatchRecipeId = string.Empty;
         private string _bestBatchLabel = string.Empty;
         private int _bestBatchMaxCount;
-        private bool _orderMaxArmed;
         private string _firstOrderDeliverCmd = string.Empty;
         private string _firstOrderDeliverLabel = string.Empty;
         private readonly List<string> _firstOrderDeliverAllCmds = new List<string>();
@@ -3415,7 +3413,6 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _orderCancelBtnByKey = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Text> _orderCancelLblByKey = new Dictionary<string, Text>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, bool> _orderCancelPastHalfByKey = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        private string _armedIndustryCancelKey = string.Empty;
         // Wave NV: Unified 28-Recipe Works & 17-Hull Shipyard Catalog Workbench + Chains + BoM Quote + Commission Stow
         private GameObject _industryCatalogPanel;
         private Transform _industryCatalogRoot;
@@ -3434,7 +3431,6 @@ namespace TacSim.UI
         private Button _stowCommissionedBtn;
         private Button _takePrivateAskBtn;
         private readonly List<Button> _firstOrderShortfallBuyBtns = new List<Button>();
-        private string _armedCatalogFundId = string.Empty;
         // Wave NW: Bay Workbench selective jobs, drydock/fit/strip/scrap/return & permanent Co-op Drydock
         private readonly List<string> _selectedBayWorkTokens = new List<string>();
         private readonly List<Button> _bayJobToggleBtns = new List<Button>();
@@ -3447,19 +3443,13 @@ namespace TacSim.UI
         private Button _bayFitPartBtn;
         private InputField _bayFitSlotInput;
         private InputField _bayFitPartInput;
-        private string _armedBayStripComp = string.Empty;
-        private string _armedBayScrapHull = string.Empty;
         private Button _coopDrydockProspectorBtn;
         private Button _coopDrydockStandardBtn;
-        private string _armedCoopDrydockVariant = string.Empty;
         private int _firstRepriceSuggestedCr;
         private string _postPricingGoodRef = string.Empty;
-        private string _armedWithdrawListingId = string.Empty;
-        private bool _armedWithdrawAllStale;
         private readonly List<string> _staleListingWithdrawCmds = new List<string>();
         private readonly List<string> _openQuoteAcceptCmds = new List<string>();
         private bool _openQuotesBatchAffordable = true;
-        private bool _acceptAllQuotesArmed;
         private Button _acceptAllQuotesBtn;
         private Text _acceptAllQuotesBtnLbl;
         private long _openQuotesTotalMinor;
@@ -3559,22 +3549,23 @@ namespace TacSim.UI
                 return v;
             return 0;
         }
-        public bool TriggerPostHaulWaveODForTests(bool commit)
+        public bool TriggerPostHaulWaveODForTests(bool commit) => Emit(HaulPostCommand(commit));
+
+        private string HaulPostCommand(bool commit)
         {
             string asOrg = _haulAsOrgInput != null ? _haulAsOrgInput.text.Trim() : string.Empty;
             if (string.IsNullOrEmpty(asOrg) && _hasLatestHaulReadiness && !_latestHaulReadiness.IsReady)
-                return false;
+                return string.Empty;
             string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
             int qty = ResolveHaulQuantity();
             int fee = ResolveHaulOrEscortFee(250);
             int declared = ResolveHaulDeclaredValueCredits();
             string intoOrg = _haulIntoOrgInput != null ? _haulIntoOrgInput.text.Trim() : string.Empty;
-            string cmd = TacSimEconomyParsers.FormatHaulPostCommand(qty, SelectedHaulGood, dest, fee, commit, declared, asOrg, intoOrg);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            _emitCommand?.Invoke(cmd);
-            return true;
+            return TacSimEconomyParsers.FormatHaulPostCommand(qty, SelectedHaulGood, dest, fee, commit, declared, asOrg, intoOrg);
         }
-        public bool TriggerPostEscortWaveODForTests(bool commit)
+        public bool TriggerPostEscortWaveODForTests(bool commit) => Emit(EscortPostCommand(commit));
+
+        private string EscortPostCommand(bool commit)
         {
             string mode = SelectedEscortMode;
             string hull = ResolveEscortHullDbref();
@@ -3582,7 +3573,11 @@ namespace TacSim.UI
             int fee = ResolveHaulOrEscortFee(300);
             string haulJob = _jobIdInput != null ? _jobIdInput.text.Trim() : string.Empty;
             string asOrg = _haulAsOrgInput != null ? _haulAsOrgInput.text.Trim() : string.Empty;
-            string cmd = TacSimEconomyParsers.FormatEscortPostByModeCommand(mode, hull, dest, SelectedEscortFieldSite, haulJob, fee, commit, asOrg);
+            return TacSimEconomyParsers.FormatEscortPostByModeCommand(mode, hull, dest, SelectedEscortFieldSite, haulJob, fee, commit, asOrg);
+        }
+
+        private bool Emit(string cmd)
+        {
             if (string.IsNullOrEmpty(cmd)) return false;
             _emitCommand?.Invoke(cmd);
             return true;
@@ -3698,7 +3693,8 @@ namespace TacSim.UI
         public string BestBatchRecipeIdSnapshot => _bestBatchRecipeId;
         public int BestBatchMaxCountSnapshot => _bestBatchMaxCount;
         public bool IsOrderMaxBatchVisible => _industryOrderMaxBtn != null && _industryOrderMaxBtn.gameObject.activeSelf;
-        public bool IsOrderMaxBatchArmed => _orderMaxArmed;
+        public bool IsOrderMaxBatchArmed => _twice.IsArmed(OrderMaxCommand, _bestBatchLabel);
+        private string OrderMaxCommand => $"+works/order {_bestBatchRecipeId} {_bestBatchMaxCount}";
         public string OrderMaxBatchLabelSnapshot => _industryOrderMaxBtnLabel != null ? _industryOrderMaxBtnLabel.text : string.Empty;
         public string FirstOrderDeliverCommandSnapshot => _firstOrderDeliverCmd;
         public string FirstOrderDeliverLabelSnapshot => _firstOrderDeliverLabel;
@@ -3708,24 +3704,49 @@ namespace TacSim.UI
         public int OpenQuotesBatchCountSnapshot => _openQuoteAcceptCmds.Count;
         public long OpenQuotesTotalMinorSnapshot => _openQuotesTotalMinor;
         public bool IsAcceptAllQuotesInteractable => _acceptAllQuotesBtn != null && _acceptAllQuotesBtn.interactable;
-        public bool IsAcceptAllQuotesArmed => _acceptAllQuotesArmed;
+        public bool IsAcceptAllQuotesArmed => _twice.IsArmed(OneBatch(_openQuoteAcceptCmds), OpenQuotesAuditSummarySnapshot);
         public string AcceptAllQuotesLabelSnapshot => _acceptAllQuotesBtnLbl != null ? _acceptAllQuotesBtnLbl.text : string.Empty;
         public bool TriggerAcceptAllOpenQuotesForTests()
         {
             if (_openQuoteAcceptCmds.Count < 2 || !_openQuotesBatchAffordable) return false;
-            if (!_acceptAllQuotesArmed)
-            {
-                _acceptAllQuotesArmed = true;
-                if (_acceptAllQuotesBtnLbl != null)
-                    _acceptAllQuotesBtnLbl.text = $"CONFIRM ACCEPT ({_openQuoteAcceptCmds.Count})";
-                return false;
-            }
-            _acceptAllQuotesArmed = false;
-            // Review B-86: Pace batch commands sequentially on server receipts.
-            BatchQueue.Enqueue(_openQuoteAcceptCmds, cmd => _emitCommand?.Invoke(cmd));
-            if (_acceptAllQuotesBtnLbl != null)
-                _acceptAllQuotesBtnLbl.text = $"ACCEPT ALL ({_openQuoteAcceptCmds.Count})";
+            string batch = OneBatch(_openQuoteAcceptCmds);
+            if (!_twice.Press(batch, OpenQuotesAuditSummarySnapshot, ShowAcceptAllQuotes)) return false;
+            SendInTurn(batch);
             return true;
+        }
+
+        private void ShowAcceptAllQuotes(bool armed)
+        {
+            if (_acceptAllQuotesBtnLbl != null)
+                _acceptAllQuotesBtnLbl.text = $"{(armed ? "CONFIRM ACCEPT" : "ACCEPT ALL")} ({_openQuoteAcceptCmds.Count})";
+        }
+
+        private static string OneBatch(List<string> commands) => string.Join("\n", commands);
+
+        /// <summary>
+        /// Sends the commands of one press. Each waits for the server's answer to the one before it, and a
+        /// refusal stops the rest.
+        /// </summary>
+        private void SendInTurn(string batch)
+        {
+            var commands = batch.Split('\n');
+            if (commands.Length == 1)
+            {
+                _emitCommand?.Invoke(commands[0]);
+                return;
+            }
+            BatchQueue.Enqueue(commands, cmd => _emitCommand?.Invoke(cmd), onAbort: (reason, dropped) =>
+                ShowConfirmText($"Stopped: {reason} Not sent: {dropped}."));
+        }
+
+        /// <summary>Writes to the output box of the tab the player looks at.</summary>
+        private void ShowConfirmText(string text)
+        {
+            Text output = IsShown(HistoryTabBody) ? _historyOutputText
+                : IsShown(JobsTabBody) ? _jobsOutputText
+                : _industryOutputText;
+            if (output != null)
+                output.text = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
         }
         public bool IsHaulReadinessStripVisible => _haulReadinessStrip != null && _haulReadinessStrip.activeSelf;
         public string HaulReadinessSummarySnapshot => _haulReadinessLabel != null ? _haulReadinessLabel.text : string.Empty;
@@ -3749,25 +3770,28 @@ namespace TacSim.UI
         }
         public int StalePersonalListingCountSnapshot => _staleListingWithdrawCmds.Count;
         public int FirstRepriceSuggestedCrSnapshot => _firstRepriceSuggestedCr;
-        public bool IsWithdrawAllStaleArmedSnapshot => _armedWithdrawAllStale;
+        public bool IsWithdrawAllStaleArmedSnapshot => _twice.IsArmed(OneBatch(_staleListingWithdrawCmds), WithdrawAllStaleLabel);
+        private string WithdrawAllStaleLabel => $"WITHDRAW ALL STALE ({_staleListingWithdrawCmds.Count})";
+        private Button _withdrawAllStaleBtn;
         public bool TriggerWithdrawAllStaleListingsForTests()
         {
-            if (_staleListingWithdrawCmds.Count < 2) return false;
-            if (!_armedWithdrawAllStale)
-            {
-                _armedWithdrawAllStale = true;
-                return true;
-            }
-            _armedWithdrawAllStale = false;
-            // Review B-86: Pace batch withdrawals sequentially on server receipts.
-            BatchQueue.Enqueue(_staleListingWithdrawCmds, cmd => _emitCommand?.Invoke(cmd));
+            if (_staleListingWithdrawCmds.Count < 2 || _withdrawAllStaleBtn == null) return false;
+            _withdrawAllStaleBtn.onClick.Invoke();
             return true;
         }
         public int FirstOrderDeliverAllCountSnapshot => _firstOrderDeliverAllCmds.Count;
         public string IndustryOrdersSummarySnapshot { get; private set; } = string.Empty;
         public bool FirstOrderPayBillInteractableSnapshot { get; private set; } = true;
         public string FirstOrderPayBillLabelSnapshot { get; private set; } = string.Empty;
-        public string ArmedIndustryCancelKeySnapshot => _armedIndustryCancelKey;
+        public string ArmedIndustryCancelKeySnapshot
+        {
+            get
+            {
+                foreach (var kv in _orderCancelCmdByKey)
+                    if (_twice.IsArmed(kv.Value, kv.Key)) return kv.Key;
+                return string.Empty;
+            }
+        }
         public bool TriggerFirstOrderDeliverForTests()
         {
             if (string.IsNullOrEmpty(_firstOrderDeliverCmd)) return false;
@@ -3818,16 +3842,11 @@ namespace TacSim.UI
         public bool TriggerOrderMaxBatchForTests()
         {
             if (string.IsNullOrEmpty(_bestBatchRecipeId) || _bestBatchMaxCount < 2) return false;
-            if (!_orderMaxArmed)
-            {
-                _orderMaxArmed = true;
-                UpdateOrderMaxButtonVisual();
+            string order = OrderMaxCommand;
+            if (_twice.Press(order, _bestBatchLabel, _ => UpdateOrderMaxButtonVisual()))
+                _emitCommand?.Invoke(order);
+            else
                 NotifyIndustryConfirm($"{_bestBatchLabel} {_bestBatchMaxCount}x batch order");
-                return true;
-            }
-            _orderMaxArmed = false;
-            UpdateOrderMaxButtonVisual();
-            _emitCommand?.Invoke($"+works/order {_bestBatchRecipeId} {_bestBatchMaxCount}");
             return true;
         }
         public TacSimEconomyParsers.ParsedIndustryQuote LatestIndustryQuote { get; private set; }
@@ -3860,7 +3879,6 @@ namespace TacSim.UI
         {
             if (_industryOrgInput != null)
                 _industryOrgInput.text = orgName ?? string.Empty;
-            _armedCatalogFundId = string.Empty;
             RebuildIndustryCatalogCards();
         }
 
@@ -4082,19 +4100,18 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool TriggerPersonalPostSubmitForTests()
+        public bool TriggerPersonalPostSubmitForTests() => Emit(PersonalPostCommand());
+
+        private string PersonalPostCommand()
         {
-            if (_postTargetInput == null || _postPriceInput == null) return false;
+            if (_postTargetInput == null || _postPriceInput == null) return string.Empty;
             if (!decimal.TryParse(_postPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal priceCr) || priceCr <= 0m)
-                return false;
+                return string.Empty;
             int days = _postDaysInput != null && int.TryParse(_postDaysInput.text.Trim(), out int d) && d > 0 ? d : 7;
             string to = _postPrivateToInput != null ? _postPrivateToInput.text : string.Empty;
             string org = _postAsOrgInput != null ? _postAsOrgInput.text : string.Empty;
             string venue = _postMarketVenueInput != null ? _postMarketVenueInput.text : string.Empty;
-            string cmd = TacSimEconomyParsers.FormatPersonalPostCommand(_postTargetInput.text, priceCr, days, to, org, venue);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            _emitCommand?.Invoke(cmd);
-            return true;
+            return TacSimEconomyParsers.FormatPersonalPostCommand(_postTargetInput.text, priceCr, days, to, org, venue);
         }
 
         public void SetPersonalBidOpen(bool open)
@@ -7465,12 +7482,8 @@ namespace TacSim.UI
             UpdateJobsVerticalLayout();
         }
 
-        // Two-click confirmation state for financial / contract commitments (`U-M15`)
-        private string _armedConfirmKey;
-        private Text _armedConfirmLabel;
-        private string _armedOriginalText;
-        private float _armedAtTime;
-        private const float ConfirmWindowSeconds = 8f;
+        /// <summary>The second press of every button in these tabs that spends or ends something.</summary>
+        private readonly TacSimSecondPress _twice;
 
         public bool IsAnyInputFocused =>
             (_jobIdInput != null && _jobIdInput.isFocused) ||
@@ -7563,46 +7576,24 @@ namespace TacSim.UI
 
         public void DisarmConfirm()
         {
-            if (_armedConfirmLabel != null && !string.IsNullOrEmpty(_armedOriginalText))
-                _armedConfirmLabel.text = _armedOriginalText;
-            _armedConfirmKey = null;
-            _armedConfirmLabel = null;
-            _armedOriginalText = null;
-            DisarmIndustryCancelConfirm();
+            _twice.Disarm();
         }
 
-        private void DisarmIndustryCancelConfirm()
+        private static void ShowIndustryOrderCancel(Button btn, Text lbl, bool armed)
         {
-            if (!string.IsNullOrEmpty(_armedIndustryCancelKey))
-            {
-                if (_orderCancelLblByKey.TryGetValue(_armedIndustryCancelKey, out var lbl) && lbl != null)
-                    lbl.text = "CANCEL";
-                if (_orderCancelBtnByKey.TryGetValue(_armedIndustryCancelKey, out var btn) && btn != null)
-                {
-                    var img = btn.GetComponent<Image>();
-                    if (img != null) img.color = new Color(0.42f, 0.18f, 0.20f);
-                }
-            }
-            _armedIndustryCancelKey = string.Empty;
+            if (lbl != null) lbl.text = armed ? "CONFIRM CANCEL?" : "CANCEL";
+            var img = btn != null ? btn.GetComponent<Image>() : null;
+            if (img != null) img.color = armed ? new Color(0.76f, 0.16f, 0.18f) : new Color(0.42f, 0.18f, 0.20f);
         }
 
         private bool HandleIndustryOrderCancelClick(string orderKey, string cancelCmd, Button btn, Text lbl)
         {
             if (string.IsNullOrEmpty(orderKey) || string.IsNullOrEmpty(cancelCmd)) return false;
-            if (!string.Equals(_armedIndustryCancelKey, orderKey, StringComparison.OrdinalIgnoreCase))
+            if (!_twice.Press(cancelCmd, orderKey, armed => ShowIndustryOrderCancel(btn, lbl, armed)))
             {
-                DisarmIndustryCancelConfirm();
-                _armedIndustryCancelKey = orderKey;
-                if (lbl != null) lbl.text = "CONFIRM CANCEL?";
-                if (btn != null)
-                {
-                    var img = btn.GetComponent<Image>();
-                    if (img != null) img.color = new Color(0.76f, 0.16f, 0.18f);
-                }
-                NotifyIndustryConfirm("Cancel order (forfeits booking fee & elapsed work)");
+                NotifyIndustryConfirm($"Cancel {orderKey.Replace(':', ' ')} (forfeits booking fee & elapsed work)");
                 return false;
             }
-            DisarmIndustryCancelConfirm();
             _emitCommand?.Invoke(cancelCmd);
             return true;
         }
@@ -7638,9 +7629,22 @@ namespace TacSim.UI
             RebuildHistoryChartBars(null);
         }
 
+        /// <summary>Every input field with the text it starts with, so that none keeps its words for the next character.</summary>
+        private readonly List<(InputField input, string text)> _inputDefaults = new List<(InputField, string)>();
+
         public void ResetSessionState()
         {
             DisarmConfirm();
+            _inputDefaults.RemoveAll(entry => entry.input == null);
+            foreach (var (input, text) in _inputDefaults) input.text = text;
+            _escortModeIndex = 0;
+            _escortFieldSiteIndex = 0;
+            RefreshEscortModeLabels();
+            _selectedJobsFilterKind = string.Empty;
+            _selectedJobsVenueIndex = 0;
+            if (_jobsVenueBtnLbl != null) _jobsVenueBtnLbl.text = "Board: Here";
+            _selectedBidGoodIndex = 0;
+            if (_bidGoodBtnLbl != null) _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[0].code}";
             SelectedHistoryGood = "volatiles";
             SetSelectedHaulGood("volatiles");
             SetSelectedSurveyId("ahuna-a");
@@ -7649,7 +7653,6 @@ namespace TacSim.UI
             LatestInventoryLots = new ParsedInventoryLotsView();
             LatestMarketDirectory = new ParsedMarketDirectoryView();
             _selectedMergeLots.Clear();
-            _armedDissolveLotId = string.Empty;
             if (_postBidPanel != null) _postBidPanel.SetActive(false);
             if (_lotInspectorPanel != null) _lotInspectorPanel.SetActive(false);
             if (_treasuryDeskPanel != null) _treasuryDeskPanel.SetActive(false);
@@ -10323,14 +10326,11 @@ namespace TacSim.UI
             PersonalMarketNoticeSnapshot = string.Empty;
             _firstRepriceSuggestedCr = 0;
             _postPricingGoodRef = string.Empty;
-            _armedWithdrawListingId = string.Empty;
-            _armedWithdrawAllStale = false;
             _staleListingWithdrawCmds.Clear();
             _listingShowButtons.Clear();
             _openQuoteAcceptCmds.Clear();
             OpenQuotesAuditSummarySnapshot = string.Empty;
             _openQuotesBatchAffordable = true;
-            _acceptAllQuotesArmed = false;
             _acceptAllQuotesBtn = null;
             _acceptAllQuotesBtnLbl = null;
             _openQuotesTotalMinor = 0L;
@@ -10397,7 +10397,10 @@ namespace TacSim.UI
             _resolveActiveHullRef = resolveActiveHullRef;
             _resolveEscortHullRef = resolveEscortHullRef;
             _resolveTradeState = resolveTradeState;
+            _twice = new TacSimSecondPress(() => IsShown(HistoryTabBody) || IsShown(JobsTabBody) || IsShown(IndustryTabBody));
         }
+
+        private static bool IsShown(GameObject tab) => tab != null && tab.activeInHierarchy;
 
         private void UpdateHistoryVerticalLayout()
         {
@@ -10848,13 +10851,13 @@ namespace TacSim.UI
             {
                 if (_industryOrderMaxBtnLabel != null)
                 {
-                    _industryOrderMaxBtnLabel.text = _orderMaxArmed
+                    _industryOrderMaxBtnLabel.text = IsOrderMaxBatchArmed
                         ? $"CONFIRM {_bestBatchMaxCount}x"
                         : $"BOOK {_bestBatchRecipeId.ToUpperInvariant()} {_bestBatchMaxCount}x";
                 }
                 if (_industryOrderMaxBtnImg != null)
                 {
-                    _industryOrderMaxBtnImg.color = _orderMaxArmed
+                    _industryOrderMaxBtnImg.color = IsOrderMaxBatchArmed
                         ? new Color(0.68f, 0.24f, 0.14f)
                         : new Color(0.14f, 0.52f, 0.36f);
                 }
@@ -10874,7 +10877,6 @@ namespace TacSim.UI
                 _bestBatchRecipeId = string.Empty;
                 _bestBatchLabel = string.Empty;
                 _bestBatchMaxCount = 0;
-                _orderMaxArmed = false;
                 UpdateOrderMaxButtonVisual();
                 _industryMarginStrip.SetActive(false);
                 _industryMarginLabel.text = string.Empty;
@@ -10888,7 +10890,6 @@ namespace TacSim.UI
                 _bestBatchRecipeId = string.Empty;
                 _bestBatchLabel = string.Empty;
                 _bestBatchMaxCount = 0;
-                _orderMaxArmed = false;
                 UpdateOrderMaxButtonVisual();
                 _industryMarginStrip.SetActive(false);
                 _industryMarginLabel.text = string.Empty;
@@ -10896,8 +10897,6 @@ namespace TacSim.UI
                 return;
             }
 
-            string prevRecipe = _bestBatchRecipeId;
-            int prevCount = _bestBatchMaxCount;
             _bestBatchRecipeId = string.Empty;
             _bestBatchLabel = string.Empty;
             _bestBatchMaxCount = 0;
@@ -10915,8 +10914,6 @@ namespace TacSim.UI
                     _bestBatchMaxCount = candidate.MaxCraftableBatches;
                 }
             }
-            if (!string.Equals(prevRecipe, _bestBatchRecipeId, StringComparison.Ordinal) || prevCount != _bestBatchMaxCount)
-                _orderMaxArmed = false;
 
             var sb = new StringBuilder();
             sb.Append("<color=#66DDFF><b>[REFINING MARGINS]</b></color> ");
@@ -11282,31 +11279,29 @@ namespace TacSim.UI
 
         private Button CreateConfirmButton(
             Transform parent,
-            string confirmKey,
             string label,
             string confirmLabel,
             Color bg,
             Action onFirstClickPreview,
-            Action onConfirmed)
+            Func<string> sends)
         {
             Text lblRef = null;
+            void Show(bool armed)
+            {
+                if (lblRef != null) lblRef.text = armed ? confirmLabel : label;
+            }
             var btn = CreateButton(parent, label, bg, () =>
             {
-                if (_armedConfirmKey == confirmKey && (Time.unscaledTime - _armedAtTime) <= ConfirmWindowSeconds)
-                {
-                    DisarmConfirm();
-                    onConfirmed?.Invoke();
-                    return;
-                }
-                DisarmConfirm();
-                _armedConfirmKey = confirmKey;
-                _armedConfirmLabel = lblRef;
-                _armedOriginalText = label;
-                _armedAtTime = Time.unscaledTime;
-                if (lblRef != null) lblRef.text = confirmLabel;
-                onFirstClickPreview?.Invoke();
+                string cmd = sends();
+                if (_twice.Press(cmd, label, Show))
+                    SendInTurn(cmd);
+                else if (onFirstClickPreview != null)
+                    onFirstClickPreview();
+                else if (!string.IsNullOrEmpty(cmd))
+                    ShowConfirmText($"Press again to send: {cmd.Replace("\n", ", ")}");
             });
             lblRef = btn.GetComponentInChildren<Text>();
+            if (_twice.Waits) _twice.Redrawn(sends(), label, Show);
             return btn;
         }
 
@@ -11386,7 +11381,6 @@ namespace TacSim.UI
             _debtIdInput = CreateMiniInput(actRow, "Debt #", "1");
             CreateConfirmButton(
                 actRow,
-                "pay_debt",
                 "Pay Debt",
                 "CONFIRM PAY",
                 new Color(0.52f, 0.24f, 0.18f),
@@ -11396,10 +11390,10 @@ namespace TacSim.UI
                     if (_historyOutputText != null)
                         _historyOutputText.text = $"<color=#FFCC66>Confirm payment of Debt #{MushProtocol.EscapeUnityRichText(id)}: click CONFIRM PAY to settle.</color>";
                 },
-                onConfirmed: () =>
+                sends: () =>
                 {
                     string id = _debtIdInput != null && !string.IsNullOrWhiteSpace(_debtIdInput.text) ? _debtIdInput.text.Trim() : "1";
-                    _emitCommand?.Invoke($"+debts/pay {id}");
+                    return $"+debts/pay {id}";
                 });
 
             var sparkCard = CreatePanel(HistoryTabBody.transform, "SparklineSummaryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -156f), new Vector2(0f, -88f), new Color(0.04f, 0.10f, 0.16f, 0.94f));
@@ -11460,7 +11454,6 @@ namespace TacSim.UI
             _postMatchBidBtnLbl = _postMatchBidBtn.GetComponentInChildren<Text>();
             CreateConfirmButton(
                 postInputsRow,
-                "post_personal_ask",
                 "Post Ask",
                 "CONFIRM POST",
                 new Color(0.16f, 0.54f, 0.42f),
@@ -11469,7 +11462,7 @@ namespace TacSim.UI
                     if (_historyOutputText != null)
                         _historyOutputText.text = "<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post).</color>";
                 },
-                onConfirmed: () => TriggerPersonalPostSubmitForTests());
+                sends: PersonalPostCommand);
             var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -64f, -36f);
             _postPrivateToInput = CreateMiniInput(postOtcRow, "Private to=", string.Empty);
             _postAsOrgInput = CreateMiniInput(postOtcRow, "Org as=", string.Empty);
@@ -11500,7 +11493,6 @@ namespace TacSim.UI
             _bidVaultBtnLbl = _bidVaultBtn.GetComponentInChildren<Text>();
             _bidSubmitBtn = CreateConfirmButton(
                 bidInputsRow,
-                "post_personal_bid",
                 "Post Bid",
                 "CONFIRM BID",
                 new Color(0.16f, 0.50f, 0.58f),
@@ -11509,17 +11501,17 @@ namespace TacSim.UI
                     if (_historyOutputText != null)
                         _historyOutputText.text = "<color=#FFCC66>Click CONFIRM BID to escrow credits and post your buy bid (+market/bid).</color>";
                 },
-                onConfirmed: () =>
+                sends: () =>
                 {
                     ulong vid = ResolveActiveBidVaultId();
-                    if (vid == 0UL) return;
-                    if (_bidQtyInput == null || !int.TryParse(_bidQtyInput.text.Trim(), out int q) || q < 1) return;
-                    if (_bidPriceInput == null || !decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal p) || p <= 0m) return;
+                    if (vid == 0UL) return null;
+                    if (_bidQtyInput == null || !int.TryParse(_bidQtyInput.text.Trim(), out int q) || q < 1) return null;
+                    if (_bidPriceInput == null || !decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal p) || p <= 0m) return null;
                     int d = _bidDaysInput != null && int.TryParse(_bidDaysInput.text.Trim(), out int pd) && pd > 0 ? pd : 7;
                     string to = _bidPrivateToInput != null ? _bidPrivateToInput.text : string.Empty;
                     string venue = _bidVenueInput != null ? _bidVenueInput.text : string.Empty;
                     string cmd = TacSimEconomyParsers.FormatPersonalBidCommand(BidCommodityGoods[_selectedBidGoodIndex].code, q, p, vid, d, to, venue);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    return cmd;
                 });
             var bidOtcRow = CreateRow(_postBidPanel.transform, "PostBidOtcRow", -64f, -36f);
             _bidPrivateToInput = CreateMiniInput(bidOtcRow, "Private to=", string.Empty);
@@ -11599,7 +11591,6 @@ namespace TacSim.UI
             _treasuryReasonInput = CreateMiniInput(treasActionRow, "Reason", string.Empty);
             _treasuryPayBtn = CreateConfirmButton(
                 treasActionRow,
-                "treasury_pay",
                 "Pay Acct",
                 "CONFIRM PAY",
                 new Color(0.16f, 0.50f, 0.36f),
@@ -11617,18 +11608,13 @@ namespace TacSim.UI
                             : $"<color=#FFCC66>Preview transfer: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM PAY.</color>";
                     }
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatEconPayCommand(
+                sends: () => TacSimEconomyParsers.FormatEconPayCommand(
                         _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
                         _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
                         ResolveTreasuryAmountCredits(),
-                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty));
             _treasuryHoldBtn = CreateConfirmButton(
                 treasActionRow,
-                "treasury_hold_place",
                 "Place Hold",
                 "CONFIRM HOLD",
                 new Color(0.24f, 0.42f, 0.58f),
@@ -11647,16 +11633,12 @@ namespace TacSim.UI
                             : $"<color=#FFCC66>Preview hold: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM HOLD.</color>";
                     }
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatHoldPlaceCommand(
+                sends: () => TacSimEconomyParsers.FormatHoldPlaceCommand(
                         _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
                         ResolveTreasuryAmountCredits(),
                         _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty,
                         null,
-                        _treasuryReasonInput != null ? _treasuryReasonInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _treasuryReasonInput != null ? _treasuryReasonInput.text : string.Empty));
             _treasuryDeskPanel.SetActive(false);
 
             // Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer, Vaults & Hull Unit-Grants
@@ -11674,7 +11656,6 @@ namespace TacSim.UI
             _custodyStolenVisBtnLbl = _custodyStolenVisBtn.GetComponentInChildren<Text>();
             _custodyStolenBtn = CreateConfirmButton(
                 custQueryRow,
-                "custody_stolen",
                 "Report Stolen",
                 "CONFIRM STOLEN",
                 new Color(0.54f, 0.24f, 0.16f),
@@ -11689,17 +11670,12 @@ namespace TacSim.UI
                             ? "<color=#FF9966>Enter Obj # to file stolen report.</color>"
                             : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM STOLEN.</color>";
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatAssetStolenCommand(
+                sends: () => TacSimEconomyParsers.FormatAssetStolenCommand(
                         _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
                         StolenVisModes[_selectedStolenVisIndex],
-                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty));
             _custodyWriteoffBtn = CreateConfirmButton(
                 custQueryRow,
-                "custody_writeoff",
                 "Write Off",
                 "CONFIRM W/O",
                 new Color(0.56f, 0.16f, 0.18f),
@@ -11713,13 +11689,9 @@ namespace TacSim.UI
                             ? "<color=#FF9966>Enter Obj # and Reason for terminal asset write-off.</color>"
                             : $"<color=#FF9966>Terminal write-off: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM W/O.</color>";
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatAssetWriteoffCommand(
+                sends: () => TacSimEconomyParsers.FormatAssetWriteoffCommand(
                         _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty));
 
             var custAssetRow = CreateRow(_fleetCustodyPanel.transform, "CustodyAssetRow", -66f, -36f);
             _custodyObjInput = CreateMiniInput(custAssetRow, "Obj #", string.Empty);
@@ -11729,7 +11701,6 @@ namespace TacSim.UI
             _custodyVaultInput = CreateMiniInput(custAssetRow, "Vault #", string.Empty);
             _custodyTransferBtn = CreateConfirmButton(
                 custAssetRow,
-                "custody_transfer",
                 "Transfer",
                 "CONFIRM XFER",
                 new Color(0.16f, 0.50f, 0.36f),
@@ -11743,13 +11714,9 @@ namespace TacSim.UI
                             ? "<color=#FF9966>Enter Obj # and recipient principal to transfer title.</color>"
                             : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM XFER.</color>";
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatAssetTransferCommand(
+                sends: () => TacSimEconomyParsers.FormatAssetTransferCommand(
                         _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                        _custodyPrincipalInput != null ? _custodyPrincipalInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _custodyPrincipalInput != null ? _custodyPrincipalInput.text : string.Empty));
             _custodyAssignBtn = CreateButton(custAssetRow, "Assign", new Color(0.20f, 0.38f, 0.50f), () =>
             {
                 string cmd = TacSimEconomyParsers.FormatAssetAssignCommand(
@@ -11805,7 +11772,6 @@ namespace TacSim.UI
             });
             _grantIssueBtn = CreateConfirmButton(
                 grantRow,
-                "custody_grant_issue",
                 "Issue Grant",
                 "CONFIRM GRANT",
                 new Color(0.16f, 0.50f, 0.38f),
@@ -11824,18 +11790,14 @@ namespace TacSim.UI
                             ? "<color=#FF9966>Enter Unit # and Grantee Char # to issue unit grant.</color>"
                             : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM GRANT.</color>";
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatUnitGrantIssueCommand(
+                sends: () => TacSimEconomyParsers.FormatUnitGrantIssueCommand(
                         _grantUnitInput != null ? _grantUnitInput.text : string.Empty,
                         _grantCharInput != null ? _grantCharInput.text : string.Empty,
                         TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].id,
                         _grantDelegableFlag,
                         0L,
                         null,
-                        _grantReturnOnlyFlag);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _grantReturnOnlyFlag));
             _fleetCustodyPanel.SetActive(false);
 
             // Wave NX: Market Listing Detail (`+market/show`) & Vendor Directory (`+market/vendors`) card
@@ -11952,31 +11914,27 @@ namespace TacSim.UI
             var actRow = CreateRow(JobsTabBody.transform, "JobsActRow", -126f, -88f);
             CreateConfirmButton(
                 actRow,
-                "accept_haul",
                 "Accept Haul",
                 "CONFIRM HAUL",
                 new Color(0.16f, 0.48f, 0.36f),
-                onFirstClickPreview: () => EmitJobCommand("+haul/accept", go: false),
-                onConfirmed: () => EmitJobCommand("+haul/accept", go: true));
+                onFirstClickPreview: () => PreviewJobCommand("+haul/accept"),
+                sends: () => JobCommand("+haul/accept", go: true));
             CreateConfirmButton(
                 actRow,
-                "deliver_haul",
                 "Deliver Haul",
                 "CONFIRM DELIV",
                 new Color(0.48f, 0.34f, 0.14f),
-                onFirstClickPreview: () => EmitJobCommand("+haul/deliver", go: false),
-                onConfirmed: () => EmitJobCommand("+haul/deliver", go: true));
+                onFirstClickPreview: () => PreviewJobCommand("+haul/deliver"),
+                sends: () => JobCommand("+haul/deliver", go: true));
             CreateConfirmButton(
                 actRow,
-                "accept_survey",
                 "Accept Survey",
                 "CONFIRM SURV",
                 new Color(0.18f, 0.38f, 0.50f),
-                onFirstClickPreview: () => EmitSurveyAccept(confirm: false),
-                onConfirmed: () => EmitSurveyAccept(confirm: true));
+                onFirstClickPreview: PreviewSurveyAccept,
+                sends: () => BuildSurveyAcceptCommand(ResolveSurveyId(), true));
             _postHaulBtn = CreateConfirmButton(
                 actRow,
-                "post_haul",
                 "Post Haul",
                 "CONFIRM POST",
                 new Color(0.22f, 0.42f, 0.48f),
@@ -11984,22 +11942,13 @@ namespace TacSim.UI
                 {
                     if (!TriggerPostHaulWaveODForTests(commit: false))
                     {
-                        DisarmConfirm();
                         if (_jobsOutputText != null)
                             _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(_latestHaulReadiness.StatusText)}</color>";
                     }
                 },
-                onConfirmed: () =>
-                {
-                    if (!TriggerPostHaulWaveODForTests(commit: true))
-                    {
-                        if (_jobsOutputText != null)
-                            _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(_latestHaulReadiness.StatusText)}</color>";
-                    }
-                });
+                sends: () => HaulPostCommand(commit: true));
             CreateConfirmButton(
                 actRow,
-                "post_escort",
                 "Post Escort",
                 "CONFIRM ESCRT",
                 new Color(0.46f, 0.26f, 0.20f),
@@ -12007,23 +11956,13 @@ namespace TacSim.UI
                 {
                     if (!TriggerPostEscortWaveODForTests(commit: false))
                     {
-                        DisarmConfirm();
                         if (_jobsOutputText != null)
                             _jobsOutputText.text = SelectedEscortMode == "haul"
                                 ? "<color=#FFAA55>Cannot post haul escort: enter a valid haul Job # first.</color>"
                                 : "<color=#FFAA55>Cannot post escort: no active vessel detected. Refresh vessel status while docked first.</color>";
                     }
                 },
-                onConfirmed: () =>
-                {
-                    if (!TriggerPostEscortWaveODForTests(commit: true))
-                    {
-                        if (_jobsOutputText != null)
-                            _jobsOutputText.text = SelectedEscortMode == "haul"
-                                ? "<color=#FFAA55>Cannot post haul escort: enter a valid haul Job # first.</color>"
-                                : "<color=#FFAA55>Cannot post escort: no active vessel detected.</color>";
-                    }
-                });
+                sends: () => EscortPostCommand(commit: true));
             CreateButton(actRow, "My Crew", new Color(0.22f, 0.32f, 0.44f), () => _emitCommand?.Invoke("+sortie/contract"));
 
             _haulReadinessStrip = CreatePanel(JobsTabBody.transform, "HaulPostReadinessStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -168f), new Vector2(0f, -132f), new Color(0.05f, 0.16f, 0.20f, 0.96f));
@@ -12072,7 +12011,6 @@ namespace TacSim.UI
             });
             CreateConfirmButton(
                 topRow,
-                "bay_rearm",
                 "Rearm Magazines",
                 "CONFIRM REARM",
                 new Color(0.50f, 0.30f, 0.14f),
@@ -12081,10 +12019,9 @@ namespace TacSim.UI
                     if (_industryOutputText != null)
                         _industryOutputText.text = $"<color=#FFCC66>Confirm magazine rearm for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}: click CONFIRM REARM to commit.</color>";
                 },
-                onConfirmed: () => _emitCommand?.Invoke($"+bay/order {ResolveBayTarget()}=rearm"));
+                sends: () => $"+bay/order {ResolveBayTarget()}=rearm");
             CreateConfirmButton(
                 topRow,
-                "bay_repair",
                 "Full Repair",
                 "CONFIRM REPAIR",
                 new Color(0.16f, 0.48f, 0.36f),
@@ -12093,7 +12030,7 @@ namespace TacSim.UI
                     if (_industryOutputText != null)
                         _industryOutputText.text = $"<color=#FFCC66>Confirm full repair order for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}: click CONFIRM REPAIR to commit.</color>";
                 },
-                onConfirmed: () => _emitCommand?.Invoke($"+bay/order {ResolveBayTarget()}=all"));
+                sends: () => $"+bay/order {ResolveBayTarget()}=all");
             CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => _emitCommand?.Invoke("+core"));
             CreateButton(topRow, "Core Offers", new Color(0.28f, 0.24f, 0.44f), () => _emitCommand?.Invoke("+core/offers"));
             CreateButton(topRow, "End-User", new Color(0.34f, 0.22f, 0.46f), () => _emitCommand?.Invoke("+enduser/show"));
@@ -12203,7 +12140,7 @@ namespace TacSim.UI
             _industryBatchQtyInput = CreateMiniInput(orderRow, "Qty", "1");
             _industryOrgInput = CreateMiniInput(orderRow, "Org (opt)", string.Empty);
             _workOrderIdInput = CreateMiniInput(orderRow, "Order #", "1");
-            CreateConfirmButton(orderRow, "works_buy", "Buy Works Bill", "CONFIRM BUY", new Color(0.16f, 0.46f, 0.38f),
+            CreateConfirmButton(orderRow, "Buy Works Bill", "CONFIRM BUY", new Color(0.16f, 0.46f, 0.38f),
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
@@ -12212,14 +12149,14 @@ namespace TacSim.UI
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
-                    _emitCommand?.Invoke($"+works/buy {ord}");
+                    return $"+works/buy {ord}";
                 });
             CreateButton(orderRow, "Collect Works", new Color(0.48f, 0.34f, 0.14f), () =>
             {
                 string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
                 _emitCommand?.Invoke($"+works/collect {ord}");
             });
-            CreateConfirmButton(orderRow, "yard_buy", "Buy Yard Bill", "CONFIRM BUY", new Color(0.16f, 0.46f, 0.54f),
+            CreateConfirmButton(orderRow, "Buy Yard Bill", "CONFIRM BUY", new Color(0.16f, 0.46f, 0.54f),
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
@@ -12228,9 +12165,9 @@ namespace TacSim.UI
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
-                    _emitCommand?.Invoke($"+yard/buy {ord}");
+                    return $"+yard/buy {ord}";
                 });
-            CreateConfirmButton(orderRow, "yard_collect", "Commission Hull", "CONFIRM COMM", new Color(0.50f, 0.32f, 0.16f),
+            CreateConfirmButton(orderRow, "Commission Hull", "CONFIRM COMM", new Color(0.50f, 0.32f, 0.16f),
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
@@ -12239,7 +12176,7 @@ namespace TacSim.UI
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
-                    _emitCommand?.Invoke($"+yard/collect {ord}");
+                    return $"+yard/collect {ord}";
                 });
 
             _industryMarginStrip = CreatePanel(IndustryTabBody.transform, "IndustryRefiningMarginStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -166f), new Vector2(0f, -132f), new Color(0.05f, 0.14f, 0.22f, 0.94f));
@@ -12283,7 +12220,6 @@ namespace TacSim.UI
             _facTermsMarginInput = CreateMiniInput(facRow, "Margin ‰", string.Empty);
             _facTermsSubmitBtn = CreateConfirmButton(
                 facRow,
-                "fac_terms_set",
                 "Set Terms",
                 "CONFIRM TERMS",
                 new Color(0.16f, 0.50f, 0.38f),
@@ -12296,14 +12232,14 @@ namespace TacSim.UI
                         margin);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter valid Facility #" : cmd);
                 },
-                onConfirmed: () =>
+                sends: () =>
                 {
                     int? margin = _facTermsMarginInput != null && int.TryParse(_facTermsMarginInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int m) && m >= 0 ? m : (int?)null;
                     string cmd = TacSimEconomyParsers.FormatFacilityTermsCommand(
                         _facTermsIdInput != null ? _facTermsIdInput.text : string.Empty,
                         _facTermsOwnerOnly ? "owner" : "public",
                         margin);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    return cmd;
                 });
             _woRestampPolicyInput = CreateMiniInput(facRow, "Restamp Pol", string.Empty);
 
@@ -12376,7 +12312,6 @@ namespace TacSim.UI
             });
             _extClaimTransferBtn = CreateConfirmButton(
                 clmRow,
-                "ext_claim_transfer",
                 "Xfer Claim",
                 "CONFIRM XFER",
                 new Color(0.16f, 0.48f, 0.36f),
@@ -12387,16 +12322,11 @@ namespace TacSim.UI
                         _extPrincipalInput != null ? _extPrincipalInput.text : string.Empty);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter claim#<16hex> and principal" : cmd);
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatIndustryClaimTransferCommand(
+                sends: () => TacSimEconomyParsers.FormatIndustryClaimTransferCommand(
                         _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
-                        _extPrincipalInput != null ? _extPrincipalInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _extPrincipalInput != null ? _extPrincipalInput.text : string.Empty));
             _extClaimPledgeBtn = CreateConfirmButton(
                 clmRow,
-                "ext_claim_pledge",
                 "Pledge",
                 "CONFIRM PLDG",
                 new Color(0.46f, 0.30f, 0.14f),
@@ -12407,13 +12337,9 @@ namespace TacSim.UI
                         _extContractInput != null ? _extContractInput.text : string.Empty);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter claim#<16hex> and contract #" : cmd);
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatIndustryClaimPledgeCommand(
+                sends: () => TacSimEconomyParsers.FormatIndustryClaimPledgeCommand(
                         _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
-                        _extContractInput != null ? _extContractInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _extContractInput != null ? _extContractInput.text : string.Empty));
             _extEnforceModeBtn = CreateButton(clmRow, "Act: contest", new Color(0.32f, 0.26f, 0.44f), () =>
             {
                 _selectedClaimEnforceIndex = (_selectedClaimEnforceIndex + 1) % ClaimEnforceActions.Length;
@@ -12423,7 +12349,6 @@ namespace TacSim.UI
             _extEnforceModeBtnLbl = _extEnforceModeBtn.GetComponentInChildren<Text>();
             _extClaimEnforceBtn = CreateConfirmButton(
                 clmRow,
-                "ext_claim_enforce",
                 "Apply Act",
                 "CONFIRM ACT",
                 new Color(0.54f, 0.20f, 0.22f),
@@ -12435,14 +12360,10 @@ namespace TacSim.UI
                         _extContractInput != null ? _extContractInput.text : string.Empty);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter claim#<16hex>" : cmd);
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatIndustryClaimEnforceCommand(
+                sends: () => TacSimEconomyParsers.FormatIndustryClaimEnforceCommand(
                         _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
                         ClaimEnforceActions[_selectedClaimEnforceIndex],
-                        _extContractInput != null ? _extContractInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _extContractInput != null ? _extContractInput.text : string.Empty));
             _extractionDeskPanel.SetActive(false);
 
             // Wave OI: Ship-Mind Berth Sealing, Wreck Stranded-Lot Salvage & Endpoint Pool/Reservations
@@ -12453,7 +12374,6 @@ namespace TacSim.UI
             _shipMindOrgInput = CreateMiniInput(mindRow, "Org (opt)", string.Empty);
             _shipMindSealBtn = CreateConfirmButton(
                 mindRow,
-                "ship_mind_seal",
                 "Seal Mind",
                 "CONFIRM SEAL",
                 new Color(0.16f, 0.48f, 0.38f),
@@ -12465,22 +12385,17 @@ namespace TacSim.UI
                         confirm: false);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter filed mind License #" : cmd);
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatShipMindSealCommand(
+                sends: () => TacSimEconomyParsers.FormatShipMindSealCommand(
                         _shipMindLicInput != null ? _shipMindLicInput.text : string.Empty,
                         _shipMindOrgInput != null ? _shipMindOrgInput.text : string.Empty,
-                        confirm: true);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        confirm: true));
             _shipMindUnsealBtn = CreateConfirmButton(
                 mindRow,
-                "ship_mind_unseal",
                 "Unseal Mind",
                 "CONFIRM OFF",
                 new Color(0.52f, 0.22f, 0.20f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatShipMindUnsealCommand(false)),
-                onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipMindUnsealCommand(true)));
+                sends: () => TacSimEconomyParsers.FormatShipMindUnsealCommand(true));
             _invLedgerEpInput = CreateMiniInput(mindRow, "Ep #", string.Empty);
             _invShowBtn = CreateButton(mindRow, "Pool Ledger", new Color(0.18f, 0.38f, 0.48f), () =>
             {
@@ -12501,7 +12416,6 @@ namespace TacSim.UI
             _wreckToEpInput = CreateMiniInput(wrkRow, "To Ep #", string.Empty);
             _wreckRecoverBtn = CreateConfirmButton(
                 wrkRow,
-                "wreck_lot_recover",
                 "Recover Lot",
                 "CONFIRM REC",
                 new Color(0.14f, 0.50f, 0.36f),
@@ -12517,7 +12431,7 @@ namespace TacSim.UI
                         dest);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Wreck #, From Ep #, lot#<16hex>, and Dest Ep #" : cmd);
                 },
-                onConfirmed: () =>
+                sends: () =>
                 {
                     string dest = _wreckToEpInput != null && !string.IsNullOrWhiteSpace(_wreckToEpInput.text)
                         ? _wreckToEpInput.text.Trim()
@@ -12527,7 +12441,7 @@ namespace TacSim.UI
                         _wreckFromEpInput != null ? _wreckFromEpInput.text : string.Empty,
                         _wreckLotIdInput != null ? _wreckLotIdInput.text : string.Empty,
                         dest);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    return cmd;
                 });
             _wreckLedgerPanel.SetActive(false);
 
@@ -12573,7 +12487,6 @@ namespace TacSim.UI
             _autonomyLaunchOrgInput = CreateMiniInput(cabRow, "Org", string.Empty);
             _autonomyLaunchMindBtn = CreateConfirmButton(
                 cabRow,
-                "tv_launch_mind",
                 "Launch Mind",
                 "CONFIRM GO",
                 new Color(0.14f, 0.48f, 0.36f),
@@ -12586,15 +12499,11 @@ namespace TacSim.UI
                         commit: false);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter filed:<lic> or draft:<name>" : cmd);
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatTvLaunchMindCommand(
+                sends: () => TacSimEconomyParsers.FormatTvLaunchMindCommand(
                         _autonomyRigSlot,
                         _autonomyLaunchMindInput != null ? _autonomyLaunchMindInput.text : string.Empty,
                         _autonomyLaunchOrgInput != null ? _autonomyLaunchOrgInput.text : string.Empty,
-                        commit: true);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        commit: true));
             _autonomyCaptivesPanel.SetActive(false);
 
             // Wave OK: Corridor Hazard Atlas, Direct Physical Asset Vendor Custody Sale & World Clock / Pack Inspector
@@ -12630,7 +12539,6 @@ namespace TacSim.UI
             _custodySellVendorInput = CreateMiniInput(custRow, "Vendor", string.Empty);
             _vendorCustodySellBtn = CreateConfirmButton(
                 custRow,
-                "vendor_custody_sell",
                 "Sell Custody",
                 "CONFIRM SELL",
                 new Color(0.50f, 0.24f, 0.18f),
@@ -12641,13 +12549,9 @@ namespace TacSim.UI
                         _custodySellVendorInput != null ? _custodySellVendorInput.text : string.Empty);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Asset #id/name and Vendor" : cmd);
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatVendorCustodySellCommand(
+                sends: () => TacSimEconomyParsers.FormatVendorCustodySellCommand(
                         _custodySellObjInput != null ? _custodySellObjInput.text : string.Empty,
-                        _custodySellVendorInput != null ? _custodySellVendorInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _custodySellVendorInput != null ? _custodySellVendorInput.text : string.Empty));
             _rulesPackRefInput = CreateMiniInput(custRow, "Pack@v", string.Empty);
             _rulesPackShowBtn = CreateButton(custRow, "Show Pack", new Color(0.22f, 0.38f, 0.48f), () =>
             {
@@ -12677,7 +12581,6 @@ namespace TacSim.UI
             _mindTradePriceInput = CreateMiniInput(mmTopRow, "Price cr", string.Empty);
             _mindTradeOfferBtn = CreateConfirmButton(
                 mmTopRow,
-                "mind_trade_offer",
                 "Offer",
                 "CONFIRM",
                 new Color(0.16f, 0.48f, 0.36f),
@@ -12694,9 +12597,7 @@ namespace TacSim.UI
                             _mindTradePriceInput != null ? _mindTradePriceInput.text : string.Empty);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter ID, Player, and Price (cr)" : cmd);
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = _mindTradeKindIndex == 1
+                sends: () => _mindTradeKindIndex == 1
                         ? TacSimEconomyParsers.FormatMindsCharterOfferCommand(
                             _mindTradeSubjectInput != null ? _mindTradeSubjectInput.text : string.Empty,
                             _mindTradePlayerInput != null ? _mindTradePlayerInput.text : string.Empty,
@@ -12704,9 +12605,7 @@ namespace TacSim.UI
                         : TacSimEconomyParsers.FormatMindsResellOfferCommand(
                             _mindTradeSubjectInput != null ? _mindTradeSubjectInput.text : string.Empty,
                             _mindTradePlayerInput != null ? _mindTradePlayerInput.text : string.Empty,
-                            _mindTradePriceInput != null ? _mindTradePriceInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                            _mindTradePriceInput != null ? _mindTradePriceInput.text : string.Empty));
             _mindTradeCheckBtn = CreateButton(mmTopRow, "Check", new Color(0.24f, 0.36f, 0.48f), () =>
             {
                 string id = _mindTradeSubjectInput != null ? _mindTradeSubjectInput.text : string.Empty;
@@ -12727,7 +12626,6 @@ namespace TacSim.UI
             _mindPubRoyaltyInput = CreateMiniInput(mmPubRow, "Roy 0-300", "0");
             _mindPublishBtn = CreateConfirmButton(
                 mmPubRow,
-                "mind_publish_counter",
                 "Publish",
                 "CONFIRM PUB",
                 new Color(0.18f, 0.46f, 0.38f),
@@ -12742,7 +12640,7 @@ namespace TacSim.UI
                         transferable: true);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Filed # and valid form/royalty" : cmd);
                 },
-                onConfirmed: () =>
+                sends: () =>
                 {
                     int.TryParse(_mindPubRoyaltyInput != null ? _mindPubRoyaltyInput.text : "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out int roy);
                     string form = MindPublishForms[_mindPubFormIndex];
@@ -12751,7 +12649,7 @@ namespace TacSim.UI
                         form,
                         form == "sealed" ? 0 : roy,
                         transferable: true);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    return cmd;
                 });
             _mindForkDraftInput = CreateMiniInput(mmPubRow, "Fork Name", string.Empty);
             _mindForkBtn = CreateButton(mmPubRow, "Fork Open", new Color(0.22f, 0.38f, 0.50f), () =>
@@ -12789,7 +12687,6 @@ namespace TacSim.UI
             _sortieDutyBtnLbl = dutyBtn.GetComponentInChildren<Text>();
             _sortieActivateBtn = CreateConfirmButton(
                 spRow1,
-                "sortie_activate",
                 "Activate",
                 "CONFIRM ACT",
                 new Color(0.16f, 0.48f, 0.36f),
@@ -12798,11 +12695,7 @@ namespace TacSim.UI
                     string cmd = TacSimEconomyParsers.FormatSortieActivateCommand(ResolveEffectiveSortieDraftRev(), SortieDuties[_sortieDutyIndex]);
                     NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Draft:Rev (e.g. 1:2)" : cmd);
                 },
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatSortieActivateCommand(ResolveEffectiveSortieDraftRev(), SortieDuties[_sortieDutyIndex]);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatSortieActivateCommand(ResolveEffectiveSortieDraftRev(), SortieDuties[_sortieDutyIndex]));
 
             var spRow2 = CreateRow(_sortiePlanningPanel.transform, "SortieOpRow", -66f, -36f);
             _sortiePresetNameInput = CreateMiniInput(spRow2, "Preset", string.Empty);
@@ -12820,40 +12713,25 @@ namespace TacSim.UI
             _sortieOpSlotBtnLbl = opSlotBtn.GetComponentInChildren<Text>();
             _sortieOpLaunchAllBtn = CreateConfirmButton(
                 spRow2,
-                "sortie_launch_all",
                 "Launch All",
                 "CONFIRM GO",
                 new Color(0.16f, 0.48f, 0.36f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "launch", 0, all: true)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "launch", 0, all: true);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "launch", 0, all: true));
             _sortieOpRecoverBtn = CreateConfirmButton(
                 spRow2,
-                "sortie_recover_slot",
                 "Recover",
                 "CONFIRM REC",
                 new Color(0.18f, 0.42f, 0.48f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "recover", _sortieOpSlot)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "recover", _sortieOpSlot);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "recover", _sortieOpSlot));
             _sortieOpEndBtn = CreateConfirmButton(
                 spRow2,
-                "sortie_end_op",
                 "End Op",
                 "CONFIRM END",
                 new Color(0.52f, 0.20f, 0.22f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatSortieOperationCommand(ResolveEffectiveSortieOpRef(), "end")),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatSortieOperationCommand(ResolveEffectiveSortieOpRef(), "end");
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatSortieOperationCommand(ResolveEffectiveSortieOpRef(), "end"));
             _sortiePlanningPanel.SetActive(false);
 
             // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
@@ -12878,7 +12756,6 @@ namespace TacSim.UI
             });
             _journeyDepartBtn = CreateConfirmButton(
                 jmRow1,
-                "journey_depart",
                 "Depart",
                 "CONFIRM GO",
                 new Color(0.52f, 0.22f, 0.20f),
@@ -12886,14 +12763,10 @@ namespace TacSim.UI
                     ResolveEffectiveJourneyCarrier(),
                     _journeyRouteInput != null ? _journeyRouteInput.text : string.Empty,
                     _journeyLegsInput != null ? _journeyLegsInput.text : string.Empty)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatJourneyDepartCommand(
+                sends: () => TacSimEconomyParsers.FormatJourneyDepartCommand(
                         ResolveEffectiveJourneyCarrier(),
                         _journeyRouteInput != null ? _journeyRouteInput.text : string.Empty,
-                        _journeyLegsInput != null ? _journeyLegsInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _journeyLegsInput != null ? _journeyLegsInput.text : string.Empty));
 
             var jmRow2 = CreateRow(_journeyMindPanel.transform, "MindWorkshopRow", -66f, -36f);
             _mindWorkshopListBtn = CreateButton(jmRow2, "Library", new Color(0.22f, 0.32f, 0.52f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindListCommand()));
@@ -12926,7 +12799,6 @@ namespace TacSim.UI
             });
             _mindFileBtn = CreateConfirmButton(
                 jmRow2,
-                "mind_file_rev",
                 "File",
                 "CONFIRM FILE",
                 new Color(0.18f, 0.46f, 0.34f),
@@ -12934,17 +12806,12 @@ namespace TacSim.UI
                     ResolveEffectiveMindDraft(),
                     ResolveEffectiveMindRev(),
                     _mindCharterInput != null ? _mindCharterInput.text : string.Empty)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatMindFileCommand(
+                sends: () => TacSimEconomyParsers.FormatMindFileCommand(
                         ResolveEffectiveMindDraft(),
                         ResolveEffectiveMindRev(),
-                        _mindCharterInput != null ? _mindCharterInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _mindCharterInput != null ? _mindCharterInput.text : string.Empty));
             _mindUpdateBtn = CreateConfirmButton(
                 jmRow2,
-                "mind_update_filed",
                 "Update",
                 "CONFIRM UPD",
                 new Color(0.24f, 0.40f, 0.50f),
@@ -12952,27 +12819,18 @@ namespace TacSim.UI
                     _mindFiledInput != null ? _mindFiledInput.text : string.Empty,
                     ResolveEffectiveMindDraft(),
                     ResolveEffectiveMindRev())),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatMindUpdateCommand(
+                sends: () => TacSimEconomyParsers.FormatMindUpdateCommand(
                         _mindFiledInput != null ? _mindFiledInput.text : string.Empty,
                         ResolveEffectiveMindDraft(),
-                        ResolveEffectiveMindRev());
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        ResolveEffectiveMindRev()));
             _mindWithdrawBtn = CreateConfirmButton(
                 jmRow2,
-                "mind_withdraw_filed",
                 "Withdraw",
                 "CONFIRM WD",
                 new Color(0.52f, 0.20f, 0.22f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindWithdrawCommand(
                     _mindFiledInput != null ? _mindFiledInput.text : string.Empty)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatMindWithdrawCommand(_mindFiledInput != null ? _mindFiledInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatMindWithdrawCommand(_mindFiledInput != null ? _mindFiledInput.text : string.Empty));
 
             var jmRow3 = CreateRow(_journeyMindPanel.transform, "MindProveDoctrineRow", -100f, -70f);
             _mindOpponentInput = CreateMiniInput(jmRow3, "Opponent", "Standard/Line");
@@ -12985,7 +12843,6 @@ namespace TacSim.UI
             _mindProveScenarioBtnLbl = scenBtn.GetComponentInChildren<Text>();
             _mindProveBtn = CreateConfirmButton(
                 jmRow3,
-                "mind_prove_run",
                 "Prove",
                 "CONFIRM RUN",
                 new Color(0.16f, 0.46f, 0.40f),
@@ -12995,34 +12852,25 @@ namespace TacSim.UI
                     _mindProveGames,
                     TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
                     _mindProveTeamSize)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatMindProveCommand(
+                sends: () => TacSimEconomyParsers.FormatMindProveCommand(
                         ResolveEffectiveMindDraft(),
                         _mindOpponentInput != null ? _mindOpponentInput.text : "Standard/Line",
                         _mindProveGames,
                         TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
-                        _mindProveTeamSize);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _mindProveTeamSize));
             _mindClaimHullsInput = CreateMiniInput(jmRow3, "Hulls #77", string.Empty);
             _mindClaimTextInput = CreateMiniInput(jmRow3, "Claim text", string.Empty);
             _mindClaimBtn = CreateConfirmButton(
                 jmRow3,
-                "mind_quirk_claim",
                 "Claim",
                 "CONFIRM CLM",
                 new Color(0.36f, 0.28f, 0.48f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindClaimCommand(
                     _mindClaimHullsInput != null ? _mindClaimHullsInput.text : string.Empty,
                     _mindClaimTextInput != null ? _mindClaimTextInput.text : string.Empty)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatMindClaimCommand(
+                sends: () => TacSimEconomyParsers.FormatMindClaimCommand(
                         _mindClaimHullsInput != null ? _mindClaimHullsInput.text : string.Empty,
-                        _mindClaimTextInput != null ? _mindClaimTextInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        _mindClaimTextInput != null ? _mindClaimTextInput.text : string.Empty));
             var docCycBtn = CreateButton(jmRow3, "Doc: Line", new Color(0.24f, 0.30f, 0.46f), () =>
             {
                 _mindDoctrineIndex = (_mindDoctrineIndex + 1) % TacSimEconomyParsers.MindDoctrinePresets.Length;
@@ -13043,20 +12891,18 @@ namespace TacSim.UI
             _recoveryTierInput = CreateMiniInput(rcRow1, "Tier (opt)", string.Empty);
             _recoveryApplyBtn = CreateConfirmButton(
                 rcRow1,
-                "recovery_apply",
                 "Apply Loaner",
                 "CONFIRM APP",
                 new Color(0.16f, 0.46f, 0.36f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatRecoveryApplyCommand(ResolveEffectiveRecoveryTier())),
-                onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatRecoveryApplyCommand(ResolveEffectiveRecoveryTier())));
+                sends: () => TacSimEconomyParsers.FormatRecoveryApplyCommand(ResolveEffectiveRecoveryTier()));
             _recoveryReturnBtn = CreateConfirmButton(
                 rcRow1,
-                "recovery_return",
                 "Return Loaner",
                 "CONFIRM RET",
                 new Color(0.52f, 0.22f, 0.20f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatRecoveryReturnCommand()),
-                onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatRecoveryReturnCommand()));
+                sends: () => TacSimEconomyParsers.FormatRecoveryReturnCommand());
 
             var rcRow2 = CreateRow(_recoveryContactsPanel.transform, "SensorContactsRow", -66f, -36f);
             _contactsScanBtn = CreateButton(rcRow2, "Contacts", new Color(0.16f, 0.40f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatContactsListCommand()));
@@ -13069,20 +12915,15 @@ namespace TacSim.UI
             });
             _contactReportBtn = CreateConfirmButton(
                 rcRow2,
-                "contact_report",
                 "Share Report",
                 "CONFIRM SEND",
                 new Color(0.16f, 0.46f, 0.38f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOrderReportCommand(
                     _contactReportRecipientInput != null ? _contactReportRecipientInput.text : string.Empty,
                     ResolveEffectiveSensorContactId())),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatOrderReportCommand(
+                sends: () => TacSimEconomyParsers.FormatOrderReportCommand(
                         _contactReportRecipientInput != null ? _contactReportRecipientInput.text : string.Empty,
-                        ResolveEffectiveSensorContactId());
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                        ResolveEffectiveSensorContactId()));
             _propEnvelopeSubjectInput = CreateMiniInput(rcRow2, "Subj", "me");
             _propEnvelopesBtn = CreateButton(rcRow2, "Envelopes", new Color(0.24f, 0.34f, 0.50f), () =>
             {
@@ -13099,43 +12940,28 @@ namespace TacSim.UI
             _forceScopeInput = CreateMiniInput(foRow1, "Scope #", "1");
             _forceCreateBtn = CreateConfirmButton(
                 foRow1,
-                "force_create",
                 "Create",
                 "CONFIRM NEW",
                 new Color(0.16f, 0.46f, 0.36f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatForceCreateCommand(_forceKindInput != null ? _forceKindInput.text : string.Empty, _forceScopeInput != null ? _forceScopeInput.text : string.Empty)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatForceCreateCommand(_forceKindInput != null ? _forceKindInput.text : string.Empty, _forceScopeInput != null ? _forceScopeInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatForceCreateCommand(_forceKindInput != null ? _forceKindInput.text : string.Empty, _forceScopeInput != null ? _forceScopeInput.text : string.Empty));
             _forceIdInput = CreateMiniInput(foRow1, "fm1", string.Empty);
             _forceParentInput = CreateMiniInput(foRow1, "Parent fm", string.Empty);
             _forceUnitInput = CreateMiniInput(foRow1, "Unit #", string.Empty);
             _forceAttachBtn = CreateConfirmButton(
                 foRow1,
-                "force_attach",
                 "Attach",
                 "CONFIRM ATT",
                 new Color(0.20f, 0.40f, 0.50f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatForceAttachCommand(ResolveEffectiveFormationId(), _forceParentInput != null ? _forceParentInput.text : string.Empty)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatForceAttachCommand(ResolveEffectiveFormationId(), _forceParentInput != null ? _forceParentInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatForceAttachCommand(ResolveEffectiveFormationId(), _forceParentInput != null ? _forceParentInput.text : string.Empty));
             _forceDetachBtn = CreateConfirmButton(
                 foRow1,
-                "force_detach",
                 "Detach",
                 "CONFIRM DET",
                 new Color(0.46f, 0.28f, 0.16f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatForceDetachCommand(ResolveEffectiveFormationId())),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatForceDetachCommand(ResolveEffectiveFormationId());
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatForceDetachCommand(ResolveEffectiveFormationId()));
             _forceAssignBtn = CreateButton(foRow1, "Assign", new Color(0.16f, 0.44f, 0.38f), () =>
             {
                 string cmd = TacSimEconomyParsers.FormatForceAssignCommand(ResolveEffectiveFormationId(), _forceUnitInput != null ? _forceUnitInput.text : string.Empty, false);
@@ -13143,57 +12969,37 @@ namespace TacSim.UI
             });
             _forceReleaseBtn = CreateConfirmButton(
                 foRow1,
-                "force_release",
                 "Release",
                 "CONFIRM REL",
                 new Color(0.52f, 0.20f, 0.22f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatForceAssignCommand(ResolveEffectiveFormationId(), _forceUnitInput != null ? _forceUnitInput.text : string.Empty, true)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatForceAssignCommand(ResolveEffectiveFormationId(), _forceUnitInput != null ? _forceUnitInput.text : string.Empty, true);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatForceAssignCommand(ResolveEffectiveFormationId(), _forceUnitInput != null ? _forceUnitInput.text : string.Empty, true));
 
             var foRow2 = CreateRow(_campaignForcesOpsPanel.transform, "OpDeclareRow", -66f, -36f);
             _opListBtn = CreateButton(foRow2, "Ops", new Color(0.20f, 0.34f, 0.50f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatOpListCommand()));
             _opObjectiveInput = CreateMiniInput(foRow2, "Objective", string.Empty);
             _opDeclareBtn = CreateConfirmButton(
                 foRow2,
-                "op_declare",
                 "Declare",
                 "CONFIRM OP",
                 new Color(0.16f, 0.46f, 0.36f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty));
             _opIdInput = CreateMiniInput(foRow2, "op1", string.Empty);
             _opActivateBtn = CreateConfirmButton(
                 foRow2,
-                "op_activate",
                 "Activate",
                 "CONFIRM ACT",
                 new Color(0.18f, 0.46f, 0.34f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId())),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId());
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId()));
             _opConcedeBtn = CreateConfirmButton(
                 foRow2,
-                "op_concede",
                 "Concede",
                 "CONFIRM FAIL",
                 new Color(0.54f, 0.20f, 0.22f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId())),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId());
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId()));
 
             var foRow3 = CreateRow(_campaignForcesOpsPanel.transform, "OpTermsRosterRow", -100f, -70f);
             var termBtn = CreateButton(foRow3, "visibility", new Color(0.24f, 0.32f, 0.48f), () =>
@@ -13217,16 +13023,11 @@ namespace TacSim.UI
             _opWithdrawUnitInput = CreateMiniInput(foRow3, "Wd #unit", string.Empty);
             _opWithdrawBtn = CreateConfirmButton(
                 foRow3,
-                "op_withdraw",
                 "Withdraw",
                 "CONFIRM WD",
                 new Color(0.52f, 0.22f, 0.20f),
                 onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty)),
-                onConfirmed: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
+                sends: () => TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty));
             _campaignForcesOpsPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
@@ -13248,7 +13049,6 @@ namespace TacSim.UI
             var btn = CreateButton(parent, label, new Color(0.14f, 0.28f, 0.40f), () =>
             {
                 _selectedIndustryCategory = cat;
-                _armedCatalogFundId = string.Empty;
                 RebuildIndustryCatalogCards();
             });
             _industryCatButtons[cat] = btn;
@@ -13313,47 +13113,21 @@ namespace TacSim.UI
                 var hl = CreateText(headRow.transform, $"[CO-OP DRYDOCK] {curLbl}\nIn-place refit at programme Co-op desk (magazines preserved).", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
 
-                Text pTxt = null;
-                _coopDrydockProspectorBtn = CreateButton(headRow.transform, "REFIT DRAY-P",
+                _coopDrydockProspectorBtn = CreateConfirmButton(headRow.transform, "REFIT DRAY-P", "CONFIRM P?",
                     readiness.CanRefitProspector ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.24f, 0.26f, 0.30f),
-                    () =>
-                    {
-                        if (!readiness.CanRefitProspector) return;
-                        if (_armedCoopDrydockVariant != "prospector")
-                        {
-                            _armedCoopDrydockVariant = "prospector";
-                            if (pTxt != null) pTxt.text = "CONFIRM P?";
-                            NotifyIndustryConfirm("+coop/refit prospector");
-                            return;
-                        }
-                        _armedCoopDrydockVariant = string.Empty;
-                        if (pTxt != null) pTxt.text = "REFIT DRAY-P";
-                        _emitCommand?.Invoke(TacSimEconomyParsers.BuildCoopRefitCommand(toProspector: true));
-                    });
+                    () => NotifyIndustryConfirm("+coop/refit prospector"),
+                    () => readiness.CanRefitProspector ? TacSimEconomyParsers.BuildCoopRefitCommand(toProspector: true) : null);
                 _coopDrydockProspectorBtn.interactable = readiness.CanRefitProspector;
-                pTxt = _coopDrydockProspectorBtn.GetComponentInChildren<Text>();
+                var pTxt = _coopDrydockProspectorBtn.GetComponentInChildren<Text>();
                 if (pTxt != null) pTxt.fontSize = 9;
                 SetRect(_coopDrydockProspectorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-278f, 5f), new Vector2(-146f, -5f));
 
-                Text sTxt = null;
-                _coopDrydockStandardBtn = CreateButton(headRow.transform, "REFIT STANDARD",
+                _coopDrydockStandardBtn = CreateConfirmButton(headRow.transform, "REFIT STANDARD", "CONFIRM STD?",
                     readiness.CanRefitStandard ? new Color(0.20f, 0.44f, 0.58f) : new Color(0.24f, 0.26f, 0.30f),
-                    () =>
-                    {
-                        if (!readiness.CanRefitStandard) return;
-                        if (_armedCoopDrydockVariant != "standard")
-                        {
-                            _armedCoopDrydockVariant = "standard";
-                            if (sTxt != null) sTxt.text = "CONFIRM STD?";
-                            NotifyIndustryConfirm("+coop/refit standard");
-                            return;
-                        }
-                        _armedCoopDrydockVariant = string.Empty;
-                        if (sTxt != null) sTxt.text = "REFIT STANDARD";
-                        _emitCommand?.Invoke(TacSimEconomyParsers.BuildCoopRefitCommand(toProspector: false));
-                    });
+                    () => NotifyIndustryConfirm("+coop/refit standard"),
+                    () => readiness.CanRefitStandard ? TacSimEconomyParsers.BuildCoopRefitCommand(toProspector: false) : null);
                 _coopDrydockStandardBtn.interactable = readiness.CanRefitStandard;
-                sTxt = _coopDrydockStandardBtn.GetComponentInChildren<Text>();
+                var sTxt = _coopDrydockStandardBtn.GetComponentInChildren<Text>();
                 if (sTxt != null) sTxt.fontSize = 9;
                 SetRect(_coopDrydockStandardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 5f), new Vector2(-8f, -5f));
 
@@ -13445,12 +13219,11 @@ namespace TacSim.UI
 
                     var oBtn = CreateConfirmButton(
                         row.transform,
-                        $"cat_order_{e.Id}_{batchQty}_{orgName}",
                         oLbl,
                         "CONFIRM",
                         e.IsYard ? new Color(0.24f, 0.44f, 0.58f) : new Color(0.14f, 0.48f, 0.36f),
                         () => NotifyIndustryConfirm($"{e.Label} ({oCmd})"),
-                        () => _emitCommand?.Invoke(oCmd));
+                        () => oCmd);
                     SetRect(oBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f),
                         new Vector2(showFundOrg ? -184f : -90f, 5f), new Vector2(showFundOrg ? -98f : -8f, -5f));
 
@@ -13460,27 +13233,12 @@ namespace TacSim.UI
                     if (showFundOrg)
                     {
                         string fundCmd = TacSimEconomyParsers.BuildYardFundCommand(e.Id, orgName);
-                        string capId = e.Id;
-                        Button fBtn = null;
-                        Text fTxt = null;
-                        fBtn = CreateButton(row.transform, "FUND ORG",
+                        var fBtn = CreateConfirmButton(row.transform, "FUND ORG", "CONFIRM?",
                             atStickney ? new Color(0.46f, 0.30f, 0.14f) : new Color(0.24f, 0.24f, 0.28f),
-                            () =>
-                            {
-                                if (!atStickney || string.IsNullOrEmpty(fundCmd)) return;
-                                if (!string.Equals(_armedCatalogFundId, capId, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    _armedCatalogFundId = capId;
-                                    if (fTxt != null) fTxt.text = "CONFIRM?";
-                                    NotifyIndustryConfirm($"Stickney Treasury Fund: {fundCmd}");
-                                    return;
-                                }
-                                _armedCatalogFundId = string.Empty;
-                                if (fTxt != null) fTxt.text = "FUND ORG";
-                                _emitCommand?.Invoke(fundCmd);
-                            });
+                            () => NotifyIndustryConfirm($"Stickney Treasury Fund: {fundCmd}"),
+                            () => atStickney ? fundCmd : null);
                         fBtn.interactable = atStickney;
-                        fTxt = fBtn.GetComponentInChildren<Text>();
+                        var fTxt = fBtn.GetComponentInChildren<Text>();
                         if (fTxt != null) fTxt.fontSize = 9;
                         SetRect(fBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
                         if (_firstCatalogFundOrgBtn == null) _firstCatalogFundOrgBtn = fBtn;
@@ -13648,7 +13406,6 @@ namespace TacSim.UI
             _lotMergeToggleButtons.Clear();
             _lotDissolveButtons.Clear();
             _selectedMergeLots.Clear();
-            _armedDissolveLotId = string.Empty;
             if (_lotMergeSelectedBtn != null) _lotMergeSelectedBtn.interactable = false;
             if (_lotMergeSelectedBtnLbl != null) _lotMergeSelectedBtnLbl.text = "Merge (0)";
 
@@ -13717,21 +13474,8 @@ namespace TacSim.UI
                     _lotSplitButtons[capLotId] = splitBtn;
                 }
 
-                Button dissBtn = null;
-                Text dissLbl = null;
-                dissBtn = CreateButton(row.transform, "DISSOLVE", new Color(0.48f, 0.22f, 0.20f), () =>
-                {
-                    if (!string.Equals(_armedDissolveLotId, capLotId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _armedDissolveLotId = capLotId;
-                        if (dissLbl != null) dissLbl.text = "CONFIRM";
-                        return;
-                    }
-                    _armedDissolveLotId = string.Empty;
-                    string cmd = TacSimEconomyParsers.FormatInvDissolveCommand(capLotId);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
-                dissLbl = dissBtn.GetComponentInChildren<Text>();
+                var dissBtn = CreateConfirmButton(row.transform, "DISSOLVE", "CONFIRM", new Color(0.48f, 0.22f, 0.20f), null,
+                    () => TacSimEconomyParsers.FormatInvDissolveCommand(capLotId));
                 SetRect(dissBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 3f), new Vector2(-6f, -3f));
                 _lotDissolveButtons[capLotId] = dissBtn;
             }
@@ -13862,14 +13606,11 @@ namespace TacSim.UI
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
             PersonalListingAuditSummarySnapshot = string.Empty;
             _firstRepriceSuggestedCr = 0;
-            _armedWithdrawListingId = string.Empty;
-            _armedWithdrawAllStale = false;
             _staleListingWithdrawCmds.Clear();
             _listingShowButtons.Clear();
             _openQuoteAcceptCmds.Clear();
             OpenQuotesAuditSummarySnapshot = string.Empty;
             _openQuotesBatchAffordable = true;
-            _acceptAllQuotesArmed = false;
             _acceptAllQuotesBtn = null;
             _acceptAllQuotesBtnLbl = null;
             _openQuotesTotalMinor = 0L;
@@ -13908,32 +13649,19 @@ namespace TacSim.UI
 
             if (staleWithdrawBatch.Count >= 2)
             {
-                var capturedBatch = new List<string>(staleWithdrawBatch);
                 var batchCard = CreateCardRow(_debtCardsRoot, "StaleListingsBatchCard", new Color(0.32f, 0.16f, 0.10f, 0.96f), 36f);
                 var bLbl = CreateText(
                     batchCard.transform,
-                    $"[MARKET AUDIT] {capturedBatch.Count} listings undercut/outbid — withdrawing forfeits listing fees.",
+                    $"[MARKET AUDIT] {staleWithdrawBatch.Count} listings undercut/outbid — withdrawing forfeits listing fees.",
                     11,
                     FontStyle.Bold,
                     TextAnchor.MiddleLeft,
                     new Color(1f, 0.88f, 0.62f));
                 SetRect(bLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
-                Button batchBtn = null;
-                Text batchBtnLbl = null;
-                batchBtn = CreateButton(batchCard.transform, $"WITHDRAW ALL STALE ({capturedBatch.Count})", new Color(0.62f, 0.24f, 0.16f), () =>
-                {
-                    if (!_armedWithdrawAllStale)
-                    {
-                        _armedWithdrawAllStale = true;
-                        if (batchBtnLbl != null) batchBtnLbl.text = $"CONFIRM WITHDRAW ({capturedBatch.Count})";
-                        return;
-                    }
-                    _armedWithdrawAllStale = false;
-                    // Review B-86: Pace batch withdrawals sequentially on server receipts.
-                    BatchQueue.Enqueue(capturedBatch, cmd => _emitCommand?.Invoke(cmd));
-                });
-                batchBtnLbl = batchBtn.GetComponentInChildren<Text>();
-                SetRect(batchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
+                string withdrawAll = OneBatch(staleWithdrawBatch);
+                _withdrawAllStaleBtn = CreateConfirmButton(batchCard.transform, WithdrawAllStaleLabel, $"CONFIRM WITHDRAW ({staleWithdrawBatch.Count})", new Color(0.62f, 0.24f, 0.16f), null,
+                    () => withdrawAll);
+                SetRect(_withdrawAllStaleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
             }
 
             for (int i = 0; i < personalDesk.Listings.Count; i++)
@@ -13964,20 +13692,7 @@ namespace TacSim.UI
                 var showBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(showCmd));
                 SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-144f, -4f));
                 _listingShowButtons[capListingId] = showBtn;
-                Button btn = null;
-                Text btnLbl = null;
-                btn = CreateButton(card.transform, "WITHDRAW", new Color(0.46f, 0.20f, 0.22f), () =>
-                {
-                    if (!string.Equals(_armedWithdrawListingId, capListingId, StringComparison.Ordinal))
-                    {
-                        _armedWithdrawListingId = capListingId;
-                        if (btnLbl != null) btnLbl.text = "CONFIRM WITHDRAW";
-                        return;
-                    }
-                    _armedWithdrawListingId = string.Empty;
-                    _emitCommand?.Invoke(wCmd);
-                });
-                btnLbl = btn.GetComponentInChildren<Text>();
+                var btn = CreateConfirmButton(card.transform, "WITHDRAW", "CONFIRM WITHDRAW", new Color(0.46f, 0.20f, 0.22f), null, () => wCmd);
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 4f), new Vector2(-8f, -4f));
             }
 
@@ -14048,6 +13763,7 @@ namespace TacSim.UI
                     () => TriggerAcceptAllOpenQuotesForTests());
                 _acceptAllQuotesBtnLbl = _acceptAllQuotesBtn.GetComponentInChildren<Text>();
                 _acceptAllQuotesBtn.interactable = _openQuotesBatchAffordable;
+                _twice.Redrawn(OneBatch(_openQuoteAcceptCmds), OpenQuotesAuditSummarySnapshot, ShowAcceptAllQuotes);
                 SetRect(_acceptAllQuotesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
             }
 
@@ -14130,7 +13846,6 @@ namespace TacSim.UI
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
                     var appBtn = CreateConfirmButton(
                         card.transform,
-                        $"treasury_approve_{rid}",
                         appr.CanDecide ? "APPROVE" : (appr.IsYours ? "YOURS" : "SIGNED"),
                         "CONFIRM OK",
                         appr.CanDecide ? new Color(0.14f, 0.50f, 0.34f) : new Color(0.30f, 0.30f, 0.34f),
@@ -14139,14 +13854,13 @@ namespace TacSim.UI
                             if (_historyOutputText != null)
                                 _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM OK to approve treasury request #{rid}.</color>";
                         },
-                        onConfirmed: () => _emitCommand?.Invoke(appr.ApproveCommand));
+                        sends: () => appr.ApproveCommand);
                     appBtn.interactable = appr.CanDecide;
                     SetRect(appBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 4f), new Vector2(-98f, -4f));
                     _treasuryApprovalApproveBtns[rid] = appBtn;
 
                     var denyBtn = CreateConfirmButton(
                         card.transform,
-                        $"treasury_deny_{rid}",
                         "DENY",
                         "CONFIRM DENY",
                         appr.CanDecide ? new Color(0.56f, 0.20f, 0.20f) : new Color(0.30f, 0.30f, 0.34f),
@@ -14155,7 +13869,7 @@ namespace TacSim.UI
                             if (_historyOutputText != null)
                                 _historyOutputText.text = $"<color=#FF9966>Click CONFIRM DENY to reject treasury request #{rid}.</color>";
                         },
-                        onConfirmed: () => _emitCommand?.Invoke(appr.DenyCommand));
+                        sends: () => appr.DenyCommand);
                     denyBtn.interactable = appr.CanDecide;
                     SetRect(denyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-94f, 4f), new Vector2(-6f, -4f));
                     _treasuryApprovalDenyBtns[rid] = denyBtn;
@@ -14176,7 +13890,6 @@ namespace TacSim.UI
                     {
                         var relBtn = CreateConfirmButton(
                             card.transform,
-                            $"treasury_hold_release_{hid}",
                             "RELEASE",
                             "CONFIRM REL",
                             new Color(0.46f, 0.30f, 0.14f),
@@ -14185,13 +13898,12 @@ namespace TacSim.UI
                                 if (_historyOutputText != null)
                                     _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM REL to release escrow hold #{hid}.</color>";
                             },
-                            onConfirmed: () => _emitCommand?.Invoke(hold.ReleaseCommand));
+                            sends: () => hold.ReleaseCommand);
                         SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 4f), new Vector2(-94f, -4f));
                         _treasuryHoldReleaseBtns[hid] = relBtn;
 
                         var capBtn = CreateConfirmButton(
                             card.transform,
-                            $"treasury_hold_capture_{hid}",
                             "CAPTURE",
                             "CONFIRM CAP",
                             new Color(0.14f, 0.50f, 0.38f),
@@ -14206,14 +13918,10 @@ namespace TacSim.UI
                                         ? "<color=#FF9966>Set To # and Credits in Treasury composer before capturing hold.</color>"
                                         : $"<color=#FFCC66>Preview capture: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM CAP.</color>";
                             },
-                            onConfirmed: () =>
-                            {
-                                string cmd = TacSimEconomyParsers.FormatHoldCaptureCommand(
+                            sends: () => TacSimEconomyParsers.FormatHoldCaptureCommand(
                                     hid,
                                     _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
-                                    ResolveTreasuryAmountCredits());
-                                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                            });
+                                    ResolveTreasuryAmountCredits()));
                         SetRect(capBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
                         _treasuryHoldCaptureBtns[hid] = capBtn;
                     }
@@ -14238,7 +13946,6 @@ namespace TacSim.UI
                     }
                     var advBtn = CreateConfirmButton(
                         card.transform,
-                        $"treasury_obl_adv_{oid}",
                         "ADVANCE",
                         "CONFIRM ADV",
                         new Color(0.24f, 0.40f, 0.54f),
@@ -14247,13 +13954,12 @@ namespace TacSim.UI
                             if (_historyOutputText != null)
                                 _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM ADV to advance obligation #{oid} now.</color>";
                         },
-                        onConfirmed: () => _emitCommand?.Invoke(obl.AdvanceCommand));
+                        sends: () => obl.AdvanceCommand);
                     SetRect(advBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-76f, -4f));
                     _treasuryObligationAdvanceBtns[oid] = advBtn;
 
                     var canBtn = CreateConfirmButton(
                         card.transform,
-                        $"treasury_obl_can_{oid}",
                         "CANCEL",
                         "CONFIRM CAN",
                         new Color(0.52f, 0.20f, 0.22f),
@@ -14262,7 +13968,7 @@ namespace TacSim.UI
                             if (_historyOutputText != null)
                                 _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CAN to cancel obligation #{oid}.</color>";
                         },
-                        onConfirmed: () => _emitCommand?.Invoke(obl.CancelCommand));
+                        sends: () => obl.CancelCommand);
                     SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-72f, 4f), new Vector2(-6f, -4f));
                     _treasuryObligationCancelBtns[oid] = canBtn;
                 }
@@ -14281,7 +13987,6 @@ namespace TacSim.UI
                     SetRect(infoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-262f, -4f));
                     var accBtn = CreateConfirmButton(
                         card.transform,
-                        $"treasury_con_acc_{cid}",
                         "ACCEPT",
                         "CONFIRM ACC",
                         new Color(0.14f, 0.50f, 0.36f),
@@ -14290,7 +13995,7 @@ namespace TacSim.UI
                             if (_historyOutputText != null)
                                 _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM ACC to accept contract #{cid}.</color>";
                         },
-                        onConfirmed: () => _emitCommand?.Invoke(con.AcceptCommand));
+                        sends: () => con.AcceptCommand);
                     SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-258f, 4f), new Vector2(-198f, -4f));
                     _treasuryContractAcceptBtns[cid] = accBtn;
 
@@ -14304,7 +14009,6 @@ namespace TacSim.UI
 
                     var setBtn = CreateConfirmButton(
                         card.transform,
-                        $"treasury_con_settle_{cid}",
                         "SETTLE",
                         "CONFIRM SET",
                         new Color(0.20f, 0.46f, 0.40f),
@@ -14313,13 +14017,12 @@ namespace TacSim.UI
                             if (_historyOutputText != null)
                                 _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM SET to agree settlement on contract #{cid}.</color>";
                         },
-                        onConfirmed: () => _emitCommand?.Invoke(con.AgreeSettleCommand));
+                        sends: () => con.AgreeSettleCommand);
                     SetRect(setBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-68f, -4f));
                     _treasuryContractSettleBtns[cid] = setBtn;
 
                     var canBtn = CreateConfirmButton(
                         card.transform,
-                        $"treasury_con_can_{cid}",
                         "CANCEL",
                         "CONFIRM CAN",
                         new Color(0.52f, 0.20f, 0.22f),
@@ -14328,7 +14031,7 @@ namespace TacSim.UI
                             if (_historyOutputText != null)
                                 _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CAN to cancel contract #{cid}.</color>";
                         },
-                        onConfirmed: () => _emitCommand?.Invoke(con.CancelCommand));
+                        sends: () => con.CancelCommand);
                     SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-64f, 4f), new Vector2(-6f, -4f));
                     _treasuryContractCancelBtns[cid] = canBtn;
                 }
@@ -14417,7 +14120,6 @@ namespace TacSim.UI
                     {
                         var closeBtn = CreateConfirmButton(
                             card.transform,
-                            $"custody_vault_close_{vid}",
                             "CLOSE",
                             "CONFIRM CLS",
                             new Color(0.52f, 0.20f, 0.20f),
@@ -14426,7 +14128,7 @@ namespace TacSim.UI
                                 if (_historyOutputText != null)
                                     _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CLS to close empty vault #{vid}.</color>";
                             },
-                            onConfirmed: () => _emitCommand?.Invoke(v.CloseCommand));
+                            sends: () => v.CloseCommand);
                         SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 4f), new Vector2(-6f, -4f));
                         _custodyVaultCloseBtns[vid] = closeBtn;
                     }
@@ -14466,7 +14168,6 @@ namespace TacSim.UI
                     {
                         var revBtn = CreateConfirmButton(
                             card.transform,
-                            $"custody_grant_revoke_{gid}",
                             "REVOKE",
                             "CONFIRM REV",
                             new Color(0.54f, 0.20f, 0.22f),
@@ -14475,7 +14176,7 @@ namespace TacSim.UI
                                 if (_historyOutputText != null)
                                     _historyOutputText.text = $"<color=#FF9966>Click CONFIRM REV to revoke unit grant #{gid}.</color>";
                             },
-                            onConfirmed: () => _emitCommand?.Invoke(g.RevokeCommand));
+                            sends: () => g.RevokeCommand);
                         SetRect(revBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
                         _custodyGrantRevokeBtns[gid] = revBtn;
                     }
@@ -14575,12 +14276,11 @@ namespace TacSim.UI
                     SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
                     var buyBtn = CreateConfirmButton(
                         hc.transform,
-                        $"salvage_buy_{hid}",
                         "BUY HULL",
                         "CONFIRM BUY",
                         new Color(0.14f, 0.50f, 0.36f),
                         onFirstClickPreview: () => _emitCommand?.Invoke(previewCmd),
-                        onConfirmed: () => _emitCommand?.Invoke(buyCmd));
+                        sends: () => buyCmd);
                     SetRect(buyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 5f), new Vector2(-8f, -5f));
                 }
 
@@ -14606,12 +14306,11 @@ namespace TacSim.UI
                     {
                         var fileBtn = CreateConfirmButton(
                             cc.transform,
-                            $"salvage_claim_{cid}",
                             "FILE CLAIM",
                             "CONFIRM CLAIM",
                             new Color(0.14f, 0.48f, 0.36f),
                             onFirstClickPreview: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageClaimCommand(cref, false)),
-                            onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageClaimCommand(cref, true)));
+                            sends: () => TacSimEconomyParsers.FormatSalvageClaimCommand(cref, true));
                         SetRect(fileBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-142f, 5f), new Vector2(-8f, -5f));
                     }
                     else if (claim.IsFiled)
@@ -14619,12 +14318,11 @@ namespace TacSim.UI
                         string groundSnap = _salvageContestGround;
                         var contBtn = CreateConfirmButton(
                             cc.transform,
-                            $"salvage_contest_{cid}",
                             string.IsNullOrEmpty(groundSnap) ? "CONTEST" : $"CONTEST:{groundSnap.ToUpperInvariant()}",
                             "CONFIRM CONTEST",
                             new Color(0.54f, 0.22f, 0.16f),
                             onFirstClickPreview: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageContestCommand(cref, _salvageContestGround, false)),
-                            onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageContestCommand(cref, _salvageContestGround, true)));
+                            sends: () => TacSimEconomyParsers.FormatSalvageContestCommand(cref, _salvageContestGround, true));
                         SetRect(contBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-142f, 5f), new Vector2(-8f, -5f));
                     }
                 }
@@ -14656,7 +14354,6 @@ namespace TacSim.UI
                 });
                 CreateConfirmButton(
                     sRow.transform,
-                    "salvage_retrieve_post",
                     "RETRIEVE",
                     "CONFIRM RET",
                     new Color(0.18f, 0.42f, 0.48f),
@@ -14666,15 +14363,14 @@ namespace TacSim.UI
                         string cmd = TacSimEconomyParsers.FormatSalvageRetrieveCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, fee, false);
                         if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
                     },
-                    onConfirmed: () =>
+                    sends: () =>
                     {
                         int? fee = int.TryParse(_salvageFeeInput?.text?.Trim(), out int fv) && fv > 0 ? fv : (int?)null;
                         string cmd = TacSimEconomyParsers.FormatSalvageRetrieveCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, fee, true);
-                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                        return cmd;
                     });
                 CreateConfirmButton(
                     sRow.transform,
-                    "salvage_authorize",
                     "AUTHORIZE",
                     "CONFIRM AUTH",
                     new Color(0.16f, 0.44f, 0.34f),
@@ -14683,11 +14379,7 @@ namespace TacSim.UI
                         string cmd = TacSimEconomyParsers.FormatSalvageAuthorizeCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, null, false);
                         if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
                     },
-                    onConfirmed: () =>
-                    {
-                        string cmd = TacSimEconomyParsers.FormatSalvageAuthorizeCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, null, true);
-                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                    });
+                    sends: () => TacSimEconomyParsers.FormatSalvageAuthorizeCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, null, true));
                 SalvageDeskSummarySnapshot = string.Join(" | ", salvSb);
             }
 
@@ -17451,8 +17143,6 @@ namespace TacSim.UI
             _bayFitPartBtn = null;
             _bayFitSlotInput = null;
             _bayFitPartInput = null;
-            _armedBayStripComp = string.Empty;
-            _armedBayScrapHull = string.Empty;
             BayWorkbenchSummarySnapshot = string.Empty;
             if (_industrySlotsLabel != null)
             {
@@ -17612,22 +17302,10 @@ namespace TacSim.UI
                         {
                             string compName = comp.Name;
                             string stripCmd = TacSimEconomyParsers.BuildBayStripCommand(bayTarget, compName);
-                            Text stTxt = null;
-                            var stBtn = CreateButton(ccRow.transform, "STRIP", new Color(0.42f, 0.24f, 0.16f), () =>
-                            {
-                                if (string.IsNullOrEmpty(stripCmd)) return;
-                                if (!string.Equals(_armedBayStripComp, compName, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    _armedBayStripComp = compName;
-                                    if (stTxt != null) stTxt.text = "CONFIRM?";
-                                    NotifyIndustryConfirm($"Strip {compName} ({stripCmd})");
-                                    return;
-                                }
-                                _armedBayStripComp = string.Empty;
-                                if (stTxt != null) stTxt.text = "STRIP";
-                                _emitCommand?.Invoke(stripCmd);
-                            });
-                            stTxt = stBtn.GetComponentInChildren<Text>();
+                            var stBtn = CreateConfirmButton(ccRow.transform, "STRIP", "CONFIRM?", new Color(0.42f, 0.24f, 0.16f),
+                                () => NotifyIndustryConfirm($"Strip {compName} ({stripCmd})"),
+                                () => stripCmd);
+                            var stTxt = stBtn.GetComponentInChildren<Text>();
                             if (stTxt != null) stTxt.fontSize = 9;
                             SetRect(stBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 3f), new Vector2(-8f, -3f));
                             _bayStripCompBtns.Add(stBtn);
@@ -17786,21 +17464,9 @@ namespace TacSim.UI
                     _bayReturnBaleBtn = CreateButton(ddRow.transform, "RETURN BALE", new Color(0.22f, 0.36f, 0.44f), () => _emitCommand?.Invoke(retBaleCmd));
                 if (bay.InWorkshop && bay.HasTitleRight && !bay.IsScrapped && !string.IsNullOrEmpty(scrapCmd))
                 {
-                    Text scTxt = null;
-                    _bayScrapBtn = CreateButton(ddRow.transform, "SCRAP HULL", new Color(0.48f, 0.18f, 0.18f), () =>
-                    {
-                        if (!string.Equals(_armedBayScrapHull, bayTarget, StringComparison.OrdinalIgnoreCase))
-                        {
-                            _armedBayScrapHull = bayTarget;
-                            if (scTxt != null) scTxt.text = "CONFIRM SCRAP?";
-                            NotifyIndustryConfirm($"Scrap {bayTarget} ({scrapCmd})");
-                            return;
-                        }
-                        _armedBayScrapHull = string.Empty;
-                        if (scTxt != null) scTxt.text = "SCRAP HULL";
-                        _emitCommand?.Invoke(scrapCmd);
-                    });
-                    scTxt = _bayScrapBtn.GetComponentInChildren<Text>();
+                    _bayScrapBtn = CreateConfirmButton(ddRow.transform, "SCRAP HULL", "CONFIRM SCRAP?", new Color(0.48f, 0.18f, 0.18f),
+                        () => NotifyIndustryConfirm($"Scrap {bayTarget} ({scrapCmd})"),
+                        () => scrapCmd);
                 }
                 if ((bay.InWorkshop || bay.AwayFromPort) && !bay.IsScrapped)
                 {
@@ -17837,9 +17503,9 @@ namespace TacSim.UI
                         var pRow = CreateCardRow(_industryOrderCardsRoot, $"BayStripAppraisal_{cKey}", new Color(0.16f, 0.18f, 0.24f, 0.94f), 30f);
                         var pLbl = CreateText(pRow.transform, $"  {part.ComponentName} ({part.Condition}) · ~{TacSimEconomyParsers.FormatMinorCreditsCompact(part.EstimatedValueMinor)} ({part.MassKg} kg)", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                         SetRect(pLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-124f, -2f));
-                        var stBtn = CreateConfirmButton(pRow.transform, $"strip_adv_{cKey}", "STRIP", "CONFIRM", new Color(0.42f, 0.26f, 0.16f),
+                        var stBtn = CreateConfirmButton(pRow.transform, "STRIP", "CONFIRM", new Color(0.42f, 0.26f, 0.16f),
                             () => NotifyIndustryConfirm(sCmd),
-                            () => _emitCommand?.Invoke(sCmd));
+                            () => sCmd);
                         SetRect(stBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 3f), new Vector2(-6f, -3f));
                         _bayStripAdvisorBtns[cKey] = stBtn;
                     }
@@ -17891,12 +17557,11 @@ namespace TacSim.UI
                 {
                     var euRegBtn = CreateConfirmButton(
                         euCard.transform,
-                        "core_enduser_apply",
                         "REGISTER III",
                         "CONFIRM REG",
                         new Color(0.38f, 0.22f, 0.54f),
                         onFirstClickPreview: () => _emitCommand?.Invoke("+enduser/apply"),
-                        onConfirmed: () => _emitCommand?.Invoke("+enduser/apply go"));
+                        sends: () => "+enduser/apply go");
                     SetRect(euRegBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-122f, 5f), new Vector2(-8f, -5f));
                 }
 
@@ -17912,12 +17577,11 @@ namespace TacSim.UI
                     SetRect(sqLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
                     var sqBtn = CreateConfirmButton(
                         sqCard.transform,
-                        $"core_sell_quote_{sqId}",
                         "SELL CORE",
                         "CONFIRM SELL",
                         new Color(0.56f, 0.26f, 0.14f),
                         onFirstClickPreview: () => NotifyIndustryConfirm($"Confirm buy-back of Core #{sqId} for {core.SellQuote.PriceText}"),
-                        onConfirmed: () => _emitCommand?.Invoke(sqCmd));
+                        sends: () => sqCmd);
                     SetRect(sqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 5f), new Vector2(-8f, -5f));
                 }
 
@@ -17941,21 +17605,19 @@ namespace TacSim.UI
                     SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-264f, -2f));
                     var fitBtn = CreateConfirmButton(
                         hc.transform,
-                        $"core_fit_{coreRef}_{hull}",
                         "FIT HULL",
                         "CONFIRM FIT",
                         new Color(0.14f, 0.48f, 0.36f),
                         onFirstClickPreview: () => _emitCommand?.Invoke($"+core/fit {coreRef}={hull}"),
-                        onConfirmed: () => _emitCommand?.Invoke($"+core/fit {coreRef}={hull} go"));
+                        sends: () => $"+core/fit {coreRef}={hull} go");
                     SetRect(fitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-258f, 5f), new Vector2(-174f, -5f));
                     var sellBtn = CreateConfirmButton(
                         hc.transform,
-                        $"core_sell_{coreRef}",
                         "SELL",
                         "CONFIRM SELL",
                         new Color(0.46f, 0.28f, 0.14f),
                         onFirstClickPreview: () => _emitCommand?.Invoke(sellQuoteCmd),
-                        onConfirmed: () => _emitCommand?.Invoke(sellConfirmCmd));
+                        sends: () => sellConfirmCmd);
                     SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-168f, 5f), new Vector2(-82f, -5f));
                     var offerFillBtn = CreateButton(hc.transform, "OFFER", new Color(0.22f, 0.34f, 0.52f), () =>
                     {
@@ -17980,12 +17642,11 @@ namespace TacSim.UI
                 _coreOfferPriceInput = CreateMiniInput(offerRowCard.transform, "Price cr", prevPrice);
                 CreateConfirmButton(
                     offerRowCard.transform,
-                    "core_offer_post",
                     "POST OFFER",
                     "CONFIRM OFFER",
                     new Color(0.16f, 0.44f, 0.54f),
                     onFirstClickPreview: () => NotifyIndustryConfirm("Post 28d private core offer (3% venue + 1% Registry cut)"),
-                    onConfirmed: () =>
+                    sends: () =>
                     {
                         string tgt = _coreOfferTargetInput != null && !string.IsNullOrWhiteSpace(_coreOfferTargetInput.text)
                             ? _coreOfferTargetInput.text.Trim()
@@ -17993,10 +17654,8 @@ namespace TacSim.UI
                         string buyer = _coreOfferBuyerInput != null ? _coreOfferBuyerInput.text.Trim() : string.Empty;
                         string rawCr = _coreOfferPriceInput != null ? _coreOfferPriceInput.text.Trim() : string.Empty;
                         if (decimal.TryParse(rawCr, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out decimal cr) && cr > 0m)
-                        {
-                            string cmd = TacSimEconomyParsers.FormatCoreOfferCommand(tgt, buyer, cr);
-                            if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                        }
+                            return TacSimEconomyParsers.FormatCoreOfferCommand(tgt, buyer, cr);
+                        return null;
                     });
 
                 for (int o = 0; o < core.Offers.Count; o++)
@@ -18015,21 +17674,19 @@ namespace TacSim.UI
                     SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-216f, -2f));
                     var accBtn = CreateConfirmButton(
                         oc.transform,
-                        $"core_accept_{offerId}",
                         "ACCEPT",
                         "CONFIRM BUY",
                         new Color(0.14f, 0.48f, 0.36f),
                         onFirstClickPreview: () => _emitCommand?.Invoke(off.InspectCommand),
-                        onConfirmed: () => _emitCommand?.Invoke(acceptCmd));
+                        sends: () => acceptCmd);
                     SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 5f), new Vector2(-108f, -5f));
                     var wdBtn = CreateConfirmButton(
                         oc.transform,
-                        $"core_withdraw_{offerId}",
                         "WITHDRAW",
                         "CONFIRM WD",
                         new Color(0.50f, 0.22f, 0.16f),
                         onFirstClickPreview: () => NotifyIndustryConfirm($"Withdraw private offer on Core #{offerId}"),
-                        onConfirmed: () => _emitCommand?.Invoke(withdrawCmd));
+                        sends: () => withdrawCmd);
                     SetRect(wdBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-102f, 5f), new Vector2(-8f, -5f));
                 }
                 CoreDeskSummarySnapshot = string.Join(" | ", coreSb);
@@ -18043,7 +17700,6 @@ namespace TacSim.UI
             _orderCancelBtnByKey.Clear();
             _orderCancelLblByKey.Clear();
             _orderCancelPastHalfByKey.Clear();
-            _armedIndustryCancelKey = string.Empty;
             IndustryOrdersSummarySnapshot = string.Empty;
             FirstOrderPayBillInteractableSnapshot = true;
             FirstOrderPayBillLabelSnapshot = string.Empty;
@@ -18192,6 +17848,7 @@ namespace TacSim.UI
                         SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 5f), new Vector2(-8f, -5f));
                         _orderCancelBtnByKey[orderKey] = canBtn;
                         _orderCancelLblByKey[orderKey] = canTxt;
+                        _twice.Redrawn(capCmd, capKey, armed => ShowIndustryOrderCancel(canBtn, canTxt, armed));
                     }
                 }
             }
@@ -18228,12 +17885,11 @@ namespace TacSim.UI
                     SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-156f, 4f), new Vector2(-102f, -4f));
                     var recBtn = CreateConfirmButton(
                         fc.transform,
-                        $"fac_reclaim_{fid}",
                         "RECLAIM",
                         "CONFIRM REC",
                         new Color(0.52f, 0.24f, 0.16f),
                         onFirstClickPreview: () => NotifyIndustryConfirm(fac.ReclaimCommand),
-                        onConfirmed: () => _emitCommand?.Invoke(fac.ReclaimCommand));
+                        sends: () => fac.ReclaimCommand);
                     SetRect(recBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
                     _facReclaimBtns[fid] = recBtn;
                 }
@@ -18258,12 +17914,11 @@ namespace TacSim.UI
                     {
                         var subBtn = CreateConfirmButton(
                             wc.transform,
-                            $"wo_sub_{wid}",
                             "SUBMIT",
                             "CONFIRM SUB",
                             new Color(0.14f, 0.52f, 0.36f),
                             onFirstClickPreview: () => NotifyIndustryConfirm(wo.SubmitCommand),
-                            onConfirmed: () => _emitCommand?.Invoke(wo.SubmitCommand));
+                            sends: () => wo.SubmitCommand);
                         SetRect(subBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-130f, -4f));
                         _woSubmitBtns[wid] = subBtn;
                     }
@@ -18277,7 +17932,6 @@ namespace TacSim.UI
                     {
                         var rstBtn = CreateConfirmButton(
                             wc.transform,
-                            $"wo_rest_{wid}",
                             "RESTAMP",
                             "CONFIRM RST",
                             new Color(0.46f, 0.32f, 0.14f),
@@ -18286,11 +17940,7 @@ namespace TacSim.UI
                                 string cmd = TacSimEconomyParsers.FormatWorkOrderRestampCommand(wid, _woRestampPolicyInput != null ? _woRestampPolicyInput.text : string.Empty);
                                 NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Restamp Policy first" : cmd);
                             },
-                            onConfirmed: () =>
-                            {
-                                string cmd = TacSimEconomyParsers.FormatWorkOrderRestampCommand(wid, _woRestampPolicyInput != null ? _woRestampPolicyInput.text : string.Empty);
-                                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                            });
+                            sends: () => TacSimEconomyParsers.FormatWorkOrderRestampCommand(wid, _woRestampPolicyInput != null ? _woRestampPolicyInput.text : string.Empty));
                         SetRect(rstBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-130f, -4f));
                         _woRestampBtns[wid] = rstBtn;
                     }
@@ -18298,12 +17948,11 @@ namespace TacSim.UI
                     {
                         var canBtn = CreateConfirmButton(
                             wc.transform,
-                            $"wo_can_{wid}",
                             "CANCEL",
                             "CONFIRM CAN",
                             new Color(0.54f, 0.20f, 0.22f),
                             onFirstClickPreview: () => NotifyIndustryConfirm(wo.CancelCommand),
-                            onConfirmed: () => _emitCommand?.Invoke(wo.CancelCommand));
+                            sends: () => wo.CancelCommand);
                         SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                         _woCancelBtns[wid] = canBtn;
                     }
@@ -18468,12 +18117,11 @@ namespace TacSim.UI
                     SetRect(offerLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-124f, -2f));
                     _acceptRigLoansBtn = CreateConfirmButton(
                         offerCard.transform,
-                        $"accept_rig_loans_{offer.Slot}",
                         "ACCEPT",
                         "CONFIRM",
                         new Color(0.16f, 0.48f, 0.34f),
                         onFirstClickPreview: () => NotifyIndustryConfirm(offer.AcceptCommand),
-                        onConfirmed: () => _emitCommand?.Invoke(offer.AcceptCommand));
+                        sends: () => offer.AcceptCommand);
                     SetRect(_acceptRigLoansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -18497,12 +18145,11 @@ namespace TacSim.UI
                     SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
                     var relBtn = CreateConfirmButton(
                         cc.transform,
-                        $"release_captive_{cid}",
                         "RELEASE",
                         "CONFIRM",
                         new Color(0.56f, 0.20f, 0.22f),
                         onFirstClickPreview: () => NotifyIndustryConfirm(relCmd),
-                        onConfirmed: () => _emitCommand?.Invoke(relCmd));
+                        sends: () => relCmd);
                     SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                     _captiveReleaseBtns[cid] = relBtn;
                 }
@@ -18553,12 +18200,11 @@ namespace TacSim.UI
                     SetRect(_inspectVendorCustodyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-114f, -4f));
                     _acceptVendorCustodyBtn = CreateConfirmButton(
                         oc.transform,
-                        $"accept_vendor_custody_{offer.ContractId}",
                         "ACCEPT",
                         "CONFIRM",
                         new Color(0.14f, 0.50f, 0.34f),
                         onFirstClickPreview: () => NotifyIndustryConfirm(offer.AcceptCommand),
-                        onConfirmed: () => _emitCommand?.Invoke(offer.AcceptCommand));
+                        sends: () => offer.AcceptCommand);
                     SetRect(_acceptVendorCustodyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -18621,17 +18267,17 @@ namespace TacSim.UI
                     var dc = CreateCardRow(_industryOrderCardsRoot, $"MindDetailCard_{dCode}", new Color(0.14f, 0.22f, 0.34f, 0.96f), 40f);
                     var dl = CreateText(dc.transform, $"[LISTING {dCode}] {det.Name} · {det.QuoteState.ToUpperInvariant()}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(dl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-282f, -2f));
-                    _mindDetailPayBtn = CreateConfirmButton(dc.transform, $"mind_pay_{dCode}", "PAY", "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
+                    _mindDetailPayBtn = CreateConfirmButton(dc.transform, "PAY", "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
                         () => NotifyIndustryConfirm(payCmd),
-                        () => { if (!string.IsNullOrEmpty(payCmd)) _emitCommand?.Invoke(payCmd); });
+                        () => payCmd);
                     SetRect(_mindDetailPayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-276f, 4f), new Vector2(-190f, -4f));
-                    _mindDetailCompleteBtn = CreateConfirmButton(dc.transform, $"mind_comp_{dCode}", "COMPLETE", "CONFIRM", new Color(0.18f, 0.44f, 0.48f),
+                    _mindDetailCompleteBtn = CreateConfirmButton(dc.transform, "COMPLETE", "CONFIRM", new Color(0.18f, 0.44f, 0.48f),
                         () => NotifyIndustryConfirm(compCmd),
-                        () => { if (!string.IsNullOrEmpty(compCmd)) _emitCommand?.Invoke(compCmd); });
+                        () => compCmd);
                     SetRect(_mindDetailCompleteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-96f, -4f));
-                    _mindDetailRefundBtn = CreateConfirmButton(dc.transform, $"mind_ref_{dCode}", "REFUND", "CONFIRM", new Color(0.52f, 0.22f, 0.20f),
+                    _mindDetailRefundBtn = CreateConfirmButton(dc.transform, "REFUND", "CONFIRM", new Color(0.52f, 0.22f, 0.20f),
                         () => NotifyIndustryConfirm(refCmd),
-                        () => { if (!string.IsNullOrEmpty(refCmd)) _emitCommand?.Invoke(refCmd); });
+                        () => refCmd);
                     SetRect(_mindDetailRefundBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -18643,13 +18289,13 @@ namespace TacSim.UI
                     var rc = CreateCardRow(_industryOrderCardsRoot, $"MindRenewCard_{ren.LicenseId}", new Color(0.24f, 0.22f, 0.10f, 0.95f), 38f);
                     var rl = CreateText(rc.transform, $"[RENEW LIC #{ren.LicenseId}] {ren.PriceText} ({ren.TermDays}+{ren.GraceDays}d · {ren.HoursLeft}h left)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
-                    _mindRenewPayBtn = CreateConfirmButton(rc.transform, $"mind_rpay_{ren.LicenseId}", "PAY", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                    _mindRenewPayBtn = CreateConfirmButton(rc.transform, "PAY", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                         () => NotifyIndustryConfirm(rPay),
-                        () => { if (!string.IsNullOrEmpty(rPay)) _emitCommand?.Invoke(rPay); });
+                        () => rPay);
                     SetRect(_mindRenewPayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 4f), new Vector2(-102f, -4f));
-                    _mindRenewDeclineBtn = CreateConfirmButton(rc.transform, $"mind_rdec_{ren.LicenseId}", "DECLINE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                    _mindRenewDeclineBtn = CreateConfirmButton(rc.transform, "DECLINE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
                         () => NotifyIndustryConfirm(rDec),
-                        () => { if (!string.IsNullOrEmpty(rDec)) _emitCommand?.Invoke(rDec); });
+                        () => rDec);
                     SetRect(_mindRenewDeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -18663,9 +18309,9 @@ namespace TacSim.UI
                     SetRect(tl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
                     if (!string.IsNullOrEmpty(accCmd))
                     {
-                        var accBtn = CreateConfirmButton(tc.transform, $"mind_tacc_{off.Kind}_{off.SubjectId}", "ACCEPT", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        var accBtn = CreateConfirmButton(tc.transform, "ACCEPT", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                             () => NotifyIndustryConfirm(accCmd),
-                            () => _emitCommand?.Invoke(accCmd));
+                            () => accCmd);
                         SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                         _mindPrivateAcceptBtns[key] = accBtn;
                     }
@@ -18685,7 +18331,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(sortiePlanDesk.AcceptFenceCommand) || !string.IsNullOrEmpty(sortiePlanDesk.ReadyFenceCommand))
                 {
                     var fc = CreateCardRow(_industryOrderCardsRoot, "SortieConsentFenceCard", new Color(0.14f, 0.26f, 0.22f, 0.96f), 40f);
-                    var fl = CreateText(fc.transform, "[SORTIE CONSENT] Assignment consent fence ready", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var fl = CreateText(fc.transform, $"[SORTIE CONSENT] {sortiePlanDesk.ConsentDraftLabel}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(fl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-280f, -2f));
                     if (!string.IsNullOrEmpty(sortiePlanDesk.AcceptFenceCommand))
                     {
@@ -18702,9 +18348,9 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(sortiePlanDesk.DeclineFenceCommand))
                     {
                         string dec = sortiePlanDesk.DeclineFenceCommand;
-                        _sortieConsentDeclineBtn = CreateConfirmButton(fc.transform, "sortie_fence_decline", "DECLINE", "CONFIRM", new Color(0.54f, 0.20f, 0.22f),
+                        _sortieConsentDeclineBtn = CreateConfirmButton(fc.transform, "DECLINE", "CONFIRM", new Color(0.54f, 0.20f, 0.22f),
                             () => NotifyIndustryConfirm(dec),
-                            () => _emitCommand?.Invoke(dec));
+                            () => dec);
                         SetRect(_sortieConsentDeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-94f, 4f), new Vector2(-6f, -4f));
                     }
                 }
@@ -18718,9 +18364,9 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(ar.DeactivateCommand))
                     {
                         string deact = ar.DeactivateCommand;
-                        _sortieRosterDeactivateBtn = CreateConfirmButton(rc.transform, $"sortie_deact_{ar.DraftId}", "DEACTIVATE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                        _sortieRosterDeactivateBtn = CreateConfirmButton(rc.transform, "DEACTIVATE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
                             () => NotifyIndustryConfirm(deact),
-                            () => _emitCommand?.Invoke(deact));
+                            () => deact);
                         SetRect(_sortieRosterDeactivateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
                     }
                 }
@@ -18734,9 +18380,9 @@ namespace TacSim.UI
                     {
                         string relCmd = TacSimEconomyParsers.FormatStationReleaseCommand(sortiePlanDesk.DrivingUnitId, sortiePlanDesk.DrivingStation);
                         string canCmd = TacSimEconomyParsers.FormatStationCancelCommand(sortiePlanDesk.DrivingUnitId, sortiePlanDesk.DrivingStation);
-                        _stationDrivingReleaseBtn = CreateConfirmButton(sc.transform, "station_rel_driving", "RELEASE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                        _stationDrivingReleaseBtn = CreateConfirmButton(sc.transform, "RELEASE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
                             () => NotifyIndustryConfirm(relCmd),
-                            () => { if (!string.IsNullOrEmpty(relCmd)) _emitCommand?.Invoke(relCmd); });
+                            () => relCmd);
                         SetRect(_stationDrivingReleaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 4f), new Vector2(-106f, -4f));
                         _stationDrivingCancelBtn = CreateButton(sc.transform, "CANCEL", new Color(0.24f, 0.34f, 0.48f), () =>
                         {
@@ -18769,9 +18415,9 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(jd.CommitDepartCommand))
                     {
                         string commitCmd = jd.CommitDepartCommand;
-                        _journeyCommitPlannedBtn = CreateConfirmButton(jdc.transform, "journey_commit_plan", "COMMIT GO", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
+                        _journeyCommitPlannedBtn = CreateConfirmButton(jdc.transform, "COMMIT GO", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
                             () => NotifyIndustryConfirm(commitCmd),
-                            () => _emitCommand?.Invoke(commitCmd));
+                            () => commitCmd);
                         SetRect(_journeyCommitPlannedBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                     }
                 }
@@ -18782,9 +18428,9 @@ namespace TacSim.UI
                     var rfc = CreateCardRow(_industryOrderCardsRoot, "MindReserveFileCard", new Color(0.30f, 0.24f, 0.10f, 0.96f), 38f);
                     var rfl = CreateText(rfc.transform, $"[CHARTER RESERVED] Complete filing: {fileCmd}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(rfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
-                    _mindCompleteReserveFileBtn = CreateConfirmButton(rfc.transform, "mind_complete_file", "FILE NOW", "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
+                    _mindCompleteReserveFileBtn = CreateConfirmButton(rfc.transform, "FILE NOW", "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
                         () => NotifyIndustryConfirm(fileCmd),
-                        () => _emitCommand?.Invoke(fileCmd));
+                        () => fileCmd);
                     SetRect(_mindCompleteReserveFileBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -18812,16 +18458,16 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(run.CancelCommand))
                     {
                         string canCmd = run.CancelCommand;
-                        var canBtn = CreateConfirmButton(rc.transform, $"prove_can_{rid}", "CANCEL", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                        var canBtn = CreateConfirmButton(rc.transform, "CANCEL", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
                             () => NotifyIndustryConfirm(canCmd),
-                            () => _emitCommand?.Invoke(canCmd));
+                            () => canCmd);
                         SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-174f, 4f), new Vector2(-94f, -4f));
                         _mindProvingCancelBtns[rid] = canBtn;
                     }
                     string fgtCmd = run.ForgetCommand;
-                    var fgtBtn = CreateConfirmButton(rc.transform, $"prove_fgt_{rid}", "FORGET", "CONFIRM", new Color(0.32f, 0.24f, 0.38f),
+                    var fgtBtn = CreateConfirmButton(rc.transform, "FORGET", "CONFIRM", new Color(0.32f, 0.24f, 0.38f),
                         () => NotifyIndustryConfirm(fgtCmd),
-                        () => _emitCommand?.Invoke(fgtCmd));
+                        () => fgtCmd);
                     SetRect(fgtBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 4f), new Vector2(-6f, -4f));
                     _mindProvingForgetBtns[rid] = fgtBtn;
                 }
@@ -18862,9 +18508,9 @@ namespace TacSim.UI
                     SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-212f, -2f));
                     _recoveryLoanerLeaseBtn = CreateButton(lc.transform, "LEASE", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(leaseCmd));
                     SetRect(_recoveryLoanerLeaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-206f, 4f), new Vector2(-116f, -4f));
-                    _recoveryLoanerReturnBtn = CreateConfirmButton(lc.transform, "recovery_card_return", "RETURN", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                    _recoveryLoanerReturnBtn = CreateConfirmButton(lc.transform, "RETURN", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
                         () => NotifyIndustryConfirm(retCmd),
-                        () => _emitCommand?.Invoke(retCmd));
+                        () => retCmd);
                     SetRect(_recoveryLoanerReturnBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-110f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -18926,9 +18572,9 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(fm.DetachCommand))
                     {
                         string detCmd = fm.DetachCommand;
-                        var detBtn = CreateConfirmButton(fc.transform, $"fm_det_{fid}", "DETACH", "CONFIRM", new Color(0.50f, 0.24f, 0.18f),
+                        var detBtn = CreateConfirmButton(fc.transform, "DETACH", "CONFIRM", new Color(0.50f, 0.24f, 0.18f),
                             () => NotifyIndustryConfirm(detCmd),
-                            () => _emitCommand?.Invoke(detCmd));
+                            () => detCmd);
                         SetRect(detBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
                         _formationCardDetachBtns[fid] = detBtn;
                     }
@@ -18952,18 +18598,18 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(op.ActivateCommand))
                     {
                         string actCmd = op.ActivateCommand;
-                        var actBtn = CreateConfirmButton(oc.transform, $"op_act_{oid}", "ACTIVATE", "CONFIRM", new Color(0.16f, 0.48f, 0.36f),
+                        var actBtn = CreateConfirmButton(oc.transform, "ACTIVATE", "CONFIRM", new Color(0.16f, 0.48f, 0.36f),
                             () => NotifyIndustryConfirm(actCmd),
-                            () => _emitCommand?.Invoke(actCmd));
+                            () => actCmd);
                         SetRect(actBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
                         _opCardActivateBtns[oid] = actBtn;
                     }
                     else if (!string.IsNullOrEmpty(op.ConcedeCommand))
                     {
                         string conCmd = op.ConcedeCommand;
-                        var conBtn = CreateConfirmButton(oc.transform, $"op_con_{oid}", "CONCEDE", "CONFIRM", new Color(0.54f, 0.20f, 0.22f),
+                        var conBtn = CreateConfirmButton(oc.transform, "CONCEDE", "CONFIRM", new Color(0.54f, 0.20f, 0.22f),
                             () => NotifyIndustryConfirm(conCmd),
-                            () => _emitCommand?.Invoke(conCmd));
+                            () => conCmd);
                         SetRect(conBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
                         _opCardConcedeBtns[oid] = conBtn;
                     }
@@ -18993,9 +18639,9 @@ namespace TacSim.UI
                     var qBtn = CreateButton(rc.transform, $"QUOTE x{rm.RecommendedBatches}", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(qCmd));
                     SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-114f, -4f));
                     _refiningQuoteBtns[recId] = qBtn;
-                    var oBtn = CreateConfirmButton(rc.transform, $"ref_ord_{recId}", $"ORDER x{rm.RecommendedBatches}", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
+                    var oBtn = CreateConfirmButton(rc.transform, $"ORDER x{rm.RecommendedBatches}", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
                         () => NotifyIndustryConfirm(oCmd),
-                        () => _emitCommand?.Invoke(oCmd));
+                        () => oCmd);
                     SetRect(oBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                     _refiningOrderBtns[recId] = oBtn;
                 }
@@ -19046,9 +18692,9 @@ namespace TacSim.UI
                     SetRect(s1qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(rightReserve + 6f, 4f), new Vector2(rightReserve + 94f, -4f));
                     _orePipelineStage1QuoteBtns[pid] = s1qBtn;
 
-                    var s1oBtn = CreateConfirmButton(pc.transform, $"pipe_s1_{pid}", $"S1 ORDx{pipe.Stage1Batches}", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
+                    var s1oBtn = CreateConfirmButton(pc.transform, $"S1 ORDx{pipe.Stage1Batches}", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
                         () => NotifyIndustryConfirm(s1o),
-                        () => _emitCommand?.Invoke(s1o));
+                        () => s1o);
                     SetRect(s1oBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(rightReserve + 100f, 4f), new Vector2(rightReserve + 194f, -4f));
                     _orePipelineStage1OrderBtns[pid] = s1oBtn;
 
@@ -19082,9 +18728,9 @@ namespace TacSim.UI
                     _bomQuoteRecipeBtn = CreateButton(bc.transform, "QUOTE BUILD", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(bqCmd));
                     SetRect(_bomQuoteRecipeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-112f, -4f));
 
-                    _bomOrderRecipeBtn = CreateConfirmButton(bc.transform, $"bom_ord_{bom.RecipeId}_{bom.Batches}", "ORDER BUILD", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
+                    _bomOrderRecipeBtn = CreateConfirmButton(bc.transform, "ORDER BUILD", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
                         () => NotifyIndustryConfirm(boCmd),
-                        () => _emitCommand?.Invoke(boCmd));
+                        () => boCmd);
                     SetRect(_bomOrderRecipeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
 
                     for (int ii = 0; ii < bom.Ingredients.Count; ii++)
@@ -19172,9 +18818,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(bf.BuyoutCommand))
                 {
                     string boCmd = bf.BuyoutCommand;
-                    _buyoutSignBtn = CreateConfirmButton(bfc.transform, "coop_buyout_forecast", "BUY OUT", "CONFIRM", new Color(0.14f, 0.52f, 0.34f),
+                    _buyoutSignBtn = CreateConfirmButton(bfc.transform, "BUY OUT", "CONFIRM", new Color(0.14f, 0.52f, 0.34f),
                         () => NotifyIndustryConfirm(boCmd),
-                        () => _emitCommand?.Invoke(boCmd));
+                        () => boCmd);
                     SetRect(_buyoutSignBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -19319,9 +18965,9 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cr.SellLocalCommand))
                     {
                         string slCmd = cr.SellLocalCommand;
-                        var slBtn = CreateConfirmButton(lc.transform, $"cargo_sell_{cg}", $"SELL x{cr.LocalSellQty}", "CONFIRM", new Color(0.42f, 0.28f, 0.16f),
+                        var slBtn = CreateConfirmButton(lc.transform, $"SELL x{cr.LocalSellQty}", "CONFIRM", new Color(0.42f, 0.28f, 0.16f),
                             () => NotifyIndustryConfirm(slCmd),
-                            () => _emitCommand?.Invoke(slCmd));
+                            () => slCmd);
                         SetRect(slBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-290f, 4f), new Vector2(-196f, -4f));
                         _cargoSellLocalBtns[cg] = slBtn;
                     }
@@ -19388,9 +19034,9 @@ namespace TacSim.UI
                     string paCmd = qt.PriorityActionCommand;
                     string paLbl = qt.PriorityActionLabel;
                     _queuePriorityActionBtn = qt.PriorityRequiresConfirm
-                        ? CreateConfirmButton(qtc.transform, "queue_priority_buy", paLbl, "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
+                        ? CreateConfirmButton(qtc.transform, paLbl, "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
                             () => NotifyIndustryConfirm(paCmd),
-                            () => _emitCommand?.Invoke(paCmd))
+                            () => paCmd)
                         : CreateButton(qtc.transform, paLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(paCmd));
                     SetRect(_queuePriorityActionBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-172f, 4f), new Vector2(-6f, -4f));
                 }
@@ -19473,9 +19119,9 @@ namespace TacSim.UI
                 {
                     string pdCmd = ds.PriorityDebt.PayCommand;
                     string pdId = ds.PriorityDebt.Id;
-                    _solvencyPayPriorityBtn = CreateConfirmButton(dsc.transform, $"solvency_pay_{pdId}", $"PAY #{pdId}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
+                    _solvencyPayPriorityBtn = CreateConfirmButton(dsc.transform, $"PAY #{pdId}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
                         () => NotifyIndustryConfirm(pdCmd),
-                        () => _emitCommand?.Invoke(pdCmd));
+                        () => pdCmd);
                     SetRect(_solvencyPayPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -19556,9 +19202,9 @@ namespace TacSim.UI
                     string fpaCmd = fwr.PriorityActionCommand;
                     string fpaLbl = fwr.PriorityActionLabel;
                     _facRouterPriorityBtn = fwr.PriorityRequiresConfirm
-                        ? CreateConfirmButton(fwrc.transform, "fac_wo_priority_sub", fpaLbl, "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
+                        ? CreateConfirmButton(fwrc.transform, fpaLbl, "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
                             () => NotifyIndustryConfirm(fpaCmd),
-                            () => _emitCommand?.Invoke(fpaCmd))
+                            () => fpaCmd)
                         : CreateButton(fwrc.transform, fpaLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(fpaCmd));
                     SetRect(_facRouterPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-172f, 4f), new Vector2(-6f, -4f));
                 }
@@ -19629,9 +19275,9 @@ namespace TacSim.UI
                     var prvBtn = CreateButton(hdc.transform, "PREVIEW", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(prvCmd));
                     SetRect(prvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 3f), new Vector2(-106f, -3f));
                     _salvageHullPreviewBtns[hRef] = prvBtn;
-                    var buyBtn = CreateConfirmButton(hdc.transform, $"salvage_buy_{hd.HullId}", "BUY HULL", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                    var buyBtn = CreateConfirmButton(hdc.transform, "BUY HULL", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                         () => NotifyIndustryConfirm(buyCmd),
-                        () => _emitCommand?.Invoke(buyCmd));
+                        () => buyCmd);
                     SetRect(buyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 3f), new Vector2(-6f, -3f));
                     _salvageHullBuyBtns[hRef] = buyBtn;
                 }
@@ -19700,9 +19346,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(hsp.SellPeakCommand))
                 {
                     string hSellCmd = hsp.SellPeakCommand;
-                    _histSignalSellPeakBtn = CreateConfirmButton(hsc.transform, $"hist_sell_peak_{hsp.GoodId}", $"SELL x{hsp.RecommendedSellQty}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
+                    _histSignalSellPeakBtn = CreateConfirmButton(hsc.transform, $"SELL x{hsp.RecommendedSellQty}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
                         () => NotifyIndustryConfirm(hSellCmd),
-                        () => _emitCommand?.Invoke(hSellCmd));
+                        () => hSellCmd);
                     SetRect(_histSignalSellPeakBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
                 }
                 if (hsp.QuickScanGoods.Count > 0)
@@ -19773,18 +19419,18 @@ namespace TacSim.UI
                 {
                     string aEuCmd = cup.ApplyEndUserCommand;
                     _coreUpgradeApplyEndUserBtn = cup.ApplyEndUserRequiresConfirm
-                        ? CreateConfirmButton(cupc.transform, "core_enduser_apply", "APPLY III", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        ? CreateConfirmButton(cupc.transform, "APPLY III", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                             () => NotifyIndustryConfirm(aEuCmd),
-                            () => _emitCommand?.Invoke(aEuCmd))
+                            () => aEuCmd)
                         : CreateButton(cupc.transform, "APPLY III", new Color(0.18f, 0.44f, 0.36f), () => _emitCommand?.Invoke(aEuCmd));
                     SetRect(_coreUpgradeApplyEndUserBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-96f, -4f));
                 }
                 if (!string.IsNullOrEmpty(cup.BuyBackConfirmCommand))
                 {
                     string bbCmd = cup.BuyBackConfirmCommand;
-                    _coreUpgradeConfirmTradeInBtn = CreateConfirmButton(cupc.transform, $"core_sell_{cup.BuyBackQuoteCoreId}", "TRADE IN", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
+                    _coreUpgradeConfirmTradeInBtn = CreateConfirmButton(cupc.transform, "TRADE IN", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
                         () => NotifyIndustryConfirm(bbCmd),
-                        () => _emitCommand?.Invoke(bbCmd));
+                        () => bbCmd);
                     SetRect(_coreUpgradeConfirmTradeInBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
                 }
                 else if (!string.IsNullOrEmpty(cup.QuoteTradeInCommand))
@@ -19821,9 +19467,9 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(tr.BuyConfirmCommand))
                     {
                         string obCmd = tr.BuyConfirmCommand;
-                        var obBtn = CreateConfirmButton(trc.transform, $"core_buy_{cls}", $"ORDER {cls}", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        var obBtn = CreateConfirmButton(trc.transform, $"ORDER {cls}", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                             () => NotifyIndustryConfirm(obCmd),
-                            () => _emitCommand?.Invoke(obCmd));
+                            () => obCmd);
                         SetRect(obBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 3f), new Vector2(-6f, -3f));
                         _coreUpgradeTierOrderBtns[cls] = obBtn;
                     }
@@ -19847,9 +19493,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(mrc.PendingLoanOfferCommand))
                 {
                     string lnCmd = mrc.PendingLoanOfferCommand;
-                    _rigCycleAcceptLoanBtn = CreateConfirmButton(mrcc.transform, "rig_cycle_loan_accept", "LOANS", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                    _rigCycleAcceptLoanBtn = CreateConfirmButton(mrcc.transform, "LOANS", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                         () => NotifyIndustryConfirm(lnCmd),
-                        () => _emitCommand?.Invoke(lnCmd));
+                        () => lnCmd);
                     SetRect(_rigCycleAcceptLoanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
                 }
                 for (int ri = 0; ri < mrc.Ores.Count; ri++)
@@ -19905,17 +19551,17 @@ namespace TacSim.UI
                     SetRect(uLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-202f, -2f));
                     _fleetReadinessUnsealPreviewBtn = CreateButton(uRow.transform, "PRE UNSEAL", new Color(0.22f, 0.34f, 0.48f), () => _emitCommand?.Invoke(upCmd));
                     SetRect(_fleetReadinessUnsealPreviewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 3f), new Vector2(-104f, -3f));
-                    _fleetReadinessUnsealConfirmBtn = CreateConfirmButton(uRow.transform, "fleet_unseal_mind", "UNSEAL", "CONFIRM", new Color(0.46f, 0.22f, 0.18f),
+                    _fleetReadinessUnsealConfirmBtn = CreateConfirmButton(uRow.transform, "UNSEAL", "CONFIRM", new Color(0.46f, 0.22f, 0.18f),
                         () => NotifyIndustryConfirm(ucCmd),
-                        () => _emitCommand?.Invoke(ucCmd));
+                        () => ucCmd);
                     SetRect(_fleetReadinessUnsealConfirmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 3f), new Vector2(-6f, -3f));
                 }
                 if (!string.IsNullOrEmpty(fbr.ReturnLoanerCommand))
                 {
                     string rlCmd = fbr.ReturnLoanerCommand;
-                    _fleetReadinessReturnLoanerBtn = CreateConfirmButton(fbrc.transform, "fleet_return_loaner", "RET LOANER", "CONFIRM", new Color(0.44f, 0.24f, 0.16f),
+                    _fleetReadinessReturnLoanerBtn = CreateConfirmButton(fbrc.transform, "RET LOANER", "CONFIRM", new Color(0.44f, 0.24f, 0.16f),
                         () => NotifyIndustryConfirm(rlCmd),
-                        () => _emitCommand?.Invoke(rlCmd));
+                        () => rlCmd);
                     SetRect(_fleetReadinessReturnLoanerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -19946,9 +19592,9 @@ namespace TacSim.UI
                     var pdBtn = CreateButton(prc.transform, "DEPTH", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(pdCmd));
                     SetRect(pdBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 3f), new Vector2(-106f, -3f));
                     _personalBookDepthBtns[lid] = pdBtn;
-                    var pwBtn = CreateConfirmButton(prc.transform, $"pbook_wd_{lid}", "WITHDRAW", "CONFIRM", new Color(0.46f, 0.22f, 0.18f),
+                    var pwBtn = CreateConfirmButton(prc.transform, "WITHDRAW", "CONFIRM", new Color(0.46f, 0.22f, 0.18f),
                         () => NotifyIndustryConfirm(pwCmd),
-                        () => _emitCommand?.Invoke(pwCmd));
+                        () => pwCmd);
                     SetRect(pwBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 3f), new Vector2(-6f, -3f));
                     _personalBookWithdrawBtns[lid] = pwBtn;
                 }
@@ -20010,9 +19656,9 @@ namespace TacSim.UI
                     string mpCmd = mle.PriorityActionCommand;
                     string mpLbl = mle.PriorityActionLabel;
                     _mindEconPriorityBtn = mle.PriorityRequiresConfirm
-                        ? CreateConfirmButton(mlec.transform, "mind_econ_prio", mpLbl, "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        ? CreateConfirmButton(mlec.transform, mpLbl, "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                             () => NotifyIndustryConfirm(mpCmd),
-                            () => _emitCommand?.Invoke(mpCmd))
+                            () => mpCmd)
                         : CreateButton(mlec.transform, mpLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(mpCmd));
                     SetRect(_mindEconPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-156f, 4f), new Vector2(-6f, -4f));
                 }
@@ -20068,9 +19714,9 @@ namespace TacSim.UI
                     string tpCmd = tlq.PriorityActionCommand;
                     string tpLbl = tlq.PriorityActionLabel;
                     _treasuryLiqPriorityBtn = tlq.PriorityRequiresConfirm
-                        ? CreateConfirmButton(tlqc.transform, "treasury_liq_prio", tpLbl, "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        ? CreateConfirmButton(tlqc.transform, tpLbl, "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                             () => NotifyIndustryConfirm(tpCmd),
-                            () => _emitCommand?.Invoke(tpCmd))
+                            () => tpCmd)
                         : CreateButton(tlqc.transform, tpLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(tpCmd));
                     SetRect(_treasuryLiqPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-158f, 4f), new Vector2(-6f, -4f));
                 }
@@ -20120,17 +19766,17 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(hvr.RefitProspectorCommand))
                 {
                     string rpCmd = hvr.RefitProspectorCommand;
-                    _variantRefitProspectorBtn = CreateConfirmButton(hvrc.transform, "variant_refit_prosp", "PROSPECTOR", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                    _variantRefitProspectorBtn = CreateConfirmButton(hvrc.transform, "PROSPECTOR", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                         () => NotifyIndustryConfirm(rpCmd),
-                        () => _emitCommand?.Invoke(rpCmd));
+                        () => rpCmd);
                     SetRect(_variantRefitProspectorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-218f, 4f), new Vector2(-114f, -4f));
                 }
                 if (!string.IsNullOrEmpty(hvr.RefitStandardCommand))
                 {
                     string rsCmd = hvr.RefitStandardCommand;
-                    _variantRefitStandardBtn = CreateConfirmButton(hvrc.transform, "variant_refit_std", "STANDARD", "CONFIRM", new Color(0.16f, 0.46f, 0.38f),
+                    _variantRefitStandardBtn = CreateConfirmButton(hvrc.transform, "STANDARD", "CONFIRM", new Color(0.16f, 0.46f, 0.38f),
                         () => NotifyIndustryConfirm(rsCmd),
-                        () => _emitCommand?.Invoke(rsCmd));
+                        () => rsCmd);
                     SetRect(_variantRefitStandardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -20151,9 +19797,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(cja.CommitDepartCommand))
                 {
                     string jComCmd = cja.CommitDepartCommand;
-                    _journeyAdvCommitBtn = CreateConfirmButton(cjac.transform, "journey_adv_commit", "DEPART", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                    _journeyAdvCommitBtn = CreateConfirmButton(cjac.transform, "DEPART", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                         () => NotifyIndustryConfirm(jComCmd),
-                        () => _emitCommand?.Invoke(jComCmd));
+                        () => jComCmd);
                     SetRect(_journeyAdvCommitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-122f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -20238,9 +19884,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(cwr.TopRenewCommitCommand))
                 {
                     string cwrRenCmd = cwr.TopRenewCommitCommand;
-                    _claimReserveRenewCommitBtn = CreateConfirmButton(cwrc.transform, "claim_reserve_renew", "RENEW", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                    _claimReserveRenewCommitBtn = CreateConfirmButton(cwrc.transform, "RENEW", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                         () => NotifyIndustryConfirm(cwrRenCmd),
-                        () => _emitCommand?.Invoke(cwrRenCmd));
+                        () => cwrRenCmd);
                     SetRect(_claimReserveRenewCommitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -20267,12 +19913,9 @@ namespace TacSim.UI
                     {
                         var batchCmds = new List<string>(las.Commands);
                         string batchPreview = $"Queue {batchCmds.Count} orders ({batchCmds[0]})";
-                        _loopAutopilotQueueAllBtn = CreateConfirmButton(lasc.transform, "loop_autopilot_queue", $"QUEUE ({batchCmds.Count})", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        _loopAutopilotQueueAllBtn = CreateConfirmButton(lasc.transform, $"QUEUE ({batchCmds.Count})", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                             () => NotifyIndustryConfirm(batchPreview),
-                            () =>
-                            {
-                                for (int bi = 0; bi < batchCmds.Count; bi++) _emitCommand?.Invoke(batchCmds[bi]);
-                            });
+                            () => OneBatch(batchCmds));
                         SetRect(_loopAutopilotQueueAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                     }
                 }
@@ -20317,9 +19960,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(rcs.MaxAffordableOrderCommand))
                 {
                     string rcsOrdCmd = rcs.MaxAffordableOrderCommand;
-                    _refitCashflowOrderBatchBtn = CreateConfirmButton(rcsc.transform, "refit_cashflow_order", $"ORDER ({rcs.AffordableJobCount})", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                    _refitCashflowOrderBatchBtn = CreateConfirmButton(rcsc.transform, $"ORDER ({rcs.AffordableJobCount})", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
                         () => NotifyIndustryConfirm(rcsOrdCmd),
-                        () => _emitCommand?.Invoke(rcsOrdCmd));
+                        () => rcsOrdCmd);
                     SetRect(_refitCashflowOrderBatchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-164f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -29183,12 +28826,13 @@ namespace TacSim.UI
             return go ? $"{verb} {id} go" : $"{verb} {id}";
         }
 
-        private void EmitJobCommand(string verb, bool go)
+        private string JobCommand(string verb, bool go) => BuildJobCommand(verb, _jobIdInput != null ? _jobIdInput.text : null, go);
+
+        private void PreviewJobCommand(string verb)
         {
-            string cmd = BuildJobCommand(verb, _jobIdInput != null ? _jobIdInput.text : null, go);
+            string cmd = JobCommand(verb, go: false);
             if (cmd == null)
             {
-                DisarmConfirm();
                 if (_jobsOutputText != null)
                     _jobsOutputText.text = "Type a job number in the Job # box first (list them with the job filters).";
                 return;
@@ -29196,12 +28840,11 @@ namespace TacSim.UI
             _emitCommand?.Invoke(cmd);
         }
 
-        private void EmitSurveyAccept(bool confirm)
+        private void PreviewSurveyAccept()
         {
-            string cmd = BuildSurveyAcceptCommand(ResolveSurveyId(), confirm);
+            string cmd = BuildSurveyAcceptCommand(ResolveSurveyId(), false);
             if (cmd == null)
             {
-                DisarmConfirm();
                 if (_jobsOutputText != null)
                     _jobsOutputText.text = "Type a survey ID in the Survey ID box first (list them with the Survey filter).";
                 return;
@@ -29224,6 +28867,7 @@ namespace TacSim.UI
             input.placeholder = ph;
             input.textComponent = val;
             input.text = defaultVal;
+            _inputDefaults.Add((input, defaultVal));
             return input;
         }
 

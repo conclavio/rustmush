@@ -87,7 +87,8 @@ namespace TacSim.UI
         public bool IsSurfaceDumpVisible => _surfDumpBtn != null && _surfDumpBtn.gameObject.activeSelf;
         public bool IsSurfaceDumpInteractable => _surfDumpBtn != null && _surfDumpBtn.gameObject.activeSelf && _surfDumpBtn.interactable;
         public string SurfaceDumpLabelSnapshot => _surfDumpBtnLbl != null ? _surfDumpBtnLbl.text : string.Empty;
-        public bool IsSurfaceDumpArmed => _surfDumpArmed;
+        public bool IsSurfaceDumpArmed => _surface != null && _twice.IsArmed("surface:dump", SurfaceDumpNames);
+        private string SurfaceDumpNames => $"rig {_surface.AddressedRigSlot}, {_surface.HopperLoadedTonnes}t";
         public bool TriggerSurfaceLaunchForTests()
         {
             if (!IsSurfaceLaunchInteractable) return false;
@@ -120,7 +121,8 @@ namespace TacSim.UI
         }
         // Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan, Mind Launch & Field Recovery helpers
         private string _surfPostureMode = "return";
-        private bool _surfScrapArmed;
+        /// <summary>The second press of every button on these bars that spends or ends something.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private Button _surfQuietSoundBtn;
         private Button _surfPostureBtn;
         private Text _surfPostureBtnLbl;
@@ -363,7 +365,7 @@ namespace TacSim.UI
         public bool IsSpaceLicenseButtonVisible => _spaceLicenseBtn != null && _spaceLicenseBtn.gameObject.activeSelf;
         public bool IsSpaceLicenseButtonInteractable => _spaceLicenseBtn != null && _spaceLicenseBtn.gameObject.activeSelf && _spaceLicenseBtn.interactable;
         public string SpaceLicenseButtonLabelSnapshot => _spaceLicenseBtnLbl != null ? _spaceLicenseBtnLbl.text : string.Empty;
-        public bool IsSpaceLicenseArmed => _spaceLicenseBuyArmed;
+        public bool IsSpaceLicenseArmed => _twice.IsArmed(_spaceLicenseCmd, _spaceLicenseCurrentSig);
         public bool TriggerSpaceLicenseForTests()
         {
             return HandleSpaceLicenseClick();
@@ -374,18 +376,8 @@ namespace TacSim.UI
                 return false;
             // Review B-85: Require 2-click confirm before spending 2,500 cr on `space:license_buy`.
             bool isPaidBuy = string.Equals(_spaceLicenseCmd, "space:license_buy", StringComparison.OrdinalIgnoreCase);
-            if (isPaidBuy && !_spaceLicenseBuyArmed)
-            {
-                _spaceLicenseBuyArmed = true;
-                _spaceLicenseArmedSig = _spaceLicenseCurrentSig;
-                if (_spaceLicenseBtnLbl != null)
-                    _spaceLicenseBtnLbl.text = _spaceLicenseIsGrace ? "CONFIRM RENEW (2500cr)" : "CONFIRM BUY (2500cr)";
-                if (_spaceLicenseBtnImg != null)
-                    _spaceLicenseBtnImg.color = new Color(0.74f, 0.24f, 0.14f);
+            if (isPaidBuy && !_twice.Press(_spaceLicenseCmd, _spaceLicenseCurrentSig, _ => RefreshOrbitalLicenseReadiness(out string _)))
                 return false;
-            }
-            _spaceLicenseBuyArmed = false;
-            _spaceLicenseArmedSig = string.Empty;
             OnCommandRequested?.Invoke(_spaceLicenseCmd);
             return true;
         }
@@ -654,10 +646,8 @@ namespace TacSim.UI
         private Image _spaceLicenseBtnImg;
         private Text _spaceLicenseBtnLbl;
         private string _spaceLicenseCmd = string.Empty;
-        private bool _spaceLicenseBuyArmed;
         private bool _spaceLicenseIsGrace;
         private string _spaceLicenseCurrentSig = string.Empty;
-        private string _spaceLicenseArmedSig = string.Empty;
         private Button _spaceRockABtn;
         private Button _spaceRockBBtn;
         private Button _spaceRockCBtn;
@@ -1055,7 +1045,7 @@ namespace TacSim.UI
                     }
                 }
             }
-            else if (TacSimTradeAndShipState.IsHullAtPortLine(trimmed) ||
+            else if (TacSimTradeAndShipState.IsHullAtPortLine(trimmed, _tradeState?.ShipHullName) ||
                      trimmed.StartsWith("[DOCKING] Hard dock and magnetic collar seal confirmed at ", System.StringComparison.Ordinal))
             {
                 ObserveSpaceShipDocked();
@@ -1068,7 +1058,7 @@ namespace TacSim.UI
         {
             if (!_spaceDecoupled && string.IsNullOrEmpty(_spaceGuidanceMode) && string.IsNullOrEmpty(_spaceAutopilotDest)) return;
             _spaceDecoupled = false;
-            ClearArmedSpaceConfirm();
+            _twice.Disarm();
             _spaceGuidanceMode = string.Empty;
             _spaceAutopilotDest = string.Empty;
             RefreshSpaceFlightState();
@@ -1186,47 +1176,6 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(180));
             return true;
         }
-        private string _armedSpaceConfirmKey = string.Empty;
-        private Button _armedSpaceConfirmBtn;
-        private string _armedSpaceConfirmBaseLabel = string.Empty;
-        private float _armedSpaceConfirmUntil = -100f;
-
-        private void ClearArmedSpaceConfirm()
-        {
-            if (_armedSpaceConfirmBtn != null && !string.IsNullOrEmpty(_armedSpaceConfirmBaseLabel))
-            {
-                var lbl = _armedSpaceConfirmBtn.GetComponentInChildren<Text>();
-                if (lbl != null) lbl.text = _armedSpaceConfirmBaseLabel;
-            }
-            _armedSpaceConfirmKey = string.Empty;
-            _armedSpaceConfirmBtn = null;
-            _armedSpaceConfirmBaseLabel = string.Empty;
-            _armedSpaceConfirmUntil = -100f;
-        }
-
-        private bool ConsumeOrArmSpaceConfirm(string key, Button btn, string baseLabel, string armedLabel)
-        {
-            float now = Time.unscaledTime;
-            if (!string.IsNullOrEmpty(_armedSpaceConfirmKey) &&
-                string.Equals(_armedSpaceConfirmKey, key, StringComparison.Ordinal) &&
-                now <= _armedSpaceConfirmUntil)
-            {
-                ClearArmedSpaceConfirm();
-                return true;
-            }
-            ClearArmedSpaceConfirm();
-            _armedSpaceConfirmKey = key;
-            _armedSpaceConfirmBtn = btn;
-            _armedSpaceConfirmBaseLabel = baseLabel;
-            _armedSpaceConfirmUntil = now + 6f;
-            if (btn != null)
-            {
-                var lbl = btn.GetComponentInChildren<Text>();
-                if (lbl != null) lbl.text = armedLabel;
-            }
-            return false;
-        }
-
         private bool IsSpaceInDecoupledFreeFlight() =>
             _spaceDecoupled && (_space == null || !_space.IsInActiveSpaceBubble());
 
@@ -1846,9 +1795,6 @@ namespace TacSim.UI
         private Text _surfReadingFilterBtnLbl;
         private int _surfFleetTriageSlot = -1;
         private string _surfFleetTriageCmd = string.Empty;
-        private bool _surfDumpArmed;
-        private int _surfDumpArmedSlot = -1;
-        private int _surfDumpArmedTonnes = -1;
         private readonly List<Image> _surfPipeBtnImages = new List<Image>(4);
         private readonly List<Text> _surfPipeBtnLabels = new List<Text>(4);
         private Button _surfReturnPortBtn;
@@ -2647,7 +2593,7 @@ namespace TacSim.UI
             if (_space != null) _space.ActiveBridgeSeat = string.Empty;
             RefreshSpaceBridgeSeatButtons();
             _spaceDecoupled = false;
-            ClearArmedSpaceConfirm();
+            _twice.Disarm();
             if (_spaceDecoupleBg != null) _spaceDecoupleBg.color = new Color(0.20f, 0.30f, 0.44f);
             if (_spaceDecoupleLabel != null) _spaceDecoupleLabel.text = "DECOUPLE";
             if (_spaceTowBg != null) _spaceTowBg.color = new Color(0.14f, 0.42f, 0.34f);
@@ -2953,12 +2899,7 @@ namespace TacSim.UI
             bool isPaidBuy = string.Equals(_spaceLicenseCmd, "space:license_buy", StringComparison.OrdinalIgnoreCase);
             _spaceLicenseIsGrace = string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase);
             _spaceLicenseCurrentSig = $"{standing.HasLicense}:{standing.LicenseState}:{_spaceLicenseCmd}";
-            if (!isPaidBuy || !string.Equals(_spaceLicenseArmedSig, _spaceLicenseCurrentSig, StringComparison.OrdinalIgnoreCase))
-            {
-                _spaceLicenseBuyArmed = false;
-                _spaceLicenseArmedSig = string.Empty;
-            }
-            if (isPaidBuy && _spaceLicenseBuyArmed)
+            if (isPaidBuy && IsSpaceLicenseArmed)
             {
                 btnLabel = _spaceLicenseIsGrace ? "CONFIRM RENEW (2500cr)" : "CONFIRM BUY (2500cr)";
                 btnCol = new Color(0.74f, 0.24f, 0.14f);
@@ -4009,7 +3950,7 @@ namespace TacSim.UI
             _spaceStakeClaimBtn = CreateBtn(rowMine.transform, "STAKE CLAIM", new Color(0.24f, 0.42f, 0.26f), () => OnCommandRequested?.Invoke("space:mine_stake"));
             _spaceContestClaimBtn = CreateBtn(rowMine.transform, "CONTEST", new Color(0.46f, 0.26f, 0.16f), () =>
             {
-                if (!ConsumeOrArmSpaceConfirm("space_contest_claim", _spaceContestClaimBtn, "CONTEST", "CONFIRM CONTEST"))
+                if (!_twice.Press("space:mine_contest", _space != null ? _space.AuthoritativeMatchedRockId : string.Empty, _spaceContestClaimBtn, "CONTEST", "CONFIRM CONTEST"))
                     return;
                 OnCommandRequested?.Invoke("space:mine_contest");
             });
@@ -4047,7 +3988,7 @@ namespace TacSim.UI
             _spaceRowTacSubmitPicketBtn = CreateBtn(rowTac.transform, "CUSTOMS SUBMIT", new Color(0.20f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+helm/submit"));
             _spaceRowTacRunPicketBtn = CreateBtn(rowTac.transform, "RUN PICKET", new Color(0.56f, 0.24f, 0.16f), () =>
             {
-                if (!ConsumeOrArmSpaceConfirm("space_row_run_picket", _spaceRowTacRunPicketBtn, "RUN PICKET", "CONFIRM RUN"))
+                if (!_twice.Press("+helm/run", string.Empty, _spaceRowTacRunPicketBtn, "RUN PICKET", "CONFIRM RUN"))
                     return;
                 OnCommandRequested?.Invoke("+helm/run");
             });
@@ -4722,7 +4663,7 @@ namespace TacSim.UI
             _spaceTowLabel = _spaceTowBtn.GetComponentInChildren<Text>();
             _spaceRelTowBtn = AddSpaceManeuverBtn("REL TOW", new Color(0.32f, 0.22f, 0.22f), () =>
             {
-                if (!ConsumeOrArmSpaceConfirm("space_release_tow", _spaceRelTowBtn, "REL TOW", "CONFIRM REL"))
+                if (!_twice.Press(TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, true), _space != null ? _space.ActiveTowTargetId : string.Empty, _spaceRelTowBtn, "REL TOW", "CONFIRM REL"))
                     return;
                 OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, true));
             });
@@ -4902,7 +4843,7 @@ namespace TacSim.UI
             if (pktSubBtn.GetComponentInChildren<Text>() != null) pktSubBtn.GetComponentInChildren<Text>().fontSize = 8;
             var pktRunBtn = CreateBtn(_spacePicketAlertBar.transform, "RUN", new Color(0.58f, 0.20f, 0.16f), () =>
             {
-                if (!ConsumeOrArmSpaceConfirm("space_picket_run", _spacePicketRunBtn, "RUN", "CONFIRM"))
+                if (!_twice.Press("+helm/run", string.Empty, _spacePicketRunBtn, "RUN", "CONFIRM"))
                     return;
                 OnCommandRequested?.Invoke("+helm/run");
             });
@@ -6267,14 +6208,8 @@ namespace TacSim.UI
             if (pickupBtn.GetComponentInChildren<Text>() != null) pickupBtn.GetComponentInChildren<Text>().fontSize = 9;
             _surfScrapBtn = CreateBtn(fieldDepthRow.transform, "SCRAP", new Color(0.50f, 0.22f, 0.16f), () =>
             {
-                if (!_surfScrapArmed)
-                {
-                    _surfScrapArmed = true;
-                    if (_surfScrapBtnLbl != null) _surfScrapBtnLbl.text = "CONFIRM";
-                    return;
-                }
-                _surfScrapArmed = false;
-                if (_surfScrapBtnLbl != null) _surfScrapBtnLbl.text = "SCRAP";
+                string rig = _surface != null ? $"rig {_surface.AddressedRigSlot}" : string.Empty;
+                if (!_twice.Press("surface:scrap", rig, _surfScrapBtn, "SCRAP", "CONFIRM")) return;
                 OnCommandRequested?.Invoke("surface:scrap");
             });
             _surfScrapBtnLbl = _surfScrapBtn.GetComponentInChildren<Text>();
@@ -6319,25 +6254,18 @@ namespace TacSim.UI
         {
             if (_surface == null || !_surface.RigOnGround || _surface.HopperLoadedTonnes <= 0)
                 return;
-            if (!_surfDumpArmed || _surfDumpArmedSlot != _surface.AddressedRigSlot || _surfDumpArmedTonnes != _surface.HopperLoadedTonnes)
-            {
-                _surfDumpArmed = true;
-                _surfDumpArmedSlot = _surface.AddressedRigSlot;
-                _surfDumpArmedTonnes = _surface.HopperLoadedTonnes;
-                if (_surfDumpBtnLbl != null)
-                    _surfDumpBtnLbl.text = $"CONFIRM DUMP ({_surface.HopperLoadedTonnes}t)";
-                if (_surfDumpBtnImg != null)
-                    _surfDumpBtnImg.color = new Color(0.76f, 0.16f, 0.16f);
-                return;
-            }
-            _surfDumpArmed = false;
-            _surfDumpArmedSlot = -1;
-            _surfDumpArmedTonnes = -1;
-            OnCommandRequested?.Invoke("surface:dump");
+            if (_twice.Press("surface:dump", SurfaceDumpNames, _ => RefreshSurfaceDumpButton()))
+                OnCommandRequested?.Invoke("surface:dump");
+        }
+
+        private void RefreshSurfaceDumpButton()
+        {
+            if (_surface == null) return;
+            bool armed = IsSurfaceDumpArmed;
             if (_surfDumpBtnLbl != null)
-                _surfDumpBtnLbl.text = $"DUMP SPOIL ({_surface.HopperLoadedTonnes}t)";
+                _surfDumpBtnLbl.text = $"{(armed ? "CONFIRM DUMP" : "DUMP SPOIL")} ({_surface.HopperLoadedTonnes}t)";
             if (_surfDumpBtnImg != null)
-                _surfDumpBtnImg.color = new Color(0.52f, 0.28f, 0.14f);
+                _surfDumpBtnImg.color = armed ? new Color(0.76f, 0.16f, 0.16f) : new Color(0.52f, 0.28f, 0.14f);
         }
 
         public void RefreshSurfaceHud()
@@ -6383,12 +6311,6 @@ namespace TacSim.UI
             SurfaceBayStatusSnapshot = isRigAway
                 ? $"AWAY — RIG {_surface.AddressedRigSlot} ON ANOTHER SITE"
                 : (isRigInBay ? $"IN BAY — LAUNCH RIG {_surface.AddressedRigSlot}" : "ON GROUND");
-            if (_surfDumpArmed && (_surfDumpArmedSlot != _surface.AddressedRigSlot || _surfDumpArmedTonnes != _surface.HopperLoadedTonnes || isRigInBay || isRigAway || _surface.HopperLoadedTonnes <= 0))
-            {
-                _surfDumpArmed = false;
-                _surfDumpArmedSlot = -1;
-                _surfDumpArmedTonnes = -1;
-            }
             if (_surfLaunchBtn != null)
             {
                 _surfLaunchBtn.gameObject.SetActive(isRigInBay);
@@ -6401,17 +6323,7 @@ namespace TacSim.UI
             {
                 _surfDumpBtn.gameObject.SetActive(showDump);
                 _surfDumpBtn.interactable = showDump;
-                if (showDump)
-                {
-                    if (_surfDumpBtnLbl != null)
-                        _surfDumpBtnLbl.text = _surfDumpArmed
-                            ? $"CONFIRM DUMP ({_surface.HopperLoadedTonnes}t)"
-                            : $"DUMP SPOIL ({_surface.HopperLoadedTonnes}t)";
-                    if (_surfDumpBtnImg != null)
-                        _surfDumpBtnImg.color = _surfDumpArmed
-                            ? new Color(0.76f, 0.16f, 0.16f)
-                            : new Color(0.52f, 0.28f, 0.14f);
-                }
+                if (showDump) RefreshSurfaceDumpButton();
             }
 
             _surfAutoPlanCmd = string.Empty;

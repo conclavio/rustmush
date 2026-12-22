@@ -1346,6 +1346,7 @@ namespace TacSim.Core
                 }
             }
             TickBatchQueueWatchdogs(Time.unscaledTime);
+            TacSimSecondPress.Tick();
 
             bool textFocused = Hud != null && Hud.IsTextInputFocused;
             _stageDirector?.SyncFrame(_isAboardShip, textFocused);
@@ -1916,7 +1917,7 @@ namespace TacSim.Core
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey, bool shiftHeld = false) => HandleSpaceCombatHotkey(actionKey, shiftHeld);
         public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
-        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText);
+        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None, bool isError = false) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText, isError);
         public void SimulateServerNarrativeForTests(MushNarrativeEvent nar) => HandleServerNarrative(nar);
         public void SimulateServerRoomViewForTests(MushRoomView rv) => HandleServerRoomView(rv);
 
@@ -5462,6 +5463,10 @@ namespace TacSim.Core
 
             bool isTypedChat = Hud != null && Hud.IsSubmittingTypedChat;
             bool isSilentQuery = !isTypedChat && Hud != null && Hud.IsModalOpen && TacSimUiCommandSanitizer.IsBackgroundUiQuery(cmd);
+            // A query of the client's own would drop a void offer that is open (Q-53-9).
+            var fieldDesk = Hud != null ? Hud.SceneIntelModal : null;
+            if (isSilentQuery && fieldDesk != null && fieldDesk.HoldsVoidOffer) return;
+            fieldDesk?.CloseVoidOffer();
             bool effectiveSilent = isSilentQuery && (Time.unscaledTime - _lastVisibleCommandUnscaled >= 2.0f);
             RecordOutboundPendingParsers(cmd, effectiveSilent);
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
@@ -6482,7 +6487,8 @@ namespace TacSim.Core
             string plainLine,
             string richMarkup,
             IReadOnlyList<string> serverOffers = null,
-            PlayerText playerText = PlayerText.None)
+            PlayerText playerText = PlayerText.None,
+            bool isError = false)
         {
             string trimmedLine = (plainLine ?? string.Empty).Trim();
             bool serverLine = playerText == PlayerText.None;
@@ -6649,11 +6655,7 @@ namespace TacSim.Core
             {
                 // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
                 // from authoritative server sys/error lines (never from local echoes or UI refreshes).
-                bool isErrorMarkup = !string.IsNullOrEmpty(richMarkup) &&
-                    (richMarkup.IndexOf("#FF55", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     richMarkup.IndexOf("#FF66", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     richMarkup.IndexOf("#E055", StringComparison.OrdinalIgnoreCase) >= 0);
-                NotifyBatchQueues(trimmedLine, isErrorMarkup);
+                NotifyBatchQueues(trimmedLine, isError);
             }
 
             bool prevUnderWayNar = TradeState != null && TradeState.HasActiveVoyage;

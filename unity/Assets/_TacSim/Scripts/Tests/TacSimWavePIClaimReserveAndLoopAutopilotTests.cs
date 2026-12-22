@@ -166,6 +166,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
                 Assert.AreEqual(beforeQueue, emitted.Count, "First click on QUEUE must arm confirm only.");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
+                Assert.AreEqual(beforeQueue + 1, emitted.Count, "B-032: one order at a time.");
+                TacSimSecondPressTests.FileOrders(panels.BatchQueue);
                 Assert.AreEqual(beforeQueue + 8, emitted.Count, "Second click must emit all 8 compiled +ship/order steps.");
             }
             finally

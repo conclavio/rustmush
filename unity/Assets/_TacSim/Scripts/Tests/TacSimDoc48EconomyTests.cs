@@ -1313,10 +1313,24 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, hud.CharacterSheet.CoopProgressPct);
                 Assert.IsTrue(hud.CharacterSheet.CoopCanBuyout);
                 StringAssert.Contains("READY TO BUY OUT", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
+                // B-025: each asks again. The buyout shows what it pays, and the release names what it gives up.
+                emitted.Clear();
                 Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-                CollectionAssert.Contains(emitted, "+coop/buyout");
+                Assert.AreEqual("CONFIRM: PAY 25,000.00cr", hud.CharacterSheet.CoopBuyoutLabelSnapshot);
                 Assert.IsTrue(hud.CharacterSheet.TriggerCoopReleaseForTests());
-                CollectionAssert.Contains(emitted, "+coop/release");
+                Assert.AreEqual("BUY OUT HULL", hud.CharacterSheet.CoopBuyoutLabelSnapshot);
+                hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("gives up Salt Moth, with the fuel and stores aboard", hud.CharacterSheet.CoopHeaderSnapshot);
+                Assert.AreEqual(0, emitted.Count);
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopReleaseForTests());
+                CollectionAssert.AreEqual(new[] { "+coop/release" }, emitted);
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
+                hud.CharacterSheet.SetOpen(false);
+                hud.CharacterSheet.SetOpen(true);
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
+                Assert.AreEqual(1, emitted.Count, "a press does not outlive the sheet");
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
+                CollectionAssert.AreEqual(new[] { "+coop/release", "+coop/buyout" }, emitted);
 
                 // 3. Active Crew Contracts & Booked Passengers render interactive Roster Cards inside Jobs & Crew tab
                 emitted.Clear();
@@ -1550,6 +1564,7 @@ namespace TacSim.Tests
                 }"));
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
+                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                 // Review B-171: Buy leg uses `short=hold` so 0-fill buys pause instead of sailing empty.
                 CollectionAssert.Contains(emitted, "+ship/order buy volatiles 20 max=95 short=hold");
                 CollectionAssert.Contains(emitted, "+ship/order buy propellant fill short=partial");
@@ -3423,7 +3438,12 @@ namespace TacSim.Tests
                 // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs + +ship/orders
                 Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
                 StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr)", hud.TopBulletinLoopLabelSnapshot);
+                emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueTopBulletinLoopForTests());
+                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
+                // B-133: the filed plan ends at Stickney, so the run sails back before it buys here.
+                Assert.AreEqual("+ship/order depart ceres", emitted[0]);
+                Assert.IsTrue(emitted[1].StartsWith("+ship/order buy metals 25"));
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
                 CollectionAssert.Contains(emitted, "+ship/order depart stickney");
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
@@ -3804,6 +3824,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, emitted.Count);
                 Assert.AreEqual("CONFIRM ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
+                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
                 CollectionAssert.Contains(emitted, "+ship/order depart stickney");
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
@@ -4385,6 +4406,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, submitted.Count);
                 Assert.AreEqual("Confirm Depart + Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
                 Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
+                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                 Assert.GreaterOrEqual(submitted.Count, 5);
                 Assert.AreEqual("+ship/order depart stickney", submitted[0]);
                 Assert.IsTrue(submitted[1].StartsWith("+ship/order buy industrial_parts 100"));

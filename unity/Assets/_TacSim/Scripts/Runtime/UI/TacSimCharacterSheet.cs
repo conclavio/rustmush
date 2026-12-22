@@ -94,6 +94,8 @@ namespace TacSim.UI
         private Button _coopBuyoutBtn;
         private Text _coopBuyoutBtnLabel;
         private Button _coopReleaseBtn;
+        /// <summary>The second press of the buyout and the release.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private ParsedCoopStatement _lastCoopStatement;
         private ParsedAccountStanding _lastAccountStanding;
         private ParsedPilotCondition _lastPilotCondition;
@@ -191,6 +193,8 @@ namespace TacSim.UI
             _coopBuyoutBtn.onClick.Invoke();
             return true;
         }
+        public string CoopBuyoutLabelSnapshot => _coopBuyoutBtn != null ? _coopBuyoutBtn.GetComponentInChildren<Text>().text : string.Empty;
+        public string CoopHeaderSnapshot => _coopBuyoutHeaderText != null ? _coopBuyoutHeaderText.text : string.Empty;
         public bool TriggerCoopReleaseForTests()
         {
             if (_coopReleaseBtn == null || !_coopReleaseBtn.interactable) return false;
@@ -775,7 +779,10 @@ namespace TacSim.UI
 
             _coopBuyoutBtn = CreateButton(_coopBuyoutPanel.transform, "BUY OUT HULL", new Color(0.14f, 0.56f, 0.36f), () =>
             {
-                if (CoopCanBuyout) OnCommandRequested?.Invoke("+coop/buyout");
+                if (!CoopCanBuyout) return;
+                string pays = _lastCoopStatement.BuyoutText;
+                if (_twice.Press("+coop/buyout", pays, _coopBuyoutBtn, "BUY OUT HULL", $"CONFIRM: PAY {pays}"))
+                    OnCommandRequested?.Invoke("+coop/buyout");
             });
             _coopBuyoutBtnLabel = _coopBuyoutBtn.GetComponentInChildren<Text>();
             if (_coopBuyoutBtnLabel != null) _coopBuyoutBtnLabel.fontSize = 11;
@@ -786,7 +793,17 @@ namespace TacSim.UI
             if (rsTxt != null) rsTxt.fontSize = 10;
             SetRect(refreshStmtBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 1f), new Vector2(-144f, 2f), new Vector2(-8f, -6f));
 
-            _coopReleaseBtn = CreateButton(_coopBuyoutPanel.transform, "RELEASE CHARTER", new Color(0.42f, 0.18f, 0.20f), () => OnCommandRequested?.Invoke("+coop/release"));
+            _coopReleaseBtn = CreateButton(_coopBuyoutPanel.transform, "RELEASE CHARTER", new Color(0.42f, 0.18f, 0.20f), () =>
+            {
+                string hull = _lastCoopStatement != null ? _lastCoopStatement.HullName : string.Empty;
+                bool second = _twice.Press("+coop/release", hull, waits =>
+                {
+                    var label = _coopReleaseBtn != null ? _coopReleaseBtn.GetComponentInChildren<Text>() : null;
+                    if (label != null) label.text = waits ? "CONFIRM RELEASE" : "RELEASE CHARTER";
+                    ShowCoopReleaseWarning();
+                });
+                if (second) OnCommandRequested?.Invoke("+coop/release");
+            });
             var relTxt = _coopReleaseBtn.GetComponentInChildren<Text>();
             if (relTxt != null) relTxt.fontSize = 10;
             SetRect(_coopReleaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-144f, 6f), new Vector2(-8f, -2f));
@@ -1089,6 +1106,7 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (!open)
             {
+                _twice.Disarm();
                 _previewStudio?.SetActive(false);
                 // Review B-54: Revert unsaved draft avatar preview back to the last committed profile on close.
                 if (_committedAvatar != null &&
@@ -1128,6 +1146,7 @@ namespace TacSim.UI
 
         public void SelectTab(CharacterSheetTab tab)
         {
+            _twice.Disarm();
             ActiveTab = tab;
             int idx = (int)tab;
             for (int i = 0; i < _tabBodies.Length; i++)
@@ -1484,6 +1503,15 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>While RELEASE CHARTER waits for its second press, the header names what the release gives up.</summary>
+        private void ShowCoopReleaseWarning()
+        {
+            string hull = _lastCoopStatement != null ? _lastCoopStatement.HullName : string.Empty;
+            if (_coopBuyoutHeaderText != null && _twice.IsArmed("+coop/release", hull))
+                _coopBuyoutHeaderText.text =
+                    $"<color=#FFCC66><b>Ends the charter and gives up {MushProtocol.EscapeUnityRichText(hull)}, with the fuel and stores aboard. The stake stays yours.</b></color>";
+        }
+
         private void RefreshShipCargoTab()
         {
             if (_shipIdentityText == null) return;
@@ -1539,6 +1567,7 @@ namespace TacSim.UI
                             $"<color={statusHex}>[{MushProtocol.EscapeUnityRichText(_lastCoopStatement.CharterStatusLabel.ToUpperInvariant())}]</color>  ·  " +
                             $"Sales: {_lastCoopStatement.SalesCount} · Lay {_lastCoopStatement.SharePermille}‰ · Paid {MushProtocol.EscapeUnityRichText(_lastCoopStatement.SharePaidText)}{forecastSuffix}";
                     }
+                    ShowCoopReleaseWarning();
                     if (_coopBuyoutFill != null)
                     {
                         float ratio = Mathf.Clamp01(_lastCoopStatement.ProgressPct / 100f);

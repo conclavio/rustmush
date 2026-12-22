@@ -341,6 +341,11 @@ namespace TacSim.UI
             @"^(?:>\s|\S+\s+(?:says|whispers|pages),|\S+\s+(?:arrives|leaves)\b)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // A sailing order is filed only when the server says so (`crates/tacsim/src/port/orders.rs`). Another
+        // line that comes first must not send the next order.
+        private static readonly Regex RxSailingOrderCmd = new Regex(@"^\+ship/order\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxSailingOrderFiled = new Regex(@"^Order \d+ filed: ", RegexOptions.Compiled);
+
         private readonly Queue<string> _queue = new Queue<string>();
         private readonly List<Action> _onCompleteQueue = new List<Action>();
         private bool _inFlight;
@@ -413,6 +418,9 @@ namespace TacSim.UI
                 // Pre-Queued synchronous handler info line: keep waiting for `"Queued."` -> `"Done."`.
                 return BatchObserveOutcome.Ignored;
             }
+
+            if (RxSailingOrderCmd.IsMatch(_currentCmd) && !RxSailingOrderFiled.IsMatch(trimmed))
+                return BatchObserveOutcome.Ignored;
 
             return FinishCurrentAndAdvance();
         }
@@ -2776,6 +2784,31 @@ namespace TacSim.UI
         /// Wave I / Review B-64: Builds a full multi-leg trade loop (`[pre-depart] -> buy -> [refuel/stores] -> depart -> sell all`)
         /// from a Daily Bulletin Arbitrage plan with 5% buy ceiling &amp; 10% sell floor guards.
         /// </summary>
+        /// <summary>
+        /// The port that a new run must sail to before it can buy at <paramref name="buyPort"/>, or null when
+        /// the orders already filed end there. A buy filed after them happens where they end, not where the
+        /// ship is now.
+        /// </summary>
+        public static string DepartureToBuyPort(ParsedSailingPlan plan, string currentPort, string buyPort)
+        {
+            var legs = new List<TacSimTradeAndShipState.SailingOrderLegInput>();
+            if (plan != null)
+            {
+                foreach (var o in plan.Orders)
+                    legs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
+                    {
+                        Summary = o.Summary,
+                        PortLabel = o.PortLabel,
+                        IsTerminal = o.IsTerminal
+                    });
+            }
+            bool endsThere = string.Equals(
+                TacSimTradeAndShipState.ResolveCanonicalVenuePortId(buyPort),
+                TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(legs, currentPort),
+                StringComparison.OrdinalIgnoreCase);
+            return endsThere ? null : buyPort;
+        }
+
         public static List<string> BuildArbitrageLoopCommands(
             string goodSlug,
             int quantity,
@@ -9975,6 +10008,14 @@ namespace TacSim.UI
                     {
                         desk.PlansEmpty = false;
                         desk.InvitationsEmpty = false;
+                        // The lines after a draft's own row are that draft's: its work point, the organizer's
+                        // hints and the player's consent. What an earlier draft left would act on the wrong one.
+                        desk.WorkPointText = string.Empty;
+                        desk.EditableDraftRev = string.Empty;
+                        desk.AcceptFenceCommand = string.Empty;
+                        desk.ReadyFenceCommand = string.Empty;
+                        desk.DeclineFenceCommand = string.Empty;
+                        desk.ConsentDraftLabel = string.Empty;
                         string key = $"{mDraft.Groups[3].Value}:{mDraft.Groups[1].Value}";
                         if (!draftMap.ContainsKey(key)) draftOrder.Add(key);
                         draftMap[key] = new ParsedSortieDraftRow
@@ -10006,6 +10047,8 @@ namespace TacSim.UI
                     if (mFence.Success)
                     {
                         string verb = mFence.Groups[1].Value.ToLowerInvariant();
+                        string[] fence = mFence.Groups[2].Value.Split(':');
+                        desk.ConsentDraftLabel = $"Plan #{fence[1]}, revision {fence[2]}, organizer #{fence[0]}";
                         if (verb == "accept") desk.AcceptFenceCommand = $"+sortie/accept {mFence.Groups[2].Value}";
                         else if (verb == "ready") desk.ReadyFenceCommand = $"+sortie/ready {mFence.Groups[2].Value}";
                         else if (verb == "decline") desk.DeclineFenceCommand = $"+sortie/decline {mFence.Groups[2].Value}";
@@ -17259,6 +17302,11 @@ namespace TacSim.UI
                 AppendAutopilotLegCommands(plan.Commands, topCir.Outbound, topCir.DestPortId, includeConsumableFill);
                 AppendAutopilotLegCommands(plan.Commands, topCir.Backhaul, topCir.OriginPortId, false);
             }
+
+            string origin = chooseTri ? topTri.OriginPortId : topCir?.OriginPortId;
+            string sailFirst = plan.Commands.Count > 0 ? DepartureToBuyPort(sailingPlan, origin, origin) : null;
+            if (!string.IsNullOrEmpty(sailFirst))
+                plan.Commands.Insert(0, FormatSailingOrderLegCommand("depart", destPortId: sailFirst));
 
             plan.OrderCount = plan.Commands.Count;
             plan.SlotsShortfall = Math.Max(0, plan.OrderCount - remSlots);
@@ -37106,6 +37154,8 @@ namespace TacSim.UI
         public string AcceptFenceCommand = string.Empty;
         public string ReadyFenceCommand = string.Empty;
         public string DeclineFenceCommand = string.Empty;
+        /// <summary>The plan, its revision and its organizer that the three consent commands act on.</summary>
+        public string ConsentDraftLabel = string.Empty;
         public ParsedSortieActiveRoster ActiveRoster;
         public bool BilletsEmpty;
         public string DrivingStatusText = string.Empty;
