@@ -32,16 +32,17 @@
 > - **Heal All (`Show Heals` in the workspace) changes only what the server refuses, or a pin that is out of date** (Q-53-21 in
 >   [doc 53](53-clients-and-studio-retrospective.md)). The web shows each change first. The author accepts
 >   the changes, and can undo them.
->   - It mends six kinds of pack: quests, units, space mounts, sensors, rounds and cores, and hulls. It finds
->     nothing to change in the shipped content.
->   - **Gap:** guns and ship fits are not in it. Their heals put a stock round or mount in place of one that
->     only a staged pack defines. The gun and ship tools must read the staged packs first.
+>   - It mends one kind of pack today: quests. It finds nothing to change in the shipped content.
+>   - **Gap:** guns, ship fits, space mounts, sensors, rounds, cores, plants, units and hulls are not in it.
+>     Their own heals also change legal values or add stock content. Each kind comes back when its heal
+>     changes only what the server refuses.
 >   - A reference to something new in the same workspace is a good reference.
->   - The heals that added routes, orders, capital, people, drives or prose are gone from both clients. So are
+>   - The heals that added routes, orders, capital, people, drives, bodies or prose are gone from both clients. So are
 >     the full heals that retuned legal figures or put a stock name in place of an unknown one. The
 >     audits still report what these heals used to fill in, and the author decides.
->   - The repair buttons of the panels stay. On the web each shows its change first. In Unity each still
->     applies at once.
+>   - Other repair buttons of the panels stay. On the web many show the change first. The heal and normalize
+>     buttons for the packs in the gap above, for stations and for sprite sheets still apply at once. So
+>     do all of them in Unity.
 > - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. Most of
 >   them show no letter. A few older panels still do.
 > - **A clone gets fresh entry ids.** The clone tool renames the entry ids, the references to them and the

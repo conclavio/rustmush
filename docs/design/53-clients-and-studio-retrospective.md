@@ -892,9 +892,10 @@ design: they add routes to the lane, raise payload ceilings on five terrain vehi
 spacecraft drives, drop shared lore tags from the casts, and invent speech styles. The corridor healer's
 new routes are ones the loader refuses.
 
-Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain and
-region packs were withdrawn on both clients. So were the full heals of the goods, hardware, encounter, mind,
+Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain, region
+and outer bodies packs were withdrawn on both clients. So were the full heals of the goods, hardware, encounter, mind,
 look, arena, relay, tariff, cab, resource and tool packs, and the button that wrote cast dialogue. Heal All now
+mends quests only, because the other healers that are left also change legal values or add stock content. It
 changes only what the loader refuses, or a pin that is out of date. The web shows each change, asks, and can
 undo it. A web test runs every healer that a button calls over every shipped file
 (`web/src/lib/content/healers.test.ts`). Heal All finds no change. Six single heals still change shipped files,
