@@ -21,7 +21,8 @@ namespace TacSim.UI
         private readonly Font _font;
         private readonly Action<JsonNode, string> _onCommitDoc;
         private readonly Action<string> _onRoomSelected;
-        private readonly Action<string, string, JsonNode, string> _onCommitCompanionDoc;
+        private readonly Action<string, string, JsonNode, JsonNode, string> _onCommitCompanionDoc;
+        private readonly Func<string, StagedContentFile> _stagedPack;
 
         private Text _headerText;
         private Text _diagText;
@@ -52,6 +53,12 @@ namespace TacSim.UI
         private string _companionLanePackId = string.Empty;
         private string _companionLaneRepoPath = string.Empty;
         private string _companionPortId = string.Empty;
+        // The station that the companion fields are for, and the texts that the server had of its packs.
+        private string _companionStationId = string.Empty;
+        private JsonNode _loadedCastDoc;
+        private JsonNode _loadedLaneDoc;
+        private JsonNode _castBaseline;
+        private JsonNode _laneBaseline;
 
         public GameObject Root => _root;
         public int ActiveDeckIndex { get; private set; } = 1;
@@ -92,12 +99,14 @@ namespace TacSim.UI
             Font font,
             Action<JsonNode, string> onCommitDoc,
             Action<string> onRoomSelected,
-            Action<string, string, JsonNode, string> onCommitCompanionDoc = null)
+            Action<string, string, JsonNode, JsonNode, string> onCommitCompanionDoc = null,
+            Func<string, StagedContentFile> stagedPack = null)
         {
             _font = font;
             _onCommitDoc = onCommitDoc;
             _onRoomSelected = onRoomSelected;
             _onCommitCompanionDoc = onCommitCompanionDoc;
+            _stagedPack = stagedPack;
 
             _root = CreatePanel(parent, "StationBlueprintView", Vector2.zero, Vector2.one, new Vector2(8f, 8f), new Vector2(-8f, -8f), Color.clear);
             BuildUi();
@@ -123,6 +132,9 @@ namespace TacSim.UI
                 HideAllTiles();
                 return;
             }
+            if (!string.Equals(_companionStationId, _blueprint.PackId, StringComparison.Ordinal))
+                ClearCompanionDocs();
+            TakeStagedCompanions();
 
             if (!string.IsNullOrEmpty(preferredRoomId))
             {
@@ -505,6 +517,11 @@ namespace TacSim.UI
             return exitId;
         }
 
+        /// <summary>
+        /// Give the open station the cast and lane packs that were read from the server. A null text says
+        /// that the server has no such pack, so that an edit may start one. A baseline is the
+        /// repository's text where that is not the one that was read.
+        /// </summary>
         public void SetCompanionDocs(
             JsonNode castDoc,
             string castPackId,
@@ -512,8 +529,15 @@ namespace TacSim.UI
             JsonNode laneDoc,
             string lanePackId,
             string laneRepoPath,
-            string portId)
+            string portId,
+            JsonNode castBaseline = null,
+            JsonNode laneBaseline = null)
         {
+            _companionStationId = _blueprint != null ? _blueprint.PackId : string.Empty;
+            _loadedCastDoc = castDoc;
+            _loadedLaneDoc = laneDoc;
+            _castBaseline = castBaseline ?? castDoc;
+            _laneBaseline = laneBaseline ?? laneDoc;
             _companionCastDoc = castDoc;
             _companionCastPackId = castPackId ?? string.Empty;
             _companionCastRepoPath = castRepoPath ?? string.Empty;
@@ -521,6 +545,7 @@ namespace TacSim.UI
             _companionLanePackId = lanePackId ?? string.Empty;
             _companionLaneRepoPath = laneRepoPath ?? string.Empty;
             _companionPortId = portId ?? string.Empty;
+            TakeStagedCompanions();
             if (_blueprint != null)
             {
                 RenderFloorplanTiles();
@@ -528,11 +553,42 @@ namespace TacSim.UI
             }
         }
 
+        // B-049: the packs of the station that was open before are not this one's.
+        private void ClearCompanionDocs()
+        {
+            _companionStationId = string.Empty;
+            _loadedCastDoc = _loadedLaneDoc = null;
+            _castBaseline = _laneBaseline = null;
+            _companionCastDoc = _companionLaneDoc = null;
+            _companionCastPackId = _companionCastRepoPath = string.Empty;
+            _companionLanePackId = _companionLaneRepoPath = string.Empty;
+            _companionPortId = string.Empty;
+        }
+
+        // The workspace has the newest text of a pack, which another tab or a tool may have changed.
+        private void TakeStagedCompanions()
+        {
+            if (_blueprint == null || _stagedPack == null) return;
+            var cast = _stagedPack(string.IsNullOrEmpty(_companionCastPackId)
+                ? TacSimStationLayoutModel.CastPackIdForStation(_blueprint.PackId)
+                : _companionCastPackId);
+            _companionCastDoc = cast?.CurrentDoc ?? _loadedCastDoc;
+            if (cast != null) _companionCastRepoPath = cast.RepoPath;
+            var lane = string.IsNullOrEmpty(_companionLanePackId) ? null : _stagedPack(_companionLanePackId);
+            _companionLaneDoc = lane?.CurrentDoc ?? _loadedLaneDoc;
+        }
+
         public string TriggerUpsertStationNpc(string entryId, string name, string tier, string persona, string roomId = null)
         {
             if (_blueprint == null || string.IsNullOrWhiteSpace(name)) return string.Empty;
             string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : SelectedRoomId;
             if (string.IsNullOrEmpty(targetRoom)) return string.Empty;
+            if (_companionCastDoc == null && string.IsNullOrEmpty(_companionStationId))
+            {
+                // B-050: a pack started here would take the place of one that the server has.
+                if (_diagText != null) _diagText.text = "The cast of this station is not loaded, so its NPCs cannot be changed yet.";
+                return string.Empty;
+            }
             string packId = !string.IsNullOrEmpty(_companionCastPackId)
                 ? _companionCastPackId
                 : TacSimStationLayoutModel.CastPackIdForStation(_blueprint.PackId);
@@ -566,7 +622,7 @@ namespace TacSim.UI
             _companionCastDoc = updated;
             _companionCastPackId = packId;
             _companionCastRepoPath = repoPath;
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Updated {createdId} in {packId}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _castBaseline, $"Updated {createdId} in {packId}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return createdId;
@@ -587,7 +643,7 @@ namespace TacSim.UI
                 : "cast/" + (_blueprint.PackId.StartsWith("neighborhood.", StringComparison.Ordinal)
                     ? _blueprint.PackId.Substring("neighborhood.".Length)
                     : _blueprint.PackId) + ".json";
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Relocated {entryId} to {targetRoomId} in {packId}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _castBaseline, $"Relocated {entryId} to {targetRoomId} in {packId}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
@@ -608,7 +664,7 @@ namespace TacSim.UI
                 : "cast/" + (_blueprint.PackId.StartsWith("neighborhood.", StringComparison.Ordinal)
                     ? _blueprint.PackId.Substring("neighborhood.".Length)
                     : _blueprint.PackId) + ".json";
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Removed {entryId} from {packId}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _castBaseline, $"Removed {entryId} from {packId}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
@@ -647,7 +703,7 @@ namespace TacSim.UI
             _companionLaneDoc = updated;
             string packId = string.IsNullOrEmpty(_companionLanePackId) ? "tacsim.lane.ceres_phobos" : _companionLanePackId;
             string repoPath = string.IsNullOrEmpty(_companionLaneRepoPath) ? "lane/ceres_phobos.json" : _companionLaneRepoPath;
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Staged vendor {org} -> {sfRef} in {repoPath}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _laneBaseline, $"Staged vendor {org} -> {sfRef} in {repoPath}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
@@ -678,7 +734,7 @@ namespace TacSim.UI
             _companionLaneDoc = updated;
             string packId = string.IsNullOrEmpty(_companionLanePackId) ? "tacsim.lane.ceres_phobos" : _companionLanePackId;
             string repoPath = string.IsNullOrEmpty(_companionLaneRepoPath) ? "lane/ceres_phobos.json" : _companionLaneRepoPath;
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Reassigned vendor #{vendorIndex} -> {sfRef}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _laneBaseline, $"Reassigned vendor #{vendorIndex} -> {sfRef}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
@@ -693,7 +749,7 @@ namespace TacSim.UI
             _companionLaneDoc = updated;
             string packId = string.IsNullOrEmpty(_companionLanePackId) ? "tacsim.lane.ceres_phobos" : _companionLanePackId;
             string repoPath = string.IsNullOrEmpty(_companionLaneRepoPath) ? "lane/ceres_phobos.json" : _companionLaneRepoPath;
-            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, $"Removed vendor #{vendorIndex} from {_companionPortId}.");
+            _onCommitCompanionDoc?.Invoke(packId, repoPath, updated, _laneBaseline, $"Removed vendor #{vendorIndex} from {_companionPortId}.");
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;

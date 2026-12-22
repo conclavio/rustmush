@@ -19,6 +19,10 @@ const TEST_TOKEN_3: &str = "size-budget-token-51-padding-for-32-bytes!";
 const TEST_TOKEN_4: &str = "rhai-guard-token-69-padding-for-32-bytes!!";
 const TEST_TOKEN_5: &str = "hardening-token-102-padding-for-32-bytes!!";
 const TEST_TOKEN_6: &str = "security-t12-token-padding-at-least-32-chr";
+const TEST_TOKEN_7: &str = "stale-base-token-44-padding-for-32-bytes!!";
+
+/// The text of `units/dray.json` on the temporary repository's `main`.
+const DRAY_ON_MAIN: &str = "{\n  \"label\": \"Dray\"\n}\n";
 
 fn make_signed_pack_json(id: &str, version: u32) -> String {
     let mut doc = json!({
@@ -56,7 +60,7 @@ impl TempGitRepo {
         std::fs::create_dir_all(dir.join("crates/mush-pixel/looks")).expect("mkdir looks");
         std::fs::write(
             dir.join("crates/tacsim/content/units/dray.json"),
-            "{\n  \"label\": \"Dray\"\n}\n",
+            DRAY_ON_MAIN,
         )
         .expect("write initial dray.json");
 
@@ -202,7 +206,7 @@ async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_com
             "title": "feat(content): upgrade Dray label",
             "dry_run": true,
             "files": [
-                { "path": "units/dray.json", "content": updated_dray }
+                { "path": "units/dray.json", "baseline_content": DRAY_ON_MAIN, "content": updated_dray }
             ]
         }))
         .send()
@@ -237,7 +241,7 @@ async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_com
             "body": "Authoring test from Content Studio.",
             "dry_run": false,
             "files": [
-                { "path": "units/dray.json", "content": updated_dray },
+                { "path": "units/dray.json", "baseline_content": DRAY_ON_MAIN, "content": updated_dray },
                 { "path": "crates/mush-pixel/looks/dray_mk2.json", "content": "{\"model\":\"freighter\"}\n" }
             ]
         }))
@@ -303,7 +307,11 @@ async fn content_pr_preflight_detects_clean_new_unchanged_upstream_drift_and_stu
             "body": "Station pass test.",
             "dry_run": false,
             "files": [
-                { "path": "units/dray.json", "content": "{\n  \"label\": \"Dray Branch\"\n}\n" }
+                {
+                    "path": "units/dray.json",
+                    "baseline_content": DRAY_ON_MAIN,
+                    "content": "{\n  \"label\": \"Dray Branch\"\n}\n"
+                }
             ]
         }))
         .send()
@@ -683,7 +691,8 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "ref={bad_ref}");
     }
 
-    // 2. Empty baseline_content does not trigger false upstream_drift
+    // 2. An empty baseline_content is no baseline, so an edit to a file on the base is reported
+    // rather than passed as clean (53a, B-054)
     let empty_base_pf = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
         .bearer_auth(TEST_TOKEN_5)
@@ -700,8 +709,14 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
         .expect("empty baseline pf");
     assert_eq!(empty_base_pf.status(), StatusCode::OK);
     let eb_json: Value = empty_base_pf.json().await.expect("eb json");
-    assert_eq!(eb_json["ok"], json!(true));
-    assert_eq!(eb_json["files"][0]["status"], json!("clean"));
+    assert_eq!(eb_json["ok"], json!(false));
+    assert_eq!(eb_json["has_conflicts"], json!(true));
+    assert_eq!(eb_json["files"][0]["status"], json!("upstream_drift"));
+    assert!(
+        eb_json["files"][0]["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("no baseline"))
+    );
 
     // 3. CRLF line endings normalize to LF before git commit so no \r lands in committed blobs,
     // and rapid duplicate slugs within the same second resolve to distinct branches!
@@ -715,7 +730,7 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
                 "branch_slug": "rapid-slug",
                 "title": format!("feat(content): rapid {i}\nsecond line"),
                 "dry_run": false,
-                "files": [{ "path": "units/dray.json", "content": crlf_dray }]
+                "files": [{ "path": "units/dray.json", "baseline_content": DRAY_ON_MAIN, "content": crlf_dray }]
             }))
             .send()
             .await
@@ -881,7 +896,11 @@ async fn content_pr_t12_rate_limits_short_token_semantic_preflight_concurrency_a
                 "base_branch": "main",
                 "title": format!("feat(content): {label}"),
                 "dry_run": false,
-                "files": [{ "path": "units/dray.json", "content": format!("{{\n  \"label\": \"{label}\"\n}}\n") }]
+                "files": [{
+                    "path": "units/dray.json",
+                    "baseline_content": DRAY_ON_MAIN,
+                    "content": format!("{{\n  \"label\": \"{label}\"\n}}\n")
+                }]
             })
         };
         let f1 = client
@@ -923,4 +942,243 @@ async fn content_pr_t12_rate_limits_short_token_semantic_preflight_concurrency_a
             .expect("oversized body");
         assert_eq!(cap_resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
+}
+
+/// 53a, B-044 and B-054: a submission is held to the comparison that the preflight shows, so an
+/// author who started from an older copy cannot take back what changed on the base since.
+#[tokio::test]
+async fn content_pr_refuses_a_stale_or_missing_baseline_instead_of_reverting_the_base() {
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_7.to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+
+    // The author loaded one row; main then gained a second.
+    let loaded = "{\n  \"rows\": [\"ore\"]\n}\n";
+    let on_main = "{\n  \"rows\": [\"ore\", \"water\"]\n}\n";
+    std::fs::create_dir_all(repo.dir.join("crates/tacsim/content/market")).expect("mkdir market");
+    std::fs::write(
+        repo.dir.join("crates/tacsim/content/market/goods.json"),
+        on_main,
+    )
+    .expect("write goods");
+    run_git(&repo.dir, &["add", "."]);
+    run_git(&repo.dir, &["commit", "-m", "add a goods row"]);
+
+    let edited = "{\n  \"rows\": [\"ore, refined\"]\n}\n";
+    let submit = |file: Value, dry_run: bool| {
+        client
+            .post(format!("http://{addr}/api/content-studio/pr"))
+            .bearer_auth(TEST_TOKEN_7)
+            .json(&json!({
+                "branch_slug": "goods-price",
+                "title": "feat(content): one price",
+                "dry_run": dry_run,
+                "files": [file]
+            }))
+            .send()
+    };
+    let path = "market/goods.json";
+    let stale_hash: String = Sha256::digest(b"{\"rows\":[\"ore\"]}")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    for (case, file, reason) in [
+        (
+            "an old text",
+            json!({ "path": path, "baseline_content": loaded, "content": edited }),
+            "changed since",
+        ),
+        (
+            "an old hash",
+            json!({ "path": path, "baseline_sha256": stale_hash, "content": edited }),
+            "changed since",
+        ),
+        (
+            "an older client",
+            json!({ "path": path, "content": edited }),
+            "no baseline",
+        ),
+    ] {
+        for dry_run in [true, false] {
+            let resp = submit(file.clone(), dry_run).await.expect("stale submit");
+            assert_eq!(
+                resp.status(),
+                StatusCode::CONFLICT,
+                "{case}, dry_run={dry_run}"
+            );
+            let body: Value = resp.json().await.expect("stale json");
+            let error = body["error"].as_str().expect("error text");
+            assert!(
+                error.contains("market/goods.json") && error.contains(reason),
+                "{case}: {error}"
+            );
+            // The author can go on from what the base has now without the server being rebuilt.
+            assert_eq!(body["files"][0]["base_content"], json!(on_main), "{case}");
+        }
+    }
+    assert_eq!(
+        run_git(&repo.dir, &["branch", "--list", "content-studio/*"]),
+        "",
+        "a refused submission leaves no branch"
+    );
+
+    // One request offers every text that the author has sent before; one of them is merged.
+    let merged_hash: String = Sha256::digest(b"{\"rows\":[\"ore\",\"water\"]}")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let other_hash = "0".repeat(64);
+    for (accepted, status) in [
+        (json!([other_hash, merged_hash]), StatusCode::OK),
+        (json!([other_hash]), StatusCode::CONFLICT),
+    ] {
+        let resp = submit(
+            json!({ "path": path, "accepted_sha256": accepted, "content": edited }),
+            true,
+        )
+        .await
+        .expect("accepted submit");
+        assert_eq!(resp.status(), status, "{accepted}");
+    }
+
+    // From the current text the same edit goes through, and a new file needs no baseline.
+    let fresh = submit(
+        json!({ "path": path, "baseline_content": on_main, "content": edited }),
+        false,
+    )
+    .await
+    .expect("fresh submit");
+    assert_eq!(fresh.status(), StatusCode::OK);
+    let new_file = submit(
+        json!({ "path": "market/new_goods.json", "content": edited }),
+        false,
+    )
+    .await
+    .expect("new file submit");
+    assert_eq!(new_file.status(), StatusCode::OK);
+}
+
+/// 53a, B-044: an edit of a file that the base branch has deleted or renamed since must not bring it
+/// back. A path that was never on the base stays a new file, also with a baseline: a live publish or
+/// an open pull request gives the client one.
+#[tokio::test]
+async fn content_pr_refuses_to_bring_back_a_file_deleted_on_the_base() {
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_7.to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+    let units = "crates/tacsim/content/units";
+    run_git(
+        &repo.dir,
+        &[
+            "mv",
+            &format!("{units}/dray.json"),
+            &format!("{units}/hauler.json"),
+        ],
+    );
+    run_git(&repo.dir, &["commit", "-m", "rename the dray"]);
+
+    let submit = |route: &str, path: &str, baseline: Option<&str>| {
+        client
+            .post(format!("http://{addr}/api/content-studio/{route}"))
+            .bearer_auth(TEST_TOKEN_7)
+            .json(&json!({
+                "branch_slug": "dray-label",
+                "title": "feat(content): one label",
+                "dry_run": true,
+                "files": [{
+                    "path": path,
+                    "baseline_content": baseline,
+                    "content": "{\n  \"label\": \"Dray II\"\n}\n"
+                }]
+            }))
+            .send()
+    };
+    let resp = submit("pr", "units/dray.json", Some(DRAY_ON_MAIN))
+        .await
+        .expect("deleted submit");
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let body: Value = resp.json().await.expect("deleted json");
+    let error = body["error"].as_str().expect("error text");
+    assert!(error.contains("deleted or renamed"), "{error}");
+    let resp = submit("preflight", "units/dray.json", Some(DRAY_ON_MAIN))
+        .await
+        .expect("deleted preflight");
+    let body: Value = resp.json().await.expect("preflight json");
+    assert_eq!(body["has_conflicts"], json!(true));
+    assert_eq!(body["files"][0]["status"], json!("upstream_drift"));
+    assert_eq!(body["files"][0]["upstream_exists"], json!(false));
+
+    for (path, baseline) in [
+        ("units/dray.json", None),
+        ("units/never_merged.json", Some(DRAY_ON_MAIN)),
+    ] {
+        let resp = submit("pr", path, baseline).await.expect("new submit");
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+    }
+
+    // A shallow clone has no history to look in, so it must not call the deleted file a new one.
+    run_git(&repo.dir, &["commit", "--allow-empty", "-m", "later work"]);
+    let head = run_git(&repo.dir, &["rev-parse", "HEAD"]);
+    std::fs::write(repo.dir.join(".git/shallow"), format!("{}\n", head.trim()))
+        .expect("make the clone shallow");
+    let resp = submit("pr", "units/dray.json", Some(DRAY_ON_MAIN))
+        .await
+        .expect("shallow submit");
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body: Value = resp.json().await.expect("shallow json");
+    let error = body["error"].as_str().expect("error text");
+    assert!(error.contains("full history"), "{error}");
+}
+
+/// A browser reads `10.0` as the number 10, so its baseline hash is over `10`. The same document and
+/// hash are pinned in `web/src/lib/content/workspace-pr.test.ts` and in Unity's
+/// `TacSimContentPrCoordinatorTests.cs`.
+#[tokio::test]
+async fn content_pr_takes_a_client_hash_of_whole_number_floats() {
+    const CLIENT_HASH: &str = "deb4a117b88c55182e3feea84bee06212918918f5b3355ce2b0a1c89a74490d2";
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_7.to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+
+    std::fs::write(
+        repo.dir.join("crates/tacsim/content/units/dray.json"),
+        "{ \"b\": [10.0, -0.5, 0.0, 12, 0.000063129, -1.5e-7, 2e22], \"a\": { \"9\": 1.25, \"10\": \"caf\u{e9}\" } }\n",
+    )
+    .expect("write floats");
+    run_git(&repo.dir, &["commit", "-am", "whole-number floats"]);
+
+    let resp = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth(TEST_TOKEN_7)
+        .json(&json!({
+            "branch_slug": "floats",
+            "dry_run": true,
+            "files": [{
+                "path": "units/dray.json",
+                "baseline_sha256": CLIENT_HASH,
+                "content": "{ \"b\": [11, -0.5, 0, 12, 0.000063129, -1.5e-7, 2e22], \"a\": { \"9\": 1.25, \"10\": \"caf\u{e9}\" } }\n"
+            }]
+        }))
+        .send()
+        .await
+        .expect("float submit");
+    assert_eq!(resp.status(), StatusCode::OK);
 }

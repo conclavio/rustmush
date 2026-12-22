@@ -35,7 +35,9 @@
 //!   does not know and a new decoder defaults one that is absent
 //!   (`#[serde(default)]`). No bump; re-record the golden set. A field whose
 //!   ABSENCE changes the old peer's behaviour is not additive: bump, and gate
-//!   the variant that carries it.
+//!   the variant that carries it. Neither is any field of a
+//!   `deny_unknown_fields` type, such as the invoke replies of `mush-proto`:
+//!   there the old decoder errors, which tears the link down.
 //! - **A removal waits one release.** The server at N+1 must still decode
 //!   everything an N gateway sends, and the golden suite decodes the previous
 //!   version's set in both directions, so a variant or field that is to go is

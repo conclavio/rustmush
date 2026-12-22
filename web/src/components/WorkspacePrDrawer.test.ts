@@ -164,7 +164,7 @@ describe("WorkspacePrDrawer component", () => {
 
     // Preview Server Diff (Dry Run) renders syntax-colored server diff
     await fireEvent.click(getByRole("button", { name: "Preview Server Diff (Dry Run)" }));
-    expect(submitPrSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(submitPrSpy).toHaveBeenCalledTimes(1));
     const prResult = await findByLabelText("Pull request submission result");
     expect(prResult.textContent).toContain("Server Dry-Run Diff");
     expect(prResult.textContent).toContain("neighborhood.vesta_outpost");
@@ -273,9 +273,11 @@ describe("WorkspacePrDrawer component", () => {
 
     // Second click confirms and submits BOTH main file and historical -v4 snapshot (B-117)
     await fireEvent.click(getByRole("button", { name: "Confirm Create Branch & Open PR" }));
-    expect(submitPrSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(submitPrSpy).toHaveBeenCalledTimes(1));
     const submitted = submitPrSpy.mock.calls[0]![1];
     expect(submitted.dry_run).toBe(false);
+    // B-044: the server refuses a stale base, so it is told what the edit started from.
+    expect(submitted.files[0].baseline_sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(submitted.files.map((f: { path: string }) => f.path)).toEqual([
       "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
       "crates/tacsim/content/atlas/neighborhood.ceres_freeport-v4.json",

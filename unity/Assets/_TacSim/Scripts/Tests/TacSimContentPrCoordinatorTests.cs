@@ -195,12 +195,17 @@ namespace TacSim.Tests
                 body: null,
                 baseBranch: "main",
                 dryRun: true,
+                unitPackBaseline: unitPack,
+                lookBaseline: null,
                 out string regSnippet);
             Assert.AreEqual("unit-line-tank-mk2", pairedReq.Str("branch_slug"));
             Assert.AreEqual(true, pairedReq.Bool("dry_run"));
             Assert.AreEqual(2, pairedReq["files"].Count);
             Assert.AreEqual("crates/tacsim/content/units/line_tank_mk2.json", pairedReq["files"][0].Str("path"));
             Assert.AreEqual("crates/mush-pixel/looks/line_tank_mk2.json", pairedReq["files"][1].Str("path"));
+            // The server refuses a file that is on the base branch and has no baseline.
+            Assert.AreEqual(pairedReq["files"][0].Str("content"), pairedReq["files"][0].Str("baseline_content"));
+            Assert.IsFalse(pairedReq["files"][1].ContainsKey("baseline_content"));
             Assert.That(regSnippet, Does.Contain("tacsim.pack.line_tank_mk2"));
             Assert.That(regSnippet, Does.Contain("units/line_tank_mk2.json"));
         }
@@ -259,7 +264,7 @@ namespace TacSim.Tests
                     Pack = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.relay.luna_ceres"",""version"":47,""requires"":[{""id"":""tacsim.lane.ceres_phobos"",""version"":56}]},""entries"":{""note"":""shipped""}}"),
                     Baseline = relayBase,
                 }
-            });
+            }, ws.RevisionOf("tacsim.lane.ceres_phobos"));
 
             var relay = ws.Get("tacsim.relay.luna_ceres");
             Assert.IsNotNull(relay);
@@ -313,6 +318,136 @@ namespace TacSim.Tests
             Assert.AreEqual("A", parsed.Verification.Grade);
             Assert.AreEqual(100, parsed.Verification.Score);
             Assert.AreEqual(8, parsed.Verification.BundleFingerprintHex.Length);
+        }
+
+        // --- 53a, unit CS.7: the workspace keeps the author's work ---
+
+        private static JsonNode PackDoc(string id, int version, string requires, string note = "")
+        {
+            return JsonNode.Parse($@"{{""manifest"":{{""id"":""{id}"",""version"":{version},""requires"":[{requires}],""digest"":""{new string('0', 64)}""}},""entries"":{{""note"":""{note}""}}}}");
+        }
+
+        private static string Pin(string id, int version) => $@"{{""id"":""{id}"",""version"":{version}}}";
+
+        private static CascadePackEntry Cascade(JsonNode pack, JsonNode baseline, string digest)
+        {
+            string id = pack["manifest"].Str("id");
+            return new CascadePackEntry { Id = id, RepoPath = $"cast/{id}.json", Digest = digest, Pack = pack, Baseline = baseline };
+        }
+
+        [Test]
+        public void B044_PrSubmissionSendsTheBaselineAndTheOfflineBundleDoesNot()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            // `content_pr_takes_a_client_hash_of_whole_number_floats` in crates/mush-net-web/tests holds
+            // the server to this same document and hash.
+            var doc = JsonNode.Parse(@"{ ""b"": [10.0, -0.5, 0.0, 12, 0.000063129, -1.5e-7, 2e22], ""a"": { ""9"": 1.25, ""10"": ""caf\u00e9"" } }");
+            ws.StageEdit("tacsim.pack.dray", "units/dray.json", doc, JsonNode.Parse(@"{""label"":""Dray Mk2""}"));
+            var file = TacSimContentPrCoordinator.BuildPrRequestPayload(ws, "dray", "t", "b", "main", dryRun: false)["files"][0];
+            Assert.AreEqual("crates/tacsim/content/units/dray.json", file.Str("path"));
+            Assert.AreEqual("deb4a117b88c55182e3feea84bee06212918918f5b3355ce2b0a1c89a74490d2", file.Str("baseline_sha256"));
+            Assert.That(file.Str("content"), Does.Contain("Dray Mk2"));
+
+            string bundle = TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, "dray", "t", "b", "main");
+            Assert.That(bundle, Does.Not.Contain("baseline_sha256"));
+            Assert.That(bundle, Does.Contain("Dray Mk2"));
+        }
+
+        [Test]
+        public void B046_SnapshotOfMoreThan32FilesIsRestored()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            for (int i = 0; i < 40; i++)
+                ws.StageEdit($"tacsim.pack.p{i}", $"units/p{i}.json", JsonNode.Parse(@"{""n"":0}"), JsonNode.Parse(@"{""n"":1}"));
+            var restored = new ContentWorkspaceChangeSet();
+            Assert.IsTrue(restored.ImportSnapshotJson(ws.ExportSnapshotJson(), out int count, out string error), error);
+            Assert.AreEqual(40, count);
+            Assert.AreEqual(ws.ExportSnapshotJson(), restored.ExportSnapshotJson());
+        }
+
+        [Test]
+        public void B047_SecondCascadeKeepsThePinsOfTheFirst()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var dep = PackDoc("dep", 1, Pin("left", 1) + "," + Pin("right", 1));
+            ws.StageEdit("left", "atlas/left.json", PackDoc("left", 1, ""), PackDoc("left", 2, ""));
+            ws.StageEdit("right", "atlas/right.json", PackDoc("right", 1, ""), PackDoc("right", 2, ""));
+            ws.MarkChecked("left", "atlas/left.json", PackDoc("left", 2, ""), "l", null,
+                new[] { Cascade(PackDoc("dep", 2, Pin("left", 2) + "," + Pin("right", 1)), dep, "d1") }, ws.RevisionOf("left"));
+            // The server knows only the shipped text, so its second answer still has the old `left` pin.
+            ws.MarkChecked("right", "atlas/right.json", PackDoc("right", 2, ""), "r", null,
+                new[] { Cascade(PackDoc("dep", 2, Pin("left", 1) + "," + Pin("right", 2)), dep, "d2") }, ws.RevisionOf("right"));
+
+            var manifest = ws.Get("dep").CurrentDoc["manifest"];
+            Assert.AreEqual(2, manifest["requires"][0].Int("version"));
+            Assert.AreEqual(2, manifest["requires"][1].Int("version"));
+            Assert.AreEqual(2, manifest.Int("version"));
+            Assert.IsFalse(ws.Get("dep").IsChecked, "No server has signed this text yet.");
+        }
+
+        [Test]
+        public void B047_RaisedVersionIsCarriedToTheStagedPacksThatPinIt()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("root", "atlas/root.json", PackDoc("root", 1, ""), PackDoc("root", 2, ""));
+            ws.StageEdit("top", "cast/top.json", PackDoc("top", 5, Pin("mid", 1)), PackDoc("top", 5, Pin("mid", 1), "author's text"));
+            ws.MarkChecked("root", "atlas/root.json", PackDoc("root", 2, ""), "r", null,
+                new[] { Cascade(PackDoc("mid", 2, Pin("root", 2)), PackDoc("mid", 1, Pin("root", 1)), "m") }, ws.RevisionOf("root"));
+
+            Assert.IsTrue(ws.Get("mid").IsChecked);
+            var top = ws.Get("top");
+            Assert.AreEqual(6, top.CurrentDoc["manifest"].Int("version"));
+            Assert.AreEqual(2, top.CurrentDoc["manifest"]["requires"][0].Int("version"));
+            Assert.AreEqual("author's text", top.CurrentDoc["entries"].Str("note"));
+            Assert.IsFalse(top.IsChecked);
+        }
+
+        [Test]
+        public void B047_ARequirementTheAuthorTookOutIsNotBroughtBack()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var dep = PackDoc("dep", 1, Pin("left", 1) + "," + Pin("right", 1));
+            ws.StageEdit("dep", "cast/dep.json", dep, PackDoc("dep", 2, Pin("right", 1), "left is gone"));
+            ws.StageEdit("left", "atlas/left.json", PackDoc("left", 1, ""), PackDoc("left", 2, ""));
+            string before = ws.Get("dep").CurrentDoc.ToJson();
+            ws.MarkChecked("left", "atlas/left.json", PackDoc("left", 2, ""), "l", null,
+                new[] { Cascade(PackDoc("dep", 2, Pin("left", 2) + "," + Pin("right", 1)), dep, "d1") }, ws.RevisionOf("left"));
+            Assert.AreEqual(before, ws.Get("dep").CurrentDoc.ToJson());
+        }
+
+        [Test]
+        public void B044_KeptCopyIsNamedAfterItsTextAndAPinRaisesAboveTheLiveVersion()
+        {
+            // Version 5 is in the repository, and version 6 was published live and never merged.
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("dep", "cast/dep.json", PackDoc("dep", 5, Pin("left", 1)), PackDoc("dep", 6, Pin("left", 1)), 6);
+            ws.SetPreserveHistorical("dep", true);
+            var files = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main")["files"];
+            Assert.AreEqual("crates/tacsim/content/cast/dep-v5.json", files[1].Str("path"));
+            Assert.AreEqual("crates/tacsim/content/cast/dep-v5.json", TacSimContentPrCoordinator.BuildStagedPrFiles(ws.GetAllFiles())[1].path);
+
+            ws.StageEdit("left", "atlas/left.json", PackDoc("left", 1, ""), PackDoc("left", 2, ""));
+            ws.MarkChecked("left", "atlas/left.json", PackDoc("left", 2, ""), "l", null, null, ws.RevisionOf("left"));
+            Assert.AreEqual(7, ws.Get("dep").CurrentDoc["manifest"].Int("version"));
+        }
+
+        [Test]
+        public void B048_AnswerToAnOlderTextIsDropped()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var baseline = PackDoc("a", 1, "", "loaded");
+            ws.StageEdit("a", "units/a.json", baseline, PackDoc("a", 2, "", "first"));
+            long sent = ws.RevisionOf("a");
+            ws.StageEdit("a", "units/a.json", baseline, PackDoc("a", 2, "", "second"));
+
+            Assert.IsFalse(ws.MarkChecked("a", "units/a.json", PackDoc("a", 2, "", "first"), "old", null, null, sent));
+            Assert.IsFalse(ws.MarkPublished("a", PackDoc("a", 2, "", "first"), sent));
+            Assert.AreEqual("second", ws.Get("a").CurrentDoc["entries"].Str("note"));
+            Assert.IsFalse(ws.Get("a").IsChecked);
+            Assert.IsFalse(ws.Get("a").IsPublished);
+
+            Assert.IsTrue(ws.MarkChecked("a", "units/a.json", PackDoc("a", 2, "", "second"), "new", null, null, ws.RevisionOf("a")));
+            Assert.IsTrue(ws.Get("a").IsChecked);
         }
     }
 }

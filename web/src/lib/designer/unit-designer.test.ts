@@ -136,7 +136,7 @@ describe("the unit designer's engine (doc 31 cut UD.2)", () => {
     expect(look.text).toContain('\n  "units": [');
   });
 
-  it("edits sensor and compute-core components and builds paired source-tree PR payloads", () => {
+  it("edits sensor and compute-core components and builds paired source-tree PR payloads", async () => {
     let d = tank();
     const initialSensors = sensorComponents(d);
     const initialCores = coreComponents(d);
@@ -158,7 +158,7 @@ describe("the unit designer's engine (doc 31 cut UD.2)", () => {
     expect(summary.registrationSnippet).toContain("units/line_tank_mk2.json");
     expect(summary.registrationSnippet).toContain("tacsim.pack.line_tank_mk2");
 
-    const req = buildDesignPrRequest(d, pack, { dryRun: true, baseBranch: "main" });
+    const req = await buildDesignPrRequest(d, pack, { dryRun: true, baseBranch: "main" });
     expect(req.dry_run).toBe(true);
     expect(req.branch_slug).toBe("unit-line-tank-mk2");
     expect(req.files.map((f) => f.path)).toEqual([

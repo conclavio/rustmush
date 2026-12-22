@@ -305,6 +305,8 @@ namespace TacSim.UI
 
             if (dag.CyclePackIds.Count > 0)
                 AddGate(report, "dag", "Dependencies", "block", $"Circular manifest dependency detected ({string.Join(", ", dag.CyclePackIds)}).");
+            else if (StagedDriftDetail(dag, out string driftDetail))
+                AddGate(report, "dag", "Dependencies", "block", driftDetail);
             else if (dag.DriftCount > 0 || dag.MissingCount > 0)
                 AddGate(report, "dag", "Dependencies", "warn", $"{dag.DriftCount} drifted pin(s), {dag.MissingCount} missing dependency ref(s).");
             else
@@ -914,6 +916,26 @@ namespace TacSim.UI
             }
             string s = sb.ToString().Trim('-');
             return string.IsNullOrEmpty(s) ? "content-update" : s;
+        }
+
+        /// <summary>
+        /// Name the pins that miss the version of a pack staged beside them. They would put two files
+        /// that contradict each other into one pull request.
+        /// </summary>
+        private static bool StagedDriftDetail(StudioPackDependencyDagReport dag, out string detail)
+        {
+            var staged = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < dag.Nodes.Count; i++)
+                if (dag.Nodes[i].Staged) staged.Add(dag.Nodes[i].Id);
+            var drifts = new List<string>();
+            for (int i = 0; i < dag.Edges.Count; i++)
+            {
+                var e = dag.Edges[i];
+                if (e.Status == DependencyEdgeStatus.VersionDrift && staged.Contains(e.ToPackId))
+                    drifts.Add($"{e.FromPackId} pins {e.ToPackId}@{e.RequiredVersion}, staged is {e.ActualVersion}");
+            }
+            detail = $"{drifts.Count} pin(s) do not match the staged version: {string.Join("; ", drifts)}. Run Check & Sign All.";
+            return drifts.Count > 0;
         }
 
         private static void AddGate(StudioPrReadinessReport rep, string id, string label, string status, string detail)
