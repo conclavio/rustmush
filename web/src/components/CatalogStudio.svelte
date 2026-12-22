@@ -158,9 +158,9 @@
     WEAPON_ROLE_PRESETS,
     analyzeWeaponThermalEnvelope,
     applyWeaponRolePreset,
-    autoTuneWeaponThermalEnvelope,
     compareWeaponDefs,
   } from "$lib/content/weapon-compare";
+  import { layGunCatalog } from "$lib/content/shipped-guns";
   import {
     analyzeMindScript,
     auditMindCallGraph,
@@ -232,6 +232,10 @@
   let spaceOrdnanceCopyNote = $state<string>("");
   let economyNetworkCopyNote = $state<string>("");
 
+  // Shipped packs, then the staged ones, then the open document.
+  const gunCatalog = $derived(
+    layGunCatalog([...stagedFiles.map((f) => f.currentDoc), documentJson]),
+  );
   const catalogWeaponArsenal = $derived.by(() => {
     const packs: GroundWeaponCatalogPackInput[] = [];
     let activeManifestId = "";
@@ -252,7 +256,7 @@
       }
       packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
     }
-    return packs.length > 0 ? auditCatalogWeaponArsenal(packs) : null;
+    return packs.length > 0 ? auditCatalogWeaponArsenal(packs, [], gunCatalog) : null;
   });
 
   async function copyWeaponArsenalMarkdown(): Promise<void> {
@@ -668,8 +672,8 @@
             {@const ballistics = computeWeaponBallistics(def as JsonValue)}
             {@const cone = computeDispersionConeGeometry(ballistics, 460, 136)}
             {@const rawBands = Array.isArray(def.bands) ? (def.bands as Array<Record<string, unknown>>) : []}
-            {@const weaponAudit = auditGroundWeaponDef(def as JsonValue)}
-            {@const weaponPackReadiness = documentJson ? analyzeGroundWeaponPackReadiness(documentJson) : null}
+            {@const weaponAudit = auditGroundWeaponDef(def as JsonValue, activeRuleEntry.id, gunCatalog)}
+            {@const weaponPackReadiness = documentJson ? analyzeGroundWeaponPackReadiness(documentJson, [], gunCatalog) : null}
             {@const weaponCompare = compareWeaponDefs(
               def as JsonValue,
               String(def.label ?? activeRuleEntry.id),
@@ -680,6 +684,8 @@
             {@const thermalEnv = analyzeWeaponThermalEnvelope(
               def as JsonValue,
               weaponCompareTargetWidthM,
+              activeRuleEntry.id,
+              gunCatalog,
             )}
             <div class="preset-bar" data-testid="weapon-preset-bar">
               <label class="inline-num">
@@ -1049,7 +1055,7 @@
                       data-testid="weapon-heal-arsenal-btn"
                       onclick={() => {
                         if (!documentJson) return;
-                        const res = healGroundWeaponPack(documentJson);
+                        const res = healGroundWeaponPack(documentJson, [], gunCatalog);
                         if (res.changed) onChange(res.doc);
                       }}
                     >
@@ -1106,7 +1112,7 @@
                   Flight @ 600m: {weaponAudit.flightTime600mS !== null ? `${weaponAudit.flightTime600mS}s` : "n/a"}
                 </span>
                 <span class="band-pill">
-                  Thermal: {weaponAudit.heatPerPull} heat/pull · {weaponAudit.shotsToLockout !== null ? `${weaponAudit.shotsToLockout} shots to 60 ceiling` : "cold"}
+                  Thermal: {weaponAudit.heatPerPull} heat/pull · {weaponAudit.shotsToLockout !== null ? `${weaponAudit.shotsToLockout} shots to ${weaponAudit.heatCeiling} ceiling` : "cold"}
                 </span>
               </div>
               {#each weaponAudit.findings as wf, wIdx (`${wf.code}-${wIdx}`)}
@@ -1126,7 +1132,7 @@
                         {/each}
                       </optgroup>
                     {/if}
-                    <optgroup label="Doc 49 Benchmarks">
+                    <optgroup label="Shipped Benchmarks">
                       {#each SHIPPED_WEAPON_BENCHMARKS as bm (bm.id)}
                         <option value={bm.id}>{bm.label}</option>
                       {/each}
@@ -1206,49 +1212,13 @@
                 <strong>
                   Thermal Duty-Cycle &amp; Role Envelope — Grade {thermalEnv.balanceGrade} ({thermalEnv.balanceScore}%) · {thermalEnv.thermalStatus}
                 </strong>
-                {#if thermalEnv.needsThermalTuning && documentJson}
-                  <div class="head-actions">
-                    <button
-                      type="button"
-                      class="small-btn"
-                      data-testid="weapon-tune-heat-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = autoTuneWeaponThermalEnvelope(
-                          documentJson,
-                          activeRuleEntry.id,
-                          "preserve_cadence",
-                        );
-                        if (res.tuned) onChange(res.doc);
-                      }}
-                    >
-                      Auto-Tune Heat
-                    </button>
-                    <button
-                      type="button"
-                      class="small-btn"
-                      data-testid="weapon-tune-cadence-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = autoTuneWeaponThermalEnvelope(
-                          documentJson,
-                          activeRuleEntry.id,
-                          "preserve_heat_per_shot",
-                        );
-                        if (res.tuned) onChange(res.doc);
-                      }}
-                    >
-                      Auto-Tune Cycle
-                    </button>
-                  </div>
-                {/if}
               </div>
               <div class="band-list">
                 <span class="band-pill">
-                  Duty Cycle: {thermalEnv.thermalDutyCyclePct}% ({thermalEnv.sustainedRoundsPerMin}/{thermalEnv.theoreticalRoundsPerMin} rds/min · {thermalEnv.overheatLockoutsPerMin} lockout{thermalEnv.overheatLockoutsPerMin === 1 ? "" : "s"}/min)
+                  First Minute From Cold: {thermalEnv.thermalDutyCyclePct}% ({thermalEnv.sustainedRoundsPerMin}/{thermalEnv.theoreticalRoundsPerMin} rds/min · {thermalEnv.overheatLockoutsPerMin} lockout{thermalEnv.overheatLockoutsPerMin === 1 ? "" : "s"}/min)
                 </span>
                 <span class="band-pill">
-                  Peak Heat: {thermalEnv.peakHeat}/60
+                  Peak Heat: {thermalEnv.peakHeat}/{thermalEnv.heatCeiling} · cools {thermalEnv.heatDissipationPerS}/s{thermalEnv.heatBudgetUnitId ? ` on ${thermalEnv.heatBudgetUnitId}` : ""}
                 </span>
                 <span class="band-pill">
                   Sustained Throughput: {thermalEnv.compositeEffectiveHitsPerMin} hits/min (opt {thermalEnv.optimalRangeM}m)
@@ -2462,7 +2432,7 @@
                         Flip Laser to Defense
                       </button>
                     {/if}
-                    {#if fitAudit.findings.length > 0}
+                    {#if fitAudit.findings.some((f) => f.severity === "error")}
                       <button
                         type="button"
                         class="mini-btn"

@@ -6,6 +6,7 @@ import {
   computeWeaponBallistics,
   updateRulesPackEntryDef,
 } from "./catalog-editor";
+import { SHIPPED_GUNS, gunHeatBudget, type GunCatalog } from "./shipped-guns";
 
 export interface WeaponRolePreset {
   id: string;
@@ -15,9 +16,13 @@ export interface WeaponRolePreset {
   burstRounds: number;
   muzzleSpeedCms: number;
   heatPerShot: number;
+  /** Taken when the gun's own ammunition is of the other delivery. */
+  ammunition: string;
   bands: Array<{ maxRangeM: number; dispersionMrad: number }>;
 }
 
+/** A direct-fire preset makes no heat: the loader refuses a unit that mounts a gun with heat and
+ * has no `heat_max`, and most units have none. */
 export const WEAPON_ROLE_PRESETS: ReadonlyArray<WeaponRolePreset> = [
   {
     id: "tank_cannon",
@@ -26,7 +31,8 @@ export const WEAPON_ROLE_PRESETS: ReadonlyArray<WeaponRolePreset> = [
     cycleMs: 10000,
     burstRounds: 1,
     muzzleSpeedCms: 140000,
-    heatPerShot: 14,
+    heatPerShot: 0,
+    ammunition: "tacsim.ammunition.he_105",
     bands: [
       { maxRangeM: 400, dispersionMrad: 2 },
       { maxRangeM: 1400, dispersionMrad: 5 },
@@ -40,7 +46,8 @@ export const WEAPON_ROLE_PRESETS: ReadonlyArray<WeaponRolePreset> = [
     cycleMs: 5000,
     burstRounds: 4,
     muzzleSpeedCms: 110000,
-    heatPerShot: 8,
+    heatPerShot: 0,
+    ammunition: "tacsim.ammunition.ap_30",
     bands: [
       { maxRangeM: 500, dispersionMrad: 4 },
       { maxRangeM: 1200, dispersionMrad: 8 },
@@ -55,6 +62,7 @@ export const WEAPON_ROLE_PRESETS: ReadonlyArray<WeaponRolePreset> = [
     burstRounds: 1,
     muzzleSpeedCms: 0,
     heatPerShot: 22,
+    ammunition: "tacsim.ammunition.laser_charge",
     bands: [
       { maxRangeM: 600, dispersionMrad: 1 },
       { maxRangeM: 1500, dispersionMrad: 3 },
@@ -68,7 +76,8 @@ export const WEAPON_ROLE_PRESETS: ReadonlyArray<WeaponRolePreset> = [
     cycleMs: 15000,
     burstRounds: 1,
     muzzleSpeedCms: 240000,
-    heatPerShot: 28,
+    heatPerShot: 0,
+    ammunition: "tacsim.ammunition.he_105",
     bands: [
       { maxRangeM: 1000, dispersionMrad: 1 },
       { maxRangeM: 2200, dispersionMrad: 2 },
@@ -82,7 +91,8 @@ export const WEAPON_ROLE_PRESETS: ReadonlyArray<WeaponRolePreset> = [
     cycleMs: 5000,
     burstRounds: 6,
     muzzleSpeedCms: 85000,
-    heatPerShot: 3,
+    heatPerShot: 0,
+    ammunition: "tacsim.ammunition.ball_762",
     bands: [
       { maxRangeM: 300, dispersionMrad: 6 },
       { maxRangeM: 800, dispersionMrad: 12 },
@@ -90,73 +100,16 @@ export const WEAPON_ROLE_PRESETS: ReadonlyArray<WeaponRolePreset> = [
   },
 ];
 
-export const SHIPPED_WEAPON_BENCHMARKS: ReadonlyArray<WeaponRolePreset> = [
-  {
-    id: "tacsim.weapon.cannon_105",
-    label: "105 mm Cannon (Doc 49)",
-    delivery: "direct",
-    cycleMs: 10000,
-    burstRounds: 1,
-    muzzleSpeedCms: 140000,
-    heatPerShot: 14,
-    bands: [
-      { maxRangeM: 1000, dispersionMrad: 2 },
-      { maxRangeM: 2000, dispersionMrad: 6 },
-    ],
-  },
-  {
-    id: "tacsim.weapon.autocannon_30",
-    label: "30 mm Autocannon (Doc 49)",
-    delivery: "direct",
-    cycleMs: 5000,
-    burstRounds: 3,
-    muzzleSpeedCms: 110000,
-    heatPerShot: 6,
-    bands: [
-      { maxRangeM: 800, dispersionMrad: 5 },
-      { maxRangeM: 1500, dispersionMrad: 10 },
-    ],
-  },
-  {
-    id: "tacsim.weapon.laser_mk1",
-    label: "Pulse Laser Mk1 (Doc 49)",
-    delivery: "beam",
-    cycleMs: 5000,
-    burstRounds: 1,
-    muzzleSpeedCms: 0,
-    heatPerShot: 20,
-    bands: [
-      { maxRangeM: 1200, dispersionMrad: 2 },
-      { maxRangeM: 2400, dispersionMrad: 4 },
-    ],
-  },
-  {
-    id: "tacsim.weapon.mg_coax",
-    label: "Coaxial MG (Doc 49)",
-    delivery: "direct",
-    cycleMs: 5000,
-    burstRounds: 6,
-    muzzleSpeedCms: 85000,
-    heatPerShot: 2,
-    bands: [
-      { maxRangeM: 400, dispersionMrad: 8 },
-      { maxRangeM: 800, dispersionMrad: 16 },
-    ],
-  },
-  {
-    id: "tacsim.weapon.missile_lr",
-    label: "Long-Range Missile (Doc 49)",
-    delivery: "direct",
-    cycleMs: 30000,
-    burstRounds: 1,
-    muzzleSpeedCms: 60000,
-    heatPerShot: 0,
-    bands: [
-      { maxRangeM: 600, dispersionMrad: 12 },
-      { maxRangeM: 3000, dispersionMrad: 2 },
-    ],
-  },
-];
+export interface WeaponBenchmark {
+  id: string;
+  label: string;
+  def: JsonValue;
+}
+
+/** The shipped guns, read from their packs. */
+export const SHIPPED_WEAPON_BENCHMARKS: ReadonlyArray<WeaponBenchmark> = [...SHIPPED_GUNS.guns].map(
+  ([id, { def }]) => ({ id, label: String(def.label ?? id), def: def as JsonValue }),
+);
 
 export interface WeaponCurveSample {
   rangeM: number;
@@ -188,22 +141,12 @@ export interface WeaponComparisonReport {
   samples: WeaponCurveSample[];
 }
 
-function presetToDef(preset: WeaponRolePreset): Record<string, unknown> {
-  return {
-    label: preset.label,
-    delivery: preset.delivery,
-    cycle_ms: preset.cycleMs,
-    burst_rounds: preset.burstRounds,
-    muzzle_speed_cms: preset.muzzleSpeedCms,
-    heat_per_shot: preset.heatPerShot,
-    bands: preset.bands.map((b) => ({
-      max_range_cm: Math.round(b.maxRangeM * 100),
-      dispersion_mrad: b.dispersionMrad,
-    })),
-  };
+function isBeamAmmunition(id: unknown): boolean {
+  return SHIPPED_GUNS.ammunition.get(String(id ?? "").trim())?.def.penetration_class === "beam";
 }
 
-/** Apply a Doc 49 legal role preset to a weapon entry in a rules pack (preserving id/label/ammunition). */
+/** Apply a Doc 49 legal role preset to a weapon entry in a rules pack . The id, the label and
+ * ammunition that suits the preset's delivery stay. */
 export function applyWeaponRolePreset(
   doc: JsonValue,
   entryId: string,
@@ -224,6 +167,10 @@ export function applyWeaponRolePreset(
     burst_rounds: preset.burstRounds,
     muzzle_speed_cms: preset.muzzleSpeedCms,
     heat_per_shot: preset.heatPerShot,
+    ammunition:
+      isBeamAmmunition(prevDef.ammunition) === (preset.delivery === "beam")
+        ? prevDef.ammunition
+        : preset.ammunition,
     bands: preset.bands.map((b) => ({
       max_range_cm: Math.round(b.maxRangeM * 100),
       dispersion_mrad: b.dispersionMrad,
@@ -279,7 +226,7 @@ export function compareWeaponDefs(
     const bench =
       SHIPPED_WEAPON_BENCHMARKS.find((b) => b.id === compareTargetId) ??
       SHIPPED_WEAPON_BENCHMARKS[0]!;
-    rightDef = presetToDef(bench) as JsonValue;
+    rightDef = bench.def;
     rightLabel = bench.label;
   }
 
@@ -338,13 +285,10 @@ export function compareWeaponDefs(
   };
 }
 
-export const WEAPON_THERMAL_CEILING_HEAT = 60;
-export const WEAPON_THERMAL_DISSIPATION_PER_MIN = 120;
 export const WEAPON_THERMAL_CANONICAL_RANGES_M: readonly number[] = [250, 500, 1000, 1500, 2000];
 
 export type WeaponThermalStatus = "sustainable" | "throttled" | "lockout";
 export type WeaponThermalGrade = "A" | "B" | "C" | "D" | "F";
-export type WeaponThermalTuneMode = "preserve_cadence" | "preserve_heat_per_shot";
 
 export interface WeaponRangeThroughputSample {
   rangeM: number;
@@ -370,6 +314,10 @@ export interface WeaponThermalEnvelopeReport {
   burstRounds: number;
   heatPerShot: number;
   heatPerPull: number;
+  /** The ceiling and cooling of the unit the heat is judged against, and that unit's id. */
+  heatCeiling: number;
+  heatDissipationPerS: number;
+  heatBudgetUnitId: string;
   maxRangeM: number;
   theoreticalPullsPerMin: number;
   theoreticalRoundsPerMin: number;
@@ -389,19 +337,6 @@ export interface WeaponThermalEnvelopeReport {
   throughputRatioVsPeerPct: number;
   balanceScore: number;
   balanceGrade: WeaponThermalGrade;
-  needsThermalTuning: boolean;
-}
-
-export interface WeaponThermalTuneResult {
-  doc: JsonValue;
-  tuned: boolean;
-  mode: WeaponThermalTuneMode;
-  previousHeatPerShot: number;
-  nextHeatPerShot: number;
-  previousCycleMs: number;
-  nextCycleMs: number;
-  dutyCycleBeforePct: number;
-  dutyCycleAfterPct: number;
 }
 
 function roundAwayFromZeroWeapon(val: number): number {
@@ -420,28 +355,22 @@ function compareOrdinalWeapon(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-interface CoreThermalSim {
-  delivery: "direct" | "beam";
-  cycleMs: number;
-  burstRounds: number;
-  heatPerShot: number;
-  heatPerPull: number;
-  maxRangeM: number;
-  theoreticalPullsPerMin: number;
-  theoreticalRoundsPerMin: number;
-  sustainedPullsPerMin: number;
-  sustainedRoundsPerMin: number;
-  thermalDutyCyclePct: number;
-  overheatLockoutsPerMin: number;
-  peakHeat: number;
-  singlePullLockout: boolean;
-  thermalStatus: WeaponThermalStatus;
-  optimalRangeM: number;
-  compositeEffectiveHitsPerMin: number;
-  rangeSamples: WeaponRangeThroughputSample[];
-}
+type CoreThermalSim = Omit<
+  WeaponThermalEnvelopeReport,
+  | "peers"
+  | "closestBenchmarkId"
+  | "closestBenchmarkLabel"
+  | "throughputRatioVsPeerPct"
+  | "balanceScore"
+  | "balanceGrade"
+>;
 
-function simulateCoreThermalEnvelope(def: JsonValue, targetWidthM: number): CoreThermalSim {
+function simulateCoreThermalEnvelope(
+  def: JsonValue,
+  targetWidthM: number,
+  gunId: string,
+  guns: GunCatalog,
+): CoreThermalSim {
   const obj =
     def && typeof def === "object" && !Array.isArray(def)
       ? (def as Record<string, unknown>)
@@ -454,11 +383,15 @@ function simulateCoreThermalEnvelope(def: JsonValue, targetWidthM: number): Core
   const burstRounds = Number.isFinite(rawBurst) && rawBurst > 0 ? roundAwayFromZeroWeapon(rawBurst) : 1;
   const rawHeat = Number(obj.heat_per_shot ?? 0);
   const heatPerShot = Number.isFinite(rawHeat) && rawHeat >= 0 ? roundAwayFromZeroWeapon(rawHeat) : 0;
-  const heatPerPull = heatPerShot * burstRounds;
+  // One trigger pull adds `heat_per_shot` once, whatever the burst: `arena/heat.rs`.
+  const heatPerPull = heatPerShot;
+  const budget = gunHeatBudget(gunId, guns);
+  // Heat in thousandths, so a rate per second is a rate per millisecond.
+  const coolingPerMs = budget.dissipationPerS;
 
   const simCycleMs = Math.max(500, cycleMs);
   const windowMs = 60_000;
-  const ceilingM = WEAPON_THERMAL_CEILING_HEAT * 1000;
+  const ceilingM = budget.heatMax * 1000;
   const heatPerPullM = heatPerPull * 1000;
 
   const theoreticalPullsPerMin = Math.floor((windowMs - 1) / simCycleMs) + 1;
@@ -477,13 +410,14 @@ function simulateCoreThermalEnvelope(def: JsonValue, targetWidthM: number): Core
         heatM += heatPerPullM;
         if (heatM > peakHeatM) peakHeatM = heatM;
         tMs += simCycleMs;
-        heatM = Math.max(0, heatM - simCycleMs * 2);
+        heatM = Math.max(0, heatM - simCycleMs * coolingPerMs);
       } else {
         overheatLockouts += 1;
+        if (coolingPerMs <= 0) break;
         const excessM = heatM + heatPerPullM - ceilingM;
-        const waitMs = Math.floor((excessM + 1) / 2);
+        const waitMs = Math.ceil(excessM / coolingPerMs);
         tMs += waitMs;
-        heatM = Math.max(0, heatM - waitMs * 2);
+        heatM = Math.max(0, heatM - waitMs * coolingPerMs);
       }
     }
   }
@@ -534,6 +468,9 @@ function simulateCoreThermalEnvelope(def: JsonValue, targetWidthM: number): Core
     burstRounds,
     heatPerShot,
     heatPerPull,
+    heatCeiling: budget.heatMax,
+    heatDissipationPerS: budget.dissipationPerS,
+    heatBudgetUnitId: budget.unitId,
     maxRangeM,
     theoreticalPullsPerMin,
     theoreticalRoundsPerMin,
@@ -551,19 +488,22 @@ function simulateCoreThermalEnvelope(def: JsonValue, targetWidthM: number): Core
 }
 
 /**
- * Simulate 60-second discrete thermal duty cycle, multi-range effective hit throughput,
- * and 5-benchmark Doc 49 role peer comparison for a ground weapon definition.
+ * Simulate the thermal duty cycle of a cold gun's first 60 seconds, multi-range effective hit throughput,
+ * and a comparison with the shipped guns. `gunId` finds the units that mount the gun, for their
+ * heat ceiling and cooling. A gun that locks out now and then is not at fault: the shipped laser
+ * is meant to.
  */
 export function analyzeWeaponThermalEnvelope(
   def: JsonValue,
   targetWidthM = 3.5,
+  gunId = "",
+  guns: GunCatalog = SHIPPED_GUNS,
 ): WeaponThermalEnvelopeReport {
-  const sim = simulateCoreThermalEnvelope(def, targetWidthM);
+  const sim = simulateCoreThermalEnvelope(def, targetWidthM, gunId, guns);
   const peers: WeaponBenchmarkPeerRow[] = [];
 
   for (const bench of SHIPPED_WEAPON_BENCHMARKS) {
-    const bDef = presetToDef(bench) as JsonValue;
-    const bSim = simulateCoreThermalEnvelope(bDef, targetWidthM);
+    const bSim = simulateCoreThermalEnvelope(bench.def, targetWidthM, bench.id, SHIPPED_GUNS);
     const deliveryPenalty = bSim.delivery === sim.delivery ? 0 : 1.0;
     const rangeDiff = Math.abs(sim.maxRangeM - bSim.maxRangeM) / 1000.0;
     const burstDiff = Math.abs(sim.burstRounds - bSim.burstRounds) / 4.0;
@@ -592,11 +532,7 @@ export function analyzeWeaponThermalEnvelope(
       : 100;
 
   let penalty = 0;
-  if (sim.singlePullLockout) {
-    penalty += 50;
-  } else if (sim.thermalDutyCyclePct < 100) {
-    penalty += Math.min(35, roundAwayFromZeroWeapon((100 - sim.thermalDutyCyclePct) * 0.5));
-  }
+  if (sim.singlePullLockout) penalty += 50;
   if (sim.cycleMs < 5000) penalty += 25;
   if (sim.maxRangeM <= 0) penalty += 30;
   if (throughputRatioVsPeerPct > 160 || throughputRatioVsPeerPct < 50) {
@@ -613,8 +549,6 @@ export function analyzeWeaponThermalEnvelope(
           : balanceScore >= 40
             ? "D"
             : "F";
-  const needsThermalTuning =
-    sim.singlePullLockout || sim.thermalDutyCyclePct < 100 || sim.cycleMs < 5000;
 
   return {
     ...sim,
@@ -624,99 +558,5 @@ export function analyzeWeaponThermalEnvelope(
     throughputRatioVsPeerPct,
     balanceScore,
     balanceGrade,
-    needsThermalTuning,
-  };
-}
-
-/**
- * 1-click thermal & CC.2 cadence auto-tuner: clamps cycle_ms >= 5000ms and tunes
- * heat_per_shot (preserve_cadence) or cycle_ms (preserve_heat_per_shot) so the weapon
- * achieves a 100% thermal duty cycle with zero overheat lockouts on a standard chassis.
- */
-export function autoTuneWeaponThermalEnvelope(
-  doc: JsonValue,
-  entryId: string,
-  mode: WeaponThermalTuneMode = "preserve_cadence",
-): WeaponThermalTuneResult {
-  const noop: WeaponThermalTuneResult = {
-    doc,
-    tuned: false,
-    mode,
-    previousHeatPerShot: 0,
-    nextHeatPerShot: 0,
-    previousCycleMs: 0,
-    nextCycleMs: 0,
-    dutyCycleBeforePct: 100,
-    dutyCycleAfterPct: 100,
-  };
-  if (!doc || typeof doc !== "object" || Array.isArray(doc) || !entryId) return noop;
-  const entries = (doc as Record<string, unknown>).entries as Record<string, Record<string, unknown>> | undefined;
-  const existing = entries?.[entryId];
-  if (!existing || existing.kind !== "weapon" || !existing.def || typeof existing.def !== "object") {
-    return noop;
-  }
-
-  const prevDef = existing.def as Record<string, unknown>;
-  const before = analyzeWeaponThermalEnvelope(prevDef as JsonValue);
-  const prevCycleMs = before.cycleMs;
-  const prevHeat = before.heatPerShot;
-  const burst = Math.max(1, before.burstRounds);
-
-  let nextCycleMs = prevCycleMs < 5000 ? 5000 : prevCycleMs;
-  let nextHeat = prevHeat;
-
-  if (nextHeat * burst > WEAPON_THERMAL_CEILING_HEAT || nextHeat * burst * 500 > nextCycleMs) {
-    if (mode === "preserve_cadence") {
-      const maxPullHeat = Math.min(WEAPON_THERMAL_CEILING_HEAT, Math.floor(nextCycleMs / 500));
-      const candidateHeat = Math.floor(maxPullHeat / burst);
-      if (candidateHeat >= 1) {
-        nextHeat = candidateHeat;
-      } else {
-        nextHeat = 1;
-        nextCycleMs = Math.max(5000, burst * 500);
-      }
-    } else {
-      if (nextHeat * burst > WEAPON_THERMAL_CEILING_HEAT) {
-        nextHeat = Math.max(1, Math.floor(WEAPON_THERMAL_CEILING_HEAT / burst));
-      }
-      const minNeededMs = nextHeat * burst * 500;
-      const quantizedMs = Math.ceil(minNeededMs / 500) * 500;
-      nextCycleMs = Math.max(nextCycleMs, Math.max(5000, quantizedMs));
-    }
-  }
-
-  const rawCycleEqual = Number(prevDef.cycle_ms) === nextCycleMs;
-  const rawHeatEqual = Number(prevDef.heat_per_shot) === nextHeat;
-  if (rawCycleEqual && rawHeatEqual) {
-    return {
-      doc,
-      tuned: false,
-      mode,
-      previousHeatPerShot: prevHeat,
-      nextHeatPerShot: nextHeat,
-      previousCycleMs: prevCycleMs,
-      nextCycleMs,
-      dutyCycleBeforePct: before.thermalDutyCyclePct,
-      dutyCycleAfterPct: before.thermalDutyCyclePct,
-    };
-  }
-
-  const nextDef: Record<string, unknown> = {
-    ...prevDef,
-    cycle_ms: nextCycleMs,
-    heat_per_shot: nextHeat,
-  };
-  const updatedDoc = updateRulesPackEntryDef(doc, entryId, nextDef as JsonValue);
-  const after = analyzeWeaponThermalEnvelope(nextDef as JsonValue);
-  return {
-    doc: updatedDoc,
-    tuned: true,
-    mode,
-    previousHeatPerShot: prevHeat,
-    nextHeatPerShot: nextHeat,
-    previousCycleMs: prevCycleMs,
-    nextCycleMs,
-    dutyCycleBeforePct: before.thermalDutyCyclePct,
-    dutyCycleAfterPct: after.thermalDutyCyclePct,
   };
 }

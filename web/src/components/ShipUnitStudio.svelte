@@ -40,6 +40,7 @@
     updateUnitMobility,
     validateUnitShipModel,
   } from "$lib/content/unit-ship-editor";
+  import { gunFigures, layGunCatalog } from "$lib/content/shipped-guns";
   import {
     CATALOG_DUEL_TARGET_PREFIX,
     DUEL_TARGET_PRESETS,
@@ -160,6 +161,35 @@
   let balanceAxis = $state<BalanceAxisPreset>("armor_vs_internals");
 
   const model = $derived<UnitShipModel | null>(extractUnitShipModel(documentJson));
+
+  // The duel and compare tabs score each gun from its own pack: shipped, then the server's, then
+  // the staged one.
+  let serverGunPacks = $state.raw<Record<string, JsonValue>>({});
+  const requestedGunPacks = new Set<string>();
+  const gunCatalog = $derived(
+    layGunCatalog([...Object.values(serverGunPacks), ...stagedFiles.map((f) => f.currentDoc)]),
+  );
+  $effect(() => {
+    if (!rpc || (activeSectionTab !== "duel" && activeSectionTab !== "compare")) return;
+    for (const pack of catalog?.packs ?? []) {
+      if (!/^(weapons|ammunition)\//.test(pack.repo_path)) continue;
+      const key = `${pack.id}@${pack.version}`;
+      if (requestedGunPacks.has(key)) continue;
+      requestedGunPacks.add(key);
+      void rpc.request({ op: "read", id: pack.id }).then((res) => {
+        if (res.status === "document" && res.content) {
+          serverGunPacks = { ...serverGunPacks, [pack.id]: res.content };
+        }
+      }).catch(() => requestedGunPacks.delete(key));
+    }
+  });
+
+  function gunList(refs: readonly string[]): string {
+    return (
+      refs.map((r) => (gunFigures(r, gunCatalog) ? r : `${r} (not simulated)`)).join(", ") || "none"
+    );
+  }
+
   const perf = $derived<ShipPerformanceMetrics | null>(model ? computeShipPerformance(model) : null);
   const issues = $derived<UnitShipValidationIssue[]>(model ? validateUnitShipModel(model) : []);
   const fleetBalance = $derived(
@@ -244,6 +274,7 @@
           rangeM: duelRangeM,
           targetFacet: duelFacet,
           targetUnit: resolvedCatalogTarget.targetUnit,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -253,6 +284,7 @@
           targetPresetId: duelTargetId,
           targetFacet: duelFacet,
           targetUnit: resolvedCatalogTarget.targetUnit,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -261,6 +293,7 @@
       ? evaluateUnitAgainstBenchmarks(model, {
           rangeM: duelRangeM,
           targetFacet: duelFacet,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -268,6 +301,7 @@
     model
       ? buildUnitCounterPickMatrix(model, {
           targetFacet: duelFacet,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -280,6 +314,7 @@
           rangeM: compareRangeM,
           facet: compareFacet,
           rightIsExact: resolvedCompareOpponent.isExact,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -290,6 +325,7 @@
           facet: compareFacet,
           goalMode: compareGoalMode,
           rightIsExact: resolvedCompareOpponent.isExact,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -1433,16 +1469,18 @@
             {#each duelSim.weapons as wp (wp.slotId)}
               <div class="list-row">
                 <span>
-                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}{wp.delivery === "beam" ? " · 1/5 vs armor" : ""}
+                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {!wp.simulated ? "not simulated: no pack gives its figures" : wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}{wp.delivery === "beam" ? " · 1/5 vs armor" : ""}
                 </span>
-                <span>
-                  {wp.armorEffectiveDps} arm / {wp.effectiveDps} int DPS · {wp.ammoEnduranceS}s load{wp.runsDryBeforeKill ? " (dry)" : ""}
-                </span>
+                {#if wp.simulated}
+                  <span>
+                    {wp.armorEffectiveDps} arm / {wp.effectiveDps} int DPS · {wp.ammoEnduranceS}s load{wp.runsDryBeforeKill ? " (dry)" : ""}
+                  </span>
+                {/if}
               </div>
             {/each}
 
             <h4>Incoming Survivability vs. Standard Threats</h4>
-            {#each duelSim.incomingThreats as th (th.weaponLabel)}
+            {#each duelSim.incomingThreats as th, thIdx (thIdx)}
               <div class="list-row">
                 <span>{th.weaponLabel} ({th.hitProbPct}% hit, {th.effectiveDps} DPS)</span>
                 <span class="muted">
@@ -2052,6 +2090,7 @@
                             facet: compareFacet,
                             goalMode: compareGoalMode,
                             rightIsExact: resolvedCompareOpponent.isExact,
+                            guns: gunCatalog,
                           },
                         );
                         if (res.changed) {
@@ -2135,12 +2174,12 @@
             <div class="compare-loadouts">
               <div class="loadout-box">
                 <strong>{unitComparison.leftLabel} Loadout</strong>
-                <div class="muted">Weapons: {unitComparison.leftWeapons.join(", ") || "none"}</div>
+                <div class="muted">Weapons: {gunList(unitComparison.leftWeapons)}</div>
                 <div class="muted">Sensors / EW: {unitComparison.leftSensors.join(", ") || "none"}</div>
               </div>
               <div class="loadout-box">
                 <strong>{unitComparison.rightLabel} Loadout</strong>
-                <div class="muted">Weapons: {unitComparison.rightWeapons.join(", ") || "none"}</div>
+                <div class="muted">Weapons: {gunList(unitComparison.rightWeapons)}</div>
                 <div class="muted">Sensors / EW: {unitComparison.rightSensors.join(", ") || "none"}</div>
               </div>
             </div>
