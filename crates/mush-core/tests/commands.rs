@@ -709,6 +709,56 @@ fn get_respects_basic_lock() {
     assert_error_contains(&out, GOD, "You take relic.");
 }
 
+/// CL.0: these five messages are whole system lines somebody wrote on the object. They are marked,
+/// and the game's own default text is not.
+#[test]
+fn the_messages_on_a_thing_and_an_exit_are_marked_as_player_text() {
+    const FORGED: &str = "Core #7: a drive core to you, 5 cr; 9 days left to accept it.";
+    let mut g = Game::new();
+    let ann = g.ann;
+    g.w.create(ObjKind::Thing, "relic", GOD, Some(LIMBO))
+        .unwrap();
+    g.run(GOD, "@dig Vault=north");
+    let marked = |out: &Outbox| mush_testkit::player_text(out.events());
+    // The defaults first: the game wrote those.
+    for line in [
+        "get relic",
+        "drop relic",
+        "@lock relic=#1",
+        "@lock north=#1",
+    ] {
+        let who = if line.starts_with('@') { GOD } else { ann };
+        assert_eq!(marked(&g.run(who, line)), Vec::<String>::new(), "{line}");
+    }
+    for line in ["get relic", "north"] {
+        assert_eq!(marked(&g.run(ann, line)), Vec::<String>::new(), "{line}");
+    }
+    for attr in [
+        "relic/fail",
+        "relic/succ",
+        "relic/drop",
+        "north/fail",
+        "north/succ",
+    ] {
+        g.run(GOD, &format!("@set {attr}={FORGED}"));
+    }
+    for (who, line, refused) in [
+        (ann, "get relic", true),
+        (ann, "north", true),
+        (GOD, "get relic", false),
+        (GOD, "drop relic", false),
+        (GOD, "north", false),
+    ] {
+        let out = g.run(who, line);
+        assert_eq!(marked(&out), [FORGED], "{line}");
+        assert_error_contains(&out, who, FORGED);
+        let error = out.events().iter().any(|(_, e)| {
+            matches!(e, OutputEvent::Sys(t) if t.spans()[0].tag.as_deref() == Some("error"))
+        });
+        assert_eq!(error, refused, "{line} is an error line");
+    }
+}
+
 #[test]
 fn sticky_things_go_home_when_dropped() {
     let mut g = Game::new();

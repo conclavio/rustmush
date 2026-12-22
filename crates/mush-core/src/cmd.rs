@@ -197,6 +197,10 @@ pub enum CmdError {
         /// The command in it.
         command: String,
     },
+    /// A refusal in words another person wrote, such as an object's `fail`
+    /// message, marked for the clients ([`mush_proto::PLAYER_TEXT_TAG`]).
+    #[error("{0}")]
+    PlayerText(String),
 }
 
 impl CmdError {
@@ -2144,10 +2148,7 @@ fn run_handler(
         // because dispatch does not roll RAM back and dropping those writes would
         // leave the store behind a world that has already moved.
         out.truncate_deferred(deferred_before);
-        match e {
-            CmdError::Offer { line, command } => out.error_offer(actor, &line, &command),
-            e => out.error(actor, e.to_string()),
-        }
+        out.cmd_error(actor, e);
     }
 }
 

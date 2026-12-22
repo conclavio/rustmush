@@ -905,7 +905,7 @@ fn channel_recall(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .ok_or_else(|| CmdError::msg("Comsys is not loaded."))?;
         crate::transit::recall_tail(st, &mem, n)
             .into_iter()
-            .map(|(_, m)| format!("[{}] {}", c.name, render_recall(m)))
+            .map(|(_, m)| render_recall(m))
             .collect()
     };
     if lines.is_empty() {
@@ -922,8 +922,10 @@ fn channel_recall(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             if lines.len() == 1 { "" } else { "s" }
         ),
     );
+    let before = format!("[{}] ", c.name);
     for l in lines {
-        ctx.out.sys_to_actor(actor, "channel", l);
+        ctx.out
+            .player_text_to_actor(actor, "channel", &before, &l, "");
     }
     ctx.out.info(actor, "-- End of recall --");
     Ok(())

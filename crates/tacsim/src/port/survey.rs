@@ -716,7 +716,10 @@ fn show(ctx: &mut Ctx<'_>, id: Option<&str>) -> Result<(), CmdError> {
         if state == "open" {
             let terms = format!("+survey/accept {}", offer.id);
             let line = format!("  For its terms, type: {terms}");
-            ctx.out.offer_to_actor(ctx.actor, "tacsim", &line, &[terms]);
+            // Marked for one entry only: a mark makes a button, and the list would push
+            // the player's live offers out of the bar.
+            let offered: &[String] = if id.is_some() { &[terms] } else { &[] };
+            ctx.out.offer_to_actor(ctx.actor, "tacsim", &line, offered);
         }
         if id.is_some() {
             say(

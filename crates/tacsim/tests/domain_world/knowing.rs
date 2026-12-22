@@ -3956,11 +3956,16 @@ fn survey_commission_pays_fresh_complete_soundings_once_across_restart_and_forge
         assert!(board.contains(offer), "{offer}: {board}");
     }
     let events = rig.tw.run(pilot, "+survey board");
-    let open = ["ahuna-a", "kerwan-f", "juling-k", "occator-p"];
     assert_eq!(
         mush_testkit::offered(&events),
-        open.map(|id| format!("+survey/accept {id}")),
-        "each open entry offers the command that states its terms"
+        Vec::<String>::new(),
+        "a list marks nothing: four buttons would push the player's live offers out"
+    );
+    let events = rig.tw.run(pilot, "+survey ahuna-a");
+    assert_eq!(
+        mush_testkit::offered(&events),
+        ["+survey/accept ahuna-a"],
+        "one open entry offers the command that states its terms"
     );
     let (preview, queued) = command(&mut rig, pilot, "+survey/accept ahuna-a");
     assert!(queued.is_empty(), "a preview does not accept: {preview}");

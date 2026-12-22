@@ -12,7 +12,7 @@ use mush_proto::{
     RoomView, SmolStr, Span,
 };
 
-use crate::cmd::Registry;
+use crate::cmd::{CmdError, Registry};
 use crate::engine::Deferred;
 use crate::flags::{Flags, Powers};
 use crate::module::perceives_via;
@@ -418,6 +418,22 @@ impl Outbox {
             Audience::Actor(actor),
             OutputEvent::Sys(RichText::with_offers("error", line, &[command])),
         );
+    }
+
+    /// Queue `e` as the error line ([`error`](Self::error)) its actor reads.
+    pub fn cmd_error(&mut self, actor: ObjId, e: CmdError) {
+        match e {
+            CmdError::Offer { line, command } => self.error_offer(actor, &line, &command),
+            CmdError::PlayerText(words) => self.push_classified(
+                DeliveryClass::OnAbort,
+                Audience::Actor(actor),
+                // The empty span in front keeps the line an error for the clients.
+                OutputEvent::Sys(
+                    RichText::tag("error", "").tagged(mush_proto::PLAYER_TEXT_TAG, words),
+                ),
+            ),
+            e => self.error(actor, e.to_string()),
+        }
     }
 
     /// Queue an error-styled line whose truth depends on the step committing.
