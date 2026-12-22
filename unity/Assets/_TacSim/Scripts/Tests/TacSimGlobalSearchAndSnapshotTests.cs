@@ -263,5 +263,87 @@ namespace TacSim.Tests
             Assert.AreEqual("blocked", broken.SafetyVerdict);
             Assert.Greater(broken.CrossPackBrokenDelta, 0);
         }
+
+        // ---- B-159 ----
+
+        private static StudioWorkspaceRefactorSpec Replace(string find, string with) =>
+            new StudioWorkspaceRefactorSpec { FindText = find, ReplaceText = with, IncludeKeys = true };
+
+        [Test]
+        public void FindReplace_LeavesPackIdsRequirementsAndEntryKindsAlone()
+        {
+            const string path = "atlas/neighborhood.occator_rim.json";
+            var doc = TacSimStationTestGround.Shipped(path);
+            var staged = new System.Collections.Generic.List<StagedContentFile>
+            {
+                new StagedContentFile { Id = "neighborhood.occator_rim", RepoPath = path, BaselinePrettyJson = doc.ToJson(), CurrentDoc = doc },
+            };
+
+            var renamed = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(staged, Replace("occator_rim", "occator_edge")).UpdatedDocs[0].NextDoc;
+            foreach (string key in new[] { "id", "kind", "requires" })
+                Assert.AreEqual(doc["manifest"][key].ToJson(), renamed["manifest"][key].ToJson(), key);
+            Assert.AreEqual("region.occator_edge", renamed["entries"]["neighborhood"]["def"].Str("region", ""));
+
+            int Rooms(JsonNode d)
+            {
+                int n = 0;
+                foreach (var entry in d["entries"].AsObject().Values)
+                    if (entry.Str("kind", "") == "room") n++;
+                return n;
+            }
+            var chambers = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(staged, Replace("room", "chamber")).UpdatedDocs[0].NextDoc;
+            Assert.Greater(Rooms(doc), 0);
+            Assert.AreEqual(Rooms(doc), Rooms(chambers));
+        }
+
+        [Test]
+        public void FindReplace_IsRefusedWhenBlockedAndOneUndoTakesItBackInEveryPack()
+        {
+            var go = new UnityEngine.GameObject("FindReplaceUndo");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                const string station = "neighborhood.vesta";
+                const string cast = "tacsim.cast.vesta";
+                modal.Workspace.StageEdit(station, "atlas/neighborhood.vesta.json", null, JsonNode.Parse(
+                    @"{""manifest"":{""id"":""neighborhood.vesta"",""version"":1},""entries"":{""room.quay"":{""kind"":""room"",""def"":{""name"":""Quay""}}}}"));
+                modal.Workspace.StageEdit(cast, "cast/vesta.json", null, JsonNode.Parse(
+                    @"{""manifest"":{""id"":""tacsim.cast.vesta"",""version"":1},""entries"":{""npc.vale"":{""kind"":""npc"",""def"":{""name"":""Vale"",""tier"":""minor"",""room_pack"":""neighborhood.vesta"",""room"":""room.quay"",""profile"":{}}}}}"));
+                modal.OpenPackInEditor(cast);
+                string Room() => modal.Workspace.Get(cast).CurrentDoc["entries"]["npc.vale"]["def"].Str("room", "");
+                bool HasRoom(string id) => modal.Workspace.Get(station).CurrentDoc["entries"].ContainsKey(id);
+
+                // Half of the rename would break the reference: nothing is staged, and the reason is shown.
+                var half = Replace("room.quay", "room.pier");
+                half.FileFilter = "neighborhood";
+                Assert.AreEqual("blocked", modal.ApplyWorkspaceFindReplace(half).SafetyVerdict);
+                Assert.IsTrue(HasRoom("room.quay"));
+                StringAssert.Contains("breaks 1 reference(s) between packs", modal.ErrorMessage);
+                Assert.IsFalse(modal.CanUndoEdit);
+
+                modal.ApplyWorkspaceFindReplace(Replace("room.quay", "room.pier"));
+                Assert.IsTrue(HasRoom("room.pier"));
+                Assert.AreEqual("room.pier", Room());
+                Assert.AreEqual("", modal.ErrorMessage);
+
+                // An edit after the batch goes back first, and then the batch in both packs at once.
+                var edited = modal.ActiveDocument.Clone();
+                edited["entries"]["npc.vale"]["def"]["name"] = JsonNode.FromString("Vale II");
+                modal.ApplyDocumentEdit(edited);
+                modal.UndoEdit();
+                Assert.AreEqual("room.pier", Room());
+                modal.UndoEdit();
+                Assert.AreEqual("room.quay", Room());
+                Assert.IsTrue(HasRoom("room.quay"));
+                Assert.AreEqual("room.quay", modal.ActiveDocument["entries"]["npc.vale"]["def"].Str("room", ""));
+                Assert.IsFalse(modal.CanUndoEdit);
+                Assert.IsFalse(modal.History.CanRedo);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

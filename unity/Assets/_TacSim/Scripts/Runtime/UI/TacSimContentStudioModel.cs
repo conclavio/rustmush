@@ -785,6 +785,12 @@ namespace TacSim.UI
             return JsonNode.Parse(next);
         }
 
+        /// <summary>An undone batch edit cannot be redone for one document alone.</summary>
+        public void DropRedo()
+        {
+            _redo.Clear();
+        }
+
         public void Clear()
         {
             _undo.Clear();

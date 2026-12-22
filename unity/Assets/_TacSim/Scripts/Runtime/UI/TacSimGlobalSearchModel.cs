@@ -668,7 +668,8 @@ namespace TacSim.UI
             return "space/clusters.json";
         }
 
-        private static string ResolveLanePackId(ContentStudioCatalog catalog)
+        /// <summary>The pack that holds the ports. The family of a pack does not tell: every atlas pack has "corridor".</summary>
+        public static string ResolveLanePackId(ContentStudioCatalog catalog)
         {
             if (catalog != null)
             {
@@ -971,6 +972,10 @@ namespace TacSim.UI
         private static readonly HashSet<string> ProtectedRefactorValueKeys =
             new HashSet<string>(StringComparer.Ordinal) { "digest", "sha256" };
 
+        /// <summary>What a pack is, and which packs it needs: the file name and the loader hold the same words.</summary>
+        private static readonly HashSet<string> ProtectedRefactorManifestKeys =
+            new HashSet<string>(StringComparer.Ordinal) { "id", "kind", "requires" };
+
         private static readonly HashSet<string> ProtectedRefactorStructuralKeys =
             new HashSet<string>(StringComparer.Ordinal)
             {
@@ -1057,7 +1062,8 @@ namespace TacSim.UI
             bool includeKeys,
             bool exactStringOnly,
             bool matchCase,
-            RefactorCounters counters)
+            RefactorCounters counters,
+            int depth = 0)
         {
             if (node == null) return JsonNode.Null;
             if (node.Kind == JsonKind.String)
@@ -1081,7 +1087,7 @@ namespace TacSim.UI
                 {
                     outArr.Add(RefactorJsonNode(
                         arr[i], $"{path}[{i}]", parentKey, findText, replaceText,
-                        includeKeys, exactStringOnly, matchCase, counters));
+                        includeKeys, exactStringOnly, matchCase, counters, depth + 1));
                 }
                 return outArr;
             }
@@ -1125,9 +1131,14 @@ namespace TacSim.UI
                 {
                     string k = sortedKeys[i];
                     string nk = keyMap[k];
-                    outObj[nk] = RefactorJsonNode(
-                        dict[k], $"{path}.{nk}", nk, findText, replaceText,
-                        includeKeys, exactStringOnly, matchCase, counters);
+                    bool isFixed =
+                        (path == "$.manifest" && ProtectedRefactorManifestKeys.Contains(k)) ||
+                        (depth == 2 && k == "kind" && path.StartsWith("$.entries.", StringComparison.Ordinal));
+                    outObj[nk] = isFixed
+                        ? dict[k].Clone()
+                        : RefactorJsonNode(
+                            dict[k], $"{path}.{nk}", nk, findText, replaceText,
+                            includeKeys, exactStringOnly, matchCase, counters, depth + 1);
                 }
                 return outObj;
             }
@@ -1142,6 +1153,19 @@ namespace TacSim.UI
                 case "caution": return "Caution";
                 default: return "Blocked";
             }
+        }
+
+        /// <summary>Why a refactor cannot be applied, in plain words. Empty when it can.</summary>
+        public static List<string> RefactorBlockedReasons(StudioWorkspaceRefactorPreview preview)
+        {
+            var reasons = new List<string>();
+            if (preview.CodeBoundBlocked)
+                reasons.Add($"matches code-bound Rust IDs ({string.Join(", ", preview.CodeBoundMatches)})");
+            if (preview.QualityErrorsDelta > 0)
+                reasons.Add($"adds {preview.QualityErrorsDelta} error(s) to the staged packs");
+            if (preview.CrossPackBrokenDelta > 0)
+                reasons.Add($"breaks {preview.CrossPackBrokenDelta} reference(s) between packs");
+            return reasons;
         }
 
         public static StudioWorkspaceRefactorPreview PreviewWorkspaceFindReplace(

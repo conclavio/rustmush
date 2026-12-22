@@ -450,7 +450,7 @@ namespace TacSim.UI
                     bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
                     if (Input.GetKeyDown(KeyCode.S) && ActiveDocument != null)
                         RequestCheck(true);
-                    else if (Input.GetKeyDown(KeyCode.Z) && !shift && History.CanUndo)
+                    else if (Input.GetKeyDown(KeyCode.Z) && !shift && CanUndoEdit)
                         UndoEdit();
                     else if (((Input.GetKeyDown(KeyCode.Z) && shift) || Input.GetKeyDown(KeyCode.Y)) && History.CanRedo)
                         RedoEdit();
@@ -1425,26 +1425,98 @@ namespace TacSim.UI
         public StudioWorkspaceRefactorPreview ApplyWorkspaceFindReplace(StudioWorkspaceRefactorSpec spec)
         {
             var preview = PreviewWorkspaceFindReplace(spec);
-            if (preview.TotalReplacements > 0 && !preview.CodeBoundBlocked && Workspace != null)
+            if (preview.TotalReplacements == 0 || Workspace == null) return preview;
+            if (preview.SafetyVerdict == "blocked")
             {
-                for (int i = 0; i < preview.UpdatedDocs.Count; i++)
-                {
-                    var upd = preview.UpdatedDocs[i];
-                    var existing = Workspace.Get(upd.Id);
-                    if (existing == null) continue;
-                    JsonNode baseline = null;
-                    if (!string.IsNullOrWhiteSpace(existing.BaselinePrettyJson))
-                    {
-                        try { baseline = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseline = null; }
-                    }
-                    Workspace.StageEdit(existing.Id, existing.RepoPath, baseline, upd.NextDoc, existing.LatchedVersion);
-                    if (string.Equals(SelectedDocumentId, upd.Id, StringComparison.Ordinal))
-                        ActiveDocument = upd.NextDoc;
-                }
-                StatusMessage = preview.Summary;
+                ErrorMessage = $"Blocked: {string.Join("; ", TacSimGlobalSearchModel.RefactorBlockedReasons(preview))}.";
                 RefreshBanner();
+                return preview;
             }
+            StageBatch(() => StageUpdatedDocs(preview.UpdatedDocs));
+            ErrorMessage = string.Empty;
+            StatusMessage = preview.Summary;
+            RefreshAllViews();
             return preview;
+        }
+
+        /// <summary>One batch edit, with the text of each pack before and after it.</summary>
+        private sealed class BatchStep
+        {
+            public readonly Dictionary<string, string> Before = new Dictionary<string, string>(StringComparer.Ordinal);
+            public readonly Dictionary<string, string> After = new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        private readonly List<BatchStep> _batchSteps = new List<BatchStep>();
+        /// <summary>Edits of the open document after the last batch edit: Undo takes those back first.</summary>
+        private int _editsSinceBatch;
+
+        public bool CanUndoEdit => History.CanUndo || UndoableBatch() != null;
+
+        /// <summary>Run an edit of many staged packs so that one Undo takes all of it back.</summary>
+        private void StageBatch(Action stage)
+        {
+            var before = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var f in Workspace.GetAllFiles())
+                if (f.CurrentDoc != null) before[f.Id] = f.CurrentDoc.ToJson();
+            stage();
+            var step = new BatchStep();
+            foreach (var f in Workspace.GetAllFiles())
+            {
+                if (f.CurrentDoc == null || !before.TryGetValue(f.Id, out string was)) continue;
+                string now = f.CurrentDoc.ToJson();
+                if (now == was) continue;
+                step.Before[f.Id] = was;
+                step.After[f.Id] = now;
+                if (!string.Equals(SelectedDocumentId, f.Id, StringComparison.Ordinal)) continue;
+                History.Record(ActiveDocument);
+                ActiveDocument = f.CurrentDoc.Clone();
+                ComputedDigest = string.Empty;
+            }
+            if (step.After.Count == 0) return;
+            _batchSteps.Add(step);
+            _editsSinceBatch = 0;
+            InvalidateWorkspacePrState();
+        }
+
+        private void StageUpdatedDocs(IReadOnlyList<TacSimPrReadinessModel.StudioWorkspaceDocUpdate> updates)
+        {
+            foreach (var u in updates)
+            {
+                var existing = Workspace.Get(u.Id);
+                if (existing != null)
+                    Workspace.StageEdit(u.Id, existing.RepoPath, TryParseBaselineObject(existing.BaselinePrettyJson), u.NextDoc, existing.LatchedVersion);
+            }
+        }
+
+        /// <summary>The batch edit that Undo takes back next, if every pack still has the text that it gave.</summary>
+        private BatchStep UndoableBatch()
+        {
+            if (_batchSteps.Count == 0 || _editsSinceBatch > 0) return null;
+            var step = _batchSteps[_batchSteps.Count - 1];
+            foreach (var kv in step.After)
+                if (Workspace.Get(kv.Key)?.CurrentDoc?.ToJson() != kv.Value) return null;
+            return step;
+        }
+
+        /// <summary>Take a batch edit back in all of its packs: half of a rename would break the references.</summary>
+        private void UndoBatch(BatchStep step)
+        {
+            _batchSteps.Remove(step);
+            foreach (var kv in step.Before)
+            {
+                var existing = Workspace.Get(kv.Key);
+                var before = JsonNode.Parse(kv.Value);
+                Workspace.StageEdit(kv.Key, existing.RepoPath, TryParseBaselineObject(existing.BaselinePrettyJson), before, existing.LatchedVersion);
+                if (!string.Equals(SelectedDocumentId, kv.Key, StringComparison.Ordinal)) continue;
+                History.Undo(ActiveDocument);
+                History.DropRedo();
+                ActiveDocument = before.Clone();
+                ComputedDigest = string.Empty;
+            }
+            InvalidateWorkspacePrState();
+            ErrorMessage = string.Empty;
+            StatusMessage = $"Took back the batch edit in {step.Before.Count} pack(s).";
+            RefreshAllViews();
         }
 
         public StudioCatalogOrphanReport RunCatalogOrphanAudit()
@@ -1488,17 +1560,14 @@ namespace TacSim.UI
             var res = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(files, preview.AffectedFiles, Catalog);
             if (res.FinalUpdates.Count > 0)
             {
-                for (int i = 0; i < res.FinalUpdates.Count; i++)
+                StageBatch(() =>
                 {
-                    var u = res.FinalUpdates[i];
-                    var existing = Workspace.Get(u.Id);
-                    JsonNode baseDoc = null;
-                    if (existing != null && !string.IsNullOrEmpty(existing.BaselinePrettyJson))
+                    foreach (var u in res.FinalUpdates)
                     {
-                        try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
+                        var existing = Workspace.Get(u.Id);
+                        Workspace.StageEdit(u.Id, u.RepoPath, TryParseBaselineObject(existing?.BaselinePrettyJson), u.NextDoc, existing?.LatchedVersion);
                     }
-                    Workspace.StageEdit(u.Id, u.RepoPath, baseDoc, u.NextDoc, existing?.LatchedVersion);
-                }
+                });
                 LastPreflightResult = null;
                 _prConfirmArmed = false;
                 StatusMessage = res.Summary;
@@ -1657,25 +1726,14 @@ namespace TacSim.UI
             return LastCrossPackAudit;
         }
 
-        public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackSyncResult TriggerSyncWorkspaceCrossPackRefs()
+        /// <summary>`choices` holds the author's target for a finding with candidates, by the finding's key.</summary>
+        public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackSyncResult TriggerSyncWorkspaceCrossPackRefs(
+            IReadOnlyDictionary<string, string> choices = null)
         {
-            var res = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(Workspace.GetAllFiles(), Catalog);
+            var res = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(Workspace.GetAllFiles(), Catalog, choices);
             if (res.Synced)
             {
-                for (int i = 0; i < res.UpdatedDocs.Count; i++)
-                {
-                    var u = res.UpdatedDocs[i];
-                    var existing = Workspace.Get(u.Id);
-                    if (existing != null)
-                    {
-                        JsonNode baseDoc = null;
-                        if (!string.IsNullOrEmpty(existing.BaselinePrettyJson))
-                        {
-                            try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
-                        }
-                        Workspace.StageEdit(u.Id, existing.RepoPath, baseDoc, u.NextDoc, existing.LatchedVersion);
-                    }
-                }
+                StageBatch(() => StageUpdatedDocs(res.UpdatedDocs));
                 LastPreflightResult = null;
                 _prConfirmArmed = false;
                 LastCrossPackAudit = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(Workspace.GetAllFiles(), Catalog);
@@ -1772,20 +1830,15 @@ namespace TacSim.UI
             var res = TacSimWorkspaceQualityRollupModel.HealStagedPacks(Workspace.GetAllFiles(), Catalog);
             if (res.Healed)
             {
-                for (int i = 0; i < res.HealedFiles.Count; i++)
+                StageBatch(() =>
                 {
-                    var hf = res.HealedFiles[i];
-                    var existing = Workspace.Get(hf.Id);
-                    if (existing != null)
+                    foreach (var hf in res.HealedFiles)
                     {
-                        JsonNode baseDoc = null;
-                        if (!string.IsNullOrEmpty(existing.BaselinePrettyJson))
-                        {
-                            try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
-                        }
-                        Workspace.StageEdit(hf.Id, existing.RepoPath, baseDoc, hf.NextDoc, existing.LatchedVersion);
+                        var existing = Workspace.Get(hf.Id);
+                        if (existing != null)
+                            Workspace.StageEdit(hf.Id, existing.RepoPath, TryParseBaselineObject(existing.BaselinePrettyJson), hf.NextDoc, existing.LatchedVersion);
                     }
-                }
+                });
                 LastPreflightResult = null;
                 _prConfirmArmed = false;
                 LastWorkspaceQualityRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Workspace.GetAllFiles(), Catalog);
@@ -1978,14 +2031,10 @@ namespace TacSim.UI
 
         public int ApplyBatchRebalanceBundle(string bundleId, string filterText, out StudioBatchBundlePreview preview)
         {
-            int count = TacSimBatchRebalanceModel.ApplyBatchBundleToWorkspace(Workspace, bundleId, filterText, out preview);
-            LastBatchBundlePreview = preview;
-            if (count > 0 && !string.IsNullOrEmpty(SelectedDocumentId))
-            {
-                var updated = Workspace.Get(SelectedDocumentId);
-                if (updated != null && updated.CurrentDoc != null)
-                    ActiveDocument = updated.CurrentDoc.Clone();
-            }
+            int count = 0;
+            StudioBatchBundlePreview applied = null;
+            StageBatch(() => count = TacSimBatchRebalanceModel.ApplyBatchBundleToWorkspace(Workspace, bundleId, filterText, out applied));
+            LastBatchBundlePreview = preview = applied;
             if (count > 0)
             {
                 StatusMessage = preview != null ? "Balance bundle staged: " + preview.Summary : $"Balance bundle staged across {count} file(s).";
@@ -1996,13 +2045,10 @@ namespace TacSim.UI
 
         public int ApplyBatchRebalanceMacro(StudioBatchMacroSpec spec, out StudioBatchMacroPreview preview)
         {
-            int count = TacSimBatchRebalanceModel.ApplyBatchToWorkspace(Workspace, spec, out preview);
-            if (count > 0 && !string.IsNullOrEmpty(SelectedDocumentId))
-            {
-                var updated = Workspace.Get(SelectedDocumentId);
-                if (updated != null && updated.CurrentDoc != null)
-                    ActiveDocument = updated.CurrentDoc.Clone();
-            }
+            int count = 0;
+            StudioBatchMacroPreview applied = null;
+            StageBatch(() => count = TacSimBatchRebalanceModel.ApplyBatchToWorkspace(Workspace, spec, out applied));
+            preview = applied;
             if (count > 0)
             {
                 StatusMessage = preview != null ? "Batch rebalance staged: " + preview.Summary : $"Batch rebalance staged across {count} file(s).";
@@ -2520,22 +2566,7 @@ namespace TacSim.UI
             var res = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(Catalog, Workspace);
             if (res.Applied && Workspace != null)
             {
-                for (int i = 0; i < res.UpdatedDocs.Count; i++)
-                {
-                    var upd = res.UpdatedDocs[i];
-                    var existing = Workspace.Get(upd.Id);
-                    if (existing == null) continue;
-                    JsonNode baseline = null;
-                    if (!string.IsNullOrWhiteSpace(existing.BaselinePrettyJson))
-                    {
-                        try { baseline = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseline = null; }
-                    }
-                    Workspace.StageEdit(existing.Id, existing.RepoPath, baseline, upd.NextDoc, existing.LatchedVersion);
-                    if (string.Equals(SelectedDocumentId, upd.Id, StringComparison.Ordinal))
-                    {
-                        ActiveDocument = upd.NextDoc;
-                    }
-                }
+                StageBatch(() => StageUpdatedDocs(res.UpdatedDocs));
             }
             LastLiveCommandCenter = res.AfterReport;
             LastReleaseScorecard = res.AfterReport.Scorecard;
@@ -2978,6 +3009,7 @@ namespace TacSim.UI
             if (nextDoc == null || !nextDoc.IsObject) return;
             if (ActiveDocument != null)
                 History.Record(ActiveDocument);
+            _editsSinceBatch++;
             ActiveDocument = nextDoc.Clone();
             ComputedDigest = string.Empty;
             ErrorMessage = string.Empty;
@@ -3033,9 +3065,16 @@ namespace TacSim.UI
 
         public void UndoEdit()
         {
+            var batch = UndoableBatch();
+            if (batch != null)
+            {
+                UndoBatch(batch);
+                return;
+            }
             if (ActiveDocument == null) return;
             var prev = History.Undo(ActiveDocument);
             if (prev == null) return;
+            _editsSinceBatch = Math.Max(0, _editsSinceBatch - 1);
             ActiveDocument = prev;
             ComputedDigest = string.Empty;
             SyncActiveDocumentWithWorkspace();
@@ -3048,6 +3087,7 @@ namespace TacSim.UI
             if (ActiveDocument == null) return;
             var next = History.Redo(ActiveDocument);
             if (next == null) return;
+            _editsSinceBatch++;
             ActiveDocument = next;
             ComputedDigest = string.Empty;
             SyncActiveDocumentWithWorkspace();
@@ -3835,7 +3875,7 @@ namespace TacSim.UI
                     _docHeaderText.text = $"{SelectedRepoPath}{latch}{ret}{staged}";
                 }
             }
-            if (_undoBtn != null) _undoBtn.interactable = History.CanUndo;
+            if (_undoBtn != null) _undoBtn.interactable = CanUndoEdit;
             if (_redoBtn != null) _redoBtn.interactable = History.CanRedo;
             if (_checkBtn != null) _checkBtn.interactable = ActiveDocument != null;
             if (_publishBtn != null) _publishBtn.interactable = ActiveDocument != null;
