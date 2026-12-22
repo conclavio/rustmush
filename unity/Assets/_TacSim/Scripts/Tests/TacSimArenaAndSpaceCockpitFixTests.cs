@@ -329,6 +329,42 @@ namespace TacSim.Tests
             AssertGuidance(coord.Hud, true, null);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void B007_ADockByHandEndsFreeFlight(bool ownDock)
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            void Cockpit()
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500 }"));
+                coord.Hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+            }
+            void Room(bool docked) => coord.SimulateServerRoomViewForTests(new MushRoomView
+            {
+                Id = "#10",
+                Name = "Bridge",
+                TacSim = new TacSimRoomAmbient { Mode = "interior", HullName = "Phoenix", RoomTemplateId = "bridge", Docked = docked, Port = docked ? "ceres" : null }
+            });
+
+            Room(false);
+            coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.");
+            Room(false);
+            Cockpit();
+            AssertGuidance(coord.Hud, true, null);
+            // The pilot who docks reads the line. The rest of the crew learn it from the room.
+            if (ownDock)
+                coord.SimulateServerSystemLineForTests("[DOCKING] Hard dock and magnetic collar seal confirmed at Ceres Freeport on frame 900 (dz=0 mm, vz=0 mm/s, spent 12 kg RCS propellant; berth transitioned to `Berth::Docked`).");
+            else
+                Room(true);
+            Assert.AreEqual("DECOUPLE", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
+            coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""docked"": false, ""voyage"": { ""status"": ""under_way"" } } }"));
+            Room(false);
+            Cockpit();
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+        }
+
         [Test]
         public void B007_NoGuidanceOrderIsOfferedInABubble()
         {

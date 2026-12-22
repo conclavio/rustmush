@@ -1056,35 +1056,42 @@ namespace TacSim.UI
                     }
                 }
             }
-            else if (low.Contains("docked at ") || low.Contains("docks at ") || low.Contains("settled on the pad"))
+            else if (low.Contains("docked at ") || low.Contains("docks at ") || low.Contains("settled on the pad") ||
+                     low.Contains("hard dock and magnetic collar seal confirmed at "))
             {
-                if (_spaceDecoupled || !string.IsNullOrEmpty(_spaceGuidanceMode) || !string.IsNullOrEmpty(_spaceAutopilotDest))
-                {
-                    _spaceDecoupled = false;
+                ObserveSpaceShipDocked();
+            }
+            if (changed) RefreshSpaceFlightState();
+        }
+
+        /// <summary>A docked ship flies neither free nor under guidance or autopilot.</summary>
+        public void ObserveSpaceShipDocked()
+        {
+            if (!_spaceDecoupled && string.IsNullOrEmpty(_spaceGuidanceMode) && string.IsNullOrEmpty(_spaceAutopilotDest)) return;
+            _spaceDecoupled = false;
             ClearArmedSpaceConfirm();
-                    _spaceGuidanceMode = string.Empty;
-                    _spaceAutopilotDest = string.Empty;
-                    changed = true;
-                }
-            }
-            if (changed)
-            {
-                if (_spaceDecoupleBg != null)
-                    _spaceDecoupleBg.color = _spaceDecoupled ? new Color(0.14f, 0.56f, 0.56f) : new Color(0.20f, 0.30f, 0.44f);
-                if (_spaceDecoupleLabel != null)
-                    _spaceDecoupleLabel.text = _spaceDecoupled ? "DECOUPLED" : "DECOUPLE";
-                bool hasTow = !string.IsNullOrEmpty(_spaceTowTarget);
-                if (_spaceTowBg != null)
-                    _spaceTowBg.color = hasTow ? new Color(0.12f, 0.62f, 0.46f) : new Color(0.14f, 0.42f, 0.34f);
-                if (_spaceTowLabel != null)
-                    _spaceTowLabel.text = hasTow ? $"TOW {_spaceTowTarget}" : "TOW";
-                if (_spaceRelTowBg != null)
-                    _spaceRelTowBg.color = hasTow ? new Color(0.66f, 0.28f, 0.16f) : new Color(0.32f, 0.22f, 0.22f);
-                if (_spaceRelTowBtn != null)
-                    _spaceRelTowBtn.interactable = hasTow;
-                RefreshSpaceBridgeSeatButtons();
-                RefreshSpaceFireCard();
-            }
+            _spaceGuidanceMode = string.Empty;
+            _spaceAutopilotDest = string.Empty;
+            RefreshSpaceFlightState();
+        }
+
+        private void RefreshSpaceFlightState()
+        {
+            if (_spaceDecoupleBg != null)
+                _spaceDecoupleBg.color = _spaceDecoupled ? new Color(0.14f, 0.56f, 0.56f) : new Color(0.20f, 0.30f, 0.44f);
+            if (_spaceDecoupleLabel != null)
+                _spaceDecoupleLabel.text = _spaceDecoupled ? "DECOUPLED" : "DECOUPLE";
+            bool hasTow = !string.IsNullOrEmpty(_spaceTowTarget);
+            if (_spaceTowBg != null)
+                _spaceTowBg.color = hasTow ? new Color(0.12f, 0.62f, 0.46f) : new Color(0.14f, 0.42f, 0.34f);
+            if (_spaceTowLabel != null)
+                _spaceTowLabel.text = hasTow ? $"TOW {_spaceTowTarget}" : "TOW";
+            if (_spaceRelTowBg != null)
+                _spaceRelTowBg.color = hasTow ? new Color(0.66f, 0.28f, 0.16f) : new Color(0.32f, 0.22f, 0.22f);
+            if (_spaceRelTowBtn != null)
+                _spaceRelTowBtn.interactable = hasTow;
+            RefreshSpaceBridgeSeatButtons();
+            RefreshSpaceFireCard();
         }
         public string SpaceBridgeSeatButtonLabelSnapshot => _spaceSeatCycleLabel != null ? _spaceSeatCycleLabel.text : string.Empty;
         public bool IsSpaceVacateSeatInteractable => _spaceSeatVacateBtn != null && _spaceSeatVacateBtn.interactable;

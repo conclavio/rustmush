@@ -5836,6 +5836,8 @@ namespace TacSim.Core
                         bool nowDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
                         if (nowDocked && TradeState != null)
                             TradeState.ReconcileAuthoritativeDocked(rv.TacSim.Port, rv.TacSim.SettledPad);
+                        if (nowDocked)
+                            Hud?.Overlays?.ObserveSpaceShipDocked();
                         bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
                         _hullIsDocked = nowDocked;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
