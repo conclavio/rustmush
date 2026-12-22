@@ -207,6 +207,41 @@ owner = "propagation"
 reason = "Q-53-2 port.network in-source test: puts envelopes in chosen states into a test world, to pin what the sender and the recipient of an order may each read before an acknowledgement. The feed itself only reads; production envelopes are written only by the propagation module."
 
 [[site]]
+path = "crates/tacsim/src/port_finance_feed.rs"
+accessor = "World::module_state_mut"
+slot = "AccountOracle"
+owner = "sim"
+reason = "B-552 port.finance in-source test: gives a test world's characters the accounts that the host maps at a boot, because First Captain books belong to an account, so the test can show whose reader is told that they do not read. The feed itself only reads."
+
+[[site]]
+module = "tacsim/tests::in3_order_contract"
+accessor = "World::module_state_mut"
+slot = "IndustryHandles"
+owner = "industry"
+reason = "B-552 test-only: swaps in the industry handles of another composition, through which the engine refuses every read as it does of a damaged record, and then puts the world's own back. No industry record is written; production handles are set once, by the industry module."
+
+[[site]]
+module = "tacsim/tests::port_feed_rules"
+accessor = "World::module_state_mut"
+slot = "MarketStore"
+owner = "market"
+reason = "B-559 port.finance test-only: puts in the store that the market's own loader builds from its live listings with a private offer and a book longer than the caps added, to pin who reads which price. The feed itself only reads; production listings are written only by the market module."
+
+[[site]]
+module = "tacsim/tests::port_feed_samples"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "B-557 test-only: seeds two factions, a membership and a stance for the port.network sample file that clients are written against. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+module = "tacsim/tests::port_feed_samples"
+accessor = "World::module_state_mut"
+slot = "PropagationStore"
+owner = "propagation"
+reason = "B-557 test-only: puts one order in flight, as its sender reads it, for the port.network sample file. The feed itself only reads; production envelopes are written only by the propagation module."
+
+[[site]]
 path = "crates/tacsim/src/minds/workshop/commands.rs"
 accessor = "World::module_state_mut"
 slot = "RollStore"

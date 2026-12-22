@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use crate::client_sync::{decode_closed_params, format_price};
 use crate::economy::CREDIT;
 use crate::port::board::money;
-use crate::port::coop::{Enrolment, EnrolmentStatus, share_words};
+use crate::port::coop::{Books, Enrolment, EnrolmentStatus, account_books, share_words};
 use crate::port::credit::own_account;
 use crate::port_feed_wire::{
     FeedFrame, Sections, capped, deadline_json, disabled_frame, enabled_store, merged, panel_reply,
@@ -244,6 +244,7 @@ fn build_coop_json(w: &World, actor: ObjId, enrolment: &Enrolment) -> Value {
         .saturating_sub(available_minor)
         .max(0);
     let coop = json!({
+        "record_unreadable": false,
         "status": enrolment_status_label(enrolment.status),
         "hull_id": enrolment.hull.to_string(),
         "hull_name": enrolment.name.as_str(),
@@ -595,11 +596,14 @@ fn build_port_finance_frame(w: &World, actor: ObjId, params: &PortFinanceParams)
         build_accounts_json(w, actor, params.include_closed_accounts.unwrap_or(false))
     });
     frame.section("coop", || {
-        json!(
-            store
-                .enrolment_of(actor)
-                .map(|e| build_coop_json(w, actor, e))
-        )
+        // The reader's own enrolment, or that the account's books do not read, which `+coop` says
+        // too. Never another character's enrolment on the account.
+        let own = store.enrolment_of(actor);
+        match (own, account_books(w, actor, own)) {
+            (Some(enrolment), _) => build_coop_json(w, actor, enrolment),
+            (None, Books::Unreadable) => json!({ "record_unreadable": true }),
+            (None, Books::Absent | Books::Present(_)) => Value::Null,
+        }
     });
     frame.section("obligations", || build_obligations_json(w, actor));
     frame.section("contracts", || {
@@ -625,7 +629,7 @@ mod tests {
     use smol_str::SmolStr;
     use std::collections::BTreeSet;
 
-    use crate::port_feed_wire::test_rig::{name_faults, rows, wired_world};
+    use crate::port_feed_wire::test_rig::{name_faults, pull, rows, wired_world};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -755,6 +759,49 @@ mod tests {
         // Bob must never see Alice's enrollment.
         let bob_frame = build_port_finance_frame(w, bob, &PortFinanceParams::default());
         check_eq!(bob_frame["coop"], Value::Null);
+        Ok(())
+    }
+
+    /// Alice's characters are one account's, and nobody else has one.
+    #[derive(Debug)]
+    struct Accounts(Vec<ObjId>, GatewayAccountId);
+
+    impl mush_core::AccountIdentity for Accounts {
+        fn account_of(&self, character: ObjId) -> Option<GatewayAccountId> {
+            self.0.contains(&character).then_some(self.1)
+        }
+    }
+
+    /// **B-552**: books that do not read are not "never enrolled", which would have the account sign
+    /// up again. Only that account's characters are told.
+    #[test]
+    fn coop_books_that_do_not_read_say_so_to_their_own_account() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let alt = tw.spawn_player("Alt");
+        let bob = tw.spawn_player("Bob");
+        let account = GatewayAccountId::mint("alice", 1_000)?;
+        let oracle = Accounts(vec![alice, alt], account);
+        *tw.world_mut()
+            .module_state_mut::<mush_sim::AccountOracle>()
+            .ok_or("the oracle's slot")? =
+            mush_sim::AccountOracle::new(std::sync::Arc::new(oracle));
+        let coop = |tw: &mut mush_testkit::TestWorld, reader| {
+            pull(tw, reader, PORT_FINANCE_FEED, json!({})).map(|frame| frame["coop"].clone())
+        };
+        check_eq!(coop(&mut tw, alice), Some(Value::Null));
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .enrolment_keys
+            .insert(crate::port::coop::enrolment_key(account));
+        for (reader, told) in [
+            (alice, json!({ "record_unreadable": true })),
+            (alt, json!({ "record_unreadable": true })),
+            (bob, Value::Null),
+        ] {
+            check_eq!(coop(&mut tw, reader), Some(told));
+        }
         Ok(())
     }
 
@@ -899,6 +946,92 @@ mod tests {
             .map(|o| o.id.0)
             .collect();
         check_eq!(debts, [2, 3, 1, 4, 5]);
+        Ok(())
+    }
+
+    /// Each list of the reader's business has its cap, and a contract that only staff may read is in
+    /// no count of a party's: neither the row nor the total tells them of it. The economy's records
+    /// are loaded as at a boot and read through the engine.
+    #[test]
+    fn business_lists_are_cut_at_their_caps_and_do_not_count_a_staff_contract() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let own = PrincipalId::Object(alice);
+        let staff = PrincipalId::Object(ObjId(1));
+        let mut kv: Vec<(SmolStr, Value)> = Vec::new();
+        for id in 1_001..=1_050 {
+            let account = Account {
+                id: AccountId(id),
+                owner: own.clone(),
+                instrument: InstrumentId::new(CREDIT).ok_or("the credit")?,
+                scope: None,
+                name: SmolStr::new("purse"),
+                status: AccountStatus::Active,
+                posted_balance: Amount::ZERO,
+                held_amount: Amount::ZERO,
+                last_hold_seq: 0,
+                credit: mush_economy::CreditPolicy::forbid(),
+                last_journal_seq: 0,
+                revision: 1,
+                approval: None,
+            };
+            let debt = Obligation {
+                debit_account: AccountId(1_001),
+                credit_account: AccountId(1_002),
+                ..debt_of(id, own.clone())
+            };
+            let job = contract_of(id, own.clone(), ContractState::Active);
+            let (debt_id, job_id) = (debt.id, job.id);
+            kv.push((
+                mush_economy::account_key(account.id),
+                serde_json::to_value(&account)?,
+            ));
+            kv.push((
+                mush_economy::obligation_doc_key(debt_id),
+                serde_json::to_value(&debt)?,
+            ));
+            kv.push((
+                mush_economy::contract_key(job_id),
+                serde_json::to_value(&job)?,
+            ));
+        }
+        for (id, party) in [(1_051, own), (1_052, staff)] {
+            let mut secret = contract_of(id, party, ContractState::Active);
+            secret.name = SmolStr::new("an inquiry");
+            secret.consent.visibility = EconomicVisibility::Staff;
+            kv.push((
+                mush_economy::contract_key(secret.id),
+                serde_json::to_value(&secret)?,
+            ));
+        }
+        let boot = mush_core::ModuleBootData {
+            kv,
+            ..Default::default()
+        };
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        tw.engine_mut()
+            .module_loaded(mush_economy::NS, boot, &mut out, &mut fx)?;
+
+        let mut pull = |who| pull(&mut tw, who, PORT_FINANCE_FEED, json!({})).ok_or("answers");
+        let frame = pull(alice)?;
+        for (name, cap) in [
+            ("accounts", MAX_ACCOUNTS),
+            ("obligations", MAX_OBLIGATIONS),
+            ("contracts", MAX_CONTRACTS),
+        ] {
+            let list = &frame[name];
+            check_eq!((name, rows(list)?.len()), (name, cap));
+            check_eq!((name, &list["total"]), (name, &json!(50)));
+            check_eq!((name, &list["truncated"]), (name, &json!(true)));
+        }
+        check!(!frame.to_string().contains("an inquiry"), "{frame}");
+        let stranger = pull(bob)?;
+        for name in ["accounts", "obligations", "contracts"] {
+            check_eq!((name, &stranger[name]["total"]), (name, &json!(0)));
+        }
+        let staffs = pull(ObjId(1))?;
+        check_eq!(staffs["contracts"]["rows"][0]["name"], json!("an inquiry"));
         Ok(())
     }
 

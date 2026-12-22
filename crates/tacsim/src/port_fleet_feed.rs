@@ -33,9 +33,8 @@ use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{arrears_of, berth_namespace};
 use crate::port::board::money;
 use crate::port::coop::{name_of, titled_to, trade_hulls};
-use crate::port::families::PortHandles;
 use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, What};
-use crate::port::passenger::store::{Booking, BookingKey, Phase as PassengerPhase};
+use crate::port::passenger::store::{self as passenger_store, Booking, Phase as PassengerPhase};
 use crate::port::ship::{
     Berth, HullView, berth_of, damage_line, hull_view, may_view_stowage, resolve_actor_hull,
     standing_for_hull, status_line,
@@ -43,7 +42,7 @@ use crate::port::ship::{
 use crate::port::voyage::{self, VoyageState};
 use crate::port::when::{NotBefore, hhmm_minutes};
 use crate::port_feed_wire::{
-    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, merged, object_id,
+    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, marked, merged, object_id,
     panel_reply, port_of_entry, port_of_venue_word, site_fields,
 };
 use crate::store::TacsimStore;
@@ -408,27 +407,6 @@ fn build_orders_plan_json(
     }))
 }
 
-fn read_passenger_bookings(ctx: Option<&HookReadContext<'_>>, w: &World) -> Vec<Booking> {
-    let Some(hook) = ctx else {
-        return Vec::new();
-    };
-    let Some(handles) = w.module_state::<PortHandles>() else {
-        return Vec::new();
-    };
-    let Ok(Some(index)) = hook.action_state(&handles.families.passenger_index, &0_u8) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for &id in index.current.values() {
-        if let Ok(Some(booking)) = hook.action_state(&handles.families.passengers, &BookingKey(id))
-            && booking.check().is_ok()
-        {
-            out.push(booking.clone());
-        }
-    }
-    out
-}
-
 fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
     let remaining_deadline_ic_secs = b.deadline_ic.saturating_sub(now_ic).max(0);
     let journey_json = b.journey.as_ref().map(|j| {
@@ -641,14 +619,26 @@ fn build_passengers_json(
     include_completed: bool,
 ) -> Value {
     let live = |b: &Booking| matches!(b.phase, PassengerPhase::Booked | PassengerPhase::Aboard);
-    let mut seen: Vec<Booking> = read_passenger_bookings(ctx, w)
+    // One bad receipt fails the whole book, as it does for `+passage`, so every reader is told the
+    // same and nobody learns whose it is.
+    let book = ctx.and_then(|hook| {
+        passenger_store::list_in(hook)
+            .inspect_err(|error| {
+                tracing::warn!(%error, "tacsim: the passenger book cannot be read");
+            })
+            .ok()
+    });
+    let unreadable = book.is_none();
+    let mut seen: Vec<Booking> = book
         .into_iter()
+        .flatten()
         .filter(|b| b.captain == actor && (include_completed || live(b)))
         .collect();
     seen.sort_by_key(|b| (!live(b), Reverse(b.id)));
-    capped(seen, MAX_PASSENGER_BOOKINGS, |b| {
+    let list = capped(seen, MAX_PASSENGER_BOOKINGS, |b| {
         build_passenger_json(w, now_ic, &b)
-    })
+    });
+    marked(list, unreadable)
 }
 
 /// Build the structured `port.fleet` keyframe JSON for `actor`.
@@ -695,8 +685,9 @@ fn build_port_fleet_frame(
 mod tests {
     use super::*;
     use crate::field::crew::{CREW_FORMAT, CrewBook, Treatment};
+    use crate::port::families::PortHandles;
     use crate::port::orders::{HoldNote, LogLine, OnShort, Orders};
-    use crate::port::passenger;
+    use crate::port::passenger::{self, store::BookingKey};
     use crate::port_feed_wire::test_rig::{self, name_faults, rows, stage_lane, wired_world};
     use mush_core::{Flags, ObjKind};
     use mush_proto::PanelFrameKind;
@@ -945,6 +936,18 @@ mod tests {
         use crate::port::owned::{Held, OwnedBody, OwnedHull};
 
         let mut tw = wired_world();
+        // Every ship here is seen through the port with the First Captain programme.
+        stage_lane(tw.world_mut())?;
+        let (lane, ceres) = (
+            CanonicalId::new(crate::definitions::content::LANE_PACK)?,
+            CanonicalId::new("ceres_port")?,
+        );
+        let map = crate::port::map::PortMap::new(lane.clone(), ceres.clone());
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .port_maps
+            .insert((lane, ceres), map);
         // Staff act for every organization, so they hold title to its ships as an officer does.
         let staff = ObjId(1);
         let mut hulls = Vec::new();
@@ -1001,6 +1004,43 @@ mod tests {
         let listed = hulls_of(tw.world(), staff, None);
         check_eq!(listed.first(), Some(&own));
         check_eq!(listed.get(1..), Some(hulls.as_slice()));
+
+        // The same through the engine. A plan's log is cut too, its newest lines first.
+        let mut plan = Orders::fresh(own, staff, 1);
+        for i in 1..=12_u32 {
+            plan.log.push(LogLine {
+                utc: i64::from(i) * 10,
+                ic: i64::from(i) * 240,
+                order: 2,
+                text: format!("step {i}"),
+            });
+        }
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .orders
+            .insert(own, plan);
+        let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+        let list = &frame["hulls"];
+        check_eq!(rows(list)?.len(), MAX_FLEET_HULLS);
+        check_eq!(list["total"], json!(MAX_FLEET_HULLS + 2));
+        check_eq!(list["truncated"], json!(true));
+        check_eq!(list["rows"][0]["hull_id"], json!(own.to_string()));
+        let log = &list["rows"][0]["orders_plan"]["recent_log"];
+        check_eq!(rows(log)?.len(), MAX_RECENT_ORDER_LOGS);
+        check_eq!(log["rows"][0]["text"], json!("step 12"));
+        check_eq!(log["total"], json!(12));
+
+        // A stranger who asks for a hull by its number learns nothing, not even that there is one.
+        let bob = tw.spawn_player("Bob");
+        for hull in [own, ObjId(4_000_000)] {
+            let asked = json!({ "hull_id": hull.to_string() });
+            let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, asked).ok_or("answers")?;
+            check_eq!(
+                frame["hulls"],
+                json!({ "rows": [], "total": 0, "truncated": false })
+            );
+        }
 
         let aboard = hulls.remove(4);
         let listed = hulls_of(tw.world(), staff, Some(aboard));
@@ -1184,6 +1224,24 @@ mod tests {
         check_eq!(ids, want);
         check_eq!(list["total"], json!(40));
         check_eq!(list["truncated"], json!(true));
+
+        // B-552: one receipt that is gone fails the book, as it does for `+passage`. Every captain
+        // is told so, and none is told whose it is or shown a shorter list as the whole.
+        let mut index = passenger::store::BookingIndex::default();
+        for id in 1..=42 {
+            index.current.insert(9_000 + u32::try_from(id)?, id);
+        }
+        test_rig::commit(&mut tw, &families.passenger_index, &0, index)?;
+        for reader in [alice, bob] {
+            let frame =
+                test_rig::pull(&mut tw, reader, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+            check_eq!(
+                frame["passengers"],
+                json!({
+                    "rows": [], "total": null, "truncated": false, "record_unreadable": true,
+                })
+            );
+        }
         Ok(())
     }
 }

@@ -164,6 +164,17 @@ pub(crate) fn capped<T>(items: Vec<T>, cap: usize, row: impl FnMut(T) -> Value) 
     json!({ "total": total, "truncated": rows.len() < total, "rows": rows })
 }
 
+/// **A [`capped`] list that says whether its record read.** Every list a record can fail to give
+/// goes through here, so that no rows never reads as nothing there: of one that did not read,
+/// nobody knows how many there are.
+pub(crate) fn marked(list: Value, unreadable: bool) -> Value {
+    let list = merged(list, json!({ "record_unreadable": unreadable }));
+    if unreadable {
+        return merged(list, json!({ "total": Value::Null }));
+    }
+    list
+}
+
 /// The start of `text`, cut at a character boundary, and whether it was cut.
 pub(crate) fn preview(text: &str) -> (&str, bool) {
     let end = text.floor_char_boundary(MAX_PREVIEW_BYTES);
@@ -335,6 +346,7 @@ pub(crate) fn is_active_member(w: &World, actor: ObjId, org: OrgId) -> bool {
 #[cfg(test)]
 pub(crate) mod test_rig {
     use super::*;
+    use crate::port::families::PortHandles;
     use mush_testkit::TestWorld;
 
     /// The composed game, so the typed families a pulled feed reads are registered.
@@ -396,6 +408,23 @@ pub(crate) mod test_rig {
         })
     }
 
+    /// The port families of another composed game. The engine refuses a read through one of them as
+    /// it refuses a read of a damaged record, so a test puts one in place of its own world's.
+    pub(crate) fn foreign_handles() -> Result<PortHandles, &'static str> {
+        wired_world()
+            .world()
+            .module_state::<PortHandles>()
+            .cloned()
+            .ok_or("port handles")
+    }
+
+    /// This world's own port families, to put a foreign one in.
+    pub(crate) fn handles_mut(tw: &mut TestWorld) -> Result<&mut PortHandles, &'static str> {
+        tw.world_mut()
+            .module_state_mut::<PortHandles>()
+            .ok_or("port handles")
+    }
+
     /// Commit one typed record, as an authoritative action would.
     pub(crate) fn commit<K, V>(
         tw: &mut TestWorld,
@@ -422,10 +451,16 @@ pub(crate) mod test_rig {
         Ok(())
     }
 
-    /// The rows of a capped list. Anything else, a bare array included, reads as no list.
+    /// The rows of a capped list. Anything else, a bare array included, reads as no list, and so
+    /// does one with no total that does not say its record is unreadable.
     pub(crate) fn rows(list: &Value) -> Result<&Vec<Value>, String> {
         match (&list["rows"], &list["total"], &list["truncated"]) {
             (Value::Array(rows), Value::Number(_), Value::Bool(_)) => Ok(rows),
+            (Value::Array(rows), Value::Null, Value::Bool(_))
+                if list["record_unreadable"] == json!(true) =>
+            {
+                Ok(rows)
+            }
             _ => Err(format!("not a capped list: {list}")),
         }
     }
@@ -534,6 +569,22 @@ mod tests {
         check_eq!(cut["ships"]["rows"][0]["log"]["rows"], json!([]));
         check_eq!(cut["jobs"]["truncated"], json!(true));
         check!(!fit_frame(&mut cut, 50));
+        Ok(())
+    }
+
+    /// **B-552**: of a list whose record does not read nobody knows the total, and no rows is not
+    /// none.
+    #[test]
+    fn a_list_whose_record_does_not_read_has_no_total() -> TestResult {
+        let list = || capped(vec![1, 2], NO_CAP, |n| json!(n));
+        check_eq!(
+            marked(list(), false),
+            json!({ "rows": [1, 2], "total": 2, "truncated": false, "record_unreadable": false })
+        );
+        check_eq!(
+            marked(list(), true),
+            json!({ "rows": [1, 2], "total": null, "truncated": false, "record_unreadable": true })
+        );
         Ok(())
     }
 

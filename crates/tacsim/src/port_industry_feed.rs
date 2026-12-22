@@ -124,14 +124,7 @@ fn build_facility_json(
     let quarantined = w
         .module_state::<mush_industry::IndustryStore>()
         .is_some_and(|s| s.is_facility_quarantined(facility.object()));
-    let free_slots = if quarantined {
-        0
-    } else {
-        ctx.map_or_else(
-            || u64::from(facility.maximum_slots()),
-            |c| works::slots_free_in(c, w, facility),
-        )
-    };
+    let free_slots = ctx.and_then(|hook| works::slots_free_in(hook, facility).ok());
     let capabilities: Vec<&str> = facility
         .capabilities()
         .iter()
@@ -201,6 +194,7 @@ fn build_facility_json(
         "capabilities": capabilities,
         "is_heavy_yard": is_heavy_yard,
         "max_slots": facility.maximum_slots(),
+        "record_unreadable": free_slots.is_none(),
         "free_slots": free_slots,
         "quarantined": quarantined,
         "may_order": may_order,
@@ -234,12 +228,93 @@ fn close_label(close: Close) -> &'static str {
     }
 }
 
-fn work_order_in(ctx: &HookReadContext<'_>, w: &World, id: u64) -> Option<WorkOrder> {
-    let (industry, _) = works::handles(w)?;
-    ctx.action_state(&industry.work_orders, &WorkOrderId(id))
-        .ok()
-        .flatten()
-        .cloned()
+/// What a client says of an order whose `can_*` flags are off because its records do not read.
+const ORDER_DARK: &str = "That order's records cannot be read right now.";
+
+/// The work order `c` is bound to, none before its draft lands. `Err` when it does not read, which
+/// is not the same: such an order may be running, or delivered.
+fn bound_order_in<'a>(
+    ctx: Option<&HookReadContext<'a>>,
+    c: &WorksContract,
+) -> Result<Option<&'a WorkOrder>, ()> {
+    let Some(id) = c.order else {
+        return Ok(None);
+    };
+    let hook = ctx.ok_or(())?;
+    let (industry, _) = works::handles(hook.world()).ok_or(())?;
+    hook.action_state(&industry.work_orders, &WorkOrderId(id))
+        .map_err(|error| {
+            tracing::warn!(contract = c.id, %error, "tacsim: a work order cannot be read");
+        })
+}
+
+/// Where an order stands: its word, that word for people, and the work done of the whole.
+type Phase = (&'static str, String, u64, u64);
+
+/// **Where `c` stands**, or none when the record that would say does not read. `covered` is whether
+/// the escrow holds the whole bill, none when that is not known.
+fn phase_of(
+    c: &WorksContract,
+    work_order: Result<Option<&WorkOrder>, ()>,
+    covered: Option<bool>,
+) -> Option<Phase> {
+    let whole = c.work_units;
+    if let Some(closed) = c.closed {
+        let label = close_label(closed);
+        return Some((label, label.to_owned(), whole, whole));
+    }
+    let delivered = || {
+        (
+            "delivered",
+            "delivered, ready to collect".to_owned(),
+            whole,
+            whole,
+        )
+    };
+    // The contract itself notes the delivery, so this much is known without the work order.
+    let Ok(work_order) = work_order else {
+        return c.delivered_ic.map(|_| delivered());
+    };
+    let Some(order) = work_order else {
+        return Some(match c.delivered_ic {
+            Some(_) => delivered(),
+            None => ("booked", "booked".to_owned(), 0, whole),
+        });
+    };
+    Some(match order.state() {
+        WorkOrderState::Draft => match covered? {
+            true => (
+                "supplied",
+                "supplied, waiting for a slot".to_owned(),
+                0,
+                whole,
+            ),
+            false => ("booked", "booked, awaiting materials".to_owned(), 0, whole),
+        },
+        WorkOrderState::Ready | WorkOrderState::AwaitingApproval { .. } => {
+            ("starting", "starting".to_owned(), 0, whole)
+        }
+        WorkOrderState::Running | WorkOrderState::Interrupted { .. } => {
+            let (done, total) = order
+                .schedule()
+                .map_or((0, whole), |s| (s.progress_units(), s.total_units()));
+            (
+                "running",
+                format!("running, {done} of {total} work units"),
+                done,
+                total,
+            )
+        }
+        WorkOrderState::AwaitingDelivery => (
+            "awaiting_delivery",
+            "done, delivering".to_owned(),
+            whole,
+            whole,
+        ),
+        WorkOrderState::Completed { .. } => delivered(),
+        WorkOrderState::Cancelled => ("canceled", "canceled".to_owned(), 0, whole),
+        WorkOrderState::Failed => ("failed", "failed".to_owned(), 0, whole),
+    })
 }
 
 fn build_order_json(
@@ -255,18 +330,20 @@ fn build_order_json(
     let fee_risen = facility
         .as_ref()
         .is_some_and(|fac| works::fee_risen(fac, c));
-    let work_order = ctx.and_then(|h| c.order.and_then(|id| work_order_in(h, w, id)));
+    let work_order = bound_order_in(ctx, c);
 
     let mut bill_json = Vec::with_capacity(c.bill.len());
-    let mut all_covered = true;
+    let mut covered = Some(true);
     for line in &c.bill {
-        let delivered = ctx.map_or(0, |h| {
-            crate::port_tick::read_pool_in(h, c.escrow(), &line.good).unwrap_or(0)
+        let delivered = ctx.and_then(|hook| {
+            crate::port_tick::read_pool_in(hook, c.escrow(), &line.good)
+                .inspect_err(|error| {
+                    tracing::warn!(contract = c.id, ?error, "tacsim: an escrow cannot be read");
+                })
+                .ok()
         });
-        let shortfall = line.units.saturating_sub(delivered);
-        if shortfall > 0 {
-            all_covered = false;
-        }
+        let shortfall = delivered.map(|held| line.units.saturating_sub(held));
+        covered = covered.and_then(|so_far| Some(so_far && shortfall? == 0));
         bill_json.push(json!({
             "good": line.good.as_str(),
             "good_label": good_label(store, &line.good),
@@ -275,68 +352,9 @@ fn build_order_json(
             "shortfall": shortfall,
         }));
     }
-
-    let (phase, phase_text, progress_units, total_units) = if let Some(closed) = c.closed {
-        let label = close_label(closed);
-        (label, label.to_owned(), c.work_units, c.work_units)
-    } else if let Some(order) = work_order.as_ref() {
-        match order.state() {
-            WorkOrderState::Draft => {
-                if ctx.is_some() && all_covered {
-                    (
-                        "supplied",
-                        "supplied, waiting for a slot".to_owned(),
-                        0,
-                        c.work_units,
-                    )
-                } else {
-                    (
-                        "booked",
-                        "booked, awaiting materials".to_owned(),
-                        0,
-                        c.work_units,
-                    )
-                }
-            }
-            WorkOrderState::Ready | WorkOrderState::AwaitingApproval { .. } => {
-                ("starting", "starting".to_owned(), 0, c.work_units)
-            }
-            WorkOrderState::Running | WorkOrderState::Interrupted { .. } => {
-                let (done, total) = order
-                    .schedule()
-                    .map_or((0, c.work_units), |s| (s.progress_units(), s.total_units()));
-                (
-                    "running",
-                    format!("running, {done} of {total} work units"),
-                    done,
-                    total,
-                )
-            }
-            WorkOrderState::AwaitingDelivery => (
-                "awaiting_delivery",
-                "done, delivering".to_owned(),
-                c.work_units,
-                c.work_units,
-            ),
-            WorkOrderState::Completed { .. } => (
-                "delivered",
-                "delivered, ready to collect".to_owned(),
-                c.work_units,
-                c.work_units,
-            ),
-            WorkOrderState::Cancelled => ("canceled", "canceled".to_owned(), 0, c.work_units),
-            WorkOrderState::Failed => ("failed", "failed".to_owned(), 0, c.work_units),
-        }
-    } else if c.delivered_ic.is_some() {
-        (
-            "delivered",
-            "delivered, ready to collect".to_owned(),
-            c.work_units,
-            c.work_units,
-        )
-    } else {
-        ("booked", "booked".to_owned(), 0, c.work_units)
-    };
+    let record_unreadable = work_order.is_err() || covered.is_none();
+    let stands = phase_of(c, work_order, covered);
+    let phase = stands.as_ref().map(|(phase, ..)| *phase);
 
     let grace_ends_ic = c
         .delivered_ic
@@ -344,19 +362,16 @@ fn build_order_json(
     let at_current_port = local_facilities.contains(&c.facility);
     let settling = c.owed.is_some();
     let is_requester = c.requester == actor;
-    let can_deliver =
-        c.closed.is_none() && is_requester && at_current_port && !settling && phase == "booked";
-    let can_collect = c.closed.is_none()
-        && is_requester
-        && at_current_port
-        && !settling
-        && matches!(phase, "delivered" | "canceled" | "failed");
-    let cancel_past_half = total_units > 0 && progress_units.saturating_mul(2) > total_units;
-    let can_cancel = c.closed.is_none()
-        && is_requester
-        && at_current_port
-        && !settling
-        && matches!(phase, "booked" | "supplied" | "starting" | "running")
+    // Nothing is offered on an order whose records do not read, whatever else is known of it.
+    let may_act =
+        c.closed.is_none() && is_requester && at_current_port && !settling && !record_unreadable;
+    let can_deliver = may_act && phase == Some("booked");
+    let can_collect = may_act && matches!(phase, Some("delivered" | "canceled" | "failed"));
+    let cancel_past_half = stands
+        .as_ref()
+        .is_some_and(|(.., done, total)| *total > 0 && done.saturating_mul(2) > *total);
+    let can_cancel = may_act
+        && matches!(phase, Some("booked" | "supplied" | "starting" | "running"))
         && !cancel_past_half;
 
     let (booking_minor, booking_text) = money_opt(w, Some(c.booking_minor));
@@ -384,10 +399,11 @@ fn build_order_json(
         "fee_risen": fee_risen,
         "stale": c.stale,
         "closed": c.closed.map(close_label),
+        "record_unreadable": record_unreadable,
         "phase": phase,
-        "phase_text": phase_text,
-        "progress_units": progress_units,
-        "total_units": total_units,
+        "phase_text": stands.as_ref().map(|(_, text, ..)| text),
+        "progress_units": stands.as_ref().map(|(.., done, _)| *done),
+        "total_units": stands.as_ref().map(|(.., total)| *total),
         "delivered_ic": c.delivered_ic,
         "storage_charged_ic_days": c.storage_days,
         "storage_grace_remaining_ic_secs": grace_ends_ic.map(|ends| ends.saturating_sub(now_ic).max(0)),
@@ -397,6 +413,7 @@ fn build_order_json(
         "can_deliver": can_deliver,
         "can_collect": can_collect,
         "can_cancel": can_cancel,
+        "blocked_text": record_unreadable.then_some(ORDER_DARK),
         "bill": bill_json,
     })
 }
@@ -440,6 +457,19 @@ fn bay_totals(state: Option<&BayHullState>) -> Value {
         "loaded_kg": record.map_or(0, |rec| rec.loaded_kg),
         "settling": record.is_some_and(|rec| rec.owed.is_some()),
     })
+}
+
+/// The loose material a port's workshop keeps. A port with no record has kept none; one whose
+/// record does not read may have some.
+fn build_shop_bale_json(w: &World, store: &TacsimStore, port: &CanonicalId) -> Value {
+    let bale = store.shop_bale(port);
+    let kept = json!({
+        "record_unreadable": bale.is_none(),
+        "alloys_kg": bale.as_ref().map(|shop| shop.kg.alloys_kg),
+        "fittings_kg": bale.as_ref().map(|shop| shop.kg.fittings_kg),
+        "pending": bale.as_ref().map(|shop| shop.pending.is_some()),
+    });
+    merged(kept, port_of_entry(w, Some(port)))
 }
 
 fn build_bay_json(
@@ -537,16 +567,7 @@ fn build_bay_json(
         })
     });
 
-    let shop_bale_json = port_id.and_then(|pid| {
-        store.shop_bale(pid).map(|sb| {
-            let bale = json!({
-                "alloys_kg": sb.kg.alloys_kg,
-                "fittings_kg": sb.kg.fittings_kg,
-                "pending": sb.pending.is_some(),
-            });
-            merged(bale, port_of_entry(w, Some(&sb.port)))
-        })
-    });
+    let shop_bale_json = port_id.map(|pid| build_shop_bale_json(w, store, pid));
 
     let bay = json!({
         "hull_id": resolved.hull.to_string(),
@@ -676,7 +697,7 @@ mod tests {
     use super::*;
     use crate::port::bay_work::{Bale, BayHull, BayJob, BayOrder, FacilityClass, QuotedJob, Right};
     use crate::port::works::{Goods, WorksState};
-    use crate::port_feed_wire::test_rig::{name_faults, rows};
+    use crate::port_feed_wire::test_rig::{name_faults, pull, rows};
     use mush_core::{Flags, ObjKind};
     use mush_proto::PanelFrameKind;
     use mush_tactics::unit::SectionId;
@@ -983,12 +1004,9 @@ mod tests {
             book(id, bob, None)?;
         }
         book(71, staff, Some(Close::Collected))?;
-        let w = &tw.engine().world;
-        let all = PortIndustryParams {
-            include_closed: Some(true),
-            ..Default::default()
-        };
-        let frame = build_port_industry_frame(None, w, staff, &all);
+        let all = json!({ "include_closed": true });
+        let frame =
+            pull(&mut tw, staff, PORT_INDUSTRY_FEED, all.clone()).ok_or("the feed answers")?;
         let list = &frame["orders"];
         let ids: Vec<u64> = rows(list)?
             .iter()
@@ -1001,9 +1019,52 @@ mod tests {
         check_eq!(frame["open_contract_count"], json!(70));
 
         // Somebody else's orders are in no count.
-        let frame = build_port_industry_frame(None, w, bob, &all);
+        let frame = pull(&mut tw, bob, PORT_INDUSTRY_FEED, all).ok_or("the feed answers")?;
         check_eq!(frame["orders"]["total"], json!(10));
         check_eq!(frame["orders"]["truncated"], json!(false));
+        Ok(())
+    }
+
+    /// **B-552**: a workshop's material is null when its record does not read, and 0 when there is
+    /// no record.
+    #[test]
+    fn a_shop_bale_that_does_not_read_is_not_an_empty_one() -> TestResult {
+        let mut tw = enabled_world();
+        let port = CanonicalId::new("ceres_port")?;
+        for (dark, kept, pending) in [
+            (false, json!(0), json!(false)),
+            (true, Value::Null, Value::Null),
+        ] {
+            if dark {
+                let store = tw
+                    .world_mut()
+                    .module_state_mut::<TacsimStore>()
+                    .ok_or("the store")?;
+                store.shop_bales.insert(port.clone(), None);
+            }
+            let store = enabled_store(tw.world()).ok_or("the store")?;
+            let row = build_shop_bale_json(tw.world(), store, &port);
+            check_eq!(row["record_unreadable"], json!(dark));
+            check_eq!(row["alloys_kg"], kept);
+            check_eq!(row["fittings_kg"], kept);
+            check_eq!(row["pending"], pending);
+        }
+        Ok(())
+    }
+
+    /// **B-552**: what is known of an order when its work order, or its escrow, does not read. The
+    /// contract's own word still stands: that it is closed, or that it was delivered.
+    #[test]
+    fn an_order_is_given_no_phase_its_records_do_not_show() -> TestResult {
+        let open = sample_contract(1, ObjId(7), ObjId(8), None)?;
+        let mut delivered = open.clone();
+        delivered.delivered_ic = Some(5);
+        let closed = sample_contract(1, ObjId(7), ObjId(8), Some(Close::Collected))?;
+        let word = |c: &WorksContract, order| phase_of(c, order, Some(true)).map(|p| p.0);
+        check_eq!(word(&open, Err(())), None);
+        check_eq!(word(&open, Ok(None)), Some("booked"));
+        check_eq!(word(&delivered, Err(())), Some("delivered"));
+        check_eq!(word(&closed, Err(())), Some("collected"));
         Ok(())
     }
 

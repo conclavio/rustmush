@@ -700,7 +700,8 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port_feed_wire::test_rig::{name_faults, rows as rows_of};
+    use crate::port_feed_wire::MAX_FEED_FRAME_BYTES;
+    use crate::port_feed_wire::test_rig::{name_faults, pull, rows as rows_of};
     use mush_core::{Flags, ObjKind, Powers};
     use mush_faction::{ControlKind, EdgeKind, FactionEdge, FactionId, FactionModule, RegionId};
     use mush_propagation::PropagationModule;
@@ -1291,12 +1292,8 @@ mod tests {
                 Envelope::issue(id, alice, bob, "Hold".to_owned(), 1, sent.clone())?,
             )?;
         }
-        let frame =
-            build_port_network_frame(&tw.engine().world, alice, &PortNetworkParams::default());
-        check_eq!(
-            frame["envelopes"]["rows"].as_array().map(Vec::len),
-            Some(32)
-        );
+        let frame = pull(&mut tw, alice, PORT_NETWORK_FEED, json!({})).ok_or("the feed answers")?;
+        check_eq!(rows_of(&frame["envelopes"])?.len(), MAX_ENVELOPES);
         check_eq!(frame["envelopes"]["rows"][0]["id"], json!(90));
         check_eq!(frame["envelopes"]["total"], json!(42));
         check_eq!(frame["envelopes"]["truncated"], json!(true));
@@ -1612,15 +1609,7 @@ mod tests {
                 since: 100,
             },
         );
-        let pull = |tw: &mush_testkit::TestWorld| match PortNetworkQuery.query(
-            tw.world(),
-            alice,
-            &json!({}),
-        ) {
-            Ok(OutputEvent::Panel { data, .. }) => Ok(data),
-            other => Err(format!("a panel, not {other:?}")),
-        };
-        let frame = pull(&tw)?;
+        let frame = pull(&mut tw, alice, PORT_NETWORK_FEED, json!({})).ok_or("the feed answers")?;
         check_eq!(name_faults(&frame), Vec::<String>::new());
         let list = rows_of(&frame["factions"])?;
         check_eq!(list.len(), 40);
@@ -1646,13 +1635,92 @@ mod tests {
                 .map(|n| SmolStr::new(format!("alias number {n}")))
                 .collect();
         }
-        let frame = pull(&tw)?;
+        let frame = pull(&mut tw, alice, PORT_NETWORK_FEED, json!({})).ok_or("the feed answers")?;
+        check!(serde_json::to_vec(&frame)?.len() <= MAX_FEED_FRAME_BYTES);
         let kept = rows_of(&frame["factions"])?;
         check!((1..40).contains(&kept.len()), "{} kept", kept.len());
         check_eq!(kept[0]["name"], json!("House 38"));
         check_eq!(frame["factions"]["total"], json!(40));
         check_eq!(frame["factions"]["truncated"], json!(true));
         check_eq!(rows_of(&frame["my_memberships"])?.len(), 1);
+        Ok(())
+    }
+
+    /// Each list of factions has its cap. A hidden faction, and a stance towards it, is in no count.
+    /// A member reads the faction's intelligence from the level the faction set.
+    #[test]
+    fn faction_lists_are_cut_at_their_caps_and_count_only_what_is_listed() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let state = tw
+            .world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?;
+        for id in 1..=70 {
+            let mut row = Faction::new(FactionId(id), &format!("House {id:02}"));
+            row.hidden = id == 70;
+            row.intel_level = 3;
+            state.factions.insert(FactionId(id), row);
+            state.regions.insert(
+                RegionId(id),
+                Region {
+                    id: RegionId(id),
+                    name: SmolStr::new(format!("Region {id:02}")),
+                    note: String::new(),
+                    zones: Vec::new(),
+                    atlas: None,
+                },
+            );
+        }
+        for (id, level) in [(1, 2), (2, 3)] {
+            state.members.insert(
+                (alice, FactionId(id)),
+                FactionMembership {
+                    character: alice,
+                    faction: FactionId(id),
+                    title: SmolStr::new("Agent"),
+                    level,
+                    visibility: Visibility::Public,
+                    since: 100,
+                },
+            );
+        }
+        let side = |id| StanceSide::Faction(FactionId(id));
+        for from in 1..=2 {
+            for to in 3..=70 {
+                state.stances.insert(
+                    (side(from), side(to)),
+                    StanceRow {
+                        from: side(from),
+                        to: side(to),
+                        stance: Stance::Hostile,
+                        declared_by: alice,
+                        at: 500,
+                    },
+                );
+            }
+        }
+        let frame = pull(&mut tw, alice, PORT_NETWORK_FEED, json!({})).ok_or("the feed answers")?;
+        for (name, sent, total) in [
+            ("factions", MAX_FACTIONS, 69),
+            ("regions", MAX_REGIONS, 70),
+            ("stances", MAX_STANCES, 134),
+        ] {
+            let list = &frame[name];
+            check_eq!((name, rows_of(list)?.len()), (name, sent));
+            check_eq!((name, &list["total"]), (name, &json!(total)));
+            check_eq!((name, &list["truncated"]), (name, &json!(true)));
+        }
+        check!(!frame.to_string().contains("House 70"), "{frame}");
+        let mut reads: Vec<Value> = rows_of(&frame["my_memberships"])?
+            .iter()
+            .map(|row| json!([row["faction_name"], row["can_read_intel"]]))
+            .collect();
+        reads.sort_by_key(Value::to_string);
+        check_eq!(
+            reads,
+            [json!(["House 01", false]), json!(["House 02", true])]
+        );
         Ok(())
     }
 

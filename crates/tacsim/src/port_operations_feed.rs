@@ -56,8 +56,8 @@ use crate::port::ship::is_crew_of;
 use crate::port::site_map::excursion_log;
 use crate::port::tv::{TvLease, TvLeaseStatus};
 use crate::port_feed_wire::{
-    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, is_active_member, merged,
-    panel_reply, preview, principal_json, site_fields,
+    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, is_active_member, marked,
+    merged, panel_reply, preview, principal_json, site_fields,
 };
 use crate::store::TacsimStore;
 use crate::surface::claims::{BlockKey, BlockTenure, PaperState};
@@ -275,12 +275,20 @@ fn build_telemetry_json(
         Some(TvRecState::Unreadable) => return Some(json!({ "record_unreadable": true })),
         None => None,
     };
-    let rig: Option<&RigRecord> = ctx.and_then(|hook| {
-        let handles = w.module_state::<PortHandles>()?;
-        hook.action_state(&handles.families.excursions, &RigKey(lease.tv))
-            .ok()
-            .flatten()
-    });
+    // The rig's own record says who works for the lessee and what she has open. Without it a rig
+    // out on the ground would read as one with nothing written (B-552).
+    let rig: Option<&RigRecord> = match ctx.zip(w.module_state::<PortHandles>()) {
+        None => None,
+        Some((hook, handles)) => {
+            match hook.action_state(&handles.families.excursions, &RigKey(lease.tv)) {
+                Ok(rig) => rig,
+                Err(error) => {
+                    tracing::warn!(tv = lease.tv.0, %error, "tacsim: a rig record cannot be read");
+                    return Some(json!({ "record_unreadable": true }));
+                }
+            }
+        }
+    };
     let plan = plan_view_for(rig.and_then(|rig| rig.plan.as_ref()), Some(actor));
     let own = |operator: ObjId| {
         operator == actor
@@ -435,9 +443,11 @@ fn build_rigs_json(
         };
         (rank, l.slot, Reverse(l.lease))
     });
-    capped(leases, MAX_RIG_LEASES, |l| {
+    let list = capped(leases, MAX_RIG_LEASES, |l| {
         build_rig_lease_json(ctx, w, store, actor, l, now_ic)
-    })
+    });
+    // A lease that does not read is on this list when it still names the reader, as `+tv` has it.
+    marked(list, store.tv_lease_unreadable_for(actor))
 }
 
 /// Whether `holder` is the reader or an organization they are an active member of.
@@ -497,11 +507,25 @@ fn build_claim_json(
     });
     let row = json!({
         "block": tenure.letter.as_str(),
+        "record_unreadable": false,
         "place_id": tenure.place.to_string(),
         "claim": claim_json,
         "paper": paper_json,
     });
     merged(row, site_fields(w, Some(&tenure.site)))
+}
+
+/// A block whose tenure does not read. It may be anybody's, so it is sent and named: left out, it
+/// would read as open ground.
+fn build_dark_claim_json(w: &World, key: &BlockKey) -> Value {
+    let row = json!({
+        "block": key.letter.to_string(),
+        "record_unreadable": true,
+        "place_id": Value::Null,
+        "claim": Value::Null,
+        "paper": Value::Null,
+    });
+    merged(row, site_fields(w, Some(&key.site)))
 }
 
 fn build_known_salvage_json(w: &World, site: &CanonicalId, known: &KnownSalvage) -> Value {
@@ -561,23 +585,32 @@ fn collect_site_entries(
     out
 }
 
-fn project_site_records_for_actor(
+/// What the sites' records hold for the reader. One record that does not read marks all three
+/// lists: any of them may be missing rows, and nobody knows which.
+fn build_salvage_json(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     actor: ObjId,
     sites: &[CanonicalId],
-    ctx: Option<&HookReadContext<'_>>,
-) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+) -> Value {
     let mut known_out = Vec::new();
     let mut custody_out = Vec::new();
     let mut promoted_out = Vec::new();
-    let Some((hook, handles)) = ctx.zip(w.module_state::<PortHandles>()) else {
-        return (known_out, custody_out, promoted_out);
-    };
+    let reads = ctx.zip(w.module_state::<PortHandles>());
+    let mut unreadable = reads.is_none();
 
     for site_id in sites {
-        let Ok(Some(rec)) = hook.action_state(&handles.families.sites, &SiteKey(site_id.clone()))
-        else {
-            continue;
+        let Some((hook, handles)) = reads else {
+            break;
+        };
+        let rec = match hook.action_state(&handles.families.sites, &SiteKey(site_id.clone())) {
+            Ok(Some(rec)) => rec,
+            Ok(None) => continue,
+            Err(error) => {
+                tracing::warn!(site = site_id.as_str(), %error, "tacsim: a site record cannot be read");
+                unreadable = true;
+                continue;
+            }
         };
         collect_site_record_views(
             w,
@@ -591,7 +624,11 @@ fn project_site_records_for_actor(
     }
 
     custody_out.sort_by_key(|row: &Value| Reverse(row["recovered_ic"].as_i64()));
-    (known_out, custody_out, promoted_out)
+    json!({
+        "known_salvage": marked(capped(known_out, NO_CAP, |row| row), unreadable),
+        "custody": marked(capped(custody_out, MAX_CUSTODY_ROWS, |row| row), unreadable),
+        "promoted_sites": marked(capped(promoted_out, NO_CAP, |row| row), unreadable),
+    })
 }
 
 fn collect_site_record_views(
@@ -634,16 +671,24 @@ fn build_claims_json(
     own_claims_only: bool,
     include_lapsed: bool,
 ) -> Value {
-    let mut seen: Vec<&BlockTenure> = Vec::new();
-    if let Some((hook, handles)) = ctx.zip(w.module_state::<PortHandles>()) {
-        for site in sites {
-            for letter in BLOCK_LETTERS {
-                let key = BlockKey {
-                    site: site.clone(),
-                    letter,
-                };
-                if let Ok(Some(tenure)) = hook.action_state(&handles.families.claims, &key) {
-                    seen.push(tenure);
+    // A tenure that does not read is kept as a key alone.
+    let mut seen: Vec<(BlockKey, Option<&BlockTenure>)> = Vec::new();
+    let reads = ctx.zip(w.module_state::<PortHandles>());
+    for site in sites {
+        let Some((hook, handles)) = reads else {
+            break;
+        };
+        for letter in BLOCK_LETTERS {
+            let key = BlockKey {
+                site: site.clone(),
+                letter,
+            };
+            match hook.action_state(&handles.families.claims, &key) {
+                Ok(Some(tenure)) => seen.push((key, Some(tenure))),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(site = site.as_str(), %error, "tacsim: a claim cannot be read");
+                    seen.push((key, None));
                 }
             }
         }
@@ -660,20 +705,28 @@ fn build_claims_json(
             .as_ref()
             .is_some_and(|c| include_lapsed || c.lapsed_ic.is_none())
     };
-    seen.retain(|tenure| {
-        if own_claims_only {
-            shown(tenure) && own(tenure)
-        } else {
-            shown(tenure) || tenure.paper.is_some()
-        }
+    seen.retain(|(_, tenure)| {
+        tenure.is_none_or(|tenure| {
+            if own_claims_only {
+                shown(tenure) && own(tenure)
+            } else {
+                shown(tenure) || tenure.paper.is_some()
+            }
+        })
     });
-    seen.sort_by_cached_key(|tenure| {
-        let live = tenure.claim.as_ref().is_some_and(|c| c.live(now_ic));
-        (!live && tenure.paper.is_none(), !own(tenure))
+    seen.sort_by_cached_key(|(_, tenure)| {
+        tenure.map_or((false, true), |tenure| {
+            let live = tenure.claim.as_ref().is_some_and(|c| c.live(now_ic));
+            (!live && tenure.paper.is_none(), !own(tenure))
+        })
     });
-    capped(seen, MAX_CLAIMS, |tenure| {
-        build_claim_json(w, tenure, now_ic, actor, include_lapsed)
-    })
+    let list = capped(seen, MAX_CLAIMS, |(key, tenure)| {
+        tenure.map_or_else(
+            || build_dark_claim_json(w, &key),
+            |tenure| build_claim_json(w, tenure, now_ic, actor, include_lapsed),
+        )
+    });
+    marked(list, reads.is_none())
 }
 
 /// Whether `actor` is crew aboard the carrier of `row` now. The row's list is everyone who was aboard
@@ -822,14 +875,7 @@ fn build_port_operations_frame(
         let lapsed = params.include_lapsed_claims.unwrap_or(false);
         build_claims_json(ctx, w, actor, now_ic, &sites, own_only, lapsed)
     });
-    frame.section("salvage", || {
-        let (known, custody, promoted) = project_site_records_for_actor(w, actor, &sites, ctx);
-        json!({
-            "known_salvage": capped(known, NO_CAP, |row| row),
-            "custody": capped(custody, MAX_CUSTODY_ROWS, |row| row),
-            "promoted_sites": capped(promoted, NO_CAP, |row| row),
-        })
-    });
+    frame.section("salvage", || build_salvage_json(ctx, w, actor, &sites));
     frame.section("active_fields", || {
         capped(build_active_fields_json(ctx, w, actor), NO_CAP, |row| row)
     });
@@ -846,7 +892,7 @@ mod tests {
     use crate::field::{FieldLive, FieldParty, FieldUnit, PartyKey};
     use crate::port::tv::{TV_LEASE_SCHEMA, TvLeaseState};
     use crate::port_feed_wire::test_rig::{
-        self, commit, name_faults, rows, stage_lane, wired_world,
+        self, commit, foreign_handles, handles_mut, name_faults, rows, stage_lane, wired_world,
     };
     use crate::surface::excursion::{
         ActKind, ActView, Excursion, RunView, TV_REC_SCHEMA, TvLogLine, TvPose,
@@ -929,12 +975,8 @@ mod tests {
             let lease = lease_of(id, tv, ObjId(700), alice, status);
             store.tv_leases.insert(id, TvLeaseState::Present(lease));
         }
-        let w = tw.world();
-        let params = PortOperationsParams {
-            include_returned_leases: Some(true),
-            ..Default::default()
-        };
-        let frame = build_port_operations_frame(None, w, alice, &params);
+        let args = json!({ "include_returned_leases": true });
+        let frame = pull(&mut tw, alice, args).ok_or("the feed answers")?;
         let list = &frame["rigs"];
         let ids: Vec<u64> = rows(list)?
             .iter()
@@ -1130,6 +1172,30 @@ mod tests {
         Ok(())
     }
 
+    /// A rig's log is cut to its newest lines, and the row says how many this excursion has.
+    #[test]
+    fn a_rigs_log_is_cut_to_its_newest_lines() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let (tv, hull) = (ObjId(50_001), ObjId(900));
+        let rigs = handles_mut(&mut tw)?.families.excursions.clone();
+        set_lease(&mut tw, lease_of(1, tv, hull, alice, TvLeaseStatus::Active));
+        let out = rig_out(tv, hull, alice)?;
+        // It has two lines already, one of them from before the launch.
+        let mut rec = projection_out(tv, alice, &out)?;
+        for n in 1..=10 {
+            rec.push_log(1_100 + n, &format!("line {n}"));
+        }
+        set_rec(&mut tw, rec);
+        commit(&mut tw, &rigs, &RigKey(tv), out)?;
+        let log = telemetry(&mut tw, alice)?["recent_log"].clone();
+        check_eq!(rows(&log)?.len(), MAX_RIG_LOG_LINES);
+        check_eq!(log["rows"][0]["text"], json!("line 10"));
+        check_eq!(log["total"], json!(11));
+        check_eq!(log["truncated"], json!(true));
+        Ok(())
+    }
+
     /// **B-481**: a crew member working the rig for its lessee writes the record in their own name,
     /// and the lessee reads it. Anyone else's work is null, though the lease is live.
     #[test]
@@ -1169,6 +1235,92 @@ mod tests {
                 check_eq!(seen["run"]["pocket"], json!("C117"));
             } else {
                 check_eq!(seen, Value::Null);
+            }
+        }
+        Ok(())
+    }
+
+    /// **B-552**: a rig record that does not read is not a rig with nothing written, and a lease that
+    /// does not read is not the lack of one. Only the pilot it names is told.
+    #[test]
+    fn a_rig_whose_record_does_not_read_says_so() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let (tv, hull) = (ObjId(50_001), ObjId(900));
+        set_lease(&mut tw, lease_of(1, tv, hull, alice, TvLeaseStatus::Active));
+        check_eq!(telemetry(&mut tw, alice)?, Value::Null);
+        handles_mut(&mut tw)?.families.excursions = foreign_handles()?.families.excursions;
+        let dark = json!({ "record_unreadable": true });
+        check_eq!(telemetry(&mut tw, alice)?, dark);
+
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .tv_leases
+            .insert(
+                2,
+                TvLeaseState::Unreadable {
+                    pilot: Some(alice),
+                    hull: None,
+                    tv: None,
+                },
+            );
+        for (reader, told, total) in [(alice, true, Value::Null), (bob, false, json!(0))] {
+            let frame = pull(&mut tw, reader, json!({})).ok_or("the feed answers")?;
+            check_eq!(frame["rigs"]["record_unreadable"], json!(told));
+            check_eq!(frame["rigs"]["total"], total);
+        }
+        Ok(())
+    }
+
+    /// **B-552**: a block whose tenure does not read is not open ground. It has a row that says so,
+    /// also when the reader asks for their own claims, for it may be theirs.
+    #[test]
+    fn a_block_whose_tenure_does_not_read_is_not_left_out() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        let store = tw.world().module_state::<TacsimStore>().ok_or("a store")?;
+        let site = collect_site_entries(tw.world(), store, None)
+            .into_iter()
+            .next()
+            .ok_or("a site")?;
+        let args = json!({ "site": site.as_str(), "own_claims_only": true });
+        let open = pull(&mut tw, alice, args.clone()).ok_or("the feed answers")?;
+        check_eq!(open["claims"]["total"], json!(0));
+
+        handles_mut(&mut tw)?.families.claims = foreign_handles()?.families.claims;
+        let dark = pull(&mut tw, alice, args).ok_or("the feed answers")?;
+        let list = rows(&dark["claims"])?;
+        check_eq!(list.len(), BLOCK_LETTERS.len());
+        check_eq!(dark["claims"]["record_unreadable"], json!(false));
+        for row in list {
+            check_eq!(row["record_unreadable"], json!(true));
+            check_eq!(row["site"], json!(site.as_str()));
+            for unknown in ["claim", "paper", "place_id"] {
+                check_eq!((unknown, &row[unknown]), (unknown, &Value::Null));
+            }
+        }
+        Ok(())
+    }
+
+    /// **B-552**: a site record that does not read marks the three lists made from it.
+    #[test]
+    fn salvage_of_a_site_that_does_not_read_says_so() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        for (dark, total) in [(false, json!(0)), (true, Value::Null)] {
+            if dark {
+                handles_mut(&mut tw)?.families.sites = foreign_handles()?.families.sites;
+            }
+            let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+            for name in ["known_salvage", "custody", "promoted_sites"] {
+                let list = &frame["salvage"][name];
+                check_eq!((name, rows(list)?.len()), (name, 0));
+                check_eq!((name, &list["record_unreadable"]), (name, &json!(dark)));
+                check_eq!((name, &list["total"]), (name, &total));
             }
         }
         Ok(())
@@ -1736,14 +1888,15 @@ mod tests {
 
     #[test]
     fn site_record_projection_hides_staff_truth_and_isolates_salvage() -> TestResult {
-        let mut tw = enabled_world();
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
         let alice = tw.spawn_player("Alice");
         let bob = tw.spawn_player("Bob");
         let carrier = tw
             .world_mut()
             .create(ObjKind::Thing, "Carrier", alice, None)?;
         let wreck = tw.world_mut().create(ObjKind::Thing, "Wreck", bob, None)?;
-        let site_id = CanonicalId::new("occator_rim")?;
+        let site_id = CanonicalId::new("occator_port")?;
 
         let rec = SiteRecord {
             schema: SITE_RECORD_SCHEMA,
@@ -1846,6 +1999,43 @@ mod tests {
         check_eq!(b_known.len(), 0);
         check_eq!(b_cust.len(), 0);
         check_eq!(b_promo.len(), 1);
+
+        // The same through the engine, with more taken than one frame carries: a full record at
+        // each of two sites. Bob's one is in no count of hers.
+        let hers = rec.custody.first().cloned().ok_or("her custody")?;
+        let sites = handles_mut(&mut tw)?.families.sites.clone();
+        for (at, site) in [site_id, CanonicalId::new("ahuna_port")?]
+            .into_iter()
+            .enumerate()
+        {
+            let custody = (0..32_u32)
+                .map(|n| {
+                    let holder = if at == 1 && n == 31 { bob } else { alice };
+                    SalvageCustody {
+                        hull: ObjId(5_000 + n),
+                        holder,
+                        recovered_by: holder,
+                        recovered_ic: 1_100 + i64::from(n),
+                        ..hers.clone()
+                    }
+                })
+                .collect();
+            let full = SiteRecord {
+                site: site.clone(),
+                custody,
+                ..rec.clone()
+            };
+            commit(&mut tw, &sites, &SiteKey(site), full)?;
+        }
+        for (reader, known, sent, total) in [(alice, 2, MAX_CUSTODY_ROWS, 63), (bob, 0, 1, 1)] {
+            let frame = pull(&mut tw, reader, json!({})).ok_or("the feed answers")?;
+            let salvage = &frame["salvage"];
+            check_eq!(rows(&salvage["known_salvage"])?.len(), known);
+            check_eq!(rows(&salvage["promoted_sites"])?.len(), 2);
+            check_eq!(rows(&salvage["custody"])?.len(), sent);
+            check_eq!(salvage["custody"]["total"], json!(total));
+            check_eq!(salvage["custody"]["truncated"], json!(total > sent));
+        }
         Ok(())
     }
 

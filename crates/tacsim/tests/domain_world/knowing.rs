@@ -31,6 +31,9 @@ use crate::geology_keyed;
 #[path = "passengers.rs"]
 mod passengers;
 
+#[path = "port_feed_samples.rs"]
+mod port_feed_samples;
+
 #[path = "quests.rs"]
 mod quests;
 

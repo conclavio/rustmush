@@ -5,6 +5,18 @@ a command: `port.industry`, `port.finance`, `port.fleet`, `port.operations` and 
 follow one set of rules, and this page is that set. The code that keeps it is
 `crates/tacsim/src/port_feed_wire.rs`.
 
+**A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
+`port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
+engine's answer to a captain with real business: a work order, a passenger, a claimed block, a leased
+rig, accounts, a debt, a relay grant and an order in flight. A test holds the keys and the kinds of
+value in each file to the frame that the server sends today, so write a decoder against them. It is
+`port_feed_samples_match_the_live_frames` in `crates/tacsim/tests/domain_world/port_feed_samples.rs`,
+and `TACSIM_BLESS=1` rewrites the files.
+
+There are no generated TypeScript types for these frames. The server builds them as JSON and not from
+Rust structs, so a set of types would be a second copy that nothing compares with the first. The
+sample files are the contract.
+
 The feeds that clients already read are older than this page and do not follow all of it.
 [The last section](#porttrade) says where `port.trade`, the nearest of them, differs. The others are
 not covered here.
@@ -77,9 +89,26 @@ A feed may add header values of its own, such as `active_hull_id` in `port.fleet
   knows its value, so never show zero, "no" or "none". A field that comes from somewhere else still
   holds: in `bay` the ship's name, port, standing and damage, and in `voyage` the `passage`.
 
-One gap is known (B-552 in `docs/design/53a-review-findings-2026-12-21.md`): some records that cannot
-be read are still sent as absent or as 0, for example the materials delivered to a work order, a
-passenger booking and a block's tenure.
+Three places need a rule of their own:
+
+- **A list can carry the flag**: `passengers`, `rigs`, `claims`, `known_salvage`, `custody` and
+  `promoted_sites`. When it is true, `total` is null and rows may be missing, so do not say how many
+  there are. The rows that were sent are good.
+- **A row of `claims` can carry it for one block.** The row then names the block and its site, and the
+  rest is null. It is sent also when the client asked for the player's own claims only, because it may
+  be one of them. Do not show the block as open ground.
+- **A row of `orders` in `port.industry`** has it when the work order or the materials delivered to it
+  cannot be read. Every `can_*` is then false, and `blocked_text` says why. A closed or delivered order
+  keeps its `phase`, because the contract itself holds that.
+
+In `facilities` only `free_slots` is null then. `may_order` still holds, because an order waits in
+line for a slot. A `coop` that is `{ "record_unreadable": true }` and nothing else is not a player who
+never enrolled.
+
+Some records that cannot be read are still left out without a word: a faction or a relay link in
+`port.network`, a price series, an account, contract or debt in `port.finance`, a rig lease whose
+record no longer names its pilot, and the crew record behind `crew_status`. The server drops those
+when it starts, or no longer knows whose they are.
 
 ## Ids
 
@@ -154,6 +183,8 @@ A list that can be cut has one shape:
 ```
 
 - `rows` are what was sent. `total` is how many there are. `truncated` is true when rows are missing.
+  A list made from records that may fail to read has `record_unreadable` as well, and when that is
+  true `total` is null ([see above](#null-absent-and-unreadable)).
 - `total` counts only the rows this player may see and asked for. It never hints at others.
 - A cut takes the last rows, so the rows that matter most come first. The table gives each order.
 - **A plain array is always whole.**

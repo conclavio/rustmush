@@ -151,6 +151,16 @@ pub const WORKS_SWITCHES: &[&str] = &[
 ];
 
 const NO_ORDER: &str = "You have no such order here.";
+/// An order whose work order, or whose escrow, does not read (B-552): the verb refuses rather
+/// than take the goods for missing, which would have a player deliver or buy them twice.
+pub const ORDER_DARK: &str = "That order's goods cannot be read right now; nothing changes.";
+/// The hold a delivery would come from does not read (B-552).
+pub const HOLD_DARK: &str = "That hold cannot be read right now; nothing changes.";
+/// What `+works` says of such an order, in place of its state.
+pub const STATE_DARK: &str = "its state cannot be read right now";
+/// `+works`'s first line when the slot book does not read: `{front}` and `{slots}`.
+pub const SLOTS_DARK: &str =
+    "The {front} here: {slots} slots; how many are free cannot be read right now.";
 
 // ---- the sentences the bot reads (doc 39 cut IN.5; `mush-bot`'s `lane::works`) ----------------
 
@@ -591,12 +601,32 @@ pub(crate) fn handles(w: &World) -> Option<(mush_industry::IndustryFamilies, Inv
     Some((industry, inventory))
 }
 
-fn work_order(ctx: &Ctx<'_>, id: u64) -> Option<WorkOrder> {
-    let (industry, _) = handles(ctx.w)?;
+/// **A record that does not read** (B-552): the cause goes to the log for staff, and `line` is
+/// what the player is told. Nothing here ever takes it for an empty escrow or a free slot.
+fn unread(line: &str, cause: &impl std::fmt::Display) -> String {
+    tracing::warn!(%cause, "tacsim: a works record cannot be read");
+    line.to_owned()
+}
+
+/// A work order by its number, `None` when there is none.
+///
+/// # Errors
+///
+/// The record does not read.
+fn work_order(ctx: &Ctx<'_>, id: u64) -> Result<Option<WorkOrder>, String> {
+    let (industry, _) = handles(ctx.w).ok_or_else(|| unread(ORDER_DARK, &"no industry cell"))?;
     ctx.action_state(&industry.work_orders, &WorkOrderId(id))
-        .ok()
-        .flatten()
-        .cloned()
+        .map(|order| order.cloned())
+        .map_err(|error| unread(ORDER_DARK, &error))
+}
+
+/// The work order a contract is bound to, `None` before its draft lands.
+///
+/// # Errors
+///
+/// As [`work_order`]'s.
+fn bound_order(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Option<WorkOrder>, String> {
+    c.order.map_or(Ok(None), |id| work_order(ctx, id))
 }
 
 pub(crate) fn facility_record(w: &World, facility: ObjId) -> Option<FacilityRecord> {
@@ -605,70 +635,101 @@ pub(crate) fn facility_record(w: &World, facility: ObjId) -> Option<FacilityReco
         .cloned()
 }
 
-/// Slots free at `facility` now using a read-only [`mush_core::HookReadContext`].
-pub(crate) fn slots_free_in(
-    ctx: &mush_core::HookReadContext<'_>,
+/// The two halves of a facility's slot book, as a context read them.
+type SlotPair<'a> = (
+    Result<Option<mush_core::BoundedScalar>, String>,
+    Result<Option<&'a mush_core::ReservationBook>, String>,
+);
+
+/// **Slots free at `facility` now** (the capacity book's own count, as `@facility/show` reads
+/// it), over the pair `read` fetches: the one rule `+works`, the arm and `port.industry` share.
+/// A facility nobody has booked at has no pair yet, so every slot is free; a quarantined one
+/// takes no order, so none is.
+///
+/// # Errors
+///
+/// Half a pair, a pair that disagrees with itself, or a refused read (B-552): the count is not
+/// known, and neither "all" nor "none" stands in for it.
+fn slots_of<'a>(
     w: &World,
     facility: &FacilityRecord,
-) -> u64 {
-    let Some((industry, _)) = handles(w) else {
-        return 0;
-    };
+    read: impl FnOnce(&mush_industry::IndustryFamilies, &mush_core::ReservationBookId) -> SlotPair<'a>,
+) -> Result<u64, String> {
+    let (industry, _) = handles(w).ok_or("no industry cell")?;
     if w.module_state::<mush_industry::IndustryStore>()
         .is_some_and(|store| store.is_facility_quarantined(facility.object()))
     {
-        return 0;
+        return Ok(0);
     }
-    let Ok(key) = mush_industry::facility_capacity_key(facility.object()) else {
-        return 0;
-    };
-    let scalar = ctx
-        .action_state(&industry.facility_slots, &key)
-        .ok()
-        .flatten()
-        .copied();
-    let book = ctx
-        .action_state(&industry.facility_books, &key)
-        .ok()
-        .flatten();
-    match (scalar, book) {
-        (Some(scalar), Some(book)) => book.checked_available(scalar).unwrap_or(0),
-        _ => u64::from(facility.maximum_slots()),
+    let key = mush_industry::facility_capacity_key(facility.object())
+        .map_err(|error| error.to_string())?;
+    let (scalar, book) = read(&industry, &key);
+    match (scalar?, book?) {
+        (Some(scalar), Some(book)) => book
+            .checked_available(scalar)
+            .map_err(|error| error.to_string()),
+        (None, None) => Ok(u64::from(facility.maximum_slots())),
+        _ => Err("half of the slot book is missing".to_owned()),
     }
 }
 
-/// Slots free at `facility` now (the capacity book's own count, as `@facility/show` reads it).
-fn slots_free(ctx: &Ctx<'_>, facility: &FacilityRecord) -> u64 {
-    let Some((industry, _)) = handles(ctx.w) else {
-        return 0;
-    };
-    if ctx
-        .w
-        .module_state::<mush_industry::IndustryStore>()
-        .is_some_and(|store| store.is_facility_quarantined(facility.object()))
-    {
-        return 0;
-    }
-    let Ok(key) = mush_industry::facility_capacity_key(facility.object()) else {
-        return 0;
-    };
-    let scalar = ctx
-        .action_state(&industry.facility_slots, &key)
-        .ok()
-        .flatten()
-        .copied();
-    let book = ctx
-        .action_state(&industry.facility_books, &key)
-        .ok()
-        .flatten();
-    match (scalar, book) {
-        (Some(scalar), Some(book)) => book.checked_available(scalar).unwrap_or(0),
-        _ => u64::from(facility.maximum_slots()),
-    }
+/// [`slots_of`] through a read-only [`mush_core::HookReadContext`].
+///
+/// # Errors
+///
+/// As [`slots_of`]'s.
+pub(crate) fn slots_free_in(
+    hook: &mush_core::HookReadContext<'_>,
+    facility: &FacilityRecord,
+) -> Result<u64, String> {
+    slots_of(hook.world(), facility, |industry, key| {
+        (
+            hook.action_state(&industry.facility_slots, key)
+                .map(|slots| slots.copied())
+                .map_err(|error| error.to_string()),
+            hook.action_state(&industry.facility_books, key)
+                .map_err(|error| error.to_string()),
+        )
+    })
+    .inspect_err(|error| {
+        tracing::warn!(facility = facility.object().0, %error, "tacsim: a slot book cannot be read");
+    })
 }
 
-fn pooled(ctx: &Ctx<'_>, endpoint: EndpointRef, good: &CanonicalId) -> u64 {
-    crate::port_tick::read_pool(ctx, endpoint, good).unwrap_or(0)
+/// [`slots_of`] through a command's or the tick's context.
+fn slots_free(ctx: &Ctx<'_>, facility: &FacilityRecord) -> Result<u64, String> {
+    slots_of(ctx.w, facility, |industry, key| {
+        (
+            ctx.action_state(&industry.facility_slots, key)
+                .map(|slots| slots.copied())
+                .map_err(|error| error.to_string()),
+            ctx.action_state(&industry.facility_books, key)
+                .map_err(|error| error.to_string()),
+        )
+    })
+    .inspect_err(|error| {
+        tracing::warn!(facility = facility.object().0, %error, "tacsim: a slot book cannot be read");
+    })
+}
+
+/// The units of `good` in a contract's escrow.
+///
+/// # Errors
+///
+/// The pool does not read; never 0 (B-552).
+pub(crate) fn escrow_units(
+    ctx: &Ctx<'_>,
+    c: &WorksContract,
+    good: &CanonicalId,
+) -> Result<u64, String> {
+    crate::port_tick::read_pool(ctx, c.escrow(), good)
+        .map_err(|error| unread(ORDER_DARK, &format!("{error:?}")))
+}
+
+/// The units of `good` in the hold a delivery comes from.
+fn carried_units(ctx: &Ctx<'_>, hold: EndpointRef, good: &CanonicalId) -> Result<u64, String> {
+    crate::port_tick::read_pool(ctx, hold, good)
+        .map_err(|error| unread(HOLD_DARK, &format!("{error:?}")))
 }
 
 /// Locate the works or yard facility serving `room` (the port whose rooms hold `room`).
@@ -830,16 +891,20 @@ pub(crate) fn stores(ctx: &mut Ctx<'_>, facility: &FacilityRecord) -> Result<Vau
 
 /// The lots at the escrow (a bounded walk of the lot family; the escrow's lots are its outputs
 /// and any part lot delivered into it).
-fn escrow_lots(ctx: &Ctx<'_>, escrow: EndpointRef) -> Vec<(LotId, CanonicalId, u64)> {
+///
+/// # Errors
+///
+/// A page does not read (B-552). What was read before it is not the escrow's contents.
+pub(crate) fn escrow_lots(ctx: &Ctx<'_>, escrow: EndpointRef) -> Result<LotLines, String> {
     let Some((_, inventory)) = handles(ctx.w) else {
-        return Vec::new();
+        return Err(unread(ORDER_DARK, &"no inventory cell"));
     };
     let mut out = Vec::new();
     let mut cursor: Option<String> = None;
     for _ in 0..MAX_LOT_PAGES {
-        let Ok(page) = ctx.scan_action_state(&inventory.lots, cursor.as_deref(), LOT_PAGE) else {
-            break;
-        };
+        let page = ctx
+            .scan_action_state(&inventory.lots, cursor.as_deref(), LOT_PAGE)
+            .map_err(|error| unread(ORDER_DARK, &error))?;
         for entry in page.entries() {
             let lot = entry.value();
             if lot.endpoint() == escrow && out.len() < MAX_MOVE_LOTS {
@@ -851,7 +916,7 @@ fn escrow_lots(ctx: &Ctx<'_>, escrow: EndpointRef) -> Vec<(LotId, CanonicalId, u
             None => break,
         }
     }
-    out
+    Ok(out)
 }
 
 /// **Whether a part lot may go into a build** (doc 38a/b F-07): its provenance reads, it was
@@ -1120,12 +1185,16 @@ fn front_cmd(ctx: &mut Ctx<'_>, front: Front) -> Result<(), CmdError> {
 
 fn show(ctx: &mut Ctx<'_>, front: Front) -> Result<(), String> {
     let (entry, facility) = here(ctx, front)?;
-    let free = slots_free(ctx, &facility);
-    let mut lines = vec![format!(
-        "The {} here: {} slots, {free} free.",
-        front.word(),
-        facility.maximum_slots()
-    )];
+    let mut lines = vec![match slots_free(ctx, &facility) {
+        Ok(free) => format!(
+            "The {} here: {} slots, {free} free.",
+            front.word(),
+            facility.maximum_slots()
+        ),
+        Err(_) => SLOTS_DARK
+            .replace("{front}", front.word())
+            .replace("{slots}", &facility.maximum_slots().to_string()),
+    }];
     for (recipe, pinned) in menu(ctx.w, &facility) {
         let units = pinned.work_units();
         lines.push(format!(
@@ -1144,10 +1213,11 @@ fn show(ctx: &mut Ctx<'_>, front: Front) -> Result<(), String> {
     for c in contracts(ctx.w).into_iter().filter(|c| {
         c.facility == facility.object() && c.requester == ctx.actor && c.closed.is_none()
     }) {
-        let state = c
-            .order
-            .and_then(|o| work_order(ctx, o))
-            .map_or_else(|| "booked".to_owned(), |o| phase_word(ctx, &c, &o));
+        let state = bound_order(ctx, &c)
+            .and_then(|order| {
+                order.map_or_else(|| Ok("booked".to_owned()), |o| phase_word(ctx, &c, &o))
+            })
+            .unwrap_or_else(|_| STATE_DARK.to_owned());
         lines.push(format!(
             "  Order {}: {} x{}, {state}.",
             c.id,
@@ -1162,17 +1232,21 @@ fn show(ctx: &mut Ctx<'_>, front: Front) -> Result<(), String> {
     Ok(())
 }
 
-fn phase_word(ctx: &Ctx<'_>, c: &WorksContract, order: &WorkOrder) -> String {
-    match order.state() {
+/// An order's state in words.
+///
+/// # Errors
+///
+/// A bill line's pool does not read, so what the order still wants is not known.
+fn phase_word(ctx: &Ctx<'_>, c: &WorksContract, order: &WorkOrder) -> Result<String, String> {
+    let word = match order.state() {
         WorkOrderState::Draft => {
-            let short: Vec<String> = c
-                .bill
-                .iter()
-                .filter_map(|g| {
-                    let have = pooled(ctx, c.escrow(), &g.good);
-                    (have < g.units).then(|| format!("{} {}", g.units - have, g.good.as_str()))
-                })
-                .collect();
+            let mut short: Vec<String> = Vec::new();
+            for g in &c.bill {
+                let have = escrow_units(ctx, c, &g.good)?;
+                if have < g.units {
+                    short.push(format!("{} {}", g.units - have, g.good.as_str()));
+                }
+            }
             if short.is_empty() {
                 "supplied, waiting for a slot".to_owned()
             } else {
@@ -1190,7 +1264,8 @@ fn phase_word(ctx: &Ctx<'_>, c: &WorksContract, order: &WorkOrder) -> String {
         WorkOrderState::Cancelled => "cancelled".to_owned(),
         WorkOrderState::Failed => "failed".to_owned(),
         WorkOrderState::Ready | WorkOrderState::AwaitingApproval { .. } => "starting".to_owned(),
-    }
+    };
+    Ok(word)
 }
 
 /// **A yard builds one hull an order** (doc 38a/b, Astra #3): a commission hands over one hull
@@ -1540,7 +1615,10 @@ fn mine(ctx: &Ctx<'_>, front: Front, raw: &str) -> Result<(FacilityRecord, Works
     Ok((facility, c))
 }
 
-type MovedBundle = (Vec<Goods>, Vec<(LotId, CanonicalId, u64)>);
+type MovedBundle = (Vec<Goods>, LotLines);
+
+/// The lots of an endpoint: each with its good and its units.
+type LotLines = Vec<(LotId, CanonicalId, u64)>;
 
 /// Collect all held bill shortfalls for `c` from `from` into one atomic move bundle.
 fn collect_all_held_deliveries(
@@ -1552,10 +1630,10 @@ fn collect_all_held_deliveries(
     let mut moved_lots: Vec<(LotId, CanonicalId, u64)> = Vec::new();
     let mut summary: Vec<(CanonicalId, u64)> = Vec::new();
     let mut any_short = false;
-    let source_lots = escrow_lots(ctx, from);
+    let source_lots = escrow_lots(ctx, from).map_err(|_| HOLD_DARK)?;
 
     for line in &c.bill {
-        let have = pooled(ctx, c.escrow(), &line.good);
+        let have = escrow_units(ctx, c, &line.good)?;
         let need = line.units.saturating_sub(have);
         if need == 0 {
             continue;
@@ -1580,7 +1658,7 @@ fn collect_all_held_deliveries(
                 summary.push((line.good.clone(), count));
             }
         } else {
-            let carried = pooled(ctx, from, &line.good);
+            let carried = carried_units(ctx, from, &line.good)?;
             let take = need.min(carried);
             if take > 0 {
                 moved_goods.push(Goods {
@@ -1639,7 +1717,7 @@ fn collect_explicit_deliveries(
     let mut moved_goods: Vec<Goods> = Vec::new();
     let mut moved_lots: Vec<(LotId, CanonicalId, u64)> = Vec::new();
     let mut summary: Vec<(CanonicalId, u64)> = Vec::new();
-    let mut cached_lots: Option<Vec<(LotId, CanonicalId, u64)>> = None;
+    let mut source_lots: Option<Vec<(LotId, CanonicalId, u64)>> = None;
 
     for (good, units) in parsed {
         let line = c
@@ -1647,7 +1725,7 @@ fn collect_explicit_deliveries(
             .iter()
             .find(|g| g.good == good)
             .ok_or("That good is not on the order's bill.")?;
-        let have = pooled(ctx, c.escrow(), &good);
+        let have = escrow_units(ctx, c, &good)?;
         if have.saturating_add(units) > line.units {
             return Err(format!(
                 "The bill takes {} {}; the escrow holds {have}.",
@@ -1655,7 +1733,7 @@ fn collect_explicit_deliveries(
                 good.as_str()
             ));
         }
-        let carried = pooled(ctx, from, &good);
+        let carried = carried_units(ctx, from, &good)?;
         if carried < units {
             return Err(format!(
                 "That hold carries {carried} {}, not {units}.",
@@ -1664,9 +1742,12 @@ fn collect_explicit_deliveries(
         }
         // Doc 39 cut IN.9: a part moves as its lots, one each, never as a pool.
         if crate::port_tick::is_part(&good) {
-            let source_lots = cached_lots.get_or_insert_with(|| escrow_lots(ctx, from));
+            if source_lots.is_none() {
+                source_lots = Some(escrow_lots(ctx, from).map_err(|_| HOLD_DARK)?);
+            }
             let lots: Vec<_> = source_lots
                 .iter()
+                .flatten()
                 .filter(|(lot, held, _)| *held == good && clean_part(ctx, *lot))
                 .take(usize::try_from(units).unwrap_or(usize::MAX))
                 .cloned()
@@ -1701,10 +1782,7 @@ fn deliver(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     if c.requester != ctx.actor && !mush_economy::acts_for(ctx.w, ctx.actor, &c.beneficiary) {
         return Err(NO_ORDER.to_owned());
     }
-    if c.order
-        .and_then(|o| work_order(ctx, o))
-        .is_some_and(|o| *o.state() != WorkOrderState::Draft)
-    {
+    if bound_order(ctx, &c)?.is_some_and(|o| *o.state() != WorkOrderState::Draft) {
         return Err("That order is no longer taking goods.".to_owned());
     }
     if c.owed.is_some() {
@@ -1763,16 +1841,13 @@ fn buy(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     {
         return Err("That good is not on the order's bill.".to_owned());
     }
-    if c.order
-        .and_then(|o| work_order(ctx, o))
-        .is_some_and(|o| *o.state() != WorkOrderState::Draft)
-    {
+    if bound_order(ctx, &c)?.is_some_and(|o| *o.state() != WorkOrderState::Draft) {
         return Err("That order is no longer taking goods.".to_owned());
     }
     if c.owed.is_some() {
         return Err("That order's last delivery is still settling.".to_owned());
     }
-    let Some((good, want)) = crate::port::pools::short_line(ctx, &c, only.as_ref()) else {
+    let Some((good, want)) = crate::port::pools::short_line(ctx, &c, only.as_ref())? else {
         say(ctx, BILL_COVERED.replace("{n}", &c.id.to_string()));
         return Ok(());
     };
@@ -1872,8 +1947,7 @@ fn collect(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     if c.requester != ctx.actor && !mush_economy::acts_for(ctx.w, ctx.actor, &c.beneficiary) {
         return Err(NO_ORDER.to_owned());
     }
-    let state = c.order.and_then(|o| work_order(ctx, o)).map(|o| *o.state());
-    let then = match state {
+    let then = match order_state(ctx, &c)? {
         Some(WorkOrderState::Completed { .. }) => Then::Collected,
         Some(WorkOrderState::Cancelled | WorkOrderState::Failed) => Then::Returned,
         _ => return Err("That order has nothing to collect yet.".to_owned()),
@@ -1884,12 +1958,12 @@ fn collect(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     let entry = here(ctx, front)?.0;
     // Doc 39 cut IN.9: a delivered hull order is collected by its commission, never into a hold.
     if then == Then::Collected
-        && let Some(lots) = kit_lots(ctx, &c)
+        && let Some(lots) = kit_lots(ctx, &c)?
     {
         return commission(ctx, &mut c, &entry, lots);
     }
     let hold = docked_hold(ctx.w, ctx.actor, &entry, true)?;
-    let (goods, lots) = escrow_contents(ctx, &c);
+    let (goods, lots) = escrow_contents(ctx, &c)?;
     // Doc 39 cut IN.5: a bulk output is pooled by the arm before it moves; doc 39 cut IN.7: a
     // part output is commissioned first.
     if !bulk_lots(&lots).is_empty() || untraced_part(ctx, &lots).is_some() {
@@ -1920,14 +1994,21 @@ fn collect(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
 
 /// **A hull order's lots** (doc 39 cut IN.9): the escrow's lots when one of them is a hull kit,
 /// the kit first; `None` for any other order.
-fn kit_lots(ctx: &Ctx<'_>, c: &WorksContract) -> Option<Vec<(LotId, CanonicalId, u64)>> {
-    let mut lots = escrow_lots(ctx, c.escrow());
-    let kit = lots
+///
+/// # Errors
+///
+/// As [`escrow_lots`]'s.
+fn kit_lots(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Option<LotLines>, String> {
+    let mut lots = escrow_lots(ctx, c.escrow())?;
+    let Some(kit) = lots
         .iter()
-        .position(|(_, good, _)| crate::port::commission::is_kit(good))?;
+        .position(|(_, good, _)| crate::port::commission::is_kit(good))
+    else {
+        return Ok(None);
+    };
     let first = lots.remove(kit);
     lots.insert(0, first);
-    Some(lots)
+    Ok(Some(lots))
 }
 
 /// **`+yard/collect` on a delivered hull order** (doc 39 cut IN.9, §4.13): the commission
@@ -2074,7 +2155,7 @@ pub(crate) fn ended_early(ctx: &Ctx<'_>, id: u64) -> Option<bool> {
         Some(Close::Cancelled | Close::Failed | Close::Seized) => Some(false),
         None => {
             let dead = matches!(
-                order_state(ctx, &c),
+                order_state(ctx, &c).ok()?,
                 Some(WorkOrderState::Cancelled | WorkOrderState::Failed)
             ) || (c.order.is_none() && c.unbound >= MAX_UNBOUND_FIRES);
             dead.then_some(true)
@@ -2094,7 +2175,7 @@ pub(crate) fn ended_early(ctx: &Ctx<'_>, id: u64) -> Option<bool> {
 ///
 /// # Errors
 ///
-/// The move does not check.
+/// The move does not check, or the escrow does not read.
 pub(crate) fn carry_into(ctx: &mut Ctx<'_>, id: u64, to: EndpointRef) -> Result<bool, String> {
     let Some(mut c) = open_contract(ctx.w, id) else {
         return Ok(true);
@@ -2102,9 +2183,9 @@ pub(crate) fn carry_into(ctx: &mut Ctx<'_>, id: u64, to: EndpointRef) -> Result<
     if c.owed.is_some() {
         return Ok(false);
     }
-    let (mut goods, lots) = escrow_contents(ctx, &c);
+    let (mut goods, lots) = escrow_contents(ctx, &c)?;
     if goods.is_empty() && lots.is_empty() {
-        let failed = order_state(ctx, &c).is_none_or(|state| state == WorkOrderState::Failed);
+        let failed = order_state(ctx, &c)?.is_none_or(|state| state == WorkOrderState::Failed);
         close(
             ctx,
             &mut c,
@@ -2130,18 +2211,22 @@ pub(crate) fn carry_into(ctx: &mut Ctx<'_>, id: u64, to: EndpointRef) -> Result<
 }
 
 /// The state of a contract's work order, once its draft landed.
-pub(crate) fn order_state(ctx: &Ctx<'_>, c: &WorksContract) -> Option<WorkOrderState> {
-    c.order.and_then(|o| work_order(ctx, o)).map(|o| *o.state())
+///
+/// # Errors
+///
+/// The work order does not read.
+pub(crate) fn order_state(
+    ctx: &Ctx<'_>,
+    c: &WorksContract,
+) -> Result<Option<WorkOrderState>, String> {
+    Ok(bound_order(ctx, c)?.map(|o| *o.state()))
 }
 
-/// The units of `good` pooled in a contract's escrow.
-pub(crate) fn escrow_units(ctx: &Ctx<'_>, c: &WorksContract, good: &CanonicalId) -> u64 {
-    pooled(ctx, c.escrow(), good)
-}
-
-/// The lots in an endpoint (an escrow, a storefront), at most a move's worth.
+/// The lots in a bay's or a storefront's endpoint, at most a move's worth, for a lister that
+/// offers what it can see: one that does not read lists nothing. An order's own escrow is read
+/// with [`escrow_lots`], which says so.
 pub(crate) fn lots_in(ctx: &Ctx<'_>, endpoint: EndpointRef) -> Vec<(LotId, CanonicalId, u64)> {
-    escrow_lots(ctx, endpoint)
+    escrow_lots(ctx, endpoint).unwrap_or_default()
 }
 
 /// **The unheld lots of `good` in an endpoint**, with each one's quantity and grade, at most
@@ -2189,7 +2274,7 @@ pub(crate) fn unheld_lots_of(
 ///
 /// # Errors
 ///
-/// The order is gone, settling, past its draft, or the move does not check.
+/// The order is gone, settling, past its draft, does not read, or the move does not check.
 pub(crate) fn supply_from(
     ctx: &mut Ctx<'_>,
     id: u64,
@@ -2201,7 +2286,7 @@ pub(crate) fn supply_from(
     if c.owed.is_some() {
         return Err(SETTLING.to_owned());
     }
-    if order_state(ctx, &c).is_some_and(|state| state != WorkOrderState::Draft) {
+    if order_state(ctx, &c)?.is_some_and(|state| state != WorkOrderState::Draft) {
         return Err("That order is no longer taking goods.".to_owned());
     }
     let escrow = c.escrow();
@@ -2234,7 +2319,7 @@ pub(crate) fn recipe_making(
 ///
 /// # Errors
 ///
-/// Nothing to collect yet, or the order still settling.
+/// Nothing to collect yet, the order still settling, or a record that does not read.
 pub(crate) fn collect_into(
     ctx: &mut Ctx<'_>,
     id: u64,
@@ -2242,13 +2327,16 @@ pub(crate) fn collect_into(
     to: EndpointRef,
 ) -> Result<(), String> {
     let mut c = open_contract(ctx.w, id).ok_or(NO_ORDER)?;
-    if !matches!(order_state(ctx, &c), Some(WorkOrderState::Completed { .. })) {
+    if !matches!(
+        order_state(ctx, &c)?,
+        Some(WorkOrderState::Completed { .. })
+    ) {
         return Err("That order has nothing to collect yet.".to_owned());
     }
     if c.owed.is_some() {
         return Err(SETTLING.to_owned());
     }
-    let (goods, lots) = escrow_contents(ctx, &c);
+    let (goods, lots) = escrow_contents(ctx, &c)?;
     if !bulk_lots(&lots).is_empty() || untraced_part(ctx, &lots).is_some() {
         return Err(SETTLING.to_owned());
     }
@@ -2276,7 +2364,10 @@ pub(crate) fn collect_into(
 /// Nothing to collect yet, the order still settling, or the commission refused.
 pub(crate) fn commission_as(ctx: &mut Ctx<'_>, id: u64, requester: ObjId) -> Result<(), String> {
     let mut c = open_contract(ctx.w, id).ok_or(NO_ORDER)?;
-    if !matches!(order_state(ctx, &c), Some(WorkOrderState::Completed { .. })) {
+    if !matches!(
+        order_state(ctx, &c)?,
+        Some(WorkOrderState::Completed { .. })
+    ) {
         return Err("That order has nothing to collect yet.".to_owned());
     }
     if c.owed.is_some() {
@@ -2284,7 +2375,7 @@ pub(crate) fn commission_as(ctx: &mut Ctx<'_>, id: u64, requester: ObjId) -> Res
     }
     let facility = facility_record(ctx.w, c.facility).ok_or(NO_ORDER)?;
     let entry = port_of(ctx.w, &facility).ok_or(NO_ORDER)?;
-    let lots = kit_lots(ctx, &c).ok_or("That order delivered no kit.")?;
+    let lots = kit_lots(ctx, &c)?.ok_or("That order delivered no kit.")?;
     let saved = ctx.actor;
     ctx.actor = requester;
     let done = commission(ctx, &mut c, &entry, lots);
@@ -2304,10 +2395,13 @@ fn describe(goods: &[Goods], lots: &[(LotId, CanonicalId, u64)]) -> String {
     parts.join(", ")
 }
 
-fn escrow_contents(
-    ctx: &Ctx<'_>,
-    c: &WorksContract,
-) -> (Vec<Goods>, Vec<(LotId, CanonicalId, u64)>) {
+/// What an order's escrow holds: its pooled goods and its lots.
+///
+/// # Errors
+///
+/// The work order, a pool or the lots do not read (B-552). A caller closes a contract over an
+/// empty escrow, so an unread one is never handed to it as empty: the goods would be stranded.
+fn escrow_contents(ctx: &Ctx<'_>, c: &WorksContract) -> Result<MovedBundle, String> {
     // The bill's goods, and (doc 39 cut IN.5) the order's pooled bulk outputs; a part output
     // stays a lot. Doc 38a/b (Astra #4): so does a part on the bill — it moves only as its lots,
     // and a bulk line for it would make the whole return refuse.
@@ -2317,21 +2411,21 @@ fn escrow_contents(
         .map(|g| g.good.clone())
         .filter(|good| !crate::port_tick::is_part(good))
         .collect();
-    if let Some(order) = c.order.and_then(|o| work_order(ctx, o)) {
+    if let Some(order) = bound_order(ctx, c)? {
         for line in order.pinned().outputs() {
             if !crate::port_tick::is_part(line.commodity()) && !named.contains(line.commodity()) {
                 named.push(line.commodity().clone());
             }
         }
     }
-    let goods = named
-        .into_iter()
-        .filter_map(|good| {
-            let units = pooled(ctx, c.escrow(), &good);
-            (units > 0).then_some(Goods { good, units })
-        })
-        .collect();
-    (goods, escrow_lots(ctx, c.escrow()))
+    let mut goods = Vec::new();
+    for good in named {
+        let units = escrow_units(ctx, c, &good)?;
+        if units > 0 {
+            goods.push(Goods { good, units });
+        }
+    }
+    Ok((goods, escrow_lots(ctx, c.escrow())?))
 }
 
 fn cancel(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
@@ -2348,7 +2442,7 @@ fn cancel(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     let Some(id) = c.order else {
         return Err("That order is still being drafted; try again shortly.".to_owned());
     };
-    let order = work_order(ctx, id).ok_or(NO_ORDER)?;
+    let order = work_order(ctx, id)?.ok_or(NO_ORDER)?;
     if order.state().is_terminal() {
         return Err("That order is already finished.".to_owned());
     }
@@ -2477,6 +2571,8 @@ fn submit_as(ctx: &mut Ctx<'_>, who: ObjId, verb: IndustryVerb, params: Value, t
 /// landed move or resubmit it, bind a landed draft, submit a covered order when the facility
 /// has a slot (in booking order, so orders queue), deliver a finished one, settle the booking
 /// fee, return a cancelled bill, collect a house order, and charge storage after 28 IC days.
+/// An order whose records do not read waits for a fire that reads them (B-552): it is neither
+/// submitted, returned nor closed on a guess.
 pub(crate) fn tick(ctx: &mut Ctx<'_>) {
     let mut open: Vec<WorksContract> = contracts(ctx.w)
         .into_iter()
@@ -2501,6 +2597,15 @@ fn settle(ctx: &mut Ctx<'_>, c: &mut WorksContract) -> bool {
         return false;
     };
     if landed(ctx, c.id) >= owed.act {
+        // Read before anything is settled: how a returned bill closes is its work order's.
+        let failed = if owed.then == Then::Returned {
+            match order_state(ctx, c) {
+                Ok(state) => state.is_none_or(|state| state == WorkOrderState::Failed),
+                Err(_) => return true,
+            }
+        } else {
+            false
+        };
         c.acts = owed.act;
         c.owed = None;
         match owed.then {
@@ -2511,21 +2616,15 @@ fn settle(ctx: &mut Ctx<'_>, c: &mut WorksContract) -> bool {
                 crate::port::commission::consumed(ctx, c.id);
                 close(ctx, c, Close::Collected);
             }
-            Then::Returned => {
-                let failed = c
-                    .order
-                    .and_then(|o| work_order(ctx, o))
-                    .is_none_or(|o| *o.state() == WorkOrderState::Failed);
-                close(
-                    ctx,
-                    c,
-                    if failed {
-                        Close::Failed
-                    } else {
-                        Close::Cancelled
-                    },
-                );
-            }
+            Then::Returned => close(
+                ctx,
+                c,
+                if failed {
+                    Close::Failed
+                } else {
+                    Close::Cancelled
+                },
+            ),
         }
         return true;
     }
@@ -2583,7 +2682,7 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
         c.order = Some(id);
         put(ctx, c);
     }
-    let Some(order) = work_order(ctx, id) else {
+    let Ok(Some(order)) = work_order(ctx, id) else {
         return;
     };
     let payee = mush_industry::money::facility_payee_account(ctx, c.facility, AccountId(c.account));
@@ -2592,7 +2691,7 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
             let covered = c
                 .bill
                 .iter()
-                .all(|g| pooled(ctx, c.escrow(), &g.good) >= g.units);
+                .all(|g| escrow_units(ctx, c, &g.good).is_ok_and(|have| have >= g.units));
             if !covered {
                 // Security hardening CRIT-20: lock any unheld design-part lots that arrived in a
                 // yard escrow (e.g., via `+yard/buy` or `carry_into`) while waiting for the rest
@@ -2645,9 +2744,10 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
             }
             let slots = free
                 .entry(c.facility)
-                .or_insert_with(|| slots_free(ctx, &facility));
+                .or_insert_with(|| slots_free(ctx, &facility).unwrap_or(0));
             if *slots == 0 {
-                // Queued behind an earlier booking: nothing this fire.
+                // Queued behind an earlier booking, or a slot book that does not read: nothing
+                // this fire.
                 return;
             }
             let hold = match mush_industry::money::live_hold(ctx, WorkOrderId(id)) {
@@ -2713,7 +2813,10 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
                 );
             }
             // Doc 39 cut IN.5 (§4.3): a pooled output is dissolved in the escrow first.
-            let bulk = bulk_lots(&escrow_lots(ctx, c.escrow()));
+            let Ok(lots) = escrow_lots(ctx, c.escrow()) else {
+                return;
+            };
+            let bulk = bulk_lots(&lots);
             if c.owed.is_none() && !bulk.is_empty() {
                 let (requester, escrow) = (c.requester, c.escrow());
                 if let Err(error) = owe(
@@ -2730,7 +2833,7 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
             }
             // Doc 39 cut IN.7 (§4.11): a part output is commissioned in the escrow first.
             if c.owed.is_none()
-                && let Some(source) = untraced_part(ctx, &escrow_lots(ctx, c.escrow()))
+                && let Some(source) = untraced_part(ctx, &lots)
             {
                 commission_parts(ctx, c, id, source);
                 return;
@@ -2764,7 +2867,10 @@ fn owe_hold_yard_parts(ctx: &mut Ctx<'_>, c: &mut WorksContract) {
     if c.front != Front::Yard || c.owed.is_some() {
         return;
     }
-    let unheld_parts: Vec<(LotId, CanonicalId, u64)> = escrow_lots(ctx, c.escrow())
+    let Ok(lots) = escrow_lots(ctx, c.escrow()) else {
+        return;
+    };
+    let unheld_parts: Vec<(LotId, CanonicalId, u64)> = lots
         .into_iter()
         .filter(|(lot, good, _)| {
             crate::port_tick::is_part(good)
@@ -2878,11 +2984,10 @@ fn bind(ctx: &Ctx<'_>, c: &WorksContract) -> Option<u64> {
 /// A cancelled or failed order's escrow back to the requester's docked hold (the house's to its
 /// stores); with nothing in it, the contract closes.
 fn return_bill(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityRecord) {
-    let (goods, lots) = escrow_contents(ctx, c);
-    let failed = c
-        .order
-        .and_then(|o| work_order(ctx, o))
-        .is_some_and(|o| *o.state() == WorkOrderState::Failed);
+    let (Ok((goods, lots)), Ok(state)) = (escrow_contents(ctx, c), order_state(ctx, c)) else {
+        return;
+    };
+    let failed = state == Some(WorkOrderState::Failed);
     if goods.is_empty() && lots.is_empty() {
         close(
             ctx,
@@ -2910,7 +3015,9 @@ fn return_bill(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityReco
 }
 
 fn fail_back(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityRecord) {
-    let (goods, lots) = escrow_contents(ctx, c);
+    let Ok((goods, lots)) = escrow_contents(ctx, c) else {
+        return;
+    };
     if goods.is_empty() && lots.is_empty() {
         close(ctx, c, Close::Failed);
         return;
@@ -2949,7 +3056,9 @@ fn house_collect(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityRe
     let Ok(stores) = stores(ctx, facility) else {
         return;
     };
-    let (goods, lots) = escrow_contents(ctx, c);
+    let Ok((goods, lots)) = escrow_contents(ctx, c) else {
+        return;
+    };
     if goods.is_empty() && lots.is_empty() {
         close(ctx, c, Close::Collected);
         return;
@@ -3012,7 +3121,9 @@ fn charge_storage(
                 let Ok(stores) = stores(ctx, facility) else {
                     break;
                 };
-                let (goods, lots) = escrow_contents(ctx, c);
+                let Ok((goods, lots)) = escrow_contents(ctx, c) else {
+                    break;
+                };
                 ctx.out.info(
                     c.requester,
                     format!(

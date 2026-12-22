@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 const PASSENGER_PACK: &str = "tacsim.passengers.stickney";
 const PASSENGER_ENTRY: &str = "npc.leila_mensah_kovacs";
 
-fn leila(tw: &TestWorld) -> ObjId {
+pub(super) fn leila(tw: &TestWorld) -> ObjId {
     mush_atlas::travel::latched_object(
         tw.world(),
         &mush_atlas::RecordKey::new(cid(PASSENGER_PACK), cid(PASSENGER_ENTRY)),
@@ -141,7 +141,7 @@ pub(super) fn invite(rig: &mut Rig, captain: ObjId, npc: ObjId, contract: u64) {
     ));
 }
 
-fn captain_boards_at_stickney(rig: &mut Rig, captain: ObjId) {
+pub(super) fn captain_boards_at_stickney(rig: &mut Rig, captain: ObjId) {
     let gallery = station_room(&rig.tw, "stickney_port", "room.p01_berth_gallery");
     teleport(&mut rig.tw, captain, gallery);
     let out = run(&mut rig.tw, captain, "+ship/board");
@@ -950,7 +950,7 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     assert_eq!(seen["orders_plan"], Value::Null, "the plan is its author's");
     assert_eq!(
         frame["passengers"],
-        json!({ "rows": [], "total": 0, "truncated": false }),
+        json!({ "rows": [], "total": 0, "truncated": false, "record_unreadable": false }),
         "the fares are the captain's"
     );
 

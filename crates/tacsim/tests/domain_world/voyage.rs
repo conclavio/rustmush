@@ -555,7 +555,7 @@ fn chartered_as(rig: &mut Rig, who: &str, seed: i64, ship: &str) -> (ObjId, Hull
 }
 
 /// The hold vault of a chartered hull.
-fn hold_vault(tw: &TestWorld, row: &HullRow) -> VaultId {
+pub(crate) fn hold_vault(tw: &TestWorld, row: &HullRow) -> VaultId {
     let stowage = ObjId(row.rooms[&cid("stowage")]);
     economy(tw)
         .snapshot()
