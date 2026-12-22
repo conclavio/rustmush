@@ -181,7 +181,7 @@ namespace TacSim.Net
         public event Action<MushComposingEvent> OnComposingReceived;
         public event Action<List<MushWhoEntry>> OnWhoReceived;
         public event Action<int> OnMailNoticeReceived;
-        public event Action<string, string, IReadOnlyList<string>, PlayerText> OnSystemLineWithMarkupReceived; // (plainText, richMarkup, commands the server offers, how much another person wrote)
+        public event Action<string, string, IReadOnlyList<string>, PlayerText, bool> OnSystemLineWithMarkupReceived; // (plainText, richMarkup, commands the server offers, how much another person wrote, the server refuses)
         public event Action<string> OnSystemLineReceived;
         public event Action<string, JsonNode> OnPanelUpdated;
         public event Action<string> OnCommandRejected;
@@ -856,7 +856,7 @@ namespace TacSim.Net
                     string sysRich = MushProtocol.RenderRichTextToUnityMarkup(d);
                     if (!string.IsNullOrEmpty(sysPlain))
                     {
-                        OnSystemLineWithMarkupReceived?.Invoke(sysPlain, sysRich, MushProtocol.ServerOffersIn(d), MushProtocol.PlayerTextIn(d));
+                        OnSystemLineWithMarkupReceived?.Invoke(sysPlain, sysRich, MushProtocol.ServerOffersIn(d), MushProtocol.PlayerTextIn(d), MushProtocol.IsErrorText(d));
                         OnSystemLineReceived?.Invoke(sysPlain);
                     }
                     break;
@@ -867,7 +867,7 @@ namespace TacSim.Net
                     if (!string.IsNullOrEmpty(noticePlain))
                     {
                         // A notice can quote a page or a ticket. It is only shown, as on the web.
-                        OnSystemLineWithMarkupReceived?.Invoke($"[NOTICE] {noticePlain}", $"<color=#FFCC66>[NOTICE]</color> {noticeRich}", null, PlayerText.Whole);
+                        OnSystemLineWithMarkupReceived?.Invoke($"[NOTICE] {noticePlain}", $"<color=#FFCC66>[NOTICE]</color> {noticeRich}", null, PlayerText.Whole, false);
                         OnSystemLineReceived?.Invoke($"[NOTICE] {noticePlain}");
                     }
                     break;
@@ -881,7 +881,7 @@ namespace TacSim.Net
                         ? $"[MAIL] {summary}"
                         : (unread > 0 ? $"[MAIL] You have {unread} unread message(s)." : "[MAIL] New mail notification.");
                     string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(msg)}</color>";
-                    OnSystemLineWithMarkupReceived?.Invoke(msg, rich, null, PlayerText.None);
+                    OnSystemLineWithMarkupReceived?.Invoke(msg, rich, null, PlayerText.None, false);
                     OnSystemLineReceived?.Invoke(msg);
                     break;
                 }
@@ -897,7 +897,7 @@ namespace TacSim.Net
                             names.Add(whoList[i].Name);
                         string plain = $"[WHO] {names.Count} online" + (names.Count > 0 ? ": " + string.Join(", ", names) : ".");
                         string rich = $"<color=#99CCEE>{MushProtocol.EscapeUnityRichText(plain)}</color>";
-                        OnSystemLineWithMarkupReceived?.Invoke(plain, rich, null, PlayerText.None);
+                        OnSystemLineWithMarkupReceived?.Invoke(plain, rich, null, PlayerText.None, false);
                         OnSystemLineReceived?.Invoke(plain);
                     }
                     break;
@@ -909,7 +909,7 @@ namespace TacSim.Net
                     string promptRich = MushProtocol.RenderRichTextToUnityMarkup(d["text"].IsNull ? d : d["text"]);
                     if (!string.IsNullOrEmpty(promptPlain))
                     {
-                        OnSystemLineWithMarkupReceived?.Invoke(promptPlain, promptRich, null, PlayerText.None);
+                        OnSystemLineWithMarkupReceived?.Invoke(promptPlain, promptRich, null, PlayerText.None, false);
                         OnSystemLineReceived?.Invoke(promptPlain);
                     }
                     break;
@@ -920,7 +920,7 @@ namespace TacSim.Net
                     string wxRich = MushProtocol.RenderRichTextToUnityMarkup(d["text"]);
                     if (!string.IsNullOrEmpty(wxPlain))
                     {
-                        OnSystemLineWithMarkupReceived?.Invoke(wxPlain, wxRich, null, PlayerText.None);
+                        OnSystemLineWithMarkupReceived?.Invoke(wxPlain, wxRich, null, PlayerText.None, false);
                         OnSystemLineReceived?.Invoke(wxPlain);
                     }
                     break;

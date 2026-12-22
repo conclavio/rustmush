@@ -24,6 +24,7 @@
     type ObjectiveKind,
     QUEST_BOUNDS,
     QUEST_TEMPLATES,
+    questTemplateProblem,
     type QuestCheckpointModel,
     type QuestEditorModel,
     type QuestTemplateId,
@@ -174,6 +175,8 @@
     commitQuest(model);
   }
 
+  const templateProblem = $derived(questTemplateProblem(selectedTemplateId, packId, catalog));
+
   function addQuestFromTemplate(chain: boolean): void {
     if (!documentJson) return;
     const res = createQuestFromTemplate(
@@ -183,6 +186,7 @@
       catalog,
       chain ? activeQuest : null,
     );
+    if (!res) return;
     selectedEntryId = res.entryId;
     onChange(res.doc);
     onStatus(
@@ -194,7 +198,7 @@
 
   function handleAutoWireActiveQuest(): void {
     if (!activeQuest) return;
-    const { quest: wired, changedCount } = autoWireQuestCheckpoints(activeQuest, catalog);
+    const { quest: wired, changedCount } = autoWireQuestCheckpoints(activeQuest, catalog, packId);
     if (changedCount === 0) {
       onStatus(`All checkpoints on ${activeQuest.entryId} are already wired to valid catalog entries.`);
       return;
@@ -339,12 +343,22 @@
       bind:value={selectedTemplateId}
     >
       {#each QUEST_TEMPLATES as tpl (tpl.id)}
-        <option value={tpl.id}>{tpl.label}</option>
+        <option value={tpl.id} disabled={questTemplateProblem(tpl.id, packId, catalog) !== null}>
+          {tpl.label}{questTemplateProblem(tpl.id, packId, catalog) ? " — no traveler" : ""}
+        </option>
       {/each}
     </select>
-    <button type="button" onclick={() => addQuestFromTemplate(false)}>Add From Template</button>
+    <button
+      type="button"
+      disabled={templateProblem !== null}
+      title={templateProblem}
+      onclick={() => addQuestFromTemplate(false)}>Add From Template</button>
     {#if activeQuest}
-      <button type="button" onclick={() => addQuestFromTemplate(true)}>Chain From Template</button>
+      <button
+        type="button"
+        disabled={templateProblem !== null}
+        title={templateProblem}
+        onclick={() => addQuestFromTemplate(true)}>Chain From Template</button>
     {/if}
     <button type="button" onclick={addNewQuest}>+ New Quest</button>
   </div>
@@ -1110,6 +1124,8 @@
                                 ? meta.room_pack
                                 : meta.pack_id
                               : cp.objective.npcPack,
+                            origin: meta?.origin ?? cp.objective.origin,
+                            destination: meta?.destination ?? cp.objective.destination,
                           },
                         });
                       }}

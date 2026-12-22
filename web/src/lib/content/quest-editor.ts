@@ -2,11 +2,12 @@
 // Cut CS.2 — Quest Studio (doc 34 §4, D-34-8, D-34-9).
 import type { JsonValue } from "../proto";
 import {
+  mergeEdit,
   nextUniqueEntryId,
-  requiredNeighborhoodVersion,
+  reconcileRequires,
   utf8ByteLength,
 } from "./npc-editor";
-import type { CatalogData } from "./store";
+import type { CatalogData, NpcCatalogEntry } from "./store";
 
 export { utf8ByteLength };
 
@@ -215,7 +216,8 @@ export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
 
     let prerequisiteKind: "open" | "completed" | "paid_passage" = "open";
     let prerequisiteQuest = "";
-    if (def.prerequisite === "paid_passage") {
+    // The server's default is the paid passage, so a quest without the field has that gate.
+    if (def.prerequisite === undefined || def.prerequisite === "paid_passage") {
       prerequisiteKind = "paid_passage";
     } else if (typeof def.prerequisite === "object" && def.prerequisite !== null) {
       const preObj = asRecord(def.prerequisite);
@@ -301,28 +303,8 @@ export function buildQuestDagEdges(
   return edges;
 }
 
-function inferPackVersion(packId: string): number {
-  if (packId.startsWith("neighborhood.")) {
-    return requiredNeighborhoodVersion(packId);
-  }
-  if (packId === "tacsim.passengers.stickney") {
-    return 2;
-  }
-  return 1;
-}
-
-/** Write an updated `QuestEditorModel` back into the pack JSON document and reconcile `manifest.requires`. */
-export function applyQuestModelToDoc(
-  doc: JsonValue,
-  model: QuestEditorModel,
-): JsonValue {
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(clone.entries);
-  clone.entries = entries;
-  const manifest = asRecord(clone.manifest);
-  clone.manifest = manifest;
-  const selfPackId = typeof manifest.id === "string" ? manifest.id : "";
-
+/** The `quest` entry that a model stands for. */
+function renderQuestEntry(model: QuestEditorModel, selfPackId: string): Record<string, unknown> {
   const questDef: Record<string, unknown> = {
     checkpoints: model.checkpoints.map((cp) => {
       const outCp: Record<string, unknown> = {
@@ -344,14 +326,14 @@ export function applyQuestModelToDoc(
     destination: model.destination,
     introduction: model.introduction,
     npc: model.npc,
-    prerequisite:
-      model.prerequisiteKind === "completed" && model.prerequisiteQuest.trim()
-        ? { completed: { quest: model.prerequisiteQuest.trim() } }
-        : model.prerequisiteKind === "paid_passage"
-          ? "paid_passage"
-          : "open",
     title: model.title,
   };
+  if (model.prerequisiteKind !== "paid_passage") {
+    questDef.prerequisite =
+      model.prerequisiteKind === "completed" && model.prerequisiteQuest.trim()
+        ? { completed: { quest: model.prerequisiteQuest.trim() } }
+        : "open";
+  }
   if (model.npcPack.trim() && model.npcPack.trim() !== selfPackId) {
     questDef.npc_pack = model.npcPack.trim();
   }
@@ -380,58 +362,28 @@ export function applyQuestModelToDoc(
     };
   }
 
-  entries[model.entryId] = {
-    def: questDef,
-    kind: "quest",
-  };
+  return { def: questDef, kind: "quest" };
+}
 
-  // Reconcile `manifest.requires` across all quest entries in the pack
-  const reqMap = new Map<string, number>();
-  for (const raw of Object.values(entries)) {
-    const e = asRecord(raw);
-    const d = asRecord(e.def);
-    if (e.kind === "npc" && typeof d.room_pack === "string" && d.room_pack !== selfPackId) {
-      reqMap.set(d.room_pack, inferPackVersion(d.room_pack));
-    }
-    if (e.kind !== "quest") continue;
-    if (typeof d.npc_pack === "string" && d.npc_pack && d.npc_pack !== selfPackId) {
-      reqMap.set(d.npc_pack, inferPackVersion(d.npc_pack));
-    }
-    if (
-      typeof d.turn_in_npc_pack === "string" &&
-      d.turn_in_npc_pack &&
-      d.turn_in_npc_pack !== selfPackId
-    ) {
-      reqMap.set(d.turn_in_npc_pack, inferPackVersion(d.turn_in_npc_pack));
-    }
-    const pre = asRecord(d.prerequisite);
-    const completed = asRecord(pre.completed);
-    if (typeof completed.quest === "string" && completed.quest.includes("/")) {
-      const [depPack] = completed.quest.split("/");
-      if (depPack && depPack !== selfPackId) {
-        reqMap.set(depPack, inferPackVersion(depPack));
-      }
-    }
-    const cps = Array.isArray(d.checkpoints) ? d.checkpoints : [];
-    for (const cp of cps) {
-      const c = asRecord(cp);
-      if (typeof c.room_pack === "string" && c.room_pack && c.room_pack !== selfPackId) {
-        reqMap.set(c.room_pack, inferPackVersion(c.room_pack));
-      }
-      const obj = asRecord(c.objective);
-      if (
-        typeof obj.npc_pack === "string" &&
-        obj.npc_pack &&
-        obj.npc_pack !== selfPackId
-      ) {
-        reqMap.set(obj.npc_pack, inferPackVersion(obj.npc_pack));
-      }
-    }
-  }
-  manifest.requires = Array.from(reqMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, version]) => ({ id, version }));
+/** Write an updated `QuestEditorModel` back into the pack JSON document and reconcile `manifest.requires`. */
+export function applyQuestModelToDoc(
+  doc: JsonValue,
+  model: QuestEditorModel,
+): JsonValue {
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  clone.entries = entries;
+  const manifestId = asRecord(clone.manifest).id;
+  const selfPackId = typeof manifestId === "string" ? manifestId : "";
 
+  const before = extractQuestModels(doc).find((q) => q.entryId === model.entryId);
+  entries[model.entryId] = mergeEdit(
+    entries[model.entryId],
+    before && renderQuestEntry(before, selfPackId),
+    renderQuestEntry(model, selfPackId),
+  );
+
+  reconcileRequires(clone, doc);
   return clone as JsonValue;
 }
 
@@ -527,7 +479,8 @@ export function duplicateQuestInDoc(
       objective: { ...cp.objective },
     })),
   };
-  return { doc: applyQuestModelToDoc(doc, clone), entryId };
+  const copied = { ...asRecord(doc), entries: { ...entries, [entryId]: entries[quest.entryId] } };
+  return { doc: applyQuestModelToDoc(copied as JsonValue, clone), entryId };
 }
 
 /** Remove a quest entry from the pack document (no-op if not found). */
@@ -693,7 +646,7 @@ export const QUEST_TEMPLATES: readonly QuestTemplateSpec[] = [
     category: "passage",
     rewardSummary: "Negotiated cabin fare and corridor reputation.",
     introduction:
-      "Meet the waiting courier at the concourse, agree on a fair cabin rate, and deliver them safely to Stickney.",
+      "Meet the waiting traveler, agree on a fair cabin rate, and deliver them safely to their port.",
     completion:
       "The captain completed the paid passenger charter on time.",
     checkpoints: [
@@ -704,11 +657,7 @@ export const QUEST_TEMPLATES: readonly QuestTemplateSpec[] = [
         roomEntry: "room.c05_registry",
         detail: "",
         instructions: "Introduce yourself to the waiting passenger and check berth terms.",
-        objective: makeObjective({
-          kind: "contact",
-          npcPack: "neighborhood.ceres_freeport",
-          npc: "npc.akintola",
-        }),
+        objective: makeObjective({ kind: "contact" }),
       },
       {
         id: "step_2",
@@ -716,14 +665,9 @@ export const QUEST_TEMPLATES: readonly QuestTemplateSpec[] = [
         roomPack: "neighborhood.ceres_freeport",
         roomEntry: "room.c05_registry",
         detail: "",
-        instructions: "Use +passage to accept and settle the Ceres-to-Stickney charter.",
-        objective: makeObjective({
-          kind: "paid_passage",
-          origin: "ceres",
-          destination: "stickney",
-          npcPack: "neighborhood.ceres_freeport",
-          npc: "npc.akintola",
-        }),
+        instructions: "Use +passage to accept and settle the charter.",
+        // The traveler of both steps and their route come from the catalog.
+        objective: makeObjective({ kind: "paid_passage" }),
       },
     ],
   },
@@ -776,13 +720,41 @@ export const QUEST_TEMPLATES: readonly QuestTemplateSpec[] = [
 ];
 
 /**
+ * The travelers that a paid passage in `packId` can name. The server wants an authored traveler on
+ * exactly that route, from a pack that the quest's pack depends on.
+ */
+function questTravelers(
+  catalog: CatalogData | null,
+  packId: string,
+): Array<NpcCatalogEntry & { origin: string; destination: string }> {
+  return (catalog?.npcs ?? []).flatMap((n) =>
+    n.role === "passenger" && n.origin && n.destination && n.pack_id !== packId
+      ? [{ ...n, origin: n.origin, destination: n.destination }]
+      : [],
+  );
+}
+
+/** Why a template cannot be used in `packId`, or null when it can. */
+export function questTemplateProblem(
+  templateId: QuestTemplateId | string,
+  packId: string,
+  catalog: CatalogData | null,
+): string | null {
+  return templateId === "passenger_charter" && questTravelers(catalog, packId).length === 0
+    ? "The catalog lists no traveler with a route in another pack, and the server refuses a paid passage without one."
+    : null;
+}
+
+/**
  * Bind missing/invalid checkpoint rooms, observation details, contact/passenger NPCs,
  * and commodities against live catalog stations, cast, and goods.
  */
 export function autoWireQuestCheckpoints(
   quest: QuestEditorModel,
   catalog: CatalogData | null,
+  packId = "",
 ): { quest: QuestEditorModel; changedCount: number } {
+  const travelers = questTravelers(catalog, packId);
   const stations = (catalog?.stations ?? []).filter((s) => s.rooms.length > 0);
   const npcs = catalog?.npcs ?? [];
   const goods = catalog?.goods ?? [];
@@ -830,10 +802,27 @@ export function autoWireQuestCheckpoints(
           : picked.pack_id;
         obj = { ...obj, npc: picked.entry_id, npcPack: pickedPack || roomPack };
         touched = true;
-      } else if (
-        (obj.kind === "passenger" || obj.kind === "paid_passage") &&
-        !npcs.some((n) => n.entry_id === obj.npc)
-      ) {
+      } else if (obj.kind === "paid_passage") {
+        const named = npcs.find((n) => n.entry_id === obj.npc);
+        // A traveler whose route the catalog does not give may be right, so they stay.
+        const traveler =
+          named?.role === "passenger"
+            ? travelers.find((n) => n.entry_id === obj.npc)
+            : travelers[0];
+        if (
+          traveler &&
+          (traveler.entry_id !== obj.npc || traveler.origin !== obj.origin || traveler.destination !== obj.destination)
+        ) {
+          obj = {
+            ...obj,
+            npc: traveler.entry_id,
+            npcPack: traveler.pack_id,
+            origin: traveler.origin,
+            destination: traveler.destination,
+          };
+          touched = true;
+        }
+      } else if (obj.kind === "passenger" && !npcs.some((n) => n.entry_id === obj.npc)) {
         const picked =
           npcs.find((n) => n.role === "passenger") ?? npcs[0]!;
         const pickedPack = picked.pack_id.startsWith("tacsim.cast.")
@@ -877,7 +866,8 @@ export function autoWireQuestCheckpoints(
 
 /**
  * Create a complete, integrity-checked, 100%-pacing quest from one of the
- * 4 canonical templates, optionally chained onto an existing prerequisite quest.
+ * 4 canonical templates, optionally chained onto an existing prerequisite quest. Returns null when
+ * `questTemplateProblem` has a reason against the template.
  */
 export function createQuestFromTemplate(
   doc: JsonValue,
@@ -885,7 +875,8 @@ export function createQuestFromTemplate(
   packId: string,
   catalog: CatalogData | null,
   chainFromQuest: QuestEditorModel | null = null,
-): { doc: JsonValue; model: QuestEditorModel; entryId: string } {
+): { doc: JsonValue; model: QuestEditorModel; entryId: string } | null {
+  if (questTemplateProblem(templateId, packId.trim(), catalog)) return null;
   const tpl =
     QUEST_TEMPLATES.find((t) => t.id === templateId) ?? QUEST_TEMPLATES[0]!;
   const { entryId } = nextUniqueEntryId(doc, "quest", tpl.baseSlug);
@@ -905,6 +896,8 @@ export function createQuestFromTemplate(
     : "neighborhood.ceres_freeport";
 
   const trimmedPack = packId.trim();
+  const traveler =
+    tpl.id === "passenger_charter" ? questTravelers(catalog, trimmedPack)[0] : undefined;
   const baseModel: QuestEditorModel = {
     entryId,
     npc: npcId,
@@ -925,11 +918,20 @@ export function createQuestFromTemplate(
     completion: tpl.completion,
     checkpoints: tpl.checkpoints.map((cp) => ({
       ...cp,
-      objective: { ...cp.objective },
+      ...(traveler && { roomPack: traveler.room_pack, roomEntry: traveler.room }),
+      objective: {
+        ...cp.objective,
+        ...(traveler && {
+          npc: traveler.entry_id,
+          npcPack: traveler.pack_id,
+          origin: traveler.origin,
+          destination: traveler.destination,
+        }),
+      },
     })),
   };
 
-  const { quest: wired } = autoWireQuestCheckpoints(baseModel, catalog);
+  const { quest: wired } = autoWireQuestCheckpoints(baseModel, catalog, trimmedPack);
   return {
     doc: applyQuestModelToDoc(doc, wired),
     model: wired,

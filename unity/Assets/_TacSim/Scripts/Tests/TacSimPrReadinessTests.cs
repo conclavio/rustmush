@@ -359,12 +359,51 @@ namespace TacSim.Tests
                 Assert.AreEqual("A", signedExp.Grade);
                 StringAssert.Contains("git checkout -B 'content/wave-2-cast' 'content/wave-1-station'", signedExp.BashScript);
                 StringAssert.Contains("Start-Sleep -Seconds 3", signedExp.PowershellScript);
+                // B-183: a clean checkout has none of the edits, so the scripts write them, snapshots included.
+                const string snapshot = "crates/tacsim/content/world/neighborhood.ceres_freeport-v4.json";
+                CollectionAssert.Contains(signedExp.Steps[0].SourcePaths, snapshot);
+                StringAssert.Contains($"> '{snapshot}'\ngit add -- ", signedExp.BashScript);
+                StringAssert.Contains($"WriteAllBytes((Join-Path $PWD '{snapshot}')", signedExp.PowershellScript);
                 StringAssert.Contains("\"schema\": \"tacsim.studio.pr_wave_stack.v1\"", signedExp.ManifestJson);
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(modalGo);
             }
+        }
+
+        [Test]
+        public void B183_EveryRequiredWaveIsUnderTheOneThatNeedsThem()
+        {
+            StagedContentFile Pack(string id, string repoPath, string requires = "") => new StagedContentFile
+            {
+                Id = id,
+                RepoPath = repoPath,
+                CurrentDoc = JsonNode.Parse($@"{{""manifest"":{{""id"":""{id}"",""version"":1,""requires"":[{requires}]}},""entries"":{{}}}}"),
+                IsChecked = true,
+            };
+            var files = new List<StagedContentFile>
+            {
+                Pack("tacsim.arena.solo", "arenas/solo.json"),
+                Pack("tacsim.cast.a", "cast/a.json"),
+                Pack("region.b", "atlas/region.b.json"),
+                Pack("tacsim.quests.c", "quests/c.json", @"{""id"":""tacsim.cast.a"",""version"":1},{""id"":""region.b"",""version"":1}"),
+            };
+            var plan = TacSimPrReadinessModel.PlanWorkspacePrWaves(files);
+            var under = new List<string>();
+            for (var w = plan.Waves.Find(x => x.FileIds.Contains("tacsim.quests.c")); w != null; w = plan.Waves.Find(x => x.SuggestedBranch == w.BaseBranch))
+                under.AddRange(w.FileIds);
+            CollectionAssert.AreEquivalent(new[] { "tacsim.quests.c", "region.b", "tacsim.cast.a" }, under);
+            Assert.AreEqual("main", plan.Waves.Find(w => w.FileIds.Contains("tacsim.arena.solo")).BaseBranch);
+            Assert.AreEqual(2, plan.IndependentWaveCount);
+            Assert.AreEqual(2, plan.StackedWaveCount);
+
+            // A wave on a blocked one cannot run either.
+            files[2].IsChecked = false;
+            var exp = TacSimPrReadinessModel.BuildWorkspacePrWaveStackExport(files);
+            Assert.IsFalse(exp.Steps.Find(s => s.FileIds.Contains("tacsim.quests.c")).Executable);
+            Assert.IsTrue(exp.Steps.Find(s => s.FileIds.Contains("tacsim.arena.solo")).Executable);
+            StringAssert.Contains("which is blocked.", exp.BashScript);
         }
 
         [Test]

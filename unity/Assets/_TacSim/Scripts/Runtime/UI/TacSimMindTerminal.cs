@@ -112,7 +112,6 @@ namespace TacSim.UI
         private const int InitialPooledRows = 20;
         private const int MaxSourceBytes = 32 * 1024;
         private const int MaxNotesBytes = 2048;
-        private const float ConfirmWindowSeconds = 8f;
         private const int SortingOrderHiddenBehindLogin = 15;
         private const int SortingOrderActiveOnline = 22;
 
@@ -302,11 +301,8 @@ namespace TacSim.UI
             }
         }
 
-        // Two-click confirmation state (`U-M15` + dirty-draft guard)
-        private string _armedConfirmKey;
-        private Text _armedConfirmLabel;
-        private string _armedOriginalText;
-        private float _armedAtTime;
+        /// <summary>The second press of every button in this terminal that spends or ends something.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
 
         private sealed class PooledActionRow
         {
@@ -380,7 +376,7 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
-            DisarmConfirm();
+            _twice.Disarm();
             _followingTraceUnitId = 0;
             _pendingRequests.Clear();
             _latestReadRequestId = 0;
@@ -1560,31 +1556,18 @@ namespace TacSim.UI
             SetStatus($"Stopped following live mind trace for unit #{unitId}.");
         }
 
-        // ---- Two-Click Confirmation Helper (`U-M15`) ----
-
-        public void DisarmConfirm()
-        {
-            if (_armedConfirmLabel != null && !string.IsNullOrEmpty(_armedOriginalText))
-                _armedConfirmLabel.text = _armedOriginalText;
-            _armedConfirmKey = null;
-            _armedConfirmLabel = null;
-            _armedOriginalText = null;
-        }
-
         private void InvokeWithTwoClickConfirm(string confirmKey, Text btnLabel, string originalLabel, string confirmLabel, string previewPrompt, Action onConfirmed)
         {
-            if (_armedConfirmKey == confirmKey && (Time.unscaledTime - _armedAtTime) <= ConfirmWindowSeconds)
+            // The market takes structured requests, not lines. The key names the request, and the prompt its price.
+            bool second = _twice.Press(confirmKey, previewPrompt, waits =>
             {
-                DisarmConfirm();
+                if (btnLabel != null) btnLabel.text = waits ? confirmLabel : originalLabel;
+            });
+            if (second)
+            {
                 onConfirmed?.Invoke();
                 return;
             }
-            DisarmConfirm();
-            _armedConfirmKey = confirmKey;
-            _armedConfirmLabel = btnLabel;
-            _armedOriginalText = originalLabel;
-            _armedAtTime = Time.unscaledTime;
-            if (btnLabel != null) btnLabel.text = confirmLabel;
             if (!string.IsNullOrEmpty(previewPrompt))
                 SetStatus(previewPrompt);
         }
@@ -1675,7 +1658,7 @@ namespace TacSim.UI
                 if (_canvas != null) _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
                 return;
             }
-            DisarmConfirm();
+            _twice.Disarm();
             if (!open && _followingTraceUnitId > 0)
                 StopFollowingMindTrace();
             _windowRoot.SetActive(open);
@@ -1731,7 +1714,7 @@ namespace TacSim.UI
 
         public void SwitchTab(MindTerminalTab tab, bool autoRefresh = true)
         {
-            DisarmConfirm();
+            _twice.Disarm();
             ActiveTab = tab;
             if (_marketPane != null) _marketPane.SetActive(tab == MindTerminalTab.Market);
             if (_holdingsPane != null) _holdingsPane.SetActive(tab == MindTerminalTab.HoldingsAndSealing);
@@ -2109,7 +2092,7 @@ namespace TacSim.UI
                     bool isCurrentMind = string.Equals(target, LoadedMindName, StringComparison.OrdinalIgnoreCase);
                     if (IsDraftDirty && isCurrentMind)
                     {
-                        DisarmConfirm();
+                        _twice.Disarm();
                         SetStatus($"'{LoadedMindName}' is already open with unsaved edits.");
                         return;
                     }
@@ -2140,6 +2123,7 @@ namespace TacSim.UI
         private void RefreshMarketPane()
         {
             if (_marketSummaryText == null) return;
+            _twice.Disarm();
             if (MarketPage == null)
             {
                 _marketSummaryText.text = "No such market page.";
@@ -2267,6 +2251,7 @@ namespace TacSim.UI
         private void RefreshHoldingsPane()
         {
             if (_holdingsSummaryText == null) return;
+            _twice.Disarm();
             if (HoldingsPage == null)
             {
                 _holdingsSummaryText.text = "No such market page.";

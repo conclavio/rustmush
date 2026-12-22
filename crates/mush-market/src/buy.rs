@@ -8,14 +8,15 @@
 //! `+market/accept` use, so nothing about a sale differs by the verb that made it; the two-step
 //! pair stays as it was for scripts and the bot.
 //!
-//! The board read is the viewer's own ([`api::visible`]), so a listing the buyer may not see is
-//! never found by name either (existence hiding holds).
+//! The board read is the viewer's own, from where they stand ([`visible_here`]), so a listing the
+//! buyer may not see is never found by name either (existence hiding holds), and another port's
+//! live prices are never told (Q-53-10).
 
 use mush_core::{CmdError, Ctx};
 use mush_org::PrincipalId;
 
 use crate::api::{self, MarketError, MarketFilter, refuse_market};
-use crate::commands::{gate_venue, money, quote_instrument};
+use crate::commands::{gate_venue, money, quote_instrument, visible_here};
 use crate::ids::{ListingId, QuoteId};
 use crate::record::Listing;
 use crate::store::{MARKET_PAGE_MAX, MarketStore};
@@ -41,8 +42,8 @@ const MAX_PAGES: usize = 4;
 /// The most good names a refusal lists.
 const MAX_NAMES: usize = 12;
 
-/// Every listing on the board `viewer` stands at (or every board, where no port names one),
-/// as the viewer may see them.
+/// Every listing on the board the actor stands at (or every board, where no port names one), as
+/// they may read them from there.
 fn board(ctx: &Ctx<'_>) -> Vec<Listing> {
     let filter = gate_venue(ctx).map(MarketFilter::Market);
     let Some(store) = ctx.w.module_state::<MarketStore>() else {
@@ -51,7 +52,7 @@ fn board(ctx: &Ctx<'_>) -> Vec<Listing> {
     let mut out = Vec::new();
     let mut after: Option<ListingId> = None;
     for _ in 0..MAX_PAGES {
-        let page = api::visible(ctx.w, ctx.actor, filter.as_ref(), MARKET_PAGE_MAX, after);
+        let page = visible_here(ctx, filter.as_ref(), MARKET_PAGE_MAX, after);
         out.extend(page.ids.iter().filter_map(|id| store.listing(*id).cloned()));
         match page.next {
             Some(next) => after = Some(next),

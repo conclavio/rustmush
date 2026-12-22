@@ -3,9 +3,13 @@ import type { JsonValue } from "../proto";
 import {
   applyAssistPatchToQuest,
   applyQuestModelToDoc,
+  autoWireQuestCheckpoints,
   buildQuestDagEdges,
+  createQuestFromTemplate,
   extractQuestModels,
+  questTemplateProblem,
 } from "./quest-editor";
+import { emptyCatalog, type NpcCatalogEntry } from "./store";
 
 const SAMPLE_QUEST_DOC = {
   brief: { prose: "Sample quest follow-up" },
@@ -53,7 +57,104 @@ const SAMPLE_QUEST_DOC = {
   },
 };
 
+function catalogNpc(entry: Partial<NpcCatalogEntry> & { entry_id: string; pack_id: string }): NpcCatalogEntry {
+  return {
+    name: entry.entry_id,
+    room_pack: "neighborhood.ceres_freeport",
+    room: "room.c05_registry",
+    tier: "minor",
+    role: "station",
+    interfaces: [],
+    command_refs: [],
+    tags: [],
+    quest_count: 0,
+    code_bound: false,
+    code_bindings: [],
+    latched: false,
+    ...entry,
+  };
+}
+
 describe("quest-editor (Cut CS.2)", () => {
+  it("reads a quest without a giver pack or a prerequisite as the server does", () => {
+    const doc = {
+      manifest: { id: "tacsim.passengers.stickney", version: 2, requires: [] },
+      entries: {
+        "quest.own": {
+          kind: "quest",
+          def: { npc: "npc.leila_mensah_kovacs", title: "Own", destination: "stickney", introduction: "a", completion: "b", checkpoints: [] },
+        },
+      },
+    };
+    const [quest] = extractQuestModels(doc);
+    expect(quest).toMatchObject({ npcPack: "tacsim.passengers.stickney", prerequisiteKind: "paid_passage" });
+
+    const saved = applyQuestModelToDoc(doc, { ...quest!, title: "Edited" }) as typeof doc;
+    expect(saved.entries["quest.own"].def).toEqual({ ...doc.entries["quest.own"].def, title: "Edited" });
+    expect(saved.manifest.requires).toEqual([]);
+
+    const opened = applyQuestModelToDoc(doc, { ...quest!, prerequisiteKind: "open" }) as typeof doc;
+    expect(opened.entries["quest.own"].def).toMatchObject({ prerequisite: "open" });
+  });
+
+  it("makes a passenger charter only for a traveler whose route the catalog gives", () => {
+    const doc = { manifest: { id: "tacsim.quests.test", version: 1, requires: [] }, entries: {} };
+    const catalog = emptyCatalog();
+    const nadia = { pack_id: "tacsim.passengers.ceres", entry_id: "npc.nadia", role: "passenger" as const };
+    catalog.npcs = [catalogNpc({ pack_id: "tacsim.cast.ceres_freeport", entry_id: "npc.akintola" }), catalogNpc(nadia)];
+    const make = () => createQuestFromTemplate(doc, "passenger_charter", "tacsim.quests.test", catalog);
+
+    expect(questTemplateProblem("passenger_charter", "tacsim.quests.test", catalog)).toContain("no traveler");
+    expect(questTemplateProblem("station_inspection", "tacsim.quests.test", catalog)).toBeNull();
+    expect(make()).toBeNull();
+
+    // A pack cannot name its own traveler, since the server takes one only from a dependency.
+    const route = { origin: "stickney", destination: "ceres" };
+    catalog.npcs.push(
+      catalogNpc({ pack_id: "tacsim.quests.test", entry_id: "npc.own", role: "passenger", origin: "ceres", destination: "stickney" }),
+    );
+    expect(make()).toBeNull();
+
+    catalog.npcs.push(
+      catalogNpc({
+        pack_id: "tacsim.passengers.stickney",
+        entry_id: "npc.leila",
+        role: "passenger",
+        room_pack: "neighborhood.stickney_yards",
+        room: "room.p06_canteen",
+        ...route,
+      }),
+    );
+    const created = make()!;
+    expect(created.model.checkpoints).toMatchObject([
+      { roomEntry: "room.p06_canteen", objective: { kind: "contact", npc: "npc.leila", npcPack: "tacsim.passengers.stickney" } },
+      { objective: { kind: "paid_passage", npc: "npc.leila", npcPack: "tacsim.passengers.stickney", ...route } },
+    ]);
+    expect(JSON.stringify(created.doc)).toContain('{"id":"tacsim.passengers.stickney","version":2}');
+  });
+
+  it("wires a paid passage to a traveler and their own route", () => {
+    const catalog = emptyCatalog();
+    const leila = { pack_id: "tacsim.passengers.stickney", entry_id: "npc.leila", role: "passenger" as const };
+    catalog.npcs = [
+      catalogNpc({ pack_id: "tacsim.cast.ceres_freeport", entry_id: "npc.akintola" }),
+      catalogNpc({ ...leila, origin: "stickney", destination: "ceres" }),
+      catalogNpc({ pack_id: "tacsim.passengers.ceres", entry_id: "npc.nadia", role: "passenger" }),
+    ];
+    const [quest] = extractQuestModels(SAMPLE_QUEST_DOC);
+    const wire = (npc: string) => {
+      const step = quest!.checkpoints[0]!;
+      const passage = { ...step.objective, kind: "paid_passage" as const, npc, origin: "ceres", destination: "stickney" };
+      return autoWireQuestCheckpoints({ ...quest!, checkpoints: [{ ...step, objective: passage }] }, catalog).quest
+        .checkpoints[0]!.objective;
+    };
+    const wired = { npc: "npc.leila", npcPack: leila.pack_id, origin: "stickney", destination: "ceres" };
+    expect(wire("npc.akintola")).toMatchObject(wired);
+    expect(wire("npc.leila")).toMatchObject(wired);
+    // The catalog does not give this route, so the author's own text stays.
+    expect(wire("npc.nadia")).toMatchObject({ npc: "npc.nadia", origin: "ceres", destination: "stickney" });
+  });
+
   it("extracts quest models, choice groups, and cross-pack DAG edges", () => {
     const quests = extractQuestModels(SAMPLE_QUEST_DOC);
     expect(quests).toHaveLength(1);
