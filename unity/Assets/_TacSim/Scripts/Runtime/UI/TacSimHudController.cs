@@ -6715,29 +6715,35 @@ namespace TacSim.UI
                 : string.Empty;
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
-            // The server takes a guidance mode in free flight only, so the four guidance buttons rest in a bubble.
+            bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
             bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
-            string guidanceSuffix = isInBubble ? " | NO GUIDANCE IN BUBBLE" : string.Empty;
+            // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
+            // Free flight is known from the server's lines. After a reconnect, DECOUPLE brings such a line again.
+            string noGuidance = isInBubble ? "NO GUIDANCE IN BUBBLE"
+                : sp != null && sp.HasClusterMiningTelemetry ? "NO GUIDANCE AT CLUSTER"
+                : isDocked || (Overlays != null && Overlays.IsSpaceDecoupledSnapshot) ? string.Empty
+                : "DECOUPLE FOR GUIDANCE";
+            string guidanceSuffix = noGuidance.Length > 0 ? $" | {noGuidance}" : string.Empty;
             _helmStatusLabel.text = isWrecked
                 ? $"{etaPrefix}HULL WRECKED | SYSTEMS OFFLINE"
                 : $"{etaPrefix}TORCH {pct}% | EMCON {em}{drySuffix}{guidanceSuffix}";
 
             bool isDocking = sp != null && sp.IsDockingActive;
             _helmDockingActive = isDocking;
-            bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
             string seat = sp != null ? sp.ActiveBridgeSeat : string.Empty;
             bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "movement");
             bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "sensors");
             bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
+            bool canGuide = !helmMotionBlocked && !isDryDv && noGuidance.Length == 0;
 
             if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && pct > 0;
             if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust70Btn != null) _helmThrust70Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust100Btn != null) _helmThrust100Btn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
-            if (_helmRetroBtn != null) _helmRetroBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
-            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
-            if (_helmMatchBtn != null) _helmMatchBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
+            if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = canGuide;
+            if (_helmRetroBtn != null) _helmRetroBtn.interactable = canGuide;
+            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = canGuide;
+            if (_helmMatchBtn != null) _helmMatchBtn.interactable = canGuide;
             if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
             if (_helmRunPicketBtn != null)
             {

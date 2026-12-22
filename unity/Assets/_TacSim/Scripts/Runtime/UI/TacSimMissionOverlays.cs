@@ -559,6 +559,8 @@ namespace TacSim.UI
         private Button _spaceFlipRetroBtn;
         private Image _spaceFlipRetroBg;
         private readonly List<Button> _spaceCombatBurnBtns = new List<Button>(6);
+        private Text _spaceAheadLabel;
+        private Text _spaceBrakeLabel;
         private readonly List<Button> _spaceAttitudeBtns = new List<Button>(8);
         private Button _spaceDoctrineBattleBtn;
         private Image _spaceDoctrineBattleBg;
@@ -986,6 +988,9 @@ namespace TacSim.UI
             }
             else if (low.StartsWith("autopilot engaged for ", StringComparison.Ordinal))
             {
+                // Autopilot to a cluster or a body flies free. Autopilot to a port couples the ship to the corridor.
+                _spaceDecoupled = low.StartsWith("autopilot engaged for orbital cluster ", StringComparison.Ordinal) ||
+                                  low.StartsWith("autopilot engaged for celestial body ", StringComparison.Ordinal);
                 int bt1 = trimmed.IndexOf('`');
                 int bt2 = bt1 >= 0 ? trimmed.IndexOf('`', bt1 + 1) : -1;
                 if (bt2 > bt1 + 1)
@@ -4677,8 +4682,10 @@ namespace TacSim.UI
             }));
             _spaceAttitudeBtns.Add(AddSpaceManeuverBtn("PIT -10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchDownForTests()));
             _spaceAttitudeBtns.Add(AddSpaceManeuverBtn("PIT +10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchUpForTests()));
-            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(SpaceManeuverBurn(5, 0, 0))));
-            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BRK -5", new Color(0.42f, 0.24f, 0.16f), () => ClickSpaceBrakeBurnForTests()));
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("AHEAD 50%", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(SpaceManeuverBurn(5, 0, 0))));
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BRAKE 50%", new Color(0.42f, 0.24f, 0.16f), () => ClickSpaceBrakeBurnForTests()));
+            _spaceAheadLabel = _spaceCombatBurnBtns[0].GetComponentInChildren<Text>();
+            _spaceBrakeLabel = _spaceCombatBurnBtns[1].GetComponentInChildren<Text>();
             _spaceManeuverCutThrustBtn = AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests());
             _spaceManeuverCutThrustBg = _spaceManeuverCutThrustBtn.GetComponent<Image>();
             _spaceManeuverCutThrustLabel = _spaceManeuverCutThrustBtn.GetComponentInChildren<Text>();
@@ -5657,6 +5664,10 @@ namespace TacSim.UI
                 _spaceAlignProBg.color = (canAlignVector && proAligned) ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.16f, 0.38f, 0.44f);
             if (_spaceFlipRetroBg != null)
                 _spaceFlipRetroBg.color = (canAlignVector && retroAligned) ? new Color(0.62f, 0.44f, 0.14f) : new Color(0.24f, 0.34f, 0.48f);
+            // In a bubble the push is a standing order at half thrust until CUT. Only free flight takes a short burn.
+            bool shortBurn = IsSpaceInDecoupledFreeFlight();
+            if (_spaceAheadLabel != null) _spaceAheadLabel.text = shortBurn ? "BURN +5" : "AHEAD 50%";
+            if (_spaceBrakeLabel != null) _spaceBrakeLabel.text = shortBurn ? "BRK -5" : "BRAKE 50%";
             for (int bi = 0; bi < _spaceCombatBurnBtns.Count; bi++)
             {
                 if (_spaceCombatBurnBtns[bi] != null)

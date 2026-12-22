@@ -38635,13 +38635,16 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must disable at 0 dV");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("run_picket"), "RUN PICKET must disable at 0 dV");
 
-                // 2. With propellant & active throttle but no bubble, the torch presets and the guidance modes enable
+                // 2. With propellant & active throttle the torch presets enable. The guidance modes wait for free flight
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 400, ""thrust_permille"": 350, ""emcon"": ""standard""
                 }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("0%"), "0% button must enable while burning");
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("70%"), "70% button must enable with propellant");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
+                coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight.");
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 

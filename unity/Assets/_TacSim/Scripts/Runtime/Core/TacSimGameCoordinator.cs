@@ -6701,6 +6701,9 @@ namespace TacSim.Core
 
                 // Review B-164: Scope bridge seat updates to the active local character name.
                 Hud?.Overlays?.ObserveSpaceSysLine(plainLine, _ws?.ActiveCharacter?.Name);
+                // The line may have begun or ended free flight, and no feed says so.
+                if (SpaceStage != null)
+                    Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
                 {
                     DispatchSpaceCombatEventFeedback(spaceEv);

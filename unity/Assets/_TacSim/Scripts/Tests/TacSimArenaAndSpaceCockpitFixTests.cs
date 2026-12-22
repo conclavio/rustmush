@@ -268,6 +268,68 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B006_TheAheadAndBrakeLabelsSayWhatIsSent()
+        {
+            var space = SpaceFight();
+            var hud = BuildHud(null, space);
+            hud.Overlays.SetHelmSeatedVisible(true);
+            string[] Labels() => _root.GetComponentsInChildren<RectTransform>(true)
+                .Single(t => t.name == "SpaceManeuverAndSalvageRow").GetComponentsInChildren<Text>(true).Select(t => t.text).ToArray();
+
+            hud.Overlays.RefreshSpaceFireCard();
+            CollectionAssert.IsSubsetOf(new[] { "AHEAD 50%", "BRAKE 50%" }, Labels());
+            CollectionAssert.DoesNotContain(Labels(), "BURN +5");
+
+            // Out of the fight the card stays up for a damaged system.
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
+            space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""refused"": true }"));
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""] }"));
+            Assert.IsFalse(space.IsInActiveSpaceBubble());
+            hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight.");
+            CollectionAssert.IsSubsetOf(new[] { "BURN +5", "BRK -5" }, Labels());
+        }
+
+        private static void AssertGuidance(TacSimHudController hud, bool live, string reason)
+        {
+            foreach (string key in new[] { "prograde", "retro", "intercept", "match" })
+                Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests(key), key);
+            if (live)
+                StringAssert.DoesNotContain("GUIDANCE", hud.HelmStatusSnapshot);
+            else
+                StringAssert.Contains(reason, hud.HelmStatusSnapshot);
+        }
+
+        [Test]
+        public void B007_TheGuidanceButtonsFollowFreeFlight()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            void Cockpit(string more)
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500" + more + " }"));
+                coord.Hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+            }
+
+            Cockpit("");
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.");
+            AssertGuidance(coord.Hud, true, null);
+            coord.SimulateServerSystemLineForTests("Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            coord.SimulateServerSystemLineForTests("Autopilot engaged for orbital cluster Kirkwood (`kirkwood`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
+            AssertGuidance(coord.Hud, true, null);
+            Cockpit(@", ""mining"": { ""cluster"": ""kirkwood"" }");
+            AssertGuidance(coord.Hud, false, "NO GUIDANCE AT CLUSTER");
+            // A client that came back after a reconnect asks to decouple and is told that the ship already flies free.
+            coord.Hud.Overlays.ResetSessionState();
+            Cockpit("");
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            coord.SimulateServerSystemLineForTests("Ship is already decoupled in free flight.");
+            AssertGuidance(coord.Hud, true, null);
+        }
+
+        [Test]
         public void B007_NoGuidanceOrderIsOfferedInABubble()
         {
             var space = SpaceFight("combat");
@@ -283,17 +345,7 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(sent);
 
             hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
-            foreach (string key in new[] { "prograde", "retro", "intercept", "match" })
-                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests(key), key);
-            StringAssert.Contains("NO GUIDANCE IN BUBBLE", hud.HelmStatusSnapshot);
-
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
-            space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""refused"": true }"));
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500 }"));
-            hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
-            foreach (string key in new[] { "prograde", "retro", "intercept", "match" })
-                Assert.IsTrue(hud.GetHelmOpsButtonInteractableForTests(key), key);
-            StringAssert.DoesNotContain("NO GUIDANCE", hud.HelmStatusSnapshot);
+            AssertGuidance(hud, false, "NO GUIDANCE IN BUBBLE");
         }
     }
 }
