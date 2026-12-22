@@ -2220,26 +2220,67 @@ export function buildCombatBurnCommand(
   return `+helm/burn ${ax},${ay},${az} ${dur}`;
 }
 
+/** One push button of the ship's bridge, named along the ship's own nose, side and top. */
+export type SpaceManeuver = "ahead" | "brake" | "port" | "starboard" | "up" | "down";
+
+const SPACE_MANEUVER_PUSH: Record<SpaceManeuver, readonly [number, number, number]> = {
+  ahead: [5, 0, 0],
+  brake: [-5, 0, 0],
+  port: [0, -5, 0],
+  starboard: [0, 5, 0],
+  up: [0, 0, 5],
+  down: [0, 0, -5],
+};
+
+function halfThrustAlong(x: number, y: number, z: number): string {
+  const mag = Math.hypot(x, y, z);
+  if (mag < 1e-6) return "+helm/thrust 0";
+  const part = (v: number): number => Math.round((v * 1000) / mag);
+  return `+helm/thrust 500,${part(x)},${part(y)},${part(z)}`;
+}
+
+/** The ship's own velocity from `space.holotank` in m/s along the axes of the map. */
+function ownShipVelocityMps(holotankData: unknown): [number, number, number] {
+  const contacts = asObj(holotankData)?.["contacts"];
+  const own = (Array.isArray(contacts) ? contacts : []).map(asObj).find((c) => c?.["you"] === true);
+  const mps = (key: string): number => {
+    const v = own?.[key];
+    return typeof v === "number" && Number.isFinite(v) ? v * 1000 : 0;
+  };
+  return [mps("vx_kms"), mps("vy_kms"), mps("vz_kms")];
+}
+
 /**
- * Review B-06: Context-aware maneuver burn builder. Inside a space bubble, the server
- * refuses `+helm/burn` and accepts `+helm/thrust <permille>,<dx>,<dy>,<dz>`
- * (`crates/tacsim/src/space/commands.rs:1829`); in decoupled free flight, `+helm/burn` applies.
+ * B-006: the order for one push button. The Unity client builds the same one
+ * (`TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand`), and both read
+ * `fixtures/space/maneuver_orders.json` in their tests.
+ *
+ * The server refuses `+helm/burn` in a bubble and reads the line of `+helm/thrust` along the axes
+ * of the map. So in a bubble the push is turned by the ship's yaw and pitch first (roll is not
+ * counted), and Brake pushes against the ship's real velocity. The free-flight feeds carry no
+ * heading of the hull, so a burn there is sent as it was given.
  */
-export function buildSpaceManeuverBurnCommand(
-  axMps2: number,
-  ayMps2: number,
-  azMps2: number,
-  durationIcSec = 10,
-  inFreeFlight = false,
+export function buildSpaceManeuverCommand(
+  maneuver: SpaceManeuver,
+  inFreeFlight: boolean,
+  fire: Pick<SpaceFireSnapshot, "yawDeg" | "pitchDeg">,
+  holotankData: unknown,
 ): string {
-  if (inFreeFlight) {
-    return buildCombatBurnCommand(axMps2, ayMps2, azMps2, durationIcSec);
+  const [ahead, starboard, up] = SPACE_MANEUVER_PUSH[maneuver];
+  if (inFreeFlight) return buildCombatBurnCommand(ahead, starboard, up);
+  if (maneuver === "brake") {
+    const [vx, vy, vz] = ownShipVelocityMps(holotankData);
+    return Math.hypot(vx, vy, vz) < 1 ? "+helm/thrust 0" : halfThrustAlong(-vx, -vy, -vz);
   }
-  const dx = Math.sign(Math.round(axMps2)) * 1000;
-  const dy = Math.sign(Math.round(ayMps2)) * 1000;
-  const dz = Math.sign(Math.round(azMps2)) * 1000;
-  if (dx === 0 && dy === 0 && dz === 0) return "+helm/thrust 0";
-  return `+helm/thrust 500,${dx},${dy},${dz}`;
+  // The same axes as the server's `select_facet_for_attack`: starboard is +y at yaw 0.
+  const yaw = ((fire.yawDeg ?? 0) * Math.PI) / 180;
+  const pitch = ((fire.pitchDeg ?? 0) * Math.PI) / 180;
+  const level = ahead * Math.cos(pitch) - up * Math.sin(pitch);
+  return halfThrustAlong(
+    level * Math.cos(yaw) - starboard * Math.sin(yaw),
+    level * Math.sin(yaw) + starboard * Math.cos(yaw),
+    ahead * Math.sin(pitch) + up * Math.cos(pitch),
+  );
 }
 
 /** Builds a salvage tow attach or release command (`+helm/tow [<id>|release]`). */
@@ -2402,6 +2443,51 @@ function truncateEventText(text: string, maxLen = 58): string {
   return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
+/** Lines that leave the ship hailed and not cleared. */
+const PICKET_UP_LINES = [
+  /^\[RADIO [^\]]*\] Republic Customs Corvette: "Heave-to under /,
+  /^\[PICKET\] Republic Customs .*(?:not cleared| is inspecting `)/,
+  /^Must heave-to under .* before submitting to customs inspection/,
+  /^Republic Customs cannot take the unlicensed ore .* you are not cleared/,
+  /^\[SPACE\] Backup mind: heaving to for the customs picket/,
+];
+/** Lines after which no picket holds the ship. A contact may be a raider, so it raises nothing. */
+const PICKET_DOWN_LINES = [
+  /^\[SPACE\] Interdiction contact (?:detected|cleared)/,
+  /^\[SPACE\] Drive offline; hull adrift/,
+  /^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)/,
+  /^\[PICKET\] You (?:refuse inspection|burn past)/,
+  /^No customs picket is hailing this ship/,
+  /^No active space bubble(?: for this ship)?\.$/,
+  /^Republic Customs picket has already cleared this ship/,
+  /^You already ran the Republic Customs picket/,
+];
+/** Other words of customs: worth a row in the log, and the banner stays as it is. */
+const PICKET_OTHER_LINE = /^(?:\d\d:\d\d UTC )?\[PICKET\] |^Republic Customs is still recording /;
+
+/**
+ * B-116: reads one line that the server prints about a customs picket or an interdiction
+ * (`crates/tacsim/src/space`: `picket.rs`, `customs.rs`, `commands.rs`, `tick.rs`). Each rule holds
+ * from the start of the line, because another ship's hail may carry any words. No feed carries the
+ * picket's status yet. Unity's `TryParsePicketEvent` holds the same rules, and both clients read
+ * `fixtures/space/picket_lines.json` in their tests.
+ */
+export function parsePicketEvent(rawLine: string, seq: number): SpaceCombatEvent | null {
+  const line = rawLine.trim();
+  const up = PICKET_UP_LINES.some((re) => re.test(line));
+  const down = !up && PICKET_DOWN_LINES.some((re) => re.test(line));
+  if (!up && !down && !PICKET_OTHER_LINE.test(line)) return null;
+  return {
+    seq,
+    kind: "picket",
+    tone: up ? "warn" : "info",
+    tag: /^(?:\[SPACE\] (?:Interdiction|Drive offline)|No active space bubble)/.test(line) ? "Contact" : "Picket",
+    summary: truncateEventText(line.replace(/^\[[^\]]*\] /, "")),
+    targetId: /Corvette `([^`]+)`/.exec(line)?.[1] ?? null,
+    ...(up || down ? { picketActive: up } : {}),
+  };
+}
+
 /**
  * Parses authoritative `tacsim.space` combat, weapon, PDC, lock, and bridge
  * Sys lines into structured engagement ticker events for the Bridge Flight Visor.
@@ -2446,11 +2532,7 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       targetId,
     };
   }
-  if (
-    low.includes("pdc auto-intercept") ||
-    low.includes("point defense") ||
-    low.includes("point-defense")
-  ) {
+  if (low.includes("pdc auto-intercept")) {
     return {
       seq,
       kind: "pdc",
@@ -2480,29 +2562,8 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       targetId,
     };
   }
-  if (
-    low.includes("customs") ||
-    low.includes("heave to") ||
-    low.includes("picket") ||
-    low.includes("interdict")
-  ) {
-    const resolved =
-      low.includes("cleared") ||
-      low.includes("free to go") ||
-      low.includes("inspection complete") ||
-      low.includes("stood down") ||
-      low.includes("ran the picket") ||
-      low.includes("refuse inspection");
-    return {
-      seq,
-      kind: "picket",
-      tone: resolved ? "info" : "warn",
-      tag: "Picket",
-      summary: truncateEventText(line),
-      targetId,
-      picketActive: !resolved,
-    };
-  }
+  const picket = parsePicketEvent(line, seq);
+  if (picket) return picket;
   if (low.startsWith("emcon posture set:") || low.startsWith("helm guidance mode set:")) {
     return {
       seq,
@@ -2512,19 +2573,6 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       summary: truncateEventText(line),
       targetId: null,
     };
-  }
-  return null;
-}
-
-/** Returns the latest active customs/interdiction picket alert unless cleared/resolved. */
-export function getActivePicketAlert(
-  events: readonly SpaceCombatEvent[],
-): SpaceCombatEvent | null {
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const ev = events[i];
-    if (ev && ev.kind === "picket") {
-      return ev.picketActive ? ev : null;
-    }
   }
   return null;
 }

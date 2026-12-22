@@ -113,6 +113,7 @@ import {
   emptyOrbitalClusterAssayState,
   emptySpaceFireSnapshot,
   foldOrbitalMiningAssayLine,
+  parsePicketEvent,
   parseSpaceCombatEvent,
   type OrbitalClusterAssayState,
   type SpaceCombatEvent,
@@ -677,6 +678,8 @@ export class TacsimPortStore {
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
+  /** B-116: the last word of the customs picket that holds the ship, or null. A long fight does not push it out. */
+  spacePicketAlert = $state<SpaceCombatEvent | null>(null);
   /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
   spaceGuidanceMode = $state<string | null>(null);
   spaceDecoupled = $state(false);
@@ -923,6 +926,7 @@ export class TacsimPortStore {
     this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
     this.#lastOrbitalClusterId = null;
     this.spaceCombatEvents = [];
+    this.spacePicketAlert = null;
     this.spaceCombatTally = null;
     this.spaceGuidanceMode = null;
     this.spaceDecoupled = false;
@@ -1160,10 +1164,30 @@ export class TacsimPortStore {
     }
   }
 
+  #pushSpaceCombatEvent(ev: SpaceCombatEvent): void {
+    // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
+    this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, ev);
+    if (ev.picketActive !== undefined) this.spacePicketAlert = ev.picketActive ? ev : null;
+    // Who submits or runs hears the picket's line twice: in the room and as their own reply.
+    const last = this.spaceCombatEvents.at(-1);
+    const repeat =
+      ev.kind === "picket" && last?.kind === "picket" && last.summary === ev.summary && last.picketActive === ev.picketActive;
+    this.spaceCombatEvents = [
+      ...(repeat ? this.spaceCombatEvents.slice(0, -1) : this.spaceCombatEvents),
+      ev,
+    ].slice(-24);
+  }
+
   observeNarrative(ev: { kind: NarrativeKind; actor?: ObjRef | null; text: RichText | string }): void {
     const plain = typeof ev.text === "string" ? ev.text : plainText(ev.text);
     const displayPlain = sanitizeChatOfferProse(plain);
     const now = Date.now();
+    // B-116: the server tells the whole hull of a contact and of the picket's hail as narration
+    // that names no actor.
+    if (ev.kind === "emit" && !ev.actor) {
+      const picket = parsePicketEvent(plain, ++this.#spaceCombatSeq);
+      if (picket) this.#pushSpaceCombatEvent(picket);
+    }
     if (ev.actor && displayPlain.trim().length > 0) {
       const next: Record<string, { text: string; expiresAt: number }> = {};
       const setOwn = (key: string, value: { text: string; expiresAt: number }): void => {
@@ -1789,9 +1813,7 @@ export class TacsimPortStore {
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) {
-      // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
-      this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, spaceEv);
-      this.spaceCombatEvents = [...this.spaceCombatEvents, spaceEv].slice(-24);
+      this.#pushSpaceCombatEvent(spaceEv);
       const isPdcConfigToggle =
         spaceEv.kind === "pdc" &&
         /(auto-intercept (enabled|disabled)|mode set)/i.test(spaceEv.summary);

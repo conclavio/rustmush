@@ -184,36 +184,11 @@
   });
   const lockedTargetNonHostile = $derived(lockedTargetFriendly || lockedTargetNeutral);
 
-  /** Whether the pilot has been asked about the neutral they hold locked. The answer stands for
-   * that lock, and a new lock is asked about again. */
-  let neutralAsked = false;
-  const lockKey = $derived(`${frame?.match}:${frame?.lock_designator}`);
-  $effect(() => {
-    void lockKey;
-    neutralAsked = false;
-  });
-
-  /**
-   * Whether a fire control may send its order now (B-115, Q-53-14). The first press on a neutral
-   * answers with one line that names the relation, and the next one fires. A friendly or a wreck
-   * is refused with the reason, so no key does nothing in silence.
-   */
+  /** Whether a fire control may send its order now. When it may not, the pilot is told why. */
   function mayFire(): boolean {
-    const lock = frame?.lock_designator;
-    if (!lock) return true;
-    let line: string;
-    if (lockedDossier?.readsDead) {
-      line = `${lock} is a wreck. Nothing was fired.`;
-    } else if (lockedTargetFriendly) {
-      line = `${lock} is friendly. Nothing was fired.`;
-    } else if (lockedTargetNeutral && !neutralAsked) {
-      neutralAsked = true;
-      line = `${lock} is neutral. Nothing was fired: press again to fire on them.`;
-    } else {
-      return true;
-    }
-    app.cockpit.pushReply(line);
-    return false;
+    const line = app.cockpit.fireHeldBack();
+    if (line !== null) app.cockpit.pushReply(line);
+    return line === null;
   }
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
   const ownArmorAdvisory = $derived(frame?.wreck ? null : evaluateOwnArmorAdvisory(frame?.sections));

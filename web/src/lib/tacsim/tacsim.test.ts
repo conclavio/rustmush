@@ -10458,7 +10458,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     });
     await tick();
-    const sprintBtn = screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement;
+    const sprintBtn = screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement;
     expect(sprintBtn.disabled).toBe(true);
     expect(sprintBtn.getAttribute("data-dry-dv")).toBe("true");
     // Wave FE: Non-zero thrust presets also disable at 0 m/s dV while 0% remains available
@@ -10581,7 +10581,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(downModeBtn.disabled).toBe(true);
 
     // Wave FL: Customs Picket Heave To (0%) disables when throttle is already 0% and Copy Log exposes aria-pressed
-    app.tacsim.observeSys("Customs picket corvette hails: heave to for inspection.");
+    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
     app.tacsim.observeSpaceCockpit({
       seated: true,
       emcon: "standard",
@@ -11055,17 +11055,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         ],
       },
     });
-    app.tacsim.spaceCombatEvents = [
-      {
-        seq: 1,
-        kind: "picket",
-        tone: "warn",
-        tag: "Picket",
-        summary: "Customs picket orders heave to",
-        targetId: null,
-        picketActive: true,
-      },
-    ];
+    app.tacsim.spacePicketAlert = {
+      seq: 1,
+      kind: "picket",
+      tone: "warn",
+      tag: "Picket",
+      summary: "Customs picket orders heave to",
+      targetId: null,
+      picketActive: true,
+    };
     app.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
@@ -13492,7 +13490,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
     });
-    app.tacsim.observeSys("Customs picket corvette hails: heave to for inspection.");
+    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -13507,7 +13505,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       b.textContent?.includes("Rock R1"),
     ) as HTMLButtonElement;
     expect(rockPill.disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(false);
     // Review B-30: Autopilot is disabled inside an active space bubble
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(false);
@@ -13519,7 +13517,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       target_label: "Drifter",
     };
     await tick();
-    expect((screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(true);
     for (const runBtn of screen.getAllByRole("button", { name: "Run Picket" }) as HTMLButtonElement[]) {
@@ -13895,16 +13893,16 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       torpedoes: [{ id: "torp_jr", hostile: true, x_km: 8, y_km: 0, z_km: 0, tti_s: 14 }],
     };
     app.tacsim.spaceTowTarget = "hulk_jr";
+    app.tacsim.spacePicketAlert = {
+      seq: 1,
+      kind: "picket",
+      tone: "warn",
+      tag: "Picket",
+      summary: "Customs picket orders heave to",
+      targetId: null,
+      picketActive: true,
+    };
     app.tacsim.spaceCombatEvents = [
-      {
-        seq: 1,
-        kind: "picket",
-        tone: "warn",
-        tag: "Picket",
-        summary: "Customs picket orders heave to",
-        targetId: null,
-        picketActive: true,
-      },
       {
         seq: 2,
         kind: "beam",
@@ -13953,7 +13951,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       "Level 0°",
       "Yaw -15°",
       "Zero",
-      "Sprint +5",
+      "Ahead 50%",
       "Evade Port",
       "Approach Lock",
       "Dock Lock",
@@ -15346,7 +15344,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
     });
-    app.tacsim.observeSys("Customs picket orders you to heave to for inspection.");
+    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
@@ -15532,7 +15530,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       thrust_permille: 600,
       fire: { mounts: [{ id: "beam_lr", family: "laser", mode: "offense", state: "ready" }] },
     });
-    app.tacsim.observeSys("Customs picket orders you to heave to for inspection.");
+    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -17138,7 +17136,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // B-06: Inside bubble, Combat Burn sends directional `+helm/thrust 500,...` (not `+helm/burn`)
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,0,1000,0");
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,0,-1000,0");
 
     // B-30: Operational ship locked disables Approach Lock & Dock Lock; Helm seat disables Fire Beam & Silent Running
     expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
@@ -17208,7 +17206,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(false);
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/burn 0,5,0 10");
+    expect(onCmd).toHaveBeenCalledWith("+helm/burn 0,-5,0 10");
 
     deck.unmount();
     helmSpy.mockRestore();

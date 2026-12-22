@@ -12,7 +12,6 @@ import {
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildSpaceDoctrinePresetCommands,
-  buildSpaceManeuverBurnCommand,
   buildTorpedoSalvoCommand,
   classifyProgradeAlignment,
   classifySpinalAlignment,
@@ -55,7 +54,6 @@ import {
   formatMountStateLabel,
   formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
-  getActivePicketAlert,
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
@@ -405,14 +403,6 @@ describe("space-fire combat tactics", () => {
     expect(holoSummary.derelictCount).toBe(1);
     expect(holoSummary.contacts[0]?.isDerelict).toBe(true);
     expect(filterOrbitalContacts(holoSummary.contacts, "derelicts").map((c) => c.id)).toEqual(["hulk_1"]);
-
-    const hailEv = parseSpaceCombatEvent("Customs picket corvette hails: heave to for inspection.", 1);
-    expect(hailEv?.kind).toBe("picket");
-    expect(hailEv?.picketActive).toBe(true);
-    expect(getActivePicketAlert(hailEv ? [hailEv] : [])?.seq).toBe(1);
-    const clearEv = parseSpaceCombatEvent("Customs picket inspection complete — cleared to proceed.", 2);
-    expect(clearEv?.picketActive).toBe(false);
-    expect(getActivePicketAlert([hailEv!, clearEv!])).toBeNull();
 
     const attSnap = decodeSpaceFireFeed({
       emcon: "combat",
@@ -2758,9 +2748,7 @@ describe("space-fire combat tactics", () => {
     expect(collar?.inEnvelope).toBe(true);
     expect(collar?.statusLabel).toBe("In Collar (≤2,000 m) · Match Velocity");
 
-    // B-06 + B-31 + B-30: bubble directional thrust vs free-flight burn; hull token normalization; seat channels
-    expect(buildSpaceManeuverBurnCommand(0, 5, 0, 10, false)).toBe("+helm/thrust 500,0,1000,0");
-    expect(buildSpaceManeuverBurnCommand(0, 5, 0, 10, true)).toBe("+helm/burn 0,5,0 10");
+    // B-31 + B-30: hull token normalization; seat channels
     expect(normalizeSpaceHullToken("#42")).toBe("42");
     expect(normalizeSpaceHullToken("hull.42")).toBe("42");
     expect(normalizeSpaceHullToken("ship.42")).toBe("42");
