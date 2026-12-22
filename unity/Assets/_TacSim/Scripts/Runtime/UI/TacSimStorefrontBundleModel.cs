@@ -4,13 +4,17 @@ using TacSim.Core;
 
 namespace TacSim.UI
 {
+    /// <summary>One commodity line: the vendor sells it (an ask, with stock) or buys it (a bid), never both.</summary>
     public sealed class StorefrontGoodSpec
     {
         public string Good = "structural_alloys";
+        /// <summary>0 on a line that only buys.</summary>
         public int AskPriceMajor = 720;
         public int StockQty = 240;
         public int BidPriceMajor;
         public int IntakeQty = 120;
+        /// <summary>A line that buys: a bid and no ask.</summary>
+        public bool BuysOnly => BidPriceMajor > 0 && AskPriceMajor <= 0;
     }
 
     public sealed class StorefrontBundleValidation
@@ -76,12 +80,15 @@ namespace TacSim.UI
                     {
                         val.Errors.Add($"Duplicate commodity id \"{goodId}\".");
                     }
-                    if (g.AskPriceMajor <= 0) val.Errors.Add($"Ask price for {g.Good} must be positive.");
-                    if (g.StockQty <= 0) val.Errors.Add($"Initial stock for {g.Good} must be positive.");
+                    if (!g.BuysOnly)
+                    {
+                        if (g.AskPriceMajor <= 0) val.Errors.Add($"Ask price for {g.Good} must be positive.");
+                        if (g.StockQty <= 0) val.Errors.Add($"Initial stock for {g.Good} must be positive.");
+                    }
                     if (g.BidPriceMajor < 0)
                         val.Errors.Add($"Bid price for {g.Good} cannot be negative.");
-                    else if (g.BidPriceMajor > 0 && g.BidPriceMajor >= g.AskPriceMajor)
-                        val.Errors.Add($"Bid price ({g.BidPriceMajor}) for {g.Good} must be strictly below ask price ({g.AskPriceMajor}).");
+                    else if (g.BidPriceMajor > 0 && g.AskPriceMajor > 0)
+                        val.Errors.Add($"A vendor cannot both sell and buy {g.Good}. Set its ask to 0 to buy it, or its bid to 0 to sell it.");
                     else if (g.BidPriceMajor > 0 && g.IntakeQty <= 0)
                         val.Errors.Add($"Intake quantity for {g.Good} must be positive.");
                 }
@@ -119,6 +126,37 @@ namespace TacSim.UI
             string storefrontRef = stationPackId + "." + itemEntryId;
             string signatoryRef = stationPackId + "." + npcEntryId;
 
+            // The store stands in the port's staff spine, where the engine wants it, and the boards that
+            // show the vendor's lines are the port's own room roles, the clerk's room first.
+            string InStation(string reference) =>
+                reference.StartsWith(stationPackId + ".", StringComparison.Ordinal)
+                    ? reference.Substring(stationPackId.Length + 1)
+                    : reference;
+            string counterRoom = room;
+            string homeBoard = string.Empty;
+            bool hasReceiving = false;
+            var portRooms = existingLaneDoc != null ? existingLaneDoc["entries"][pid]["def"]["rooms"].AsObject() : null;
+            if (portRooms != null)
+            {
+                string clerkBoard = string.Empty;
+                string firstBoard = string.Empty;
+                bool hasExchange = false;
+                foreach (var role in portRooms)
+                {
+                    string roleRoom = InStation(role.Value.AsString());
+                    if (role.Key == "spine")
+                    {
+                        counterRoom = roleRoom;
+                        continue;
+                    }
+                    if (firstBoard.Length == 0) firstBoard = role.Key;
+                    if (clerkBoard.Length == 0 && roleRoom == room) clerkBoard = role.Key;
+                    if (role.Key == "exchange") hasExchange = true;
+                    if (role.Key == "receiving") hasReceiving = true;
+                }
+                homeBoard = clerkBoard.Length > 0 ? clerkBoard : hasExchange ? "exchange" : firstBoard;
+            }
+
             // 1. Station neighborhood manifold item
             var stationDoc = existingStationDoc != null && existingStationDoc.IsObject
                 ? existingStationDoc.Clone()
@@ -128,12 +166,8 @@ namespace TacSim.UI
             itemEntry["kind"] = JsonNode.FromString("item");
             var itemDef = JsonNode.NewObject();
             itemDef["name"] = JsonNode.FromString(orgDisplay + " Counter");
-            itemDef["room"] = JsonNode.FromString(room);
+            itemDef["room"] = JsonNode.FromString(counterRoom);
             itemDef["desc"] = JsonNode.FromString($"A brass-bound factor counter and transfer manifold operated by {orgDisplay}.");
-            var itemTags = JsonNode.NewArray();
-            itemTags.Add(JsonNode.FromString("storefront"));
-            itemTags.Add(JsonNode.FromString("trade"));
-            itemDef["tags"] = itemTags;
             itemEntry["def"] = itemDef;
             stationDoc["entries"][itemEntryId] = itemEntry;
 
@@ -241,20 +275,23 @@ namespace TacSim.UI
                 for (int i = 0; i < goods.Count; i++)
                 {
                     var g = goods[i];
-                    var s = JsonNode.NewObject();
-                    s["good"] = JsonNode.FromString(g.Good);
-                    s["qty"] = JsonNode.FromLong(Math.Max(1, g.StockQty));
-                    s["grade"] = JsonNode.FromLong(50);
-                    s["issue"] = JsonNode.FromLong(1);
-                    stockArr.Add(s);
+                    if (!g.BuysOnly)
+                    {
+                        var s = JsonNode.NewObject();
+                        s["good"] = JsonNode.FromString(g.Good);
+                        s["qty"] = JsonNode.FromLong(Math.Max(1, g.StockQty));
+                        s["grade"] = JsonNode.FromLong(50);
+                        s["issue"] = JsonNode.FromLong(1);
+                        stockArr.Add(s);
 
-                    var a = JsonNode.NewObject();
-                    a["good"] = JsonNode.FromString(g.Good);
-                    a["price_major"] = JsonNode.FromLong(Math.Max(1, g.AskPriceMajor));
-                    var ab = JsonNode.NewArray();
-                    ab.Add(JsonNode.FromString("exchange"));
-                    a["boards"] = ab;
-                    asksArr.Add(a);
+                        var a = JsonNode.NewObject();
+                        a["good"] = JsonNode.FromString(g.Good);
+                        a["price_major"] = JsonNode.FromLong(Math.Max(1, g.AskPriceMajor));
+                        var ab = JsonNode.NewArray();
+                        if (homeBoard.Length > 0) ab.Add(JsonNode.FromString(homeBoard));
+                        a["boards"] = ab;
+                        asksArr.Add(a);
+                    }
 
                     if (g.BidPriceMajor > 0)
                     {
@@ -264,8 +301,8 @@ namespace TacSim.UI
                         b["price_major"] = JsonNode.FromLong(g.BidPriceMajor);
                         b["intake"] = JsonNode.FromLong(intake);
                         var bb = JsonNode.NewArray();
-                        bb.Add(JsonNode.FromString("receiving"));
-                        bb.Add(JsonNode.FromString("exchange"));
+                        if (hasReceiving && homeBoard != "receiving") bb.Add(JsonNode.FromString("receiving"));
+                        if (homeBoard.Length > 0) bb.Add(JsonNode.FromString(homeBoard));
                         b["boards"] = bb;
                         var refr = JsonNode.NewObject();
                         refr["per_ic_day"] = JsonNode.FromLong(20);
@@ -460,8 +497,6 @@ namespace TacSim.UI
 
             int inventoryValue = 0;
             int totalBidExposure = 0;
-            double spreadSum = 0.0;
-            int spreadCount = 0;
 
             for (int i = 0; i < spec.Goods.Count; i++)
             {
@@ -502,30 +537,12 @@ namespace TacSim.UI
                     int bid = g.BidPriceMajor;
                     int intake = g.IntakeQty > 0 ? g.IntakeQty : 120;
                     totalBidExposure += bid * intake;
-                    if (ask > bid)
-                    {
-                        double spreadFrac = (ask - bid) / (double)ask;
-                        spreadSum += spreadFrac * 100.0;
-                        spreadCount++;
-                        if (spreadFrac < 0.08)
-                        {
-                            rep.Findings.Add(new StudioStorefrontBundleFinding
-                            {
-                                Severity = "warning",
-                                Code = "NARROW_BID_ASK_SPREAD",
-                                Target = string.IsNullOrEmpty(gid) ? "good" : gid,
-                                AutoFixable = true,
-                                Message = $"Bid/ask spread for '{gid}' is under 8% ({bid} bid vs {ask} ask).",
-                            });
-                        }
-                    }
                 }
             }
 
             int cap = spec.CapitalMajor > 0 ? spec.CapitalMajor : 0;
             int recCap = Math.Max(25000, Math.Max(RoundAway(totalBidExposure * 1.5), RoundAway(inventoryValue * 0.25)));
             int coveragePct = totalBidExposure == 0 ? 100 : Math.Min(999, RoundAway((cap * 100.0) / totalBidExposure));
-            double avgSpread = spreadCount > 0 ? Math.Round(spreadSum / spreadCount, 1, MidpointRounding.AwayFromZero) : 0.0;
 
             if (totalBidExposure > 0 && cap < totalBidExposure)
             {
@@ -572,13 +589,12 @@ namespace TacSim.UI
             rep.CapitalMajor = cap;
             rep.RecommendedCapitalMajor = recCap;
             rep.BidCoveragePct = coveragePct;
-            rep.AverageSpreadPct = avgSpread;
             rep.ErrorCount = errs;
             rep.WarningCount = warns;
             rep.AutoFixableCount = autoFix;
             rep.ReadinessScore = errs > 0 ? Math.Min(rawScore, 74) : rawScore;
             rep.Grade = GradeForScore(rep.ReadinessScore);
-            rep.ReadyToStage = errs == 0 && rep.ReadinessScore >= 80;
+            rep.ClientAuditsClean = errs == 0 && rep.ReadinessScore >= 80;
             rep.Summary = $"Storefront Grade {rep.Grade} {rep.ReadinessScore}% · Stock {inventoryValue} Cr · Bid Exposure {totalBidExposure} Cr · Coverage {coveragePct}% · {errs}e/{warns}w";
             return rep;
         }
@@ -671,26 +687,23 @@ namespace TacSim.UI
                 var g = tuned.Goods[i];
                 string gid = (g.Good ?? string.Empty).Trim();
                 goodsById.TryGetValue(gid, out double refMajor);
-                if (g.AskPriceMajor <= 0 || (refMajor > 0.0 && (g.AskPriceMajor < refMajor * 0.5 || g.AskPriceMajor > refMajor * 2.5)))
+                if (!g.BuysOnly)
                 {
-                    g.AskPriceMajor = Math.Max(10, RoundAway(refMajor > 0.0 ? refMajor * 1.15 : 320.0));
-                    tunedPrices++;
+                    if (g.AskPriceMajor <= 0 || (refMajor > 0.0 && (g.AskPriceMajor < refMajor * 0.5 || g.AskPriceMajor > refMajor * 2.5)))
+                    {
+                        g.AskPriceMajor = Math.Max(10, RoundAway(refMajor > 0.0 ? refMajor * 1.15 : 320.0));
+                        tunedPrices++;
+                    }
+                    if (g.StockQty <= 0)
+                    {
+                        g.StockQty = 120;
+                        tunedPrices++;
+                    }
+                    tunedInvVal += g.AskPriceMajor * g.StockQty;
                 }
-                if (g.StockQty <= 0)
-                {
-                    g.StockQty = 120;
-                    tunedPrices++;
-                }
-                tunedInvVal += g.AskPriceMajor * g.StockQty;
 
                 if (g.BidPriceMajor > 0)
                 {
-                    int ask = g.AskPriceMajor;
-                    if (g.BidPriceMajor >= ask || (ask - g.BidPriceMajor) / (double)ask < 0.08)
-                    {
-                        g.BidPriceMajor = Math.Max(1, RoundAway(ask * 0.78));
-                        tunedPrices++;
-                    }
                     if (g.IntakeQty <= 0)
                     {
                         g.IntakeQty = 120;
@@ -757,13 +770,13 @@ namespace TacSim.UI
         public int CapitalMajor;
         public int RecommendedCapitalMajor = 25000;
         public int BidCoveragePct = 100;
-        public double AverageSpreadPct;
         public int ErrorCount;
         public int WarningCount;
         public int AutoFixableCount;
         public int ReadinessScore = 100;
         public string Grade = "A";
-        public bool ReadyToStage = true;
+        /// <summary>This client's own audits found no error. Only the server's Check says a pack is ready.</summary>
+        public bool ClientAuditsClean = true;
         public readonly List<StudioStorefrontBundleFinding> Findings = new List<StudioStorefrontBundleFinding>();
         public string Summary = string.Empty;
     }

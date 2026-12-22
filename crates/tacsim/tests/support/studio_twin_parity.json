@@ -6418,8 +6418,8 @@
       ],
       "crossPackGrade": "A",
       "crossPackScore": 100,
-      "readyToStage": true,
-      "summary": "Quality A 99% (3/3 audited, 0 err, 1 warn) · Refs A 100%"
+      "clientAuditsClean": true,
+      "summary": "Advice only, not checked by the server: Quality A 99% (3/3 audited, 0 err, 1 warn) · Refs A 100%"
     },
     "expectedMultiBatch": {
       "domains": [
@@ -8900,39 +8900,36 @@
         {
           "good": "structural_alloys",
           "askPriceMajor": 200,
-          "stockQty": 200,
-          "bidPriceMajor": 195,
-          "intakeQty": 150
+          "stockQty": 200
         },
         {
           "good": "water",
-          "askPriceMajor": 160,
-          "stockQty": 100,
+          "askPriceMajor": 0,
+          "stockQty": 0,
           "bidPriceMajor": 155,
-          "intakeQty": 100
+          "intakeQty": 300
         }
       ]
     },
     "expectedBefore": {
-      "inventoryValueMajor": 56000,
-      "totalBidExposureMajor": 44750,
+      "inventoryValueMajor": 40000,
+      "totalBidExposureMajor": 46500,
       "capitalMajor": 8000,
-      "recommendedCapitalMajor": 67125,
-      "bidCoveragePct": 18,
-      "averageSpreadPct": 2.8,
+      "recommendedCapitalMajor": 69750,
+      "bidCoveragePct": 17,
       "errorCount": 2,
-      "warningCount": 4,
-      "autoFixableCount": 6,
-      "readinessScore": 24,
-      "grade": "F",
-      "readyToStage": false,
+      "warningCount": 2,
+      "autoFixableCount": 4,
+      "readinessScore": 40,
+      "grade": "D",
+      "clientAuditsClean": false,
       "findings": [
         {
           "severity": "error",
           "code": "UNDERCAPITALIZED_BID_EXPOSURE",
           "target": "capitalMajor",
           "autoFixable": true,
-          "message": "Starting capital (8000 Cr) cannot cover full buyback bid exposure (44750 Cr)."
+          "message": "Starting capital (8000 Cr) cannot cover full buyback bid exposure (46500 Cr)."
         },
         {
           "severity": "error",
@@ -8950,70 +8947,53 @@
         },
         {
           "severity": "warning",
-          "code": "NARROW_BID_ASK_SPREAD",
-          "target": "structural_alloys",
-          "autoFixable": true,
-          "message": "Bid/ask spread for 'structural_alloys' is under 8% (195 bid vs 200 ask)."
-        },
-        {
-          "severity": "warning",
-          "code": "NARROW_BID_ASK_SPREAD",
-          "target": "water",
-          "autoFixable": true,
-          "message": "Bid/ask spread for 'water' is under 8% (155 bid vs 160 ask)."
-        },
-        {
-          "severity": "warning",
           "code": "UNKNOWN_PORT_ID",
           "target": "wrong_port",
           "autoFixable": true,
           "message": "Port 'wrong_port' is not present in the loaded corridor catalog."
         }
       ],
-      "summary": "Storefront Grade F 24% · Stock 56000 Cr · Bid Exposure 44750 Cr · Coverage 18% · 2e/4w"
+      "summary": "Storefront Grade D 40% · Stock 40000 Cr · Bid Exposure 46500 Cr · Coverage 17% · 2e/2w"
     },
     "expectedTune1": {
       "changed": true,
       "tunedCapital": true,
-      "tunedPricesCount": 2,
+      "tunedPricesCount": 1,
       "fixedRoomOrPortCount": 2,
-      "totalActions": 5,
+      "totalActions": 4,
       "tunedRoomId": "room.c10_exchange",
       "tunedPortId": "ceres_port",
-      "tunedCapitalMajor": 62625,
+      "tunedCapitalMajor": 69750,
       "tunedGoods": [
         {
           "good": "structural_alloys",
           "askPriceMajor": 828,
-          "stockQty": 200,
-          "bidPriceMajor": 195,
-          "intakeQty": 150
+          "stockQty": 200
         },
         {
           "good": "water",
-          "askPriceMajor": 160,
-          "stockQty": 100,
-          "bidPriceMajor": 125,
-          "intakeQty": 100
+          "askPriceMajor": 0,
+          "stockQty": 0,
+          "bidPriceMajor": 155,
+          "intakeQty": 300
         }
       ],
       "afterReport": {
-        "inventoryValueMajor": 181600,
-        "totalBidExposureMajor": 41750,
-        "capitalMajor": 62625,
-        "recommendedCapitalMajor": 62625,
+        "inventoryValueMajor": 165600,
+        "totalBidExposureMajor": 46500,
+        "capitalMajor": 69750,
+        "recommendedCapitalMajor": 69750,
         "bidCoveragePct": 150,
-        "averageSpreadPct": 49.2,
         "errorCount": 0,
         "warningCount": 0,
         "autoFixableCount": 0,
         "readinessScore": 100,
         "grade": "A",
-        "readyToStage": true,
+        "clientAuditsClean": true,
         "findings": [],
-        "summary": "Storefront Grade A 100% · Stock 181600 Cr · Bid Exposure 41750 Cr · Coverage 150% · 0e/0w"
+        "summary": "Storefront Grade A 100% · Stock 165600 Cr · Bid Exposure 46500 Cr · Coverage 150% · 0e/0w"
       },
-      "summary": "Auto-tuned storefront bundle (5 action(s): Grade F 24% -> Grade A 100%, capital 62625 Cr)."
+      "summary": "Auto-tuned storefront bundle (4 action(s): Grade D 40% -> Grade A 100%, capital 69750 Cr)."
     },
     "expectedTune2Changed": false
   },
@@ -10827,10 +10807,10 @@
           "repoPath": "lane/vesta_pallas_spur.json",
           "summary": "Generated belt_trade_spur Solar Corridor Vesta-Pallas Trade Spur (lane/vesta_pallas_spur.json, 2 hubs + mining site).",
           "entryCount": 12,
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "networkPortCount": 3,
           "networkHubCount": 2,
           "networkSiteCount": 1,
@@ -10865,10 +10845,10 @@
           "repoPath": "lane/trojan_ice_ring.json",
           "summary": "Generated outer_mining_loop Solar Corridor Trojan Ice Ring (lane/trojan_ice_ring.json, 2 hubs + mining site).",
           "entryCount": 12,
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "networkPortCount": 3,
           "networkHubCount": 2,
           "networkSiteCount": 1,
@@ -10903,10 +10883,10 @@
           "repoPath": "lane/mars_inner_patrol.json",
           "summary": "Generated patrol_escort_lane Solar Corridor Mars Inner Patrol (lane/mars_inner_patrol.json, 2 hubs).",
           "entryCount": 8,
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "networkPortCount": 2,
           "networkHubCount": 2,
           "networkSiteCount": 0,
@@ -10947,10 +10927,10 @@
           "repoPath": "quests/freeport_dispatch.json",
           "summary": "Generated station_onboarding quest pack Freeport Dispatch (quests/freeport_dispatch.json, 2 quests).",
           "questCount": 2,
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "auditPackScore": 100,
           "auditErrorCount": 0,
           "auditWarningCount": 0,
@@ -10986,10 +10966,10 @@
           "repoPath": "quests/stickney_freight.json",
           "summary": "Generated trade_delivery quest pack Stickney Freight (quests/stickney_freight.json, 2 quests).",
           "questCount": 2,
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "auditPackScore": 100,
           "auditErrorCount": 0,
           "auditWarningCount": 0,
@@ -11025,10 +11005,10 @@
           "repoPath": "quests/belt_fork_arc.json",
           "summary": "Generated branching_choice_arc quest pack Belt Fork Arc (quests/belt_fork_arc.json, 3 quests).",
           "questCount": 3,
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "auditPackScore": 100,
           "auditErrorCount": 0,
           "auditWarningCount": 0,
@@ -12425,10 +12405,10 @@
           "id": "tacsim.pack.dust_basin",
           "repoPath": "arenas/dust_basin.json",
           "summary": "Generated crossroads_skirmish tactical arena Dust Basin (arenas/dust_basin.json, 256x256, 4v4).",
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "redCount": 4,
           "blueCount": 4,
           "connectedComponents": 1,
@@ -12459,10 +12439,10 @@
           "id": "tacsim.pack.red_ridge",
           "repoPath": "arenas/red_ridge.json",
           "summary": "Generated twin_ridge_assault tactical arena Red Ridge (arenas/red_ridge.json, 256x256, 6v6).",
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "redCount": 6,
           "blueCount": 6,
           "connectedComponents": 1,
@@ -12493,10 +12473,10 @@
           "id": "tacsim.pack.crater_duel",
           "repoPath": "arenas/crater_duel.json",
           "summary": "Generated proving_duel_ground tactical arena Crater Duel (arenas/crater_duel.json, 128x128, 2v2).",
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "redCount": 2,
           "blueCount": 2,
           "connectedComponents": 1,
@@ -12921,10 +12901,10 @@
           "id": "tacsim.field.ahuna_skirmish",
           "repoPath": "field/ahuna_skirmish.json",
           "summary": "Generated frontier_skirmish frontier raider table Ahuna Skirmish (field/ahuna_skirmish.json, 2 waves, 5 hulls).",
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "schema": 5,
           "partyCount": 2,
           "totalHulls": 5,
@@ -12957,10 +12937,10 @@
           "id": "tacsim.field.urvara_corsairs",
           "repoPath": "field/urvara_corsairs.json",
           "summary": "Generated convoy_interdiction frontier raider table Urvara Corsairs (field/urvara_corsairs.json, 3 waves, 9 hulls).",
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "schema": 5,
           "partyCount": 3,
           "totalHulls": 9,
@@ -12996,10 +12976,10 @@
           "id": "tacsim.field.vesta_gauntlet",
           "repoPath": "field/vesta_gauntlet.json",
           "summary": "Generated heavy_raider_gauntlet frontier raider table Vesta Gauntlet (field/vesta_gauntlet.json, 3 waves, 13 hulls).",
-          "previewReadyToStage": true,
+          "previewClientAuditsClean": true,
           "previewOverallScore": 100,
           "previewOverallGrade": "A",
-          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "previewSummary": "Advice only, not checked by the server: Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
           "schema": 5,
           "partyCount": 3,
           "totalHulls": 13,
@@ -15803,7 +15783,7 @@
           "warningCount": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       },
       {
@@ -15831,7 +15811,7 @@
           "warningCount": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       },
       {
@@ -15859,7 +15839,7 @@
           "warningCount": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       }
     ]
@@ -16383,7 +16363,7 @@
           "warningCount": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       },
       {
@@ -16408,7 +16388,7 @@
           "warningCount": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       },
       {
@@ -16433,7 +16413,7 @@
           "warningCount": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       }
     ]
@@ -18155,16 +18135,16 @@
         "archetype": "skirmish_picket",
         "publisher": "house",
         "expected": {
-          "packId": "tacsim.mind.iron_picket",
+          "packId": "minds/house/iron_picket.manifest.json",
           "repoPath": "minds/house/iron_picket.manifest.json",
           "envelopeRepoPath": "minds/house/iron_picket.envelope.json",
           "scriptRepoPath": "minds/house/iron_picket.rhai",
-          "summary": "Generated skirmish_picket mind doctrine triad Iron Picket (Class I, 1500 ops, 2 presets, 3 files).",
+          "summary": "Generated skirmish_picket mind doctrine triad Iron Picket (Class I, 1500 ops, 2 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "I",
           "opsCeiling": 1500,
-          "sourceBytes": 610,
-          "sourceSha256": "150198725959f3869a83f023791ecaf331695ba702ac9f4eda2d82a511ad75ac",
-          "envelopeSha256": "271fd16023dc584465d10fba8d18a43037d249a97ce0aa58eb0d562cc2589608",
+          "sourceBytes": 611,
+          "sourceSha256": "8b886b48044833b160692ef892d8d18dacec8d4fa11da8046447e5059d251c27",
+          "envelopeSha256": "fd13409b99e1b267a7572b877c0a5f18517ed7949fb0a8362d66d71768c3d41d",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
           "manifestErrors": 0,
@@ -18176,7 +18156,7 @@
           "triadWarnings": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       },
       {
@@ -18185,16 +18165,16 @@
         "archetype": "armored_vanguard",
         "publisher": "meridiani",
         "expected": {
-          "packId": "tacsim.mind.cobalt_vanguard",
+          "packId": "minds/house/cobalt_vanguard.manifest.json",
           "repoPath": "minds/house/cobalt_vanguard.manifest.json",
           "envelopeRepoPath": "minds/house/cobalt_vanguard.envelope.json",
           "scriptRepoPath": "minds/house/cobalt_vanguard.rhai",
-          "summary": "Generated armored_vanguard mind doctrine triad Cobalt Vanguard (Class II, 3000 ops, 3 presets, 3 files).",
+          "summary": "Generated armored_vanguard mind doctrine triad Cobalt Vanguard (Class II, 3000 ops, 3 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "II",
           "opsCeiling": 3000,
-          "sourceBytes": 653,
-          "sourceSha256": "2589fdfe5e1ce2b3518021052af1463770f97a10d400307f70599e63787f5f5c",
-          "envelopeSha256": "431516990fbf5b94acec7a6a0e3c853eb2406f7ef0213403c214c09161352775",
+          "sourceBytes": 654,
+          "sourceSha256": "9cd15dd1f44a43952f175b810ca227080d85cef4b3b53ab7a8e4b3ea4691c8bd",
+          "envelopeSha256": "bca8baf1d8f1ac734bf9bda42a328a6770045c017cc9a614b000764484e7c848",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
           "manifestErrors": 0,
@@ -18206,7 +18186,7 @@
           "triadWarnings": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       },
       {
@@ -18215,16 +18195,16 @@
         "archetype": "command_overwatch",
         "publisher": "tycho",
         "expected": {
-          "packId": "tacsim.mind.aegis_overwatch",
+          "packId": "minds/house/aegis_overwatch.manifest.json",
           "repoPath": "minds/house/aegis_overwatch.manifest.json",
           "envelopeRepoPath": "minds/house/aegis_overwatch.envelope.json",
           "scriptRepoPath": "minds/house/aegis_overwatch.rhai",
-          "summary": "Generated command_overwatch mind doctrine triad Aegis Overwatch (Class III, 4500 ops, 4 presets, 3 files).",
+          "summary": "Generated command_overwatch mind doctrine triad Aegis Overwatch (Class III, 4500 ops, 4 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "III",
           "opsCeiling": 4500,
-          "sourceBytes": 883,
-          "sourceSha256": "1d75627ff8f472a901ceeb987f3789c6de9542f0d8dfafb46948d9f809668637",
-          "envelopeSha256": "8c520b07253e8c48c1cb857290814f6b0085236b6e8b0a0ccf210bfad838c23e",
+          "sourceBytes": 884,
+          "sourceSha256": "2d1c00fb3ed59358e66767695cf0325f8c0959d702d8b82e58e5674c68b5a610",
+          "envelopeSha256": "1c07e4879bae2b311dea73ace885a1fceecc941e16534ff145df2fa7bc762504",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
           "manifestErrors": 0,
@@ -18236,7 +18216,7 @@
           "triadWarnings": 0,
           "previewGrade": "A",
           "previewScore": 100,
-          "readyToStage": true
+          "clientAuditsClean": true
         }
       }
     ],
@@ -18443,7 +18423,7 @@
           "targetMin": 2,
           "status": "thin",
           "domainScore": 50,
-          "nextAction": "Expand via corridor wizard (1/2)"
+          "nextAction": "Edit the shipped pack (1/2)"
         },
         {
           "domain": "cast",
@@ -18553,7 +18533,7 @@
           "targetMin": 1,
           "status": "missing",
           "domainScore": 0,
-          "nextAction": "Create via encounter wizard (0/1)"
+          "nextAction": "Edit the shipped pack (0/1)"
         }
       ],
       "summary": "12-Domain Coverage Grade D (56%) · 3/12 covered · 7 thin · 2 missing · Next: quest wizard",

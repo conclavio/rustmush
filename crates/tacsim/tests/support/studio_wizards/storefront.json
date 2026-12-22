@@ -1,0 +1,367 @@
+{
+  "wizard": "storefront",
+  "cases": [
+    {
+      "name": "sells",
+      "files": [
+        {
+          "id": "neighborhood.ceres_freeport",
+          "repo_path": "atlas/neighborhood.ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/item.belt_alloys_factor_manifold",
+              "value": {
+                "kind": "item",
+                "def": {
+                  "name": "Belt Alloys Factor Counter",
+                  "room": "room.c15_maintenance",
+                  "desc": "A brass-bound factor counter and transfer manifold operated by Belt Alloys Factor."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.ceres_freeport",
+          "repo_path": "cast/ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/npc.belt_alloys_factor_clerk",
+              "value": {
+                "kind": "npc",
+                "def": {
+                  "name": "Tamsin Sato",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c10_slack_line",
+                  "tags": [
+                    "trade",
+                    "org_belt_alloys_factor"
+                  ],
+                  "profile": {
+                    "persona": "Tamsin Sato is the bonded signatory for Belt Alloys Factor, keeping transfer chits, warehouse seals, and spot quotes squared to the half-ton.",
+                    "background": "Worked corridor brokerage counters before taking the signatory stamp for Belt Alloys Factor at ceres_freeport.",
+                    "speech_style": "Crisp, ledger-minded, and attentive to cargo manifests.",
+                    "goals": [
+                      "Maintain stocked inventory at Belt Alloys Factor's counter.",
+                      "Verify bills of lading and issue timely settlement chits."
+                    ],
+                    "knows": [
+                      "Current Belt Alloys Factor spot asks and warehouse intake quotas.",
+                      "Station berth schedules and transfer manifold procedures."
+                    ],
+                    "does_not_know": [
+                      "Confidential fleet patrol orders."
+                    ],
+                    "fallback": [
+                      "Show your manifest at the manifold and I will quote a firm rate."
+                    ],
+                    "interfaces": [
+                      "help",
+                      "coop"
+                    ],
+                    "command_refs": [
+                      "+market",
+                      "+coop",
+                      "look"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "tacsim.lane.ceres_phobos",
+          "repo_path": "lane/ceres_phobos.json",
+          "adds": [
+            {
+              "at": "/entries/ceres_port/def/orgs/-",
+              "value": {
+                "id": "belt_alloys_factor",
+                "name": "Belt Alloys Factor",
+                "capital_major": 60000,
+                "faction": "company",
+                "roles": [
+                  "acceptor"
+                ]
+              }
+            },
+            {
+              "at": "/entries/ceres_port/def/vendors/-",
+              "value": {
+                "org": "belt_alloys_factor",
+                "storefront": "neighborhood.ceres_freeport.item.belt_alloys_factor_manifold",
+                "agent": "ceres_port.clerk",
+                "signatory": "neighborhood.ceres_freeport.npc.belt_alloys_factor_clerk",
+                "stock": [
+                  {
+                    "good": "structural_alloys",
+                    "qty": 240,
+                    "grade": 50,
+                    "issue": 1
+                  }
+                ],
+                "asks": [
+                  {
+                    "good": "structural_alloys",
+                    "price_major": 720,
+                    "boards": [
+                      "exchange"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sells_and_buys",
+      "files": [
+        {
+          "id": "neighborhood.ceres_freeport",
+          "repo_path": "atlas/neighborhood.ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/item.slack_line_chandler_manifold",
+              "value": {
+                "kind": "item",
+                "def": {
+                  "name": "Slack Line Chandler Counter",
+                  "room": "room.c15_maintenance",
+                  "desc": "A brass-bound factor counter and transfer manifold operated by Slack Line Chandler."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.ceres_freeport",
+          "repo_path": "cast/ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/npc.slack_line_chandler_clerk",
+              "value": {
+                "kind": "npc",
+                "def": {
+                  "name": "Ines Okoro",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c10_slack_line",
+                  "tags": [
+                    "trade",
+                    "org_slack_line_chandler"
+                  ],
+                  "profile": {
+                    "persona": "Ines Okoro is the bonded signatory for Slack Line Chandler, keeping transfer chits, warehouse seals, and spot quotes squared to the half-ton.",
+                    "background": "Worked corridor brokerage counters before taking the signatory stamp for Slack Line Chandler at ceres_freeport.",
+                    "speech_style": "Crisp, ledger-minded, and attentive to cargo manifests.",
+                    "goals": [
+                      "Maintain stocked inventory at Slack Line Chandler's counter.",
+                      "Verify bills of lading and issue timely settlement chits."
+                    ],
+                    "knows": [
+                      "Current Slack Line Chandler spot asks and warehouse intake quotas.",
+                      "Station berth schedules and transfer manifold procedures."
+                    ],
+                    "does_not_know": [
+                      "Confidential fleet patrol orders."
+                    ],
+                    "fallback": [
+                      "Show your manifest at the manifold and I will quote a firm rate."
+                    ],
+                    "interfaces": [
+                      "help",
+                      "coop"
+                    ],
+                    "command_refs": [
+                      "+market",
+                      "+coop",
+                      "look"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "tacsim.lane.ceres_phobos",
+          "repo_path": "lane/ceres_phobos.json",
+          "adds": [
+            {
+              "at": "/entries/ceres_port/def/orgs/-",
+              "value": {
+                "id": "slack_line_chandler",
+                "name": "Slack Line Chandler",
+                "capital_major": 60000,
+                "faction": "company",
+                "roles": [
+                  "acceptor"
+                ]
+              }
+            },
+            {
+              "at": "/entries/ceres_port/def/vendors/-",
+              "value": {
+                "org": "slack_line_chandler",
+                "storefront": "neighborhood.ceres_freeport.item.slack_line_chandler_manifold",
+                "agent": "ceres_port.clerk",
+                "signatory": "neighborhood.ceres_freeport.npc.slack_line_chandler_clerk",
+                "stock": [
+                  {
+                    "good": "provisions",
+                    "qty": 40,
+                    "grade": 50,
+                    "issue": 1
+                  }
+                ],
+                "asks": [
+                  {
+                    "good": "provisions",
+                    "price_major": 12,
+                    "boards": [
+                      "exchange"
+                    ]
+                  }
+                ],
+                "bids": [
+                  {
+                    "good": "carbon_ore",
+                    "price_major": 50,
+                    "intake": 60,
+                    "boards": [
+                      "exchange"
+                    ],
+                    "refresh": {
+                      "per_ic_day": 20,
+                      "cap": 60
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unity_new_wizard",
+      "files": [
+        {
+          "id": "neighborhood.ceres_freeport",
+          "repo_path": "atlas/neighborhood.ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/item.custom_factor_4_manifold",
+              "value": {
+                "kind": "item",
+                "def": {
+                  "name": "Custom Factor 4 Counter",
+                  "room": "room.c15_maintenance",
+                  "desc": "A brass-bound factor counter and transfer manifold operated by Custom Factor 4."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.ceres_freeport",
+          "repo_path": "cast/ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/npc.custom_factor_4_clerk",
+              "value": {
+                "kind": "npc",
+                "def": {
+                  "name": "Factor Clerk 4",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c01_berth_gallery",
+                  "tags": [
+                    "trade",
+                    "org_custom_factor_4"
+                  ],
+                  "profile": {
+                    "persona": "Factor Clerk 4 is the bonded signatory for Custom Factor 4, keeping transfer chits, warehouse seals, and spot quotes squared to the half-ton.",
+                    "background": "Worked corridor brokerage counters before taking the signatory stamp for Custom Factor 4 at ceres_freeport.",
+                    "speech_style": "Crisp, ledger-minded, and attentive to cargo manifests.",
+                    "goals": [
+                      "Maintain stocked inventory at Custom Factor 4's counter.",
+                      "Verify bills of lading and issue timely settlement chits."
+                    ],
+                    "knows": [
+                      "Current Custom Factor 4 spot asks and warehouse intake quotas.",
+                      "Station berth schedules and transfer manifold procedures."
+                    ],
+                    "does_not_know": [
+                      "Confidential fleet patrol orders."
+                    ],
+                    "fallback": [
+                      "Show your manifest at the manifold and I will quote a firm rate."
+                    ],
+                    "interfaces": [
+                      "help",
+                      "coop"
+                    ],
+                    "command_refs": [
+                      "+market",
+                      "+coop",
+                      "look"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "tacsim.lane.ceres_phobos",
+          "repo_path": "lane/ceres_phobos.json",
+          "adds": [
+            {
+              "at": "/entries/ceres_port/def/orgs/-",
+              "value": {
+                "id": "custom_factor_4",
+                "name": "Custom Factor 4",
+                "capital_major": 60000,
+                "faction": "company",
+                "roles": [
+                  "acceptor"
+                ]
+              }
+            },
+            {
+              "at": "/entries/ceres_port/def/vendors/-",
+              "value": {
+                "org": "custom_factor_4",
+                "storefront": "neighborhood.ceres_freeport.item.custom_factor_4_manifold",
+                "agent": "ceres_port.clerk",
+                "signatory": "neighborhood.ceres_freeport.npc.custom_factor_4_clerk",
+                "stock": [
+                  {
+                    "good": "structural_alloys",
+                    "qty": 240,
+                    "grade": 50,
+                    "issue": 1
+                  }
+                ],
+                "asks": [
+                  {
+                    "good": "structural_alloys",
+                    "price_major": 720,
+                    "boards": [
+                      "exchange"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
