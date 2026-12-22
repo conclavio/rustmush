@@ -1097,6 +1097,80 @@ namespace TacSim.Tests
             });
         }
 
+        [Test]
+        public void B212_TheStorefrontFormRefusesATakenSlugAlsoAfterTheReads()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                GameObject form = null;
+                foreach (var t in modal.GetComponentsInChildren<Transform>(true))
+                    if (t.name == "WizardForm") form = t.gameObject;
+                void Open()
+                {
+                    modal.SelectTab(ContentStudioTab.Corridor);
+                    foreach (var button in modal.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+                        if (button.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text == "New Wizard") button.onClick.Invoke();
+                    ReadsSent(ws);
+                }
+                void AnswerWithTheShippedPacks(Dictionary<string, ulong> sent = null)
+                {
+                    var reads = sent ?? ReadsSent(ws);
+                    Assert.AreEqual(6, reads.Count);
+                    foreach (var read in reads)
+                    {
+                        string id = read.Key.Replace("repository/", string.Empty);
+                        string path = id.StartsWith("neighborhood.") ? "atlas/neighborhood.ceres_freeport.json"
+                            : id.StartsWith("tacsim.cast.") ? "cast/ceres_freeport.json" : "lane/ceres_phobos.json";
+                        Reply(ws, read.Value, DocumentReply(id, TacSimContentWizardGoldenTests.Read(("content/" + path).Split('/')).ToJson(), path));
+                    }
+                }
+
+                Open();
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Occator", "");
+                Assert.IsTrue(form.activeSelf, "It stays open until the packs are read.");
+                AnswerWithTheShippedPacks();
+                Assert.That(modal.ErrorMessage, Does.Contain("item.occator_manifold").And.Contain("unique slug"));
+                Assert.AreEqual(0, modal.Workspace.Count);
+                Assert.IsTrue(form.activeSelf);
+
+                // Closing the form calls the draft off.
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");
+                form.SetActive(false);
+                AnswerWithTheShippedPacks();
+                Assert.AreEqual(0, modal.Workspace.Count);
+                Assert.That(modal.StatusMessage, Does.Contain("form was closed"));
+
+                // So does opening another form before the packs are read.
+                Open();
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");
+                var late = ReadsSent(ws);
+                form.SetActive(false);
+                Open();
+                AnswerWithTheShippedPacks(late);
+                Assert.AreEqual(0, modal.Workspace.Count);
+                Assert.IsTrue(form.activeSelf, "The new form stays open.");
+
+                Open();
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");
+                AnswerWithTheShippedPacks();
+                Assert.AreEqual(3, modal.Workspace.Count, modal.ErrorMessage);
+                Assert.IsFalse(form.activeSelf);
+
+                // The author's own shop is not written over either.
+                Open();
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");
+                Assert.That(modal.ErrorMessage, Does.Contain("unique slug"));
+                Assert.IsTrue(form.activeSelf);
+
+                // An organization without a counter has the id too, also at another port.
+                foreach (string org in new[] { "tycho_mutual", "voltaire_bond" })
+                {
+                    TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Some Shop", org);
+                    Assert.That(modal.ErrorMessage, Does.Contain(org).And.Contain("unique slug"));
+                }
+            });
+        }
+
         private static bool RunStorefrontWizard(TacSimContentStudioModal modal) => modal.CreateStorefrontBundleFromWizard(
             "ceres_freeport", "ceres_port", "room.c10", "new_factor", "New Factor", "Clerk", 50000, "company",
             new[] { new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 20 } });
@@ -1120,6 +1194,27 @@ namespace TacSim.Tests
                 modal.RequestAssist("npc", "full", "b", JsonNode.NewObject());
                 modal.PruneExpiredPending(Time.realtimeSinceStartup + 999f);
                 Assert.That(modal.ErrorMessage, Does.Contain("No answer from the server: Assist"));
+            });
+        }
+
+        [Test]
+        public void B204_AnAssistDraftReportsSuccessOnlyWhenItChangedTheEntry()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                string Ask(string patch)
+                {
+                    modal.SelectEntry("npc.kessler");
+                    ulong assist = modal.RequestAssist("npc", "full", "b", JsonNode.NewObject());
+                    Reply(ws, assist, $@"{{""status"":""assisted"",""model"":""m"",""prompt_hash"":""0011223344"",""patch"":{patch}}}");
+                    return modal.ActiveDocument["entries"]["npc.kessler"]["def"]["profile"].Str("persona");
+                }
+                Assert.AreEqual("Counts bolts twice.", Ask(TacSimPeopleRoundTripTests.FullDraft));
+                StringAssert.Contains("applied", modal.StatusMessage);
+
+                Assert.AreEqual("Counts bolts twice.", Ask(@"{""note"":""sorry""}"));
+                StringAssert.DoesNotContain("applied", modal.StatusMessage);
+                StringAssert.Contains("Nothing was changed", modal.ErrorMessage);
             });
         }
 
@@ -1241,13 +1336,49 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B054_CheckingAnUneditedPackKeepsTheTextItWasLoadedAs()
+        public void B210_CheckingAnUneditedPackStagesNothingAndALaterEditGetsItsBaseline()
         {
             WithOpenCrew((modal, ws) =>
             {
-                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("Kessler")));
+                string cascade = @"[{""id"":""mid"",""repo_path"":""cast/mid.json"",""version"":2,""digest"":""m"",""pack"":{""manifest"":{""id"":""mid"",""version"":2}},""baseline"":null}]";
+                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("Kessler"), cascade));
+                Assert.AreEqual(0, modal.Workspace.Count);
+                Assert.AreEqual(0, modal.CascadePackCount);
+                Assert.AreEqual("checked", modal.ActiveCheckStatusKind);
+                Assert.That(modal.StatusMessage, Does.Contain("nothing was staged"));
+
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Edited")));
                 Assert.That(modal.Workspace.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
             });
+        }
+
+        [Test]
+        public void B210_CheckingALivePublishThatWasNeverMergedStagesItAgainstTheRepositoryText()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                ReadsSent(ws);
+                Reply(ws, modal.RequestRead(CrewPack), DocumentReply(CrewPack, CrewJson("Live")));
+                Reply(ws, ReadsSent(ws)["repository/" + CrewPack], DocumentReply(CrewPack, CrewJson("Shipped")));
+                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("Live")));
+                var staged = modal.Workspace.Get(CrewPack);
+                Assert.IsNotNull(staged, modal.StatusMessage);
+                Assert.IsTrue(staged.IsChecked);
+                Assert.That(staged.BaselinePrettyJson, Does.Contain("Shipped"));
+                Assert.AreEqual("Live", staged.CurrentDoc["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.That(modal.StatusMessage, Does.StartWith("Signed"));
+            });
+        }
+
+        [Test]
+        public void B210_AnEditFillsInABaselineThatIsMissing()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit(CrewPack, "crew/ceres.json", null, JsonNode.Parse(CrewJson("First")));
+            ws.StageEdit(CrewPack, "crew/ceres.json", JsonNode.Parse(CrewJson("Kessler")), JsonNode.Parse(CrewJson("Second")));
+            Assert.That(ws.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
+            ws.StageEdit(CrewPack, "crew/ceres.json", JsonNode.Parse(CrewJson("Other")), JsonNode.Parse(CrewJson("Third")));
+            Assert.That(ws.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
         }
 
         [Test]

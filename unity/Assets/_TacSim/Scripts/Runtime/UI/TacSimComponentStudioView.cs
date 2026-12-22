@@ -50,6 +50,8 @@ namespace TacSim.UI
         private ComponentDocShape _shape = ComponentDocShape.Unknown;
 
         public GameObject Root => _root;
+        /// <summary>The staged doctrine texts by name, for a picket's pins. A pin of any other is "not checked".</summary>
+        internal IReadOnlyDictionary<string, string> DoctrineSources { get; set; }
         public ComponentDocShape CurrentShape => _shape;
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public int ActiveBarCount { get; private set; }
@@ -271,38 +273,35 @@ namespace TacSim.UI
 
             if (_shape == ComponentDocShape.RaidersTable)
             {
-                if (slot == 1) { TriggerRepairRaiders(); return; }
+                if (slot == 1) { TriggerHealEncounterSuite(); return; }
                 if (slot == 2) { TriggerAddRaiderWavePreset("scout_probe"); return; }
                 if (slot == 3) { TriggerAddRaiderWavePreset("armored_picket"); return; }
                 if (slot == 4) { TriggerAddRaiderWavePreset("heavy_siege_line"); return; }
             }
             if (_shape == ComponentDocShape.ProvingScenarios)
             {
-                if (slot == 1) { TriggerRepairProvingScenarios(); return; }
-                if (slot == 2) { TriggerAddProvingFormationPreset("line_abreast"); return; }
-                if (slot == 3) { TriggerAddProvingFormationPreset("echelon_flank"); return; }
-                if (slot == 4) { TriggerAddProvingFormationPreset("ridge_hold"); return; }
+                if (slot == 1) TriggerHealEncounterSuite();
+                return;
             }
             if (_shape == ComponentDocShape.PicketCast)
             {
-                if (slot == 1) { TriggerAlignPicketIntercept(); return; }
+                if (slot == 1) { TriggerHealEncounterSuite(); return; }
                 if (slot == 2) { TriggerApplyPicketEngagementPreset("close_patrol"); return; }
                 if (slot == 3) { TriggerApplyPicketEngagementPreset("long_intercept"); return; }
                 if (slot == 4) { TriggerApplyPicketEngagementPreset("escort_screen"); return; }
             }
             if (_shape == ComponentDocShape.RelayService)
             {
-                if (slot == 1) { TriggerRepairRelayServiceSla(); return; }
+                if (slot == 1) { TriggerHealRelayConductSuite(); return; }
                 if (slot == 2) { TriggerApplyRelayServicePreset("exchange_standard"); return; }
                 if (slot == 3) { TriggerApplyRelayServicePreset("priority_express"); return; }
                 if (slot == 4) { TriggerApplyRelayServicePreset("high_traffic_clearing"); return; }
             }
             if (_shape == ComponentDocShape.ProvingConduct)
             {
-                if (slot == 1) { TriggerRepairProvingConduct(); return; }
-                if (slot == 2) { TriggerApplyProvingConductPreset("standard_convoy"); return; }
-                if (slot == 3) { TriggerApplyProvingConductPreset("heavy_escort"); return; }
-                if (slot == 4) { TriggerApplyProvingConductPreset("contested_corridor"); return; }
+                if (slot == 1) TriggerHealRelayConductSuite();
+                else if (slot == 2) TriggerApplyStandardConvoy();
+                return;
             }
             if (_shape == ComponentDocShape.ToolDef)
             {
@@ -331,13 +330,7 @@ namespace TacSim.UI
                     TriggerApplyMindTemplate(tmpl);
                 return;
             }
-            if (_shape == ComponentDocShape.MindEnvelope)
-            {
-                if (slot == 1) { TriggerClampAndSyncEnvelope(); return; }
-                if (slot == 2) { TriggerGenerateEnvelopePosturePreset("aggressive"); return; }
-                if (slot == 3) { TriggerGenerateEnvelopePosturePreset("balanced"); return; }
-                if (slot == 4) { TriggerGenerateEnvelopePosturePreset("defensive"); return; }
-            }
+            if (_shape == ComponentDocShape.MindEnvelope || _shape == ComponentDocShape.MindManifest) return;
 
             if (_shape == ComponentDocShape.RulesPack && _doc["entries"].IsObject && !string.IsNullOrEmpty(_entryId))
             {
@@ -481,17 +474,6 @@ namespace TacSim.UI
                 else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "berths", -1L, 1L), $"Reduced berths on {_entryId}.");
                 else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "payload_ceiling_kg", 50L, 50L), $"Increased payload ceiling on {_entryId}.");
                 else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "payload_ceiling_kg", -50L, 50L), $"Reduced payload ceiling on {_entryId}.");
-            }
-            else if (_shape == ComponentDocShape.MindEnvelope && slot == 1)
-            {
-                TriggerClampAndSyncEnvelope();
-            }
-            else if (_shape == ComponentDocShape.MindManifest)
-            {
-                if (slot == 1) TriggerRepairDoctrineManifest();
-                else if (slot == 2) TriggerApplyDoctrineManifestClassPreset("class_1_doctrine");
-                else if (slot == 3) TriggerApplyDoctrineManifestClassPreset("class_2_line");
-                else if (slot == 4) TriggerApplyDoctrineManifestClassPreset("class_3_command");
             }
         }
 
@@ -971,7 +953,7 @@ namespace TacSim.UI
                     SuiteKind = "raiders_table",
                 },
             }, _catalog);
-            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}% · Curve {curve.CampaignCurveScore}% {curve.CurveGrade} · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
+            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}% · Curve {curve.CampaignCurveScore}% · Advice score {suiteReady.ReadinessScore}%)";
             _telemetryText.text = (rep.Parties.Count > 0 && leadBudget != null
                 ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 | Threat Budget: {leadBudget.ThreatBudgetScore} ({leadBudget.DifficultyTier}, Armor {leadBudget.EstimatedTotalArmor}) | Curve Max Step: {curve.MaxStepRatio:0.##}x"
                 : "No frontier raider parties authored.") + $"\n{LastEncounterPortfolioMatrix.Summary}";
@@ -985,7 +967,7 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All frontier raider parties pass cross-pack, ramp, and hull checks.";
-            SetActionLabels("Normalize Raiders", "Stamp Scout", "Stamp Picket", "Stamp Siege");
+            SetActionLabels(EncounterHealLabel(suiteReady), "Stamp Scout", "Stamp Picket", "Stamp Siege");
         }
 
         private void RenderProvingScenarios(List<(string label, float pct, string value, Color color)> bars)
@@ -1005,7 +987,7 @@ namespace TacSim.UI
                     SuiteKind = "proving_scenarios",
                 },
             }, _catalog);
-            _headerText.text = $"Proving Ground Scenarios ({rep.Ground}, {rep.Scenarios.Count} scenarios · Health {audit.EncounterScore}% · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
+            _headerText.text = $"Proving Ground Scenarios ({rep.Ground}, {rep.Scenarios.Count} scenarios · Health {audit.EncounterScore}% · Advice score {suiteReady.ReadinessScore}%)";
             _telemetryText.text = (rep.Scenarios.Count > 0
                 ? $"Primary Scenario: {rep.Scenarios[0].Name} ({rep.Scenarios[0].Mode}) | Red {rep.Scenarios[0].RedCount} vs Blue {rep.Scenarios[0].BlueCount} | Range {rep.Scenarios[0].EngagementDistanceM} m"
                 : "No proving scenarios authored.") + $"\n{LastEncounterPortfolioMatrix.Summary}";
@@ -1018,15 +1000,43 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All proving scenarios and chassis references are balanced.";
-            SetActionLabels("Mirror Spawns", "Add Line 6v6", "Add Flank 6v6", "Add Ridge 6v6");
+            SetActionLabels(EncounterHealLabel(suiteReady), null, null, null);
+        }
+
+        /// <summary>
+        /// The heal button's label, or null when there is nothing to heal. The detail line then says what
+        /// the heal would change, before anyone presses it.
+        /// </summary>
+        private string HealLabel(int fixableCount, Func<JsonNode> heal)
+        {
+            if (fixableCount == 0) return null;
+            var changes = new List<string>();
+            foreach (var change in TacSimSemanticDiffModel.Compute(_doc, heal()).Changes) changes.Add(change.Summary);
+            _detailText.text += $"\nHeal would change: {string.Join("; ", changes)}";
+            return $"Heal ({fixableCount})";
+        }
+
+        private string EncounterHealLabel(TacSimEncounterStudioModel.StudioEncounterSuiteReadinessReport suite) =>
+            HealLabel(suite.AutoFixableCount, () => TacSimEncounterStudioModel.HealEncounterSuite(_doc, suite.SuiteKind, doctrineSources: DoctrineSources).Doc);
+
+        /// <summary>What a doctrine pin's state means, in the words of the web studio.</summary>
+        private static string DigestLabel(string state)
+        {
+            switch (state)
+            {
+                case "match": return "digest matches";
+                case "stale": return "digest out of date";
+                case "malformed": return "not a digest";
+                default: return "digest not checked";
+            }
         }
 
         private void RenderPicketCast(List<(string label, float pct, string value, Color color)> bars)
         {
-            var rep = TacSimEncounterStudioModel.AnalyzePicketCast(_doc);
-            var audit = TacSimEncounterStudioModel.AuditPicketCast(_doc, _catalog);
+            var rep = TacSimEncounterStudioModel.AnalyzePicketCast(_doc, DoctrineSources);
+            var audit = TacSimEncounterStudioModel.AuditPicketCast(_doc, _catalog, DoctrineSources);
             var sim = TacSimEncounterStudioModel.SimulatePicketEngagement(_doc, PicketSimTargetKey);
-            var suiteReady = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(_doc, "picket_cast", _catalog);
+            var suiteReady = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(_doc, "picket_cast", _catalog, DoctrineSources);
             LastPicketReport = rep;
             LastPicketEngagementSim = sim;
             LastEncounterAudit = audit;
@@ -1039,8 +1049,8 @@ namespace TacSim.UI
                     Doc = _doc,
                     SuiteKind = "picket_cast",
                 },
-            }, _catalog);
-            _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}% · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
+            }, _catalog, DoctrineSources);
+            _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}% · Advice score {suiteReady.ReadinessScore}%)";
             string torpStr = sim.EntersTorpedoRange ? $"{sim.TimeToTorpedoS:0.#}s" : "none";
             string laserStr = sim.EntersLaserRange ? $"{sim.TimeToLaserS:0.#}s" : "none";
             string pdStr = sim.EntersPdRange ? $"{sim.TimeToPdS:0.#}s" : "none";
@@ -1051,12 +1061,12 @@ namespace TacSim.UI
             for (int i = 0; i < rep.Actors.Count && bars.Count < MaxBars; i++)
             {
                 var a = rep.Actors[i];
-                bars.Add((a.Key, (float)Math.Min(1.0, a.SpeedMs / 40.0), $"{a.SpeedMs:0.#} m/s | {a.Doctrine} ({(a.DigestValid ? "OK" : "BAD SHA")})", a.DigestValid ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.25f, 0.25f)));
+                bars.Add((a.Key, (float)Math.Min(1.0, a.SpeedMs / 40.0), $"{a.SpeedMs:0.#} m/s | {a.Doctrine} ({DigestLabel(a.DigestState)})", a.DigestState == "malformed" || a.DigestState == "stale" ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
             }
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
-                : "All actor/drone doctrine digests, units, and intercept vectors passed.";
-            SetActionLabels("Align Intercept", "Close Patrol", "Long Intercept", "Escort Screen");
+                : "Units and intercept vectors passed. The server's Check compares each doctrine digest with its script.";
+            SetActionLabels(EncounterHealLabel(suiteReady), "Close Patrol", "Long Intercept", "Escort Screen");
         }
 
         public void SetPicketSimTarget(string targetKey)
@@ -1073,38 +1083,6 @@ namespace TacSim.UI
             if (ReferenceEquals(next, _doc)) return false;
             _onCommitDoc?.Invoke(next, $"Applied space picket engagement preset '{presetId}'.");
             return true;
-        }
-
-        public int TriggerRepairRaiders()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return 0;
-            var next = TacSimEncounterStudioModel.RepairRaiders(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} frontier raider field(s).");
-            return fixedCount;
-        }
-
-        public int TriggerAutoTuneRaiderEscalation()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return 0;
-            var next = TacSimEncounterStudioModel.AutoTuneRaiderEscalation(_doc, _catalog, out int tunedCount);
-            if (tunedCount > 0) _onCommitDoc?.Invoke(next, $"Auto-tuned director escalation curve across {tunedCount} frontier raider wave(s).");
-            return tunedCount;
-        }
-
-        public int TriggerRepairProvingScenarios()
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return 0;
-            var next = TacSimEncounterStudioModel.RepairProvingScenarios(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} proving scenario spawn issue(s).");
-            return fixedCount;
-        }
-
-        public int TriggerAlignPicketIntercept()
-        {
-            if (_doc == null || _shape != ComponentDocShape.PicketCast) return 0;
-            var next = TacSimEncounterStudioModel.AlignPicketInterceptVector(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, "Aligned space picket raider intercept vector toward corvette.");
-            return fixedCount;
         }
 
         public string TriggerDuplicateRaiderParty(int partyIndex = 0)
@@ -1125,15 +1103,6 @@ namespace TacSim.UI
             return partyId;
         }
 
-        public string TriggerAddProvingFormationPreset(string presetId)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return string.Empty;
-            var next = TacSimEncounterStudioModel.AddProvingScenarioFromPreset(_doc, presetId, out _, out string scenarioName);
-            if (!string.IsNullOrEmpty(scenarioName))
-                _onCommitDoc?.Invoke(next, $"Added proving formation preset {presetId} as {scenarioName}.");
-            return scenarioName;
-        }
-
         public bool TriggerRemoveRaiderParty(int partyIndex)
         {
             if (_doc == null || _shape != ComponentDocShape.RaidersTable) return false;
@@ -1149,24 +1118,6 @@ namespace TacSim.UI
             var next = TacSimEncounterStudioModel.MutateRaiderUnits(_doc, partyIndex, add, unit, name, removeIndex);
             if (!ReferenceEquals(next, _doc))
                 _onCommitDoc?.Invoke(next, add ? $"Added hull {name} to raider party #{partyIndex + 1}." : $"Removed hull #{removeIndex + 1} from raider party #{partyIndex + 1}.");
-        }
-
-        public string TriggerDuplicateProvingScenario(int scenarioIndex = 0)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return string.Empty;
-            var next = TacSimEncounterStudioModel.DuplicateProvingScenario(_doc, scenarioIndex, out _, out string newName);
-            if (!string.IsNullOrEmpty(newName))
-                _onCommitDoc?.Invoke(next, $"Duplicated proving scenario as {newName}.");
-            return newName;
-        }
-
-        public bool TriggerRemoveProvingScenario(int scenarioIndex)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return false;
-            var next = TacSimEncounterStudioModel.RemoveProvingScenario(_doc, scenarioIndex, out bool removed, out _);
-            if (removed)
-                _onCommitDoc?.Invoke(next, $"Removed proving scenario #{scenarioIndex + 1}.");
-            return removed;
         }
 
         public void TriggerMutateScenarioSpawn(int scenarioIndex, string side, bool add, int x = 104, int y = 97, int removeIndex = -1)
@@ -1188,7 +1139,7 @@ namespace TacSim.UI
             LastRelayServiceAudit = audit;
             LastRelayConductReadiness = readiness;
             LastRelayThroughput = throughput;
-            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}% · Readiness {readiness.Grade} {readiness.ReadinessScore}%)";
+            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}% · Advice score {readiness.ReadinessScore}%)";
             string queueState = throughput.Congested ? $"Congested (+{throughput.BacklogUnits}u)" : "Clear";
             _telemetryText.text =
                 $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u ({audit.BurstBytesCap} B)  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr\n" +
@@ -1202,7 +1153,7 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All relay SLA, window, tariff, and port concession invariants passed.";
-            SetActionLabels("Normalize SLA", "Exchange Std", "Priority Exp", "High-Traffic");
+            SetActionLabels(HealLabel(readiness.AutoFixableCount, () => TacSimRelayConductModel.HealSuite(_doc, "relay_service").Doc), "Exchange Std", "Priority Exp", "High-Traffic");
         }
 
         public void SetRelaySimParams(int dailyMessages, int avgBytes = 1024, int priorityPct = 25)
@@ -1223,14 +1174,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public int TriggerRepairRelayServiceSla()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RelayService) return 0;
-            var next = TacSimRelayConductModel.RepairRelayServiceSla(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} relay SLA / tariff field(s).");
-            return fixedCount;
-        }
-
         private void RenderProvingConduct(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimRelayConductModel.AnalyzeProvingConduct(_doc);
@@ -1239,7 +1182,7 @@ namespace TacSim.UI
             LastProvingConductReport = rep;
             LastProvingConductAudit = audit;
             LastRelayConductReadiness = readiness;
-            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name} · Health {audit.ConductScore}% · Readiness {readiness.Grade} {readiness.ReadinessScore}%)";
+            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name} · Health {audit.ConductScore}% · Advice score {readiness.ReadinessScore}%)";
             _telemetryText.text = $"Escort: {rep.EscortUnit}  |  Carrier: {rep.CarrierUnit}  |  Seeds: {rep.SeedCount} ({rep.MaximumS}s cap)  |  Lot: {audit.CargoLotMassKg:0.#}/{audit.CargoLimitMassKg:0.#} kg";
             _chartTitleText.text = "ROLE COVERAGE ACROSS PROVING CASES";
             float denom = Math.Max(1, rep.TotalCases);
@@ -1248,7 +1191,7 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All safe-conduct units, cargo stowage/limits, and role cases verified.";
-            SetActionLabels("Repair Conduct", "Std Convoy", "Heavy Escort", "Contested Run");
+            SetActionLabels(HealLabel(readiness.AutoFixableCount, () => TacSimRelayConductModel.HealSuite(_doc, "proving_conduct").Doc), "Std Convoy", null, null);
         }
 
         public void SetHardwareFabUtilization(int utilPct)
@@ -1278,21 +1221,10 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool TriggerApplyProvingConductPreset(string presetId)
+        public void TriggerApplyStandardConvoy()
         {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct || string.IsNullOrWhiteSpace(presetId)) return false;
-            var next = TacSimRelayConductModel.ApplyProvingConductPreset(_doc, presetId);
-            if (ReferenceEquals(next, _doc)) return false;
-            _onCommitDoc?.Invoke(next, $"Applied proving conduct preset '{presetId}'.");
-            return true;
-        }
-
-        public int TriggerRepairProvingConduct()
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return 0;
-            var next = TacSimRelayConductModel.RepairProvingConduct(_doc, _catalog, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} safe-conduct matrix / cargo field(s).");
-            return fixedCount;
+            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
+            _onCommitDoc?.Invoke(TacSimRelayConductModel.ApplyStandardConvoy(_doc), "Put back the standard convoy.");
         }
 
         public TacSimRelayConductModel.StudioRelayConductSuiteHealResult TriggerHealRelayConductSuite()
@@ -1309,7 +1241,7 @@ namespace TacSim.UI
             {
                 _onCommitDoc?.Invoke(
                     res.Doc,
-                    $"Healed {mode} suite ({res.TotalActions} action(s): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
+                    $"Healed {mode} ({res.TotalActions} change(s)).");
             }
             return res;
         }
@@ -1328,30 +1260,6 @@ namespace TacSim.UI
             var next = TacSimRelayConductModel.RemoveRelayGovernment(_doc, index);
             if (!ReferenceEquals(next, _doc))
                 _onCommitDoc?.Invoke(next, $"Removed relay concession government #{index + 1}.");
-        }
-
-        public void TriggerAddConductCase(string caseName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
-            var next = TacSimRelayConductModel.AddProvingConductCase(_doc, caseName);
-            if (!ReferenceEquals(next, _doc))
-                _onCommitDoc?.Invoke(next, $"Added proving conduct case '{caseName}'.");
-        }
-
-        public void TriggerRemoveConductCase(string caseName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
-            var next = TacSimRelayConductModel.RemoveProvingConductCase(_doc, caseName);
-            if (!ReferenceEquals(next, _doc))
-                _onCommitDoc?.Invoke(next, $"Removed proving conduct case '{caseName}'.");
-        }
-
-        public void TriggerToggleConductRoleCase(string roleKey, string caseName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
-            var next = TacSimRelayConductModel.ToggleConductRoleCase(_doc, roleKey, caseName);
-            if (!ReferenceEquals(next, _doc))
-                _onCommitDoc?.Invoke(next, $"Toggled '{caseName}' on {roleKey}.");
         }
 
         public int TriggerNormalizeResolutionCurve()
@@ -1438,6 +1346,12 @@ namespace TacSim.UI
             if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
+        private const string HouseMindNote =
+            "A house mind is read only here. Its script, controls and manifest pin each other by digest, so edit the three files together in the repository.";
+
+        private bool IsHouseScript =>
+            TacSimMindEnvelopeModel.IsHouseMindPath(_doc.Str("repo_path", string.Empty));
+
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimMindEnvelopeModel.AnalyzeEnvelope(_doc);
@@ -1453,7 +1367,7 @@ namespace TacSim.UI
                 },
             });
             string activePreset = rep.PresetNames.Count > 0 ? rep.PresetNames[0] : string.Empty;
-            _headerText.text = $"Mind Doctrine Envelope (Class {rep.DeclaredClass})  [Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
+            _headerText.text = $"Mind Doctrine Envelope (Class {rep.DeclaredClass})  [Advice score {suiteReady.ReadinessScore}%]";
             _telemetryText.text = $"Controls: {rep.Fields.Count} ({rep.SectionCount} sections)  |  Presets: {string.Join(", ", rep.PresetNames)}  |  ABI: {rep.MindAbi}";
             _chartTitleText.text = string.IsNullOrEmpty(activePreset) ? "ENVELOPE DEFAULTS" : $"PRESET '{activePreset}' CONTROL DECK";
             Dictionary<string, JsonNode> activeMap = !string.IsNullOrEmpty(activePreset) && rep.Presets.TryGetValue(activePreset, out var m) ? m : null;
@@ -1470,8 +1384,9 @@ namespace TacSim.UI
             }
             _detailText.text = rep.Findings.Count > 0
                 ? $"Findings ({rep.ErrorCount} err, {rep.WarningCount} warn): {rep.Findings[0].Message}"
-                : "All envelope bounds, choices, and presets verified.";
-            SetActionLabels("Clamp & Sync", "+ Aggressive", "+ Balanced", "+ Defensive");
+                : "The controls and presets agree.";
+            _detailText.text += "\n" + HouseMindNote;
+            SetActionLabels(null, null, null, null);
         }
 
         private void RenderMindManifest(List<(string label, float pct, string value, Color color)> bars)
@@ -1488,7 +1403,7 @@ namespace TacSim.UI
                     ManifestDoc = _doc,
                 },
             });
-            _headerText.text = $"Mind Doctrine Manifest: {rep.Name} (Class {rep.DeclaredClass})  [Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
+            _headerText.text = $"Mind Doctrine Manifest: {rep.Name} (Class {rep.DeclaredClass})  [Advice score {suiteReady.ReadinessScore}%]";
             _telemetryText.text = $"Ops Ceiling: {rep.OpsCeiling}  |  Profiles: {rep.ProfileCount}  |  Functions: {rep.FunctionCount}  |  Memory Keys: {rep.MemoryKeyCount}\n{LastMindFleetMatrix.Summary}";
             _chartTitleText.text = "DOCTRINE MANIFEST FOOTPRINT";
             long cap = rep.DeclaredClass == "III" ? 4500L : rep.DeclaredClass == "II" ? 3000L : 1500L;
@@ -1496,92 +1411,24 @@ namespace TacSim.UI
             bars.Add(("Functions", (float)Math.Min(1.0, rep.FunctionCount / 20.0), $"{rep.FunctionCount} fn", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Memory Keys", (float)Math.Min(1.0, rep.MemoryKeyCount / 64.0), $"{rep.MemoryKeyCount} / 64 keys", new Color(0.56f, 0.44f, 0.92f)));
             _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : $"ABI: {rep.MindAbi}  |  Source: {rep.SourceBytes} B";
-            SetActionLabels("Normalize Doc", "Class I", "Class II", "Class III");
-        }
-
-        public bool TriggerApplyDoctrineManifestClassPreset(string presetId)
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindManifest || string.IsNullOrWhiteSpace(presetId)) return false;
-            var next = TacSimMindEnvelopeModel.ApplyDoctrineManifestClassPreset(_doc, presetId);
-            if (ReferenceEquals(next, _doc)) return false;
-            _onCommitDoc?.Invoke(next, $"Applied doctrine manifest class preset '{presetId}'.");
-            return true;
-        }
-
-        public int TriggerClampAndSyncEnvelope()
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope) return 0;
-            var fixedDoc = TacSimMindEnvelopeModel.ClampAndSyncPresets(_doc, out int count);
-            if (count > 0) _onCommitDoc?.Invoke(fixedDoc, $"Repaired & synced {count} envelope field/preset item(s).");
-            return count;
-        }
-
-        public void TriggerAddEnvelopePreset(string presetName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrWhiteSpace(presetName)) return;
-            var next = TacSimMindEnvelopeModel.AddPreset(_doc, presetName);
-            if (!ReferenceEquals(next, _doc))
-                _onCommitDoc?.Invoke(next, $"Added mind envelope preset '{presetName.Trim()}'.");
+            if (rep.IsHouseOrAcceptance) _detailText.text += "\n" + HouseMindNote;
+            SetActionLabels(null, null, null, null);
         }
 
         public void TriggerApplyMindTemplate(string templateKind)
         {
-            if (_doc == null || _shape != ComponentDocShape.MindScript || string.IsNullOrWhiteSpace(templateKind)) return;
+            if (_doc == null || _shape != ComponentDocShape.MindScript || IsHouseScript || string.IsNullOrWhiteSpace(templateKind)) return;
             var next = _doc.Clone();
             next["source"] = JsonNode.FromString(TacSimMindScriptModel.BuildStarterTemplate(templateKind));
             _onCommitDoc?.Invoke(next, $"Applied {templateKind} Rhai mind template.");
         }
 
-        public string TriggerGenerateEnvelopePosturePreset(string posture)
+        public TacSimMindEnvelopeModel.StudioMindSuiteHealResult TriggerHealMindSuite()
         {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope) return string.Empty;
-            var next = TacSimMindEnvelopeModel.GeneratePosturePreset(_doc, posture, out string createdName);
-            if (!string.IsNullOrEmpty(createdName))
-                _onCommitDoc?.Invoke(next, $"Generated '{createdName}' posture preset.");
-            return createdName;
-        }
-
-        public string TriggerDuplicateEnvelopePreset(string presetName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrEmpty(presetName)) return string.Empty;
-            var next = TacSimMindEnvelopeModel.DuplicatePreset(_doc, presetName, out string newName);
-            if (!string.IsNullOrEmpty(newName))
-                _onCommitDoc?.Invoke(next, $"Duplicated mind envelope preset as '{newName}'.");
-            return newName;
-        }
-
-        public bool TriggerRemoveEnvelopePreset(string presetName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrEmpty(presetName)) return false;
-            var next = TacSimMindEnvelopeModel.RemovePreset(_doc, presetName, out bool removed, out _);
-            if (removed)
-                _onCommitDoc?.Invoke(next, $"Removed mind envelope preset '{presetName}'.");
-            return removed;
-        }
-
-        public int TriggerRepairDoctrineManifest()
-        {
-            if (_doc == null || _shape != ComponentDocShape.MindManifest) return 0;
-            var fixedDoc = TacSimMindEnvelopeModel.RepairDoctrineManifest(_doc, out int count);
-            if (count > 0) _onCommitDoc?.Invoke(fixedDoc, $"Normalized {count} doctrine manifest field(s).");
-            return count;
-        }
-
-        public TacSimMindEnvelopeModel.StudioMindSuiteHealResult TriggerHealMindSuite(
-            TacSimMindEnvelopeModel.StudioMindSuiteTriadContext triad = null)
-        {
-            if (_doc == null) return null;
-            string suiteKind = _shape == ComponentDocShape.MindScript
-                ? "mind_script"
-                : _shape == ComponentDocShape.MindEnvelope
-                    ? "mind_envelope"
-                    : _shape == ComponentDocShape.MindManifest
-                        ? "mind_manifest"
-                        : "unknown";
-            if (suiteKind == "unknown") return null;
-            var res = TacSimMindEnvelopeModel.HealMindSuite(_doc, suiteKind, triad);
+            if (_doc == null || _shape != ComponentDocShape.MindScript || IsHouseScript) return null;
+            var res = TacSimMindEnvelopeModel.HealMindSuite(_doc, "mind_script");
             if (res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} ({res.TotalActions} action(s), readiness {res.BeforeReadiness.ReadinessScore}% -> {res.AfterReadiness.ReadinessScore}%).");
+                _onCommitDoc?.Invoke(res.Doc, $"Healed mind_script ({res.TotalActions} action(s)).");
             return res;
         }
 
@@ -2098,9 +1945,9 @@ namespace TacSim.UI
                         ? "picket_cast"
                         : "unknown";
             if (suiteKind == "unknown") return null;
-            var res = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suiteKind, _catalog);
+            var res = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suiteKind, _catalog, DoctrineSources);
             if (res != null && res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} encounter suite ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
+                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} ({res.TotalActions} change(s)).");
             return res;
         }
 
@@ -2280,7 +2127,7 @@ namespace TacSim.UI
             LastMindAnalysis = analysis;
             LastMindCallGraphAudit = callGraph;
             LastMindSuiteReadiness = suiteReady;
-            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)} · Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
+            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)} · Advice score {suiteReady.ReadinessScore}%]";
             _telemetryText.text =
                 $"Lines: {analysis.LineCount}  |  Bytes: {analysis.ByteCount} B  |  Est. Ops/Think: ~{analysis.EstimatedOps}  |  Fns: {analysis.Functions.Count}/32 (Reachable {callGraph.ReachableFunctions.Count}/{callGraph.DefinedFunctions.Count}, Dead {callGraph.DeadFunctions.Count})  |  Mem: {analysis.MemoryKeys.Count}  |  Card: {analysis.CardParams.Count}\n" +
                 $"APIs: {(analysis.ApiCalls.Count > 0 ? string.Join(", ", analysis.ApiCalls) : "none")}  |  Traces: {analysis.TraceTags.Count}  |  Complexity: {callGraph.CyclomaticComplexity} (Depth {callGraph.MaxCallDepth})";
@@ -2298,12 +2145,18 @@ namespace TacSim.UI
             _detailText.text = analysis.Warnings.Count > 0
                 ? "Warnings: " + string.Join(" | ", analysis.Warnings)
                 : "Valid `fn think(v, c)` hook; ready for server sandbox Check & Sign.";
+            if (IsHouseScript)
+            {
+                _detailText.text += "\n" + HouseMindNote;
+                SetActionLabels(null, null, null, null);
+                return;
+            }
             SetActionLabels("Picket Tmpl", "Escort Tmpl", "Miner Tmpl", "Flanker Tmpl");
         }
 
         public int TriggerPruneDeadMindFunctions()
         {
-            if (_doc == null || _shape != ComponentDocShape.MindScript) return 0;
+            if (_doc == null || _shape != ComponentDocShape.MindScript || IsHouseScript) return 0;
             string source = _doc.Str("source", string.Empty);
             string nextSrc = TacSimMindScriptModel.PruneDeadFunctions(source, out var pruned, out int bytesSaved);
             if (pruned.Count == 0) return 0;
@@ -2476,10 +2329,17 @@ namespace TacSim.UI
 
         private void SetActionLabels(string l1, string l2, string l3, string l4)
         {
-            if (_actionLbl1 != null) _actionLbl1.text = l1;
-            if (_actionLbl2 != null) _actionLbl2.text = l2;
-            if (_actionLbl3 != null) _actionLbl3.text = l3;
-            if (_actionLbl4 != null) _actionLbl4.text = l4;
+            SetActionLabel(_actionBtn1, _actionLbl1, l1);
+            SetActionLabel(_actionBtn2, _actionLbl2, l2);
+            SetActionLabel(_actionBtn3, _actionLbl3, l3);
+            SetActionLabel(_actionBtn4, _actionLbl4, l4);
+        }
+
+        /// <summary>A null label hides the button: the document has no such action.</summary>
+        private static void SetActionLabel(Button button, Text label, string text)
+        {
+            if (button != null) button.gameObject.SetActive(text != null);
+            if (label != null) label.text = text ?? string.Empty;
         }
 
         private void RenderBars(List<(string label, float pct, string value, Color color)> bars)

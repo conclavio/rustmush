@@ -7,6 +7,10 @@ standing agreement to buy on its terms, so trades settle while you are away.
 
 The board is local. A listing or a bid stands in one venue (`market=<venue>`,
 or the venue of the room you stand in), and goods change hands where they are.
+From elsewhere, `+market/list market=<venue>` shows that port's daily bulletin:
+its best prices, how much is on offer at each, and their age. Of its live
+listings you see only your own, those of an organization you act for, and those
+offered to you alone.
 
 ## Listing a lot
 

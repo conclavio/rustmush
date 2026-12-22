@@ -345,9 +345,10 @@ fn ex5_an_acceptor_who_never_delivers_forfeits_the_bond_to_the_poster() {
     let (taker_before, poster_before) = (posted(&rig, wallet), posted(&rig, poster_wallet));
 
     // The window ends with nothing delivered.
-    let _ = crate::driving_rig::to_ic(&mut rig, by + 60);
+    let mut told = crate::driving_rig::to_ic(&mut rig, by + 60);
     for _ in 0..4 {
-        let (_, queued) = crate::driving_rig::fire(&mut rig);
+        let (events, queued) = crate::driving_rig::fire(&mut rig);
+        told.extend(events);
         crate::driving_rig::land_quietly(&mut rig, &queued);
         crate::driving_rig::sweep(&mut rig.tw, 60);
         crate::in10_pools::settle(&mut rig, 1);
@@ -373,6 +374,17 @@ fn ex5_an_acceptor_who_never_delivers_forfeits_the_bond_to_the_poster() {
         Some(PrincipalId::Object(taker)),
         "the laggard holds it no longer"
     );
+    // Review 53a B-448: the notice names what the lapse cost, and never says nothing was charged.
+    let told = crate::driving_rig::said(&rig.tw, &told, taker);
+    assert!(
+        told.contains(&format!(
+            " has lapsed. Your bond of {}.00cr is forfeit to the poster. The job is Tycho \
+             Mutual's now.",
+            FEE_CR / 5
+        )),
+        "{told}"
+    );
+    assert!(!told.contains("Nothing is charged"), "{told}");
     // A day's charges at most beside the bond: 1,000 cr.
     let (bond, slack) = (FEE_CR * 100 / 5, 100_000);
     let lost = taker_before - posted(&rig, wallet);

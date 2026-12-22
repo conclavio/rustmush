@@ -1346,6 +1346,7 @@ namespace TacSim.Core
                 }
             }
             TickBatchQueueWatchdogs(Time.unscaledTime);
+            TacSimSecondPress.Tick();
 
             bool textFocused = Hud != null && Hud.IsTextInputFocused;
             _stageDirector?.SyncFrame(_isAboardShip, textFocused);
@@ -1916,7 +1917,7 @@ namespace TacSim.Core
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey, bool shiftHeld = false) => HandleSpaceCombatHotkey(actionKey, shiftHeld);
         public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
-        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText);
+        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None, bool isError = false) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText, isError);
         public void SimulateServerNarrativeForTests(MushNarrativeEvent nar) => HandleServerNarrative(nar);
         public void SimulateServerRoomViewForTests(MushRoomView rv) => HandleServerRoomView(rv);
 
@@ -3851,15 +3852,15 @@ namespace TacSim.Core
                                 }
                                 if (!bayMining.ScanDone)
                                 {
-                                    bayActions.Add(("Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
+                                    bayActions.Add(("Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
                                     bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                                 }
                             }
                         }
                         bayActions.Add(("Launch Down Stern Ramp", () => ExecutePlayerCommand("surface:launch")));
                         if (!hasBayQuest || bayMining.ScanDone)
-                            bayActions.Add(("Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
-                        bayActions.Add(("Lease Surface Rig", () => ExecutePlayerCommand("+tv/lease go")));
+                            bayActions.Add(("Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                        bayActions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
                         bayActions.Add(("Return to Hold", () => ExecutePlayerCommand("+tv/bay out")));
                         Hud.ShowDetailModal(
                             "DRAY-P VEHICLE BAY — PROSPECTOR RIG CRADLE",
@@ -4258,8 +4259,8 @@ namespace TacSim.Core
                         !qMining.MineDone;
                     if (ShouldShowRosalindProspectorPrep(name, hasPreMineQuest, ShipInterior?.LoadedUnitId))
                     {
-                        topics.Add(("[PROSPECTING] Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
-                        topics.Add(("[PROSPECTING] Lease Surface Rig", () => ExecutePlayerCommand("+tv/lease go")));
+                        topics.Add(("[PROSPECTING] Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                        topics.Add(("[PROSPECTING] Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
                         topics.Add(("[PROSPECTING] Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                     }
                     topics.Add(("Ask about volatiles & fuel", () => ExecutePlayerCommand($"say {name}, what are Occator's volatiles and reaction mass lines looking like?")));
@@ -4713,12 +4714,19 @@ namespace TacSim.Core
             Hud?.Overlays?.ShowArenaLobbyModal(true);
         }
 
+        /// <summary>Sends a query that no person typed. It would drop a void offer that is open (Q-53-9).</summary>
+        private void SendOwnQuery(string query)
+        {
+            if (Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
+            _ws.SendLine(query);
+        }
+
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
         {
             _awaitingAppendedTradePage = false;
             Hud.OpenTradeAndSailingModal(title, openSailingTab);
             TradeState.NotifyMarketRefreshRequested();
-            if (_ws == null || !_ws.IsConnected)
+            if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
                 return;
 
             FlushPendingRoomMovesBeforeAction();
@@ -4726,16 +4734,16 @@ namespace TacSim.Core
             {
                 _ws.SendPanelSubscribe("port.trade");
                 if (openSailingTab)
-                    _ws.SendLine("+ship/orders");
+                    SendOwnQuery("+ship/orders");
             }
             else
             {
-                _ws.SendLine("+credit");
-                _ws.SendLine("+ship");
+                SendOwnQuery("+credit");
+                SendOwnQuery("+ship");
                 if (openSailingTab)
-                    _ws.SendLine("+ship/orders");
+                    SendOwnQuery("+ship/orders");
                 else
-                    _ws.SendLine("+market/list");
+                    SendOwnQuery("+market/list");
             }
         }
 
@@ -4752,9 +4760,9 @@ namespace TacSim.Core
             }
             else
             {
-                _ws.SendLine("+market/list");
-                _ws.SendLine("+ship");
-                _ws.SendLine("+credit");
+                SendOwnQuery("+market/list");
+                SendOwnQuery("+ship");
+                SendOwnQuery("+credit");
             }
         }
 
@@ -4892,9 +4900,9 @@ namespace TacSim.Core
             }
             else
             {
-                _ws.SendLine("+credit");
-                _ws.SendLine("+ship");
-                _ws.SendLine("+market/list");
+                SendOwnQuery("+credit");
+                SendOwnQuery("+ship");
+                SendOwnQuery("+market/list");
             }
         }
 
@@ -5462,6 +5470,10 @@ namespace TacSim.Core
 
             bool isTypedChat = Hud != null && Hud.IsSubmittingTypedChat;
             bool isSilentQuery = !isTypedChat && Hud != null && Hud.IsModalOpen && TacSimUiCommandSanitizer.IsBackgroundUiQuery(cmd);
+            // A query of the client's own would drop a void offer that is open (Q-53-9).
+            var fieldDesk = Hud != null ? Hud.SceneIntelModal : null;
+            if (isSilentQuery && fieldDesk != null && fieldDesk.HoldsVoidOffer) return;
+            fieldDesk?.CloseVoidOffer();
             bool effectiveSilent = isSilentQuery && (Time.unscaledTime - _lastVisibleCommandUnscaled >= 2.0f);
             RecordOutboundPendingParsers(cmd, effectiveSilent);
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
@@ -6384,8 +6396,8 @@ namespace TacSim.Core
                                      _lastRoomView.NpcIds.Contains(nar.Actor.Id);
                 if (isDirectSpeech && isVerifiedNpc)
                     Hud.ObserveChatOfferLine(nar.Text, nar.Actor.Name, signedOnly: true);
-                // B-116: the server tells the whole hull of a contact and of the picket's hail as narration
-                // that names no actor.
+                // The server tells the whole hull of a contact and of the picket's hail as narration that names
+                // no actor.
                 if (nar.Kind == "emit" && nar.Actor == null &&
                     TacSimSpaceCombatTactics.TryParsePicketEvent(nar.Text, out var picketEv))
                     DispatchSpaceCombatEventFeedback(picketEv);
@@ -6482,7 +6494,8 @@ namespace TacSim.Core
             string plainLine,
             string richMarkup,
             IReadOnlyList<string> serverOffers = null,
-            PlayerText playerText = PlayerText.None)
+            PlayerText playerText = PlayerText.None,
+            bool isError = false)
         {
             string trimmedLine = (plainLine ?? string.Empty).Trim();
             bool serverLine = playerText == PlayerText.None;
@@ -6649,11 +6662,7 @@ namespace TacSim.Core
             {
                 // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
                 // from authoritative server sys/error lines (never from local echoes or UI refreshes).
-                bool isErrorMarkup = !string.IsNullOrEmpty(richMarkup) &&
-                    (richMarkup.IndexOf("#FF55", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     richMarkup.IndexOf("#FF66", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     richMarkup.IndexOf("#E055", StringComparison.OrdinalIgnoreCase) >= 0);
-                NotifyBatchQueues(trimmedLine, isErrorMarkup);
+                NotifyBatchQueues(trimmedLine, isError);
             }
 
             bool prevUnderWayNar = TradeState != null && TradeState.HasActiveVoyage;

@@ -233,6 +233,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(ContentStudioTab.Looks, modal.ActiveTab);
                 Assert.AreEqual("dray", modal.SelectedEntryId);
 
+                modal.SelectTab(ContentStudioTab.Stations);
                 modal.Set3DPreviewEnabled(true);
                 Assert.IsTrue(modal.Preview3D.IsEnabled);
                 modal.Set3DPreviewEnabled(false);

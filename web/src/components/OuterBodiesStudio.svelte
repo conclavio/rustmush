@@ -1,14 +1,15 @@
 <script lang="ts">
   // Visual Outer Bodies Orbital Ephemeris Orrery, Parent-Relative Moon/Ring Layout,
   // Brachistochrone Flip-Burn & Tsiolkovsky Transit Planner, Optimal Launch Window,
-  // Canonical Audit & 1-Click Metadata Repair, and Cluster Ore Editor.
+  // the server's orbit rules with a heal for what they refuse, and Cluster Ore Editor.
   import type { JsonValue } from "../lib/proto";
+  import HealPreview from "./HealPreview.svelte";
   import {
     KNOWN_ORE_FAMILIES,
     KNOWN_OUTER_KINDS,
     KNOWN_SPECTRAL_CLASSES,
     OUTER_BODY_PRESETS,
-    PARENT_ORBIT_AU,
+    PARENTS_OUTSIDE_THE_PACK,
     addOuterBody,
     analyzeOuterBodiesPack,
     analyzeOuterBodiesReadiness,
@@ -22,7 +23,6 @@
     indexBodiesById,
     planFrontierMiningCircuit,
     removeOuterBody,
-    repairOuterBodiesMetadata,
     resolveParentOrbitSpec,
     stampOuterBodyPreset,
     updateOuterBodyMetadata,
@@ -59,7 +59,7 @@
     report.bodies.find((b) => b.id === activeBodyId) ?? report.bodies[0] ?? null,
   );
   const parentOptions = $derived.by(() => {
-    const names = new Set<string>(Object.keys(PARENT_ORBIT_AU));
+    const names = new Set<string>(PARENTS_OUTSIDE_THE_PACK);
     for (const b of report.bodies) {
       if (!b.parent && b.id !== activeBody?.id) names.add(b.id);
     }
@@ -196,19 +196,8 @@
     );
   }
 
-  function handleNormalizeOuterBodies() {
-    const repaired = repairOuterBodiesMetadata(doc);
-    if (repaired.fixedCount > 0) {
-      onChange(repaired.doc);
-    }
-  }
-
-  function handleHealOuterBodiesPack() {
-    const healed = healOuterBodiesPack(doc);
-    if (healed.totalChanges > 0) {
-      onChange(healed.doc);
-    }
-  }
+  let showHeal = $state(false);
+  const healed = $derived(showHeal ? healOuterBodiesPack(doc).doc : null);
 
   function handleAddBody() {
     removeError = "";
@@ -275,26 +264,21 @@
         class:health-warn={audit.warningCount > 0 && audit.errorCount === 0}
         class:health-err={audit.errorCount > 0}
       >
-        Health: <strong>{audit.healthScore}% ({audit.errorCount} err / {audit.warningCount} warn)</strong>
+        Audit: <strong>{audit.errorCount} err / {audit.warningCount} warn</strong>
       </span>
-      {#if audit.findings.length > 0}
-        <button type="button" class="repair-btn" onclick={handleNormalizeOuterBodies}>
-          Normalize Outer Bodies
-        </button>
-      {/if}
     </div>
 
     <div
       class="ephem-summary"
       data-testid="outer-bodies-readiness-bar"
-      aria-label="Outer bodies pack readiness scorecard"
+      aria-label="Advice on this pack; only the server says that it is ready"
     >
       <span
         class="pill"
         class:health-warn={!readiness.readyForRelease && readiness.totalErrorCount === 0}
         class:health-err={readiness.totalErrorCount > 0}
       >
-        Pack Readiness: <strong>Grade {readiness.readinessGrade} ({readiness.readinessScore}%)</strong>
+        Advice score: <strong>{readiness.readinessScore}%</strong>
       </span>
       <span class="pill">
         Belt Coverage: <strong>{readiness.coveredOreFamilies.length}/4 ores · {readiness.coveredSpectralClasses.length}/3 spectrals · {readiness.coreClusterCount} core / {readiness.frontierClusterCount} frontier</strong>
@@ -309,10 +293,21 @@
           type="button"
           class="repair-btn"
           data-testid="outer-bodies-heal-btn"
-          onclick={handleHealOuterBodiesPack}
+          onclick={() => (showHeal = true)}
         >
           Heal Outer Bodies Pack ({readiness.autoFixableCount})
         </button>
+      {/if}
+      {#if healed}
+        <HealPreview
+          files={[{ id: "outer_bodies", before: doc, after: healed }]}
+          onAccept={() => {
+            const next = healed;
+            showHeal = false;
+            onChange(next);
+          }}
+          onCancel={() => (showHeal = false)}
+        />
       {/if}
     </div>
 
@@ -551,7 +546,9 @@
           <div class="card-head">
             <strong>Physical &amp; Mining Profile — {activeBody.id}</strong>
             <span class="muted">
-              {activeBody.isStaticElement ? "Single-epoch elements" : "Multi-epoch Horizons table (read-only)"}
+              {activeBody.elementCount > 1
+                ? "Multi-epoch Horizons table: orbit, period and phase follow it"
+                : "Single-epoch elements: a new orbit, period or phase makes one circular orbit"}
             </span>
           </div>
           <div class="phys-grid">
@@ -598,6 +595,7 @@
                 step="0.01"
                 min="0.0001"
                 aria-label="Orbit AU"
+                disabled={activeBody.elementCount > 1}
                 value={activeBody.orbitAu}
                 onchange={(e) =>
                   onChange(
@@ -616,6 +614,7 @@
                   step="1"
                   min="0.1"
                   aria-label="Period days"
+                  disabled={activeBody.elementCount > 1}
                   value={activeBody.periodDays}
                   onchange={(e) =>
                     onChange(
@@ -624,7 +623,7 @@
                       }),
                     )}
                 />
-                {#if !activeBody.parent}
+                {#if !activeBody.parent && activeBody.elementCount <= 1}
                   <button
                     type="button"
                     class="jump-btn"
@@ -648,6 +647,7 @@
                 class="body-in"
                 step="5"
                 aria-label="Epoch phase deg"
+                disabled={activeBody.elementCount > 1}
                 value={activeBody.phaseDegAtEpoch}
                 onchange={(e) =>
                   onChange(

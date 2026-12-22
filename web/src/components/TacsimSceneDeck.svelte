@@ -66,6 +66,8 @@
     evaluateSpaceEmconAdvisory,
     evaluateSpaceEngagementSolution,
     evaluateSpaceEngineeringState,
+    formatPicketBanner,
+    picketOrderBlock,
     evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
     evaluateOrbitalDroneBayGuard,
@@ -117,6 +119,7 @@
     type OrbitalContactFilter,
     type OrbitalContactSort,
     type SpaceManeuver,
+    type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
   import { parseAccountStandingLines } from "$lib/tacsim/economy";
   import {
@@ -138,6 +141,8 @@
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
   import TacsimPortModals from "./TacsimPortModals.svelte";
+  import SecondPressLine from "./SecondPressLine.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import ContextActionBar, {
     type ActionBarContext,
     type ContextActionSlot,
@@ -574,10 +579,12 @@
     }
     stage?.setBridgeHoloZoomLevel(bridgeHoloZoom);
   });
+  // The bare-key bridge orders are live while this strip is open: open it for a fight or on a press only.
   const showTacticalStrip = $derived(
     tacticalExpanded ||
       app.tacsim.spaceFire.mounts.length > 0 ||
-      app.tacsim.spaceFire.lock !== null,
+      app.tacsim.spaceFire.lock !== null ||
+      app.tacsim.spaceFire.picket?.hailed === true,
   );
   const liveVoyageEtaText = $derived.by(() => {
     const v = activeVoyage;
@@ -1882,20 +1889,11 @@
   const spaceCombatTally = $derived(
     app.tacsim.spaceCombatTally ?? summarizeSpaceCombatEvents(app.tacsim.spaceCombatEvents),
   );
-  // Review B-28: Consistent 2-click confirm guard for irreversible visor actions (Run Picket, Contest Claim, Release Tow).
-  let armedVisorAction = $state<string>("");
-  function confirmVisorAction(key: string, exec: () => void): void {
-    if (armedVisorAction !== key) {
-      armedVisorAction = key;
-      return;
-    }
-    armedVisorAction = "";
-    exec();
-  }
+  const twice = secondPress(() => app);
+  const LICENSE_BUY = "+license/buy go";
+  const LICENSE_NAMES = "spends 2,500cr on a prospecting license";
   $effect(() => {
-    if (spaceHullWrecked || dockingActive) {
-      armedVisorAction = "";
-    }
+    if (spaceHullWrecked || dockingActive) twice.disarm();
   });
   let copiedSpaceLog = $state(false);
   let copiedSpaceLogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1916,7 +1914,9 @@
       copiedSpaceLogTimer = null;
     }, 1800);
   }
-  const activePicketAlert = $derived(app.tacsim.spacePicketAlert);
+  // B-116: the server says whether a customs picket holds the ship.
+  const spacePicket = $derived(app.tacsim.spaceFire.picket ?? null);
+  const spacePicketBlock = $derived(picketOrderBlock(spacePicket));
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
   let lastLiveTorpedoCount = 0;
@@ -2014,8 +2014,6 @@
   );
   let selectedMineFamily = $state<string>("");
   let selectedDroneCount = $state<number>(1);
-  // Review B-85: Require 2-click confirmation before spending 2,500cr on `+license/buy go`.
-  let armedOrbitalLicenseBuy = $state<boolean>(false);
   $effect(() => {
     void orbitalCollar?.rockId;
     selectedMineFamily = "";
@@ -2072,11 +2070,18 @@
         : null;
     }),
   );
+  const miningBloomPermille = $derived(app.tacsim.spaceFire.mining?.bloomPermille ?? null);
   const orbitalBloomHeat = $derived(
-    Math.max(
-      orbitalAssay?.status?.frontierBloomHeat ?? 0,
-      app.tacsim.spaceFire.mining?.frontierBloomHeat ?? 0,
-    ),
+    miningBloomPermille ??
+      Math.max(
+        orbitalAssay?.status?.frontierBloomHeat ?? 0,
+        app.tacsim.spaceFire.mining?.frontierBloomHeat ?? 0,
+      ),
+  );
+  const orbitalBloomLabel = $derived(
+    miningBloomPermille !== null
+      ? `Mining Bloom: ${Math.round(miningBloomPermille / 10)}%`
+      : `Bloom Heat: ${orbitalBloomHeat}`,
   );
   const effectiveOrbitalZone = $derived(
     orbitalAssay?.zone && orbitalAssay.zone !== "unknown"
@@ -2145,11 +2150,6 @@
       disabled: false,
       showButton: true,
     };
-  });
-  $effect(() => {
-    if (orbitalLicenseReadiness.command !== "+license/buy go") {
-      armedOrbitalLicenseBuy = false;
-    }
   });
   const lookupOrbitalOreBidMinor = (goodId: string): number | null => {
     const q = getBestBulletinBid(app.tacsim.trade, goodId, false);
@@ -2476,6 +2476,20 @@
 </script>
 
 <svelte:window onkeydown={onSceneWindowKeyDown} />
+
+{#snippet damagePill(fault: SpaceSubsystemDamageItem)}
+  <span
+    class="sv-pill"
+    class:warn={fault.state !== "patched"}
+    aria-label={`${fault.label.toLowerCase()} damage`}
+    >{fault.label}
+    {fault.state === "open"
+      ? "damaged"
+      : fault.state === "patching"
+        ? `patching ${fault.remainingSec}s`
+        : "patched"}</span
+  >
+{/snippet}
 
 {#if app.tacsim.available}
   <div class="port-bar" role="toolbar" aria-label="port and ship actions">
@@ -2914,7 +2928,7 @@
               {/if}
               {#if orbitalBloomHeat > 0}
                 <span class="oc-pill bloom-heat">
-                  Bloom Heat: {orbitalBloomHeat}
+                  {orbitalBloomLabel}
                 </span>
               {/if}
               <span class="oc-pill license {orbitalLicenseReadiness.tone}" aria-label="orbital prospecting license">
@@ -3127,24 +3141,20 @@
                 <button
                   type="button"
                   class="qbtn oc-license-btn {orbitalLicenseReadiness.tone}"
-                  class:armed={isPaidLicense && armedOrbitalLicenseBuy}
+                  class:armed={isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)}
                   disabled={orbitalLicenseReadiness.disabled}
                   title={isPaidLicense
-                    ? (armedOrbitalLicenseBuy
+                    ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
                         ? "Confirm spending 2,500cr (+license/buy go)"
                         : "Click twice to confirm spending 2,500cr (+license/buy go)")
                     : (orbitalLicenseReadiness.command ?? "Prospecting license suspended by Registry")}
                   onclick={() => {
                     if (orbitalLicenseReadiness.disabled || !orbitalLicenseReadiness.command) return;
-                    if (isPaidLicense && !armedOrbitalLicenseBuy) {
-                      armedOrbitalLicenseBuy = true;
-                      return;
-                    }
-                    armedOrbitalLicenseBuy = false;
+                    if (isPaidLicense && !twice.press(LICENSE_BUY, LICENSE_NAMES)) return;
                     sendTacCmd(orbitalLicenseReadiness.command);
                   }}
                 >
-                  {isPaidLicense && armedOrbitalLicenseBuy
+                  {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
                     ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (2,500cr)`
                     : orbitalLicenseReadiness.buttonLabel}
                 </button>
@@ -3226,16 +3236,15 @@
                     : collarContestBlockReason ?? "Contest Registry claim on this rock"}
                 onclick={() => {
                   if (!spaceHullWrecked && !dockingActive && collarContestBlockReason === null) {
-                    const rk = orbitalCollar.rockId;
-                    confirmVisorAction(`contest:${rk}`, () =>
-                      sendTacCmd(buildMineContestCommand(rk)),
-                    );
+                    const cmd = buildMineContestCommand(orbitalCollar.rockId);
+                    if (twice.press(cmd)) sendTacCmd(cmd);
                   }
                 }}
               >
-                {armedVisorAction === `contest:${orbitalCollar.rockId}` ? "Confirm Contest" : "Contest Claim"}
+                {twice.armed(buildMineContestCommand(orbitalCollar.rockId)) ? "Confirm Contest" : "Contest Claim"}
               </button>
             </div>
+            <SecondPressLine {twice} />
           </div>
         {/if}
 
@@ -3342,7 +3351,7 @@
               </span>
             {/each}
             {#if orbitalBloomHeat > 0}
-              <span class="oc-pill bloom-heat">Bloom Heat: {orbitalBloomHeat}</span>
+              <span class="oc-pill bloom-heat">{orbitalBloomLabel}</span>
             {/if}
           </div>
         {/if}
@@ -3415,11 +3424,21 @@
           </div>
         {/if}
 
+        {#if !showTacticalStrip && spaceEngineering.damage.length > 0}
+          <div class="visor-tac-strip" aria-label="ship damage">
+            <div class="space-vitals-bar">
+              {#each spaceEngineering.damage as fault (fault.slug)}
+                {@render damagePill(fault)}
+              {/each}
+            </div>
+          </div>
+        {/if}
+
         {#if showTacticalStrip}
           <div class="visor-tac-strip" aria-label="space fire control and mounts">
-            {#if activePicketAlert}
+            {#if spacePicket?.hailed}
               <div class="picket-alert-bar" role="status" aria-label="customs picket hail alert">
-                <span class="picket-alert-label">Customs Picket · {activePicketAlert.summary}</span>
+                <span class="picket-alert-label">Customs Picket · {formatPicketBanner(spacePicket)}</span>
                 <div class="visor-btns">
                   <button
                     type="button"
@@ -3443,21 +3462,25 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
+                    disabled={spaceHullWrecked || dockingActive || !spaceCanMove || spacePicketBlock !== null}
                     title={spaceHullWrecked
                       ? "Hull wrecked — helm offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
-                          : "+helm/submit"}
+                          : (spacePicketBlock ?? "+helm/submit")}
                     onclick={() => onCmd("+helm/submit")}
                     >Submit Inspection</button
                   >
                   <button
                     type="button"
                     class="qbtn danger"
-                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
+                    disabled={spaceHullWrecked ||
+                      spaceBurnDry ||
+                      dockingActive ||
+                      !spaceCanMove ||
+                      spacePicketBlock !== null}
                     data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
@@ -3467,10 +3490,11 @@
                           ? "Requires Command or Helm bridge station"
                           : spaceBurnDry
                             ? "Out of propellant (0 m/s dV)"
-                            : "+helm/run"}
-                    onclick={() =>
-                      confirmVisorAction("run_picket", () => onCmd("+helm/run"))}
-                    >{armedVisorAction === "run_picket" ? "Confirm Run Picket" : "Run Picket"}</button
+                            : (spacePicketBlock ?? "+helm/run")}
+                    onclick={() => {
+                    if (twice.press("+helm/run")) onCmd("+helm/run");
+                  }}
+                    >{twice.armed("+helm/run") ? "Confirm Run Picket" : "Run Picket"}</button
                   >
                 </div>
               </div>
@@ -3721,6 +3745,11 @@
                       : ""}</button
                   >
                 {/if}
+                {#each spaceEngineering.damage as fault (fault.slug)}
+                  {#if fault.state !== "open" || !spaceEngineering.crits.some((c) => c.slug === fault.slug)}
+                    {@render damagePill(fault)}
+                  {/if}
+                {/each}
                 {#each spaceEngineering.crits as crit (crit.slug)}
                   <button
                     type="button"
@@ -4478,20 +4507,24 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
+                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove || spacePicketBlock !== null}
                   title={spaceHullWrecked
                     ? "Hull wrecked — comms offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
                       : !spaceCanMove
                         ? "Requires Command or Helm bridge station"
-                        : "+helm/submit"}
+                        : (spacePicketBlock ?? "+helm/submit")}
                   onclick={() => onCmd("+helm/submit")}>Customs Submit</button
                 >
                 <button
                   type="button"
                   class="qbtn danger"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
+                  disabled={spaceHullWrecked ||
+                    spaceBurnDry ||
+                    dockingActive ||
+                    !spaceCanMove ||
+                    spacePicketBlock !== null}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
                   title={spaceHullWrecked
                     ? "Hull wrecked — drive offline"
@@ -4501,10 +4534,11 @@
                         ? "Requires Command or Helm bridge station"
                         : spaceBurnDry
                           ? "Out of propellant (0 m/s dV)"
-                          : "+helm/run"}
-                  onclick={() =>
-                    confirmVisorAction("run_picket", () => onCmd("+helm/run"))}
-                  >{armedVisorAction === "run_picket" ? "Confirm Run Picket" : "Run Picket"}</button
+                          : (spacePicketBlock ?? "+helm/run")}
+                  onclick={() => {
+                    if (twice.press("+helm/run")) onCmd("+helm/run");
+                  }}
+                  >{twice.armed("+helm/run") ? "Confirm Run Picket" : "Run Picket"}</button
                 >
                 <button
                   type="button"
@@ -4950,11 +4984,11 @@
                       : app.tacsim.spaceTowTarget
                         ? "+helm/tow release"
                         : "No active salvage tow line"}
-                  onclick={() =>
-                    confirmVisorAction("release_tow", () =>
-                      onCmd(buildSalvageTowCommand(null, true)),
-                    )}
-                  >{armedVisorAction === "release_tow" ? "Confirm Release Tow" : "Release Tow"}</button
+                  onclick={() => {
+                    const cmd = buildSalvageTowCommand(null, true);
+                    if (twice.press(cmd)) onCmd(cmd);
+                  }}
+                  >{twice.armed(buildSalvageTowCommand(null, true)) ? "Confirm Release Tow" : "Release Tow"}</button
                 >
               </div>
             </div>

@@ -341,6 +341,11 @@ namespace TacSim.UI
             @"^(?:>\s|\S+\s+(?:says|whispers|pages),|\S+\s+(?:arrives|leaves)\b)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // A sailing order is filed only when the server says so (`crates/tacsim/src/port/orders.rs`). Another
+        // line that comes first must not send the next order.
+        private static readonly Regex RxSailingOrderCmd = new Regex(@"^\+ship/order\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxSailingOrderFiled = new Regex(@"^Order \d+ filed: ", RegexOptions.Compiled);
+
         private readonly Queue<string> _queue = new Queue<string>();
         private readonly List<Action> _onCompleteQueue = new List<Action>();
         private bool _inFlight;
@@ -413,6 +418,9 @@ namespace TacSim.UI
                 // Pre-Queued synchronous handler info line: keep waiting for `"Queued."` -> `"Done."`.
                 return BatchObserveOutcome.Ignored;
             }
+
+            if (RxSailingOrderCmd.IsMatch(_currentCmd) && !RxSailingOrderFiled.IsMatch(trimmed))
+                return BatchObserveOutcome.Ignored;
 
             return FinishCurrentAndAdvance();
         }
@@ -2776,6 +2784,31 @@ namespace TacSim.UI
         /// Wave I / Review B-64: Builds a full multi-leg trade loop (`[pre-depart] -> buy -> [refuel/stores] -> depart -> sell all`)
         /// from a Daily Bulletin Arbitrage plan with 5% buy ceiling &amp; 10% sell floor guards.
         /// </summary>
+        /// <summary>
+        /// The port that a new run must sail to before it can buy at <paramref name="buyPort"/>, or null when
+        /// the orders already filed end there. A buy filed after them happens where they end, not where the
+        /// ship is now.
+        /// </summary>
+        public static string DepartureToBuyPort(ParsedSailingPlan plan, string currentPort, string buyPort)
+        {
+            var legs = new List<TacSimTradeAndShipState.SailingOrderLegInput>();
+            if (plan != null)
+            {
+                foreach (var o in plan.Orders)
+                    legs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
+                    {
+                        Summary = o.Summary,
+                        PortLabel = o.PortLabel,
+                        IsTerminal = o.IsTerminal
+                    });
+            }
+            bool endsThere = string.Equals(
+                TacSimTradeAndShipState.ResolveCanonicalVenuePortId(buyPort),
+                TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(legs, currentPort),
+                StringComparison.OrdinalIgnoreCase);
+            return endsThere ? null : buyPort;
+        }
+
         public static List<string> BuildArbitrageLoopCommands(
             string goodSlug,
             int quantity,
@@ -4402,6 +4435,10 @@ namespace TacSim.UI
         public int OrganizerId;
         public string InspectCommand = string.Empty;
         public string ActiveCommand = string.Empty;
+        /// <summary>
+        /// The commands below act on the player's own drafts, by number. They stay empty on an invitation
+        /// to another organizer's draft (B-035).
+        /// </summary>
         public string DiscardCommand = string.Empty;
         public string ActivateMiningCommand = string.Empty;
         public string ActivateCombatCommand = string.Empty;
@@ -4596,7 +4633,15 @@ namespace TacSim.UI
             var board = new ParsedSortieBoard();
             if (rawLines == null || rawLines.Count == 0) return board;
 
-            var draftMap = new Dictionary<int, ParsedSortieDraft>();
+            var draftMap = new Dictionary<string, ParsedSortieDraft>(StringComparer.Ordinal);
+            ParsedSortieDraft lastDraft = null;
+            // The server prints the discard line of a draft to its organizer alone.
+            int ownOrganizerId = -1;
+            // Whose detachment is shown. A slot holder may read another organizer's roster, whose first
+            // line names no organizer; the release line goes to the organizer alone. An operation names
+            // its organizer.
+            bool rosterOwn = false;
+            int opOrganizerId = 0;
             var slotMap = new Dictionary<int, ParsedSortieSlot>();
             int currentSlot = 0;
 
@@ -4631,18 +4676,23 @@ namespace TacSim.UI
                         int.TryParse(dm.Groups[1].Value, out int dId);
                         int.TryParse(dm.Groups[2].Value, out int rev);
                         int.TryParse(dm.Groups[3].Value, out int orgId);
-                        draftMap[dId] = new ParsedSortieDraft
+                        lastDraft = new ParsedSortieDraft
                         {
                             DraftId = dId,
                             Revision = rev,
                             OrganizerId = orgId,
                             InspectCommand = $"+sortie/plan {orgId}:{dId}",
-                            ActiveCommand = $"+sortie/active {dId}",
-                            DiscardCommand = $"+sortie/discard {dId}:{rev}",
-                            ActivateMiningCommand = $"+sortie/activate {dId}:{rev}=mining",
-                            ActivateCombatCommand = $"+sortie/activate {dId}:{rev}=combat",
-                            ActivateRecoveryCommand = $"+sortie/activate {dId}:{rev}=recovery"
+                            ActiveCommand = $"+sortie/active {orgId}:{dId}"
                         };
+                        draftMap[$"{orgId}:{dId}"] = lastDraft;
+                        continue;
+                    }
+
+                    var discard = TacSimEconomyParsers.RxSortieDiscardHint.Match(line);
+                    if (discard.Success)
+                    {
+                        if (lastDraft != null && discard.Groups[1].Value == $"{lastDraft.DraftId}:{lastDraft.Revision}")
+                            ownOrganizerId = lastDraft.OrganizerId;
                         continue;
                     }
 
@@ -4669,7 +4719,16 @@ namespace TacSim.UI
                         int.TryParse(ah.Groups[3].Value, out board.ActivationRev);
                         int.TryParse(ah.Groups[4].Value, out board.SourceDraftRev);
                         board.DutyLabel = ah.Groups[5].Value.Trim();
+                        rosterOwn = false;
+                        opOrganizerId = 0;
                         currentSlot = 0;
+                        continue;
+                    }
+
+                    var release = TacSimEconomyParsers.RxSortieDeactivateHint.Match(line);
+                    if (release.Success)
+                    {
+                        rosterOwn = release.Groups[1].Value == $"+sortie/deactivate {board.ActiveDraftId}:{board.ActivationRev}";
                         continue;
                     }
 
@@ -4682,6 +4741,9 @@ namespace TacSim.UI
                         int.TryParse(ph.Groups[2].Value, out board.ActivationRev);
                         int.TryParse(ph.Groups[3].Value, out board.SourceDraftRev);
                         board.DutyLabel = ph.Groups[4].Value.Trim();
+                        // The server runs the preflight of the player's own roster only.
+                        rosterOwn = true;
+                        opOrganizerId = 0;
                         currentSlot = 0;
                         continue;
                     }
@@ -4691,6 +4753,7 @@ namespace TacSim.UI
                     {
                         board.HasData = true;
                         board.ActiveState = oh.Groups[1].Value.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "open_op" : "ended_op";
+                        int.TryParse(oh.Groups[2].Value, out opOrganizerId);
                         int.TryParse(oh.Groups[3].Value, out board.ActiveDraftId);
                         int.TryParse(oh.Groups[4].Value, out board.ActivationRev);
                         int.TryParse(oh.Groups[5].Value, out board.SourceDraftRev);
@@ -4827,24 +4890,44 @@ namespace TacSim.UI
                 }
             }
 
-            foreach (var d in draftMap.Values) board.Drafts.Add(d);
+            foreach (var d in draftMap.Values)
+            {
+                board.Drafts.Add(d);
+                if (d.OrganizerId != ownOrganizerId) continue;
+                string own = $"{d.DraftId}:{d.Revision}";
+                d.DiscardCommand = $"+sortie/discard {own}";
+                d.ActivateMiningCommand = $"+sortie/activate {own}=mining";
+                d.ActivateCombatCommand = $"+sortie/activate {own}=combat";
+                d.ActivateRecoveryCommand = $"+sortie/activate {own}=recovery";
+            }
             board.Drafts.Sort((a, b) => a.DraftId.CompareTo(b.DraftId));
 
             if (board.ActiveDraftId > 0 && board.ActivationRev > 0)
             {
-                string fence = $"{board.ActiveDraftId}:{board.ActivationRev}";
-                board.PreflightCommand = $"+sortie/preflight {fence}";
-                board.LaunchAllCommand = $"+sortie/launch {fence}=all";
-                board.OperationCommand = $"+sortie/operation {fence}";
-                board.DeactivateCommand = $"+sortie/deactivate {fence}";
-                board.EndOperationCommand = $"+sortie/end {fence}";
+                // The server reads a reference with no organizer as the player's own.
+                string ownRef = $"{board.ActiveDraftId}:{board.ActivationRev}";
+                bool isOp = opOrganizerId > 0;
+                string fence = isOp ? $"{opOrganizerId}:{ownRef}" : ownRef;
+                bool own = isOp ? ownOrganizerId < 0 || ownOrganizerId == opOrganizerId : rosterOwn;
+                if (own)
+                {
+                    board.PreflightCommand = $"+sortie/preflight {ownRef}";
+                    board.LaunchAllCommand = $"+sortie/launch {fence}=all";
+                    board.DeactivateCommand = $"+sortie/deactivate {ownRef}";
+                    board.EndOperationCommand = $"+sortie/end {fence}";
+                }
+                // A closed roster has no release line; reading its operation changes nothing.
+                if (own || isOp || board.ActiveState == "closed")
+                    board.OperationCommand = $"+sortie/operation {fence}";
                 foreach (var s in slotMap.Values)
                 {
-                    if (s.ControllerKind == "npc" && string.IsNullOrEmpty(s.SeatCommand))
+                    if (!own) s.SeatCommand = string.Empty;
+                    else if (s.ControllerKind == "npc" && string.IsNullOrEmpty(s.SeatCommand))
                         s.SeatCommand = $"+sortie/seat {fence}={s.Slot}";
-                    s.LaunchCommand = $"+sortie/launch {fence}={s.Slot}";
-                    s.RecoverCommand = $"+sortie/recover {fence}={s.Slot}";
-                    s.CancelLaunchCommand = $"+sortie/cancel-launch {fence}={s.Slot}";
+                    s.LaunchCommand = own ? $"+sortie/launch {fence}={s.Slot}" : string.Empty;
+                    s.CancelLaunchCommand = own ? $"+sortie/cancel-launch {fence}={s.Slot}" : string.Empty;
+                    // A slot's operator may recover it too.
+                    s.RecoverCommand = own || isOp ? $"+sortie/recover {fence}={s.Slot}" : string.Empty;
                 }
             }
             foreach (var s in slotMap.Values) board.Slots.Add(s);
@@ -9762,7 +9845,7 @@ namespace TacSim.UI
             @"^Work point:\s+(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex RxSortieDiscardHint = new Regex(
+        internal static readonly Regex RxSortieDiscardHint = new Regex(
             @"^Discard:\s+\+sortie/discard\s+(\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -9786,7 +9869,7 @@ namespace TacSim.UI
             @"^Inspect launch:\s+(\+sortie/preflight\s+\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex RxSortieDeactivateHint = new Regex(
+        internal static readonly Regex RxSortieDeactivateHint = new Regex(
             @"^Release:\s+(\+sortie/deactivate\s+\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -9975,6 +10058,14 @@ namespace TacSim.UI
                     {
                         desk.PlansEmpty = false;
                         desk.InvitationsEmpty = false;
+                        // The lines after a draft's own row are that draft's: its work point, the organizer's
+                        // hints and the player's consent. What an earlier draft left would act on the wrong one.
+                        desk.WorkPointText = string.Empty;
+                        desk.EditableDraftRev = string.Empty;
+                        desk.AcceptFenceCommand = string.Empty;
+                        desk.ReadyFenceCommand = string.Empty;
+                        desk.DeclineFenceCommand = string.Empty;
+                        desk.ConsentDraftLabel = string.Empty;
                         string key = $"{mDraft.Groups[3].Value}:{mDraft.Groups[1].Value}";
                         if (!draftMap.ContainsKey(key)) draftOrder.Add(key);
                         draftMap[key] = new ParsedSortieDraftRow
@@ -10006,6 +10097,8 @@ namespace TacSim.UI
                     if (mFence.Success)
                     {
                         string verb = mFence.Groups[1].Value.ToLowerInvariant();
+                        string[] fence = mFence.Groups[2].Value.Split(':');
+                        desk.ConsentDraftLabel = $"Plan #{fence[1]}, revision {fence[2]}, organizer #{fence[0]}";
                         if (verb == "accept") desk.AcceptFenceCommand = $"+sortie/accept {mFence.Groups[2].Value}";
                         else if (verb == "ready") desk.ReadyFenceCommand = $"+sortie/ready {mFence.Groups[2].Value}";
                         else if (verb == "decline") desk.DeclineFenceCommand = $"+sortie/decline {mFence.Groups[2].Value}";
@@ -17259,6 +17352,11 @@ namespace TacSim.UI
                 AppendAutopilotLegCommands(plan.Commands, topCir.Outbound, topCir.DestPortId, includeConsumableFill);
                 AppendAutopilotLegCommands(plan.Commands, topCir.Backhaul, topCir.OriginPortId, false);
             }
+
+            string origin = chooseTri ? topTri.OriginPortId : topCir?.OriginPortId;
+            string sailFirst = plan.Commands.Count > 0 ? DepartureToBuyPort(sailingPlan, origin, origin) : null;
+            if (!string.IsNullOrEmpty(sailFirst))
+                plan.Commands.Insert(0, FormatSailingOrderLegCommand("depart", destPortId: sailFirst));
 
             plan.OrderCount = plan.Commands.Count;
             plan.SlotsShortfall = Math.Max(0, plan.OrderCount - remSlots);
@@ -37106,6 +37204,8 @@ namespace TacSim.UI
         public string AcceptFenceCommand = string.Empty;
         public string ReadyFenceCommand = string.Empty;
         public string DeclineFenceCommand = string.Empty;
+        /// <summary>The plan, its revision and its organizer that the three consent commands act on.</summary>
+        public string ConsentDraftLabel = string.Empty;
         public ParsedSortieActiveRoster ActiveRoster;
         public bool BilletsEmpty;
         public string DrivingStatusText = string.Empty;

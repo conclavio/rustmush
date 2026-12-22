@@ -12,7 +12,6 @@ import { resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
 import { gunFigures } from "./shipped-guns";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
 import { auditCorridorNetwork } from "./corridor-network-audit";
-import { simulateCorridorVoyages } from "./corridor-voyage-sim";
 import { auditPicketCast, auditProvingScenarios } from "./encounter-studio";
 import { auditGoodsCatalog, repairInvalidGoodMeasures } from "./goods-catalog-audit";
 import { analyzeGovernedHardware, analyzeHardwareRecipe, analyzeRelayNetwork } from "./hardware-relay-studio";
@@ -339,10 +338,6 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
     expect(arb.length).toBeGreaterThan(0);
     const badArb = arb.filter((r) => r.routeDays !== null && (!Number.isFinite(r.profitPerDayCr ?? 0) || r.routeDays <= 0));
     expect(badArb).toEqual([]);
-
-    const voy = simulateCorridorVoyages(laneDoc, goods, "dray");
-    expect(voy.legs.length).toBeGreaterThan(0);
-    expect(voy.unreachableLegCount).toBe(0);
 
     const outerDoc = readJson(path.join(CONTENT_DIR, "sky/outer_bodies.json"));
     const outerRep = analyzeOuterBodiesPack(outerDoc);

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Cut CS.1 — NPC Studio (Station Cast, Crew, Passengers, and Lore Pools)
   // (doc 34 §3, D-34-3, D-34-4, D-34-8, D-34-9).
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
@@ -11,11 +11,12 @@
     applyLorePoolToDoc,
     applyNpcModelToDoc,
     CREW_DUTIES,
-    type CrewDuty,
     duplicateNpcInDoc,
     extractLorePools,
     extractNpcModels,
     type LorePoolEditorModel,
+    newCrewTerms,
+    newPassengerTerms,
     nextUniqueEntryId,
     NPC_BOUNDS,
     type NpcEditorModel,
@@ -247,29 +248,8 @@
       tags: ["corridor_trade", "port_ceres"],
       lore: [],
       role,
-      crewTerms:
-        role === "crew"
-          ? {
-              schema: 1,
-              npc: entryId,
-              port: "ceres_port",
-              duties: ["recovery"],
-              fee_minor: 50_000,
-              daily_wage_minor: 2_500,
-            }
-          : null,
-      passengerTerms:
-        role === "passenger"
-          ? {
-              npc: entryId,
-              origin: "ceres_port",
-              destination: "stickney_port",
-              fare_minor: 45_000,
-              deadline_days: 14,
-              opening: "Looking for a berth to Stickney Yards before the next shift.",
-              settled: "Obliged for the lift, Captain.",
-            }
-          : null,
+      crewTerms: role === "crew" ? newCrewTerms(entryId) : null,
+      passengerTerms: role === "passenger" ? newPassengerTerms(entryId) : null,
     };
     commitNpc(model);
   }
@@ -340,20 +320,35 @@
     onStatus(`Removed lore pool ${activeLorePool.entryId}.`);
   }
 
+  /** What a `passenger` entry pays, in rising order: the writer keeps each at or above the one before. */
+  const FARE_FIELDS = [
+    { key: "opening_fare_minor", label: "Opening Fare Minor" },
+    { key: "max_fare_minor", label: "Highest Fare Minor (≥ Opening)" },
+    { key: "funding_minor", label: "Funds Minor (≥ Highest Fare)" },
+  ] as const;
+
+  /** The pack may hold a higher fare than the author typed, so the field shows the stored one. */
+  async function commitFare(
+    npc: NpcEditorModel,
+    key: (typeof FARE_FIELDS)[number]["key"],
+    input: HTMLInputElement,
+  ): Promise<void> {
+    commitNpc({
+      ...npc,
+      passengerTerms: { ...npc.passengerTerms!, [key]: Number(input.value) || 1 },
+    });
+    await tick();
+    const stored = npcOf(npc.entryId)?.passengerTerms?.[key];
+    if (stored !== undefined) input.value = String(stored);
+  }
+
   function switchNpcRole(
     npc: NpcEditorModel,
     nextRole: "station" | "crew" | "passenger",
   ): void {
     const next: NpcEditorModel = { ...npc, role: nextRole };
     if (nextRole === "crew") {
-      next.crewTerms = next.crewTerms ?? {
-        schema: 1,
-        npc: next.entryId,
-        port: "ceres_port",
-        duties: ["recovery"],
-        fee_minor: 50_000,
-        daily_wage_minor: 2_500,
-      };
+      next.crewTerms = next.crewTerms ?? newCrewTerms(next.entryId);
       if (!next.interfaces.includes("hire")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "passenger"), "hire"];
       }
@@ -361,15 +356,7 @@
         next.commandRefs = ["+crew"];
       }
     } else if (nextRole === "passenger") {
-      next.passengerTerms = next.passengerTerms ?? {
-        npc: next.entryId,
-        origin: "ceres_port",
-        destination: "stickney_port",
-        fare_minor: 45_000,
-        deadline_days: 14,
-        opening: "Looking for passage down the corridor.",
-        settled: "Safe berth and fair accounts, Captain.",
-      };
+      next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId);
       if (!next.interfaces.includes("passenger")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "hire"), "passenger"];
       }
@@ -382,7 +369,7 @@
     commitNpc(next);
   }
 
-  function toggleCrewDuty(npc: NpcEditorModel, duty: CrewDuty): void {
+  function toggleCrewDuty(npc: NpcEditorModel, duty: string): void {
     if (!npc.crewTerms) return;
     const has = npc.crewTerms.duties.includes(duty);
     const nextDuties = has
@@ -450,16 +437,16 @@
         onError(`The ${scope} draft came after ${askedEntryId ?? "its pack"} was closed, so it was dropped. Ask again.`);
         return;
       }
-      onStatus(
-        `Assisted ${scope} (${res.model}, prompt ${res.prompt_hash.slice(0, 8)}…)`,
-      );
-      if (!target) {
+      let base = target;
+      if (!base) {
         const patchObj = res.patch as Record<string, unknown>;
-        const slug =
+        let slug =
           typeof patchObj.slug === "string"
             ? patchObj.slug
             : `assisted_${npcs.length + 1}`;
-        const base: NpcEditorModel = {
+        // A draft of a new NPC never writes over one that is there.
+        if (npcOf(`npc.${slug}`)) slug = nextUniqueEntryId(documentJson, "npc", slug).slug;
+        base = {
           slug,
           entryId: `npc.${slug}`,
           name: slug,
@@ -485,11 +472,21 @@
           crewTerms: null,
           passengerTerms: null,
         };
-        commitNpc(applyAssistPatchToNpc(base, "full", res.patch));
-      } else {
-        // The author may be on another NPC of this pack by now, and stays there.
-        onChange(applyNpcModelToDoc(documentJson!, applyAssistPatchToNpc(target, scope, res.patch)));
       }
+      const drafted = applyAssistPatchToNpc(base, target ? scope : "full", res.patch, catalog.ports);
+      if (drafted === base) {
+        onError(`The ${scope} draft held nothing that this editor can use. Nothing was changed.`);
+        return;
+      }
+      if (target) {
+        // The author may be on another NPC of this pack by now, and stays there.
+        onChange(applyNpcModelToDoc(documentJson!, drafted));
+      } else {
+        commitNpc(drafted);
+      }
+      onStatus(
+        `Assisted ${scope} (${res.model}, prompt ${res.prompt_hash.slice(0, 8)}…)`,
+      );
     }
   }
 </script>
@@ -740,7 +737,7 @@
           Crew &amp; Passenger Contracts: {charterAudit.contractScore}% ({charterAudit.crewCount} crew · {charterAudit.passengerCount} passenger{charterAudit.passengerCount === 1 ? "" : "s"})
         </strong>
         <span class="cast-audit-meta">
-          Duties: {charterAudit.dutyCounts.mining ?? 0} mining · {charterAudit.dutyCounts.combat ?? 0} combat · {charterAudit.dutyCounts.recovery ?? 0} recovery
+          Duties: {charterAudit.dutyCounts.mining ?? 0} mining · {charterAudit.dutyCounts.combat ?? 0} combat · {charterAudit.dutyCounts.recovery ?? 0} recovery · {charterAudit.dutyCounts.technician ?? 0} technician
           {#if charterAudit.passengerCount > 0}
             · Passenger Funding: {charterAudit.totalPassengerFundingCr.toLocaleString()} cr
           {/if}
@@ -1264,10 +1261,10 @@
         {#if activeNpc.role === "crew" && activeNpc.crewTerms}
           {@const terms = activeNpc.crewTerms}
           <div class="terms-box">
-            <h5>Crew Hire Terms (<code>crew_for_hire.{activeNpc.slug}</code>, schema: 1)</h5>
+            <h5>Crew Hire Terms (<code>crew_offer</code>, schema: 1)</h5>
             <div class="duty-row">
               <span>Duties (D-34-4 fixed enum):</span>
-              {#each CREW_DUTIES as duty (duty)}
+              {#each new Set([...CREW_DUTIES, ...terms.duties]) as duty (duty)}
                 <label class="checkbox-field">
                   <input
                     type="checkbox"
@@ -1275,45 +1272,9 @@
                     onchange={() => toggleCrewDuty(activeNpc, duty)}
                   />
                   <code>{duty}</code>
+                  {#if !CREW_DUTIES.includes(duty)}(not a duty of the game){/if}
                 </label>
               {/each}
-            </div>
-            <div class="field-grid">
-              <label class="field-label">
-                <span>Sign-On Fee Minor ({(terms.fee_minor / 100).toFixed(0)} cr)</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="1000000000"
-                  value={terms.fee_minor}
-                  oninput={(e) =>
-                    commitNpc({
-                      ...activeNpc,
-                      crewTerms: {
-                        ...terms,
-                        fee_minor: Number((e.currentTarget as HTMLInputElement).value) || 1,
-                      },
-                    })}
-                />
-              </label>
-              <label class="field-label">
-                <span>Daily Wage Minor ({(terms.daily_wage_minor / 100).toFixed(0)} cr/day)</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="100000000"
-                  value={terms.daily_wage_minor}
-                  oninput={(e) =>
-                    commitNpc({
-                      ...activeNpc,
-                      crewTerms: {
-                        ...terms,
-                        daily_wage_minor:
-                          Number((e.currentTarget as HTMLInputElement).value) || 1,
-                      },
-                    })}
-                />
-              </label>
             </div>
           </div>
         {/if}
@@ -1360,41 +1321,18 @@
                   {/each}
                 </select>
               </label>
-              <label class="field-label">
-                <span>Fare Minor ({(pterms.fare_minor / 100).toFixed(0)} cr)</span>
-                <input
-                  type="number"
-                  min="1"
-                  value={pterms.fare_minor}
-                  oninput={(e) =>
-                    commitNpc({
-                      ...activeNpc,
-                      passengerTerms: {
-                        ...pterms,
-                        fare_minor:
-                          Number((e.currentTarget as HTMLInputElement).value) || 1,
-                      },
-                    })}
-                />
-              </label>
-              <label class="field-label">
-                <span>Deadline Days (1–365)</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="365"
-                  value={pterms.deadline_days}
-                  oninput={(e) =>
-                    commitNpc({
-                      ...activeNpc,
-                      passengerTerms: {
-                        ...pterms,
-                        deadline_days:
-                          Number((e.currentTarget as HTMLInputElement).value) || 14,
-                      },
-                    })}
-                />
-              </label>
+              {#each FARE_FIELDS as fare (fare.key)}
+                <label class="field-label">
+                  <span>{fare.label} ({(pterms[fare.key] / 100).toFixed(0)} cr)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100000000"
+                    value={pterms[fare.key]}
+                    onchange={(e) => void commitFare(activeNpc, fare.key, e.currentTarget)}
+                  />
+                </label>
+              {/each}
             </div>
           </div>
         {/if}

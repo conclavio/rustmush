@@ -144,8 +144,8 @@ function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
           window_duration_s: 3600,
           aging_s: 0,
         },
-        scandal_title: "",
-        scandal_summary: "",
+        scandal_title: "Delays",
+        scandal_summary: "Traffic waits.",
         retail: {
           version: 1,
           standard_minor: 500,
@@ -162,7 +162,7 @@ function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
             sovereign_minor: 1000,
             quote_secs: 0,
           },
-          governments: [],
+          governments: [{ port: "ceres_port", institution: "registry", government: "Freeport" }],
         },
       },
     },
@@ -771,5 +771,44 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const econRow = delta.rows.find((r) => r.domainId === "economy_supply");
     expect(econRow?.trend).toBe("regressed");
     expect(econRow?.newlyIntroducedCodes.length).toBeGreaterThan(0);
+  });
+
+  // B-196: the rollup checks a picket's pin against the doctrine that the workspace holds.
+  it("reports and heals a picket pin that a staged doctrine has left behind", () => {
+    const root = resolve(process.cwd(), "../crates/tacsim/content");
+    const cast = JSON.parse(readFileSync(resolve(root, "space/picket_cast.json"), "utf8")) as JsonValue;
+    const source = readFileSync(resolve(root, "minds/belt_raider.rhai"), "utf8");
+    const script = (text: string): JsonValue => ({ kind: "mind_script", repo_path: "minds/belt_raider.rhai", source: text });
+    const castFile = { id: "cast", repoPath: "space/picket_cast.json", baselineDoc: cast, currentDoc: cast };
+    const staged = [
+      castFile,
+      {
+        id: "mind",
+        repoPath: "minds/belt_raider.rhai",
+        baselineDoc: script(source),
+        currentDoc: script(`${source}\n// later\n`),
+      },
+    ];
+    const castRow = (files: WorkspaceQualityFileInput[]) =>
+      analyzeWorkspaceQualityRollup(files, null).rows.find((r) => r.id === "cast")!;
+
+    expect(castRow([castFile])).toMatchObject({
+      errorCount: 0,
+      nextAction: "Doctrine digest not checked: its script is not staged",
+    });
+    expect(castRow(staged)).toMatchObject({ errorCount: 1, autoFixableCount: 1, readyForRelease: false });
+    expect(analyzeWorkspaceQualityDelta(staged, null).regressedFileIds).toEqual(["cast"]);
+    expect(
+      auditWorkspaceExecutiveMatrixDelta(staged, null).rows.find((r) => r.domainId === "encounters_proving"),
+    ).toMatchObject({ trend: "regressed", newlyIntroducedCodes: ["ENCOUNTER_PACK_NOT_READY"] });
+
+    const healed = healWorkspaceStagedPacks(staged, null);
+    expect(healed.healedFiles.map((f) => [f.id, f.actionsCount])).toEqual([["cast", 1]]);
+    expect(healed.reportAfter.totalErrors).toBe(0);
+
+    // A clone or a batch hands over one file and names the rest: the doctrine among them counts too.
+    const beside = healWorkspaceStagedPacks([castFile], null, [staged[1]!.currentDoc]);
+    expect(beside.healedFiles.map((f) => [f.id, f.actionsCount])).toEqual([["cast", 1]]);
+    expect(beside.reportAfter.totalErrors).toBe(0);
   });
 });

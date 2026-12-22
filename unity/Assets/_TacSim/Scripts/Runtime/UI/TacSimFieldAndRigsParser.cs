@@ -31,7 +31,15 @@ namespace TacSim.UI
         public string FieldSite = string.Empty;
         public string MyPartyLetter = string.Empty;
         public int PartiesCount;
-        public bool FriendlyFireVoidPending;
+        /// <summary>How long a void offer stays open: ten IC minutes at 24 IC seconds a second (`VOID_WINDOW_IC_S`).</summary>
+        private const float VoidOfferSeconds = 25f;
+        private float _voidOfferUntil = -1f;
+
+        public bool FriendlyFireVoidPending
+        {
+            get => UnityEngine.Time.unscaledTime <= _voidOfferUntil;
+            set => _voidOfferUntil = value ? UnityEngine.Time.unscaledTime + VoidOfferSeconds : -1f;
+        }
         public string FriendlyFireAlert = string.Empty;
         public string FieldNotice = string.Empty;
         public readonly List<FieldPartyMarkEntry> PartyMarks = new List<FieldPartyMarkEntry>();

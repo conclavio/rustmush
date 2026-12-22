@@ -99,6 +99,9 @@ export interface NpcCatalogEntry {
   code_bound: boolean;
   code_bindings: string[];
   latched: boolean;
+  /** A traveler's authored route, when the server sends it. */
+  origin?: string;
+  destination?: string;
 }
 
 export interface LorePoolCatalogEntry {
