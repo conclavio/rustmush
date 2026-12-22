@@ -41,6 +41,7 @@
     buildBayFitCommand,
     buildBayReturnBaleCommand,
     buildBayScrapCommand,
+    buildBayBulkOrder,
     buildBaySelectiveOrderCommand,
     buildBayStowCommand,
     buildBayStripCommand,
@@ -1838,6 +1839,7 @@
   );
   const liveRefiningMargins = $derived(analyzeRefiningMargins(app.tacsim.trade));
   const liveCorridorTradeOpps = $derived(rankCorridorTradeOpportunities(app.tacsim.trade, 6));
+  const leavesOut = (order: { leftOut: string }): string => (order.leftOut ? ` · leaves out ${order.leftOut}` : "");
   const liveBayTriagePlan = $derived(
     buildBayTriagePlan(
       parsedBayReport,
@@ -2745,6 +2747,7 @@
   const effectiveBayInspectTarget = $derived(
     bayTargetOverrideDraft.trim() || bayHullTarget,
   );
+  const fullRepair = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget));
   const effectiveCoreFitTarget = $derived(
     coreFitTargetDraft.trim() || effectiveBayInspectTarget,
   );
@@ -8988,7 +8991,9 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => onCmd(`+bay/order ${effectiveBayInspectTarget}=all`)}
+                disabled={!fullRepair.command}
+                title={fullRepair.leftOut ? `Leaves out ${fullRepair.leftOut}` : "Order all the work"}
+                onclick={() => fullRepair.command && onCmd(fullRepair.command)}
               >
                 Full Repair
               </button>
@@ -27845,6 +27850,8 @@
             {#if parsedBayReport.hasReport}
               {@const bayTarget = parsedBayReport.hullRef ?? effectiveBayInspectTarget}
               {@const selectiveBayCmd = buildBaySelectiveOrderCommand(bayTarget, selectedBayWorkTokens)}
+              {@const fullService = buildBayBulkOrder(parsedBayReport, bayTarget)}
+              {@const rebuildReplace = buildBayBulkOrder(parsedBayReport, bayTarget, ["rebuild", "replace"])}
               {@const bayBerthCmd = buildBayBerthCommand(bayTarget)}
               {@const bayStowCmd = buildBayStowCommand(
                 bayTarget,
@@ -27982,7 +27989,7 @@
                           title="Select structural, armor, drive & reactor repairs"
                           onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.flightReady.tokens])}
                         >
-                          Flight-Ready ({liveBayTriagePlan.flightReady.jobCount} · {liveBayTriagePlan.flightReady.estimatedCostText})
+                          Flight-Ready ({liveBayTriagePlan.flightReady.jobCount} · {liveBayTriagePlan.flightReady.estimatedCostText}{leavesOut(liveBayTriagePlan.flightReady)})
                         </button>
                         <button
                           type="button"
@@ -27991,14 +27998,15 @@
                           title="Select weapons, mounts, ammo & sensor repairs"
                           onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.combatReady.tokens])}
                         >
-                          Combat-Ready ({liveBayTriagePlan.combatReady.jobCount} · {liveBayTriagePlan.combatReady.estimatedCostText})
+                          Combat-Ready ({liveBayTriagePlan.combatReady.jobCount} · {liveBayTriagePlan.combatReady.estimatedCostText}{leavesOut(liveBayTriagePlan.combatReady)})
                         </button>
                         <button
                           type="button"
                           class="ghost sm"
+                          disabled={liveBayTriagePlan.fullOverhaul.jobCount === 0}
                           onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.fullOverhaul.tokens])}
                         >
-                          All ({liveBayTriagePlan.fullOverhaul.jobCount} · {liveBayTriagePlan.fullOverhaul.estimatedCostText})
+                          All ({liveBayTriagePlan.fullOverhaul.jobCount} · {liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(liveBayTriagePlan.fullOverhaul)})
                         </button>
                         {#if selectedBayWorkTokens.length > 0}
                           <button type="button" class="ghost sm" onclick={() => (selectedBayWorkTokens = [])}>
@@ -28249,7 +28257,9 @@
                         <button
                           type="button"
                           class="ghost sm"
-                          onclick={() => onCmd(`+bay/order ${bayTarget}=rebuild,replace`)}
+                          disabled={!rebuildReplace.command}
+                          title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
+                          onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
                         >
                           Rebuild &amp; Replace
                         </button>
@@ -28258,9 +28268,14 @@
                     <button
                       type="button"
                       class="buybtn sm"
-                      onclick={() => onCmd(`+bay/order ${bayTarget}=all`)}
+                      disabled={!fullService.command}
+                      onclick={() => fullService.command && onCmd(fullService.command)}
                     >
-                      {parsedBayReport.allQuoteCost ? `Full Service (${parsedBayReport.allQuoteCost})` : "Full Service"}
+                      {#if fullService.leftOut}
+                        Full Service ({liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(fullService)})
+                      {:else}
+                        {parsedBayReport.allQuoteCost ? `Full Service (${parsedBayReport.allQuoteCost})` : "Full Service"}
+                      {/if}
                     </button>
                     <button
                       type="button"

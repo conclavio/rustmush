@@ -850,6 +850,7 @@ import {
   foldActiveContractsLines,
   foldActiveRosterLines,
   foldBayLines,
+  buildBayBulkOrder,
   foldCoopStatementLines,
   foldCoreLines,
   foldInventoryLotsLines,
@@ -3533,10 +3534,13 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(triage.flightReady.affordable).toBe(false);
     expect(triage.flightReady.shortfallMinor).toBe(5_000);
     expect(triage.flightReady.estimatedTimeText).toBe("5h30");
-    expect(triage.combatReady.jobCount).toBe(3);
+    expect(triage.combatReady.jobCount).toBe(2);
+    expect(triage.combatReady.estimatedCostMinor).toBe(35_000);
+    expect(triage.combatReady.leftOut).toBe("1 without a part in the stores");
     expect(triage.combatReady.tokens).toEqual(["autocannon", "pdc"]);
     expect(triage.combatReady.missingStorePartsCount).toBe(1);
-    expect(triage.fullOverhaul.jobCount).toBe(5);
+    expect(triage.fullOverhaul.jobCount).toBe(4);
+    expect(buildBayStripVsRepairPlan(bayReport, null).totalRepairCostMinor).toBe(190_000);
     expect(triage.selected.jobCount).toBe(2);
     expect(triage.selected.orderCommand).toBe("+bay/order #77=hull,reactor");
   });
@@ -3568,12 +3572,30 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       // The server refuses an order with the missing part, and one with two parts from its stores.
       const plan = buildBayTriagePlan(bay, 5_000_000, ["sight", "radar", "pdc"]);
       expect(plan.fullOverhaul.orderCommand).toBe("+bay/order #77=radar,autocannon");
+      expect(plan.fullOverhaul.jobCount).toBe(2);
+      expect(plan.fullOverhaul.estimatedCostMinor).toBe(40_000 + 900_000 + 15_000);
+      expect(plan.fullOverhaul.leftOut).toBe("1 without a part in the stores, 1 for a later order");
+      expect(buildBayBulkOrder(bay, "phoenix").command).toBe("+bay/order phoenix=radar,autocannon");
+      expect(buildBayBulkOrder(bay, "#77", ["rebuild", "replace"]).command).toBe("+bay/order #77=radar");
+      expect(buildBayBulkOrder(bay, "#78")).toEqual({ command: "+bay/order #78=all", leftOut: "" });
       expect(plan.selected.missingStorePartsCount).toBe(1);
       expect(plan.selected.laterStorePartsCount).toBe(1);
 
       const steps = buildRefitCashflowSequencer(bay, 5_000_000, "#77");
       expect(steps.maxAffordableOrderCommand).toBe("+bay/order #77=autocannon,pdc");
       expect(steps.blockedByPartCount).toBe(2);
+
+      // The refusal of an order is the same sentence, with no job above it and no indent.
+      const lines = [
+        "Phoenix (#77) stands in a workshop.",
+        "  replace sight                          400.00cr  4h00",
+        `    ${sentence}`,
+        "  rearm pdc                              150.00cr  0h30",
+      ];
+      expect(foldBayLines(lines, sentence)).toBeNull();
+      const refused = parseBayLines([...lines, sentence]);
+      expect(refused.quotedJobs.map((j) => j.storePartUnavailable)).toEqual([sentence, null]);
+      expect(buildBayTriagePlan(refused, 0).fullOverhaul.orderCommand).toBe("+bay/order #77=pdc");
     }
   });
 
