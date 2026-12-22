@@ -3112,8 +3112,31 @@ fn try_validate_encounter_table(
     None
 }
 
+/// Run one validator, and answer a panic inside it as a refusal. The release build traps arithmetic
+/// overflow and unwinds, so without this one odd number in a staff document stops the world.
+fn guarded<T>(
+    id: &str,
+    validator: impl FnOnce() -> Result<T, Vec<String>>,
+) -> Result<T, Vec<String>> {
+    // A validator only reads the world, so a caught panic leaves nothing half written.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(validator)).unwrap_or_else(|_| {
+        Err(vec![format!(
+            "{id}: the validator failed on a value in this document; look for a number far out of range"
+        )])
+    })
+}
+
 /// Core validation + signing logic shared by `Check` and `Publish`.
 fn validate_and_sign(
+    ctx: &Ctx<'_>,
+    id: &str,
+    content: Value,
+    live_check: bool,
+) -> Result<CheckedDocument, Vec<String>> {
+    guarded(id, || validate_document(ctx, id, content, live_check))
+}
+
+fn validate_document(
     ctx: &Ctx<'_>,
     id: &str,
     mut content: Value,
@@ -4816,6 +4839,41 @@ fn synthesize_quest_patch(scope: &str, brief: &str, _lower: &str, _context: &Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 53a, B-024: a panic in a validator must not reach the world task.
+    #[test]
+    fn a_panic_in_a_validator_is_a_refusal() -> Result<(), Box<dyn std::error::Error>> {
+        let cell = std::hint::black_box(i64::MAX);
+        let answer = guarded("field/raiders.json", || {
+            Ok(cell.checked_add(1).expect("the sum fits"))
+        });
+        check!(answer.is_err_and(|refusals| {
+            refusals.len() == 1 && refusals[0].starts_with("field/raiders.json: ")
+        }));
+
+        with_staff_studio_ctx(|ctx| {
+            let mut raiders: Value =
+                serde_json::from_str(include_str!("../content/field/raiders.json"))?;
+            let carrier = raiders
+                .pointer_mut("/raiders/0/carrier")
+                .and_then(Value::as_object_mut)
+                .ok_or("a raider's carrier")?;
+            carrier.insert("cell".to_owned(), json!([i64::MAX, 0]));
+            carrier.insert("ramp".to_owned(), json!([i64::MIN, 0]));
+            let request = InvokeRequest::ContentStudio(ContentStudioRequest::Check {
+                id: "field/raiders.json".to_owned(),
+                content: raiders,
+                live_check: true,
+            });
+            let InvokeResult::ContentStudio(ContentStudioResponse::Checked { refusals, .. }) =
+                dispatch(ctx, &request)
+            else {
+                return Err("expected Checked".into());
+            };
+            check_eq!(refusals.len(), 1);
+            Ok(())
+        })
+    }
 
     #[test]
     fn shipped_documents_parse_and_roundtrip_through_studio_check()
