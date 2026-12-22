@@ -1,7 +1,12 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   ContentWorkspace,
+  OFFLINE_TEXT_OF_JS,
   buildOfflinePrBundle,
   buildPreflightPrFilesAsync,
   buildStagedPrFiles,
@@ -16,6 +21,7 @@ import {
   submitContentPr,
   verifyPrFilePayloads,
 } from "./workspace-pr";
+import { buildWorkspaceReleaseDossier } from "./release-dossier";
 
 describe("Content Studio multi-file workspace & PR coordinator", () => {
   it("computes unified line diffs with accurate added/removed counts", () => {
@@ -75,6 +81,39 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(bundle.applyScript).toContain("git checkout -b 'content-studio/ceres-trade-update' 'main'");
     expect(bundle.applyScript).toContain("gh pr create");
     expect(fullRepoPath("crates/mush-pixel/looks/dray.json")).toBe("crates/mush-pixel/looks/dray.json");
+  });
+
+  it("53a B-216: both offline scripts keep an old version as the checkout has it", () => {
+    const at = "crates/tacsim/content/lane/floats.json";
+    const shipped = '{ "manifest": { "version": 1, "id": "tacsim.lane.floats" },\n  "entries": { "speed": 10.0 } }\n';
+    const ws = new ContentWorkspace();
+    const base = JSON.parse(shipped) as JsonValue;
+    const next = { manifest: { version: 2, id: "tacsim.lane.floats" }, entries: { speed: 11 } };
+    ws.stageEdit("tacsim.lane.floats", "lane/floats.json", base, next, 1);
+    ws.setPreserveHistorical("tacsim.lane.floats", true);
+    const { bundleJson, applyScript } = buildOfflinePrBundle(ws.buildPrFiles(), {
+      branchSlug: "x", title: "x", body: "", baseBranch: "main",
+    });
+    const inline = /^node -e "([^"]*)"$/m.exec(applyScript)?.[1] ?? "";
+    // The shell reads these inside double quotes.
+    expect(inline).not.toMatch(/[$`\\]|!/);
+    const { offlineApplyScript } = buildWorkspaceReleaseDossier([ws.get("tacsim.lane.floats")!]);
+    for (const [name, script] of [["bundle.cjs", inline], ["apply.mjs", offlineApplyScript]] as const) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-offline-"));
+      try {
+        fs.mkdirSync(path.join(dir, path.dirname(at)), { recursive: true });
+        fs.writeFileSync(path.join(dir, at), shipped);
+        fs.writeFileSync(path.join(dir, "content-studio-pr-bundle.json"), bundleJson);
+        fs.writeFileSync(path.join(dir, name), script);
+        execFileSync(process.execPath, [name], { cwd: dir });
+        expect(fs.readFileSync(path.join(dir, at.replace(".json", "-v1.json")), "utf8"), name).toBe(shipped);
+        expect(JSON.parse(fs.readFileSync(path.join(dir, at), "utf8")), name).toEqual(next);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    const twin = "../../../../unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimReleaseDossierModel.cs";
+    expect(fs.readFileSync(new URL(twin, import.meta.url), "utf8")).toContain(`"${OFFLINE_TEXT_OF_JS}"`);
   });
 
   it("53a B-225: says that a branch was pushed when no pull request was opened", () => {

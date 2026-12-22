@@ -15,6 +15,7 @@
     buildCombinedUnifiedDiff,
     buildNewPackRegistrationSummary,
     buildOfflinePrBundle,
+    OFFLINE_WHOLE_FILES_NOTE,
     buildPreflightPrFilesAsync,
     buildStagedPrFiles,
     computeUnifiedDiff,
@@ -691,7 +692,7 @@
     if (res.data.base_branch) baseBranch = res.data.base_branch;
     localNotice = res.data.enabled
       ? `Source tree connected (${res.data.base_branch} @ ${res.data.head_sha ?? "HEAD"}, push=${res.data.push_enabled ? "on" : "local-branch"}).`
-      : "Server source-tree PR coordinator is disabled; use Offline PR Bundle below.";
+      : `Server source-tree PR coordinator is disabled; use Download PR Bundle. ${OFFLINE_WHOLE_FILES_NOTE}`;
   }
 
   async function runPrSubmission(dryRun: boolean): Promise<void> {
@@ -756,7 +757,7 @@
     a.download = "content-studio-pr-bundle.json";
     a.click();
     URL.revokeObjectURL(url);
-    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)).`;
+    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)). ${OFFLINE_WHOLE_FILES_NOTE}`;
   }
 
   async function copyApplyCommands(): Promise<void> {
@@ -772,7 +773,7 @@
       try {
         await navigator.clipboard.writeText(applyScript);
         localError = "";
-        localNotice = "Copied git branch + gh pr create commands to clipboard.";
+        localNotice = `Copied git branch + gh pr create commands to clipboard. ${OFFLINE_WHOLE_FILES_NOTE}`;
       } catch (err) {
         localError =
           err instanceof Error
@@ -1172,7 +1173,7 @@
           onclick={() =>
             void copyTextToClipboard(
               releaseDossier.offlineApplyScript,
-              "Copied Offline Apply Script (.mjs) to clipboard.",
+              `Copied Offline Apply Script (.mjs) to clipboard. ${OFFLINE_WHOLE_FILES_NOTE}`,
             )}
         >
           Copy Offline Apply Script (.mjs)

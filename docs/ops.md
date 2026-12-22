@@ -3722,6 +3722,11 @@ The `notes` of the reply say where that has an effect on the author:
 
 An old version that the author keeps (`-vN`) is a copy of the file on the base branch, byte for byte.
 
+**Without the service, files are written whole.** The bundle that a client gives out, and the scripts that
+apply it, hold what the studio sent. So a small edit makes a large diff there, in the studio's own layout. Only
+a file with the same values as one in the checkout keeps its text. The web client's scripts do that for a kept
+`-vN`, and it holds only when the checkout has the version that the author started from.
+
 **When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`
 says what went wrong, and `next_command` is the `gh pr create` that is left to run.
 

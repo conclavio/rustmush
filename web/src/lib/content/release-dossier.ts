@@ -6,6 +6,7 @@
 // Notes Markdown, and self-contained offline Node.js apply script.
 import type { CatalogData, PackSummary } from "./store";
 import {
+  OFFLINE_TEXT_OF_JS,
   buildStagedPrFiles,
   type PreflightContentPrResponse,
   type StagedWorkspaceFile,
@@ -159,6 +160,9 @@ function buildOfflineApplyScript(
     '  return hash.toString(16).padStart(8, "0");',
     "}",
     "",
+    "// A file that repeats the values of one in this checkout takes its text.",
+    OFFLINE_TEXT_OF_JS,
+    "",
     "for (const f of FILES) {",
     "  const actual = fnv1a32Hex(f.content);",
     "  if (actual !== f.fnv1a32) {",
@@ -166,8 +170,9 @@ function buildOfflineApplyScript(
     "  }",
     "  const abs = path.resolve(process.cwd(), f.path);",
     "  fs.mkdirSync(path.dirname(abs), { recursive: true });",
-    '  fs.writeFileSync(abs, f.content, "utf8");',
-    "  console.log(`Wrote ${f.path} (${enc.encode(f.content).length} B, fnv1a32=${actual})`);",
+    "  const text = textOf(f);",
+    '  fs.writeFileSync(abs, text, "utf8");',
+    "  console.log(`Wrote ${f.path} (${enc.encode(text).length} B, fnv1a32=${fnv1a32Hex(text)})`);",
     "}",
     'console.log(`Applied ${FILES.length} file(s) for branch "${BRANCH_SLUG}" (${TITLE}).`);',
   ];

@@ -87,6 +87,13 @@ namespace TacSim.UI
             public bool IsHistoricalSnapshot;
         }
 
+        /// <summary>
+        /// JavaScript that gives what to write for an entry of FILES: the text of a file in the checkout with
+        /// the same values, or what the studio sent. The same text as web `OFFLINE_TEXT_OF_JS`.
+        /// </summary>
+        public const string OfflineTextOfJs =
+            "const sorted=(k,v)=>v&&typeof v==='object'&&Array.isArray(v)===false?Object.fromEntries(Object.keys(v).sort().map(n=>[n,v[n]])):v,reading=t=>{try{return JSON.stringify(JSON.parse(t),sorted)}catch{return t}},here=new Map(FILES.filter(f=>fs.existsSync(f.path)).map(f=>fs.readFileSync(f.path,'utf8')).map(t=>[reading(t),t])),textOf=f=>here.get(reading(f.content))??f.content;";
+
         private static string BuildOfflineApplyScript(string title, string branchSlug, List<WireEntry> wireFiles)
         {
             var payloadArr = JsonNode.NewArray();
@@ -117,6 +124,8 @@ namespace TacSim.UI
             sb.Append("  }\n");
             sb.Append("  return hash.toString(16).padStart(8, \"0\");\n");
             sb.Append("}\n\n");
+            sb.Append("// A file that repeats the values of one in this checkout takes its text.\n");
+            sb.Append(OfflineTextOfJs).Append("\n\n");
             sb.Append("for (const f of FILES) {\n");
             sb.Append("  const actual = fnv1a32Hex(f.content);\n");
             sb.Append("  if (actual !== f.fnv1a32) {\n");
@@ -124,8 +133,9 @@ namespace TacSim.UI
             sb.Append("  }\n");
             sb.Append("  const abs = path.resolve(process.cwd(), f.path);\n");
             sb.Append("  fs.mkdirSync(path.dirname(abs), { recursive: true });\n");
-            sb.Append("  fs.writeFileSync(abs, f.content, \"utf8\");\n");
-            sb.Append("  console.log(`Wrote ${f.path} (${enc.encode(f.content).length} B, fnv1a32=${actual})`);\n");
+            sb.Append("  const text = textOf(f);\n");
+            sb.Append("  fs.writeFileSync(abs, text, \"utf8\");\n");
+            sb.Append("  console.log(`Wrote ${f.path} (${enc.encode(text).length} B, fnv1a32=${fnv1a32Hex(text)})`);\n");
             sb.Append("}\n");
             sb.Append("console.log(`Applied ${FILES.length} file(s) for branch \"${BRANCH_SLUG}\" (${TITLE}).`);\n");
             return sb.ToString();
