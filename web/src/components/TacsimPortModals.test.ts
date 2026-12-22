@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
+import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
 
 function makeApp(
@@ -69,6 +70,10 @@ function makeApp(
     },
   } as unknown as GameApp;
 }
+
+afterEach(() => {
+  featureSwitches.tradeLoops = false;
+});
 
 describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", () => {
   it("renders live empty-hold readiness inside Co-op Desk for Step 5 refit", () => {
@@ -6246,6 +6251,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   });
 
   it("Wave MP: Multi-Port Bulletin Spread Matrix finds two-leg Round-Trip Trade Loops (A -> B -> A) and queues both legs", async () => {
+    // Trade loops ship switched off (53a B-002); this keeps the finder working for unit CL.7.
+    featureSwitches.tradeLoops = true;
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade", {
@@ -7423,6 +7430,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r1.unmount();
 
     // 2. B-64: Round-trip loop starting at another port disables Queue Round-Trip button
+    featureSwitches.tradeLoops = true;
     const app2 = makeApp(quests, "trade");
     app2.tacsim.trade = {
       ...app2.tacsim.trade,

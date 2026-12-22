@@ -107,7 +107,7 @@ namespace TacSim.Tests
                 var panels = hud.EconomyPanels;
                 panels.IngestTabEchoLines(TradeTerminalTab.Jobs, JobBoardEchoLines);
                 panels.SetProfitAdvisorOpen(true);
-                panels.SetPreflightTargetForTests("stickney", true);
+                panels.SetPreflightTargetForTests("stickney");
 
                 Assert.IsNotNull(panels.LatestOptimalCargoMix);
                 Assert.IsNotNull(panels.LatestJobAndTradeStack);

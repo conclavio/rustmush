@@ -3740,6 +3740,8 @@ namespace TacSim.Tests
         public void WaveMP_MultiPortBulletinTwoLegRoundTripTradeLoopFinderAndQueuer()
         {
             var rootGo = new GameObject("WaveMPRoundTripLoopTestRoot");
+            // Trade loops ship switched off (53a B-002); this keeps the finder working for unit CL.7.
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
@@ -3815,6 +3817,7 @@ namespace TacSim.Tests
             }
             finally
             {
+                TacSimFeatureSwitches.SetTradeLoopsForTests(false);
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
@@ -6672,6 +6675,7 @@ namespace TacSim.Tests
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.part.weapon.cannon_105", 2, 10000, "stickney", 20000).Count);
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.hull_kit.dray", 1, 100000, "stickney", 200000).Count);
             var rootGo = new GameObject("ReviewB64Root");
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
@@ -6706,6 +6710,7 @@ namespace TacSim.Tests
             }
             finally
             {
+                TacSimFeatureSwitches.SetTradeLoopsForTests(false);
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
 

@@ -115,6 +115,7 @@
   let armedPartyAction = $state("");
   // Review B-206: 2-click safety confirmation for lethal `+field/fire`.
   let armedFieldFire = $state(false);
+  let armedRelayStockIssue = $state(false);
   let actionHint = $state("");
 
   const squad = $derived(app.tacsim.squadAndLog);
@@ -190,6 +191,7 @@
     armedLeaveTenancyId = "";
     armedPartyAction = "";
     armedFieldFire = false;
+    armedRelayStockIssue = false;
     refreshCurrentTab(tab, false);
   }
 
@@ -210,6 +212,17 @@
     // the server pushes `FIELD_OPENED`/`VOID_OFFERED` unsolicited and expires a friendly-fire
     // void offer on the very next command.
     onCmd(cmd);
+  }
+
+  // The foundry issues its starting blanks once, so the button that spends them asks first.
+  function handleIssueRelayStock(): void {
+    if (!armedRelayStockIssue) {
+      armedRelayStockIssue = true;
+      actionHint = "The foundry issues its starting blanks once. Click Confirm Issue to proceed.";
+      return;
+    }
+    armedRelayStockIssue = false;
+    runAndRefresh(buildRelayPairStockCommand(), "relay", "");
   }
 
   function handleLeaveParty(partyId: string): void {
@@ -329,6 +342,7 @@
           armedPartyAction = "";
           armedLeaveTenancyId = "";
           armedFieldFire = false;
+          armedRelayStockIssue = false;
           refreshCurrentTab(activeTab, true);
         }}
       >
@@ -879,9 +893,9 @@
             <button
               type="button"
               class="sq-btn"
-              onclick={() => runAndRefresh(buildRelayPairStockCommand(), "relay", "")}
+              onclick={handleIssueRelayStock}
             >
-              Issue Stock
+              {armedRelayStockIssue ? "Confirm Issue" : "Issue Stock"}
             </button>
             <button
               type="button"

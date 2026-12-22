@@ -59,7 +59,7 @@ namespace TacSim.Tests
             Assert.AreEqual(340, relay.RetailPriorityDispatchesToPayback);
             Assert.AreEqual("pair_bom_funded", relay.Status);
             Assert.AreEqual("+relaypair", relay.RelayPairCommand);
-            Assert.AreEqual("+relaypair/stock", relay.RelayStockCommand);
+            Assert.AreEqual("+relaypair", relay.RelayStockCommand);
             Assert.AreEqual("+relayfleet", relay.RelayFleetCommand);
         }
 
@@ -111,8 +111,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pax_berth_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pax_berth_stores", string.Empty));
 
-                Assert.Contains("+relaypair", emitted);
-                Assert.Contains("+relaypair/stock", emitted);
+                Assert.AreEqual(2, emitted.FindAll(c => c == "+relaypair").Count, "The pair and stock buttons both read.");
+                Assert.IsFalse(emitted.Contains("+relaypair/stock"));
                 Assert.Contains("+relayfleet", emitted);
                 Assert.Contains("+passage", emitted);
                 Assert.Contains("+ship", emitted);

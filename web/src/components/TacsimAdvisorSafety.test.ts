@@ -1,0 +1,248 @@
+// @vitest-environment jsdom
+
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import TacsimPortModals from "./TacsimPortModals.svelte";
+import type { GameApp } from "$lib/game.svelte";
+import { QuestsStore } from "$lib/stores/quests.svelte";
+import { featureSwitches } from "$lib/tacsim/featureSwitches";
+import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
+import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
+
+const quote = (
+  portId: string,
+  portName: string,
+  side: { ask?: number; bid?: number },
+  isCurrentPort: boolean,
+) => ({
+  venue: portId,
+  portId,
+  portName,
+  bestAskMinor: side.ask ?? null,
+  bestAskText: null,
+  askQty: side.ask ? 25 : 0,
+  bestBidMinor: side.bid ?? null,
+  bestBidText: null,
+  bidQty: side.bid ? 25 : 0,
+  isCurrentPort,
+});
+
+/** Ceres, Stickney and Luna with quotes that every loop finder turns into a paying loop. */
+function makeApp(): GameApp {
+  return {
+    quests: new QuestsStore(),
+    tacsim: {
+      activeModal: "trade",
+      coopSuggestedHull: "Starling",
+      activeHullRef: "#99",
+      selectedDestination: "stickney",
+      selectedQtyPreset: 1,
+      goodsById: buildFallbackGoodsTable(),
+      marketHistoryLines: [],
+      sailingOrderLines: [],
+      coopStatementLines: [],
+      activeRosterLines: [],
+      activeContractLines: [],
+      personalMarketLines: [],
+      bayReportLines: [],
+      coreDeskLines: [],
+      accountStandingLines: [],
+      sortieBoardLines: [],
+      pilotConditionLines: [],
+      modalLog: [],
+      focusedNpc: null,
+      detailModal: null,
+      ambient: { ownHullName: "Starling", hullName: "Starling", simSlots: [] },
+      trade: {
+        venueId: "ceres",
+        portName: "Ceres Freeport",
+        venueLabel: "Ceres",
+        hullId: "#99",
+        creditsText: "50,000.00cr",
+        creditsMinor: 5_000_000,
+        // Full tanks and lockers: the old preflight card cleared this ship to depart.
+        stowage: {
+          cargoKg: 0,
+          cargoMaxKg: 100_000,
+          cargoL: 0,
+          cargoMaxL: 120_000,
+          propellantKg: 80_000,
+          propellantMaxKg: 80_000,
+          provisionsCrewDays: 120,
+          provisionsMaxCrewDays: 120,
+          cargoLines: [],
+        },
+        asks: [
+          { listingId: 1, goodId: "metals", itemName: "Metals", quantity: 25, unitPriceMinor: 20_000, funded: true },
+        ],
+        bids: [],
+        marketBulletins: {
+          publishedIcDay: 39,
+          publishedIcSecs: 3_369_600,
+          ageIcHours: 1,
+          cadence: "daily",
+          byGood: {
+            metals: [
+              quote("ceres", "Ceres Freeport", { ask: 20_000 }, true),
+              quote("stickney", "Stickney Yards", { bid: 90_000 }, false),
+            ],
+            industrial_parts: [
+              quote("stickney", "Stickney Yards", { ask: 40_000 }, false),
+              quote("ceres", "Ceres Freeport", { bid: 155_000 }, true),
+              quote("luna", "Aitken Highport", { bid: 150_000 }, false),
+            ],
+            structural_alloys: [
+              quote("luna", "Aitken Highport", { ask: 30_000 }, false),
+              quote("ceres", "Ceres Freeport", { bid: 120_000 }, true),
+            ],
+          },
+        },
+        hasMore: false,
+        nextAfterId: null,
+        simulator: null,
+      },
+      closeModal: vi.fn(),
+      requestPortTrade: vi.fn(),
+      batchDispatcher: new SequentialBatchDispatcher(),
+      notifyBatchReceipt(): boolean {
+        return (this as { batchDispatcher: SequentialBatchDispatcher }).batchDispatcher.onReceipt();
+      },
+    },
+  } as unknown as GameApp;
+}
+
+async function openAdvisor(onCmd = vi.fn()): Promise<ReturnType<typeof vi.fn>> {
+  render(TacsimPortModals, { props: { app: makeApp(), onCmd } });
+  await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+  onCmd.mockClear();
+  return onCmd;
+}
+
+const LOOP_CARDS = [
+  "round-trip net profit circuits",
+  /^triangle loop /,
+  "multi leg trade loop autopilot sequencer",
+];
+const LOOP_BUTTONS = /Queue Loop|Queue Round-Trip|Plot Circuit|Quote Leg 1/;
+
+afterEach(() => {
+  featureSwitches.tradeLoops = false;
+});
+
+describe("trade loops stay hidden until the server sends real routes (B-002)", () => {
+  it("is switched off as shipped", () => {
+    expect(featureSwitches.tradeLoops).toBe(false);
+  });
+
+  it("shows no loop card in the advisor, and the same port data shows them all when switched on", async () => {
+    await openAdvisor();
+    for (const label of LOOP_CARDS) expect(screen.queryAllByLabelText(label)).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: LOOP_BUTTONS })).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/Trade Loop Finder|Loop Autopilot|Round-Trip Net Profit|top circuit/i);
+    document.body.innerHTML = "";
+
+    featureSwitches.tradeLoops = true;
+    await openAdvisor();
+    for (const label of LOOP_CARDS) expect(screen.queryAllByLabelText(label).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /^Queue Loop/ })).toBeTruthy();
+  }, 60_000);
+
+  it("shows no round-trip banner over the bulletin spreads", async () => {
+    render(TacsimPortModals, { props: { app: makeApp(), onCmd: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: /^Spreads \(/ }));
+    expect(screen.getByLabelText("multi-port bulletin spread matrix")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: "best round-trip trade loop" })).toBeNull();
+    expect(screen.queryAllByRole("button", { name: LOOP_BUTTONS })).toHaveLength(0);
+  });
+
+  it("does not advise a permanent refit against freight it did not price", async () => {
+    await openAdvisor();
+    const card = screen.getByLabelText("hull variant refit drydock economics");
+    expect(card.textContent).not.toMatch(/Freight Loop|Switch to|Optimal/);
+  });
+});
+
+describe("the voyage preflight clears nothing (B-027)", () => {
+  it("points a fully supplied ship at +ship/plan and shows no green status", async () => {
+    const onCmd = await openAdvisor();
+    const card = screen.getByLabelText("voyage preflight supply checklist");
+    expect(card.textContent).not.toMatch(/Cleared|Ready/i);
+    expect(card.textContent).toContain("Run +ship/plan stickney for the true burn");
+    expect(card.querySelector('[data-tone="ok"]')).toBeNull();
+    await fireEvent.click(within(card).getByRole("button", { name: "Plot Departure" }));
+    expect(onCmd.mock.calls).toEqual([["+ship/plan stickney"]]);
+  });
+});
+
+/**
+ * Commands the server answers without writing. Read off each handler in `crates/`: a bare verb is
+ * its status or list, and the forms with an argument print a price, a book or a plan.
+ */
+const READS = new RegExp(
+  "^(?:" +
+    [
+      "@account/list",
+      "\\+(?:chart(?:/ground)?|claim(?:/list)?|coop(?:/statement)?|core(?:/offers)?|credit|debts|enduser/show)",
+      "\\+(?:law|license|locker|market(?:/(?:list|mine|orders|jobs|vendors))?|minds|passage|quest)",
+      "\\+(?:relayfleet|relaypair|salvage|ship(?:/(?:mind|orders))?|survey|territory|tv|works|yard)",
+      "\\+sortie/(?:condition|contract|crew|plans)",
+      "\\+bay(?:/quote)? \\S+",
+      "\\+ship/plan \\S+",
+      "\\+market/depth \\S+",
+      "\\+(?:works|yard)/quote \\S+",
+    ].join("|") +
+    ")$",
+);
+
+describe("nothing named for a check can write (B-028)", () => {
+  it("rejects the commands that write", () => {
+    for (const cmd of ["+relaypair/stock", "+relayfleet/fund", "+claim/renew a B go", "+coop/buyout", "+license/buy go"]) {
+      expect(cmd).not.toMatch(READS);
+    }
+  });
+
+  it("gives every check and stock field a reading command", () => {
+    const dir = resolve(process.cwd(), "src/lib/tacsim");
+    const bad: string[] = [];
+    let seen = 0;
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
+      const src = readFileSync(resolve(dir, file), "utf8");
+      const constants = new Map(
+        [...src.matchAll(/^(?:export )?const (\w+) = ("[^"]*");/gm)].map((m) => [m[1]!, m[2]!]),
+      );
+      const field = /\b(check\w*Command|\w*[sS]tockCommand):(?! *string\b) *([^,\n]+)/g;
+      for (const [, name, value] of src.matchAll(field)) {
+        seen += 1;
+        // A constant is followed to its text; a template counts by its fixed part.
+        const named = constants.get(value!) ?? value!;
+        const texts = [...named.matchAll(/"([^"]*)"|`([^`]*)`/g)].map((m) =>
+          (m[1] ?? m[2]!).replace(/\$\{[^}]*\}/g, "x"),
+        );
+        if (texts.length === 0 && named !== "null") bad.push(`${file} ${name}: ${value}`);
+        for (const text of texts) if (!READS.test(text)) bad.push(`${file} ${name}: ${text}`);
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(seen).toBeGreaterThan(1_000);
+  });
+
+  it("sends only reading commands from the advisor's check and stock buttons", async () => {
+    const onCmd = await openAdvisor();
+    const buttons = screen
+      .getAllByRole("button")
+      .filter((b) => /\bcheck\b|\bstock$/i.test((b.textContent ?? "").trim()));
+    const stock = buttons.filter((b) => /^(?:Relay|Foundry) Stock$/.test((b.textContent ?? "").trim()));
+    expect(stock).toHaveLength(6);
+    for (const b of buttons) await fireEvent.click(b);
+    const sent = onCmd.mock.calls.map((c) => String(c[0]));
+    expect(sent.filter((c) => !READS.test(c))).toEqual([]);
+    onCmd.mockClear();
+    for (const b of stock) await fireEvent.click(b);
+    expect(onCmd.mock.calls.map((c) => c[0])).toEqual(Array(6).fill("+relaypair"));
+  }, 60_000);
+});

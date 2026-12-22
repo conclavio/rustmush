@@ -16324,37 +16324,21 @@ export function buildMarketMakerSpreadAdvisor(
 
 // ── Wave OX: Voyage Pre-Flight Fuel/Provisions Readiness Checklist & Debt Solvency Paydown Planner ──
 
-export type VoyagePreflightStatus = "ready" | "needs_supplies" | "needs_repair" | "short_credits";
+export type VoyagePreflightStatus = "plan_required" | "needs_repair";
 
 export interface VoyagePreflightChecklist {
   originPortId: string;
   destPortId: string;
   destPortName: string;
-  roundTripReserve: boolean;
-  crewCount: number;
-  estTransitDays: number;
   havePropellantTonnes: number;
   maxPropellantTonnes: number;
-  requiredPropellantTonnes: number;
-  missingPropellantTonnes: number;
-  propellantAskListingId: number | null;
-  propellantTopUpCostMinor: number;
-  propellantQuoteCommand: string | null;
   haveProvisionsDays: number;
   maxProvisionsDays: number;
-  requiredProvisionsDays: number;
-  missingProvisionsDays: number;
-  provisionsAskListingId: number | null;
-  provisionsTopUpCostMinor: number;
-  provisionsQuoteCommand: string | null;
-  totalTopUpCostMinor: number;
-  creditsMinor: number;
-  affordable: boolean;
-  creditShortfallMinor: number;
   hullDamaged: boolean;
   ordnanceShort: boolean;
   status: VoyagePreflightStatus;
   statusLabel: string;
+  advisoryNote: string;
   plotRouteCommand: string | null;
   inspectBayCommand: string | null;
   rearmBayCommand: string | null;
@@ -16405,119 +16389,40 @@ const PREFLIGHT_DEST_LABELS: Readonly<Record<string, string>> = {
   isidis: "Isidis Drop",
 };
 
+/**
+ * What the ship carries and what the bay reports. The client holds no true burn for a passage, so
+ * this never says a ship is ready to leave: `+ship/plan` prints the server's figures (53a B-027).
+ */
 export function buildVoyagePreflightChecklist(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   destPortId: string | null | undefined,
   bay?: ParsedBayReport | null,
-  crewCount = 1,
-  roundTripReserve = true,
   fallbackHullRef?: string | null,
 ): VoyagePreflightChecklist {
   const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
   const rawDest = normalizeCorridorHubId(destPortId);
   const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
-  const destPortName = PREFLIGHT_DEST_LABELS[destHub] ?? destHub;
-  const safeCrew = Math.max(1, Math.min(16, Math.trunc(crewCount || 1)));
-  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
-
-  const profile = estimateRoundTripFlightProfile(originHub, destHub);
-  const estTransitDays = roundTripReserve
-    ? profile.roundTripDays
-    : Math.max(1, Math.ceil(profile.roundTripDays / 2));
-  const requiredPropellantTonnes = roundTripReserve
-    ? profile.propTonnes
-    : Math.max(1, Math.ceil(profile.propTonnes / 2));
-  const requiredProvisionsDays = estTransitDays * safeCrew;
-
-  const havePropellantTonnes = Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1_000));
-  const maxPropellantTonnes = Math.max(1, Math.floor((trade?.stowage?.propellantMaxKg ?? 80_000) / 1_000));
-  const missingPropellantTonnes = Math.max(0, requiredPropellantTonnes - havePropellantTonnes);
-
-  const haveProvisionsDays = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
-  const maxProvisionsDays = Math.max(1, Math.trunc(trade?.stowage?.provisionsMaxCrewDays ?? 120));
-  const missingProvisionsDays = Math.max(0, requiredProvisionsDays - haveProvisionsDays);
-
-  const bestAskFor = (goodSlug: string) => {
-    const asks = (trade?.asks ?? [])
-      .filter((a) => normalizeGoodSlug(a.goodId) === goodSlug && a.quantity > 0 && a.unitPriceMinor > 0)
-      .slice()
-      .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
-    return asks[0] ?? null;
-  };
-
-  const propAsk = bestAskFor("propellant");
-  const propUnitMinor = propAsk ? propAsk.unitPriceMinor : DEFAULT_PROPELLANT_UNIT_MINOR;
-  const propellantTopUpCostMinor = missingPropellantTonnes * propUnitMinor;
-  const propListingId = propAsk?.listingId && propAsk.listingId > 0 ? propAsk.listingId : null;
-  const propQuoteQty =
-    missingPropellantTonnes > 0 && propAsk
-      ? Math.max(1, Math.min(missingPropellantTonnes, Math.trunc(propAsk.quantity)))
-      : 0;
-  const propellantQuoteCommand =
-    propListingId !== null && propQuoteQty > 0 ? `+market/quote ${propListingId}=${propQuoteQty}` : null;
-
-  const provAsk = bestAskFor("provisions");
-  const provUnitMinor = provAsk ? provAsk.unitPriceMinor : DEFAULT_PROVISIONS_UNIT_MINOR;
-  const provisionsTopUpCostMinor = missingProvisionsDays * provUnitMinor;
-  const provListingId = provAsk?.listingId && provAsk.listingId > 0 ? provAsk.listingId : null;
-  const provQuoteQty =
-    missingProvisionsDays > 0 && provAsk
-      ? Math.max(1, Math.min(missingProvisionsDays, Math.trunc(provAsk.quantity)))
-      : 0;
-  const provisionsQuoteCommand =
-    provListingId !== null && provQuoteQty > 0 ? `+market/quote ${provListingId}=${provQuoteQty}` : null;
-
-  const totalTopUpCostMinor = propellantTopUpCostMinor + provisionsTopUpCostMinor;
-  const creditShortfallMinor = Math.max(0, totalTopUpCostMinor - creditsMinor);
-  const affordable = creditShortfallMinor === 0;
+  const plotRouteCommand = CORRIDOR_VENUE_WORD_SET.has(destHub) ? `+ship/plan ${destHub}` : null;
 
   const hullDamaged = Boolean(bay?.hasReport && bay.hasDamage);
   const ordnanceShort = Boolean(bay?.hasReport && bay.hasShortAmmo);
   const hullRef = bay?.hullRef || fallbackHullRef || null;
-
-  let status: VoyagePreflightStatus = "ready";
-  let statusLabel = "Cleared to Depart";
-  if (totalTopUpCostMinor > 0 && !affordable) {
-    status = "short_credits";
-    statusLabel = "Short Credits";
-  } else if (missingPropellantTonnes > 0 || missingProvisionsDays > 0) {
-    status = "needs_supplies";
-    statusLabel = "Top Up Supplies";
-  } else if (hullDamaged || ordnanceShort) {
-    status = "needs_repair";
-    statusLabel = "Repair Recommended";
-  }
+  const needsRepair = hullDamaged || ordnanceShort;
 
   return {
     originPortId: originHub,
     destPortId: destHub,
-    destPortName,
-    roundTripReserve,
-    crewCount: safeCrew,
-    estTransitDays,
-    havePropellantTonnes,
-    maxPropellantTonnes,
-    requiredPropellantTonnes,
-    missingPropellantTonnes,
-    propellantAskListingId: propListingId,
-    propellantTopUpCostMinor,
-    propellantQuoteCommand,
-    haveProvisionsDays,
-    maxProvisionsDays,
-    requiredProvisionsDays,
-    missingProvisionsDays,
-    provisionsAskListingId: provListingId,
-    provisionsTopUpCostMinor,
-    provisionsQuoteCommand,
-    totalTopUpCostMinor,
-    creditsMinor,
-    affordable,
-    creditShortfallMinor,
+    destPortName: PREFLIGHT_DEST_LABELS[destHub] ?? destHub,
+    havePropellantTonnes: Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1_000)),
+    maxPropellantTonnes: Math.max(1, Math.floor((trade?.stowage?.propellantMaxKg ?? 80_000) / 1_000)),
+    haveProvisionsDays: Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0)),
+    maxProvisionsDays: Math.max(1, Math.trunc(trade?.stowage?.provisionsMaxCrewDays ?? 120)),
     hullDamaged,
     ordnanceShort,
-    status,
-    statusLabel,
-    plotRouteCommand: CORRIDOR_VENUE_WORD_SET.has(destHub) ? `+ship/plan ${destHub}` : null,
+    status: needsRepair ? "needs_repair" : "plan_required",
+    statusLabel: needsRepair ? "Repair Recommended" : "Run +ship/plan",
+    advisoryNote: `Fuel and stores for this passage are not checked here. Run ${plotRouteCommand ?? "+ship/plan"} for the true burn.`,
+    plotRouteCommand,
     inspectBayCommand: hullDamaged && hullRef ? `+bay ${hullRef}` : null,
     rearmBayCommand: ordnanceShort && hullRef ? `+bay/order ${hullRef}=rearm` : null,
   };
@@ -19090,7 +18995,7 @@ export interface HullVariantRefitAdvisorPlan {
   totalCheckCount: number;
   failedCheckLabels: string[];
   bestMiningHoldRevenueMinor: number;
-  bestFreightLoopNetMinor: number;
+  bestFreightLoopNetMinor: number | null;
   recommendedVariant: HullVariantRefitRecommendation;
   recommendationLabel: string;
   advisoryNote: string;
@@ -19115,14 +19020,18 @@ export function buildHullVariantRefitAdvisor(
   const allDrydockChecksGreen = Boolean(drydock?.allChecksGreen);
 
   const bestMiningHoldRevenueMinor = Math.max(0, Math.trunc(miningYield?.bestFullHoldRevenueMinor ?? 0));
-  let bestFreightLoopNetMinor = 0;
+  // No list means freight was not priced, which is not the same as freight earning nothing: the
+  // refit is permanent, so with nothing to compare the card recommends nothing.
+  let bestFreightLoopNetMinor: number | null = circuits ? 0 : null;
   for (const c of circuits ?? []) {
-    if (c.netTakeHomeMinor > bestFreightLoopNetMinor) bestFreightLoopNetMinor = c.netTakeHomeMinor;
+    if (c.netTakeHomeMinor > (bestFreightLoopNetMinor ?? 0)) bestFreightLoopNetMinor = c.netTakeHomeMinor;
   }
 
   let recommendedVariant: HullVariantRefitRecommendation = "keep";
   let recommendationLabel = "Keep Current Hull";
-  if (currentVariant === "standard" || currentVariant === "prospector" || currentVariant === "unknown") {
+  if (bestFreightLoopNetMinor === null) {
+    recommendationLabel = currentVariant === "other" ? "Non-Dray Hull" : "Not Compared";
+  } else if (currentVariant === "standard" || currentVariant === "prospector" || currentVariant === "unknown") {
     if (bestMiningHoldRevenueMinor > bestFreightLoopNetMinor && bestMiningHoldRevenueMinor > 0) {
       recommendedVariant = "prospector";
       recommendationLabel =
@@ -19169,8 +19078,7 @@ export function buildHullVariantRefitAdvisor(
 
 export type CarrierJourneyReadinessStatus =
   | "anomaly"
-  | "planned_preflight_warn"
-  | "planned_ready"
+  | "planned_unchecked"
   | "en_route"
   | "idle";
 
@@ -19186,7 +19094,6 @@ export interface CarrierJourneyAdvisorPlan {
   totalLegs: number;
   remainingLegs: number;
   remainingTransitSeconds: number;
-  preflightReady: boolean;
   status: CarrierJourneyReadinessStatus;
   statusLabel: string;
   advisoryNote: string;
@@ -19197,11 +19104,9 @@ export interface CarrierJourneyAdvisorPlan {
 
 export function buildCarrierJourneyAdvisor(
   journeyDesk: ParsedJourneyAndMindWorkshopDesk | null | undefined,
-  preflight?: VoyagePreflightChecklist | null,
 ): CarrierJourneyAdvisorPlan {
   const journeys = journeyDesk?.journeys ?? [];
   const detail = journeyDesk?.journeyDetail ?? null;
-  const preflightReady = !preflight || preflight.status === "ready";
 
   const hasPlannedJourney = Boolean(detail?.isPlanned);
   const anomalyText = detail?.anomaly?.trim() || null;
@@ -19233,15 +19138,10 @@ export function buildCarrierJourneyAdvisor(
     statusLabel = "Journey Anomaly";
     advisoryNote = `Active journey anomaly reported: ${anomalyText}.`;
   } else if (hasPlannedJourney && commitDepartCommand) {
-    if (!preflightReady) {
-      status = "planned_preflight_warn";
-      statusLabel = "Planned — Check Supplies";
-      advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s)) ready to commit, but preflight flags: ${preflight?.statusLabel}.`;
-    } else {
-      status = "planned_ready";
-      statusLabel = "Planned — Ready to Depart";
-      advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s), ~${Math.round(remainingTransitSeconds / 60)}m real) cleared for departure.`;
-    }
+    // Nothing on the client can clear a departure, so a planned journey is never shown as ready.
+    status = "planned_unchecked";
+    statusLabel = "Planned — Check Supplies";
+    advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s), ~${Math.round(remainingTransitSeconds / 60)}m real). Fuel and stores are not checked here: run +ship/plan before you commit.`;
   } else if (journeys.length > 0 || (detail && !detail.isPlanned)) {
     status = "en_route";
     statusLabel = `In Transit (${cursorLeg}/${totalLegs})`;
@@ -19260,7 +19160,6 @@ export function buildCarrierJourneyAdvisor(
     totalLegs,
     remainingLegs,
     remainingTransitSeconds,
-    preflightReady,
     status,
     statusLabel,
     advisoryNote,
@@ -24599,6 +24498,9 @@ export interface RelayTariffTierRow {
   paybackIcDays: number;
 }
 
+/** Bare `+relaypair` reads the foundry's stock. `+relaypair/stock` issues it, once (53a B-028). */
+const RELAY_STOCK_READ_COMMAND = "+relaypair";
+
 export interface RelayServiceTariffPlan {
   pairInputBomMinor: number;
   retailStandardMinor: number;
@@ -24675,7 +24577,7 @@ export function buildRelayServiceTariffAdvisor(
     statusLabel,
     advisoryNote,
     relayPairCommand: "+relaypair",
-    relayStockCommand: "+relaypair/stock",
+    relayStockCommand: RELAY_STOCK_READ_COMMAND,
     relayFleetCommand: "+relayfleet",
   };
 }
@@ -28118,7 +28020,7 @@ export function buildTwoStageRelayChainPlanner(
       : `Luna Only · ${formatMinorCreditsCompact(totalChainBomMinor)} (Payback ${paybackDaysVsPriority}d Priority)`,
     advisoryNote: `Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (2 alloys + 1 board, 48 WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+2 boards, 120 WU) = ${formatMinorCreditsCompact(totalChainBomMinor)} over 168 WU (7.0d IC). Pays back in ${paybackDaysVsPriority}d vs Priority (100cr/d) or ${paybackDaysVsSovereign}d vs Sovereign (500cr/d). Malapert Exchange runs 4 trunks (1,024 B/s) across 5 nodes; Titan has NO public relay.`,
     checkRelayPairCommand: "+relaypair",
-    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
     checkRelayFleetCommand: "+relayfleet",
   };
 }
@@ -34404,7 +34306,7 @@ export function buildRelayLossAndConcordReliefAdvisor(
       "Destroying a relay station orphans its remote halves permanently, condemns the culprit with permanent Exchange anathema, and voids Tycho Mutual insurance cover. The Concord mobile relief program launches a moving relay half aboard a Halcyon capital hull after 8 verified milestones: 6 monthly 10,000 cr payments (30 IC d cadence, 60,000 cr total), consent, and refit.",
     checkRelayPairCommand: "+relaypair",
     checkRelayFleetCommand: "+relayfleet",
-    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
   };
 }
 
@@ -44371,7 +44273,7 @@ export function buildRelayFoundryBlanksRulesAdvisor(
     advisoryNote:
       "The lunar relay foundry (tacsim.relay.manufacture v2) starts from 8 stock blanks (+relaypair/stock), caps issued blanks and fabricated pairs at 2 registry nodes per pair (13 private pairs beside the 5-node public star), conserves unique lot receipts and titled pair halves, and retains dismounted Fleet cradles for checked remounting.",
     checkRelayPairCommand: "+relaypair",
-    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
     checkRelayFleetCommand: "+relayfleet",
   };
 }
@@ -50243,7 +50145,7 @@ export function buildLunaStarRelayContentRulesAdvisor(
     advisoryNote:
       "The Luna star bundles 6 geography packs (2 regions, 4 station neighborhoods) with strict operator (80 B), node label (128 B), and pair capacity (1–1,000,000 u/IC s) bounds; v1-to-v2+ migration refuses partial public expansion, preserves private pairs and loss, and keeps independent sanctions active after an arrears cure.",
     checkRelayPairCommand: "+relaypair",
-    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
     checkRelayFleetCommand: "+relayfleet",
   };
 }
@@ -55897,7 +55799,7 @@ export function buildSimRelayTopologyRulesAdvisor(
     advisoryNote:
       "The bounded relay:registry (32 nodes, 64 pairs, 64 coverage, 128 KiB) derives Live/Degraded/Dead strictly from both pair halves and records permanent attributed NodeLoss entries—never removed by repair—that irrevocably void the responsible party's insurance cover.",
     checkPairCommand: "+relaypair",
-    checkStockCommand: "+relaypair/stock",
+    checkStockCommand: RELAY_STOCK_READ_COMMAND,
     checkFleetCommand: "+relayfleet",
   };
 }

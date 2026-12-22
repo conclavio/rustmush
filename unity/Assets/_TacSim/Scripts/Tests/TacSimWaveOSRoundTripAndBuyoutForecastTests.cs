@@ -14,6 +14,13 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWaveOSRoundTripAndBuyoutForecastTests
     {
+        // Trade loops ship switched off (53a B-002); these tests keep the finders working for unit CL.7.
+        [SetUp]
+        public void TurnTradeLoopsOn() => TacSimFeatureSwitches.SetTradeLoopsForTests(true);
+
+        [TearDown]
+        public void TurnTradeLoopsOff() => TacSimFeatureSwitches.SetTradeLoopsForTests(false);
+
         private static TacSimTradeAndShipState BuildTradeFixture(long creditsMinor = 2000000L)
         {
             var trade = new TacSimTradeAndShipState();

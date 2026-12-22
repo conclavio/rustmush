@@ -65,7 +65,7 @@ namespace TacSim.Tests
             Assert.IsTrue(plan.IndependentSanctionsSurviveArrearsCure);
             Assert.AreEqual(3, plan.Rules.Count);
             Assert.AreEqual("+relaypair", plan.CheckRelayPairCommand);
-            Assert.AreEqual("+relaypair/stock", plan.CheckRelayStockCommand);
+            Assert.AreEqual("+relaypair", plan.CheckRelayStockCommand);
             Assert.AreEqual("+relayfleet", plan.CheckRelayFleetCommand);
         }
 
@@ -105,7 +105,7 @@ namespace TacSim.Tests
                         "+relayfleet",
                         "+chart",
                         "+relaypair",
-                        "+relaypair/stock",
+                        "+relaypair",
                         "+relayfleet",
                     },
                     emitted);

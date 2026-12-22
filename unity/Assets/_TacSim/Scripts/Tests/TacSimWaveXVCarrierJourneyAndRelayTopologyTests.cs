@@ -69,7 +69,7 @@ namespace TacSim.Tests
             Assert.IsTrue(plan.ResponsibleNodeLossIrrevocablyVoidsCover);
             Assert.AreEqual(3, plan.Rules.Count);
             Assert.AreEqual("+relaypair", plan.CheckPairCommand);
-            Assert.AreEqual("+relaypair/stock", plan.CheckStockCommand);
+            Assert.AreEqual("+relaypair", plan.CheckStockCommand);
             Assert.AreEqual("+relayfleet", plan.CheckFleetCommand);
         }
 
@@ -109,7 +109,7 @@ namespace TacSim.Tests
                         "+chart",
                         "+passage",
                         "+relaypair",
-                        "+relaypair/stock",
+                        "+relaypair",
                         "+relayfleet"
                     },
                     emitted

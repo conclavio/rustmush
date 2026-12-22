@@ -9652,8 +9652,10 @@ namespace TacSim.UI
                 _hasBulletinRoundTrip = false;
                 _boundBulletinRoundTrip = default;
                 BulletinRoundTripSummarySnapshot = string.Empty;
-                var rtLoops = _boundTradeState.ComputeBestRoundTripBulletinLoops(_exchangeSpreadsFromHereOnly);
-                bool showRtBanner = rtLoops.Count > 0;
+                var rtLoops = TacSimFeatureSwitches.TradeLoops
+                    ? _boundTradeState.ComputeBestRoundTripBulletinLoops(_exchangeSpreadsFromHereOnly)
+                    : null;
+                bool showRtBanner = rtLoops != null && rtLoops.Count > 0;
                 if (showRtBanner && _bulletinRoundTripBanner != null)
                 {
                     var lp = rtLoops[0];

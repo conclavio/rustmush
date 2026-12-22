@@ -29,6 +29,7 @@
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
+  import { featureSwitches } from "$lib/tacsim/featureSwitches";
   import {
     auditIndustryOrder,
     buildArbitrageLoopCommands,
@@ -1175,7 +1176,6 @@
   let armedQueuePriorityConfirm = $state<boolean>(false);
   // Wave OX: Voyage Pre-Flight Supply Readiness Checklist & Debt Solvency Paydown Planner
   let preflightDestDraft = $state<string>("stickney");
-  let preflightRoundTripDraft = $state<boolean>(true);
   let armedPayDebtId = $state<string | null>(null);
   // Wave OZ: Facility Capacity Router & Salvage Restored Hull Deal Advisor
   let armedFacilityWoPriority = $state<boolean>(false);
@@ -2016,12 +2016,14 @@
     onCmd(cmd);
   }
   const liveRoundTripCircuits = $derived(
-    buildRoundTripCircuitPlan(
-      app.tacsim.trade,
-      parsedCoopStatement,
-      1 + (parsedActiveRoster.crew?.length ?? 0),
-      5,
-    ),
+    featureSwitches.tradeLoops
+      ? buildRoundTripCircuitPlan(
+          app.tacsim.trade,
+          parsedCoopStatement,
+          1 + (parsedActiveRoster.crew?.length ?? 0),
+          5,
+        )
+      : [],
   );
   const liveCoopBuyoutForecast = $derived(
     buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, liveRoundTripCircuits),
@@ -2105,8 +2107,6 @@
       app.tacsim.trade,
       preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
       parsedBayReport,
-      1 + (parsedActiveRoster.crew?.length ?? 0),
-      preflightRoundTripDraft,
       app.tacsim.trade.hullId || "ship",
     ),
   );
@@ -2133,12 +2133,14 @@
     buildSalvagePortfolioAdvisor(parsedSalvageDesk, app.tacsim.trade),
   );
   const liveTriangleTradeLoops = $derived(
-    buildTriangleTradeLoopPlan(
-      app.tacsim.trade,
-      parsedCoopStatement,
-      1 + (parsedActiveRoster.crew?.length ?? 0),
-      4,
-    ),
+    featureSwitches.tradeLoops
+      ? buildTriangleTradeLoopPlan(
+          app.tacsim.trade,
+          parsedCoopStatement,
+          1 + (parsedActiveRoster.crew?.length ?? 0),
+          4,
+        )
+      : [],
   );
   const liveHistoryPriceSignal = $derived(
     buildHistoryPriceSignalAdvisor(parsedHistory, app.tacsim.trade),
@@ -2273,12 +2275,12 @@
     buildHullVariantRefitAdvisor(
       coopDrydockReadiness,
       liveMiningYieldAdvisor,
-      liveRoundTripCircuits,
+      featureSwitches.tradeLoops ? liveRoundTripCircuits : null,
       app.tacsim.trade.hullId || "ship",
     ),
   );
   const liveCarrierJourneyAdvisor = $derived(
-    buildCarrierJourneyAdvisor(parsedJourneyWorkshop, liveVoyagePreflight),
+    buildCarrierJourneyAdvisor(parsedJourneyWorkshop),
   );
   const liveCommoditySpreadMatrix = $derived(
     buildCommoditySpreadMatrixAdvisor(app.tacsim.trade),
@@ -3036,7 +3038,9 @@
       : allBulletinSpreads,
   );
   const topRoundTripLoop = $derived(
-    computeBestRoundTripBulletinLoops(allBulletinSpreads, exchangeSpreadsFromHere)[0] ?? null,
+    featureSwitches.tradeLoops
+      ? (computeBestRoundTripBulletinLoops(allBulletinSpreads, exchangeSpreadsFromHere)[0] ?? null)
+      : null,
   );
   const topRoundTripLoopKey = $derived(
     topRoundTripLoop
@@ -12441,6 +12445,7 @@
                   </div>
                 {/if}
 
+                {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Round-Trip Net Profit Circuits (Volume, Fuel, Stores &amp; Charter Share)</h4>
                 </div>
@@ -12493,6 +12498,7 @@
                   <p class="muted" style="margin-top: 0.35rem;">
                     No profitable round-trip circuits computed from current port asks and published bulletins.
                   </p>
+                {/if}
                 {/if}
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -12936,44 +12942,18 @@
                       <option value="commons">Freeport Commons</option>
                       <option value="occator">Occator Rim</option>
                     </select>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => (preflightRoundTripDraft = !preflightRoundTripDraft)}
-                    >
-                      {preflightRoundTripDraft ? "Round-Trip Reserve" : "One-Way Reserve"}
-                    </button>
                   </div>
                 </div>
                 <div class="order-card" aria-label="voyage preflight supply checklist">
                   <div class="order-card-head">
-                    <strong>{liveVoyagePreflight.destPortName} ({liveVoyagePreflight.estTransitDays}d, {liveVoyagePreflight.crewCount} crew)</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveVoyagePreflight.status === "ready" ? "ok" : "warn"}
-                    >
+                    <strong>{liveVoyagePreflight.destPortName}</strong>
+                    <span class="badge" data-tone="warn">
                       {liveVoyagePreflight.statusLabel}
                     </span>
                     <span class="muted">
-                      Fuel {liveVoyagePreflight.havePropellantTonnes}/{liveVoyagePreflight.requiredPropellantTonnes}t ·
-                      Stores {liveVoyagePreflight.haveProvisionsDays}/{liveVoyagePreflight.requiredProvisionsDays}d
-                      {#if liveVoyagePreflight.totalTopUpCostMinor > 0}
-                        {" "}· Top-up est. <strong>{formatMinorCreditsCompact(liveVoyagePreflight.totalTopUpCostMinor)}</strong>
-                        {#if !liveVoyagePreflight.affordable}
-                          {" "}(short {formatMinorCreditsCompact(liveVoyagePreflight.creditShortfallMinor)})
-                        {/if}
-                      {/if}
+                      Fuel aboard {liveVoyagePreflight.havePropellantTonnes}/{liveVoyagePreflight.maxPropellantTonnes}t ·
+                      Stores aboard {liveVoyagePreflight.haveProvisionsDays}/{liveVoyagePreflight.maxProvisionsDays}d
                     </span>
-                    {#if liveVoyagePreflight.propellantQuoteCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyagePreflight.propellantQuoteCommand!)}>
-                        Quote Fuel ×{liveVoyagePreflight.missingPropellantTonnes}t
-                      </button>
-                    {/if}
-                    {#if liveVoyagePreflight.provisionsQuoteCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyagePreflight.provisionsQuoteCommand!)}>
-                        Quote Stores ×{liveVoyagePreflight.missingProvisionsDays}d
-                      </button>
-                    {/if}
                     {#if liveVoyagePreflight.inspectBayCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyagePreflight.inspectBayCommand!)}>
                         Inspect Bay
@@ -12990,6 +12970,7 @@
                       </button>
                     {/if}
                   </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveVoyagePreflight.advisoryNote}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -13219,6 +13200,7 @@
                   {/if}
                 </div>
 
+                {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>3-Port Triangle Trade Loop Finder</h4>
                   <span class="muted">Closed A → B → C → A circuits net of 3-leg fuel, provisions &amp; Co-op share</span>
@@ -13272,6 +13254,7 @@
                       </div>
                     {/each}
                   </div>
+                {/if}
                 {/if}
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -13913,7 +13896,10 @@
                       {liveHullVariantRefit.recommendationLabel} ({liveHullVariantRefit.passedCheckCount}/{liveHullVariantRefit.totalCheckCount} gates)
                     </span>
                     <span class="muted">
-                      Mine Hold {formatMinorCreditsCompact(liveHullVariantRefit.bestMiningHoldRevenueMinor)} vs Freight Loop {formatMinorCreditsCompact(liveHullVariantRefit.bestFreightLoopNetMinor)}
+                      Mine Hold {formatMinorCreditsCompact(liveHullVariantRefit.bestMiningHoldRevenueMinor)}
+                      {#if liveHullVariantRefit.bestFreightLoopNetMinor !== null}
+                        {" "}vs Freight Loop {formatMinorCreditsCompact(liveHullVariantRefit.bestFreightLoopNetMinor)}
+                      {/if}
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullVariantRefit.advisoryNote}</p>
@@ -13957,7 +13943,7 @@
                     <strong>{liveCarrierJourneyAdvisor.currentCarrier || "Carrier Journey"}</strong>
                     <span
                       class="badge"
-                      data-tone={liveCarrierJourneyAdvisor.status === "planned_ready" || liveCarrierJourneyAdvisor.status === "en_route" ? "ok" : liveCarrierJourneyAdvisor.status === "idle" ? "neutral" : "warn"}
+                      data-tone={liveCarrierJourneyAdvisor.status === "en_route" ? "ok" : liveCarrierJourneyAdvisor.status === "idle" ? "neutral" : "warn"}
                     >
                       {liveCarrierJourneyAdvisor.statusLabel}
                     </span>
@@ -14161,6 +14147,7 @@
                   {/if}
                 </div>
 
+                {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Multi-Leg Trade Loop Autopilot Sequencer</h4>
                   <div class="act-row">
@@ -14202,6 +14189,7 @@
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveLoopAutopilotSequence.advisoryNote}</p>
                 </div>
+                {/if}
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Portfolio Net Worth &amp; Capital Allocation</h4>
