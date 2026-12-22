@@ -3523,17 +3523,7 @@ fn sfr1_interdicted_leg_promotes_pauses_leg_timer_steps_wall_bubble_and_resumes_
         rig.tw.set_now(next_real);
         let clear_events = rig.tw.fire_due(next_real * 1_000);
         clear_heard = said(&rig.tw, &clear_events, pilot);
-        last_frame = clear_events
-            .iter()
-            .rev()
-            .find_map(|(_, event)| match event {
-                OutputEvent::Panel { feed, data, .. }
-                    if feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
-                {
-                    Some(data.clone())
-                }
-                _ => None,
-            });
+        last_frame = last_cockpit_frame(&clear_events, pilot);
         if clear_heard.contains("[SPACE] Interdiction contact cleared") {
             break;
         }
@@ -3799,11 +3789,13 @@ fn sfr2_space_bubble_custody_checks_out_unit_persists_damage_on_checkin_and_open
     // Doc 48e kernel G6: the picket lies ahead of her, so her stern is yaw 180.
     let _ = run(&mut rig.tw, pilot2, "+helm/heading 180 0");
     let mut settle_heard = String::new();
+    let mut last_frame = None;
     for _ in 0..120 {
         let next_real = rig.tw.world().now() + 1;
         rig.tw.set_now(next_real);
         let evs = rig.tw.fire_due(next_real * 1_000);
         let heard = said(&rig.tw, &evs, pilot2);
+        last_frame = last_cockpit_frame(&evs, pilot2);
         if heard.contains(
             "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.",
         ) {
@@ -3817,6 +3809,7 @@ fn sfr2_space_bubble_custody_checks_out_unit_persists_damage_on_checkin_and_open
         ),
         "expected derelict narration for hull2, got: {settle_heard}"
     );
+    assert_frame_of_a_wreck(last_frame);
 
     // Hull2 was NOT deleted; its `TacticalUnit` is checked back in with `drive destroyed` and open epoch.
     assert!(rig.tw.world().get(hull2).is_some());
@@ -9330,10 +9323,12 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
 
     // Step the bubble until the Raider disables the escort (`*Escort Hawk*`) into `SpaceBubbleBook::derelicts`
     // (`JourneyState::Failed`) and the Corvette disables the Raider so `*Salt Moth*` resumes (`Cruising`):
+    let mut escort_frame = None;
     for _ in 0..60 {
         let next_r = rig.tw.world().now() + 1;
         rig.tw.set_now(next_r);
-        let _ = rig.tw.fire_due(next_r * 1_000);
+        let events = rig.tw.fire_due(next_r * 1_000);
+        escort_frame = last_cockpit_frame(&events, pilot_escort).or(escort_frame);
         let sub = drain_space_and_industry(&mut rig.tw);
         land_quietly(&mut rig, &sub);
         let bubble_closed = rig
@@ -9345,6 +9340,7 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
             break;
         }
     }
+    assert_frame_of_a_wreck(escort_frame);
 
     // 4. Verify the escort became a derelict (`JourneyState::Failed`), the miner resumed (`JourneyState::Cruising`),
     //    all four hulls are checked in (`custody::marker_of` is `None`), and the domain activation stood down:
@@ -9465,6 +9461,8 @@ struct TwoTugs {
     hull_a: ObjId,
     hull_b: ObjId,
     total_secs: i64,
+    /// The last cockpit frame *SalvorB* was sent as the bubble opened.
+    frame_b: Option<serde_json::Value>,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -9547,7 +9545,8 @@ fn two_tugs_into_kirkwood(drive_down_b: bool) -> TwoTugs {
     let leg1_due = (pending_a.plan.depart_ic + i64::from(pending_a.plan.legs[0].secs))
         .max(pending_b.plan.depart_ic + i64::from(pending_b.plan.legs[0].secs));
     let total_secs = pending_a.plan.total_s;
-    let _ = to_ic(&mut rig, leg1_due);
+    let events = to_ic(&mut rig, leg1_due);
+    let mut frame_b = last_cockpit_frame(&events, pilot_b);
 
     // Heave-to and clear customs inspection for `pilot_a` while the Raider ambush launches:
     for &p in &flying {
@@ -9556,7 +9555,8 @@ fn two_tugs_into_kirkwood(drive_down_b: bool) -> TwoTugs {
     for _ in 0..6 {
         let next_r = rig.tw.world().now() + 1;
         rig.tw.set_now(next_r);
-        let _ = rig.tw.fire_due(next_r * 1_000);
+        let events = rig.tw.fire_due(next_r * 1_000);
+        frame_b = last_cockpit_frame(&events, pilot_b).or(frame_b);
     }
     for &p in &flying {
         let _ = run(&mut rig.tw, p, "+helm/thrust 0");
@@ -9576,6 +9576,7 @@ fn two_tugs_into_kirkwood(drive_down_b: bool) -> TwoTugs {
         hull_a,
         hull_b,
         total_secs,
+        frame_b,
     }
 }
 
@@ -10202,6 +10203,7 @@ fn cr6_a_crewed_derelict_hard_docked_by_a_stranger_is_captured_and_handed_over_a
         hull_a,
         hull_b,
         total_secs,
+        frame_b,
     } = two_tugs_into_kirkwood(true);
     // 1. The bubble meets SalvorB as a derelict and settles her out of it.
     for _ in 0..30 {
@@ -10217,6 +10219,8 @@ fn cr6_a_crewed_derelict_hard_docked_by_a_stranger_is_captured_and_handed_over_a
             break;
         }
     }
+    // SalvorA fights on in the bubble that SalvorB is out of.
+    assert_frame_of_a_wreck(frame_b);
     let draws = drain(&mut rig.tw);
     land_quietly(&mut rig, &draws);
     let stranded = tacsim::field::crew_of(rig.tw.world(), pilot_b)
@@ -13271,6 +13275,39 @@ fn sfr26b_a_passage_debit_is_admitted_lands_once_and_an_unpaid_passage_is_cut() 
 
 fn is_customs(submit: &AuthoritativeSubmit) -> bool {
     submit.action.key().id.as_str() == tacsim::space::CUSTOMS_ACTION
+}
+
+/// The last `space.cockpit` frame that `events` sent to `who`.
+fn last_cockpit_frame(
+    events: &[(mush_core::Audience, OutputEvent)],
+    who: ObjId,
+) -> Option<serde_json::Value> {
+    events
+        .iter()
+        .rev()
+        .find_map(|(audience, event)| match (audience, event) {
+            (mush_core::Audience::Actor(actor), OutputEvent::Panel { feed, data, .. })
+                if *actor == who && feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
+            {
+                Some(data.clone())
+            }
+            _ => None,
+        })
+}
+
+/// Review 53a B-215: the crew of a hull shot into a wreck are shown the wreck, and not the last
+/// moment of the fight.
+fn assert_frame_of_a_wreck(frame: Option<serde_json::Value>) {
+    let frame = frame.expect("a cockpit frame as she is settled out of the bubble");
+    assert_eq!(frame["bubble_active"], serde_json::json!(false), "{frame}");
+    assert_eq!(frame["disabled"], serde_json::json!(true), "{frame}");
+    assert_eq!(
+        frame["picket"]["hailed"],
+        serde_json::json!(false),
+        "{frame}"
+    );
+    assert_eq!(frame["contacts"], serde_json::json!([]), "{frame}");
+    assert!(frame.get("fire").is_none(), "{frame}");
 }
 
 /// **Type a customs verb and see its ruling through** (doc 35 cut SF.R26c): `+helm/submit` and

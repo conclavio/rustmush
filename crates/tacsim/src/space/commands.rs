@@ -1106,7 +1106,15 @@ fn build_tier1_space_panel_payloads_with_context(
     } else if let Some(journey) = w
         .module_state::<JourneyBook>()
         .and_then(|jb| jb.get(hull))
-        .filter(|j| j.state().is_under_way())
+        .filter(|j| {
+            // A wreck drifts where her failed journey left her, until she is towed to a berth.
+            j.state().is_under_way()
+                || (book.is_some_and(|b| b.derelict_for_hull(hull).is_some())
+                    && matches!(
+                        crate::port::ship::berth_of(w, hull),
+                        crate::port::ship::Berth::Elsewhere
+                    ))
+        })
     {
         let (origin_host, dest_host) = journey.route().endpoints();
         let origin_name = display_name(w, origin_host);
