@@ -255,6 +255,8 @@ namespace TacSim.Tests
                 view.PickClaimHolder("pallas");
                 Assert.AreEqual("held", BlockOf(doc, "C").Str("tenure"));
                 Assert.AreEqual("pallas", BlockOf(doc, "C").Str("holder"));
+                TacSimCorridorArbitrageModel.SetClaimBlockTenure(doc, "occator", "D", "held", null, out string refusal);
+                Assert.IsNotNull(refusal, "no holder, no hold");
             }
             finally
             {

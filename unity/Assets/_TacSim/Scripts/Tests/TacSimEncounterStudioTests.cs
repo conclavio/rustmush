@@ -180,6 +180,21 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void RaiderCurve_ComparesRaidersOnlyWithinOneSite()
+        {
+            string Found(JsonNode doc) =>
+                string.Join(" ", TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(doc).Findings.ConvertAll(f => f.Code));
+            // The Reavers are at another site, so the stronger Skulks do not stand above or below them.
+            var apart = Put(Shipped("field", "raiders.json"), "raiders.0.director.presence_flights", "1");
+            var third = apart["raiders"][0]["units"][0].Clone();
+            third["unit"] = JsonNode.FromString("tacsim.unit.heavy_mk1");
+            third["name"] = JsonNode.FromString("Skulk Three");
+            apart["raiders"][0]["units"].Add(third);
+            Assert.AreEqual(string.Empty, Found(apart));
+            Assert.AreEqual("INVERTED_THREAT_GATE", Found(Put(apart, "raiders.1.site", "\"ahuna_port\"")));
+        }
+
+        [Test]
         public void AddedAndDuplicatedRaiders_HaveAnOrganizationOfTheirOwn()
         {
             string Orgs(JsonNode doc) => string.Join("|", TacSimEncounterStudioModel.AnalyzeRaiders(doc).Parties.ConvertAll(p => p.Organization));
