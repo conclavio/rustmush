@@ -324,75 +324,142 @@ namespace TacSim.Tests
             CollectionAssert.IsSubsetOf(new[] { "BURN +5", "BRK -5" }, Labels());
         }
 
-        /// <summary>The web client's cockpitTwins.test.ts reads the same table.</summary>
-        [TestCase(true)]
-        [TestCase(false)]
-        public void B116_TheCustomsBannerFollowsTheLinesThatTheServerPrints(bool asNarration)
+        private static string PicketFrame(string picket) => @"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500,
+            ""fire"": { ""mounts"": [] }" + (picket == null ? "" : @", ""picket"": " + picket) + " }";
+
+        private static Button OverlayButton(TacSimMissionOverlays overlays, string field) =>
+            (Button)typeof(TacSimMissionOverlays).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays);
+
+        [Test]
+        public void B116_TheCustomsBannerFollowsTheCockpitFeed()
         {
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            void Hear(string line)
+            var space = SpaceFight();
+            var hud = BuildHud(null, space);
+            var overlays = hud.Overlays;
+            overlays.SetHelmSeatedVisible(true);
+            var sent = new List<string>();
+            overlays.OnCommandRequested += sent.Add;
+            void Frame(string picket)
             {
-                if (asNarration) coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Text = line, RichMarkup = line });
-                else coord.SimulateServerSystemLineForTests(line);
+                space.ApplyCockpitFeed(JsonNode.Parse(PicketFrame(picket)));
+                overlays.RefreshSpaceFireCard();
             }
-            var rows = JsonNode.Parse(WebFixture("space", "picket_lines.json"));
-            string hail = null, granted = null;
-            for (int i = 0; i < rows.Count; i++)
-            {
-                string text = rows[i].Str("line", "");
-                if (hail == null && text.StartsWith("[RADIO")) hail = text;
-                if (granted == null && text.EndsWith("customs clearance granted.")) granted = text;
-            }
-            for (int i = 0; i < rows.Count; i++)
-            {
-                string line = rows[i].Str("line", ""), banner = rows[i].Str("banner", "");
-                foreach (bool before in new[] { true, false })
-                {
-                    Hear(before ? hail : granted);
-                    Assert.AreEqual(before, coord.Hud.Overlays.IsSpacePicketAlertVisible);
-                    Hear(line);
-                    Assert.AreEqual(banner == "up" || (banner != "down" && before), coord.Hud.Overlays.IsSpacePicketAlertVisible, line);
-                }
-                Assert.AreEqual(banner != "none", TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(line, out var ev), line);
-                if (line.StartsWith("[SPACE] Drive")) Assert.AreEqual("CONTACT", ev.Tag);
-            }
+            string Words() => ((Text)typeof(TacSimMissionOverlays)
+                .GetField("_spacePicketAlertText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).text;
+
+            // No line was heard: the client connected after the hail.
+            Frame(@"{ ""hailed"": true, ""pending"": null }");
+            Assert.IsTrue(overlays.IsSpacePicketAlertVisible);
+            StringAssert.Contains("Heave to under 10 m/s", Words());
+            OverlayButton(overlays, "_spacePicketSubmitBtn").onClick.Invoke();
+            OverlayButton(overlays, "_spacePicketRunBtn").onClick.Invoke();
+            OverlayButton(overlays, "_spacePicketRunBtn").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+helm/submit", "+helm/run" }, sent);
+            Assert.IsTrue(overlays.IsSpacePicketAlertVisible, "The ship is clear only when the server says so");
+
+            Frame(@"{ ""hailed"": true, ""pending"": ""submit"" }");
+            StringAssert.Contains("Inspection ordered", Words());
+            Assert.IsFalse(overlays.IsSpacePicketSubmitInteractable);
+            Assert.IsFalse(overlays.IsSpacePicketRunInteractable);
+            Frame(@"{ ""hailed"": true, ""pending"": ""run"" }");
+            StringAssert.Contains("Run ordered", Words());
+
+            Frame(@"{ ""hailed"": false, ""pending"": null }");
+            Assert.IsFalse(overlays.IsSpacePicketAlertVisible);
+            Assert.IsFalse(overlays.IsSpaceRowTacSubmitPicketInteractable);
+            Assert.IsFalse(overlays.IsSpaceRowTacRunPicketInteractable);
+
+            // A server without the field: no banner, and the orders of the row stay open.
+            Frame(null);
+            Assert.IsFalse(overlays.IsSpacePicketAlertVisible);
+            Assert.IsTrue(overlays.IsSpaceRowTacSubmitPicketInteractable);
+            Assert.IsTrue(overlays.IsSpaceRowTacRunPicketInteractable);
+
+            Frame(@"{ ""hailed"": true, ""pending"": null }");
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
+            Assert.IsFalse(space.PicketHailed, "A client that left the ship holds no picket");
         }
 
         [Test]
-        public void B116_TheBannerIsNotRaisedByWhatAPlayerSays_AndOneLineHeardTwiceIsOneRow()
-        {
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            const string hail = "[RADIO +0.020s light-lag (6000 m)] Republic Customs Corvette: \"Heave-to under 10 m/s";
-            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Actor = new MushObjRef { Id = "#9", Name = "Kestrel" }, Text = hail });
-            Assert.IsFalse(coord.Hud.Overlays.IsSpacePicketAlertVisible);
-            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Text = hail });
-            coord.SimulateServerSystemLineForTests(hail);
-            Assert.IsTrue(coord.Hud.Overlays.IsSpacePicketAlertVisible);
-            Assert.AreEqual("ALL (1)", coord.Hud.Overlays.GetSpaceLogFilterLabelForTests(0));
-        }
-
-        [Test]
-        public void B116_TheBannersOwnButtonsLeaveItUpUntilTheServerAnswers()
+        public void B116_ThePicketsLinesMakeLogRowsAndNoBanner()
         {
             var coord = _root.AddComponent<TacSimGameCoordinator>();
             coord.EnsureSubsystems();
             var overlays = coord.Hud.Overlays;
+            const string hail = "[RADIO +0.020s light-lag (6000 m)] Republic Customs Corvette: \"Heave-to under 10 m/s";
+            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Actor = new MushObjRef { Id = "#9", Name = "Kestrel" }, Text = hail });
+            Assert.AreEqual("ALL", overlays.GetSpaceLogFilterLabelForTests(0));
+            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Text = hail });
+            coord.SimulateServerSystemLineForTests(hail);
+            Assert.AreEqual("ALL (1)", overlays.GetSpaceLogFilterLabelForTests(0));
+            Assert.IsFalse(overlays.IsSpacePicketAlertVisible);
+
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParsePicketEvent("[PICKET] Republic Customs Corvette `customs_1` inspected `carrier_1` manifest: customs clearance granted.", out var ev));
+            Assert.AreEqual(("PICKET", "#88CCEE", "customs_1"), (ev.Tag, ev.ToneHex, ev.TargetId));
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParsePicketEvent("[SPACE] Interdiction contact cleared; local bubble closed and transit burn resumed.", out ev));
+            Assert.AreEqual("CONTACT", ev.Tag);
+            Assert.IsFalse(TacSimSpaceCombatTactics.TryParsePicketEvent("[RADIO +0.020s light-lag (6000 m)] Kestrel: \"Republic Customs Corvette: heave to for the customs picket.\"", out _));
+        }
+
+        [Test]
+        public void B215_CoolantDecoyAndRepairAreOfferedOnlyInABubble()
+        {
+            var space = SpaceFight();
+            var overlays = BuildHud(null, space).Overlays;
+            overlays.SetHelmSeatedVisible(true);
             var sent = new List<string>();
             overlays.OnCommandRequested += sent.Add;
-            void Click(string field) => ((Button)typeof(TacSimMissionOverlays)
-                .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).onClick.Invoke();
-            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Text = "[RADIO +0.020s light-lag (6000 m)] Republic Customs Corvette: \"Heave-to under 10 m/s" });
-            Click("_spacePicketSubmitBtn");
-            coord.SimulateServerSystemLineForTests("You hold no bridge station on this ship.");
-            Assert.IsTrue(overlays.IsSpacePicketAlertVisible, "A refused submit clears nothing");
-            Click("_spacePicketRunBtn");
-            Click("_spacePicketRunBtn");
-            Assert.IsTrue(overlays.IsSpacePicketAlertVisible, "The ship has run only when the server says so");
-            coord.SimulateServerSystemLineForTests("[PICKET] You refuse inspection. Republic Customs Corvette `customs_1` is logging the run.");
-            Assert.IsFalse(overlays.IsSpacePicketAlertVisible);
-            CollectionAssert.AreEqual(new[] { "+helm/submit", "+helm/run" }, sent);
+            void Frame(string bubble)
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 900, ""propellant_kg"": 4000,
+                    ""decoys_remaining"": 4, ""active_decoy_ms"": 0, ""crits"": [""drive""]" + bubble + " }"));
+                overlays.RefreshSpaceFireCard();
+            }
+            Frame(@", ""bubble_active"": false");
+            Assert.IsFalse(overlays.IsSpaceCoolantInteractable);
+            Assert.IsFalse(overlays.IsSpaceDecoyInteractable);
+            Assert.IsFalse(overlays.IsSpaceCritRepairInteractable);
+            Assert.IsFalse(overlays.TryTriggerSpaceCoolant() || overlays.TryTriggerSpaceDecoy() || overlays.TryTriggerSpaceCritRepair("drive"));
+            CollectionAssert.IsEmpty(sent);
+            foreach (string bubble in new[] { @", ""bubble_active"": true", "" })
+            {
+                Frame(bubble);
+                Assert.IsTrue(overlays.IsSpaceCoolantInteractable && overlays.IsSpaceDecoyInteractable && overlays.IsSpaceCritRepairInteractable, bubble);
+            }
+        }
+
+        [Test]
+        public void B220_TheDamageComesFromItsOwnListAndNoSubsystemIsRepairedTwice()
+        {
+            var space = SpaceFight();
+            var overlays = BuildHud(null, space).Overlays;
+            overlays.SetHelmSeatedVisible(true);
+            void Frame(string rest)
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""propellant_kg"": 4000, " + rest + " }"));
+                overlays.RefreshSpaceFireCard();
+            }
+            Frame(@"""bubble_active"": false, ""crits"": [], ""damaged_subsystems"": [""drive""], ""patches"": []");
+            StringAssert.Contains("DRIVE", overlays.SpaceEngineeringSummarySnapshot);
+            StringAssert.DoesNotContain("NOMINAL", overlays.SpaceEngineeringSummarySnapshot);
+            Frame(@"""bubble_active"": true, ""crits"": [""radiator"", ""pdc""], ""damaged_subsystems"": [""radiator"", ""drive"", ""pdc""],
+                ""patches"": [{ ""subsystem"": ""radiator"", ""remaining_ms"": 12300 }, { ""subsystem"": ""drive"", ""remaining_ms"": 0 }]");
+            StringAssert.Contains("RADIATOR (PATCHING 13s), DRIVE (PATCHED), PDC", overlays.SpaceEngineeringSummarySnapshot);
+            Assert.AreEqual("+helm/repair pdc", overlays.SpaceCritRepairCommandSnapshot);
+            Assert.IsFalse(overlays.TryTriggerSpaceCritRepair("radiator"));
+            Frame(@"""bubble_active"": true, ""crits"": [], ""damaged_subsystems"": [], ""patches"": []");
+            StringAssert.Contains("SYS NOMINAL", overlays.SpaceEngineeringSummarySnapshot);
+        }
+
+        [Test]
+        public void B137_TheEmconKeyCyclesFromThePostureOfTheFeed()
+        {
+            var space = SpaceFight();
+            foreach (var (held, next) in new[] { ("STD", "combat"), ("COMBAT", "ghost"), ("GHOST", "passive"), ("PASSIVE", "standard") })
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""hull_pct"": 90, ""emcon"": """ + held + @""" }"));
+                Assert.AreEqual(next, TacSimSpaceCombatTactics.NextSpaceEmconPosture(space.EmconPosture), held);
+            }
         }
 
         /// <summary>A driven unit with two ready guns that holds the contact locked.</summary>

@@ -32857,16 +32857,11 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
                 coord.Hud.Overlays.SetHelmSeatedVisible(true);
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 200, ""emcon"": ""combat"",
                     ""mining"": { ""approaching_rock"": ""R1"" },
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_gg"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" }] }
                 }"));
-                coord.Hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs picket orders heave to",
-                    PicketActive = true,
-                });
                 coord.Hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(coord.Hud.Overlays.IsSpacePicketAlertVisible);
                 Assert.IsFalse(coord.Hud.Overlays.IsSpacePicketRunInteractable, "Picket RUN must disable at 0 m/s dV");
@@ -40246,6 +40241,7 @@ namespace TacSim.Tests
                 // 1. Wrecked ship hull (hull_pct: 0) disables vitals EMCON/PDC toggles, attitude/roll, decouple, doctrine,
                 //    torpedo PDC AUTO, combat log LOCK, picket stop/run on live picket event, and matched mining collar
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""roll_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 500,
                     ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -40256,12 +40252,6 @@ namespace TacSim.Tests
                         ]
                     }
                 }"));
-                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs picket orders heave to",
-                    PicketActive = true,
-                });
                 overlays.UpdateOrbitalTargetReadout("R1", null, "R1", string.Empty, null, 400.0, 0.2);
                 overlays.RefreshSpaceFireCard();
 
@@ -44841,15 +44831,10 @@ namespace TacSim.Tests
                     ""torpedoes"": [{ ""id"": ""t_ln"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }]
                 }"));
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""MAN"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
-                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs cutter hails for inspection.",
-                    PicketActive = true,
-                });
                 overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("PDC MAN", overlays.SpacePdcToggleLabelSnapshot);
                 StringAssert.Contains("IN PDC (1)", overlays.SpaceTorpedoAlertSnapshot);
@@ -45214,15 +45199,10 @@ namespace TacSim.Tests
 
                 // 1. Space Cut Thrust (critical alert), Cut 0% (maneuver), and Picket Stop disable during active 6-DOF docking
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 88, ""heat_permille"": 920, ""delta_v_mps"": 300, ""thrust_permille"": 600,
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_lr"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
-                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs cutter hails: heave to.",
-                    PicketActive = true,
-                });
                 overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceAlertCutThrustInteractable, "Undocked overheated ship with thrust > 0 enables alert Cut Thrust");
                 Assert.IsTrue(overlays.IsSpaceCutThrustInteractable, "Undocked ship with thrust > 0 enables maneuver Cut 0%");
@@ -45237,14 +45217,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceCutThrustInteractable, "Active docking must disable maneuver Cut 0%");
                 Assert.IsFalse(overlays.IsSpacePicketStopInteractable, "Active docking must disable picket Stop");
 
-                // New picket event arriving mid-dock must keep picket Stop disabled
-                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs cutter repeats hail.",
-                    PicketActive = true,
-                });
-                Assert.IsFalse(overlays.IsSpacePicketStopInteractable, "Picket event during active docking must keep Stop disabled");
                 space.StopDockingSession();
 
                 // 2. Replay Theater: Home/End jump & pause, empty shot/wreck replay disables Event Filter and returns false on [ / ], and single-unit roster returns false on Tab

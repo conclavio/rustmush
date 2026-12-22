@@ -6384,8 +6384,8 @@ namespace TacSim.Core
                                      _lastRoomView.NpcIds.Contains(nar.Actor.Id);
                 if (isDirectSpeech && isVerifiedNpc)
                     Hud.ObserveChatOfferLine(nar.Text, nar.Actor.Name, signedOnly: true);
-                // B-116: the server tells the whole hull of a contact and of the picket's hail as narration
-                // that names no actor.
+                // The server tells the whole hull of a contact and of the picket's hail as narration that names
+                // no actor.
                 if (nar.Kind == "emit" && nar.Actor == null &&
                     TacSimSpaceCombatTactics.TryParsePicketEvent(nar.Text, out var picketEv))
                     DispatchSpaceCombatEventFeedback(picketEv);

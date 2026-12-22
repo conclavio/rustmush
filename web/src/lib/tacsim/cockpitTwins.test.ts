@@ -13,6 +13,7 @@ import TacsimSceneDeck from "../../components/TacsimSceneDeck.svelte";
 import { GameApp } from "../game.svelte";
 import type { RoomView } from "../proto";
 import type { WebSocketLike } from "../ws";
+import { resolveSpaceBridgeHotkey } from "./space-fire";
 
 function readTable<T>(name: string): T[] {
   return JSON.parse(readFileSync(resolve(__dirname, "../fixtures/space", name), "utf-8")) as T[];
@@ -105,79 +106,169 @@ describe("B-006: the push buttons of the bridge", () => {
   });
 });
 
-interface PicketRow {
-  banner: "up" | "down" | "keep" | "none";
-  line: string;
-}
-
 describe("B-116: the customs banner", () => {
-  const rows = readTable<PicketRow>("picket_lines.json");
-  const hail = rows.find((r) => r.line.startsWith("[RADIO") && r.banner === "up")!.line;
-  const granted = rows.find((r) => r.line.endsWith("customs clearance granted."))!.line;
-
-  it("follows the lines of the table that Unity reads, as a reply and as narration", () => {
-    const hear = {
-      reply: (app: GameApp, line: string) => app.tacsim.observeSys(line),
-      narration: (app: GameApp, line: string) =>
-        app.tacsim.observeNarrative({ kind: "emit", actor: null, text: line }),
-    };
-    for (const [way, say] of Object.entries(hear)) {
-      for (const row of rows) {
-        for (const before of [hail, granted]) {
-          const app = helmApp();
-          say(app, before);
-          const logged = app.tacsim.spaceCombatEvents.length;
-          say(app, row.line);
-          const up = app.tacsim.spacePicketAlert !== null;
-          const expected = row.banner === "up" || (row.banner !== "down" && before === hail);
-          expect(up, `${way}: ${row.line}`).toBe(expected);
-          if (row.banner === "none") expect(app.tacsim.spaceCombatEvents.length).toBe(logged);
-          if (row.line.startsWith("[SPACE] Drive")) expect(app.tacsim.spaceCombatEvents.at(-1)?.tag).toBe("Contact");
-        }
-      }
-    }
+  const hail =
+    '[RADIO +0.020s light-lag (6000 m)] Republic Customs Corvette: "Heave-to under 10 m/s (|dv| < 10.0 m/s) and run +helm/submit for Freeport Registry manifest & claim inspection."';
+  const banner = (): HTMLElement | null => screen.queryByLabelText("customs picket hail alert");
+  const buttons = (name: RegExp): HTMLButtonElement[] => screen.queryAllByRole("button", { name }) as HTMLButtonElement[];
+  const frame = (picket?: { hailed: boolean; pending: string | null }) => ({
+    seated: true,
+    hull_pct: 90,
+    delta_v_mps: 500,
+    emcon: "combat",
+    fire: { mounts: [{ id: "laser_1", family: "laser", state: "ready", mode: "offense" }] },
+    ...(picket ? { picket } : {}),
   });
 
-  it("is on the bridge from the hail to the clearance, and one line heard twice is one row", async () => {
+  it("follows the cockpit feed, with no line heard, and locks the orders while one is pending", async () => {
     const app = helmApp();
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 90,
-      delta_v_mps: 500,
-      emcon: "combat",
-      fire: { mounts: [{ id: "laser_1", family: "laser", state: "ready", mode: "offense" }] },
-    });
+    app.tacsim.observeSpaceCockpit(frame({ hailed: true, pending: null }));
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
-    const banner = (): HTMLElement | null => screen.queryByLabelText("customs picket hail alert");
-    app.tacsim.observeNarrative({ kind: "emit", actor: null, text: rows[0]!.line });
+    await tick();
+    expect(banner()?.textContent).toContain("Heave to under 10 m/s");
+    expect(buttons(/^(Submit Inspection|Customs Submit|Run Picket)$/).map((b) => b.disabled)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+
+    app.tacsim.observeSpaceCockpit(frame({ hailed: true, pending: "submit" }));
+    await tick();
+    expect(banner()?.textContent).toContain("Inspection ordered");
+    expect(buttons(/^(Submit Inspection|Customs Submit|Run Picket)$/).every((b) => b.disabled)).toBe(true);
+    app.tacsim.observeSpaceCockpit(frame({ hailed: true, pending: "run" }));
+    await tick();
+    expect(banner()?.textContent).toContain("Run ordered");
+
+    app.tacsim.observeSpaceCockpit(frame({ hailed: false, pending: null }));
     await tick();
     expect(banner()).toBeNull();
-    app.tacsim.observeNarrative({ kind: "emit", actor: null, text: hail });
-    await tick();
-    expect(banner()?.textContent).toContain('Republic Customs Corvette: "Heave-to under 10 m/s');
-    app.tacsim.observeNarrative({ kind: "emit", actor: null, text: granted });
-    app.tacsim.observeSys(granted);
-    await tick();
-    expect(banner()).toBeNull();
-    expect(app.tacsim.spaceCombatEvents.length).toBe(3);
+    expect(buttons(/^(Customs Submit|Run Picket)$/).map((b) => [b.disabled, b.title])).toEqual([
+      [true, "No customs picket is hailing this ship"],
+      [true, "No customs picket is hailing this ship"],
+    ]);
     deck.unmount();
   });
 
-  it("stays up through a fight longer than the event list", () => {
+  it("is not raised by a line, and a server without the field leaves the lower orders open", async () => {
     const app = helmApp();
+    app.tacsim.observeSpaceCockpit(frame());
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     app.tacsim.observeNarrative({ kind: "emit", actor: null, text: hail });
-    for (let shot = 0; shot < 25; shot += 1) {
-      app.tacsim.observeSys("Laser battery fired on `raider`.");
-    }
-    expect(app.tacsim.spaceCombatEvents.some((ev) => ev.kind === "picket")).toBe(false);
-    expect(app.tacsim.spacePicketAlert).not.toBeNull();
+    await tick();
+    expect(banner()).toBeNull();
+    expect(buttons(/^(Customs Submit|Run Picket)$/).map((b) => b.disabled)).toEqual([false, false]);
+    deck.unmount();
   });
 
-  it("is not raised by what a player says", () => {
+  it("leaves the picket's lines in the log: heard twice is one row, and a player's words are none", () => {
     const app = helmApp();
     const actor = { id: "#9", name: "Kestrel" };
     app.tacsim.observeNarrative({ kind: "spoof", actor, text: hail });
     app.tacsim.observeNarrative({ kind: "emit", actor, text: hail });
+    app.tacsim.observeSys('[RADIO +0.020s light-lag (6000 m)] Kestrel: "Republic Customs Corvette: heave to for the customs picket."');
     expect(app.tacsim.spaceCombatEvents).toEqual([]);
+    app.tacsim.observeNarrative({ kind: "emit", actor: null, text: hail });
+    app.tacsim.observeSys(hail);
+    app.tacsim.observeSys("[PICKET] Republic Customs Corvette `customs_1` inspected `carrier_1` manifest (0 kg `strategic_ore`, licensed/compliant): customs clearance granted.");
+    app.tacsim.observeSys("[SPACE] Interdiction contact cleared; local bubble closed and transit burn resumed.");
+    expect(app.tacsim.spaceCombatEvents.map((ev) => [ev.tag, ev.tone, ev.targetId])).toEqual([
+      ["Picket", "warn", null],
+      ["Picket", "info", "customs_1"],
+      ["Contact", "info", null],
+    ]);
+  });
+});
+
+describe("B-215 and B-220: the engineering strip", () => {
+  const frame = (over: Record<string, unknown>) => ({
+    seated: true,
+    hull_pct: 90,
+    heat_permille: 900,
+    thrust_permille: 0,
+    propellant_kg: 4000,
+    delta_v_mps: 500,
+    emcon: "STD",
+    decoys_remaining: 4,
+    active_decoy_ms: 0,
+    crits: [],
+    ...over,
+  });
+  const button = (name: string): HTMLButtonElement | null => screen.queryByRole("button", { name }) as HTMLButtonElement | null;
+
+  it("offers no coolant, decoy or repair outside a bubble, and still shows the damage", async () => {
+    const app = helmApp();
+    app.tacsim.observeSpaceCockpit(frame({ bubble_active: false, crits: ["drive"], damaged_subsystems: ["drive", "sensor"], patches: [] }));
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+    if (!button("emergency coolant blowdown")) {
+      await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
+      await tick();
+    }
+    expect(button("emergency coolant blowdown")!.disabled).toBe(true);
+    expect(button("emergency coolant blowdown")!.title).toBe("Works only in a combat bubble");
+    expect(button("deploy ecm decoy canister")!.disabled).toBe(true);
+    expect(button("Vent Coolant")).toBeNull();
+    expect(screen.queryAllByRole("button", { name: /repair/i })).toEqual([]);
+    expect(screen.getByLabelText("main drive damage").textContent).toContain("damaged");
+    expect(screen.getByLabelText("sensors damage").textContent).toContain("damaged");
+    deck.unmount();
+  });
+
+  it("repairs from crits in a bubble, never twice, and shows the time", async () => {
+    const app = helmApp();
+    const onCmd = vi.fn();
+    app.tacsim.observeSpaceCockpit(
+      frame({
+        bubble_active: true,
+        crits: ["radiator", "pdc"],
+        damaged_subsystems: ["radiator", "drive", "pdc"],
+        patches: [
+          { subsystem: "radiator", remaining_ms: 12_300 },
+          { subsystem: "drive", remaining_ms: 0 },
+        ],
+        fire: { mounts: [{ id: "laser_1", family: "laser", state: "ready", mode: "offense" }] },
+      }),
+    );
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    expect(button("emergency coolant blowdown")!.disabled).toBe(false);
+    expect(button("deploy ecm decoy canister")!.disabled).toBe(false);
+    expect(button("repair radiator critical damage")).toBeNull();
+    expect(screen.getByLabelText("radiator damage").textContent).toMatch(/patching 13s/);
+    expect(screen.getByLabelText("main drive damage").textContent).toMatch(/patched/);
+    await fireEvent.click(button("repair point defense critical damage")!);
+    expect(onCmd).toHaveBeenCalledWith("+helm/repair pdc");
+    deck.unmount();
+  });
+
+  it("shows mining bloom from its own field, with no alert and no coolant", async () => {
+    const cluster = JSON.parse(
+      readFileSync(resolve(__dirname, "../fixtures/space/space_cluster_cockpit.json"), "utf-8"),
+    ) as Record<string, unknown>;
+    const app = helmApp();
+    app.tacsim.observeSpaceCockpit({ ...cluster, mining: { ...(cluster["mining"] as object), bloom_permille: 900 } });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+    expect(document.body.textContent).toContain("Mining Bloom: 90%");
+    expect(document.body.textContent).not.toContain("Thermal Overload");
+    expect(button("Vent Coolant")).toBeNull();
+    deck.unmount();
+  });
+});
+
+describe("B-137: the posture key", () => {
+  it("cycles from the posture of the feed, out of a bubble too", () => {
+    const app = helmApp();
+    for (const [held, next] of [
+      ["STD", "combat"],
+      ["COMBAT", "ghost"],
+      ["GHOST", "passive"],
+      ["PASSIVE", "standard"],
+    ]) {
+      app.tacsim.observeSpaceCockpit({ seated: true, hull_pct: 90, delta_v_mps: 500, bubble_active: false, emcon: held });
+      expect(resolveSpaceBridgeHotkey("k", app.tacsim.spaceFire)?.commands).toEqual([`+helm/emcon ${next}`]);
+    }
   });
 });

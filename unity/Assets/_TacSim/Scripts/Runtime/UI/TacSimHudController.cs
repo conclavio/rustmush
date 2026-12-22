@@ -6794,7 +6794,7 @@ namespace TacSim.UI
             if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
             if (_helmRunPicketBtn != null)
             {
-                _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv;
+                _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || sp.PicketOrdersOpen);
                 if (Time.unscaledTime > _helmRunPicketArmedUntil)
                 {
                     var rpLbl = _helmRunPicketBtn.GetComponentInChildren<Text>();

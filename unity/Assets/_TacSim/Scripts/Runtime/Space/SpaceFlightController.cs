@@ -236,7 +236,27 @@ namespace TacSim.Space
         public int DecoysRemaining { get; private set; }
         public int ActiveDecoyMs { get; private set; }
         private readonly List<string> _activeSubsystemCrits = new List<string>();
+        /// <summary>The faults that `+helm/repair` takes now.</summary>
         public IReadOnlyList<string> ActiveSubsystemCrits => _activeSubsystemCrits;
+        private readonly List<string> _damagedSubsystems = new List<string>();
+        /// <summary>B-220: every fault the ship carries, in a combat bubble or out.</summary>
+        public IReadOnlyList<string> DamagedSubsystems => _damagedSubsystems;
+        private readonly Dictionary<string, int> _subsystemPatchMs = new Dictionary<string, int>();
+        /// <summary>The time left on damage control's patch: 0 when it holds, -1 when there is none.</summary>
+        public int SubsystemPatchRemainingMs(string slug) =>
+            slug != null && _subsystemPatchMs.TryGetValue(slug, out int ms) ? ms : -1;
+        /// <summary>B-215: false when the server says that coolant, decoys and repairs do not work now.</summary>
+        public bool BubbleActionsAllowed { get; private set; } = true;
+        public bool CanRepairSubsystem(string slug) => BubbleActionsAllowed && SubsystemPatchRemainingMs(slug) <= 0;
+        public List<string> RepairableSubsystems() => _activeSubsystemCrits.FindAll(CanRepairSubsystem);
+        /// <summary>B-116: whether the server says what the customs picket does.</summary>
+        public bool HasPicketState { get; private set; }
+        /// <summary>A picket holds the ship: she is told to heave to, and is neither cleared nor run.</summary>
+        public bool PicketHailed { get; private set; }
+        /// <summary>`submit` or `run` while customs has not recorded that order; else empty.</summary>
+        public string PicketPending { get; private set; } = string.Empty;
+        /// <summary>Whether the server can take `+helm/submit` and `+helm/run` now, as far as it says.</summary>
+        public bool PicketOrdersOpen => !HasPicketState || (PicketHailed && PicketPending.Length == 0);
         public string PdcModeLabel { get; private set; } = string.Empty;
         public string EmconPosture { get; private set; } = "standard";
         public string ActiveSiteId { get; private set; } = string.Empty;
@@ -794,6 +814,8 @@ namespace TacSim.Space
         public int AuthoritativeMaxDrones { get; private set; }
         public int AuthoritativeFreeDroneSlots { get; private set; }
         public int AuthoritativeFrontierBloomHeat { get; private set; }
+        /// <summary>B-215: mining bloom from 0 to 1000, or -1 when the server does not send it. It is not hull heat.</summary>
+        public int MiningBloomPermille { get; private set; } = -1;
         public int AuthoritativeMiningHoldCapacityTonnes { get; private set; }
         public string AuthoritativeMatchedRockId { get; private set; } = string.Empty;
         public string AuthoritativeApproachingRockId { get; private set; } = string.Empty;
@@ -1045,6 +1067,7 @@ namespace TacSim.Space
             AuthoritativeMaxDrones = 0;
             AuthoritativeFreeDroneSlots = 0;
             AuthoritativeFrontierBloomHeat = 0;
+            MiningBloomPermille = -1;
             AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
@@ -2478,6 +2501,7 @@ namespace TacSim.Space
             DecoysRemaining = 0;
             ActiveDecoyMs = 0;
             _activeSubsystemCrits.Clear();
+            ClearBubbleAndPicketState();
             PdcModeLabel = string.Empty;
             PdcRangeKm = 0.0;
             MinTorpedoTtiSeconds = -1;
@@ -2512,6 +2536,7 @@ namespace TacSim.Space
             AuthoritativeMaxDrones = 0;
             AuthoritativeFreeDroneSlots = 0;
             AuthoritativeFrontierBloomHeat = 0;
+            MiningBloomPermille = -1;
             AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
@@ -3827,6 +3852,41 @@ namespace TacSim.Space
             activeDrones = cockpit.Int("active_drones", -1);
         }
 
+        private void ClearBubbleAndPicketState()
+        {
+            _damagedSubsystems.Clear();
+            _subsystemPatchMs.Clear();
+            BubbleActionsAllowed = true;
+            HasPicketState = false;
+            PicketHailed = false;
+            PicketPending = string.Empty;
+        }
+
+        private static void ReadSubsystemSlugs(JsonNode slugs, List<string> into)
+        {
+            into.Clear();
+            for (int i = 0; slugs.IsArray && i < slugs.Count; i++)
+            {
+                string slug = (slugs[i].AsString() ?? string.Empty).Trim().ToLowerInvariant();
+                if (slug.Length > 0 && !into.Contains(slug)) into.Add(slug);
+            }
+        }
+
+        private void ApplyBubbleAndPicketState(JsonNode cockpit)
+        {
+            ClearBubbleAndPicketState();
+            BubbleActionsAllowed = cockpit.Bool("bubble_active", true);
+            // A server without the field says only what a repair takes.
+            ReadSubsystemSlugs(cockpit.ContainsKey("damaged_subsystems") ? cockpit["damaged_subsystems"] : cockpit["crits"], _damagedSubsystems);
+            var patches = cockpit["patches"];
+            for (int i = 0; patches.IsArray && i < patches.Count; i++)
+                _subsystemPatchMs[patches[i].Str("subsystem", string.Empty).Trim().ToLowerInvariant()] = Math.Max(0, patches[i].Int("remaining_ms", 0));
+            HasPicketState = cockpit["picket"].IsObject;
+            if (!HasPicketState) return;
+            PicketHailed = cockpit["picket"].Bool("hailed", false);
+            PicketPending = cockpit["picket"].Str("pending", string.Empty);
+        }
+
         public void ApplyCockpitFeed(JsonNode cockpit)
         {
             if (cockpit == null || !cockpit.IsObject) return;
@@ -3846,6 +3906,8 @@ namespace TacSim.Space
                 AuthoritativeMaxDrones = 0;
                 AuthoritativeFreeDroneSlots = 0;
                 AuthoritativeFrontierBloomHeat = 0;
+                MiningBloomPermille = -1;
+                ClearBubbleAndPicketState();
                 AuthoritativeMiningHoldCapacityTonnes = 0;
                 AuthoritativeMatchedRockId = string.Empty;
                 AuthoritativeApproachingRockId = string.Empty;
@@ -3931,6 +3993,7 @@ namespace TacSim.Space
                 HasExplicitHullDisabled = false;
                 IsExplicitHullDisabled = false;
             }
+            ApplyBubbleAndPicketState(cockpit);
             bool hasVitals = cockpit.ContainsKey("hull_pct") ||
                              cockpit.ContainsKey("disabled") ||
                              cockpit.ContainsKey("hull_status") ||
@@ -3973,23 +4036,13 @@ namespace TacSim.Space
                 ActiveDecoyMs = cockpit.ContainsKey("active_decoy_ms") && !cockpit["active_decoy_ms"].IsNull
                     ? Math.Max(0, cockpit.Int("active_decoy_ms", 0))
                     : 0;
-                _activeSubsystemCrits.Clear();
-                var critsArr = cockpit["crits"].AsArray();
-                if (critsArr != null)
-                {
-                    for (int ci = 0; ci < critsArr.Count; ci++)
-                    {
-                        string slug = (critsArr[ci]?.AsString() ?? string.Empty).Trim().ToLowerInvariant();
-                        if (!string.IsNullOrEmpty(slug) && !_activeSubsystemCrits.Contains(slug))
-                            _activeSubsystemCrits.Add(slug);
-                    }
-                }
+                ReadSubsystemSlugs(cockpit["crits"], _activeSubsystemCrits);
                 string pdcRaw = cockpit.Str("pdc_mode", string.Empty).Trim().ToUpperInvariant();
                 if (pdcRaw == "AUTO")
                     PdcModeLabel = "AUTO";
                 else if (pdcRaw == "MAN" || pdcRaw == "MANUAL")
                     PdcModeLabel = "MAN";
-                bool vitalsCrit = IsHullWrecked || HullIntegrityPct < 30 || HeatPermille >= 950 || _activeSubsystemCrits.Count > 0;
+                bool vitalsCrit = IsHullWrecked || HullIntegrityPct < 30 || HeatPermille >= 950 || _damagedSubsystems.Exists(slug => SubsystemPatchRemainingMs(slug) != 0);
                 if (vitalsCrit && !_wasSpaceVitalsCritical)
                     OnSpaceCriticalAlarm?.Invoke("vitals_critical");
                 _wasSpaceVitalsCritical = vitalsCrit;
@@ -4215,6 +4268,7 @@ namespace TacSim.Space
             AuthoritativeMaxDrones = 0;
             AuthoritativeFreeDroneSlots = 0;
             AuthoritativeFrontierBloomHeat = 0;
+            MiningBloomPermille = -1;
             AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = matchedRock;
             AuthoritativeApproachingRockId = approachingRock;
@@ -4242,6 +4296,7 @@ namespace TacSim.Space
                     AuthoritativeMaxDrones = Math.Max(0, miningObj.Int("max_drones", 0));
                     AuthoritativeFreeDroneSlots = Math.Max(0, miningObj.Int("free_drone_slots", 0));
                     AuthoritativeFrontierBloomHeat = Math.Max(0, miningObj.Int("frontier_bloom_heat", 0));
+                    MiningBloomPermille = Mathf.Clamp(miningObj.Int("bloom_permille", -1), -1, 1000);
                     AuthoritativeMiningHoldCapacityTonnes = Math.Max(0, miningObj.Int("hold_capacity_t", 0));
                     var laserObj = miningObj["laser"];
                     if (laserObj.IsObject)

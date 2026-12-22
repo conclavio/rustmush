@@ -46,6 +46,8 @@ export interface SpaceMiningState {
   maxDrones?: number | null;
   freeDroneSlots?: number | null;
   frontierBloomHeat?: number | null;
+  /** B-215: mining bloom on the gauges' own scale, 0 to 1000. It is not hull heat. */
+  bloomPermille?: number | null;
   holdCapacityTonnes?: number | null;
   matchedRock: string | null;
   approachingRock: string | null;
@@ -108,12 +110,40 @@ export interface SpaceFireSnapshot {
   canopyBodies?: SpaceCanopyBody[];
   /** Wave NZ: Live reaction mass / coolant reserve in kilograms from `space.cockpit.propellant_kg`. */
   propellantKg?: number | null;
-  /** Wave NZ: Active subsystem critical damage slugs (`radiator`, `drive`, `pdc`, `sensor`). */
+  /** Wave NZ: Subsystem faults that `+helm/repair` takes now (`radiator`, `drive`, `pdc`, `sensor`). */
   crits?: string[];
+  /** B-220: every fault the ship carries, in a combat bubble or out; null when the server does not say. */
+  damagedSubsystems?: string[] | null;
+  /** Damage control's patches; at 0 ms left a patch holds. */
+  patches?: SpaceSubsystemPatch[];
+  /** B-215: whether coolant, decoys and repairs work now; null when the server does not say. */
+  bubbleActive?: boolean | null;
+  /** B-116: the customs picket on the ship; null when the server does not say. */
+  picket?: SpacePicketState | null;
   /** Wave NZ: Remaining ECM decoy canisters from `space.cockpit.decoys_remaining`. */
   decoysRemaining?: number | null;
   /** Wave NZ: Remaining active ECM decoy burn time in milliseconds (`space.cockpit.active_decoy_ms`). */
   activeDecoyMs?: number;
+}
+
+export interface SpaceSubsystemPatch {
+  subsystem: string;
+  remainingMs: number;
+}
+
+export interface SpacePicketState {
+  /** Whether a picket holds the ship: told to heave to, and neither cleared nor run. */
+  hailed: boolean;
+  /** Her order that customs has not recorded yet. */
+  pending: "submit" | "run" | null;
+}
+
+/** One damaged subsystem as the crew sees it: open, under repair with the seconds left, or patched. */
+export interface SpaceSubsystemDamageItem {
+  slug: string;
+  label: string;
+  state: "open" | "patching" | "patched";
+  remainingSec: number;
 }
 
 export interface SpaceSubsystemCritItem {
@@ -123,6 +153,9 @@ export interface SpaceSubsystemCritItem {
 }
 
 export interface SpaceEngineeringState {
+  /** Every damaged subsystem. */
+  damage: SpaceSubsystemDamageItem[];
+  /** The ones a repair can be ordered for now. */
   crits: SpaceSubsystemCritItem[];
   propellantKg: number | null;
   decoysRemaining: number | null;
@@ -253,22 +286,29 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       detail: `${snap.hullPct}% integrity`,
     });
   }
-  const activeCrits = snap.crits ?? [];
-  if (activeCrits.length > 0) {
-    const firstSlug = activeCrits[0]!;
-    const critLabels = activeCrits.slice(0, 3).map(formatSubsystemCritLabel);
+  const faults = spaceSubsystemDamage(snap).filter((d) => d.state !== "patched");
+  if (faults.length > 0) {
+    const firstSlug = repairableCrits(snap)[0];
     alerts.push({
       id: "subsystem_crit",
       severity: "danger",
-      label: activeCrits.length === 1 ? "Subsystem Crit" : `${activeCrits.length} Subsystem Crits`,
-      detail: critLabels.join(", "),
-      actionLabel: `Repair ${formatSubsystemCritLabel(firstSlug)}`,
-      actionCommand: formatSubsystemRepairCommand(firstSlug),
+      label: faults.length === 1 ? "Subsystem Crit" : `${faults.length} Subsystem Crits`,
+      detail: faults
+        .slice(0, 3)
+        .map((d) => (d.state === "patching" ? `${d.label} (${d.remainingSec}s)` : d.label))
+        .join(", "),
+      ...(firstSlug
+        ? {
+            actionLabel: `Repair ${formatSubsystemCritLabel(firstSlug)}`,
+            actionCommand: formatSubsystemRepairCommand(firstSlug),
+          }
+        : {}),
     });
   }
   if (snap.heatPermille !== null && snap.heatPermille >= 850) {
     const heatPct = Math.round(snap.heatPermille / 10);
     const canVentCoolant =
+      snap.bubbleActive !== false &&
       snap.thrustPermille <= 0 &&
       typeof snap.propellantKg === "number" &&
       snap.propellantKg >= 250;
@@ -397,6 +437,10 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     canopyBodies: [],
     propellantKg: null,
     crits: [],
+    damagedSubsystems: null,
+    patches: [],
+    bubbleActive: null,
+    picket: null,
     decoysRemaining: null,
     activeDecoyMs: 0,
   };
@@ -426,6 +470,30 @@ export function formatSubsystemRepairCommand(slug: string): string {
   return clean ? `+helm/repair ${clean}` : "+helm/repair";
 }
 
+/** Every damaged subsystem of the ship, and how its repair stands. */
+export function spaceSubsystemDamage(snap: SpaceFireSnapshot): SpaceSubsystemDamageItem[] {
+  return (snap.damagedSubsystems ?? snap.crits ?? []).map((slug) => {
+    const patch = snap.patches?.find((p) => p.subsystem === slug);
+    return {
+      slug,
+      label: formatSubsystemCritLabel(slug),
+      state: !patch ? "open" : patch.remainingMs > 0 ? "patching" : "patched",
+      remainingSec: Math.ceil((patch?.remainingMs ?? 0) / 1000),
+    };
+  });
+}
+
+/** The faults a repair can be ordered for now: not one that a crew is already on. */
+function repairableCrits(snap: SpaceFireSnapshot): string[] {
+  if (snap.bubbleActive === false) return [];
+  return (snap.crits ?? []).filter(
+    (slug) => !snap.patches?.some((p) => p.subsystem === slug && p.remainingMs > 0),
+  );
+}
+
+/** Why coolant and decoys are refused outside a combat bubble (B-215). */
+const NO_BUBBLE_REASON = "Works only in a combat bubble";
+
 /**
  * Wave NZ: Evaluates underway Space Engineering & Countermeasures controls
  * (`+helm/repair`, `+helm/coolant`, `+tac/decoy`) against live `space.cockpit`
@@ -443,14 +511,11 @@ export function evaluateSpaceEngineeringState(
   const activeDecoyMs = Math.max(0, Math.trunc(snap.activeDecoyMs ?? 0));
   const activeDecoySec = activeDecoyMs > 0 ? Math.ceil(activeDecoyMs / 1000) : 0;
 
-  const crits: SpaceSubsystemCritItem[] = (snap.crits ?? [])
-    .map((raw) => raw.trim().toLowerCase())
-    .filter(Boolean)
-    .map((slug) => ({
-      slug,
-      label: formatSubsystemCritLabel(slug),
-      repairCommand: formatSubsystemRepairCommand(slug),
-    }));
+  const crits: SpaceSubsystemCritItem[] = repairableCrits(snap).map((slug) => ({
+    slug,
+    label: formatSubsystemCritLabel(slug),
+    repairCommand: formatSubsystemRepairCommand(slug),
+  }));
 
   const hasDcSeat = spaceSeatHasChannel(seat, "damage_control");
   const hasMoveSeat = spaceSeatHasChannel(seat, "movement");
@@ -464,6 +529,7 @@ export function evaluateSpaceEngineeringState(
 
   let coolantDisabledReason: string | null = null;
   if (wrecked) coolantDisabledReason = "Hull wrecked — coolant valves offline";
+  else if (snap.bubbleActive === false) coolantDisabledReason = NO_BUBBLE_REASON;
   else if (docking) coolantDisabledReason = "Unavailable during 6-DOF docking approach";
   else if (!hasDcSeat && !hasMoveSeat)
     coolantDisabledReason = "Requires Command, Engineering, or Helm bridge station";
@@ -474,6 +540,7 @@ export function evaluateSpaceEngineeringState(
 
   let decoyDisabledReason: string | null = null;
   if (wrecked) decoyDisabledReason = "Hull wrecked — ECM launchers offline";
+  else if (snap.bubbleActive === false) decoyDisabledReason = NO_BUBBLE_REASON;
   else if (docking) decoyDisabledReason = "Unavailable during 6-DOF docking approach";
   else if (!hasFireOrSensorsSeat)
     decoyDisabledReason = "Requires Command, Tactical, or EW bridge station";
@@ -481,6 +548,7 @@ export function evaluateSpaceEngineeringState(
     decoyDisabledReason = "No ECM decoy canisters remaining";
 
   return {
+    damage: spaceSubsystemDamage(snap),
     crits,
     propellantKg,
     decoysRemaining,
@@ -522,6 +590,14 @@ function normalizeState(raw: unknown): SpaceMountState {
     return w;
   }
   return "ready";
+}
+
+function decodeSubsystemSlugs(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const slugs = raw
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim().toLowerCase());
+  return [...new Set(slugs)].filter(Boolean);
 }
 
 export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
@@ -617,17 +693,24 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     typeof root["propellant_kg"] === "number" && Number.isFinite(root["propellant_kg"])
       ? Math.max(0, Math.round(root["propellant_kg"]))
       : null;
-  const crits: string[] = [];
-  if (Array.isArray(root["crits"])) {
-    const seenCrits = new Set<string>();
-    for (const item of root["crits"]) {
-      if (typeof item !== "string") continue;
-      const slug = item.trim().toLowerCase();
-      if (!slug || seenCrits.has(slug)) continue;
-      seenCrits.add(slug);
-      crits.push(slug);
-    }
+  const crits = decodeSubsystemSlugs(root["crits"]) ?? [];
+  const damagedSubsystems = decodeSubsystemSlugs(root["damaged_subsystems"]);
+  const patches: SpaceSubsystemPatch[] = [];
+  for (const item of Array.isArray(root["patches"]) ? root["patches"] : []) {
+    const p = asObj(item);
+    if (typeof p?.["subsystem"] !== "string" || typeof p["remaining_ms"] !== "number") continue;
+    patches.push({ subsystem: p["subsystem"].trim().toLowerCase(), remainingMs: Math.max(0, p["remaining_ms"]) });
   }
+  const bubbleActive = typeof root["bubble_active"] === "boolean" ? root["bubble_active"] : null;
+  const picketObj = asObj(root["picket"]);
+  const pendingOrder = picketObj?.["pending"];
+  const picket: SpacePicketState | null =
+    typeof picketObj?.["hailed"] === "boolean"
+      ? {
+          hailed: picketObj["hailed"],
+          pending: pendingOrder === "submit" || pendingOrder === "run" ? pendingOrder : null,
+        }
+      : null;
   const decoysRemaining =
     typeof root["decoys_remaining"] === "number" && Number.isFinite(root["decoys_remaining"])
       ? Math.max(0, Math.trunc(root["decoys_remaining"]))
@@ -689,6 +772,9 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     }
     if (typeof miningObj["frontier_bloom_heat"] === "number" && Number.isFinite(miningObj["frontier_bloom_heat"]) && miningObj["frontier_bloom_heat"] >= 0) {
       mining.frontierBloomHeat = Math.trunc(miningObj["frontier_bloom_heat"]);
+    }
+    if (typeof miningObj["bloom_permille"] === "number" && Number.isFinite(miningObj["bloom_permille"])) {
+      mining.bloomPermille = Math.max(0, Math.min(1000, Math.round(miningObj["bloom_permille"])));
     }
     if (typeof miningObj["hold_capacity_t"] === "number" && Number.isFinite(miningObj["hold_capacity_t"]) && miningObj["hold_capacity_t"] > 0) {
       mining.holdCapacityTonnes = Math.trunc(miningObj["hold_capacity_t"]);
@@ -848,6 +934,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       canopyBodies,
       propellantKg,
       crits,
+      damagedSubsystems,
+      patches,
+      bubbleActive,
+      picket,
       decoysRemaining,
       activeDecoyMs,
     };
@@ -932,6 +1022,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     canopyBodies,
     propellantKg,
     crits,
+    damagedSubsystems,
+    patches,
+    bubbleActive,
+    picket,
     decoysRemaining,
     activeDecoyMs,
   };
@@ -2430,7 +2524,6 @@ export interface SpaceCombatEvent {
   tag: string;
   summary: string;
   targetId: string | null;
-  picketActive?: boolean;
 }
 
 function extractBacktickToken(text: string): string | null {
@@ -2443,49 +2536,40 @@ function truncateEventText(text: string, maxLen = 58): string {
   return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
-/** Lines that leave the ship hailed and not cleared. */
-const PICKET_UP_LINES = [
-  /^\[RADIO [^\]]*\] Republic Customs Corvette: "Heave-to under /,
-  /^\[PICKET\] Republic Customs .*(?:not cleared| is inspecting `)/,
-  /^Must heave-to under .* before submitting to customs inspection/,
-  /^Republic Customs cannot take the unlicensed ore .* you are not cleared/,
-  /^\[SPACE\] Backup mind: heaving to for the customs picket/,
-];
-/** Lines after which no picket holds the ship. A contact may be a raider, so it raises nothing. */
-const PICKET_DOWN_LINES = [
-  /^\[SPACE\] Interdiction contact (?:detected|cleared)/,
-  /^\[SPACE\] Drive offline; hull adrift/,
-  /^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)/,
-  /^\[PICKET\] You (?:refuse inspection|burn past)/,
-  /^No customs picket is hailing this ship/,
-  /^No active space bubble(?: for this ship)?\.$/,
-  /^Republic Customs picket has already cleared this ship/,
-  /^You already ran the Republic Customs picket/,
-];
-/** Other words of customs: worth a row in the log, and the banner stays as it is. */
-const PICKET_OTHER_LINE = /^(?:\d\d:\d\d UTC )?\[PICKET\] |^Republic Customs is still recording /;
+/** What the server says of a customs picket or an interdiction. From the start of the line, because
+ * another ship's hail may carry any words. */
+const PICKET_LINE =
+  /^\[SPACE\] (?:Interdiction contact |Drive offline; hull adrift|Backup mind: heaving to for the customs picket)|^(?:\d\d:\d\d UTC )?\[PICKET\] |^\[RADIO [^\]]*\] Republic Customs Corvette: "Heave-to under |^Must heave-to under .* before submitting to customs inspection|^Republic Customs /;
 
 /**
- * B-116: reads one line that the server prints about a customs picket or an interdiction
- * (`crates/tacsim/src/space`: `picket.rs`, `customs.rs`, `commands.rs`, `tick.rs`). Each rule holds
- * from the start of the line, because another ship's hail may carry any words. No feed carries the
- * picket's status yet. Unity's `TryParsePicketEvent` holds the same rules, and both clients read
- * `fixtures/space/picket_lines.json` in their tests.
+ * Makes the log row of a customs or interdiction line. The banner does not read it: it follows
+ * `space.cockpit.picket` (B-116). Unity's `TryParsePicketEvent` holds the same rule.
  */
 export function parsePicketEvent(rawLine: string, seq: number): SpaceCombatEvent | null {
   const line = rawLine.trim();
-  const up = PICKET_UP_LINES.some((re) => re.test(line));
-  const down = !up && PICKET_DOWN_LINES.some((re) => re.test(line));
-  if (!up && !down && !PICKET_OTHER_LINE.test(line)) return null;
+  if (!PICKET_LINE.test(line)) return null;
   return {
     seq,
     kind: "picket",
-    tone: up ? "warn" : "info",
-    tag: /^(?:\[SPACE\] (?:Interdiction|Drive offline)|No active space bubble)/.test(line) ? "Contact" : "Picket",
+    tone: /heave-to under|not cleared/i.test(line) ? "warn" : "info",
+    tag: /^\[SPACE\] (?:Interdiction|Drive offline)/.test(line) ? "Contact" : "Picket",
     summary: truncateEventText(line.replace(/^\[[^\]]*\] /, "")),
     targetId: /Corvette `([^`]+)`/.exec(line)?.[1] ?? null,
-    ...(up || down ? { picketActive: up } : {}),
   };
+}
+
+/** The words of the customs banner for a ship that a picket holds. */
+export function formatPicketBanner(picket: SpacePicketState): string {
+  if (picket.pending === "submit") return "Inspection ordered: hold your heave-to for the ruling";
+  if (picket.pending === "run") return "Run ordered: the corvette is logging it";
+  return "Heave to under 10 m/s and submit for inspection";
+}
+
+/** Why the server would refuse `+helm/submit` and `+helm/run` now, or null. */
+export function picketOrderBlock(picket: SpacePicketState | null | undefined): string | null {
+  if (!picket) return null;
+  if (!picket.hailed) return "No customs picket is hailing this ship";
+  return picket.pending ? "Customs is still recording your last order" : null;
 }
 
 /**
