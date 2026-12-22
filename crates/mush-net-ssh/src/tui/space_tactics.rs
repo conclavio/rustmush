@@ -202,6 +202,9 @@ pub struct SpaceFireSnapshot {
     pub site_id: Option<String>,
     pub mining: Option<SpaceMiningState>,
     pub hull_pct: Option<i64>,
+    /// Whether the server says the ship is out of the fight (`disabled`, or the word in
+    /// `hull_status`). A ship can be at 43% and disabled, or at 0% and still working.
+    pub disabled: Option<bool>,
     pub heat_permille: Option<i64>,
     pub delta_v_mps: Option<f64>,
     pub pdc_mode: Option<SpacePdcMode>,
@@ -237,6 +240,12 @@ impl SpaceFireSnapshot {
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned),
             hull_pct: space.get("hull_pct").and_then(Value::as_i64),
+            disabled: space.get("disabled").and_then(Value::as_bool).or_else(|| {
+                space
+                    .get("hull_status")
+                    .and_then(Value::as_str)
+                    .map(|word| word == "disabled")
+            }),
             heat_permille: space.get("heat_permille").and_then(Value::as_i64),
             delta_v_mps: space.get("delta_v_mps").and_then(Value::as_f64),
             pdc_mode: space
@@ -355,7 +364,8 @@ impl SpaceFireSnapshot {
 
     #[must_use]
     pub fn is_wrecked(&self) -> bool {
-        self.hull_pct.is_some_and(|h| h <= 0)
+        self.disabled
+            .unwrap_or_else(|| self.hull_pct.is_some_and(|h| h <= 0))
     }
 
     #[must_use]
@@ -537,10 +547,11 @@ pub struct SpaceAlert {
 #[must_use]
 pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> Vec<SpaceAlert> {
     if snap.is_wrecked() {
+        let hull = snap.hull_pct.unwrap_or(0);
         return vec![SpaceAlert {
             severity: SpaceAlertSeverity::Danger,
             label: "Hull Wrecked".to_string(),
-            detail: "0% integrity — systems offline".to_string(),
+            detail: format!("{hull}% integrity — systems offline"),
             action_command: None,
         }];
     }
@@ -1271,6 +1282,26 @@ mod tests {
         assert_eq!(cmds, vec!["+tac/beam", "+tac/railgun"]);
         assert!(evaluate_space_alpha_strike(&snap, true, false, 2).is_empty());
         assert!(!has_ready_offensive_family(&snap, "tubes", false, false));
+    }
+
+    /// B-145: the server's `disabled` says when a ship is out of the fight, not its hull figure.
+    #[test]
+    fn b145_a_disabled_ship_is_wrecked_at_any_hull() {
+        let read = |raw: Value| SpaceFireSnapshot::decode(&raw);
+        let holed = read(json!({ "hull_pct": 43, "disabled": true, "hull_status": "disabled" }));
+        assert!(holed.is_wrecked());
+        assert_eq!(
+            evaluate_space_alerts(&holed, false)[0].detail,
+            "43% integrity — systems offline"
+        );
+        assert!(read(json!({ "hull_pct": 43, "hull_status": "disabled" })).is_wrecked());
+        let working = json!({ "hull_pct": 0, "disabled": false, "hull_status": "operational" });
+        assert!(!read(working).is_wrecked());
+        assert!(
+            read(json!({ "hull_pct": 0 })).is_wrecked(),
+            "no status: the figure"
+        );
+        assert!(!read(json!({ "hull_pct": 12 })).is_wrecked());
     }
 
     #[test]
