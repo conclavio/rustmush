@@ -245,6 +245,52 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     height.mockRestore();
   });
 
+  it("B-131: the refresh that follows a refused command does not push the refusal out of the strip", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, socket } = makeConnectedApp();
+      const party = [
+        "Parties you are in:",
+        "  4 Stickney Escort — forming, led by Kira",
+        "      Kira (#9) [Lead], Nick (#7) [Gunner], Ilse (#11)",
+      ];
+      const orders = [
+        "Seats offered to you:",
+        '<- #7 rev 1 Delivered hops 1/8 age 4s from Kira  "Hold here"',
+        '-> #8 rev 1 Queued age 2s from Nick  "On my way"',
+      ];
+      let seq = 90;
+      const say = async (lines: string[]) => {
+        for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+        await tick();
+      };
+      const strip = () => screen.getByLabelText("terminal output").textContent;
+      app.tacsim.openModal("squad");
+      render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+      await say(party);
+
+      socket.sent.length = 0;
+      await fireEvent.click(screen.getByTitle("Remove Ilse (#11)"));
+      await say(["Only the leader may remove members."]);
+      await vi.advanceTimersByTimeAsync(350);
+      expect(sentLineCommands(socket)).toEqual(["+party/kick 4 #11", "+party"]);
+      await say(party);
+      expect(strip()).toBe("Only the leader may remove members.");
+
+      app.submit("+order Kira=Hold here");
+      await say(["Kira is out of reach."]);
+      app.tacsim.refreshTravelSeatsOrders("command", true);
+      await say(orders);
+      expect(strip()).toBe("Only the leader may remove members.Kira is out of reach.");
+      // An answer that the player asked for still shows.
+      app.submit("+orders");
+      await say(["No traffic."]);
+      expect(strip()).toContain("No traffic.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("B-129: Accept on an operation haul shows the preview first and takes the job on the second press", async () => {
     const { app, socket } = makeConnectedApp();
     const onCmd = vi.fn();

@@ -278,6 +278,14 @@ export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
 }
 
+interface PendingSysQuery {
+  expiresAtMs: number;
+  /** Only the desk asked, so the scrollback leaves the answer out. */
+  silent: boolean;
+  /** The desk asked last. The panel shows the answer, so the strip of server lines leaves it out. */
+  deskAsked: boolean;
+}
+
 const PENDING_QUERY_WINDOW_MS = 6_000;
 const UI_QUERY_THROTTLE_MS = 2_500;
 const MAIL_HEADER_START_RE = /^MAIL:\s+Message\s+\d+\s+in\s+/i;
@@ -784,7 +792,7 @@ export class TacsimPortStore {
   #voidOfferTimer: ReturnType<typeof setTimeout> | null = null;
   #lastAutoTradeRefreshAt = 0;
   #playerChoseBridgeInterior = false;
-  #pendingSysQueries = new Map<PendingSysParserFamily, { expiresAtMs: number; silent: boolean }>();
+  #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
   #recentQuerySentAtMs = new Map<string, number>();
   #mailReadState: "idle" | "header" | "body" = "idle";
   #inRecapStream = false;
@@ -1045,6 +1053,7 @@ export class TacsimPortStore {
       this.#pendingSysQueries.set(fam, {
         expiresAtMs: nowMs + PENDING_QUERY_WINDOW_MS,
         silent: keepSilent,
+        deskAsked: silent,
       });
     }
   }
@@ -1052,7 +1061,7 @@ export class TacsimPortStore {
   #pendingQueryEntry(
     fam: PendingSysParserFamily,
     nowMs: number,
-  ): { expiresAtMs: number; silent: boolean } | null {
+  ): PendingSysQuery | null {
     const entry = this.#pendingSysQueries.get(fam);
     if (!entry) return null;
     if (nowMs > entry.expiresAtMs) {
@@ -1397,17 +1406,19 @@ export class TacsimPortStore {
       if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
       return { consumedBySilentQuery: false };
     }
-    const pending = (fam: PendingSysParserFamily): { silent: boolean } | null =>
+    const pending = (fam: PendingSysParserFamily): PendingSysQuery | null =>
       serverLine || PLAYER_TEXT_PANELS.has(fam) ? this.#pendingQueryEntry(fam, now) : null;
 
     let consumedBySilentQuery = false;
+    let answersDesk = false;
     // Review B-86 / B-150: Feed server sys/error lines into the commit-paced batch queue
     // (ignoring pre-commit handler lines & "Queued.", advancing on "Done.", aborting on refusals).
     if (serverLine && trimmed.length > 0) {
       this.observeBatchServerLine(trimmed, isError);
     }
-    const markConsumed = (entry: { silent: boolean } | null): void => {
-      if (entry?.silent) consumedBySilentQuery = true;
+    const markConsumed = (entry: PendingSysQuery): void => {
+      if (entry.silent) consumedBySilentQuery = true;
+      if (entry.deskAsked) answersDesk = true;
     };
 
     const pHist = pending("marketHistory");
@@ -1772,7 +1783,7 @@ export class TacsimPortStore {
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
     // from unfenced voyage/tow/clamp state transitions.
     if (consumedPlayerAuthoredSys || !serverLine) {
-      if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
+      if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
         this.#pushModalLine(trimmed);
       }
       return { consumedBySilentQuery };
@@ -1929,7 +1940,7 @@ export class TacsimPortStore {
         this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind, isKill };
       }
     }
-    if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
+    if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
       this.#pushModalLine(trimmed);
     }
     return { consumedBySilentQuery };
