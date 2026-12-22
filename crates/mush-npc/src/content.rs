@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use mush_content::{Appliers, EntryApplier, Pack, PackError, RawEntry};
 use mush_core::{
-    Attr, AttrFlags, CanonicalId, Ctx, Flags, GOD, ModuleOp, ModuleWrite, ObjId, ObjKind, World,
-    WorldEvent,
+    Attr, AttrFlags, CanonicalId, Ctx, Flags, GOD, ModuleOp, ModuleWrite, ObjId, ObjKind,
+    UncasedName, World, WorldEvent,
 };
 use serde::Deserialize;
 use smol_str::SmolStr;
@@ -295,6 +295,40 @@ fn create_npc(
     Ok(Some(npc))
 }
 
+/// Refuse a name that another actor of the world holds, or another NPC of this pack: the world keeps
+/// actor names unique, and finding that out while the pack is applied would stop it part way. An
+/// actor that this pack or one it requires made is let through, since an apply may rename or adopt it.
+fn check_name_is_free(w: &World, pack: &Pack, id: &CanonicalId, name: &str) -> Result<(), String> {
+    let manifest = pack.manifest();
+    let ours = |holder: ObjId| {
+        w.module_state::<mush_content::ContentState>()
+            .is_some_and(|content| {
+                content
+                    .latches
+                    .all()
+                    .filter(|latch| {
+                        latch.pack() == manifest.id()
+                            || manifest.requires().iter().any(|r| r.id == *latch.pack())
+                    })
+                    .flat_map(|latch| latch.entries().values())
+                    .any(|entry| entry.object() == Some(holder))
+            })
+    };
+    if w.resolve_player(name).is_some_and(|holder| !ours(holder)) {
+        return Err(format!("the name {name:?} is already in use"));
+    }
+    for (other_id, other) in pack.entries() {
+        if other_id != id
+            && other.kind().as_str() == "npc"
+            && UncasedName::from(decode::<NpcDef>(other_id, other)?.name.trim())
+                == UncasedName::from(name)
+        {
+            return Err(format!("{other_id} has the name {name:?} too"));
+        }
+    }
+    Ok(())
+}
+
 fn initial_room(
     w: &World,
     pack: &Pack,
@@ -453,6 +487,8 @@ impl EntryApplier for NpcApplier {
                 initial_room(ctx.w, pack, &def, &BTreeMap::new())
                     .map_err(|error| format!("{id}: {error}"))?;
             }
+            check_name_is_free(ctx.w, pack, id, def.name.trim())
+                .map_err(|error| format!("{id}: {error}"))?;
         }
         Ok(())
     }
@@ -676,6 +712,20 @@ mod tests {
         let pack = mush_content::parse_pack(&doc.to_string()).unwrap();
         let def = pack.entry(&id("npc.visitor")).unwrap().decode().unwrap();
         (w, pack, def, room)
+    }
+
+    /// Q-53-20: a name that is taken is refused before anything is written, not in the middle of an apply.
+    #[test]
+    fn a_name_that_is_taken_is_refused_by_the_check() {
+        let (mut w, pack, _, room) = external_fixture();
+        let id = CanonicalId::new("npc.visitor").unwrap();
+        assert_eq!(check_name_is_free(&w, &pack, &id, "Visitor"), Ok(()));
+        w.create(ObjKind::Npc, "visitor", GOD, Some(room)).unwrap();
+        assert!(check_name_is_free(&w, &pack, &id, "Visitor").is_err());
+        // Another NPC of the same pack holds it.
+        let other = CanonicalId::new("npc.other").unwrap();
+        let (w, pack, _, _) = external_fixture();
+        assert!(check_name_is_free(&w, &pack, &other, "VISITOR").is_err());
     }
 
     #[test]
