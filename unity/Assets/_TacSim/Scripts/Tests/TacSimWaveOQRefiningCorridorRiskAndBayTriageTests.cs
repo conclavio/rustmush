@@ -98,7 +98,7 @@ namespace TacSim.Tests
                 "unjam autocannon  150.00cr  0h30",
                 "rearm pdc  200.00cr  1h00",
                 "replace sight  500.00cr  2h00",
-                "No sight in the workshop's stores."
+                "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold."
             });
             var triage = TacSimEconomyParsers.BuildBayTriagePlan(bayReport, 100000L, new[] { "hull", "reactor" });
             Assert.AreEqual(2, triage.FlightReady.JobCount);

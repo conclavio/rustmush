@@ -3209,7 +3209,8 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxBayStorePartNone = new Regex(
-            @"^No\s+.+in\s+the\s+workshop's\s+stores\.?$",
+            // NO_PART in port/bay_work/mod.rs, and the same line for a workshop that keeps no stores.
+            @"^(?:The\s+workshop\s+has\s+no\s+.+\s+in\s+its\s+stores;|That\s+workshop\s+keeps\s+no\s+stores\.)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxBayHoldDraw = new Regex(
@@ -6075,7 +6076,7 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxSalvageClaimRow = new Regex(
-            @"^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+)\.?$",
+            @"^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+?)\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxSalvageFiledStage = new Regex(
@@ -11914,16 +11915,22 @@ namespace TacSim.UI
             long costMinor = 0L;
             int mins = 0;
             int missing = 0;
+            int storeParts = 0;
             for (int i = 0; i < jobs.Count; i++)
             {
                 var job = jobs[i];
-                if (!summary.Tokens.Exists(t => string.Equals(t, job.OrderToken, StringComparison.OrdinalIgnoreCase)))
+                bool lacksPart = !string.IsNullOrEmpty(job.StorePartUnavailable);
+                bool takesPart = !string.IsNullOrEmpty(job.StorePartCostText);
+                if (lacksPart) missing++;
+                if (takesPart) storeParts++;
+                // A preset picks what one order can take (ONE_STORE_PART in port/bay_work/mod.rs). The
+                // player's own selection stays as it is, with a warning.
+                bool orderable = kind == "selected" || (!lacksPart && (!takesPart || storeParts == 1));
+                if (orderable && !summary.Tokens.Exists(t => string.Equals(t, job.OrderToken, StringComparison.OrdinalIgnoreCase)))
                     summary.Tokens.Add(job.OrderToken);
                 costMinor += ParseBayQuoteCreditsMinor(job.CostText);
-                if (!string.IsNullOrEmpty(job.StorePartCostText))
+                if (takesPart)
                     costMinor += ParseBayQuoteCreditsMinor(job.StorePartCostText);
-                if (!string.IsNullOrEmpty(job.StorePartUnavailable))
-                    missing++;
                 mins += ParseBayQuoteMinutes(job.HoursText);
             }
             long safeCredits = Math.Max(0L, creditsMinor);
@@ -11933,6 +11940,7 @@ namespace TacSim.UI
             summary.EstimatedMinutes = mins;
             summary.EstimatedTimeText = FormatBayMinutes(mins);
             summary.MissingStorePartsCount = missing;
+            summary.LaterStorePartsCount = Math.Max(0, storeParts - 1);
             summary.Affordable = shortfall == 0L;
             summary.ShortfallMinor = shortfall;
             summary.OrderCommand = (!string.IsNullOrEmpty(hullRef) && summary.Tokens.Count > 0)
@@ -17561,15 +17569,18 @@ namespace TacSim.UI
             int blockedCnt = 0;
             int unaffordCnt = 0;
             string firstBreak = string.Empty;
+            bool storePartOrdered = false;
 
             for (int i = 0; i < decorated.Count; i++)
             {
                 var d = decorated[i];
+                bool takesPart = !string.IsNullOrEmpty(d.Job.StorePartCostText);
+                bool waitsForPart = d.Blocked || (storePartOrdered && takesPart);
                 totalSeqCost += d.Cost;
                 bool funded = false;
                 long cumForRow = runningSpend + d.Cost;
 
-                if (d.Blocked)
+                if (waitsForPart)
                 {
                     blockedCnt++;
                     funded = runningSpend + d.Cost <= cash;
@@ -17580,6 +17591,7 @@ namespace TacSim.UI
                     cumForRow = runningSpend;
                     funded = true;
                     affordCnt++;
+                    if (takesPart) storePartOrdered = true;
                     if (!string.IsNullOrEmpty(d.Job.OrderToken) && !affordableTokens.Contains(d.Job.OrderToken))
                         affordableTokens.Add(d.Job.OrderToken);
                 }
@@ -17601,8 +17613,9 @@ namespace TacSim.UI
                     CumulativeCostMinor = cumForRow,
                     CashAfterMinor = cash - cumForRow,
                     FundedByCash = funded,
-                    BlockedByPart = d.Blocked,
-                    MissingPartNotice = d.Job.StorePartUnavailable ?? string.Empty,
+                    BlockedByPart = waitsForPart,
+                    MissingPartNotice = d.Blocked ? d.Job.StorePartUnavailable
+                        : (waitsForPart ? "An order fits one part from the stores." : string.Empty),
                     SingleOrderCommand = (!d.Blocked && !string.IsNullOrEmpty(d.Job.OrderToken))
                         ? BuildBaySelectiveOrderCommand(hullRef, new[] { d.Job.OrderToken })
                         : string.Empty
@@ -17638,7 +17651,7 @@ namespace TacSim.UI
             {
                 plan.Status = "partial_funded";
                 plan.StatusLabel = $"Fund {affordCnt}/{plan.TotalJobCount} Now";
-                string blkPart = blockedCnt > 0 ? $"; {blockedCnt} blocked by missing workshop part" : string.Empty;
+                string blkPart = blockedCnt > 0 ? $"; {blockedCnt} waiting for a workshop part" : string.Empty;
                 string brkPart = !string.IsNullOrEmpty(firstBreak) ? $"; cash breaks at \"{firstBreak}\"" : string.Empty;
                 plan.AdvisoryNote = $"Execute top {affordCnt} priority repair(s) now ({FormatMinorCreditsCompact(runningSpend)}){blkPart}{brkPart}.";
             }
@@ -37487,6 +37500,8 @@ namespace TacSim.UI
         public int EstimatedMinutes;
         public string EstimatedTimeText = "0h00";
         public int MissingStorePartsCount;
+        /// <summary>Parts in the stores that wait for a later order: an order fits one.</summary>
+        public int LaterStorePartsCount;
         public bool Affordable;
         public long ShortfallMinor;
         public string OrderCommand = string.Empty;

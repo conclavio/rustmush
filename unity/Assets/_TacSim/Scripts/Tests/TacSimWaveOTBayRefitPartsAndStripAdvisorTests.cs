@@ -60,7 +60,7 @@ namespace TacSim.Tests
             "      ecm_pod  destroyed",
             "rebuild hull  45,000.00cr  18h00",
             "replace thermal_sight  15,000.00cr  4h00",
-            "No thermal_sight in the workshop's stores.",
+            "The workshop has no thermal sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
             "Her bale after it: 2000 kg of alloys and 1000 kg of fittings left."
         };
 
