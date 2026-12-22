@@ -385,6 +385,18 @@ pub enum OrdersState<'a> {
     Unreadable,
 }
 
+impl OrdersState<'_> {
+    /// **The plan as `reader` may read it**: only its author reads a plan, so another author's
+    /// reads as none filed (L14). `+ship/orders` and the `port.fleet` feed both ask this.
+    #[must_use]
+    pub(crate) fn read_by(self, reader: ObjId) -> Self {
+        match self {
+            OrdersState::Present(orders) if orders.author != reader => OrdersState::Absent,
+            state => state,
+        }
+    }
+}
+
 /// Whether an order is unfinished (the cursor's states, L16).
 fn unfinished(state: OrderState) -> bool {
     matches!(
@@ -1106,12 +1118,12 @@ pub(crate) fn orders_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let lines = {
         let w: &World = ctx.w;
         let name = name_of(w, hull);
-        let orders = match orders_state(w, hull) {
+        let orders = match orders_state(w, hull).read_by(actor) {
             OrdersState::Unreadable => {
                 return Err(CmdError::msg(ORDERS_DARK.replace("{name}", &name)));
             }
-            OrdersState::Present(orders) if orders.author == actor => orders,
-            OrdersState::Present(_) | OrdersState::Absent => {
+            OrdersState::Present(orders) => orders,
+            OrdersState::Absent => {
                 return Err(CmdError::msg(NO_PLAN.replace("{name}", &name)));
             }
         };

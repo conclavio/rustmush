@@ -886,3 +886,77 @@ fn short_passage_accept_uses_last_shown_quote_and_still_rejects_missing_or_expir
     assert_eq!(booking(&mut rig, contract)["fare_minor"], 32_000);
     no_refused_writes(&rig.tw);
 }
+
+/// The `port.fleet` row of `hull` as `reader` pulls it, and the whole frame.
+fn fleet_row(rig: &mut Rig, reader: ObjId, hull: ObjId) -> (Value, Value) {
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        reader,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        json!({ "hull_id": hull.0, "include_completed_passengers": true }),
+    );
+    let rows = frame["hulls"].as_array().expect("hull rows");
+    assert_eq!(rows.len(), 1, "the reader may see the hull: {frame}");
+    (rows[0].clone(), frame)
+}
+
+/// **B-503, B-507, B-543: seeing a hull is not reading her captain's business.** A mate at a
+/// station of the ship sees her row in `port.fleet`. The sailing plan stays its author's and the
+/// passenger's fare its captain's, as `+ship/orders` and `+passage` have it. The passage a ship last
+/// left under shows while she flies it and never once she is docked.
+#[test]
+fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
+    let (mut rig, captain, row, npc) = at_stickney();
+    let hull = ObjId(row.hull);
+    let mate = pilot(&mut rig, "Mate", 202);
+    support::with_ctx(&mut rig.tw, |ctx| {
+        let station = mush_sim::StationId::new("mate").expect("a station id");
+        let channels = [mush_core::ChannelId::new("comms").expect("a channel id")].into();
+        mush_sim::declare_station(ctx, hull, &station, "mate", &channels, None, 1)
+            .expect("the station");
+        mush_sim::commands::assign_station(ctx, hull, &station, mate).expect("the seat");
+    });
+
+    let (contract, _) = book(&mut rig, captain, npc, "350");
+    captain_boards_at_stickney(&mut rig, captain);
+    let out = run(&mut rig.tw, captain, "+ship/order sell metals all min=40");
+    assert!(out.contains("filed"), "{out}");
+
+    // Docked at Stickney after a flight from Ceres.
+    let (own, frame) = fleet_row(&mut rig, captain, hull);
+    assert_eq!(own["docked"], true);
+    assert_eq!(own["voyage"]["departed"], Value::Null, "she has arrived");
+    assert_eq!(own["orders_plan"]["author_id"], json!(captain.to_string()));
+    assert_eq!(
+        own["orders_plan"]["steps"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(frame["passengers"][0]["contract_id"], json!(contract));
+
+    let (seen, frame) = fleet_row(&mut rig, mate, hull);
+    assert_eq!(seen["voyage"]["departed"], Value::Null, "nor for the mate");
+    assert_eq!(seen["orders_plan"], Value::Null, "the plan is its author's");
+    assert_eq!(
+        frame["passengers"],
+        json!([]),
+        "the fares are the captain's"
+    );
+
+    // Under way, the passage is a live fact and both read it.
+    let out = run(&mut rig.tw, captain, "+ship/order clear");
+    assert!(!out.contains("No sailing plan"), "{out}");
+    let (out, queued) = command(&mut rig, captain, &format!("+passage/cancel #{}", npc.0));
+    assert_eq!(queued.len(), 1, "{out}");
+    land_all(&mut rig, &queued);
+    let ticket = file_and_launch(&mut rig, captain, hull, "+ship/undock ceres");
+    let (own, _) = fleet_row(&mut rig, captain, hull);
+    assert_eq!(own["docked"], false);
+    assert_eq!(
+        own["voyage"]["departed"]["pilot_id"],
+        json!(captain.to_string())
+    );
+    assert_eq!(
+        own["voyage"]["departed"]["depart_ic"],
+        json!(ticket.plan.depart_ic)
+    );
+}
