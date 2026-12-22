@@ -43,7 +43,7 @@ namespace TacSim.Tests
             "mend drive  300.00cr  1h30",
             "rearm autocannon  250.00cr  0h30",
             "replace radar  500.00cr  1h00",
-            "No radar in the workshop's stores.",
+            "The workshop has no radar, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
             "mend paint  150.00cr  0h30"
         };
 
