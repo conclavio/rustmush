@@ -99,3 +99,6 @@ pub use window::{
     SurfaceComposite, WINDOW_PERSIST_DEBOUNCE_SECS, WindowEntry, WindowFrame, Windows,
     arc_geometry, capture, choose_cell, composite, register_cell_size, resolve_room, run_async,
 };
+
+#[cfg(test)]
+mod help_figures;

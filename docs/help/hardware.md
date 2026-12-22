@@ -17,6 +17,18 @@ does not supply it.
 The named importer may issue at most 64 Class I, 16 Class II and 4 Class III dies
 per IC civil month, shared by its two configured stock agents.
 
+## What a core does
+
+A core sets how often a mind thinks, how much it can do in one think, how many
+contacts it sees, and how many armed rules and profiles the hull holds. `help
+mindcraft-reference` has the figures for each class. A mind thinks at the lower
+of its own class and the core's, so a bigger core does nothing for a mind of a
+lower class; Standard Doctrine is Class I on any core. The armed rules are the
+hull's, and yours to use while you fly. No core gives orders to another unit.
+
+What the law asks of a core, and what the Registry may do about one, is in
+`help law`.
+
 ## The Class III end-user registration
 
 No works builds a Class III core for, or hands one to, a character the Registry
@@ -32,9 +44,9 @@ yourself, from anywhere:
 `+enduser` (or `+enduser/show`) reads where you stand. `+enduser/apply` says what a
 registration costs and writes nothing; `+enduser/apply go` pays the Registry
 2500.00cr from your own credit account and lists you, in one step. You register
-once: it does not lapse, and it cannot be sold or handed to another character.
-A heirloom die in a back room needs it like any other Class III. The Registry may
-suspend a registration; `+enduser` then says so, and staff can tell you why.
+once: it does not lapse, and it cannot be sold or handed to another character. The
+Registry may suspend a registration; `+enduser` then says so, and staff can tell you
+why.
 
 ## The fitting shop's counter: +core
 
@@ -72,13 +84,15 @@ where the shop stands, as you sign a fitting. A fitted core, a destroyed core an
 do not hold are not bought, and the shop buys only while its till can pay.
 
 `+core/offer #<core>=<player> price=<n>` offers a governed core in your hands to one
-player, by its object number, for 28 days. Name your ship instead (`#<ship>`) to offer
+player, by its object number, for 28 IC days. Name your ship instead (`#<ship>`) to offer
 her with the core fitted in her: both titles and her hold pass together. This is the
 only way a cored hull is sold; `+market/post` will not list her. The price is in
 centicredits; the venue takes 3% and the Registry 1%. `+core/offer #<core>=withdraw`
 withdraws your offer, and `+core/offers` lists the offers to and from you. The buyer
 reads an offer made to them with `+core/accept #<core>`, and `+core/accept #<core>=go`
 buys it, paying from their own credit account as the core and its title pass to them.
+A core in your hands passes only where you and the buyer stand together, in one room or
+in rooms of one venue; a cored ship's titles pass where she lies.
 
 The steps the counter takes are the offers below, which `+act` also reaches.
 

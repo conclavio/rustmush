@@ -130,7 +130,7 @@ where the ship has got to.
 
 ## Settling at a site
 
-A mining site is a Registry pad on open ground: five a short hop from the
+A mining site is a Registry pad on open ground: six a short hop from the
 Freeport on Ceres, and Rheasilvia Commons a passage away on Vesta (`help
 travel`). A ship bound for one does not dock; it settles onto the pad, and
 `+ship` and every room aboard read "settled on the pad". A hull that cannot lift
@@ -184,10 +184,17 @@ its hopper holds; `+tv/1` reads rig 1 alone. A term that runs out is re-debited
 at your next `+tv/lease` act, even one your lapsed license refuses; if your
 account cannot pay it, Occator keeps the deposit and the rig must go back.
 
-`+tv/1 lease return go` at the same counter hands rig 1 back: the rig must be in
-the bay and its hopper empty, and your deposit is released. Without go it says
-what would happen. Ore leaves a hopper only by the rig's own unload into the hold
-or a dump onto the spoil; a hopper never sells.
+`+tv/1 lease return go` at the same counter hands rig 1 back: the rig must be in the
+bay and its hopper empty, and your deposit is released, less the repair of any
+damage (`help field`). Without go it says what would happen. Ore leaves a hopper
+only by the rig's own unload into the hold or a dump onto the spoil; a hopper never
+sells.
+
+A leased rig that lies on a site as a casualty or a wreck for 28 IC days is written
+off without you: the lease ends, Occator keeps the deposit, and the cost of fetching
+the rig is charged to you as a debt (`+debts`). A wrecked rig you leave in your own
+bay is written off after the same 28 IC days. Anyone may tow a written-off rig, but
+loading it hands it back to Occator, and no salvage claim can be filed on it.
 
 With your Dray-P settled on a site's pad and you aboard, you work the rigs from
 the bridge. `+tv/1 launch` says what sending rig 1 down the stern ramp would do
@@ -233,7 +240,14 @@ Seal it at your berth in a port, before you undock. The Registry admits the
 claim over her as she lies there, and the mind is sealed at the class her core
 gives it. It holds a seat of its license until she next docks at a port, where
 the claim closes; to fly it again, seal it again. An unfiled draft is refused:
-only a filed mind is sealed aboard a ship.
+only a filed mind is sealed aboard a ship. She must be titled to you, leased or
+chartered to you, or titled to an organization you act for.
+
+While a mind is sealed aboard, or its claim is on its way, she is held as she is:
+the workshop still quotes (`+bay`) but does no work on her, and she cannot be
+refitted, listed or sold. Unseal it first, at her berth, with `+ship/mind off go`.
+Only the character who sealed it can. Authors find her helm calls in `help
+mindcraft-reference`.
 
 The mind flies her only while her crew has no link. If you lose yours, then
 after five minutes it has her helm and her sensors in place of the house
