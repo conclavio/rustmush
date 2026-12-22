@@ -2382,18 +2382,32 @@ fn shelf_or_shipped_value(
     {
         return val.clone();
     }
+    shipped_value(spec).unwrap_or_else(|| json!({}))
+}
+
+/// The document as the repository has it, or `None` when it does not parse.
+fn shipped_value(spec: &DocSpec) -> Option<Value> {
     if spec.repo_path.ends_with(".rhai") {
         use sha2::{Digest as _, Sha256};
         let digest: [u8; 32] = Sha256::digest(spec.bytes.as_bytes()).into();
         let sha256: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        return json!({
+        return Some(json!({
             "kind": "mind_script",
             "repo_path": spec.repo_path,
             "sha256": sha256,
             "source": spec.bytes,
-        });
+        }));
     }
-    serde_json::from_str(spec.bytes).unwrap_or_else(|_| json!({}))
+    serde_json::from_str(spec.bytes).ok()
+}
+
+/// The repository's text of a document whose live text is `live`, when the two differ.
+fn shipped_unless_same(id: &str, live: &Value) -> Option<Value> {
+    shipped_docs()
+        .into_iter()
+        .find(|d| d.id == id || d.repo_path == id)
+        .and_then(|spec| shipped_value(&spec))
+        .filter(|shipped| shipped != live)
 }
 
 fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
@@ -2416,6 +2430,7 @@ fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
             repo_path: infer_repo_path(id),
             latched_version: latch.map(mush_content::Applied::version),
             retired: latch.is_some_and(mush_content::Applied::is_retired),
+            shipped: shipped_unless_same(id, &content),
             content,
         });
     }
@@ -2434,6 +2449,7 @@ fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
             repo_path,
             latched_version: None,
             retired: false,
+            shipped: shipped_unless_same(id, &content),
             content,
         });
     }
@@ -2443,16 +2459,11 @@ fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
         .into_iter()
         .find(|d| d.id == id || d.repo_path == id)
     {
-        let content = if spec.repo_path.ends_with(".rhai") {
-            shelf_or_shipped_value(atlas_state, tacsim_store, &spec)
-        } else {
-            let Ok(parsed) = serde_json::from_str::<Value>(spec.bytes) else {
-                return error(
-                    "corrupt_shipped",
-                    "Shipped content document failed to parse.",
-                );
-            };
-            parsed
+        let Some(content) = shipped_value(&spec) else {
+            return error(
+                "corrupt_shipped",
+                "Shipped content document failed to parse.",
+            );
         };
         let latch = CanonicalId::new(spec.id)
             .ok()
@@ -2462,6 +2473,7 @@ fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
             repo_path: spec.repo_path.to_string(),
             latched_version: latch.map(mush_content::Applied::version),
             retired: latch.is_some_and(mush_content::Applied::is_retired),
+            shipped: None,
             content,
         });
     }
@@ -5159,6 +5171,53 @@ mod tests {
                 .map(|a| a.count_per_load);
             check_eq!(count_per_load, Some(24));
 
+            Ok(())
+        })
+    }
+
+    /// 53a, B-044: a live publish is not in the repository, so the read hands out the repository's
+    /// text beside it for a pull request to be compared with.
+    #[test]
+    fn a_read_of_a_live_publish_carries_the_repository_text_beside_it()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let id = "market/goods.json";
+            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                content: repository,
+                shipped,
+                ..
+            }) = read_document(ctx, id)
+            else {
+                return Err("expected goods Document".into());
+            };
+            check_eq!(shipped, None);
+            let mut edited = repository.clone();
+            edited["goods"][0]["reference_major"] = json!(1951);
+            let InvokeResult::ContentStudio(ContentStudioResponse::Published { refusals, .. }) =
+                publish_document(ctx, id, edited.clone(), &[])
+            else {
+                return Err("expected Published".into());
+            };
+            check!(refusals.is_empty(), "goods publish refusals: {refusals:?}");
+            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                content,
+                shipped,
+                ..
+            }) = read_document(ctx, id)
+            else {
+                return Err("expected goods Document".into());
+            };
+            check_eq!(content, edited);
+            check_eq!(shipped, Some(repository));
+
+            // A pack goes through the shelf, which must not make an untouched one look changed.
+            for spec in shipped_docs() {
+                let Ok(pack) = mush_content::load_pack(spec.bytes) else {
+                    continue;
+                };
+                let on_shelf = serde_json::to_value(&pack)?;
+                check_eq!(shipped_unless_same(spec.id, &on_shelf), None, "{}", spec.id);
+            }
             Ok(())
         })
     }

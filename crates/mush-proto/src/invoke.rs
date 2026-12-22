@@ -1130,6 +1130,11 @@ pub enum ContentStudioResponse {
         retired: bool,
         /// The parsed JSON document.
         content: serde_json::Value,
+        /// The repository's text of the document, when `content` is a live publish that differs from
+        /// it. A pull request is compared with this one: `content` was never merged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        shipped: Option<serde_json::Value>,
     },
     /// Result of checking and signing a pack or standalone table.
     Checked {
