@@ -372,6 +372,106 @@ namespace TacSim.Tests
             Assert.AreEqual("ALL (1)", coord.Hud.Overlays.GetSpaceLogFilterLabelForTests(0));
         }
 
+        /// <summary>A driven unit with two ready guns that holds the contact locked.</summary>
+        private static string LockFrame(string designator, string relation, bool wreck = false) => @"{
+            ""seated"": true, ""match"": 7, ""callsign"": ""R1"", ""party"": ""R"", ""mode"": ""skirmish"", ""power"": ""online"",
+            ""lock_designator"": """ + designator + @""", ""lock_percent"": 70, ""lock_range_m"": 200, ""heat"": 0, ""heat_max"": 100,
+            ""weapons"": [
+                { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""percent"": 70, ""heat_per_shot"": 10, ""bands_cm"": [15000, 30000, 45000] },
+                { ""id"": ""mg"", ""ready"": true, ""rounds"": 80, ""rounds_max"": 120, ""percent"": 60, ""heat_per_shot"": 5, ""bands_cm"": [15000, 30000, 45000] } ],
+            ""contacts"": [{ ""designator"": """ + designator + @""", ""class"": ""line_tank"", ""relation"": """ + relation
+                + @""", ""friendly"": false, ""reads_dead"": " + (wreck ? "true" : "false") + @", ""cell"": [12, 8], ""range_m"": 200, ""bearing_deg"": 10 }] }";
+
+        [Test]
+        public void B115_EachFireControlAsksOnceAboutANeutralAndThenFires()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var arena = coord.ArenaStage;
+            var overlays = coord.Hud.Overlays;
+            var sent = new List<string>();
+            var said = new List<string>();
+            arena.OnLiveCockpitVerbRequested += sent.Add;
+            arena.OnFireHeldBack += said.Add;
+            void Click(string field) => ((Button)typeof(TacSimMissionOverlays)
+                .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).onClick.Invoke();
+            bool Live(string field) => ((Button)typeof(TacSimMissionOverlays)
+                .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).interactable;
+            void Palette(string query)
+            {
+                coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                coord.Hud.CommandPalette.SetOpen(true);
+                coord.Hud.CommandPalette.SetQuery(query);
+                Assert.IsTrue(coord.Hud.CommandPalette.ExecuteSelected(), query);
+            }
+            var controls = new Dictionary<string, (System.Action press, string[] orders)>
+            {
+                ["Space"] = (() => arena.HandleArenaCombatHotkey(KeyCode.Space), new[] { "fire" }),
+                ["G"] = (() => arena.HandleArenaCombatHotkey(KeyCode.G), new[] { "fire all" }),
+                ["fire button"] = (() => Click("_fireMainBtn"), new[] { "fire" }),
+                ["volley button"] = (() => Click("_hullVolleyBtn"), new[] { "fire all" }),
+                ["fire best"] = (() => Click("_targetFireBestBtn"), new[] { "fire" }),
+                ["slot 2"] = (() => overlays.ClickWeaponSlotButtonForTests(1), new[] { "fire mg" }),
+                ["frame fire"] = (() => coord.Hud.UnitFrames.TriggerTargetAction(0), new[] { "fire" }),
+                ["frame volley"] = (() => coord.Hud.UnitFrames.TriggerTargetAction(2), new[] { "fire all" }),
+                ["palette fire"] = (() => Palette("Fire Main Weapon"), new[] { "fire" }),
+                ["palette volley"] = (() => Palette("Volley All Weapons"), new[] { "fire all" }),
+            };
+            void Frame(string frame)
+            {
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(frame));
+                overlays.RefreshArenaHud();
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                sent.Clear();
+                said.Clear();
+            }
+
+            int n = 0;
+            foreach (var control in controls)
+            {
+                string id = "N" + ++n;
+                Frame(LockFrame(id, "neutral"));
+                foreach (string button in new[] { "_fireMainBtn", "_hullVolleyBtn", "_targetFireBestBtn" })
+                    Assert.IsTrue(Live(button), button);
+                control.Value.press();
+                CollectionAssert.IsEmpty(sent, control.Key + " must not fire on the first press");
+                CollectionAssert.AreEqual(new[] { id + " is neutral. Nothing was fired: press again to fire on them." }, said, control.Key);
+                Assert.AreEqual(said[0], coord.Hud.FloatingCallouts.LastShownText);
+                // The next frame of the same lock keeps the answer.
+                Frame(LockFrame(id, "neutral"));
+                control.Value.press();
+                CollectionAssert.AreEqual(control.Value.orders, sent, control.Key + " must fire on the second press");
+                CollectionAssert.IsEmpty(said, control.Key);
+            }
+        }
+
+        [Test]
+        public void B115_ANewLockIsAskedAboutAgain_AndAFriendlyOrAWreckIsRefusedWithTheReason()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            var sent = new List<string>();
+            var said = new List<string>();
+            arena.OnLiveCockpitVerbRequested += sent.Add;
+            arena.OnFireHeldBack += said.Add;
+            void Press(string frame)
+            {
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(frame));
+                arena.HandleArenaCombatHotkey(KeyCode.Space);
+            }
+
+            Press(LockFrame("N1", "neutral"));
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(LockFrame("N2", "neutral")));
+            Press(LockFrame("N1", "neutral"));
+            Assert.AreEqual(2, said.Count, "N1 was let go between the presses");
+            Press(LockFrame("R2", "ally"));
+            Press(LockFrame("R2", "ally"));
+            Press(LockFrame("B1", "hostile", wreck: true));
+            CollectionAssert.IsEmpty(sent);
+            CollectionAssert.AreEqual(new[] { "R2 is friendly. Nothing was fired.", "R2 is friendly. Nothing was fired.", "B1 is a wreck. Nothing was fired." }, said.Skip(2));
+            Press(LockFrame("B2", "hostile"));
+            CollectionAssert.AreEqual(new[] { "fire" }, sent);
+        }
+
         [Test]
         public void B117_TheTallyCountsOnlyWhatTheCrewFired()
         {

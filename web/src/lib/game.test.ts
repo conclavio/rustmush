@@ -4620,10 +4620,10 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(cmds).not.toContain("+helm/match raider_jp");
   });
 
-  it("Wave JX: Command Palette blocks neutral ground fire, guards wrecked 6-DOF docking RCS, and keeps Vacate Bridge Station on wrecked hull", () => {
-    const { app } = boot();
+  it("Wave JX + B-115: Command Palette asks once before it fires on a neutral, guards wrecked 6-DOF docking RCS, and keeps Vacate Bridge Station on wrecked hull", () => {
+    const { app, ws } = boot();
 
-    // 1. Ground Arena: locked neutral contact suppresses Fire Main Weapon & Volley All Weapons
+    // 1. Ground Arena: the first run on a locked neutral names the relation, and the next one fires
     app.cockpit.frame = {
       seated: true,
       match: 241,
@@ -4690,8 +4690,22 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     } as unknown as typeof app.cockpit.frame;
     app.paletteQuery("/");
     const groundCmds = app.paletteEntries.map((e) => e.insert);
-    expect(groundCmds).not.toContain("fire");
-    expect(groundCmds).not.toContain("fire all");
+    expect(groundCmds).toContain("fire");
+    expect(groundCmds).toContain("fire all");
+    const run = (command: string) => {
+      app.paletteQuery("/");
+      app.paletteSelected = app.paletteEntries.findIndex((e) => e.insert === command);
+      const before = ws.sentJson().length;
+      app.palettePick(true);
+      return ws.sentJson().slice(before);
+    };
+    expect(run("fire")).toEqual([]);
+    expect(app.cockpit.notices).toEqual([
+      "N1 is neutral. Nothing was fired: press again to fire on them.",
+    ]);
+    expect(run("fire all")).toEqual([{ t: "line", d: "fire all" }]);
+    expect(run("fire")).toEqual([{ t: "line", d: "fire" }]);
+    expect(app.cockpit.notices).toHaveLength(1);
 
     // 2. Wrecked ship during active 6-DOF docking: omits brake/dampener RCS commands, keeps Abort 6-DOF Docking
     app.cockpit.frame = null;

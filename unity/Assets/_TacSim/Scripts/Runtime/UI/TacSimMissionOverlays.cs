@@ -8689,11 +8689,11 @@ namespace TacSim.UI
             _arenaWeaponText.supportRichText = true;
             SetRect(_arenaWeaponText.rectTransform, new Vector2(0f, 0.16f), new Vector2(1f, 0.33f), new Vector2(10f, 0f), new Vector2(-10f, 0f));
 
-            _fireMainBtn = CreateBtn(hullCard.transform, "FIRE MAIN WEAPON [SPACE]", new Color(0.72f, 0.18f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("fire"));
+            _fireMainBtn = CreateBtn(hullCard.transform, "FIRE MAIN WEAPON [SPACE]", new Color(0.72f, 0.18f, 0.16f), () => RequestArenaFire("fire"));
             SetRect(_fireMainBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.64f, 0.16f), new Vector2(10f, 8f), new Vector2(-4f, -2f));
             _fireBtnLabel = _fireMainBtn.GetComponentInChildren<Text>();
 
-            _hullVolleyBtn = CreateBtn(hullCard.transform, "VOLLEY [G]", new Color(0.54f, 0.26f, 0.14f), () => OnArenaCockpitVerbRequested?.Invoke("fire all"));
+            _hullVolleyBtn = CreateBtn(hullCard.transform, "VOLLEY [G]", new Color(0.54f, 0.26f, 0.14f), () => RequestArenaFire("fire all"));
             _hullVolleyBg = _hullVolleyBtn.GetComponent<Image>();
             _hullVolleyLabel = _hullVolleyBtn.GetComponentInChildren<Text>();
             SetRect(_hullVolleyBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(1f, 0.16f), new Vector2(4f, 8f), new Vector2(-10f, -2f));
@@ -9428,10 +9428,6 @@ namespace TacSim.UI
                 else if (lockedTargetFriendly)
                 {
                     lockTxt = "FRIENDLY LOCKED [TAB]";
-                }
-                else if (lockedTargetNeutral)
-                {
-                    lockTxt = "NEUTRAL LOCKED [TAB]";
                 }
                 else if (wpnRdy.Total > 0 && wpnRdy.Dry == wpnRdy.Total)
                 {
@@ -10310,6 +10306,14 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>One press of a fire button. A neutral lock is asked about once for the press, not for each order.</summary>
+        private void RequestArenaFire(params string[] orders)
+        {
+            if (_arena != null && !_arena.MayFireAtLock()) return;
+            foreach (string order in orders)
+                OnArenaCockpitVerbRequested?.Invoke(order);
+        }
+
         private void HandleFireBestLockedTargetClick()
         {
             if (_arena == null || _arena.State == null || _arena.State.IsWreck) return;
@@ -10317,11 +10321,11 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(_boundTargetBestWeaponId) &&
                 MushProtocol.TryValidateSafeCommandToken(_boundTargetBestWeaponId, out string safeWpn))
             {
-                OnArenaCockpitVerbRequested?.Invoke($"fire {safeWpn}");
+                RequestArenaFire($"fire {safeWpn}");
             }
             else
             {
-                OnArenaCockpitVerbRequested?.Invoke("fire");
+                RequestArenaFire("fire");
             }
         }
 
@@ -10330,10 +10334,7 @@ namespace TacSim.UI
             if (_arena == null || _arena.State == null || _arena.State.IsWreck) return;
             if (_targetVolleyBtn != null && !_targetVolleyBtn.interactable) return;
             if (_boundTargetVolleyCommands != null && _boundTargetVolleyCommands.Length > 0)
-            {
-                for (int i = 0; i < _boundTargetVolleyCommands.Length; i++)
-                    OnArenaCockpitVerbRequested?.Invoke(_boundTargetVolleyCommands[i]);
-            }
+                RequestArenaFire(_boundTargetVolleyCommands);
         }
 
         private void HandleScanLockedTargetClick()
@@ -10562,7 +10563,9 @@ namespace TacSim.UI
             if (_targetInspectText != null)
                 _targetInspectText.text = sb.ToString();
 
-            bool canFireBest = !suppressWeaponReadouts &&
+            // Q-53-14: a neutral may be fired on. The advice on the best guns stays a hostile's, as on the web.
+            bool canFireNeutral = targetIsNeutral && !ct.IsWreck && !s.IsWreck && !powerNotOnline && !ownUnarmed && !_arena.HasNoReadyArenaWeapon();
+            bool canFireBest = canFireNeutral || !suppressWeaponReadouts &&
                 (tgtWpnTotal == 0 || (bestMatch.Found && bestMatch.Ready));
             if (_targetFireBestBtn != null)
                 _targetFireBestBtn.interactable = canFireBest;
@@ -10574,8 +10577,6 @@ namespace TacSim.UI
                     _targetFireBestLabel.text = "WRECK";
                 else if (targetIsFriendly)
                     _targetFireBestLabel.text = "ALLY";
-                else if (targetIsNeutral)
-                    _targetFireBestLabel.text = "NEUT";
                 else if (powerOff)
                     _targetFireBestLabel.text = "COLD";
                 else if (powerStarting)
@@ -10584,6 +10585,8 @@ namespace TacSim.UI
                     _targetFireBestLabel.text = "UNARMED";
                 else if (ownAllDry)
                     _targetFireBestLabel.text = "DRY";
+                else if (targetIsNeutral)
+                    _targetFireBestLabel.text = "FIRE";
                 else if (bestMatch.Found && !bestMatch.Ready)
                     _targetFireBestLabel.text = bestMatch.ReadyInMs > 0
                         ? $"WAIT {bestMatch.ReadyInMs / 1000f:0.0}s"
@@ -10731,7 +10734,7 @@ namespace TacSim.UI
             string wpnId = _weaponSlotPool[index].BoundWeaponId;
             if (!MushProtocol.TryValidateSafeCommandToken(wpnId, out string safeWpn, maxLen: 32))
                 return;
-            OnArenaCockpitVerbRequested?.Invoke($"fire {safeWpn}");
+            RequestArenaFire($"fire {safeWpn}");
         }
 
         public float GetWeaponSlotCooldownFillForTests(int index)
@@ -10845,8 +10848,7 @@ namespace TacSim.UI
                 lockedWreckCt != null;
             bool lockedTargetIsWreck = hasLockedDeckCt && lockedWreckCt.IsWreck;
             bool lockedTargetIsFriendly = hasLockedDeckCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedWreckCt);
-            bool lockedTargetIsNeutral = hasLockedDeckCt && !lockedTargetIsFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedWreckCt);
-            bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly || lockedTargetIsNeutral;
+            bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly;
             bool volleyCanFire = !s.IsWreck && !powerNotOnline && !arenaUnarmed && !lockedTargetNonFireable;
             // Review B-40: Server refuses heat strictly above ceiling (`now + per_shot > max`, `tacsim/src/arena/heat.rs:143`).
             bool volleyHot = volleyCanFire && wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) > s.HeatMax;

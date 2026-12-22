@@ -346,11 +346,10 @@ what it is: `BA is neutral. Press a fire key again to fire on it.` Another press
 within ten seconds fires; holding the key down does not. Some terminals do not
 report a held key. There the line asks you to let go and wait a second first,
 and another fire key answers at once (`g` and `G` count as one key). A new lock
-asks again. On the web, the first press on a neutral answers
+asks again. On the web and in the 3D client, the first press on a neutral answers
 `N1 is neutral. Nothing was fired: press again to fire on them.`, and the next
-press fires; on a friendly it says why nothing was fired. The 3D client sends
-nothing on a friendly or a neutral from these keys yet; type `FIRE` there. On a
-wreck none of them fires. The standing orders are not held back: `f`
+press fires; on a friendly it says why nothing was fired. Their command palettes
+ask in the same way. On a wreck none of them fires. The standing orders are not held back: `f`
 (`FIRE FREE`) and `F` (fire by itself) still go out whatever you have locked.
 The rule that these clients arm fires only at a hostile lock, because it cannot
 ask you first. A rule you type without `target = best_hostile` fires at any lock

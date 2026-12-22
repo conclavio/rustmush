@@ -2979,8 +2979,7 @@ export class GameApp {
         const lockedGroundNonFireable =
           lockedGroundContact !== null &&
           (lockedGroundContact.reads_dead === true ||
-            isFriendlyGroundContact(lockedGroundContact) ||
-            isNeutralGroundContact(lockedGroundContact));
+            isFriendlyGroundContact(lockedGroundContact));
         for (const ct of groundFrame.contacts) {
           if (isFriendlyGroundContact(ct) || isNeutralGroundContact(ct) || ct.reads_dead || !ct.designator) continue;
           combatItems.push({
@@ -3682,6 +3681,11 @@ export class GameApp {
     }
     if (run && !entry.local) {
       this.composer?.setText("");
+      const held = /^fire( all)?$/.test(entry.insert) ? this.cockpit.fireHeldBack() : null;
+      if (held !== null) {
+        this.#localNotice(held);
+        return;
+      }
       if (entry.combatCommands && entry.combatCommands.length > 0) {
         for (const cmd of entry.combatCommands) {
           this.submit(cmd);

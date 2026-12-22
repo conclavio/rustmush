@@ -38831,14 +38831,13 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                // 1. Offensive maneuvers, squad engage, fire/volley hotkeys, and 3D click-to-lock all block on neutral contacts
+                // 1. Offensive maneuvers, squad engage and 3D click-to-lock block on neutral contacts. The fire keys ask once (Q-53-14)
                 Assert.IsFalse(arena.FlankLockedTarget(90), "Flank must block when locked contact is neutral");
                 Assert.IsFalse(arena.EvadeBreakLockedTarget(), "Evade break must block when locked contact is neutral");
                 Assert.IsFalse(arena.EngageLockedTargetWithSquad(), "Squad engage must block when locked contact is neutral");
                 Assert.IsFalse(arena.TryLock3DContactDesignator("N1"), "3D contact click must not lock a neutral unit");
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "Space fire hotkey must block on neutral lock");
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G), "G volley hotkey must block on neutral lock");
-                Assert.AreEqual(0, emitted.Count, "No offensive verbs should be emitted against a neutral lock");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "The first press on a neutral only names the relation");
+                Assert.AreEqual(0, emitted.Count, "No offensive verbs should be emitted before the second press");
 
                 // 2. Ground combat tactics alerts emit locked_neutral pointing at nearest live hostile B1,
                 //    suppress weapons_hold_lock and stale_lock, empty volley plan, and skip neutral from unscanned scan advisory
@@ -38904,22 +38903,22 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                // 1. Ground Target Unit Frame: NEUT crest, [NEUT] title, NEUTRAL CONTACT bar, FIRE/VOLLEY hidden, SCAN preserved
+                // 1. Ground Target Unit Frame: NEUT crest, [NEUT] title, NEUTRAL CONTACT bar, FIRE/VOLLEY and SCAN offered
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
                 Assert.AreEqual("NEUT", frames.TargetCrestText);
                 StringAssert.Contains("[NEUT]", frames.TargetTitleText);
                 Assert.AreEqual("NEUTRAL CONTACT", frames.TargetBarText);
-                Assert.AreEqual(string.Empty, frames.TargetAction1Label, "FIRE button must be hidden on neutral lock");
+                Assert.AreEqual("FIRE", frames.TargetAction1Label, "FIRE button must stay available on neutral lock (Q-53-14)");
                 Assert.AreEqual("SCAN", frames.TargetAction2Label, "SCAN button must stay available on neutral lock");
-                Assert.AreEqual(string.Empty, frames.TargetAction3Label, "VOLLEY button must be hidden on neutral lock");
+                Assert.AreEqual("VOLLEY", frames.TargetAction3Label, "VOLLEY button must stay available on neutral lock (Q-53-14)");
 
-                // 2. Command Palette suppresses Fire Main Weapon and Volley All Weapons while locked on neutral
+                // 2. Command Palette offers Fire Main Weapon and Volley All Weapons while locked on neutral
                 pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
                 pal.SetOpen(true);
                 pal.SetQuery(string.Empty);
                 var arenaTitles = pal.GetFilteredTitlesSnapshot();
-                Assert.IsFalse(arenaTitles.Exists(t => t.Contains("Fire Main Weapon")), "Neutral lock must hide Fire Main Weapon in palette");
-                Assert.IsFalse(arenaTitles.Exists(t => t.Contains("Volley All Weapons")), "Neutral lock must hide Volley All Weapons in palette");
+                Assert.IsTrue(arenaTitles.Exists(t => t.Contains("Fire Main Weapon")), "Neutral lock must keep Fire Main Weapon in palette");
+                Assert.IsTrue(arenaTitles.Exists(t => t.Contains("Volley All Weapons")), "Neutral lock must keep Volley All Weapons in palette");
 
                 // 3. Tactical Overview excludes civilian/neutral from FOES count, tags [NEUT], and disables click-to-lock while keeping SCAN
                 overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
@@ -38940,14 +38939,14 @@ namespace TacSim.Tests
                 Assert.IsFalse(overview.GetRowPrimaryInteractableForTests(neutRowIdx), "Neutral overview row must disable primary lock click");
                 Assert.IsTrue(overview.GetRowSecondaryInteractableForTests(neutRowIdx), "Neutral overview row must keep secondary SCAN click");
 
-                // 4. Mission Overlays: Hull Fire label, Fire/Volley/Maneuvers/Squad Engage/Fire Best all disabled on neutral lock
+                // 4. Mission Overlays: the fire buttons work on a neutral lock; the volley plan, the maneuvers and Squad Engage stay a hostile's
                 overlays.RefreshArenaHud();
-                Assert.AreEqual("NEUTRAL LOCKED [TAB]", overlays.ArenaFireButtonLabelSnapshot);
-                Assert.IsFalse(overlays.IsArenaFireMainInteractable);
-                Assert.IsFalse(overlays.IsArenaVolleyInteractable);
+                StringAssert.StartsWith("FIRE AT N1", overlays.ArenaFireButtonLabelSnapshot);
+                Assert.IsTrue(overlays.IsArenaFireMainInteractable);
+                Assert.IsTrue(overlays.IsArenaVolleyInteractable);
                 Assert.IsFalse(overlays.IsArenaTacticalManeuversInteractable);
-                Assert.IsFalse(overlays.IsTargetFireBestInteractable);
-                Assert.AreEqual("NEUT", overlays.TargetFireBestButtonLabelSnapshot);
+                Assert.IsTrue(overlays.IsTargetFireBestInteractable);
+                Assert.AreEqual("FIRE", overlays.TargetFireBestButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsTargetVolleyInteractable);
                 Assert.IsFalse(overlays.IsArenaTargetSquadEngageInteractable);
 
