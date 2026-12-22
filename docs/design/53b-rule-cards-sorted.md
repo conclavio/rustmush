@@ -35,8 +35,8 @@ rule. Each has one verdict:
 | no rule in play | the card describes something no player can meet today | 24 |
 | | **All** | **510** |
 
-`buildRigMindDispatchRulesAdvisor` is sorted "written", but what it says of an ungoverned core is
-learned in play and is on no page.
+`buildRigMindDispatchRulesAdvisor` is sorted "written", but a part of it is learned in play and is on
+no page.
 
 Several cards often shared one missing rule. It was written once, and each of those cards names the
 same page.
