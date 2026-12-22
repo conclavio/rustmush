@@ -671,10 +671,10 @@ fn build_port_fleet_frame(
         let list = capped(seen, MAX_FLEET_HULLS, |hull| {
             build_hull_json(w, store, actor, active, hull, completed)
         });
-        // Whoever holds title to a yard-built ship is told when her register row does not read. A
-        // captive is told nothing of a ship, as in the rows.
+        // Whoever may take a yard-built ship out is told when her register row does not read, since
+        // she would be in their list. A captive is told nothing of a ship, as in the rows.
         let unreadable = crew::held(w, actor).is_none()
-            && owned::dark_titled_for(w, actor)
+            && owned::dark_hulls_of(w, actor)
                 .any(|hull| params.hull_id.is_none_or(|asked| asked == hull));
         marked(list, unreadable)
     });
@@ -1037,6 +1037,49 @@ mod tests {
         }
         let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
         check_eq!(frame["hulls"], no_hulls);
+        Ok(())
+    }
+
+    /// **B-552**: a member who may only fly an organization's ship has her in the list, so they too
+    /// are told when her register row does not read. Another member is told nothing.
+    #[test]
+    fn a_pilot_without_office_is_told_that_the_ship_does_not_read() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let staff = ObjId(1);
+        let _ = tw.run(staff, "@org/create Harbor House");
+        let house = tw
+            .world()
+            .module_state::<mush_org::OrgStore>()
+            .and_then(|store| store.state().orgs().find(|org| org.name == "Harbor House"))
+            .map(|org| org.id)
+            .ok_or("the house")?;
+        let (pilot, clerk) = (tw.spawn_player("Pilot"), tw.spawn_player("Clerk"));
+        for (who, capability) in [(pilot, "unit.deploy"), (clerk, "relay.speak")] {
+            let _ = tw.run(staff, &format!("@org/grant {who}={} {capability}", house.0));
+        }
+        let hull = yard_ship(&mut tw, 1, "Dray 1", PrincipalId::Organization(house))?;
+        check!(!owned::titled_for(tw.world(), hull, pilot));
+        for (dark, pilots) in [
+            (false, json!([1, 1, false])),
+            (true, json!([0, null, true])),
+        ] {
+            if dark {
+                tw.world_mut()
+                    .module_state_mut::<TacsimStore>()
+                    .ok_or("the store")?
+                    .yard
+                    .owned
+                    .insert(hull, owned::Held::Unreadable);
+            }
+            for (who, seen) in [(pilot, pilots), (clerk, json!([0, 0, false]))] {
+                let frame =
+                    test_rig::pull(&mut tw, who, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+                let list = &frame["hulls"];
+                let sent = json!([rows(list)?.len(), list["total"], list["record_unreadable"]]);
+                check_eq!((who, dark, sent), (who, dark, seen));
+            }
+        }
         Ok(())
     }
 

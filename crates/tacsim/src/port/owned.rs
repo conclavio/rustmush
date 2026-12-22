@@ -351,15 +351,15 @@ pub fn rows(w: &World) -> impl Iterator<Item = &OwnedHull> {
         .flat_map(|book| book.owned.values().filter_map(Held::present))
 }
 
-/// **The craft titled to `pilot` whose register rows do not read**, in hull order: the title is the
-/// economy's, so it still says whose they are. None is among [`ships`].
-pub(crate) fn dark_titled_for(w: &World, pilot: ObjId) -> impl Iterator<Item = ObjId> {
+/// **The craft `pilot` [`may_take_out`] whose register rows do not read**, in hull order: the title
+/// is the economy's, so it still says whose they are. None is among [`ships`].
+pub(crate) fn dark_hulls_of(w: &World, pilot: ObjId) -> impl Iterator<Item = ObjId> {
     book(w)
         .into_iter()
         .flat_map(|book| book.owned.iter())
         .filter(|(_, held)| held.present().is_none())
         .map(|(hull, _)| *hull)
-        .filter(move |hull| titled_for(w, *hull, pilot))
+        .filter(move |hull| may_take_out(w, *hull, pilot))
 }
 
 /// **Every commissioned ship**, in hull order: what the carrier scans add after the programme

@@ -427,7 +427,16 @@ pub(crate) mod test_rig {
             typed_state: mush_core::ModuleActionState::unavailable(),
         };
         let issuer = mush_org::SystemPrincipalId::new("tacsim.registry").ok_or("an issuer")?;
-        mush_economy::issue_title(&mut ctx, hull, owner, None, issuer, None)
+        // An organization's hull stands in its root scope, as the yard titles one.
+        let scope = match &owner {
+            PrincipalId::Organization(id) => ctx
+                .w
+                .module_state::<OrgStore>()
+                .and_then(|store| store.state().org(*id))
+                .map(|org| org.root_scope),
+            _ => None,
+        };
+        mush_economy::issue_title(&mut ctx, hull, owner, scope, issuer, None)
             .map_err(|e| format!("the title: {e}"))?;
         let row = HullRow {
             n: 1,
