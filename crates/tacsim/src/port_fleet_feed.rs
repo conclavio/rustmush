@@ -1248,7 +1248,7 @@ mod tests {
         crew::hold_for_tests(tw.world_mut(), crew_record(alice, taken(now)));
         let mut pull = |args| test_rig::pull(&mut tw, alice, PORT_FLEET_FEED, args);
         let held = pull(json!({})).ok_or("answers")?;
-        check_eq!(ids(&held)?, [own_id.clone()]);
+        check_eq!(json!(ids(&held)?), json!([own_id]));
         check_eq!(held["active_hull_id"], own_id);
         let ask = json!({ "hull_id": captors_id });
         check_eq!(ids(&pull(ask).ok_or("answers")?)?, Vec::<Value>::new());
