@@ -17,7 +17,9 @@ namespace TacSim.UI
 
         private readonly GameObject _root;
         private readonly Font _font;
-        private readonly Action<JsonNode, string> _onCommitDoc;
+        private Action<JsonNode, string> _onCommitDoc;
+        /// <summary>The repair whose changes are on screen, by its note; null when none is.</summary>
+        private string _listedRepair;
         private readonly Action<string> _onSelectEntry;
 
         private Text _headerText;
@@ -191,6 +193,7 @@ namespace TacSim.UI
             GunCatalog guns = null,
             IReadOnlyList<StudioUnitCatalogEntry> hullUnits = null)
         {
+            _listedRepair = null;
             _doc = doc;
             _entryId = entryId ?? string.Empty;
             _catalog = catalog ?? ContentStudioCatalog.Empty();
@@ -265,6 +268,42 @@ namespace TacSim.UI
             RenderBars(bars);
         }
 
+        /// <summary>
+        /// A press of a repair button. The first press lists the changes in the detail line, and the second
+        /// applies them. The web studio's HealButton asks the same way.
+        /// </summary>
+        private void PressRepair(Action repair)
+        {
+            JsonNode next = null;
+            string note = null;
+            var commit = _onCommitDoc;
+            _onCommitDoc = (doc, text) => { next = doc; note = text; };
+            try { repair(); }
+            finally { _onCommitDoc = commit; }
+
+            string changes = next != null ? ChangesTo(next) : string.Empty;
+            if (changes.Length == 0)
+            {
+                _detailText.text += "\nThis repair changes nothing.";
+            }
+            else if (_listedRepair != note)
+            {
+                _listedRepair = note;
+                _detailText.text = $"This repair would change: {changes}\nPress again to apply.";
+            }
+            else
+            {
+                commit?.Invoke(next, note);
+            }
+        }
+
+        private string ChangesTo(JsonNode next)
+        {
+            var changes = new List<string>();
+            foreach (var change in TacSimSemanticDiffModel.Compute(_doc, next).Changes) changes.Add(change.Summary);
+            return string.Join("; ", changes);
+        }
+
         public void TriggerAction(int slot)
         {
             if (_doc == null || !_doc.IsObject) return;
@@ -303,7 +342,7 @@ namespace TacSim.UI
             }
             if (_shape == ComponentDocShape.ToolDef)
             {
-                if (slot == 1) { TriggerNormalizeToolParams(); return; }
+                if (slot == 1) { PressRepair(TriggerNormalizeToolParams); return; }
                 string roleKind = LastToolSortieAudit != null ? LastToolSortieAudit.RoleKind : "drill";
                 string presetId = roleKind == "battery"
                     ? (slot == 2 ? "battery_mk1_pack" : slot == 3 ? "battery_rapid_bay" : "battery_long_haul")
@@ -315,7 +354,7 @@ namespace TacSim.UI
             }
             if (_shape == ComponentDocShape.ResourceTable)
             {
-                if (slot == 1) { TriggerNormalizeResourceCodes(); return; }
+                if (slot == 1) { PressRepair(TriggerNormalizeResourceCodes); return; }
                 if (slot == 2) { TriggerStampResourcePreset("raw_ore"); return; }
                 if (slot == 3) { TriggerStampResourcePreset("refined_alloy"); return; }
                 if (slot == 4) { TriggerStampResourcePreset("operational_spares"); return; }
@@ -375,28 +414,28 @@ namespace TacSim.UI
                 if (kind == "arena")
                 {
                     if (slot == 1) _onCommitDoc?.Invoke(TacSimArenaStudioModel.MirrorRedToBlueSpawns(_doc), $"Mirrored Red team spawns onto Blue team in {_entryId}.");
-                    else if (slot == 2) TriggerHealArenaGraphAndSpawns();
+                    else if (slot == 2) PressRepair(() => TriggerHealArenaGraphAndSpawns());
                     else if (slot == 3) TriggerApplyArenaScenarioPreset("symmetric_crossroads");
                     else if (slot == 4) TriggerApplyArenaScenarioPreset("twin_ridge_corridor");
                     return;
                 }
                 if (kind == "hardware_catalogue")
                 {
-                    if (slot == 1) { TriggerRepairGovernedHardware(); return; }
+                    if (slot == 1) { PressRepair(() => TriggerRepairGovernedHardware()); return; }
                     string preset = slot == 2 ? "concord_standard" : slot == 3 ? "wartime_surge" : slot == 4 ? "frontier_ration" : string.Empty;
                     if (!string.IsNullOrEmpty(preset)) TriggerApplyGovernedHardwarePreset(preset);
                     return;
                 }
                 if (kind == "hardware_recipe")
                 {
-                    if (slot == 1) { TriggerRepairGovernedHardware(); return; }
+                    if (slot == 1) { PressRepair(() => TriggerRepairGovernedHardware()); return; }
                     string preset = slot == 2 ? "integrate" : slot == 3 ? "refit" : slot == 4 ? "ungovern" : string.Empty;
                     if (!string.IsNullOrEmpty(preset)) TriggerApplyHardwareRecipePreset(preset);
                     return;
                 }
                 if (kind == "resolution")
                 {
-                    if (slot == 1) { TriggerNormalizeResolutionCurve(); return; }
+                    if (slot == 1) { PressRepair(() => TriggerNormalizeResolutionCurve()); return; }
                     string preset = slot == 2 ? "stock_direct_fire" : slot == 3 ? "precision_optics" : slot == 4 ? "suppression_heavy" : string.Empty;
                     if (!string.IsNullOrEmpty(preset)) TriggerApplyResolutionPreset(preset);
                     return;
@@ -415,7 +454,7 @@ namespace TacSim.UI
                 }
                 if (kind == "plant")
                 {
-                    if (slot == 1) { TriggerNormalizePowerPlant(); return; }
+                    if (slot == 1) { PressRepair(() => TriggerNormalizePowerPlant()); return; }
                     string preset = slot == 2 ? "light_mk1" : slot == 3 ? "vehicle_mk1" : slot == 4 ? "hauler_mk1" : string.Empty;
                     if (!string.IsNullOrEmpty(preset)) TriggerApplyPowerPlantPreset(preset);
                     return;
@@ -1008,9 +1047,7 @@ namespace TacSim.UI
         private string HealLabel(int fixableCount, Func<JsonNode> heal)
         {
             if (fixableCount == 0) return null;
-            var changes = new List<string>();
-            foreach (var change in TacSimSemanticDiffModel.Compute(_doc, heal()).Changes) changes.Add(change.Summary);
-            _detailText.text += $"\nHeal would change: {string.Join("; ", changes)}";
+            _detailText.text += $"\nHeal would change: {ChangesTo(heal())}";
             return $"Heal ({fixableCount})";
         }
 
@@ -1265,6 +1302,9 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
             var next = TacSimBallisticsPowerModel.NormalizeResolutionCurve(_doc, _entryId, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} resolution hit-curve field(s) on {_entryId}.");
+            else if (LastResolutionAnalysis != null && LastResolutionAnalysis.Warnings.Count > 0)
+                _detailText.text = string.Join("\n", LastResolutionAnalysis.Warnings) +
+                    "\nNothing says which point of the curve is wrong, so the author mends it.";
             return fixedCount;
         }
 
