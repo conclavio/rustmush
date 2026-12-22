@@ -350,7 +350,10 @@
       .map((f) => f.id);
   }
 
+  /** Forget the last batch edit together with its step in the history. */
   function dropBatchStep(): void {
+    batchSteps.pop();
+    if (!history.atBatch) return;
     history.undo(documentJson);
     history.dropRedo();
   }
@@ -358,8 +361,7 @@
   /** Take a batch edit back in all of its packs: half of a rename would break the references. */
   function undoBatch(step: BatchStep): void {
     if (refuseOverRawDraft(step.files.map((f) => f.id))) return;
-    batchSteps.pop();
-    if (history.atBatch) dropBatchStep();
+    dropBatchStep();
     for (const f of step.files) {
       const existing = workspace.get(f.id);
       if (!existing) continue;
@@ -1036,7 +1038,12 @@
         return;
       }
       // The batch did not touch the open document, whose own older edits can still go back.
+      // The step before it can be another batch, so Undo starts over.
       dropBatchStep();
+      statusMessage = `Left the last batch edit in place: ${changed.join(", ")} changed after it.`;
+      syncHistoryFlags();
+      undoEdit();
+      return;
     }
     const prev = history.undo(documentJson);
     if (prev !== null) {

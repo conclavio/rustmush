@@ -134,6 +134,8 @@ const UNIT_DOC: JsonValue = {
   },
 };
 
+const FRIGATE_DOC = JSON.parse(JSON.stringify(UNIT_DOC).replaceAll("corvette", "frigate")) as JsonValue;
+
 describe("ContentStudio.svelte", () => {
   beforeEach(() => {
     globalThis.localStorage?.clear();
@@ -365,7 +367,7 @@ describe("ContentStudio.svelte", () => {
   const texts = () => stagedInStorage().map((f) => JSON.stringify(f.currentDoc));
 
   /** Open the studio with the crew and a unit staged, both of which name Kessler. */
-  async function openTwoStaged(): Promise<FakeStudioClient> {
+  async function openTwoStaged(alsoFrigate = false): Promise<FakeStudioClient> {
     const unit = JSON.parse(JSON.stringify(UNIT_DOC).replace('"label":"', '"label":"Kessler ')) as JsonValue;
     const file = (id: string, repoPath: string, doc: JsonValue) => ({
       id, repoPath, baselineDoc: null, currentDoc: doc, checked: false, digest: null, refusals: [],
@@ -379,6 +381,7 @@ describe("ContentStudio.svelte", () => {
         files: [
           file("tacsim.crew.ceres", "crew/ceres.json", CREW_DOC),
           file("tacsim.pack.corvette", "units/corvette.json", unit),
+          ...(alsoFrigate ? [file("tacsim.pack.frigate", "units/frigate.json", FRIGATE_DOC)] : []),
         ],
       }),
     );
@@ -456,6 +459,36 @@ describe("ContentStudio.svelte", () => {
     await fireEvent.click(undo());
     expect(texts()).toEqual(now);
     expect(screen.getByText(/cannot take the batch edit back: tacsim\.crew\.ceres changed/)).toBeTruthy();
+  });
+
+  it("B-159: Undo passes a batch that changed since, and takes the batch before it back whole", async () => {
+    for (const editBetween of [false, true]) {
+      await openTwoStaged(true);
+      const before = texts();
+      await renameKessler();
+      const renamed = texts();
+      if (editBetween) await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+      // The second batch is in the frigate only, which then goes back to its old text.
+      await fireEvent.input(screen.getByLabelText("Refactor find text"), { target: { value: "Corvette" } });
+      await fireEvent.input(screen.getByLabelText("Refactor replace text"), { target: { value: "Frigate" } });
+      await fireEvent.input(screen.getByLabelText("Refactor file filter"), { target: { value: "frigate" } });
+      await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+      expect(texts()[1]).toBe(renamed[1]);
+      expect(texts()[2]).not.toBe(before[2]);
+      await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+      await fireEvent.click(screen.getAllByRole("button", { name: "Revert" })[2]!);
+      expect(texts()).toHaveLength(2);
+
+      await fireEvent.click(undo());
+      if (editBetween) {
+        expect(texts()).toEqual(renamed.slice(0, 2));
+        expect(screen.getByText(/Left the last batch edit in place: tacsim\.pack\.frigate changed/)).toBeTruthy();
+        await fireEvent.click(undo());
+      }
+      expect(texts()).toEqual(before.slice(0, 2));
+      expect(undo().disabled).toBe(true);
+      cleanup();
+    }
   });
 
   it("B-159: a batch edit can still be undone after an edit elsewhere and another pack opened", async () => {
