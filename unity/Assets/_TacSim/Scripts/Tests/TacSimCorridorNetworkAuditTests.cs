@@ -54,7 +54,7 @@ namespace TacSim.Tests
         }";
 
         [Test]
-        public void Audit_DetectsIsolatedPortMissingRouteAndAsymmetricPair_AndSymmetrizeRepairs()
+        public void Audit_DetectsIsolatedPortMissingRouteAndAsymmetricPair()
         {
             var doc = JsonNode.Parse(CorridorFixture);
             var report = TacSimCorridorNetworkAuditModel.Audit(doc);
@@ -69,17 +69,10 @@ namespace TacSim.Tests
             Assert.That(report.Findings.Exists(f => f.Code == "UNASSIGNED_VENDOR_ORG"), Is.True);
             Assert.That(report.Findings.Exists(f => f.Code == "THIN_PORT_CAPITAL"), Is.True);
             Assert.That(report.Findings.Exists(f => f.Code == "ASYMMETRIC_ROUTE_PAIR"), Is.True);
-
-            var fixedDoc = TacSimCorridorNetworkAuditModel.SymmetrizeAsymmetricRoutes(doc, out int fixedCount);
-            Assert.That(fixedCount, Is.EqualTo(1));
-            var after = TacSimCorridorNetworkAuditModel.Audit(fixedDoc);
-            Assert.That(after.AsymmetricPairs.Count, Is.EqualTo(0));
-            Assert.That(fixedDoc["entries"]["ceres_stickney"]["def"]["legs"][0].Double("base_s", 0.0), Is.EqualTo(130000.0));
-            Assert.That(fixedDoc["entries"]["stickney_ceres"]["def"]["legs"][0].Double("base_s", 0.0), Is.EqualTo(130000.0));
         }
 
         [Test]
-        public void SymmetrizeMultiLegRoute_ProportionallyScalesAndFlagsSelfLoopAndZeroDuration()
+        public void Audit_FlagsSelfLoopAndZeroDuration()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.lane.multileg"", ""version"": 1 },
@@ -100,15 +93,6 @@ namespace TacSim.Tests
             Assert.That(before.Ports[0].PortId, Is.EqualTo("p_b")); // sorted descending by capital
             Assert.That(before.Ports[1].WorkshopMultiplierPermille, Is.EqualTo(1100));
 
-            var sym = TacSimCorridorNetworkAuditModel.SymmetrizeAsymmetricRoutes(doc, out int fixedCount);
-            Assert.That(fixedCount, Is.EqualTo(1));
-            var after = TacSimCorridorNetworkAuditModel.Audit(sym);
-            Assert.That(after.AsymmetricPairs.Count, Is.EqualTo(0));
-            var legs = sym["entries"]["a_to_b"]["def"]["legs"].AsArray();
-            long sum = 0;
-            for (int i = 0; i < legs.Count; i++) sum += legs[i].Long("base_s", 0);
-            Assert.That(sum, Is.EqualTo(90000L));
-
             // Flags UNASSIGNED_VENDOR_ORG when port orgs is empty and ignores 0s broken routes during fastest-pair selection
             var edgeDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.lane.edge"", ""version"": 1 },
@@ -128,7 +112,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorView_ServiceReadinessAndOneClickHealer_WorksEndToEnd()
+        public void CorridorView_ShowsTheServiceAdvice()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.lane.view_heal"", ""version"": 1 },
@@ -157,26 +141,12 @@ namespace TacSim.Tests
             var go = new UnityEngine.GameObject("CorridorServiceHealTestRoot");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimCorridorView(go.transform, null, (next, _) => committed = next, _ => { }, () => { });
+                var view = new TacSimCorridorView(go.transform, null, (_, __) => { }, _ => { }, () => { });
                 view.Refresh(doc, "ceres_port", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastServiceReadiness);
                 Assert.AreEqual(1, view.LastServiceReadiness.OneWayLegs.Count);
                 Assert.AreEqual(1, view.LastServiceReadiness.ThinCapitalHubs.Count);
-                Assert.That(view.TelemetryText, Does.Contain("Service Readiness:"));
-
-                var res = view.TriggerHealCorridorServices();
-                Assert.IsTrue(res.Healed);
-                Assert.AreEqual(1, res.ReturnRoutesAdded);
-                Assert.AreEqual(2, res.EssentialSuppliesAdded);
-                Assert.AreEqual(1, res.HubsRecapitalized);
-                Assert.AreEqual(100, res.ScoreAfter);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, "ceres_port", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastServiceReadiness.ReadinessScore);
-                Assert.AreEqual("A", view.LastServiceReadiness.ReadinessGrade);
-                Assert.IsFalse(view.TriggerHealCorridorServices().Healed);
+                Assert.That(view.TelemetryText, Does.Contain("Service advice score:"));
             }
             finally
             {

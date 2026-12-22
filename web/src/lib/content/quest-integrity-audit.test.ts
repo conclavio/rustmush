@@ -6,8 +6,8 @@ import {
   analyzeQuestPackCampaignReadiness,
   auditCatalogQuestCoverage,
   auditQuestPack,
+  foldDetailKeyword,
   healQuestPackIntegrity,
-  repairQuestBrokenRooms,
   repairQuestIntegrity,
 } from "./quest-integrity-audit";
 
@@ -49,7 +49,7 @@ function makeQuest(overrides: Partial<QuestEditorModel> = {}): QuestEditorModel 
 }
 
 describe("quest-integrity-audit", () => {
-  it("flags broken rooms, unknown trade goods, single-branch choice groups, and repairs broken rooms", () => {
+  it("flags broken rooms, unknown trade goods, and single-branch choice groups", () => {
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
@@ -98,13 +98,9 @@ describe("quest-integrity-audit", () => {
     expect(rep.findings.some((f) => f.code === "BROKEN_CHECKPOINT_ROOM")).toBe(true);
     expect(rep.findings.some((f) => f.code === "UNKNOWN_TRADE_COMMODITY")).toBe(true);
     expect(rep.findings.some((f) => f.code === "SINGLE_BRANCH_CHOICE_GROUP")).toBe(true);
-
-    const { updated, fixedCount } = repairQuestBrokenRooms(quest, cat);
-    expect(fixedCount).toBe(1);
-    expect(updated.checkpoints[0]?.roomEntry).toBe("room.c05_registry");
   });
 
-  it("enforces canonical Rust engine quest bounds, catches structural errors, and heals them in one click", () => {
+  it("enforces canonical Rust engine quest bounds, catches structural errors, and mends only those with one right answer", () => {
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
@@ -211,17 +207,16 @@ describe("quest-integrity-audit", () => {
     expect(rep.findings.some((f) => f.code === "UNKNOWN_REFIT_UNIT")).toBe(true);
     expect(rep.findings.some((f) => f.code === "INVALID_TRADE_QTY")).toBe(true);
 
-    const healed = repairQuestIntegrity(broken, cat);
-    expect(healed.fixedCount).toBeGreaterThanOrEqual(6);
-    expect(healed.updated.prerequisiteKind).toBe("open");
-    expect(healed.updated.turnInDestination).toBe("");
-    expect(healed.updated.checkpoints[0]?.roomEntry).toBe("room.c05_registry");
-    expect(healed.updated.checkpoints[0]?.detail).toBe("hull registry board");
-    expect(healed.updated.checkpoints[1]?.id).toBe("dup_step_2");
-    expect(healed.updated.checkpoints[2]?.objective.quantity).toBe(1);
+    const healed = repairQuestIntegrity(broken, "tacsim.quests.test", new Set([broken.entryId]));
+    expect(healed.fixedCount).toBe(2);
+    expect(healed.updated).toEqual({
+      ...broken,
+      turnInDestination: "",
+      checkpoints: broken.checkpoints.map((cp, i) => (i === 1 ? { ...cp, id: "dup_step_2" } : cp)),
+    });
   });
 
-  it("detects multi-hop prerequisite cycles, missing intra-pack prereqs, paid_passage choice conflicts, invalid survey modes, and heals them", () => {
+  it("detects multi-hop prerequisite cycles, missing intra-pack prereqs, paid_passage choice conflicts, and invalid survey modes, and guesses at none", () => {
     const qA = makeQuest({
       entryId: "quest.alpha",
       title: "Alpha",
@@ -303,15 +298,13 @@ describe("quest-integrity-audit", () => {
     expect(rep.findings.some((f) => f.code === "INVALID_SURVEY_MODE" && f.questId === "quest.alpha")).toBe(true);
     expect(rep.findings.some((f) => f.code === "SAME_ORIGIN_DEST" && f.questId === "quest.beta")).toBe(true);
 
-    const healedA = repairQuestIntegrity(qA, null);
-    expect(healedA.updated.checkpoints[0]?.objective.mode).toBe("scan");
-    const healedB = repairQuestIntegrity(qB, null);
-    expect(healedB.updated.checkpoints[0]?.objective.destination).toBe("stickney");
-    const healedC = repairQuestIntegrity(qC, null);
-    expect(healedC.updated.prerequisiteKind).toBe("open");
+    const ids = new Set([qA, qB, qC, qMissing].map((q) => q.entryId));
+    for (const quest of [qA, qB, qC, qMissing]) {
+      expect(repairQuestIntegrity(quest, "tacsim.quests.chain", ids).fixedCount).toBe(0);
+    }
   });
 
-  it("avoids false cross-pack cycles, accepts pack-prefixed room refs, and preserves trimmed sound survey mode", () => {
+  it("avoids false cross-pack cycles and accepts pack-prefixed room refs", () => {
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
@@ -340,7 +333,7 @@ describe("quest-integrity-audit", () => {
             quantity: 1,
             npcPack: "neighborhood.ceres_freeport",
             npc: "npc.oduya",
-            mode: " sound " as "scan" | "sound",
+            mode: "sound",
           },
         },
       ],
@@ -357,102 +350,64 @@ describe("quest-integrity-audit", () => {
     expect(rep.findings.some((f) => f.code === "PREREQUISITE_CYCLE")).toBe(false);
     expect(rep.findings.some((f) => f.code === "BROKEN_CHECKPOINT_ROOM")).toBe(false);
 
-    const healed = repairQuestIntegrity(crossA, cat, "tacsim.quests.this_pack");
+    const healed = repairQuestIntegrity(crossA, "tacsim.quests.this_pack", new Set(["quest.intro"]));
     expect(healed.updated.prerequisiteKind).toBe("completed");
     expect(healed.updated.checkpoints[0]?.roomEntry).toBe("neighborhood.ceres_freeport.room.c05_registry");
-    expect(healed.updated.checkpoints[0]?.objective.mode).toBe("sound");
   });
 
-  it("rebalances over-cap givers, seeds empty checkpoints, breaks multi-hop cycles, and stays idempotent", () => {
+  it("finds a room detail that is written with a space, as the game does (B-193)", () => {
+    expect(foldDetailKeyword("  Hull   Registry Board ")).toBe("hull_registry_board");
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
       version: 4,
       latched_version: 4,
-      rooms: [{ id: "room.c05_registry", name: "Registry Desk", zone: "public", tags: [], details: ["board"] }],
+      rooms: [
+        { id: "room.c05_registry", name: "Registry", zone: "public", tags: [], details: ["hull_registry_board"] },
+      ],
     });
-    cat.npcs.push(
-      {
-        pack_id: "tacsim.cast.ceres_freeport",
-        entry_id: "npc.busy",
-        name: "Busy",
-        room_pack: "neighborhood.ceres_freeport",
-        room: "room.c05_registry",
-        tier: "major",
-        role: "station",
-        interfaces: ["quest"],
-        command_refs: ["+quest"],
-        tags: [],
-        quest_count: 0,
-        code_bound: false,
-        code_bindings: [],
-        latched: false,
-      },
-      {
-        pack_id: "tacsim.cast.ceres_freeport",
-        entry_id: "npc.spare",
-        name: "Spare",
-        room_pack: "neighborhood.ceres_freeport",
-        room: "room.c05_registry",
-        tier: "minor",
-        role: "station",
-        interfaces: ["quest"],
-        command_refs: ["+quest"],
-        tags: [],
-        quest_count: 0,
-        code_bound: false,
-        code_bindings: [],
-        latched: false,
-      },
-    );
-
-    const entries: Record<string, JsonValue> = {};
-    for (let i = 0; i < 9; i++) {
-      entries[`quest.q${i}`] = {
-        kind: "quest",
-        def: {
-          npc: "npc.busy",
-          npc_pack: "neighborhood.ceres_freeport",
-          prerequisite: "open",
-          title: i === 0 ? "" : `Quest ${i}`,
-          destination: "ceres",
-          introduction: "Go.",
-          completion: "Done.",
-          checkpoints:
-            i === 0
-              ? []
-              : [
-                  {
-                    id: "s1",
-                    title: "Meet",
-                    room_pack: "neighborhood.ceres_freeport",
-                    room_entry: "room.c05_registry",
-                    instructions: "Meet.",
-                    objective: { kind: "contact", npc_pack: "neighborhood.ceres_freeport", npc: "npc.busy" },
-                  },
-                ],
-        },
-      };
-    }
-    const doc: JsonValue = {
-      manifest: { id: "tacsim.quests.overcap", version: 1, kind: "campaign_seed" },
-      entries,
+    const observe = (detail: string): QuestEditorModel => {
+      const cp = makeQuest().checkpoints[0]!;
+      const objective = { ...cp.objective, kind: "observation" as const };
+      return makeQuest({ checkpoints: [{ ...cp, roomEntry: "room.c05_registry", detail, objective }] });
     };
+    const codes = (detail: string) => auditQuestPack([observe(detail)], cat).findings.map((f) => f.code);
+    expect(codes("Hull registry board")).not.toContain("MISSING_OBSERVATION_DETAIL");
+    expect(codes("cargo scale")).toContain("MISSING_OBSERVATION_DETAIL");
+  });
 
-    const before = analyzeQuestPackCampaignReadiness(extractQuestModels(doc), cat, "tacsim.quests.overcap");
-    expect(before.overCapGiverCount).toBe(1);
-    expect(before.needsHealing).toBe(true);
+  it("mends a pack once, adds the pack id to a bare prerequisite, and leaves givers and prose alone", () => {
+    const quest = (title: string, prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: {
+        npc: "npc.gone",
+        npc_pack: "neighborhood.ceres_freeport",
+        prerequisite,
+        title,
+        destination: "ceres",
+        introduction: "Go.",
+        completion: "Done.",
+        checkpoints: [],
+      },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.quests.pair", version: 1, kind: "campaign_seed" },
+      entries: {
+        "quest.first": quest("x".repeat(200), "open"),
+        "quest.second": quest("Second", { completed: { quest: "quest.first" } }),
+      },
+    };
+    const readiness = (d: JsonValue) =>
+      analyzeQuestPackCampaignReadiness(extractQuestModels(d), null, "tacsim.quests.pair");
+    expect(readiness(doc).needsHealing).toBe(true);
 
-    const res = healQuestPackIntegrity(doc, cat, "tacsim.quests.overcap");
-    expect(res.healed).toBe(true);
-    expect(res.giversRebalanced).toBe(1);
-    expect(res.structuralFixes).toBe(2); // empty title + empty checkpoints on quest.q0
-
-    const after = analyzeQuestPackCampaignReadiness(extractQuestModels(res.doc), cat, "tacsim.quests.overcap");
-    expect(after.overCapGiverCount).toBe(0);
-    expect(after.audit.errorCount).toBe(0);
-    expect(after.campaignReadinessScore).toBe(100);
-    expect(healQuestPackIntegrity(res.doc, cat, "tacsim.quests.overcap").healed).toBe(false);
+    const res = healQuestPackIntegrity(doc, null);
+    expect([res.healed, res.questsTouched, res.totalFixes]).toEqual([true, 1, 1]);
+    const [first, second] = extractQuestModels(res.doc);
+    expect(first).toEqual(extractQuestModels(doc)[0]);
+    expect(second?.prerequisiteQuest).toBe("tacsim.quests.pair/quest.first");
+    expect(readiness(res.doc).needsHealing).toBe(false);
+    expect(healQuestPackIntegrity(res.doc, null).doc).toBe(res.doc);
   });
 
   it("audits multi-pack catalog quest coverage, cross-pack cycles, global giver caps, and uncovered ports", () => {

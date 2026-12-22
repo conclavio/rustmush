@@ -103,6 +103,7 @@
     type UnitCatalogPackInput,
     type UnitReleaseGateReport,
   } from "$lib/content/unit-release-gate";
+  import HealButton from "./HealButton.svelte";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
   type EditorSection =
@@ -130,6 +131,11 @@
     onChange: (nextDoc: JsonValue) => void;
     onStatus?: (msg: string) => void;
   } = $props();
+
+  function acceptHeal(next: JsonValue, note: string): void {
+    onChange(next);
+    onStatus?.(note);
+  }
 
   let activeSectionTab = $state<EditorSection>("armor");
   let selectedSectionId = $state<string>("");
@@ -553,21 +559,14 @@
             Unit advice ({unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount} err · {unitReleaseGate.warningCount} warn)
           </button>
           {#if unitReleaseGate.autoFixableCount > 0 && documentJson}
-            <button
-              type="button"
-              class="chip accent"
+            <HealButton
               data-testid="unit-heal-full-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = healUnitReleaseGateFull(documentJson, missionProfileId);
-                if (res.healed) {
-                  onChange(res.doc);
-                  onStatus?.(res.summary);
-                }
-              }}
+              doc={documentJson}
+              heal={() => healUnitReleaseGateFull(documentJson!, missionProfileId).doc}
+              onAccept={(next) => acceptHeal(next, healUnitReleaseGateFull(documentJson!, missionProfileId).summary)}
             >
               Heal Unit Full ({unitReleaseGate.autoFixableCount})
-            </button>
+            </HealButton>
           {/if}
         {/if}
       </div>
@@ -977,57 +976,31 @@
                   </strong>
                   <div class="hp-audit-btns">
                     {#if loadoutReadiness.needsHealing && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
+                      <HealButton
                         data-testid="unit-heal-loadout-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = healUnitHardpointLoadout(documentJson);
-                          if (res.healed) {
-                            onChange(res.doc);
-                            onStatus?.(res.summary);
-                          }
-                        }}
+                        doc={documentJson}
+                        heal={() => healUnitHardpointLoadout(documentJson!).doc}
+                        onAccept={(next) => acceptHeal(next, healUnitHardpointLoadout(documentJson!).summary)}
                       >
                         Optimize &amp; Heal Loadout
-                      </button>
+                      </HealButton>
                     {/if}
-                    {#if hardpointAudit.findings.some((f) => f.code === "MISSING_THERMAL_SINK" || f.code === "THERMAL_LOCKOUT_RISK") && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = autoTuneUnitThermalSink(documentJson);
-                          onChange(res.updated);
-                          onStatus?.(
-                            `Tuned thermal sink to heat_max=${res.heatMax}, dissipation=${res.dissipationPerS}/s.`,
+                    {#if (hardpointAudit.missingRequires.length > 0 || hardpointAudit.unusedRequires.length > 0) && documentJson}
+                      <HealButton
+                        doc={documentJson}
+                        heal={() => syncUnitManifestRequires(documentJson!).updated}
+                        onAccept={(next) => {
+                          const { addedCount, removedCount } = syncUnitManifestRequires(documentJson!);
+                          acceptHeal(
+                            next,
+                            removedCount > 0
+                              ? `Synced manifest.requires (+${addedCount}/-${removedCount}).`
+                              : `Added ${addedCount} missing component pack(s) to manifest.requires.`,
                           );
                         }}
                       >
-                        Auto-Tune Thermal Sink
-                      </button>
-                    {/if}
-                    {#if (hardpointAudit.missingRequires.length > 0 || hardpointAudit.unusedRequires.length > 0) && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = syncUnitManifestRequires(documentJson);
-                          if (res.addedCount > 0 || res.removedCount > 0) {
-                            onChange(res.updated);
-                            onStatus?.(
-                              res.removedCount > 0
-                                ? `Synced manifest.requires (+${res.addedCount}/-${res.removedCount}).`
-                                : `Added ${res.addedCount} missing component pack(s) to manifest.requires.`,
-                            );
-                          }
-                        }}
-                      >
                         Sync Manifest Requires ({hardpointAudit.missingRequires.length + hardpointAudit.unusedRequires.length})
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                 </div>
@@ -1167,21 +1140,14 @@
                       Flight Readiness Grade {flightReadiness.grade} ({flightReadiness.readinessScore}%) · {flightReadiness.nextPriorityAction}
                     </strong>
                     {#if flightReadiness.autoFixableCount > 0 && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
+                      <HealButton
                         data-testid="ship-heal-flight-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = healShipFlightLogistics(documentJson, missionProfileId);
-                          if (res.changed) {
-                            onChange(res.doc);
-                            onStatus?.(res.summary);
-                          }
-                        }}
+                        doc={documentJson}
+                        heal={() => healShipFlightLogistics(documentJson!, missionProfileId).doc}
+                        onAccept={(next) => acceptHeal(next, healShipFlightLogistics(documentJson!, missionProfileId).summary)}
                       >
                         Heal Flight &amp; Rail ({flightReadiness.autoFixableCount})
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                 {/if}
@@ -1190,20 +1156,13 @@
                     Payload Rail &amp; Landing Clearance: {logisticsRail.railHealthScore}% · Floor {logisticsRail.payloadFloorKg.toLocaleString()} kg / Ceiling {logisticsRail.payloadCeilingKg.toLocaleString()} kg ({logisticsRail.payloadHeadroomKg >= 0 ? "+" : ""}{logisticsRail.payloadHeadroomKg.toLocaleString()} kg){#if logisticsRail.provisionsCrewDays !== null} · Provisions {logisticsRail.provisionsCrewDays}d{/if}
                   </strong>
                   {#if logisticsRail.errorCount > 0 && documentJson}
-                    <button
-                      type="button"
-                      class="hp-fix-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const { doc: fixed, fixedCount } = repairShipLogisticsRail(documentJson);
-                        if (fixedCount > 0) {
-                          onChange(fixed);
-                          onStatus?.(`Repaired ${fixedCount} ship logistics rail / drive bound(s).`);
-                        }
-                      }}
+                    <HealButton
+                      doc={documentJson}
+                      heal={() => repairShipLogisticsRail(documentJson!).doc}
+                      onAccept={(next) => acceptHeal(next, "Repaired the ship's logistics figures.")}
                     >
                       Sync Payload Ceiling to Rail
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
                 {#if logisticsRail.landingMatrix.length > 0}
@@ -1602,63 +1561,41 @@
                 {/if}
                 {#if interiorAudit.asymmetricHatches.length > 0 && documentJson}
                   {@const asym = interiorAudit.asymmetricHatches[0]!}
-                  <button
-                    type="button"
-                    class="primary-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      onChange(repairShipReturnHatch(documentJson, asym.fromRoomId, asym.toRoomId));
-                      onStatus?.(`Added return hatch ${asym.toRoomId} -> ${asym.fromRoomId}.`);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => repairShipReturnHatch(documentJson!, asym.fromRoomId, asym.toRoomId)}
+                    onAccept={(next) => acceptHeal(next, `Added return hatch ${asym.toRoomId} -> ${asym.fromRoomId}.`)}
                   >
                     Fix 1-Way Hatch ({asym.toRoomId} -&gt; {asym.fromRoomId})
-                  </button>
+                  </HealButton>
                 {/if}
                 {#if !interiorAudit.berthsInSync && documentJson}
-                  <button
-                    type="button"
-                    class="primary-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      onChange(syncShipBerthSlotCapacity(documentJson));
-                      onStatus?.(`Synchronized interior berths_slot to ${interiorAudit.berths} berths.`);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => syncShipBerthSlotCapacity(documentJson!)}
+                    onAccept={(next) => acceptHeal(next, `Synchronized interior berths_slot to ${interiorAudit.berths} berths.`)}
                   >
                     Sync Berths Slot ({interiorAudit.berths})
-                  </button>
+                  </HealButton>
                 {/if}
                 {#if interiorResilience?.needsHealing && documentJson}
-                  <button
-                    type="button"
-                    class="primary-btn"
+                  <HealButton
                     data-testid="ship-heal-interior-full-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const res = healShipInteriorFull(documentJson);
-                      if (res.healed) {
-                        onChange(res.doc);
-                        onStatus?.(res.summary);
-                      }
-                    }}
+                    doc={documentJson}
+                    heal={() => healShipInteriorFull(documentJson!).doc}
+                    onAccept={(next) => acceptHeal(next, healShipInteriorFull(documentJson!).summary)}
                   >
                     Full Heal Interior &amp; Bays
-                  </button>
+                  </HealButton>
                 {/if}
-                {#if interiorAudit.findings.length > 0 && documentJson}
-                  <button
-                    type="button"
-                    class="primary-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const res = healShipInterior(documentJson);
-                      if (res.fixedCount > 0) {
-                        onChange(res.doc);
-                        onStatus?.(`Healed ${res.fixedCount} ship interior issue(s).`);
-                      }
-                    }}
+                {#if documentJson && healShipInterior(documentJson).fixedCount > 0}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => healShipInterior(documentJson!).doc}
+                    onAccept={(next) => acceptHeal(next, "Healed the ship's interior.")}
                   >
                     Heal Ship Interior
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               {#if interiorResilience}

@@ -5,7 +5,6 @@ import {
   buildPackDependencyDag,
   formatPackDagSummary,
   formatReleaseWaveChecklist,
-  healPackReleaseGraph,
   inspectPackNodeImpact,
   planPackReleaseWaves,
   syncStagedRequiresVersions,
@@ -194,7 +193,7 @@ describe("pack-dependency-dag", () => {
     expect(md).toContain("tacsim.pack.line_tank");
   });
 
-  it("plans parallel release waves, flags diamond conflicts and cycles, preserves missing when requested, and heals cleanly", () => {
+  it("plans parallel release waves, flags diamond conflicts and cycles, and the pin sync leaves the cycle and the missing pack", () => {
     const staged: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
       { id: "pack.a", repoPath: "a.json", currentDoc: makePack("pack.a", 2, [{ id: "pack.ext", version: 1 }]) },
       { id: "pack.b", repoPath: "b.json", currentDoc: makePack("pack.b", 1, [{ id: "pack.ext", version: 2 }, { id: "pack.a", version: 2 }, { id: "pack.missing", version: 1 }]) },
@@ -216,28 +215,16 @@ describe("pack-dependency-dag", () => {
     expect(md).toContain("Diamond Version Conflicts");
     expect(md).toContain("Cycle Back-Edges to Break");
 
-    const preserveMissing = healPackReleaseGraph(staged, catalog, false);
-    expect(preserveMissing.missingPruned).toBe(0);
-    expect(preserveMissing.cyclesBroken).toBe(1);
-
-    const fullHeal = healPackReleaseGraph(staged, catalog, true);
-    expect(fullHeal.healed).toBe(true);
-    expect(fullHeal.missingPruned).toBe(1);
-    expect(fullHeal.cyclesBroken).toBe(1);
-    expect(fullHeal.pinsSynced).toBe(2);
-    expect(fullHeal.scoreAfter).toBe(100);
-
-    const afterStaged = staged.map((f) => {
-      const upd = fullHeal.updates.find((u) => u.id === f.id);
-      return upd ? { ...f, currentDoc: upd.nextDoc } : f;
-    });
-    const afterPlan = planPackReleaseWaves(afterStaged, catalog);
-    expect(afterPlan.releaseReadinessScore).toBe(100);
-    expect(afterPlan.releaseReadinessGrade).toBe("A");
-    expect(afterPlan.blockedPackIds).toEqual([]);
+    const synced = syncStagedRequiresVersions(staged, catalog);
+    expect(synced.syncedPins).toBe(2);
+    expect(synced.updates.map((u) => u.id)).toEqual(["pack.a", "pack.b"]);
+    const afterPlan = planPackReleaseWaves(
+      staged.map((f) => ({ ...f, currentDoc: synced.updates.find((u) => u.id === f.id)?.nextDoc ?? f.currentDoc })),
+      catalog,
+    );
     expect(afterPlan.diamondConflicts).toEqual([]);
-    expect(afterPlan.needsHealing).toBe(false);
-    expect(healPackReleaseGraph(afterStaged, catalog, true).healed).toBe(false);
+    expect(afterPlan.dag.missingCount).toBe(1);
+    expect(afterPlan.blockedPackIds).toEqual(["pack.c", "pack.d"]);
   });
 
   it("scores transitive blast radius, cascade depth, and latched-pack exposure with PR Impact Matrix (PR 247)", () => {

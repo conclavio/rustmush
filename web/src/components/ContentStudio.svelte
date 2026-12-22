@@ -26,12 +26,10 @@
     type StorefrontBundleSpec,
   } from "$lib/content/storefront-bundle";
   import {
-    cloneAndHealDocumentWithNewSlug,
-    cloneDocumentWithNewSlug,
+    cloneWithFreshEntryIds,
     cloneVariantFamilyBatch,
     parseVariantFamilySpecs,
     previewCloneTarget,
-    verifyClonedPack,
   } from "$lib/content/pack-cloner";
   import {
     ContentWorkspace,
@@ -108,7 +106,6 @@
   let showCloneBar = $state<boolean>(false);
   let cloneSlug = $state<string>("");
   let cloneLabel = $state<string>("");
-  let cloneAutoHeal = $state<boolean>(true);
   const cloneFamilySpecs = $derived(
     showCloneBar && cloneSlug.includes(",") ? parseVariantFamilySpecs(cloneSlug) : [],
   );
@@ -137,25 +134,15 @@
   const cloneVerification = $derived.by(() => {
     if (cloneFamilyBatch || !showCloneBar || !documentJson || !selectedPackId || !cloneSlug.trim()) return null;
     try {
-      if (cloneAutoHeal) {
-        return cloneAndHealDocumentWithNewSlug(
-          documentJson,
-          selectedPackId,
-          repoPath,
-          cloneSlug,
-          cloneLabel,
-          catalog,
-          stagedFiles,
-        ).afterVerification;
-      }
-      const draft = cloneDocumentWithNewSlug(
+      return cloneWithFreshEntryIds(
         documentJson,
         selectedPackId,
         repoPath,
         cloneSlug,
         cloneLabel,
-      );
-      return verifyClonedPack(documentJson, selectedPackId, repoPath, draft, catalog, stagedFiles);
+        catalog,
+        stagedFiles,
+      ).verification;
     } catch {
       return null;
     }
@@ -400,23 +387,15 @@
       errorMessage = "Enter a target slug to clone this document.";
       return;
     }
-    const res = cloneAutoHeal
-      ? cloneAndHealDocumentWithNewSlug(
-          documentJson,
-          selectedPackId,
-          repoPath,
-          slug,
-          cloneLabel,
-          catalog,
-          stagedFiles,
-        ).result
-      : cloneDocumentWithNewSlug(
-          documentJson,
-          selectedPackId,
-          repoPath,
-          slug,
-          cloneLabel,
-        );
+    const res = cloneWithFreshEntryIds(
+      documentJson,
+      selectedPackId,
+      repoPath,
+      slug,
+      cloneLabel,
+      catalog,
+      stagedFiles,
+    ).result;
     if (handleWizardGenerate(res)) {
       showCloneBar = false;
       cloneSlug = "";
@@ -1637,10 +1616,6 @@
         placeholder="Optional display label"
         bind:value={cloneLabel}
       />
-      <label class="muted">
-        <input type="checkbox" bind:checked={cloneAutoHeal} />
-        Auto-scrub &amp; heal
-      </label>
       <button
         type="button"
         class="primary"

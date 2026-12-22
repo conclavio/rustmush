@@ -328,16 +328,8 @@ describe("CatalogStudio.svelte", () => {
     expect(screen.getByText(/Chain Flow 80%/i)).toBeTruthy();
     expect(screen.getByText(/8% bottleneck/i)).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Balance All (120 cr/hr)" }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const balanced = onChange.mock.calls[0]?.[0] as {
-      entries: { ore_milling: { def: { work_units: number } }; alloy_smelting: { def: { work_units: number } } };
-    };
-    expect(balanced.entries.ore_milling.def.work_units).toBe(1);
-    expect(balanced.entries.alloy_smelting.def.work_units).toBe(4);
-
     await fireEvent.click(screen.getByRole("button", { name: "+ Cannon Assembly" }));
-    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it("applies workshop tariff presets, renders fleet refit lance estimate, and auto-assigns uncovered cab units", async () => {
@@ -595,7 +587,7 @@ describe("CatalogStudio.svelte", () => {
     expect(updatedRec.entries["tacsim.hardware.recipe"].def.work_units).toEqual([24, 48, 96]);
   });
 
-  it("renders industry readiness scorecard bar and runs 1-click full industry healer", async () => {
+  it("shows the industry advice bar and offers no heal", async () => {
     const onChange = vi.fn();
     const indDoc: JsonValue = {
       manifest: { id: "tacsim.industry.test", version: 2, kind: "rules_definition" },
@@ -627,27 +619,10 @@ describe("CatalogStudio.svelte", () => {
 
     render(CatalogStudio, { documentJson: indDoc, catalog: cat, onChange });
     const bar = screen.getByTestId("industry-readiness-bar");
-    expect(bar.textContent).toContain("Industry Readiness:");
+    expect(bar.textContent).toContain("Industry advice score:");
     expect(bar.textContent).toContain("1 recipes");
 
-    const healBtn = screen.getByTestId("industry-heal-full-btn");
-    await fireEvent.click(healBtn);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const healed = onChange.mock.calls[0]?.[0] as {
-      entries: {
-        broken_fittings: {
-          def: {
-            output_lots: string;
-            requires: string[];
-            work_units: number;
-            outputs: Array<{ commodity: string; units: number }>;
-          };
-        };
-      };
-    };
-    expect(healed.entries.broken_fittings.def.output_lots).toBe("pooled");
-    expect(healed.entries.broken_fittings.def.requires).toEqual(["tacsim.works"]);
-    expect(healed.entries.broken_fittings.def.outputs[0]?.units).toBe(7);
-    expect(healed.entries.broken_fittings.def.work_units).toBe(6);
+    expect(screen.queryByTestId("industry-heal-full-btn")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
