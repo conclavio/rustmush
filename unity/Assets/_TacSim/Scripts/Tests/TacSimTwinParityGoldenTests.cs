@@ -5797,40 +5797,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(obhB.Int("readinessScore", -1), obhBefore.ReadinessScore);
                 Assert.AreEqual(obhB.Str("readinessGrade", ""), obhBefore.ReadinessGrade);
                 Assert.AreEqual(obhB.Bool("readyForRelease", true), obhBefore.ReadyForRelease);
-
-                var obhA = obhSec["afterHeal"];
-                var obhHealedDoc = TacSimOuterBodiesModel.HealOuterBodiesPack(obhDoc, out var obhHeal);
-                Assert.AreEqual(obhA.Int("repairedParents", -1), obhHeal.RepairedParents);
-                Assert.AreEqual(obhA.Int("repairedOrbitsAndPeriods", -1), obhHeal.RepairedOrbitsAndPeriods);
-                Assert.AreEqual(obhA.Int("repairedElements", -1), obhHeal.RepairedElements);
-                Assert.AreEqual(obhA.Int("repairedMetadata", -1), obhHeal.RepairedMetadata);
-                Assert.AreEqual(obhA.Int("synthesizedPresets", -1), obhHeal.SynthesizedPresets);
-                Assert.AreEqual(obhA.Int("filledCoverageGaps", -1), obhHeal.FilledCoverageGaps);
-                Assert.AreEqual(obhA.Int("totalChanges", -1), obhHeal.TotalChanges);
-
-                var obhAfter = obhHeal.AfterReadiness;
-                Assert.AreEqual(obhA.Int("bodyCountAfter", -1), obhAfter.BodyCount);
-                Assert.AreEqual(obhA.Int("planetCountAfter", -1), obhAfter.PlanetCount);
-                Assert.AreEqual(obhA.Int("moonCountAfter", -1), obhAfter.MoonCount);
-                Assert.AreEqual(obhA.Int("clusterCountAfter", -1), obhAfter.ClusterCount);
-                Assert.AreEqual(obhA.Int("coreClusterCountAfter", -1), obhAfter.CoreClusterCount);
-                Assert.AreEqual(obhA.Int("frontierClusterCountAfter", -1), obhAfter.FrontierClusterCount);
-                AssertObhList(obhA["coveredOreFamiliesAfter"], obhAfter.CoveredOreFamilies);
-                AssertObhList(obhA["coveredSpectralClassesAfter"], obhAfter.CoveredSpectralClasses);
-                Assert.AreEqual(obhA.Int("totalErrorCountAfter", -1), obhAfter.TotalErrorCount);
-                Assert.AreEqual(obhA.Int("totalWarningCountAfter", -1), obhAfter.TotalWarningCount);
-                Assert.AreEqual(obhA.Int("autoFixableCountAfter", -1), obhAfter.AutoFixableCount);
-                Assert.AreEqual(obhA.Int("readinessScoreAfter", -1), obhAfter.ReadinessScore);
-                Assert.AreEqual(obhA.Str("readinessGradeAfter", ""), obhAfter.ReadinessGrade);
-                Assert.AreEqual(obhA.Bool("readyForReleaseAfter", false), obhAfter.ReadyForRelease);
-
-                Assert.AreEqual(obhA["brokenClusterOrbitAfter"].AsDouble(-1), obhHealedDoc["entries"]["broken_cluster"]["def"].Double("orbit_au", -1), 0.001);
-                Assert.AreEqual(obhA["brokenClusterPeriodAfter"].AsDouble(-1), obhHealedDoc["entries"]["broken_cluster"]["def"].Double("period_days", -1), 0.001);
-                Assert.AreEqual(obhA.Str("rogueMoonParentAfter", ""), obhHealedDoc["entries"]["rogue_moon"]["def"].Str("parent", ""));
-                Assert.AreEqual(obhA["rogueMoonPeriodAfter"].AsDouble(-1), obhHealedDoc["entries"]["rogue_moon"]["def"].Double("period_days", -1), 0.001);
-                Assert.AreEqual(obhA.Str("subMoonParentAfter", ""), obhHealedDoc["entries"]["sub_moon"]["def"].Str("parent", ""));
-                TacSimOuterBodiesModel.HealOuterBodiesPack(obhHealedDoc, out var obhSecond);
-                Assert.AreEqual(obhA.Int("secondRunTotalChanges", -1), obhSecond.TotalChanges);
             }
 
             // Governed Hardware Pack Compliance Readiness Scorecard & 5-Stage Healer (engine #89)

@@ -16,7 +16,7 @@ import { healHullLayupFleetPack } from "./hull-layup-audit";
 import { autoCenterLookFrames, syncLookSizeToModel } from "./look-silhouette-audit";
 import { clampAndSyncEnvelopePresets, repairDoctrineManifest } from "./mind-envelope-studio";
 import { extractNpcModels } from "./npc-editor";
-import { healOuterBodiesPack } from "./outer-bodies-studio";
+import { repairOuterBodiesMetadata } from "./outer-bodies-studio";
 import { healQuestPackIntegrity } from "./quest-integrity-audit";
 import { repairProvingConduct, repairRelayServiceSla } from "./relay-conduct-studio";
 import { syncRelayStationCoverage } from "./relay-coverage-audit";
@@ -106,7 +106,7 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
     domains: ["hull_layup"],
     run: (doc) => healHullLayupFleetPack(doc, LIVE.units, LIVE.goods).doc,
   },
-  healOuterBodiesPack: { domains: ["outer_bodies"], run: (doc) => healOuterBodiesPack(doc).doc },
+  repairOuterBodiesMetadata: { domains: ["outer_bodies"], run: (doc) => repairOuterBodiesMetadata(doc).doc },
   healArenaGraphAndSpawns: { domains: ["arena"], run: (doc) => healArenaGraphAndSpawns(doc).doc },
   repairRaidersEncounter: { domains: ["raiders_table"], run: (doc) => repairRaidersEncounter(doc).doc },
   repairProvingScenarios: { domains: ["proving_scenarios"], run: (doc) => repairProvingScenarios(doc).doc },

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Visual Outer Bodies Orbital Ephemeris Orrery, Parent-Relative Moon/Ring Layout,
   // Brachistochrone Flip-Burn & Tsiolkovsky Transit Planner, Optimal Launch Window,
-  // Canonical Audit & 1-Click Metadata Repair, and Cluster Ore Editor.
+  // Canonical Audit & Metadata Repair, and Cluster Ore Editor.
   import type { JsonValue } from "../lib/proto";
   import {
     KNOWN_ORE_FAMILIES,
@@ -18,7 +18,6 @@
     computeOuterTransferMatrix,
     duplicateOuterBody,
     findOptimalTransitWindow,
-    healOuterBodiesPack,
     indexBodiesById,
     planFrontierMiningCircuit,
     removeOuterBody,
@@ -29,6 +28,7 @@
     type EphemerisBodySummary,
     type OuterBodyPresetId,
   } from "../lib/content/outer-bodies-studio";
+  import HealButton from "./HealButton.svelte";
 
   let {
     doc,
@@ -196,20 +196,6 @@
     );
   }
 
-  function handleNormalizeOuterBodies() {
-    const repaired = repairOuterBodiesMetadata(doc);
-    if (repaired.fixedCount > 0) {
-      onChange(repaired.doc);
-    }
-  }
-
-  function handleHealOuterBodiesPack() {
-    const healed = healOuterBodiesPack(doc);
-    if (healed.totalChanges > 0) {
-      onChange(healed.doc);
-    }
-  }
-
   function handleAddBody() {
     removeError = "";
     const res = addOuterBody(doc, {
@@ -278,23 +264,27 @@
         Health: <strong>{audit.healthScore}% ({audit.errorCount} err / {audit.warningCount} warn)</strong>
       </span>
       {#if audit.findings.length > 0}
-        <button type="button" class="repair-btn" onclick={handleNormalizeOuterBodies}>
+        <HealButton
+          {doc}
+          heal={() => repairOuterBodiesMetadata(doc).doc}
+          onAccept={onChange}
+        >
           Normalize Outer Bodies
-        </button>
+        </HealButton>
       {/if}
     </div>
 
     <div
       class="ephem-summary"
       data-testid="outer-bodies-readiness-bar"
-      aria-label="Outer bodies pack readiness scorecard"
+      aria-label="Outer bodies advice"
     >
       <span
         class="pill"
         class:health-warn={!readiness.readyForRelease && readiness.totalErrorCount === 0}
         class:health-err={readiness.totalErrorCount > 0}
       >
-        Pack Readiness: <strong>Grade {readiness.readinessGrade} ({readiness.readinessScore}%)</strong>
+        Outer bodies advice score: <strong>{readiness.readinessScore}%</strong>
       </span>
       <span class="pill">
         Belt Coverage: <strong>{readiness.coveredOreFamilies.length}/4 ores · {readiness.coveredSpectralClasses.length}/3 spectrals · {readiness.coreClusterCount} core / {readiness.frontierClusterCount} frontier</strong>
@@ -303,16 +293,6 @@
         <span class="pill">
           Economy Cruise: <strong>{readiness.reachableEconomyCount}/{readiness.totalTransferDestinations} on 80t Dray · Circuit {readiness.miningCircuitFeasibility} ({readiness.miningCircuitScore}%)</strong>
         </span>
-      {/if}
-      {#if readiness.autoFixableCount > 0}
-        <button
-          type="button"
-          class="repair-btn"
-          data-testid="outer-bodies-heal-btn"
-          onclick={handleHealOuterBodiesPack}
-        >
-          Heal Outer Bodies Pack ({readiness.autoFixableCount})
-        </button>
       {/if}
     </div>
 
@@ -817,7 +797,6 @@
     border: 1px solid rgba(248, 113, 113, 0.35);
     color: #fecaca;
   }
-  .repair-btn,
   .jump-btn {
     padding: 2px 8px;
     border-radius: 4px;

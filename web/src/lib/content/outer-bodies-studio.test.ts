@@ -9,7 +9,6 @@ import {
   bodyPositionAuAtDay,
   computeFlipBurnTransit,
   findOptimalTransitWindow,
-  healOuterBodiesPack,
   indexBodiesById,
   repairOuterBodiesMetadata,
   updateOuterBodyMetadata,
@@ -316,7 +315,7 @@ describe("outer-bodies-studio", () => {
     expect(auditOuterBodiesPack(repaired.doc).healthScore).toBe(100);
   });
 
-  it("scores shipped outer_bodies.json 100% Grade A and heals empty or broken packs in 1 click", () => {
+  it("scores the shipped outer_bodies.json 100% and finds the fault of an empty pack", () => {
     const shippedPath = path.resolve(
       process.cwd(),
       "..",
@@ -339,9 +338,7 @@ describe("outer-bodies-studio", () => {
       "strategic_ore",
     ]);
     expect(shippedReady.coveredSpectralClasses).toEqual(["c_type", "s_type", "m_type"]);
-    expect(healOuterBodiesPack(shippedDoc).totalChanges).toBe(0);
 
-    // Empty pack synthesizes all 4 canonical archetypes and reaches 100% Grade A
     const emptyDoc: JsonValue = {
       manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
       entries: {},
@@ -349,13 +346,5 @@ describe("outer-bodies-studio", () => {
     const emptyBefore = analyzeOuterBodiesReadiness(emptyDoc);
     expect(emptyBefore.totalErrorCount).toBe(1);
     expect(emptyBefore.findings.some((f) => f.code === "EMPTY_OUTER_BODIES_PACK")).toBe(true);
-
-    const emptyHeal = healOuterBodiesPack(emptyDoc);
-    expect(emptyHeal.synthesizedPresets).toBe(4);
-    expect(emptyHeal.afterReadiness.readinessScore).toBe(100);
-    expect(emptyHeal.afterReadiness.readinessGrade).toBe("A");
-    expect(emptyHeal.afterReadiness.readyForRelease).toBe(true);
-    expect(emptyHeal.afterReadiness.autoFixableCount).toBe(0);
-    expect(healOuterBodiesPack(emptyHeal.doc).totalChanges).toBe(0);
   });
 });

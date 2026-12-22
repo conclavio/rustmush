@@ -213,7 +213,6 @@ import {
   analyzeOuterBodiesReadiness,
   auditOuterBodiesPack,
   computeOuterTransferMatrix,
-  healOuterBodiesPack,
   planFrontierMiningCircuit,
   planOuterExpedition,
   stampOuterBodyPreset,
@@ -6966,43 +6965,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(obhBefore.readinessScore).toBe(obhSec.beforeHeal.readinessScore);
       expect(obhBefore.readinessGrade).toBe(obhSec.beforeHeal.readinessGrade);
       expect(obhBefore.readyForRelease).toBe(obhSec.beforeHeal.readyForRelease);
-
-      const obhHeal = healOuterBodiesPack(obhDoc);
-      expect(obhHeal.repairedParents).toBe(obhSec.afterHeal.repairedParents);
-      expect(obhHeal.repairedOrbitsAndPeriods).toBe(obhSec.afterHeal.repairedOrbitsAndPeriods);
-      expect(obhHeal.repairedElements).toBe(obhSec.afterHeal.repairedElements);
-      expect(obhHeal.repairedMetadata).toBe(obhSec.afterHeal.repairedMetadata);
-      expect(obhHeal.synthesizedPresets).toBe(obhSec.afterHeal.synthesizedPresets);
-      expect(obhHeal.filledCoverageGaps).toBe(obhSec.afterHeal.filledCoverageGaps);
-      expect(obhHeal.totalChanges).toBe(obhSec.afterHeal.totalChanges);
-
-      const obhAfter = obhHeal.afterReadiness;
-      expect(obhAfter.bodyCount).toBe(obhSec.afterHeal.bodyCountAfter);
-      expect(obhAfter.planetCount).toBe(obhSec.afterHeal.planetCountAfter);
-      expect(obhAfter.moonCount).toBe(obhSec.afterHeal.moonCountAfter);
-      expect(obhAfter.clusterCount).toBe(obhSec.afterHeal.clusterCountAfter);
-      expect(obhAfter.coreClusterCount).toBe(obhSec.afterHeal.coreClusterCountAfter);
-      expect(obhAfter.frontierClusterCount).toBe(obhSec.afterHeal.frontierClusterCountAfter);
-      expect(obhAfter.coveredOreFamilies).toEqual(obhSec.afterHeal.coveredOreFamiliesAfter);
-      expect(obhAfter.coveredSpectralClasses).toEqual(obhSec.afterHeal.coveredSpectralClassesAfter);
-      expect(obhAfter.totalErrorCount).toBe(obhSec.afterHeal.totalErrorCountAfter);
-      expect(obhAfter.totalWarningCount).toBe(obhSec.afterHeal.totalWarningCountAfter);
-      expect(obhAfter.autoFixableCount).toBe(obhSec.afterHeal.autoFixableCountAfter);
-      expect(obhAfter.readinessScore).toBe(obhSec.afterHeal.readinessScoreAfter);
-      expect(obhAfter.readinessGrade).toBe(obhSec.afterHeal.readinessGradeAfter);
-      expect(obhAfter.readyForRelease).toBe(obhSec.afterHeal.readyForReleaseAfter);
-
-      const obhEntries = (
-        obhHeal.doc as {
-          entries: Record<string, { def: { orbit_au: number; period_days: number; parent?: string } }>;
-        }
-      ).entries;
-      expect(obhEntries.broken_cluster!.def.orbit_au).toBe(obhSec.afterHeal.brokenClusterOrbitAfter);
-      expect(obhEntries.broken_cluster!.def.period_days).toBe(obhSec.afterHeal.brokenClusterPeriodAfter);
-      expect(obhEntries.rogue_moon!.def.parent).toBe(obhSec.afterHeal.rogueMoonParentAfter);
-      expect(obhEntries.rogue_moon!.def.period_days).toBe(obhSec.afterHeal.rogueMoonPeriodAfter);
-      expect(obhEntries.sub_moon!.def.parent).toBe(obhSec.afterHeal.subMoonParentAfter);
-      expect(healOuterBodiesPack(obhHeal.doc).totalChanges).toBe(obhSec.afterHeal.secondRunTotalChanges);
     }
 
     // Governed Hardware Pack Compliance Readiness Scorecard & 5-Stage Healer (engine #89)
