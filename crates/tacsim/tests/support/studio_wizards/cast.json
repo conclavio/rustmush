@@ -1,0 +1,443 @@
+{
+  "wizard": "cast",
+  "cases": [
+    {
+      "name": "station_operations",
+      "files": [
+        {
+          "id": "tacsim.cast.vesta_hub",
+          "repo_path": "cast/vesta_hub.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.cast.vesta_hub",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "lore.vesta_hub_briefing": {
+                "kind": "lore",
+                "def": {
+                  "tag": "hub_vesta_hub",
+                  "entries": [
+                    {
+                      "tier": "public",
+                      "subject": "Vesta Hub berthing schedule",
+                      "fact": "Vesta Hub rotates freighter berths on a strict four-hour window with priority for water and fuel carriers."
+                    },
+                    {
+                      "tier": "guarded",
+                      "subject": "Vesta Hub deck maintenance",
+                      "fact": "Station crews inspect airlock seals and cargo gantry rails across Vesta Hub prior to every heavy offload."
+                    }
+                  ]
+                }
+              },
+              "npc.vesta_hub_dockmaster": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Dockmaster",
+                  "tier": "major",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c04_concourse",
+                  "tags": [
+                    "hub_vesta_hub"
+                  ],
+                  "profile": {
+                    "persona": "Calm, exacting berthing officer keeping freighter arrivals and airlock clearances orderly at Vesta Hub.",
+                    "background": "Has overseen docking manifests, tug schedules, and berth traffic at Vesta Hub for a decade.",
+                    "speech_style": "Crisp, practical, and attentive to mass and clearance timings.",
+                    "goals": [
+                      "Keep berths cycling smoothly and departure manifests accurate."
+                    ],
+                    "knows": [
+                      "Vesta Hub berth traffic, deck layout, and corridor arrival windows."
+                    ],
+                    "does_not_know": [
+                      "Sealed military movement orders outside local traffic control."
+                    ],
+                    "fallback": [
+                      "Berth slate for Vesta Hub is open on my console; state your hull and lock number."
+                    ],
+                    "interfaces": [
+                      "quest",
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+quest",
+                      "+ship"
+                    ]
+                  }
+                }
+              },
+              "npc.vesta_hub_dispatcher": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Berth Dispatcher",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c07_exchange",
+                  "tags": [
+                    "hub_vesta_hub"
+                  ],
+                  "profile": {
+                    "persona": "Sharp-eyed cargo traffic coordinator routing freight carts and exchange deliveries around Vesta Hub.",
+                    "background": "Tracks spot board movements and dock-to-exchange transfers throughout Vesta Hub.",
+                    "speech_style": "Brisk, numbers-focused, and matter-of-fact.",
+                    "goals": [
+                      "Route cargo manifests cleanly between airlocks and trade floors."
+                    ],
+                    "knows": [
+                      "Vesta Hub cargo queues, exchange boards, and transfer delays."
+                    ],
+                    "does_not_know": [
+                      "Private broker credit lines."
+                    ],
+                    "fallback": [
+                      "Check the live board for bay assignments; cargo bays clear in manifest order."
+                    ],
+                    "interfaces": [
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+market"
+                    ]
+                  }
+                }
+              },
+              "npc.vesta_hub_quartermaster": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Hull Quartermaster",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c04_concourse",
+                  "tags": [
+                    "hub_vesta_hub"
+                  ],
+                  "profile": {
+                    "persona": "Dependable maintenance lead organizing spare gaskets, tool loans, and cooperative yard slots at Vesta Hub.",
+                    "background": "Keeps repair lockers stocked and cooperative deck crews equipped at Vesta Hub.",
+                    "speech_style": "Grounded, steady, and plain.",
+                    "goals": [
+                      "Keep station utilities pressurized and cooperative hulls serviced."
+                    ],
+                    "knows": [
+                      "Vesta Hub repair bay bookings, cooperative dues, and spare part inventories."
+                    ],
+                    "does_not_know": [
+                      "Deep-belt exploration claims beyond registered charts."
+                    ],
+                    "fallback": [
+                      "Sign the yard log for spare seals or cooperative workshop time."
+                    ],
+                    "interfaces": [
+                      "coop",
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+coop"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "trade_consortium",
+      "files": [
+        {
+          "id": "tacsim.cast.vesta_hub_2",
+          "repo_path": "cast/vesta_hub_2.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.cast.vesta_hub_2",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "lore.vesta_hub_2_briefing": {
+                "kind": "lore",
+                "def": {
+                  "tag": "hub_vesta_hub_2",
+                  "entries": [
+                    {
+                      "tier": "public",
+                      "subject": "Vesta Hub exchange ledger",
+                      "fact": "Vesta Hub posts verified commodity asks and bids along the main gallery every shift change."
+                    },
+                    {
+                      "tier": "guarded",
+                      "subject": "Vesta Hub credit reserve",
+                      "fact": "Consortium factors settle bulk ore lots in cleared credits once assay seals pass berth inspection."
+                    }
+                  ]
+                }
+              },
+              "npc.vesta_hub_2_factor": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Chief Factor",
+                  "tier": "major",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c04_concourse",
+                  "tags": [
+                    "hub_vesta_hub_2"
+                  ],
+                  "profile": {
+                    "persona": "Seasoned commodity broker coordinating spot bids, charter ledgers, and exchange terms at Vesta Hub.",
+                    "background": "Has balanced multi-port freight ledgers and consortium reserves across Vesta Hub for years.",
+                    "speech_style": "Measured, exact, and anchored in tonnage and credit spreads.",
+                    "goals": [
+                      "Keep exchange quotes liquid and freight contracts settled cleanly."
+                    ],
+                    "knows": [
+                      "Vesta Hub spot commodity prices, consortium terms, and active trade lanes."
+                    ],
+                    "does_not_know": [
+                      "Private competitor bids or off-ledger salvage deals."
+                    ],
+                    "fallback": [
+                      "Quotes for Vesta Hub are posted live on the board; bring manifests to the counter."
+                    ],
+                    "interfaces": [
+                      "quest",
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+quest",
+                      "+market"
+                    ]
+                  }
+                }
+              },
+              "npc.vesta_hub_2_assayer": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Ore Assayer",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c07_exchange",
+                  "tags": [
+                    "hub_vesta_hub_2"
+                  ],
+                  "profile": {
+                    "persona": "Methodical metallurgist testing belt ore purity, moisture content, and grade certificates at Vesta Hub.",
+                    "background": "Runs spectrographic benches beside the cargo locks to stamp incoming alloy lots.",
+                    "speech_style": "Dry, technical, and concise.",
+                    "goals": [
+                      "Certify cargo purity accurately before settlement."
+                    ],
+                    "knows": [
+                      "Vesta Hub ore grading thresholds, smelter intakes, and sample queues."
+                    ],
+                    "does_not_know": [
+                      "Long-range fleet movements outside the trade corridor."
+                    ],
+                    "fallback": [
+                      "Leave ore samples on the tray; purity stamps clear in order of arrival."
+                    ],
+                    "interfaces": [
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+market"
+                    ]
+                  }
+                }
+              },
+              "npc.vesta_hub_2_clerk": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Manifest Clerk",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c04_concourse",
+                  "tags": [
+                    "hub_vesta_hub_2"
+                  ],
+                  "profile": {
+                    "persona": "Quick-minded customs and cooperative registry clerk logging incoming freight bills at Vesta Hub.",
+                    "background": "Maintains cooperative member rolls and dockside bond clearances at Vesta Hub.",
+                    "speech_style": "Crisp, polite, and organized.",
+                    "goals": [
+                      "Clear cooperative bills and berth chits without backlog."
+                    ],
+                    "knows": [
+                      "Vesta Hub cooperative enrollment rules, tariffs, and manifest filings."
+                    ],
+                    "does_not_know": [
+                      "Unregistered cargo holds outside customs inspection."
+                    ],
+                    "fallback": [
+                      "Keep your manifest number handy and I can stamp your clearance right away."
+                    ],
+                    "interfaces": [
+                      "coop",
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+coop"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "frontier_garrison",
+      "files": [
+        {
+          "id": "tacsim.cast.vesta_hub_3",
+          "repo_path": "cast/vesta_hub_3.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.cast.vesta_hub_3",
+              "version": 1,
+              "kind": "campaign_seed",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": []
+            },
+            "entries": {
+              "lore.vesta_hub_3_briefing": {
+                "kind": "lore",
+                "def": {
+                  "tag": "hub_vesta_hub_3",
+                  "entries": [
+                    {
+                      "tier": "public",
+                      "subject": "Vesta Hub watch standing orders",
+                      "fact": "Vesta Hub garrison pickets monitor approach vectors and publish corridor hazard advisories every watch."
+                    },
+                    {
+                      "tier": "guarded",
+                      "subject": "Vesta Hub escort response",
+                      "fact": "Armed patrol cutters deploy from Vesta Hub whenever transponder squawks flag raider interdiction."
+                    }
+                  ]
+                }
+              },
+              "npc.vesta_hub_3_commander": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Watch Commander",
+                  "tier": "major",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c04_concourse",
+                  "tags": [
+                    "hub_vesta_hub_3"
+                  ],
+                  "profile": {
+                    "persona": "Disciplined tactical watch officer directing perimeter pickets and convoy advisories from Vesta Hub.",
+                    "background": "Has commanded frontier picket rotations and docking security at Vesta Hub through several belt seasons.",
+                    "speech_style": "Clipped, steady, and focused on bearings and threat windows.",
+                    "goals": [
+                      "Keep approach corridors clear and coordinate escort readiness."
+                    ],
+                    "knows": [
+                      "Vesta Hub patrol schedules, raider sighting logs, and defensive readiness."
+                    ],
+                    "does_not_know": [
+                      "Private merchant profit margins or civilian passenger itineraries."
+                    ],
+                    "fallback": [
+                      "Watch board at Vesta Hub is current; report any unscheduled burns immediately."
+                    ],
+                    "interfaces": [
+                      "quest",
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+quest",
+                      "+ship"
+                    ]
+                  }
+                }
+              },
+              "npc.vesta_hub_3_warden": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Patrol Warden",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c07_exchange",
+                  "tags": [
+                    "hub_vesta_hub_3"
+                  ],
+                  "profile": {
+                    "persona": "Alert dockside security warden inspecting hull transponders and ordnance locks at Vesta Hub.",
+                    "background": "Handles lock-side safety checks and cutter turnaround briefs for Vesta Hub.",
+                    "speech_style": "Direct, vigilant, and plainspoken.",
+                    "goals": [
+                      "Verify safe weapon locks and clean departure clearances."
+                    ],
+                    "knows": [
+                      "Vesta Hub airlock protocols, cutter refit bays, and berth safety codes."
+                    ],
+                    "does_not_know": [
+                      "Encrypted high-command fleet dispatches."
+                    ],
+                    "fallback": [
+                      "Transponders stay active inside approach range; check the board for clearance slots."
+                    ],
+                    "interfaces": [
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+ship"
+                    ]
+                  }
+                }
+              },
+              "npc.vesta_hub_3_liaison": {
+                "kind": "npc",
+                "def": {
+                  "name": "Vesta Hub Corridor Liaison",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c04_concourse",
+                  "tags": [
+                    "hub_vesta_hub_3"
+                  ],
+                  "profile": {
+                    "persona": "Resourceful civil-defense coordinator linking merchant cooperatives with Vesta Hub escort briefings.",
+                    "background": "Coordinates joint convoy registries and mutual-aid notices across Vesta Hub.",
+                    "speech_style": "Calm, practical, and reassuring.",
+                    "goals": [
+                      "Enroll independent haulers into corridor watch advisories."
+                    ],
+                    "knows": [
+                      "Vesta Hub cooperative watch schedules, escort sign-ups, and shelter drills."
+                    ],
+                    "does_not_know": [
+                      "Private syndicate drop points."
+                    ],
+                    "fallback": [
+                      "Log your hull on the cooperative watch slate before undocking into outer lanes."
+                    ],
+                    "interfaces": [
+                      "coop",
+                      "help"
+                    ],
+                    "command_refs": [
+                      "+coop"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -80,8 +80,8 @@ pub use invoke::{
     MAX_MARKET_PLAYER_CHARS, MAX_MARKET_PRICE_BYTES, MAX_MARKET_ROYALTY_PERMILLE,
     MAX_MIND_ENVELOPE_BYTES, MAX_MIND_SOURCE_BYTES, MAX_UNIT_DESIGN_BYTES,
     MAX_UNIT_DESIGN_ID_BYTES, MarketAction, MarketListingForm, MindDiagnostic, MindDraft, MindEdit,
-    MindEditBase, MindLifecycle, MindPictureReport, MindRequest, MindResponse, UnitDesignRequest,
-    UnitDesignResponse, validate_invoke_json,
+    MindEditBase, MindLifecycle, MindPictureReport, MindRequest, MindResponse,
+    REPOSITORY_ID_PREFIX, UnitDesignRequest, UnitDesignResponse, validate_invoke_json,
 };
 pub use legal_action::{
     LegalActionInteger, LegalActionParameters, LegalActionRequest, LegalActionResponse,
@@ -94,7 +94,7 @@ pub use receipt::{
     ProjectedActionReceiptError, ProjectedActionResult, ProjectedActionResultError,
     ProjectedActionStatus, ProjectedCommitToken, ProjectedCommitTokenError,
 };
-pub use text::{Color, CommandLink, RichText, Span, Style, text_of};
+pub use text::{Color, CommandLink, OFFER_TAG, PLAYER_TEXT_TAG, RichText, Span, Style, text_of};
 
 // Re-exported so downstream crates can name span tags / feeds without taking
 // their own `smol_str` dependency.

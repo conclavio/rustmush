@@ -7,7 +7,8 @@
   import { onMount } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
   import type { JsonValue } from "$lib/proto";
-  import { ContentStudioRpc } from "$lib/content/rpc";
+  import { ContentStudioRpc, readForEdit } from "$lib/content/rpc";
+  import { readServerGunPacks } from "$lib/content/shipped-guns";
   import CatalogStudio from "./CatalogStudio.svelte";
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
@@ -36,6 +37,9 @@
     ContentWorkspace,
     formatStagedFileContent,
     fullRepoPath,
+    historicalVersionOf,
+    textApartFromSigning,
+    type PreflightFileReport,
     type StagedWorkspaceFile,
   } from "$lib/content/workspace-pr";
   import { buildPackDependencyDag } from "$lib/content/pack-dependency-dag";
@@ -68,6 +72,16 @@
   let baselineJson = $state<JsonValue | null>(null);
   let documentJson = $state<JsonValue | null>(null);
   let rawEditorText = $state<string>("");
+  // Set while the raw editor holds text that does not parse, and so is not in the document.
+  const rawSyntaxError = $derived.by(() => {
+    if (documentJson === null) return "";
+    try {
+      JSON.parse(rawEditorText);
+      return "";
+    } catch (err) {
+      return err instanceof Error ? err.message : "Invalid JSON";
+    }
+  });
 
   const workspace = new ContentWorkspace();
   let stagedFiles = $state<StagedWorkspaceFile[]>([]);
@@ -78,6 +92,9 @@
   let publishing = $state<boolean>(false);
   let statusMessage = $state<string>("");
   let errorMessage = $state<string>("");
+  let autosaveError = $state<string>("");
+  // Saved work that is not in the workspace: why, and the browser storage key that holds it.
+  let keptAutosave = $state<{ key: string; reason: string } | null>(null);
   let refusals = $state<string[]>([]);
   let computedDigest = $state<string | null>(null);
   let cascadePacks = $state<JsonValue[]>([]);
@@ -145,6 +162,11 @@
   });
 
   const WORKSPACE_AUTOSAVE_KEY = "rustmush.content_studio.workspace_autosave.v1";
+  // Work set aside under these keys stays, and is offered on every visit, until it is discarded.
+  const UNREADABLE_PREFIX = `${WORKSPACE_AUTOSAVE_KEY}.unreadable.`;
+  const OTHER_WINDOW_PREFIX = `${WORKSPACE_AUTOSAVE_KEY}.other_window.`;
+  // The autosave text that this window last wrote or read. Any other text there is another window's.
+  let lastAutosave: string | null = null;
   const WORKSPACE_SNAPSHOT_KEY = "rustmush.content_studio.workspace_snapshot.v1";
   let loadRequestSeq = 0;
 
@@ -215,7 +237,7 @@
     }
     if (mod && !isEditableTarget(e.target)) {
       if (key === "z" && !e.shiftKey) {
-        if (canUndo) {
+        if (canUndo || rawSyntaxError) {
           e.preventDefault();
           undoEdit();
         }
@@ -263,8 +285,10 @@
     syncWorkspaceSnapshot();
     const restoredSelected = selectedPackId ? workspace.get(selectedPackId) : null;
     if (restoredSelected) {
+      baselineJson = restoredSelected.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(restoredSelected.currentDoc)) as JsonValue;
-      rawEditorText = JSON.stringify(restoredSelected.currentDoc, null, 2);
+      rawEditorText =
+        workspace.rawDraftOf(selectedPackId) ?? JSON.stringify(restoredSelected.currentDoc, null, 2);
       latchedVersion = restoredSelected.latchedVersion;
       liveIncrementExport = restoredSelected.preserveHistorical;
       computedDigest = restoredSelected.digest;
@@ -277,10 +301,17 @@
   function applyBatchWorkspaceEdits(
     updates: Array<{ id: string; nextDoc: JsonValue }>,
     summary: string,
-  ): void {
+  ): boolean {
+    if (refuseOverRawDraft(updates.map((u) => u.id))) return false;
+    const files: BatchStep["files"] = [];
     for (const u of updates) {
       const existing = workspace.get(u.id);
       if (!existing) continue;
+      files.push({
+        id: u.id,
+        before: JSON.stringify(existing.currentDoc),
+        after: JSON.stringify(u.nextDoc),
+      });
       workspace.stageEdit(
         existing.id,
         existing.repoPath,
@@ -288,13 +319,66 @@
         u.nextDoc,
         existing.latchedVersion,
       );
-      if (u.id === selectedPackId) {
-        documentJson = JSON.parse(JSON.stringify(u.nextDoc)) as JsonValue;
-        rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
+    }
+    if (files.length > 0) {
+      batchSteps.push({ files });
+      // The open document gets a step also when the batch did not touch it: Undo goes back in order.
+      if (documentJson !== null) history.record(documentJson, true);
+      const open = updates.find((u) => u.id === selectedPackId && workspace.get(u.id));
+      if (open) {
+        documentJson = JSON.parse(JSON.stringify(open.nextDoc)) as JsonValue;
+        rawEditorText = `${JSON.stringify(open.nextDoc, null, 2)}\n`;
       }
     }
     syncWorkspaceSnapshot();
+    syncHistoryFlags();
     statusMessage = `Batch rebalance staged: ${summary}`;
+    return true;
+  }
+
+  /** The last batch edit, unless the open document has newer edits: Undo takes those back first. */
+  function nextBatch(): BatchStep | null {
+    return history.atBatch || !history.canUndo ? (batchSteps.at(-1) ?? null) : null;
+  }
+
+  /** The packs of a batch edit that something other than a check has changed since. */
+  function changedSinceBatch(step: BatchStep): string[] {
+    return step.files
+      .filter((f) => {
+        const now = workspace.get(f.id)?.currentDoc;
+        return now === undefined || textApartFromSigning(now) !== textApartFromSigning(JSON.parse(f.after));
+      })
+      .map((f) => f.id);
+  }
+
+  /** Forget the last batch edit together with its step in the history. */
+  function dropBatchStep(): void {
+    batchSteps.pop();
+    if (!history.atBatch) return;
+    history.undo(documentJson);
+    history.dropRedo();
+  }
+
+  /** Take a batch edit back in all of its packs: half of a rename would break the references. */
+  function undoBatch(step: BatchStep): void {
+    if (refuseOverRawDraft(step.files.map((f) => f.id))) return;
+    dropBatchStep();
+    for (const f of step.files) {
+      const existing = workspace.get(f.id);
+      if (!existing) continue;
+      const before = JSON.parse(f.before) as JsonValue;
+      workspace.stageEdit(f.id, existing.repoPath, existing.baselineDoc, before, existing.latchedVersion);
+      if (f.id === selectedPackId) {
+        history.dropRedo();
+        documentJson = before;
+        rawEditorText = JSON.stringify(before, null, 2);
+        computedDigest = null;
+      }
+    }
+    syncWorkspaceSnapshot();
+    syncHistoryFlags();
+    statusMessage = `Took back the batch edit in ${step.files.length} pack(s).`;
+    errorMessage = "";
   }
 
   function submitCloneActive(): void {
@@ -341,6 +425,9 @@
   }
 
   const history = new DocumentHistory<JsonValue>();
+  /** One batch edit, with the text of each pack before and after it. */
+  type BatchStep = { files: Array<{ id: string; before: string; after: string }> };
+  let batchSteps: BatchStep[] = [];
   let canUndo = $state<boolean>(false);
   let canRedo = $state<boolean>(false);
 
@@ -377,11 +464,15 @@
     statusMessage = `Jumped from live world to ${target.label} (${target.subtitle}).`;
   }
 
-  async function resolveExistingDocForPatch(packId: string): Promise<{
+  type ExistingDoc = {
     currentDoc: JsonValue | null;
     baselineDoc: JsonValue | null;
     latchedVersion: number | null;
-  }> {
+    /** Set when the pack may exist but was not read. */
+    failure?: string;
+  };
+
+  async function resolveExistingDocForPatch(packId: string): Promise<ExistingDoc> {
     const staged = workspace.get(packId);
     if (staged) {
       return {
@@ -397,19 +488,20 @@
         latchedVersion,
       };
     }
-    const catPack = catalog.packs.find((p) => p.id === packId);
-    if (catPack && rpc) {
-      const res = await rpc.request({ op: "read", id: packId });
-      if (res.status === "document") {
-        const baselineCopy = JSON.parse(JSON.stringify(res.content)) as JsonValue;
-        return {
-          currentDoc: res.content,
-          baselineDoc: baselineCopy,
-          latchedVersion: res.latched_version,
-        };
-      }
+    // The catalog lists the shipped packs only, so the server is asked about every one: a pack that
+    // was published live and never merged is not in the catalog.
+    const absent = { currentDoc: null, baselineDoc: null, latchedVersion: null };
+    if (!rpc) return { ...absent, failure: "not connected to the server" };
+    const res = await readForEdit(rpc, packId);
+    if (res.status === "document") {
+      return {
+        currentDoc: res.content,
+        baselineDoc: res.baselineDoc,
+        latchedVersion: res.latched_version,
+      };
     }
-    return { currentDoc: null, baselineDoc: null, latchedVersion: null };
+    if (res.status === "error" && res.code === "not_found") return absent;
+    return { ...absent, failure: res.status === "error" ? res.message : "the server sent no document" };
   }
 
   async function handleStorefrontBundleSubmit(spec: StorefrontBundleSpec): Promise<void> {
@@ -417,11 +509,14 @@
     const stationPackId = `neighborhood.${st}`;
     const castPackId = `tacsim.cast.${st}`;
     const lanePackId = "tacsim.lane.ceres_phobos";
-    const [stationRef, castRef, laneRef] = await Promise.all([
-      resolveExistingDocForPatch(stationPackId),
-      resolveExistingDocForPatch(castPackId),
-      resolveExistingDocForPatch(lanePackId),
-    ]);
+    const ids = [stationPackId, castPackId, lanePackId] as const;
+    const read = await Promise.all(ids.map((id) => resolveExistingDocForPatch(id)));
+    // An edit staged while the slower reads were on their way is the text to patch.
+    const [stationRef, castRef, laneRef] = ids.map((id, i) => workspace.get(id) ?? read[i]!) as [
+      ExistingDoc,
+      ExistingDoc,
+      ExistingDoc,
+    ];
     // B-68: never scaffold a 1-entry stub over a live catalog pack if reading it failed.
     const existingCatalogIds = new Set(catalog.packs.map((p) => p.id));
     for (const [pid, resolved] of [
@@ -429,8 +524,10 @@
       [castPackId, castRef],
       [lanePackId, laneRef],
     ] as const) {
-      if (existingCatalogIds.has(pid) && resolved.currentDoc === null) {
-        errorMessage = `Refused: live catalog pack "${pid}" could not be loaded; cannot patch storefront without its baseline document.`;
+      if (resolved.currentDoc === null && (resolved.failure || existingCatalogIds.has(pid))) {
+        errorMessage = `Refused: live catalog pack "${pid}" could not be loaded${
+          resolved.failure ? ` (${resolved.failure})` : ""
+        }; cannot patch storefront without its baseline document.`;
         return;
       }
     }
@@ -476,6 +573,8 @@
       }
     }
 
+    if (refuseOverRawDraft(allItems.map((item) => item.id))) return false;
+
     const stageOne = (item: WizardResult["primary"]): {
       baselineDoc: JsonValue | null;
       latchedVersion: number | null;
@@ -515,28 +614,137 @@
     documentJson = res.primary.doc;
     rawEditorText = JSON.stringify(res.primary.doc, null, 2);
     history.clear();
-    canUndo = false;
-    canRedo = false;
+    syncHistoryFlags();
     showWizard = false;
     statusMessage = res.summary;
     errorMessage = "";
     return true;
   }
 
-  onMount(() => {
-    // B-116: auto-restore prior autosaved workspace on reload before loading initial document.
+  function readStorage(key: string): string | null {
     try {
-      const autosaved = globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY);
-      if (autosaved) {
-        const restored = workspace.importSnapshotJson(autosaved);
-        if (restored.ok && restored.count > 0) {
-          stagedFiles = workspace.list();
-          statusMessage = `Restored ${restored.count} autosaved staged file(s) from previous session.`;
-        }
-      }
+      return globalThis.localStorage?.getItem(key) ?? null;
     } catch {
-      // ignore storage errors in restricted environments
+      return null; // no storage in this browser: the first edit reports that it cannot be saved
     }
+  }
+
+  /** B-116: take up the workspace that the last session saved, before the first document loads. */
+  function restoreAutosavedWorkspace(): void {
+    const autosaved = readStorage(WORKSPACE_AUTOSAVE_KEY);
+    if (!autosaved) return;
+    const restored = workspace.importSnapshotJson(autosaved);
+    if (restored.ok) {
+      lastAutosave = autosaved;
+      if (restored.count > 0) {
+        stagedFiles = workspace.list();
+        statusMessage = `Restored ${restored.count} autosaved staged file(s) from previous session.`;
+      }
+      return;
+    }
+    // The next edit saves over the autosave key, so the text that could not be read moves away
+    // first. When it cannot be moved it stays, and `syncWorkspaceSnapshot` leaves it alone.
+    try {
+      globalThis.localStorage?.setItem(`${UNREADABLE_PREFIX}${Date.now()}`, autosaved);
+      globalThis.localStorage?.removeItem(WORKSPACE_AUTOSAVE_KEY);
+    } catch {
+      keptAutosave = {
+        key: WORKSPACE_AUTOSAVE_KEY,
+        reason: `The workspace saved in this browser could not be restored: ${restored.error}`,
+      };
+    }
+  }
+
+  /** Offer saved work that was set aside, in this visit or an earlier one, until it is discarded. */
+  function offerKeptAutosave(): void {
+    if (keptAutosave) return;
+    let keys: string[] = [];
+    try {
+      keys = Object.keys(globalThis.localStorage ?? {}).sort();
+    } catch {
+      return;
+    }
+    const key = keys.find((k) => k.startsWith(UNREADABLE_PREFIX) || k.startsWith(OTHER_WINDOW_PREFIX));
+    if (key === undefined) return;
+    if (key.startsWith(OTHER_WINDOW_PREFIX)) {
+      const reason =
+        "Another studio window changed the same files as this one. This window kept its own text, and the other text is saved.";
+      keptAutosave = { key, reason };
+      return;
+    }
+    const read = new ContentWorkspace().importSnapshotJson(readStorage(key) ?? "");
+    const why = read.ok ? "it was set aside earlier" : read.error;
+    keptAutosave = { key, reason: `The workspace saved in this browser could not be restored: ${why}` };
+  }
+
+  function downloadKeptAutosave(): void {
+    if (!keptAutosave) return;
+    const text = readStorage(keptAutosave.key);
+    if (text) downloadFile("content-studio-workspace.kept.json", text);
+    else errorMessage = "Browser storage cannot be read.";
+  }
+
+  function discardKeptAutosave(): void {
+    if (!keptAutosave) return;
+    try {
+      globalThis.localStorage?.removeItem(keptAutosave.key);
+    } catch {
+      // nothing is left to discard in a browser without storage
+    }
+    keptAutosave = null;
+    syncWorkspaceSnapshot();
+    offerKeptAutosave();
+  }
+
+  /** Take in `theirs`, which another studio window saved over what this one last wrote or read. */
+  function mergeOtherWindow(theirs: string): void {
+    const merged = workspace.mergeSaved(lastAutosave, theirs);
+    if (merged === null) {
+      globalThis.localStorage?.setItem(`${UNREADABLE_PREFIX}${Date.now()}`, theirs);
+      offerKeptAutosave();
+      return;
+    }
+    if (!merged.aside.isEmpty) {
+      globalThis.localStorage?.setItem(
+        `${OTHER_WINDOW_PREFIX}${Date.now()}`,
+        merged.aside.exportSnapshotJson(),
+      );
+      offerKeptAutosave();
+    }
+    stagedFiles = workspace.list();
+    if (merged.taken.length === 0) return;
+    if (merged.taken.includes(selectedPackId) && documentJson !== null) {
+      // Undo leads back to what this window showed.
+      history.record(documentJson);
+      syncHistoryFlags();
+      const staged = workspace.get(selectedPackId);
+      const now = staged?.currentDoc ?? baselineJson;
+      if (now !== null) documentJson = JSON.parse(JSON.stringify(now)) as JsonValue;
+      if (staged) baselineJson = staged.baselineDoc;
+      computedDigest = staged?.digest ?? null;
+      refusals = [...(staged?.refusals ?? [])];
+      rawEditorText = workspace.rawDraftOf(selectedPackId) ?? JSON.stringify(documentJson, null, 2);
+    }
+    statusMessage = `Another studio window changed ${merged.taken.join(", ")}: the new text is shown here too.`;
+  }
+
+  /** Another window wrote to the browser storage that this one saves its workspace in. */
+  function handleStorageChange(e: StorageEvent): void {
+    if (e.key !== WORKSPACE_AUTOSAVE_KEY) return;
+    const stored = readStorage(WORKSPACE_AUTOSAVE_KEY);
+    if (stored === lastAutosave) return;
+    try {
+      // The key goes when the other window's workspace is empty.
+      mergeOtherWindow(stored ?? new ContentWorkspace().exportSnapshotJson());
+      lastAutosave = stored;
+    } catch (err) {
+      reportAutosaveFailure(err);
+    }
+  }
+
+  onMount(() => {
+    restoreAutosavedWorkspace();
+    offerKeptAutosave();
     rpc = new ContentStudioRpc(app.client);
     void refreshCatalogAndLoad("tacsim.crew.ceres");
     return () => {
@@ -544,6 +752,25 @@
       rpc = null;
     };
   });
+
+  let gunPackReads = 0;
+  let gunPacksFailed = $state(false);
+
+  function takeCatalog(raw: JsonValue): void {
+    const docs = catalog.server_packs?.docs ?? [];
+    catalog = { ...parseCatalog(raw), server_packs: { docs, unread: true } };
+    void readGunPacks();
+  }
+
+  async function readGunPacks(): Promise<void> {
+    if (!rpc) return;
+    const turn = ++gunPackReads;
+    gunPacksFailed = false;
+    const read = await readServerGunPacks(rpc, catalog.packs);
+    if (turn !== gunPackReads) return;
+    catalog = { ...catalog, server_packs: read };
+    gunPacksFailed = read.unread;
+  }
 
   async function refreshCatalogAndLoad(initialPackId?: string): Promise<void> {
     if (!rpc) return;
@@ -556,7 +783,7 @@
       return;
     }
     if (res.status === "catalog") {
-      catalog = parseCatalog(res.catalog);
+      takeCatalog(res.catalog);
       const target = initialPackId ?? selectedPackId;
       if (target) {
         await loadPack(target);
@@ -576,10 +803,13 @@
       retired = catPack?.retired ?? false;
       baselineJson = staged.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(staged.currentDoc)) as JsonValue;
-      rawEditorText = JSON.stringify(staged.currentDoc, null, 2);
+      showRawTextOf(id);
       computedDigest = staged.digest;
       refusals = [...staged.refusals];
       liveIncrementExport = staged.preserveHistorical;
+      // This also takes over from a read still on its way, which would have cleared these.
+      loading = false;
+      errorMessage = "";
       history.clear();
       syncHistoryFlags();
       return;
@@ -588,8 +818,13 @@
     errorMessage = "";
     statusMessage = "";
     refusals = [];
-    const res = await rpc.request({ op: "read", id });
+    const res = await readForEdit(rpc, id);
     if (reqSeq !== loadRequestSeq) return;
+    if (workspace.get(id)) {
+      // Staged from another tab while the read was on its way: the server's text is older.
+      await loadPack(id);
+      return;
+    }
     loading = false;
     if (res.status === "error") {
       errorMessage = res.message;
@@ -600,9 +835,13 @@
       repoPath = res.repo_path;
       latchedVersion = res.latched_version;
       retired = res.retired;
-      baselineJson = JSON.parse(JSON.stringify(res.content)) as JsonValue;
+      baselineJson = res.baselineDoc;
       documentJson = res.content;
-      rawEditorText = JSON.stringify(res.content, null, 2);
+      if (res.liveOnly) {
+        statusMessage =
+          "This is the text published to the running world. It was never merged, so a pull request compares it with the repository's text.";
+      }
+      showRawTextOf(res.id);
       computedDigest = null;
       cascadePacks = [];
       liveIncrementExport = false;
@@ -611,27 +850,128 @@
     }
   }
 
+  /** Fill the raw editor for the document just loaded, with its half-typed text if there is one. */
+  function showRawTextOf(id: string): void {
+    const draft = workspace.rawDraftOf(id);
+    rawEditorText = draft ?? JSON.stringify(documentJson, null, 2);
+    if (draft === undefined) return;
+    showRawJson = true;
+    statusMessage =
+      "The raw JSON typed here earlier is back. It does not parse yet: correct it, or press Undo to drop it.";
+  }
+
+  function reportAutosaveFailure(err: unknown): void {
+    const reason = err instanceof Error ? err.message : "storage refused the write";
+    autosaveError = `This browser could not save the workspace (${reason}). A reload would lose ${workspace.size} staged file(s): save a snapshot file from Workspace & PR.`;
+  }
+
   function syncWorkspaceSnapshot(): void {
     stagedFiles = workspace.list();
+    if (keptAutosave?.key === WORKSPACE_AUTOSAVE_KEY) {
+      autosaveError = "";
+      return;
+    }
     try {
-      if (workspace.size > 0) {
-        globalThis.localStorage?.setItem(WORKSPACE_AUTOSAVE_KEY, workspace.exportSnapshotJson());
+      autosaveError = "";
+      // A window whose storage event has not come yet still must not write over the other's work.
+      const stored = globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY) ?? null;
+      if (stored !== null && stored !== lastAutosave) {
+        mergeOtherWindow(stored);
+        // Merged also when the write below fails: a second merge would keep a second copy.
+        lastAutosave = stored;
+      }
+      const next = workspace.isEmpty ? null : workspace.exportSnapshotJson();
+      if (next !== null) {
+        globalThis.localStorage?.setItem(WORKSPACE_AUTOSAVE_KEY, next);
       } else {
         globalThis.localStorage?.removeItem(WORKSPACE_AUTOSAVE_KEY);
       }
-    } catch {
-      // ignore storage errors in restricted environments
+      lastAutosave = next;
+    } catch (err) {
+      reportAutosaveFailure(err);
     }
   }
 
-  function stageCompanionEdit(packId: string, path: string, nextDoc: JsonValue): void {
-    const existing = workspace.get(packId);
-    workspace.stageEdit(packId, path, existing?.baselineDoc ?? null, nextDoc, existing?.latchedVersion ?? null);
+  /** Why an edit from outside the raw editor may not change a pack now, or an empty text. */
+  function rawDraftRefusal(packId: string): string {
+    // The half-typed text knows nothing of the edit, and would undo it once it parses.
+    return workspace.rawDraftOf(packId) === undefined
+      ? ""
+      : `${packId} holds raw JSON that does not parse yet, so nothing else may change it. Open it and correct the text, or press Undo to drop it.`;
+  }
+
+  function refuseOverRawDraft(packIds: readonly string[]): boolean {
+    const refusal = packIds.map(rawDraftRefusal).find((r) => r !== "");
+    if (refusal !== undefined) errorMessage = refusal;
+    return refusal !== undefined;
+  }
+
+  function adoptBaseTexts(drifted: PreflightFileReport[]): string {
+    const missed: string[] = [];
+    const adopted: string[] = [];
+    for (const file of drifted) {
+      const id = workspace.rebase(file.path, file.base_content ?? null);
+      (id === null ? missed : adopted).push(file.path);
+      if (id !== null && id === selectedPackId) baselineJson = workspace.get(id)?.baselineDoc ?? null;
+    }
+    syncWorkspaceSnapshot();
+    const parts: string[] = [];
+    if (adopted.length > 0) {
+      parts.push(
+        `Now compared with the base branch: ${adopted.join(", ")}. Your text is unchanged. The diff shows as removed what the base branch has and your text has not, so put back what should stay, then submit again.`,
+      );
+    }
+    if (missed.length > 0) {
+      parts.push(`Not a staged document: ${missed.join(", ")}. If it is a kept -vN copy, switch that off.`);
+    }
+    return parts.join(" ");
+  }
+
+  function stageCompanionEdit(
+    packId: string,
+    path: string,
+    nextDoc: JsonValue,
+    loaded: { baselineDoc: JsonValue | null; latchedVersion: number | null },
+  ): void {
+    workspace.stageEdit(packId, path, loaded.baselineDoc, nextDoc, loaded.latchedVersion);
     syncWorkspaceSnapshot();
   }
 
+  /** Take the reply to a publish from the Stations tab. False when the pack was edited meanwhile. */
+  function applyCompanionPublish(
+    packId: string,
+    path: string,
+    pack: JsonValue,
+    digest: string | null,
+    cascade: JsonValue[],
+    sentRevision: number,
+  ): boolean {
+    if (!workspace.markChecked(packId, path, pack, digest, [], cascade, sentRevision)) return false;
+    syncWorkspaceSnapshot();
+    if (selectedPackId === packId) showActiveStagedCopy();
+    return true;
+  }
+
+  /** Show the staged copy of the open document after something other than its editor changed it. */
+  function showActiveStagedCopy(): void {
+    const staged = workspace.get(selectedPackId);
+    if (!staged) return;
+    documentJson = JSON.parse(JSON.stringify(staged.currentDoc)) as JsonValue;
+    computedDigest = staged.digest;
+    // Half-typed raw text is in no staged copy, so it must not be written over.
+    if (!rawSyntaxError) rawEditorText = JSON.stringify(staged.currentDoc, null, 2);
+  }
+
+  /** The raw editor's text is what the author sees, so no other text is signed or published. */
+  function refuseUnparsedRawText(): boolean {
+    if (!rawSyntaxError) return false;
+    errorMessage = `JSON syntax: ${rawSyntaxError}. Correct the raw JSON first: it is not part of the document yet.`;
+    return true;
+  }
+
   function syncHistoryFlags(): void {
-    canUndo = history.canUndo;
+    const step = nextBatch();
+    canUndo = history.canUndo || (step !== null && changedSinceBatch(step).length === 0);
     canRedo = history.canRedo;
   }
 
@@ -644,6 +984,8 @@
   }
 
   function applyStructuredEdit(nextDoc: JsonValue): void {
+    // The raw editor would lose its half-typed text to this edit, or undo the edit once it parses.
+    if (refuseUnparsedRawText()) return;
     if (documentJson !== null) {
       history.record(documentJson);
     }
@@ -667,11 +1009,16 @@
       documentJson = parsed;
       errorMessage = "";
       if (selectedPackId) {
+        workspace.setRawDraft(selectedPackId, null);
         workspace.stageEdit(selectedPackId, repoPath, baselineJson, parsed, latchedVersion);
         syncWorkspaceSnapshot();
       }
       syncHistoryFlags();
     } catch (err) {
+      if (selectedPackId) {
+        workspace.setRawDraft(selectedPackId, nextText);
+        syncWorkspaceSnapshot();
+      }
       errorMessage = err instanceof Error ? `JSON syntax: ${err.message}` : "Invalid JSON";
     }
   }
@@ -691,6 +1038,33 @@
 
   function undoEdit(): void {
     if (!documentJson) return;
+    if (rawSyntaxError) {
+      // The half-typed text is the last edit, and it is in no document of the history.
+      workspace.setRawDraft(selectedPackId, null);
+      rawEditorText = JSON.stringify(documentJson, null, 2);
+      errorMessage = "";
+      syncWorkspaceSnapshot();
+      return;
+    }
+    const batch = nextBatch();
+    const changed = batch ? changedSinceBatch(batch) : [];
+    if (batch && changed.length === 0) {
+      undoBatch(batch);
+      return;
+    }
+    if (batch && history.atBatch) {
+      if (batch.files.some((f) => f.id === selectedPackId)) {
+        errorMessage = `Undo cannot take the batch edit back: ${changed.join(", ")} changed after it, and the other packs of the batch must go back together with it.`;
+        return;
+      }
+      // The batch did not touch the open document, whose own older edits can still go back.
+      // The step before it can be another batch, so Undo starts over.
+      dropBatchStep();
+      statusMessage = `Left the last batch edit in place: ${changed.join(", ")} changed after it.`;
+      syncHistoryFlags();
+      undoEdit();
+      return;
+    }
     const prev = history.undo(documentJson);
     if (prev !== null) {
       documentJson = prev;
@@ -702,7 +1076,7 @@
   }
 
   function redoEdit(): void {
-    if (!documentJson) return;
+    if (!documentJson || refuseUnparsedRawText()) return;
     const next = history.redo(documentJson);
     if (next !== null) {
       documentJson = next;
@@ -713,9 +1087,11 @@
     }
   }
 
-  async function checkAndSign(): Promise<void> {
-    if (!rpc || !documentJson) return;
+  /** Check and sign the open document. Returns whether it is now signed as it stands. */
+  async function checkAndSign(): Promise<boolean> {
+    if (!rpc || !documentJson || refuseUnparsedRawText()) return false;
     const targetId = selectedPackId;
+    const sentRevision = workspace.revisionOf(targetId);
     checking = true;
     errorMessage = "";
     statusMessage = "";
@@ -731,101 +1107,131 @@
       if (selectedPackId === targetId) {
         errorMessage = res.message;
       }
-      return;
+      return false;
     }
-    if (res.status === "checked") {
-      workspace.markChecked(
-        res.id,
-        res.repo_path,
-        res.pack,
-        res.digest,
-        res.refusals,
-        res.cascade,
-      );
-      syncWorkspaceSnapshot();
-      // B-72: only mutate the active editor when the reply matches the currently selected document.
-      if (res.id === selectedPackId) {
-        refusals = res.refusals;
-        computedDigest = res.digest;
-        cascadePacks = res.cascade;
-        if (res.pack !== null) {
-          documentJson = res.pack;
-          rawEditorText = JSON.stringify(res.pack, null, 2);
-          statusMessage = res.digest
-            ? `Signed ${res.repo_path} (digest ${res.digest.slice(0, 12)}…)`
-            : `Validated ${res.repo_path}`;
-        }
-      }
+    if (res.status !== "checked") return false;
+    const applied = workspace.markChecked(
+      targetId,
+      res.repo_path,
+      res.pack,
+      res.digest,
+      res.refusals,
+      res.cascade,
+      sentRevision,
+    );
+    if (!applied) {
+      statusMessage = `${targetId} changed while it was checked, so it is not signed. Check it again.`;
+      return false;
     }
+    syncWorkspaceSnapshot();
+    // B-72: only mutate the active editor when the reply matches the currently selected document.
+    if (selectedPackId !== targetId) {
+      // The open document may still be one that this check's cascade changed.
+      showActiveStagedCopy();
+      return false;
+    }
+    refusals = res.refusals;
+    computedDigest = res.digest;
+    cascadePacks = res.cascade;
+    if (res.pack !== null) {
+      documentJson = res.pack;
+      rawEditorText = JSON.stringify(res.pack, null, 2);
+      statusMessage = res.digest
+        ? `Signed ${res.repo_path} (digest ${res.digest.slice(0, 12)}…)`
+        : `Validated ${res.repo_path}`;
+    }
+    showActiveStagedCopy();
+    const staged = workspace.get(targetId);
+    if (staged && !staged.checked && res.refusals.length === 0) {
+      statusMessage = `${targetId} now pins the staged version of a pack it requires. Check it again to sign it.`;
+      return false;
+    }
+    return res.refusals.length === 0;
+  }
+
+  /** Every staged pack that `want` picks, each after the staged packs it requires. */
+  function stagedCheckOrder(want: (file: StagedWorkspaceFile) => boolean): string[] {
+    const files = workspace.list();
+    // B-69: check in topological dependency order so upstream bumps update dependent requires pins before dependents are signed.
+    const dag = buildPackDependencyDag(files, catalog.packs);
+    const ordered = new Set([...dag.publishOrder, ...files.map((f) => f.id)]);
+    return [...ordered].filter((id) => {
+      const file = workspace.get(id);
+      return file !== undefined && want(file);
+    });
   }
 
   async function checkAllStaged(): Promise<void> {
-    if (!rpc) return;
-    const files = workspace.list();
-    if (files.length === 0) return;
+    if (!rpc || workspace.size === 0 || refuseUnparsedRawText()) return;
     checkingAll = true;
     errorMessage = "";
-    // B-69: check in topological dependency order so upstream bumps update dependent requires pins before dependents are signed.
-    const dag = buildPackDependencyDag(files, catalog.packs);
-    const orderedIds: string[] = [];
-    const seen = new Set<string>();
-    for (const id of dag.publishOrder) {
-      if (workspace.get(id) && !seen.has(id)) {
-        seen.add(id);
-        orderedIds.push(id);
-      }
-    }
-    for (const f of files) {
-      if (!seen.has(f.id)) {
-        seen.add(f.id);
-        orderedIds.push(f.id);
-      }
-    }
-    let okCount = 0;
-    let errCount = 0;
-    for (const packId of orderedIds) {
-      const latest = workspace.get(packId);
-      if (!latest) continue;
-      const res = await rpc.request({
-        op: "check",
-        id: latest.id,
-        content: latest.currentDoc,
-        live_check: true,
-      });
-      if (res.status === "checked") {
-        workspace.markChecked(
-          res.id,
+    const outcomes = new Map<string, "signed" | "refused" | "changed">();
+    // Signing one pack can raise a pin in another that this pass has signed already, so passes
+    // repeat until every pack is signed or refused. Each pack is raised once at most, which bounds
+    // them; the limit is for an author who goes on typing.
+    let queue = stagedCheckOrder(() => true);
+    for (let pass = 0; queue.length > 0 && pass <= workspace.size + 1; pass++) {
+      for (const packId of queue) {
+        const latest = workspace.get(packId);
+        if (!latest) continue;
+        if (workspace.rawDraftOf(packId) !== undefined) {
+          outcomes.set(packId, "refused");
+          errorMessage = `${packId} holds raw JSON that does not parse yet, so it was not checked. Open it and correct the text.`;
+          continue;
+        }
+        const sentRevision = workspace.revisionOf(packId);
+        const res = await rpc.request({
+          op: "check",
+          id: latest.id,
+          content: latest.currentDoc,
+          live_check: true,
+        });
+        if (res.status === "error") {
+          outcomes.set(packId, "refused");
+          errorMessage = res.message;
+          continue;
+        }
+        if (res.status !== "checked") continue;
+        const applied = workspace.markChecked(
+          packId,
           res.repo_path,
           res.pack,
           res.digest,
           res.refusals,
           res.cascade,
+          sentRevision,
         );
-        if (res.id === selectedPackId) {
-          refusals = res.refusals;
-          computedDigest = res.digest;
-          cascadePacks = res.cascade;
-          if (res.pack !== null) {
-            documentJson = res.pack;
-            rawEditorText = JSON.stringify(res.pack, null, 2);
-          }
+        if (!applied) {
+          outcomes.set(packId, "changed");
+          continue;
         }
-        if (res.refusals.length === 0) okCount++;
-        else errCount++;
-      } else if (res.status === "error") {
-        errCount++;
-        errorMessage = res.message;
+        outcomes.set(packId, res.refusals.length === 0 ? "signed" : "refused");
+        syncWorkspaceSnapshot();
+        if (packId === selectedPackId) {
+          refusals = res.refusals;
+          cascadePacks = res.cascade;
+        }
+        showActiveStagedCopy();
       }
+      queue = stagedCheckOrder(
+        (f) => !f.checked && f.refusals.length === 0 && outcomes.get(f.id) !== "refused",
+      );
     }
     checkingAll = false;
     syncWorkspaceSnapshot();
-    statusMessage = `Batch Check complete: ${okCount} signed, ${errCount} refused.`;
+    for (const id of queue) outcomes.set(id, "changed");
+    const count = (kind: string): number => [...outcomes.values()].filter((o) => o === kind).length;
+    const changed = count("changed");
+    statusMessage = `Batch Check complete: ${count("signed")} signed, ${count("refused")} refused${
+      changed > 0 ? `, ${changed} changed meanwhile and not signed` : ""
+    }.`;
   }
 
   function revertStagedFile(packId: string): void {
     const removed = workspace.revert(packId);
     syncWorkspaceSnapshot();
     if (removed && packId === selectedPackId && removed.baselineDoc) {
+      baselineJson = removed.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(removed.baselineDoc)) as JsonValue;
       rawEditorText = JSON.stringify(documentJson, null, 2);
       statusMessage = `Reverted ${removed.repoPath}.`;
@@ -837,6 +1243,7 @@
     workspace.clear();
     syncWorkspaceSnapshot();
     if (active?.baselineDoc) {
+      baselineJson = active.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(active.baselineDoc)) as JsonValue;
       rawEditorText = JSON.stringify(documentJson, null, 2);
     }
@@ -846,10 +1253,9 @@
   }
 
   async function publishToWorld(): Promise<void> {
-    if (!rpc || !documentJson) return;
+    if (!rpc || !documentJson || refuseUnparsedRawText()) return;
     const targetId = selectedPackId;
-    const targetPath = repoPath;
-    const targetDigest = computedDigest;
+    const sentRevision = workspace.revisionOf(targetId);
     publishing = true;
     errorMessage = "";
     statusMessage = "";
@@ -868,29 +1274,26 @@
       return;
     }
     if (res.status === "published") {
-      if (res.pack !== null && targetId) {
-        workspace.markChecked(
-          targetId,
-          targetPath,
-          res.pack,
-          targetDigest,
-          res.refusals,
-          [],
-        );
+      let applied = workspace.revisionOf(targetId) === sentRevision;
+      if (applied && res.pack !== null && targetId) {
+        applied = workspace.markPublished(targetId, res.pack, sentRevision);
         syncWorkspaceSnapshot();
       }
       // B-72: apply active editor state only if the user has not switched to another pack.
       if (selectedPackId === targetId) {
         refusals = res.refusals;
-        statusMessage = res.summary;
-        if (res.pack !== null) {
+        statusMessage = applied
+          ? res.summary
+          : `${res.summary} Your later edits are kept and are not published yet.`;
+        if (applied && res.pack !== null) {
           documentJson = res.pack;
           rawEditorText = JSON.stringify(res.pack, null, 2);
         }
       }
+      showActiveStagedCopy();
       const catRes = await rpc.request({ op: "catalog" });
       if (catRes.status === "catalog") {
-        catalog = parseCatalog(catRes.catalog);
+        takeCatalog(catRes.catalog);
         const updatedPack = catalog.packs.find((p) => p.id === selectedPackId);
         if (updatedPack) {
           latchedVersion = updatedPack.latched_version;
@@ -915,11 +1318,11 @@
   }
 
   async function downloadForRepo(): Promise<void> {
-    await checkAndSign();
-    if (refusals.length > 0 || errorMessage || !documentJson) return;
+    if (!(await checkAndSign()) || !documentJson) return;
     downloadFile(repoPath, formatStagedFileContent(repoPath, documentJson));
-    if (liveIncrementExport && baselineJson && latchedVersion !== null) {
-      const snapPath = historicalSnapshotPath(repoPath, latchedVersion);
+    const historicalVersion = historicalVersionOf(baselineJson, latchedVersion);
+    if (liveIncrementExport && baselineJson && historicalVersion !== null) {
+      const snapPath = historicalSnapshotPath(repoPath, historicalVersion);
       downloadFile(snapPath, formatStagedFileContent(snapPath, baselineJson));
       statusMessage = `Downloaded ${repoPath} and historical snapshot ${snapPath}.`;
     }
@@ -934,7 +1337,7 @@
   }
 </script>
 
-<svelte:window onkeydown={handleWindowKeydown} />
+<svelte:window onkeydown={handleWindowKeydown} onstorage={handleStorageChange} />
 
 <div class="content-studio">
   <div class="studio-header">
@@ -1081,7 +1484,7 @@
         >
           {showCloneBar ? "Cancel Clone" : "Clone Active"}
         </button>
-        <button type="button" onclick={undoEdit} disabled={!canUndo} title="Undo">Undo</button>
+        <button type="button" onclick={undoEdit} disabled={!canUndo && !rawSyntaxError} title="Undo">Undo</button>
         <button type="button" onclick={redoEdit} disabled={!canRedo} title="Redo">Redo</button>
         <button type="button" onclick={() => void checkAndSign()} disabled={checking || loading}>
           {checking ? "Checking…" : "Check & Sign"}
@@ -1265,6 +1668,19 @@
     </div>
   {/if}
 
+  {#if keptAutosave}
+    <div class="banner error" role="alert">
+      {keptAutosave.reason}
+      The saved text is kept{keptAutosave.key === WORKSPACE_AUTOSAVE_KEY
+        ? ", and new edits are not saved in this browser until you discard it"
+        : ""}.
+      <button type="button" class="small-btn" onclick={downloadKeptAutosave}>Download Saved Text</button>
+      <button type="button" class="small-btn" onclick={discardKeptAutosave}>Discard Saved Text</button>
+    </div>
+  {/if}
+  {#if autosaveError}
+    <div class="banner error" role="alert">{autosaveError}</div>
+  {/if}
   {#if errorMessage}
     <div class="banner error" role="alert">{errorMessage}</div>
   {/if}
@@ -1345,7 +1761,7 @@
           checked={liveIncrementExport}
           onchange={(e) => toggleLiveIncrementExport((e.currentTarget as HTMLInputElement).checked)}
         />
-        <span>Live-world version bump (keep historical <code>{historicalSnapshotPath(repoPath, latchedVersion ?? 1)}</code>)</span>
+        <span>Live-world version bump (keep historical <code>{historicalSnapshotPath(repoPath, historicalVersionOf(baselineJson, latchedVersion) ?? 1)}</code>)</span>
       </label>
       <details class="snippet-box">
         <summary>New pack file Rust registration snippet (D-34-5)</summary>
@@ -1354,6 +1770,13 @@
     </div>
 
     <div class="editor-pane">
+      {#if gunPacksFailed && (subTab === "units" || subTab === "components" || subTab === "workspace")}
+        <div class="banner" role="status" data-testid="gun-packs-unread">
+          The server's gun, ammunition and space mount packs could not all be read. A gun may be scored
+          with its shipped figures, and a reference that leads nowhere is not marked.
+          <button type="button" class="small-btn" onclick={() => void readGunPacks()}>Read them again</button>
+        </div>
+      {/if}
       {#if subTab === "stations"}
         <StationLayoutStudio
           {documentJson}
@@ -1362,6 +1785,10 @@
           {rpc}
           onChange={applyStructuredEdit}
           onCompanionChange={stageCompanionEdit}
+          companionRevisionOf={(id) => workspace.revisionOf(id)}
+          companionRefusal={rawDraftRefusal}
+          onCompanionPublished={applyCompanionPublish}
+          onOpenPack={openPackInEditor}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
         />
@@ -1386,6 +1813,7 @@
           onCheckAll={checkAllStaged}
           onSelectFile={openPackInEditor}
           onRevertFile={revertStagedFile}
+          refusePrune={refuseOverRawDraft}
           onRevertAll={revertAllStagedFiles}
           onToggleHistorical={(id, preserve) => {
             workspace.setPreserveHistorical(id, preserve);
@@ -1395,6 +1823,7 @@
             syncWorkspaceSnapshot();
           }}
           onApplyBatchEdits={applyBatchWorkspaceEdits}
+          onAdoptBase={adoptBaseTexts}
           onExportSnapshot={exportWorkspaceSnapshot}
           onImportSnapshot={(raw) => restoreWorkspaceSnapshot(raw)}
           onStatus={(msg) => (statusMessage = msg)}

@@ -107,7 +107,8 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 reaches it:
 - Heal All, the full repair tools for one kind of pack, and the release reports;
 - the pack cloner and the global search;
-- the quest, cast, corridor, arena, encounter, region and mind wizards;
+- the quest, cast, arena, region and mind wizards (the corridor and encounter wizards are off on both
+  clients, because the server refuses what they make);
 - the check against the repository before a pull request.
 
 `New Wizard` asks nothing. It makes a draft with fixed values for the open tab: a unit, a look, a
@@ -153,8 +154,16 @@ What ties the client to the server:
   runtime scripts is one the server has. It checks the verb and its switches, not the arguments.
 
 What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
-`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. No Rust
-code reads them, so both clients can be wrong together.
+`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. Both tests lay
+`web/src/lib/fixtures/studio_gun_parity.json` over the first file: its answers for the gun tools
+replace the older ones. No Rust code reads them, so both clients can be wrong together.
+
+The studio's gun tools read their figures from a copy of the shipped gun, ammunition, space mount and
+unit packs, in `TacSimShippedGunPacks.cs`. After a change to those packs, run
+`node scripts/unity-gun-packs.mjs`. `TacSimGunCatalogTests` fails until then. Over that copy the studio
+lays the server's gun, ammunition and mount packs, which it reads after each catalog, and then the staged
+packs. While one of the server's packs is unread, no reference is called dangling, and the healers leave
+all of them alone. If a read fails, the banner says so, and Refresh reads the packs again.
 
 ## What is not checked
 

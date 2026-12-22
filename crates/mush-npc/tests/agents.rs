@@ -2550,6 +2550,12 @@ async fn intel_pull_shows_only_own_principal_records() {
     rig.run(_target, "say the meet is at dawn");
 
     // Ander sees SpyA's report and nothing of Bianca's asset.
+    // CL.0: the quoted words are marked as player text.
+    let said = mush_testkit::player_text(&rig.run(ander, "+intel"));
+    assert!(
+        said.iter().any(|w| w.contains("meet is at dawn")),
+        "{said:?}"
+    );
     let out = rig.actor_sys(ander, "+intel");
     assert!(out.contains("Your intel log"), "{out}");
     assert!(out.contains("Target"), "{out}");

@@ -28,7 +28,10 @@ function createStudioMockApp(
     invoke(payload: { service: string; request: ContentStudioRequest }) {
       const id = nextId++;
       requests.push(payload.request);
-      const response = responder(payload.request);
+      const response: ContentStudioResponse =
+        payload.request.op === "read" && payload.request.id.startsWith("repository/")
+          ? { status: "error", code: "not_found", message: "The repository holds no other text." }
+          : responder(payload.request);
       queueMicrotask(() => {
         for (const cb of listeners.get("invoke_result") ?? []) {
           cb({
@@ -314,6 +317,7 @@ describe("ContentStudio full user workflows", () => {
     await fireEvent.click(roomChip);
 
     // Check & Sign surfacing server refusals renders refusal alert list
+    await waitFor(() => expect(getByRole("button", { name: /^Download for Repo \(atlas/ })).toBeTruthy());
     await fireEvent.click(getByRole("button", { name: "Check & Sign" }));
     await waitFor(() => {
       expect(getByText(/Validation refusals \(1\)/i)).toBeTruthy();

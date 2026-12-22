@@ -11,6 +11,8 @@ export type ContentStudioRequest = { "op": "catalog", } | { "op": "read",
 /**
  * Pack id (e.g. `tacsim.crew.ceres`) or standalone table key
  * (`market/goods.json`, `resources.json`, `tools/drill_core_mk1.json`).
+ * With [`REPOSITORY_ID_PREFIX`] in front it reads the repository's
+ * text instead, when a live publish makes that differ.
  */
 id: string, } | { "op": "check",
 /**

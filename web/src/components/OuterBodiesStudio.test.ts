@@ -62,10 +62,6 @@ describe("CorridorStudio OuterBodiesStudio view", () => {
 
     await fireEvent.click(getByRole("button", { name: "strategic_ore" }));
     expect(onChange).toHaveBeenCalledTimes(1);
-
-    // Missing epoch_ic triggers Normalize Outer Bodies one-click repair button
-    await fireEvent.click(getByRole("button", { name: "Normalize Outer Bodies" }));
-    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it("adds, duplicates, edits orbital/physical fields, and removes outer bodies with parent-dependency guards", async () => {
@@ -143,7 +139,7 @@ describe("CorridorStudio OuterBodiesStudio view", () => {
     expect(circuitEl.textContent).toContain("ice_ore");
   });
 
-  it("displays Outer Bodies Pack Readiness scorecard and heals schema + coverage gaps in 1 click", async () => {
+  it("shows each change of a heal, and makes it only when the author accepts", async () => {
     let currentDoc = makeOuterBodiesPack();
     const onChange = vi.fn((next: JsonValue) => {
       currentDoc = next;
@@ -156,19 +152,39 @@ describe("CorridorStudio OuterBodiesStudio view", () => {
       },
     });
 
-    const barBefore = getByTestId("outer-bodies-readiness-bar");
-    expect(barBefore.textContent).toContain("Pack Readiness:");
-    expect(barBefore.textContent).toContain("2/4 ores");
-    expect(barBefore.textContent).toContain("1/3 spectrals");
+    const bar = getByTestId("outer-bodies-readiness-bar");
+    expect(bar.textContent).toContain("Advice score:");
+    expect(bar.textContent).not.toMatch(/Grade|[Rr]eady/);
+    expect(bar.textContent).toContain("2/4 ores");
 
     await fireEvent.click(getByTestId("outer-bodies-heal-btn"));
+    expect(getByTestId("heal-preview").textContent).toContain("epoch_ic");
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-cancel-btn"));
+    expect(queryByTestId("heal-preview")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await fireEvent.click(getByTestId("outer-bodies-heal-btn"));
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
 
     await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange });
-    const barAfter = getByTestId("outer-bodies-readiness-bar");
-    expect(barAfter.textContent).toContain("Grade A (100%)");
-    expect(barAfter.textContent).toContain("4/4 ores");
-    expect(barAfter.textContent).toContain("3/3 spectrals");
+    // The heal does not add ore families or bodies.
+    expect(getByTestId("outer-bodies-readiness-bar").textContent).toContain("2/4 ores");
     expect(queryByTestId("outer-bodies-heal-btn")).toBeNull();
+  });
+
+  it("makes the orbit of a body with many rows read-only", async () => {
+    const doc = makeOuterBodiesPack();
+    const { ceres_halo } = (doc as { entries: Record<string, { def: { elements: number[][] } }> }).entries;
+    ceres_halo!.def.elements.push([73809878400, 2.766, 0.077, 10.53, 75.5, 82.0, 347.4, 0.214]);
+    const { getByLabelText, getByText } = render(CorridorStudio, {
+      props: { documentJson: doc, catalog: emptyCatalog(), onChange: vi.fn() },
+    });
+    await fireEvent.click(getByText("Physical & Mining Profile — ceres_halo"));
+    for (const label of ["Orbit AU", "Period days", "Epoch phase deg"]) {
+      expect((getByLabelText(label) as HTMLInputElement).disabled, label).toBe(true);
+    }
+    expect((getByLabelText("Radius km") as HTMLInputElement).disabled).toBe(false);
   });
 });

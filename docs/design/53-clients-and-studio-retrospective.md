@@ -907,6 +907,12 @@ test loads the output of some of them (`content_studio.rs:6454`), offline.
 
 The wizard's own preview grades every one of these 99 or 100 and "ready".
 
+Since this survey, cut CS.6 mended ten of the twelve. A Rust test now runs the service's Check on what
+each writes, and Publish too for all but the mind wizard. A published envelope loses its last newline in
+`resolve_sibling_bytes` (`content_studio.rs`), so the server then refuses the manifest that pins it; that
+is left for CS.8, and the wizard tells the author to use a pull request. The corridor and encounter
+wizards are hidden, and the preview calls its grade advice.
+
 **What a staff member can finish today.** Change a person, a quest, a price, a part, a tool, a station's
 prose or a look, press Check, and download a file the game loads. Try people, quests and prices in the
 running world first. Create a unit, part, look or one-deck station as files.

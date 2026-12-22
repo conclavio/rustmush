@@ -49,8 +49,14 @@ export default defineConfig({
     fs: {
       strict: true,
       // The playtest guide is bundled from the repo's docs (`?raw` import in
-      // GuideView.svelte); allow that one file beside the web root.
-      allow: [".", "../docs/playthrough.md"],
+      // GuideView.svelte), and the shipped ammunition and space mount packs
+      // from the rules content (`shipped-guns.ts`); allow those beside the web root.
+      allow: [
+        ".",
+        "../docs/playthrough.md",
+        "../crates/tacsim/content/ammunition",
+        "../crates/tacsim/content/space/mounts.json",
+      ],
     },
     proxy: {
       "/api": { target: backend },

@@ -286,6 +286,14 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(scrollAfter).toContain("Too many commands queued.");
     expect(scrollAfter).toContain("Too many actions are committing right now.");
 
+    // B-028: the one-time stock issue is named for what it does, and asks before it sends.
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Issue Stock" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Issue" }));
+    expect(onCmd.mock.calls).toEqual([["+relaypair/stock"]]);
+    expect(screen.getByRole("button", { name: "Issue Stock" })).toBeTruthy();
+
     // T-18: Exercise Billets, Travel & Watch, Seats & Orders, Black Box, Law, and Notes tabs
     await fireEvent.click(screen.getByRole("button", { name: /Billets/i }));
     await tick();

@@ -3,25 +3,43 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
-  alignPicketInterceptVector,
+  addRaiderWaveFromPreset,
   analyzeEncounterSuiteReadiness,
   analyzePicketCast,
   analyzeProvingScenarios,
+  analyzeRaiderCampaignCurve,
   analyzeRaidersDoc,
   auditEncounterCatalogMatrix,
   auditPicketCast,
   auditProvingScenarios,
   auditRaidersEncounter,
   detectEncounterSuiteKind,
+  doctrineSourcesOf,
+  duplicateRaiderParty,
   healEncounterSuite,
   mutateRaiderUnits,
   mutateScenarioSpawn,
-  repairProvingScenarios,
-  repairRaidersEncounter,
   updatePicketActor,
   updateRaiderParty,
 } from "./encounter-studio";
+import { sha256HexUtf8 } from "./mind-envelope-studio";
 import { detectComponentDocShape } from "./catalog-editor";
+
+function shipped(rel: string): JsonValue {
+  const full = path.resolve(process.cwd(), "../crates/tacsim/content", rel);
+  return JSON.parse(readFileSync(full, "utf8")) as JsonValue;
+}
+
+/** `doc` with `value` put at a path of keys. */
+function put(doc: JsonValue, at: Array<string | number>, value: JsonValue): JsonValue {
+  const next = structuredClone(doc);
+  let node = next as Record<string | number, JsonValue>;
+  for (const key of at.slice(0, -1)) node = node[key] as Record<string | number, JsonValue>;
+  node[at[at.length - 1]!] = value;
+  return next;
+}
+
+const codes = (rep: { findings: Array<{ code: string }> }) => rep.findings.map((f) => f.code);
 
 describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
   it("analyzes and mutates frontier raiders with ramp Chebyshev reach checks", () => {
@@ -128,171 +146,168 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     expect(rep.interdictorIntercept!.closingSpeedMs).toBeGreaterThan(30);
   });
 
-  it("solves moving-target relative intercept (CPA = 0 km), resolves cross-team/centerline spawn collisions, and repairs Schema 5 raider errors", () => {
-    const validSha = "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e";
-    const movingCross: JsonValue = {
-      corvette: {
-        commander: "C",
-        hull_name: "Corvette",
-        unit: "tacsim.unit.corvette",
-        doctrine: "picket",
-        doctrine_sha256: validSha.toUpperCase(),
-        pos_m: [0, 0, 0],
-        vel_mmps: [0, 30000, 0], // perpendicular 30 m/s velocity!
-      },
-      raider: {
-        commander: "R",
-        hull_name: "Raider",
-        unit: "tacsim.unit.raider_heavy",
-        doctrine: "raider",
-        doctrine_sha256: validSha,
-        pos_m: [100000, 0, 0],
-        vel_mmps: [15000, 0, 0],
-      },
-      drone: { doctrine: "drone", doctrine_sha256: validSha.toUpperCase() },
-    };
-    const aligned = alignPicketInterceptVector(movingCross);
-    expect(aligned.fixedCount).toBe(3); // 2 uppercase digests + 1 velocity fix
-    const picketAfter = analyzePicketCast(aligned.doc);
-    expect(picketAfter.intercept?.closestApproachKm).toBe(0);
-    expect(picketAfter.intercept?.closingSpeedMs).toBeGreaterThan(10);
-    expect(auditPicketCast(aligned.doc).encounterScore).toBe(100);
+  // B-198: the server takes any schedule, so what is advice here is never rewritten.
+  it("compares raiders only within one site, and heals none that the server takes", () => {
+    const raiders = shipped("field/raiders.json");
+    const added = addRaiderWaveFromPreset(raiders, "scout_probe", null).doc;
+    expect(healEncounterSuite(added, "raiders_table").doc).toBe(added);
 
-    // Cross-team collision + centerline mirror collision + 6-per-side enforcement (B-127)
-    const collidingScenarios: JsonValue = {
-      format: 1,
-      ground: "tacsim.arena.proving_ground",
-      chassis: { I: "tacsim.unit.line_tank", II: "tacsim.unit.line_tank", III: "tacsim.unit.heavy_mk1" },
-      scenarios: [
-        { name: "overlap", mode: "skirmish", red: [[100, 97]], blue: [[100, 97]] },
-        { name: "centerline", mode: "skirmish", red: [[128, 97]], blue: [] },
-      ],
-    };
-    const scAuditBefore = auditProvingScenarios(collidingScenarios);
-    expect(scAuditBefore.errorCount).toBe(3); // 1 cell collision + 2 non-6 deployment errors
-    const repairedSc = repairProvingScenarios(collidingScenarios);
-    expect(repairedSc.fixedCount).toBeGreaterThanOrEqual(2);
-    const repScAfter = analyzeProvingScenarios(repairedSc.doc);
-    expect(repScAfter.scenarios[0]!.red).toHaveLength(6);
-    expect(repScAfter.scenarios[0]!.blue).toHaveLength(6);
-    expect(repScAfter.scenarios[1]!.red).toHaveLength(6);
-    expect(repScAfter.scenarios[1]!.blue).toHaveLength(6);
-    expect(auditProvingScenarios(repairedSc.doc).encounterScore).toBe(100);
-
-    // Picket cast stale doctrine_sha256 detection and resync (B-127)
-    const doctrineSources = { picket: "fn think(v, c) { hold(); }\n" };
-    const staleAudit = auditPicketCast(aligned.doc, null, doctrineSources);
-    expect(staleAudit.findings.some((f) => f.code === "STALE_DOCTRINE_SHA256" && f.subject === "corvette")).toBe(true);
-    const resyncedPicket = alignPicketInterceptVector(aligned.doc, doctrineSources);
-    expect(resyncedPicket.fixedCount).toBeGreaterThanOrEqual(1);
-    expect(auditPicketCast(resyncedPicket.doc, null, doctrineSources).encounterScore).toBe(100);
-
-    // Schema 5 raider duplicate ID, unit resolve_permille overflow, bad director thresholds, bad schema
-    const badRaiders: JsonValue = {
-      schema: 4,
-      raiders: [
-        {
-          id: "dup_id",
-          label: "One",
-          resolve_permille: 500,
-          site: "ahuna_port",
-          carrier: { unit: "tacsim.unit.dray", cell: [10, 10], ramp: [12, 10], heading_mdeg: -45000 },
-          units: [{ unit: "tacsim.unit.line_tank", name: "U1", resolve_permille: 1400 }],
-          director: { presence_flights: 0, ore_kg: -50, cooldown_ic_s: 43200, threat: 1 },
-        },
-        {
-          id: "dup_id",
-          label: "Two",
-          resolve_permille: 500,
-          site: "urvara_port",
-          carrier: { unit: "tacsim.unit.dray", cell: [20, 10], ramp: [22, 10], heading_mdeg: 0 },
-          units: [{ unit: "tacsim.unit.line_tank", name: "U2" }],
-          director: { presence_flights: 2, ore_kg: 500, cooldown_ic_s: 43200, threat: 1 },
-        },
-      ],
-    };
-    const rAudit = auditRaidersEncounter(badRaiders);
-    expect(rAudit.findings.some((f) => f.code === "INVALID_RAIDER_SCHEMA")).toBe(true);
-    expect(rAudit.findings.some((f) => f.code === "DUPLICATE_RAIDER_ID")).toBe(true);
-    expect(rAudit.findings.some((f) => f.code === "INVALID_RESOLVE")).toBe(true);
-    expect(rAudit.findings.some((f) => f.code === "INVALID_DIRECTOR_THRESHOLD")).toBe(true);
-
-    const rFixed = repairRaidersEncounter(badRaiders);
-    expect(rFixed.fixedCount).toBeGreaterThanOrEqual(6);
-    expect(auditRaidersEncounter(rFixed.doc).encounterScore).toBe(100);
+    // The Reavers are at another site, so the stronger Skulks do not stand above or below them.
+    const strong = mutateRaiderUnits(raiders, 0, { type: "add", unit: "tacsim.unit.heavy_mk1", name: "Skulk Three" });
+    const apart = put(strong, ["raiders", 0, "director", "presence_flights"], 1);
+    expect(codes(analyzeRaiderCampaignCurve(apart))).toEqual([]);
+    const together = put(apart, ["raiders", 1, "site"], "ahuna_port");
+    expect(codes(analyzeRaiderCampaignCurve(together))).toEqual(["INVERTED_THREAT_GATE"]);
+    const rep = analyzeEncounterSuiteReadiness(together, "raiders_table");
+    expect(rep.autoFixableCount).toBe(0);
+    expect(healEncounterSuite(together, "raiders_table").doc).toBe(together);
   });
 
-  it("audits and repairs proving scenario format, chassis tiers, duplicate/blank names, invalid modes, and interdictor intercept divergence", () => {
-    const brokenSc: JsonValue = {
-      format: 2,
-      ground: "",
-      chassis: { I: "tacsim.unit.line_tank", II: "" },
-      scenarios: [
-        { name: "", mode: "bogus", red: [[100, 97]], blue: [[150, 97]] },
-        { name: "duel", mode: "skirmish", red: [[100, 97]], blue: [[150, 97]] },
-        { name: "duel", mode: "hold", red: [], blue: [] },
-      ],
-    };
-    const scAudit = auditProvingScenarios(brokenSc);
-    expect(scAudit.findings.some((f) => f.code === "INVALID_SCENARIOS_FORMAT")).toBe(true);
-    expect(scAudit.findings.some((f) => f.code === "MISSING_GROUND_ARENA")).toBe(true);
-    expect(scAudit.findings.filter((f) => f.code === "MISSING_CHASSIS_TIER").length).toBe(2);
-    expect(scAudit.findings.some((f) => f.code === "EMPTY_SCENARIO_NAME")).toBe(true);
-    expect(scAudit.findings.some((f) => f.code === "DUPLICATE_SCENARIO_NAME")).toBe(true);
-    expect(scAudit.findings.some((f) => f.code === "INVALID_SCENARIO_MODE")).toBe(true);
+  it("gives an added or duplicated raider an organization of its own, which the server requires", () => {
+    const raiders = shipped("field/raiders.json");
+    const orgs = (doc: JsonValue) => analyzeRaidersDoc(doc).parties.map((p) => p.organization);
+    const twice = duplicateRaiderParty(duplicateRaiderParty(raiders, 0).doc, 0).doc;
+    expect(orgs(twice)).toEqual(["Skulk Syndicate", "Skulk Syndicate 3", "Skulk Syndicate 2", "Reach Reavers"]);
+    const stamped = addRaiderWaveFromPreset(addRaiderWaveFromPreset(raiders, "scout_probe").doc, "scout_probe").doc;
+    expect(orgs(stamped).slice(2)).toEqual(["Belt Outriders", "Belt Outriders 2"]);
 
-    const scRepaired = repairProvingScenarios(brokenSc);
-    expect(scRepaired.fixedCount).toBeGreaterThanOrEqual(7);
-    expect(auditProvingScenarios(scRepaired.doc).encounterScore).toBe(100);
+    const long = put(raiders, ["raiders", 0, "organization"], "É".repeat(20));
+    const copied = orgs(duplicateRaiderParty(long, 0).doc)[1]!;
+    expect(copied).toBe(`${"É".repeat(19)} 2`);
+    expect(new TextEncoder().encode(copied).length).toBe(40);
+  });
 
-    const validSha = "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e";
-    const divergingInterdictor: JsonValue = {
-      corvette: {
-        commander: "C",
-        hull_name: "Corvette",
-        unit: "tacsim.unit.corvette",
-        doctrine: "picket",
-        doctrine_sha256: validSha,
-        pos_m: [0, 0, 0],
-        vel_mmps: [0, 0, 0],
-      },
-      interdictor: {
-        commander: "I",
-        hull_name: "Interdictor",
-        unit: "tacsim.unit.corvette",
-        doctrine: "patrol",
-        doctrine_sha256: validSha,
-        pos_m: [18000, 0, 0],
-        vel_mmps: [20000, 0, 0], // flying away!
-      },
-      drone: { doctrine: "drone", doctrine_sha256: validSha },
-    };
-    const pAudit = auditPicketCast(divergingInterdictor);
-    expect(pAudit.findings.some((f) => f.code === "DIVERGING_INTERCEPT_VECTOR" && f.subject === "interdictor")).toBe(true);
-    expect(pAudit.findings.some((f) => f.subject === "raider")).toBe(false);
+  it("audits and heals the raider fields that the server refuses, and leaves the author's choices", () => {
+    const raiders = shipped("field/raiders.json");
+    const cases: Array<[at: Array<string | number>, value: JsonValue, code: string, healed: JsonValue]> = [
+      [["schema"], 4, "INVALID_RAIDER_SCHEMA", 5],
+      [["raiders", 1, "id"], "tacsim.raider.ahuna_skulks", "DUPLICATE_RAIDER_ID", "tacsim.raider.ahuna_skulks_2"],
+      [["raiders", 1, "organization"], "Skulk Syndicate", "DUPLICATE_RAIDER_ORGANIZATION", "Skulk Syndicate 2"],
+      [["raiders", 0, "carrier", "ramp"], [40, -2], "RAMP_OUT_OF_REACH", [31, -2]],
+      [["raiders", 0, "carrier", "heading_mdeg"], -90000, "INVALID_HEADING", 270000],
+      [["raiders", 0, "units", 1, "heading_mdeg"], 360000, "INVALID_HEADING", 0],
+      [["raiders", 0, "resolve_permille"], 1500, "INVALID_RESOLVE", 1000],
+      [["raiders", 0, "units", 0, "resolve_permille"], -5, "INVALID_RESOLVE", 0],
+      [["raiders", 0, "director", "threat"], 0, "INVALID_THREAT", 1],
+      [["raiders", 0, "director", "cooldown_ic_s"], -1, "INVALID_COOLDOWN", 0],
+      [["raiders", 0, "director", "ore_kg"], -1, "INVALID_DIRECTOR_THRESHOLD", 0],
+    ];
+    for (const [at, value, code, healed] of cases) {
+      const broken = put(raiders, at, value);
+      expect(codes(auditRaidersEncounter(broken)), at.join(".")).toEqual([code]);
+      const result = healEncounterSuite(broken, "raiders_table");
+      expect(result.totalActions, at.join(".")).toBe(1);
+      expect(result.beforeReadiness.autoFixableCount, at.join(".")).toBe(1);
+      expect(result.doc, at.join(".")).toEqual(put(raiders, at, healed));
+    }
 
-    const aligned = alignPicketInterceptVector(divergingInterdictor);
-    expect(aligned.fixedCount).toBe(1);
-    expect(auditPicketCast(aligned.doc).encounterScore).toBe(100);
+    // Taken by the server, or a choice that is the author's: advice or an error, never a rewrite.
+    const kept: Array<[at: Array<string | number>, value: JsonValue, found: string[]]> = [
+      [["raiders", 0, "director", "threat"], 9, ["THREAT_EXCEEDS_HULLS"]],
+      [["raiders", 0, "director", "cooldown_ic_s"], 0, []],
+      [["raiders", 0, "units"], [], ["INVALID_UNIT_COUNT", "THREAT_EXCEEDS_HULLS"]],
+      [["raiders", 0, "leader"], " ", ["MISSING_RAIDER_NAME"]],
+      [["raiders", 0, "organization"], "o".repeat(41), ["LONG_RAIDER_ORGANIZATION"]],
+    ];
+    for (const [at, value, found] of kept) {
+      const doc = put(raiders, at, value);
+      expect(codes(auditRaidersEncounter(doc)), at.join(".")).toEqual(found);
+      expect(healEncounterSuite(doc, "raiders_table").doc, at.join(".")).toBe(doc);
+    }
 
-    // No-op repairs preserve original reference; zero-hull party with threat=1 does not self-contradict
-    const cleanRaiders: JsonValue = {
-      schema: 5,
-      raiders: [
-        {
-          id: "empty_hulls",
-          label: "Empty",
-          resolve_permille: 500,
-          carrier: { unit: "tacsim.unit.dray", cell: [10, 10], ramp: [12, 10], heading_mdeg: 0 },
-          units: [],
-          director: { presence_flights: 1, ore_kg: 100, cooldown_ic_s: 3600, threat: 1 },
-        },
-      ],
-    };
-    const rEdge = auditRaidersEncounter(cleanRaiders);
-    expect(rEdge.findings.some((f) => f.code === "INVALID_UNIT_COUNT")).toBe(true);
-    expect(rEdge.findings.some((f) => f.code === "THREAT_EXCEEDS_HULLS")).toBe(false);
-    expect(repairRaidersEncounter(cleanRaiders).doc).toBe(cleanRaiders);
+    // A raider that only staff run has no director, and gets none.
+    const staffRun = structuredClone(raiders) as { raiders: Array<Record<string, JsonValue>> };
+    delete staffRun.raiders[0]!.director;
+    staffRun.raiders[0]!.units = [(staffRun.raiders[0]!.units as JsonValue[])[0]!];
+    expect(codes(auditRaidersEncounter(staffRun as JsonValue))).toEqual([]);
+    expect(healEncounterSuite(staffRun as JsonValue, "raiders_table").changed).toBe(false);
+  });
+
+  // B-197: `validate_scenarios_json` takes exactly duel, muster and hold.
+  it("knows that the server fixes the proving scenarios, and never adds or renames one", () => {
+    const scenarios = shipped("proving/scenarios.json");
+    const list = (scenarios as { scenarios: JsonValue[] }).scenarios;
+    const sets: JsonValue[][] = [[], list.slice(0, 2), [...list, list[0]!], [list[0]!, list[1]!, list[1]!]];
+    for (const set of [...sets, (put(scenarios, ["scenarios", 1, "name"], "melee") as { scenarios: JsonValue[] }).scenarios]) {
+      const doc = put(scenarios, ["scenarios"], set);
+      expect(codes(auditProvingScenarios(doc))).toEqual(["INVALID_SCENARIO_SET"]);
+      expect(analyzeEncounterSuiteReadiness(doc, "proving_scenarios").readyForRelease).toBe(false);
+      expect(healEncounterSuite(doc, "proving_scenarios").doc).toBe(doc);
+    }
+    // No scenario of one mode is advice; a fourth scenario would be refused.
+    const oneMode = put(scenarios, ["scenarios", 2, "mode"], "skirmish");
+    expect(codes(analyzeEncounterSuiteReadiness(oneMode, "proving_scenarios"))).toEqual(["MISSING_HOLD_SCENARIO"]);
+    expect(healEncounterSuite(oneMode, "proving_scenarios").doc).toBe(oneMode);
+  });
+
+  it("heals the proving fields that the server refuses, and moves no cell", () => {
+    const scenarios = shipped("proving/scenarios.json");
+    let broken = put(scenarios, ["format"], 2);
+    broken = put(broken, ["ground"], "");
+    broken = put(broken, ["chassis"], { I: "tacsim.unit.line_tank", II: "" });
+    broken = put(broken, ["scenarios", 0, "mode"], "bogus");
+    expect(codes(auditProvingScenarios(broken))).toEqual([
+      "INVALID_SCENARIOS_FORMAT",
+      "MISSING_GROUND_ARENA",
+      "MISSING_CHASSIS_TIER",
+      "MISSING_CHASSIS_TIER",
+      "INVALID_SCENARIO_MODE",
+    ]);
+    expect(healEncounterSuite(broken, "proving_scenarios").doc).toEqual(scenarios);
+
+    // Two cells become six beside the last one; the empty side stays empty, for the server takes it.
+    const short = put(scenarios, ["scenarios", 1, "red"], [[100, 97], [101, 97]]);
+    const healed = healEncounterSuite(short, "proving_scenarios");
+    expect(healed.totalActions).toBe(1);
+    expect(healed.doc).toEqual(
+      put(scenarios, ["scenarios", 1, "red"], [[100, 97], [101, 97], [101, 98], [101, 99], [101, 100], [101, 101]]),
+    );
+    // Two hulls on one cell, or a cell past 255, is for the author to move.
+    const stacked = put(scenarios, ["scenarios", 0, "blue", 0], [104, 97]);
+    expect(codes(auditProvingScenarios(stacked))).toEqual(["DUPLICATE_SPAWN_CELL"]);
+    expect(healEncounterSuite(stacked, "proving_scenarios").doc).toBe(stacked);
+  });
+
+  // B-196: a pin is checked against the text, and says so when there is no text.
+  it("checks a picket's pin against the doctrine's text, and takes the digest of a new doctrine", () => {
+    const cast = shipped("space/picket_cast.json");
+    const source = readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/minds/belt_raider.rhai"), "utf8");
+    const sources = doctrineSourcesOf([
+      { kind: "mind_script", repo_path: "minds/belt_raider.rhai", sha256: "", source },
+      { kind: "mind_script", repo_path: "minds/new_tactic.rhai", sha256: "", source: "fn think(v, c) {}\n" },
+      { kind: "other", source: "no" },
+      null,
+    ]);
+    expect(Object.keys(sources)).toEqual(["belt_raider", "new_tactic"]);
+    const states = (doc: JsonValue) => analyzePicketCast(doc, sources).actors.map((a) => a.digestState);
+    expect(states(cast)).toEqual(["unchecked", "match", "unchecked"]);
+
+    const known = updatePicketActor(cast, "raider", { doctrine: "new_tactic" }, sources);
+    expect(states(known)).toEqual(["unchecked", "match", "unchecked"]);
+    expect((known as { raider: { doctrine_sha256: string } }).raider.doctrine_sha256).toBe(
+      sha256HexUtf8("fn think(v, c) {}\n"),
+    );
+    const unknown = updatePicketActor(cast, "raider", { doctrine: "drone_mining" }, sources);
+    expect(states(unknown)).toEqual(["unchecked", "unchecked", "unchecked"]);
+
+    // The script changed after the pin was written.
+    const later = { ...sources, belt_raider: `${source}\n// later\n` };
+    expect(codes(auditPicketCast(cast, null, later))).toEqual(["STALE_DOCTRINE_SHA256"]);
+    const healed = healEncounterSuite(cast, "picket_cast", null, later);
+    expect(healed.totalActions).toBe(1);
+    expect(codes(auditPicketCast(healed.doc, null, later))).toEqual([]);
+
+    const bad = put(cast, ["corvette", "doctrine_sha256"], "00DAD81833F56D4B97759E0B9081E9487FB03221CBCE1E74096488C6ECE9D77E");
+    expect(codes(auditPicketCast(bad))).toEqual(["INVALID_DOCTRINE_SHA256"]);
+    expect(healEncounterSuite(bad, "picket_cast").doc).toEqual(cast);
+    const noHex = put(cast, ["corvette", "doctrine_sha256"], "bad");
+    expect(healEncounterSuite(noHex, "picket_cast").doc).toBe(noHex);
+  });
+
+  it("gives advice on a picket that flies away, and leaves its course to the author", () => {
+    const cast = put(shipped("space/picket_cast.json"), ["interdictor", "vel_mmps"], [90000, 0, 0]);
+    expect(codes(auditPicketCast(cast))).toEqual(["DIVERGING_INTERCEPT_VECTOR"]);
+    expect(healEncounterSuite(cast, "picket_cast").doc).toBe(cast);
   });
 
   it("verifies all three shipped TacSim encounter packs score 100% Grade A on unified suite readiness", () => {
@@ -314,28 +329,17 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     }
   });
 
-  it("synthesizes missing waves/scenarios/actors from empty stubs and stays idempotent on second run", () => {
-    const emptyRaiders: JsonValue = { schema: 5, raiders: [] };
-    const rHeal = healEncounterSuite(emptyRaiders, "raiders_table");
-    expect(rHeal.changed).toBe(true);
-    expect(rHeal.synthesizedItems).toBe(1);
-    expect(rHeal.afterReadiness.readinessScore).toBe(100);
-    expect(healEncounterSuite(rHeal.doc, "raiders_table").changed).toBe(false);
-
-    const emptyProving: JsonValue = { format: 1, ground: "tacsim.arena.proving_ground", scenarios: [] };
-    const pHeal = healEncounterSuite(emptyProving, "proving_scenarios");
-    expect(pHeal.changed).toBe(true);
-    expect(pHeal.synthesizedItems).toBe(2);
-    expect(pHeal.afterReadiness.coveredModes).toEqual(["skirmish", "hold"]);
-    expect(pHeal.afterReadiness.readinessScore).toBe(100);
-    expect(healEncounterSuite(pHeal.doc, "proving_scenarios").changed).toBe(false);
-
-    const emptyPicket: JsonValue = {};
-    const kHeal = healEncounterSuite(emptyPicket, "picket_cast");
-    expect(kHeal.changed).toBe(true);
-    expect(kHeal.synthesizedItems).toBe(3);
-    expect(kHeal.afterReadiness.readinessScore).toBe(100);
-    expect(healEncounterSuite(kHeal.doc, "picket_cast").changed).toBe(false);
+  it("writes no raider, scenario or actor into an empty file", () => {
+    const empty: Array<[JsonValue, "raiders_table" | "picket_cast"]> = [
+      [{ schema: 5, raiders: [] }, "raiders_table"],
+      [{}, "picket_cast"],
+    ];
+    for (const [doc, kind] of empty) {
+      const healed = healEncounterSuite(doc, kind);
+      expect(healed.changed).toBe(false);
+      expect(healed.doc).toBe(doc);
+      expect(healed.beforeReadiness.readyForRelease).toBe(false);
+    }
   });
 
   it("audits all 3 real shipped TacSim encounter packs as a unified Encounter Portfolio Matrix", () => {
@@ -371,6 +375,7 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     expect(portfolio.errorCount).toBe(0);
     expect(portfolio.markdownReport).toContain("## Frontier Encounter Portfolio & Escalation Diversity Matrix");
     expect(portfolio.markdownReport).toContain("field/raiders.json");
+    expect(`${portfolio.summary}\n${portfolio.markdownReport}`).not.toMatch(/Grade|\bready\b/);
   });
 
   it("reports EMPTY_ENCOUNTER_PORTFOLIO Grade F (0%) when no encounter packs are supplied", () => {

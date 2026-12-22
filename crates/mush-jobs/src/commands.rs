@@ -17,6 +17,7 @@ use mush_core::{
     ArgShape, CmdError, CommandSpec, Ctx, ModError, ModuleOp, ModuleWrite, ObjId, ObjKind,
     Registrar, Registry, Role, World, match_object, perm,
 };
+use mush_proto::{OutputEvent, PLAYER_TEXT_TAG, RichText};
 use smol_str::SmolStr;
 
 use crate::api::{JobsApi, OpenJob, add_comment, job_doc, note_doc, open_job, queue_spec};
@@ -214,7 +215,7 @@ fn update_job(ctx: &mut Ctx<'_>, id: u64, mutate: impl FnOnce(&mut Job)) -> Resu
 
 /// Notify the opener of job `id` (tag `"jobs"`) if they are connected and
 /// not the acting player.
-fn notify_opener(ctx: &mut Ctx<'_>, opener: ObjId, id: u64, msg: String) {
+fn notify_opener(ctx: &mut Ctx<'_>, opener: ObjId, id: u64, msg: RichText) {
     notify(ctx, opener, id, msg);
 }
 
@@ -223,10 +224,12 @@ fn notify_opener(ctx: &mut Ctx<'_>, opener: ObjId, id: u64, msg: String) {
 /// the producer §3.11 promised and look-back I11-C24 found missing — a
 /// `Notice` in the `jobs` category whose one action prefills `+job <id>`, so
 /// the web tray and the TUI's unseen count carry it and a tap opens the job.
-fn notify(ctx: &mut Ctx<'_>, who: ObjId, id: u64, msg: String) {
+/// `msg` marks the title and any comment as their writers' words.
+fn notify(ctx: &mut Ctx<'_>, who: ObjId, id: u64, msg: RichText) {
     if who != ctx.actor && ctx.w.is_connected(who) {
-        ctx.out.sys_to_actor(who, "jobs", msg.clone());
-        ctx.notice_info(who, "jobs", msg, Some(("Open", &format!("+job {id}"))));
+        let plain = msg.to_plain_text();
+        ctx.out.to_actor(who, OutputEvent::Sys(msg));
+        ctx.notice_info(who, "jobs", plain, Some(("Open", &format!("+job {id}"))));
     }
 }
 
@@ -370,7 +373,8 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     let start = page.saturating_sub(1).saturating_mul(JOBS_LIST_PAGE_SIZE);
-    let rows: Vec<String> = visible
+    // Each row in three parts: the title is the opener's words, marked as such.
+    let rows: Vec<(String, String, String)> = visible
         .into_iter()
         .skip(start)
         .take(JOBS_LIST_PAGE_SIZE)
@@ -378,14 +382,10 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             let assignee = j
                 .assignee
                 .map_or_else(|| "-".to_string(), |a| display_name(ctx.w, a));
-            format!(
-                "{:>4}  {:<8} {:<12} {:<30} {} / {}",
-                j.id,
-                j.queue,
-                j.status,
-                j.title,
-                display_name(ctx.w, j.opener),
-                assignee
+            (
+                format!("{:>4}  {:<8} {:<12} ", j.id, j.queue, j.status),
+                format!("{:<30}", j.title),
+                format!(" {} / {}", display_name(ctx.w, j.opener), assignee),
             )
         })
         .collect();
@@ -397,8 +397,9 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "Job", "Queue", "Status", "Title", "Opener / Assignee"
         ),
     );
-    for row in rows {
-        ctx.out.info(ctx.actor, row);
+    for (before, title, after) in rows {
+        ctx.out
+            .player_text_to_actor(ctx.actor, "system", &before, &title, &after);
     }
     if total > JOBS_LIST_PAGE_SIZE || page > 1 {
         let end = start.saturating_add(shown);
@@ -442,9 +443,12 @@ fn job_detail(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let assignee = job
         .assignee
         .map_or_else(|| "(none)".to_string(), |a| display_name(ctx.w, a));
-    ctx.out.info(
+    ctx.out.player_text_to_actor(
         ctx.actor,
-        format!("Job {} [{}] -- {}", job.id, job.queue, job.title),
+        "system",
+        &format!("Job {} [{}] -- ", job.id, job.queue),
+        &job.title,
+        "",
     );
     ctx.out.info(
         ctx.actor,
@@ -478,22 +482,15 @@ fn job_detail(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ctx.out.info(ctx.actor, "No comments.");
     } else {
         ctx.out.info(ctx.actor, "Comments:");
-        let lines: Vec<String> = job
-            .comments
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                format!(
-                    "  {}. {} ({} ago): {}",
-                    i + 1,
-                    display_name(ctx.w, c.who),
-                    fmt_ago(now, c.ts),
-                    c.text
-                )
-            })
-            .collect();
-        for line in lines {
-            ctx.out.info(ctx.actor, line);
+        for (i, c) in job.comments.iter().enumerate() {
+            let before = format!(
+                "  {}. {} ({} ago): ",
+                i + 1,
+                display_name(ctx.w, c.who),
+                fmt_ago(now, c.ts)
+            );
+            ctx.out
+                .player_text_to_actor(ctx.actor, "system", &before, &c.text, "");
         }
     }
     Ok(())
@@ -518,11 +515,10 @@ fn job_comment(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     add_comment(ctx, id, who, &text).map_err(CmdError::msg)?;
     ctx.out
         .info(ctx.actor, format!("Comment added to job {id}."));
-    let msg = format!(
-        "{} commented on job {id} ({}): {text}",
-        display_name(ctx.w, ctx.actor),
-        job.title
-    );
+    let who = display_name(ctx.w, ctx.actor);
+    let before = format!("{who} commented on job {id} (");
+    let msg = RichText::with_player_text("jobs", &before, &job.title, "): ")
+        .tagged(PLAYER_TEXT_TAG, text);
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
 }
@@ -559,12 +555,15 @@ fn job_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let staffer_name = display_name(ctx.w, staffer);
     ctx.out
         .info(ctx.actor, format!("Job {id} assigned to {staffer_name}."));
-    let msg = format!(
-        "Job {id} ({}) has been assigned to {staffer_name}.",
-        job.title
+    let msg = RichText::with_player_text(
+        "jobs",
+        &format!("Job {id} ("),
+        &job.title,
+        &format!(") has been assigned to {staffer_name}."),
     );
     notify_opener(ctx, job.opener, id, msg);
-    let msg = format!("You have been assigned job {id} ({}).", job.title);
+    let before = format!("You have been assigned job {id} (");
+    let msg = RichText::with_player_text("jobs", &before, &job.title, ").");
     notify(ctx, staffer, id, msg);
     Ok(())
 }
@@ -635,13 +634,15 @@ fn job_approve(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // carrying them is acknowledged.
     ctx.gate_on_durable_ack();
     ctx.out.info(ctx.actor, format!("Job {id} approved."));
-    let mut msg = format!(
-        "Your job {id} ({}) has been approved by {}.",
-        job.title,
-        display_name(ctx.w, ctx.actor)
+    let who = display_name(ctx.w, ctx.actor);
+    let mut msg = RichText::with_player_text(
+        "jobs",
+        &format!("Your job {id} ("),
+        &job.title,
+        &format!(") has been approved by {who}."),
     );
     if let Some(text) = comment {
-        msg.push_str(&format!(" {text}"));
+        msg = msg.tagged(PLAYER_TEXT_TAG, format!(" {text}"));
     }
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
@@ -682,11 +683,14 @@ fn job_deny(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     })?;
     crate::api::notify_status(ctx, &job, previous);
     ctx.out.info(ctx.actor, format!("Job {id} denied."));
-    let msg = format!(
-        "Your job {id} ({}) has been denied by {}: {reason}",
-        job.title,
-        display_name(ctx.w, ctx.actor)
-    );
+    let who = display_name(ctx.w, ctx.actor);
+    let msg = RichText::with_player_text(
+        "jobs",
+        &format!("Your job {id} ("),
+        &job.title,
+        &format!(") has been denied by {who}: "),
+    )
+    .tagged(PLAYER_TEXT_TAG, reason);
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
 }
@@ -741,10 +745,12 @@ fn job_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     crate::api::notify_status(ctx, &job, previous);
     ctx.out
         .info(ctx.actor, format!("Job {id} status set to {status}."));
-    let msg = format!(
-        "Job {id} ({}) status changed to {status} by {}.",
-        job.title,
-        display_name(ctx.w, ctx.actor)
+    let who = display_name(ctx.w, ctx.actor);
+    let msg = RichText::with_player_text(
+        "jobs",
+        &format!("Job {id} ("),
+        &job.title,
+        &format!(") status changed to {status} by {who}."),
     );
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
@@ -1082,7 +1088,8 @@ fn note_read(ctx: &mut Ctx<'_>, who: ObjId, cat: &SmolStr) -> Result<(), CmdErro
                 })
             ),
         );
-        ctx.out.info(ctx.actor, note.text);
+        ctx.out
+            .player_text_to_actor(ctx.actor, "system", "", &note.text, "");
     }
     Ok(())
 }
@@ -1101,8 +1108,9 @@ fn note_list(ctx: &mut Ctx<'_>, who: ObjId) -> Result<(), CmdError> {
     }
     ctx.out
         .info(ctx.actor, format!("Notes on {}:", display_name(ctx.w, who)));
-    for row in rows {
-        ctx.out.info(ctx.actor, row);
+    for (before, text) in rows {
+        ctx.out
+            .player_text_to_actor(ctx.actor, "system", &before, &text, "");
     }
     Ok(())
 }
@@ -1114,18 +1122,20 @@ fn cmd_notes(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     ctx.out.info(ctx.actor, "Your notes:");
-    for row in rows {
-        ctx.out.info(ctx.actor, row);
+    for (before, text) in rows {
+        ctx.out
+            .player_text_to_actor(ctx.actor, "system", &before, &text, "");
     }
     Ok(())
 }
 
-/// Render the note-list rows for `who` that `viewer` may see.
-fn note_rows(w: &World, viewer: ObjId, who: ObjId) -> Vec<String> {
+/// The note-list rows for `who` that `viewer` may see: the game's words, then
+/// the note's own text.
+fn note_rows(w: &World, viewer: ObjId, who: ObjId) -> Vec<(String, String)> {
     let Some(st) = w.module_state::<JobsState>() else {
         return Vec::new();
     };
-    let mut rows: Vec<(&SmolStr, bool, String)> = st
+    let mut rows: Vec<(&SmolStr, bool, (String, String))> = st
         .notes
         .range((who, false, SmolStr::default())..)
         .take_while(|((owner, _, _), _)| *owner == who)
@@ -1143,10 +1153,10 @@ fn note_rows(w: &World, viewer: ObjId, who: ObjId) -> Vec<String> {
             (
                 cat,
                 *staff_only,
-                format!("  {cat:<16}{markers}  {}", n.text),
+                (format!("  {cat:<16}{markers}  "), n.text.to_string()),
             )
         })
         .collect();
     rows.sort_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp(&b.1)));
-    rows.into_iter().map(|(_, _, line)| line).collect()
+    rows.into_iter().map(|(_, _, row)| row).collect()
 }

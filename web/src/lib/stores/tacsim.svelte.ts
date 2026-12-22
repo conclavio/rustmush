@@ -20,8 +20,10 @@ import {
 import {
   consumeChatOfferKey,
   foldChatOffersFromLine,
+  JOB_LISTING_RE,
   sanitizeChatOfferProse,
   type ChatOfferAction,
+  type PlayerText,
 } from "../tacsim/chatOffers";
 import {
   foldAccountStandingLines,
@@ -113,6 +115,7 @@ import {
   emptyOrbitalClusterAssayState,
   emptySpaceFireSnapshot,
   foldOrbitalMiningAssayLine,
+  parsePicketEvent,
   parseSpaceCombatEvent,
   type OrbitalClusterAssayState,
   type SpaceCombatEvent,
@@ -262,6 +265,15 @@ export type PendingSysParserFamily =
   | "worldgenBuilder"
   | "simHistory";
 
+/** The panels that list another person's words: notes, tickets, recaps, intel and ship orders. */
+const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set([
+  "squadAndLog",
+  "complianceAndTickets",
+  "sceneAndNpcIntel",
+  "travelSeatsOrders",
+  "recoveryAndContacts",
+]);
+
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
 }
@@ -271,6 +283,42 @@ const UI_QUERY_THROTTLE_MS = 2_500;
 const MAIL_HEADER_START_RE = /^MAIL:\s+Message\s+\d+\s+in\s+/i;
 const MAIL_HEADER_LINE_RE = /^(?:From|To|Date|Subject|In-Reply-To|Transit):/i;
 const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
+
+// The server's own lines on a hull, each from its first word to its last (`tacsim/src/port/ship.rs`,
+// `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
+/** A hull's name as the Registry admits it (`port/coop.rs`, `name_shape_ok`). */
+const HULL = "[A-Za-z][A-Za-z0-9 '.-]{0,31}";
+/** A port's name, or a cluster's with its id: `Ceres Halo (ceres_halo)` (`voyage.rs`, `venue_name`). */
+const DEST = "[^.,;()]+(?: \\([a-z0-9_.]+\\))?";
+const DEPARTS = "(?:; departs \\d\\d:\\d\\d UTC \\(in [^()]+\\))?\\.\\r?$";
+const UNDER_WAY_RE = new RegExp(
+  `^${HULL} \\([^()]+\\): under way for (${DEST}), leg (\\d+) of (\\d+); ` +
+    `arrives in ([0-9.]+) IC days(?:, about ([^.]+))?\\.\\r?$`,
+  "m",
+);
+const CLEARANCE_RE = new RegExp(
+  `^Clearance granted\\. .+ crew-days committed; the ${HULL} is under way for ` +
+    `(${DEST}), arrival in ([0-9.]+) IC days\\.\\r?$`,
+  "m",
+);
+const LOCK_SEALS_RE = new RegExp(
+  `^The ${HULL}'s lock seals\\. (?:Berth clamps release; |The pad drops away under the drive\\.)`,
+  "m",
+);
+const AT_PORT_RES = [
+  new RegExp(`^${HULL} docks at [^.;()]+\\.\\r?$`, "m"),
+  new RegExp(`^\\d\\d:\\d\\d UTC ${HULL} (?:docked|settled on the pad) at [^.;()]+\\.`, "m"),
+  new RegExp(`^${HULL} \\([^()]+\\): (?:docked|settled on the pad at) [^.;()]+${DEPARTS}`, "m"),
+  new RegExp(
+    `^Aboard the ${HULL} \\([^()]+\\), (?:docked|settled on the pad) at [^.;()]+${DEPARTS}`,
+    "m",
+  ),
+];
+const TOW_LOCK_RE = /^\[SALVAGE\] Tow line locked to disabled derelict (#\d+)/;
+const CLAMP_LOCK_RE =
+  /^(?:\[DOCKING\] Hard dock and magnetic collar seal confirmed on derelict [^#]*\((#\d+)\)|Collar hard-docked to derelict (#\d+))/;
+const TOW_RELEASE_RE =
+  /^(?:\[SALVAGE\] Tow line and collar clamp released|No active tow line or collar clamp)/;
 
 /**
  * Review B-01: Maps an outbound command sent by this client to the specific text-parser
@@ -639,7 +687,7 @@ export class TacsimPortStore {
   fieldAndRigs = $state<FieldAndRigsState>(emptyFieldAndRigsState());
   /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
   worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
-  /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
+  /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
   coopSuggestedHull = $state<string>(suggestUniqueHullName());
@@ -677,6 +725,8 @@ export class TacsimPortStore {
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
+  /** B-116: the last word of the customs picket that holds the ship, or null. A long fight does not push it out. */
+  spacePicketAlert = $state<SpaceCombatEvent | null>(null);
   /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
   spaceGuidanceMode = $state<string | null>(null);
   spaceDecoupled = $state(false);
@@ -923,6 +973,7 @@ export class TacsimPortStore {
     this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
     this.#lastOrbitalClusterId = null;
     this.spaceCombatEvents = [];
+    this.spacePicketAlert = null;
     this.spaceCombatTally = null;
     this.spaceGuidanceMode = null;
     this.spaceDecoupled = false;
@@ -1160,10 +1211,30 @@ export class TacsimPortStore {
     }
   }
 
+  #pushSpaceCombatEvent(ev: SpaceCombatEvent): void {
+    // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
+    this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, ev);
+    if (ev.picketActive !== undefined) this.spacePicketAlert = ev.picketActive ? ev : null;
+    // Who submits or runs hears the picket's line twice: in the room and as their own reply.
+    const last = this.spaceCombatEvents.at(-1);
+    const repeat =
+      ev.kind === "picket" && last?.kind === "picket" && last.summary === ev.summary && last.picketActive === ev.picketActive;
+    this.spaceCombatEvents = [
+      ...(repeat ? this.spaceCombatEvents.slice(0, -1) : this.spaceCombatEvents),
+      ev,
+    ].slice(-24);
+  }
+
   observeNarrative(ev: { kind: NarrativeKind; actor?: ObjRef | null; text: RichText | string }): void {
     const plain = typeof ev.text === "string" ? ev.text : plainText(ev.text);
     const displayPlain = sanitizeChatOfferProse(plain);
     const now = Date.now();
+    // B-116: the server tells the whole hull of a contact and of the picket's hail as narration
+    // that names no actor.
+    if (ev.kind === "emit" && !ev.actor) {
+      const picket = parsePicketEvent(plain, ++this.#spaceCombatSeq);
+      if (picket) this.#pushSpaceCombatEvent(picket);
+    }
     if (ev.actor && displayPlain.trim().length > 0) {
       const next: Record<string, { text: string; expiresAt: number }> = {};
       const setOwn = (key: string, value: { text: string; expiresAt: number }): void => {
@@ -1218,13 +1289,23 @@ export class TacsimPortStore {
     };
   }
 
-  observeSys(line: string, isError = false): ObserveSysResult {
+  /**
+   * `serverOffers`: the commands the server marked as its own offers in this line.
+   * `playerText`: how much of the line another person wrote (`playerTextIn`).
+   */
+  observeSys(
+    line: string,
+    isError = false,
+    serverOffers: readonly string[] = [],
+    playerText: PlayerText = "none",
+  ): ObserveSysResult {
     const trimmed = line.trim();
     const now = Date.now();
+    const serverLine = playerText === "none";
 
     // Review B-01: Fence `@mail/read` headers & body (`MAIL: Message ...` .. `----` .. `----`)
     // so arbitrary player-mailed text can NEVER fold into panel state or offer chips.
-    if (MAIL_HEADER_START_RE.test(trimmed)) {
+    if (serverLine && MAIL_HEADER_START_RE.test(trimmed)) {
       this.#mailReadState = "header";
       this.#inRecapStream = false;
       if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
@@ -1240,7 +1321,8 @@ export class TacsimPortStore {
       }
       this.#mailReadState = "idle";
     } else if (this.#mailReadState === "body") {
-      if (trimmed === "----") {
+      // The body can hold its own `----`; only the server's closes it.
+      if (serverLine && trimmed === "----") {
         this.#mailReadState = "idle";
       }
       return { consumedBySilentQuery: false };
@@ -1248,7 +1330,7 @@ export class TacsimPortStore {
 
     // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
     // replayed player emits go ONLY to `sceneAndNpcIntel` when pending and NEVER to any other panel.
-    if (RECAP_HEADER_RE.test(trimmed)) {
+    if (serverLine && RECAP_HEADER_RE.test(trimmed)) {
       this.#inRecapStream = true;
       const pendingRecap = this.#pendingQueryEntry("sceneAndNpcIntel", now);
       let consumedSilent = false;
@@ -1277,17 +1359,26 @@ export class TacsimPortStore {
       this.#inRecapStream = false;
     }
 
+    // Another person's words are shown and nothing is read from them. A line the server opens
+    // still fills the panels that list such words; their rows are told by those opening words.
+    if (playerText === "whole") {
+      if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
+      return { consumedBySilentQuery: false };
+    }
+    const pending = (fam: PendingSysParserFamily): { silent: boolean } | null =>
+      serverLine || PLAYER_TEXT_PANELS.has(fam) ? this.#pendingQueryEntry(fam, now) : null;
+
     let consumedBySilentQuery = false;
     // Review B-86 / B-150: Feed server sys/error lines into the commit-paced batch queue
     // (ignoring pre-commit handler lines & "Queued.", advancing on "Done.", aborting on refusals).
-    if (trimmed.length > 0) {
+    if (serverLine && trimmed.length > 0) {
       this.observeBatchServerLine(trimmed, isError);
     }
     const markConsumed = (entry: { silent: boolean } | null): void => {
       if (entry?.silent) consumedBySilentQuery = true;
     };
 
-    const pHist = this.#pendingQueryEntry("marketHistory", now);
+    const pHist = pending("marketHistory");
     if (pHist) {
       const history = foldMarketHistoryLine(this.marketHistoryLines, line);
       if (history !== null) {
@@ -1295,7 +1386,7 @@ export class TacsimPortStore {
         markConsumed(pHist);
       }
     }
-    const pDepth = this.#pendingQueryEntry("marketDepth", now);
+    const pDepth = pending("marketDepth");
     if (pDepth) {
       const depth = foldMarketDepthLines(this.marketDepthLines, line);
       if (depth !== null) {
@@ -1303,15 +1394,15 @@ export class TacsimPortStore {
         markConsumed(pDepth);
       }
     }
-    const pJobs = this.#pendingQueryEntry("jobBoard", now);
+    const pJobs = pending("jobBoard");
     if (pJobs) {
-      const jobs = foldJobBoardLines(this.jobBoardLines, line);
+      const jobs = foldJobBoardLines(this.jobBoardLines, line, serverOffers);
       if (jobs !== null) {
         this.jobBoardLines = jobs;
         markConsumed(pJobs);
       }
     }
-    const pInd = this.#pendingQueryEntry("industry", now);
+    const pInd = pending("industry");
     if (pInd) {
       const industry = foldIndustryOrderLines(this.industryOrderLines, line);
       if (industry !== null) {
@@ -1319,7 +1410,7 @@ export class TacsimPortStore {
         markConsumed(pInd);
       }
     }
-    const pDebts = this.#pendingQueryEntry("debts", now);
+    const pDebts = pending("debts");
     if (pDebts) {
       const debts = foldDebtLines(this.debtLines, line);
       if (debts !== null) {
@@ -1327,7 +1418,7 @@ export class TacsimPortStore {
         markConsumed(pDebts);
       }
     }
-    const pSail = this.#pendingQueryEntry("sailingOrders", now);
+    const pSail = pending("sailingOrders");
     if (pSail) {
       const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
       if (sailingOrders !== null) {
@@ -1335,7 +1426,7 @@ export class TacsimPortStore {
         markConsumed(pSail);
       }
     }
-    const pCoop = this.#pendingQueryEntry("coopStatement", now);
+    const pCoop = pending("coopStatement");
     if (pCoop) {
       const coopStmt = foldCoopStatementLines(this.coopStatementLines, line);
       if (coopStmt !== null) {
@@ -1343,7 +1434,7 @@ export class TacsimPortStore {
         markConsumed(pCoop);
       }
     }
-    const pRoster = this.#pendingQueryEntry("activeRoster", now);
+    const pRoster = pending("activeRoster");
     if (pRoster) {
       const roster = foldActiveRosterLines(this.activeRosterLines, line);
       if (roster !== null) {
@@ -1351,7 +1442,7 @@ export class TacsimPortStore {
         markConsumed(pRoster);
       }
     }
-    const pContracts = this.#pendingQueryEntry("activeContracts", now);
+    const pContracts = pending("activeContracts");
     if (pContracts) {
       const contracts = foldActiveContractsLines(this.activeContractLines, line);
       if (contracts !== null) {
@@ -1359,7 +1450,7 @@ export class TacsimPortStore {
         markConsumed(pContracts);
       }
     }
-    const pSalvage = this.#pendingQueryEntry("salvageDesk", now);
+    const pSalvage = pending("salvageDesk");
     if (pSalvage) {
       const salvage = foldSalvageDeskLines(this.salvageDeskLines, line);
       if (salvage !== null) {
@@ -1367,7 +1458,7 @@ export class TacsimPortStore {
         markConsumed(pSalvage);
       }
     }
-    const pTreasury = this.#pendingQueryEntry("treasuryDesk", now);
+    const pTreasury = pending("treasuryDesk");
     if (pTreasury) {
       const treasury = foldTreasuryGovernanceLines(this.treasuryDeskLines, line);
       if (treasury !== null) {
@@ -1375,7 +1466,7 @@ export class TacsimPortStore {
         markConsumed(pTreasury);
       }
     }
-    const pCustody = this.#pendingQueryEntry("fleetCustody", now);
+    const pCustody = pending("fleetCustody");
     if (pCustody) {
       const custody = foldFleetCustodyLines(this.fleetCustodyLines, line);
       if (custody !== null) {
@@ -1383,7 +1474,7 @@ export class TacsimPortStore {
         markConsumed(pCustody);
       }
     }
-    const pFacWo = this.#pendingQueryEntry("facilityWorkOrders", now);
+    const pFacWo = pending("facilityWorkOrders");
     if (pFacWo) {
       const facWo = foldFacilityWorkOrderLines(this.facilityWorkOrderLines, line);
       if (facWo !== null) {
@@ -1391,7 +1482,7 @@ export class TacsimPortStore {
         markConsumed(pFacWo);
       }
     }
-    const pExtract = this.#pendingQueryEntry("extractionDesk", now);
+    const pExtract = pending("extractionDesk");
     if (pExtract) {
       const ext = foldExtractionDeskLines(this.extractionDeskLines, line);
       if (ext !== null) {
@@ -1399,7 +1490,7 @@ export class TacsimPortStore {
         markConsumed(pExtract);
       }
     }
-    const pWreckLedger = this.#pendingQueryEntry("wreckAndLedger", now);
+    const pWreckLedger = pending("wreckAndLedger");
     if (pWreckLedger) {
       const wl = foldWreckAndLedgerLines(this.wreckAndLedgerLines, line);
       if (wl !== null) {
@@ -1407,7 +1498,7 @@ export class TacsimPortStore {
         markConsumed(pWreckLedger);
       }
     }
-    const pAutonomy = this.#pendingQueryEntry("autonomyAndCaptives", now);
+    const pAutonomy = pending("autonomyAndCaptives");
     if (pAutonomy) {
       const au = foldAutonomyAndCaptivesLines(this.autonomyAndCaptivesLines, line);
       if (au !== null) {
@@ -1415,7 +1506,7 @@ export class TacsimPortStore {
         markConsumed(pAutonomy);
       }
     }
-    const pCorridor = this.#pendingQueryEntry("corridorAtlas", now);
+    const pCorridor = pending("corridorAtlas");
     if (pCorridor) {
       const ca = foldCorridorAtlasAndClockLines(this.corridorAtlasLines, line);
       if (ca !== null) {
@@ -1423,7 +1514,7 @@ export class TacsimPortStore {
         markConsumed(pCorridor);
       }
     }
-    const pMindMkt = this.#pendingQueryEntry("mindMarket", now);
+    const pMindMkt = pending("mindMarket");
     if (pMindMkt) {
       const mm = foldMindMarketLines(this.mindMarketLines, line);
       if (mm !== null) {
@@ -1431,7 +1522,7 @@ export class TacsimPortStore {
         markConsumed(pMindMkt);
       }
     }
-    const pSortiePlan = this.#pendingQueryEntry("sortiePlanning", now);
+    const pSortiePlan = pending("sortiePlanning");
     if (pSortiePlan) {
       const sp = foldSortiePlanningAndStationLines(this.sortiePlanningLines, line);
       if (sp !== null) {
@@ -1439,7 +1530,7 @@ export class TacsimPortStore {
         markConsumed(pSortiePlan);
       }
     }
-    const pJourneyWorkshop = this.#pendingQueryEntry("journeyWorkshop", now);
+    const pJourneyWorkshop = pending("journeyWorkshop");
     if (pJourneyWorkshop) {
       const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
       if (jw !== null) {
@@ -1447,7 +1538,7 @@ export class TacsimPortStore {
         markConsumed(pJourneyWorkshop);
       }
     }
-    const pRecoveryContacts = this.#pendingQueryEntry("recoveryAndContacts", now);
+    const pRecoveryContacts = pending("recoveryAndContacts");
     if (pRecoveryContacts) {
       const rc = foldRecoveryAndContactsLines(this.recoveryAndContactsLines, line);
       if (rc !== null) {
@@ -1455,7 +1546,7 @@ export class TacsimPortStore {
         markConsumed(pRecoveryContacts);
       }
     }
-    const pCampaignOps = this.#pendingQueryEntry("campaignForcesOps", now);
+    const pCampaignOps = pending("campaignForcesOps");
     if (pCampaignOps) {
       const co = foldCampaignForcesAndOpsLines(this.campaignForcesOpsLines, line);
       if (co !== null) {
@@ -1463,7 +1554,7 @@ export class TacsimPortStore {
         markConsumed(pCampaignOps);
       }
     }
-    const pPersonal = this.#pendingQueryEntry("personalMarket", now);
+    const pPersonal = pending("personalMarket");
     if (pPersonal) {
       const personal = foldPersonalMarketLines(this.personalMarketLines, line);
       if (personal !== null) {
@@ -1471,7 +1562,7 @@ export class TacsimPortStore {
         markConsumed(pPersonal);
       }
     }
-    const pLots = this.#pendingQueryEntry("inventoryLots", now);
+    const pLots = pending("inventoryLots");
     if (pLots) {
       const invLots = foldInventoryLotsLines(this.inventoryLotsLines, line);
       if (invLots !== null) {
@@ -1479,7 +1570,7 @@ export class TacsimPortStore {
         markConsumed(pLots);
       }
     }
-    const pDir = this.#pendingQueryEntry("marketDirectory", now);
+    const pDir = pending("marketDirectory");
     if (pDir) {
       const dir = foldMarketDirectoryLines(this.marketDirectoryLines, line);
       if (dir !== null) {
@@ -1487,7 +1578,7 @@ export class TacsimPortStore {
         markConsumed(pDir);
       }
     }
-    const pBay = this.#pendingQueryEntry("bayReport", now);
+    const pBay = pending("bayReport");
     if (pBay) {
       const bay = foldBayLines(this.bayReportLines, line);
       if (bay !== null) {
@@ -1495,7 +1586,7 @@ export class TacsimPortStore {
         markConsumed(pBay);
       }
     }
-    const pCore = this.#pendingQueryEntry("coreDesk", now);
+    const pCore = pending("coreDesk");
     if (pCore) {
       const coreDesk = foldCoreLines(this.coreDeskLines, line);
       if (coreDesk !== null) {
@@ -1503,7 +1594,7 @@ export class TacsimPortStore {
         markConsumed(pCore);
       }
     }
-    const pAcct = this.#pendingQueryEntry("accountStanding", now);
+    const pAcct = pending("accountStanding");
     if (pAcct) {
       const acctStanding = foldAccountStandingLines(this.accountStandingLines, line);
       if (acctStanding !== null) {
@@ -1511,7 +1602,7 @@ export class TacsimPortStore {
         markConsumed(pAcct);
       }
     }
-    const pSortie = this.#pendingQueryEntry("sortieBoard", now);
+    const pSortie = pending("sortieBoard");
     if (pSortie) {
       const sortieBoard = foldSortieBoardLines(this.sortieBoardLines, line);
       if (sortieBoard !== null) {
@@ -1519,7 +1610,7 @@ export class TacsimPortStore {
         markConsumed(pSortie);
       }
     }
-    const pCond = this.#pendingQueryEntry("pilotCondition", now);
+    const pCond = pending("pilotCondition");
     if (pCond) {
       const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
       if (pilotCond !== null) {
@@ -1527,7 +1618,7 @@ export class TacsimPortStore {
         markConsumed(pCond);
       }
     }
-    const pClaims = this.#pendingQueryEntry("miningClaims", now);
+    const pClaims = pending("miningClaims");
     if (pClaims) {
       const claims = foldMiningClaimsLines(this.miningClaimLines, line);
       if (claims !== null) {
@@ -1535,7 +1626,7 @@ export class TacsimPortStore {
         markConsumed(pClaims);
       }
     }
-    const pAssay = this.#pendingQueryEntry("orbitalAssay", now);
+    const pAssay = pending("orbitalAssay");
     if (pAssay) {
       const nextAssay = foldOrbitalMiningAssayLine(this.orbitalClusterAssay, line);
       if (nextAssay !== null) {
@@ -1543,7 +1634,7 @@ export class TacsimPortStore {
         markConsumed(pAssay);
       }
     }
-    const pWorld = this.#pendingQueryEntry("worldAffairs", now);
+    const pWorld = pending("worldAffairs");
     if (pWorld) {
       const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
       if (nextWorld !== null) {
@@ -1552,7 +1643,7 @@ export class TacsimPortStore {
       }
     }
     let consumedPlayerAuthoredSys = false;
-    const pSquad = this.#pendingQueryEntry("squadAndLog", now);
+    const pSquad = pending("squadAndLog");
     if (pSquad) {
       const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
       if (nextSquad !== null) {
@@ -1562,7 +1653,7 @@ export class TacsimPortStore {
         consumedPlayerAuthoredSys = true;
       }
     }
-    const pQuarters = this.#pendingQueryEntry("quartersAndRelay", now);
+    const pQuarters = pending("quartersAndRelay");
     if (pQuarters) {
       const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
       if (nextQuarters !== null) {
@@ -1570,7 +1661,7 @@ export class TacsimPortStore {
         markConsumed(pQuarters);
       }
     }
-    const pComp = this.#pendingQueryEntry("complianceAndTickets", now);
+    const pComp = pending("complianceAndTickets");
     if (pComp) {
       const prevCompStream = this.complianceAndTickets.stream;
       const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
@@ -1589,7 +1680,7 @@ export class TacsimPortStore {
         }
       }
     }
-    const pTso = this.#pendingQueryEntry("travelSeatsOrders", now);
+    const pTso = pending("travelSeatsOrders");
     if (pTso) {
       const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
       if (nextTso.changed) {
@@ -1597,7 +1688,7 @@ export class TacsimPortStore {
         markConsumed(pTso);
       }
     }
-    const pSceneIntel = this.#pendingQueryEntry("sceneAndNpcIntel", now);
+    const pSceneIntel = pending("sceneAndNpcIntel");
     if (pSceneIntel) {
       const prevSceneStream = this.sceneAndNpcIntel.stream;
       const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
@@ -1615,7 +1706,7 @@ export class TacsimPortStore {
         }
       }
     }
-    const pRfm = this.#pendingQueryEntry("relayFoundryAndMuster", now);
+    const pRfm = pending("relayFoundryAndMuster");
     if (pRfm) {
       const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
       if (nextRfm.changed) {
@@ -1623,17 +1714,17 @@ export class TacsimPortStore {
         markConsumed(pRfm);
       }
     }
-    const pField = this.#pendingQueryEntry("fieldAndRigs", now);
+    const pField = pending("fieldAndRigs");
     // Review B-162: Always admit exact server unsolicited `+field` / `VOID_OFFERED` / `VOID_WAITING`
     // push notifications even outside a pending `+field` reply window.
-    if (pField || isUnsolicitedFieldPushLine(trimmed)) {
+    if (pField || (serverLine && isUnsolicitedFieldPushLine(trimmed))) {
       const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
       if (nextFieldRigs.changed) {
         this.fieldAndRigs = nextFieldRigs.next;
         if (pField) markConsumed(pField);
       }
     }
-    const pBuild = this.#pendingQueryEntry("worldgenBuilder", now);
+    const pBuild = pending("worldgenBuilder");
     if (pBuild) {
       const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
       if (nextBuilder.changed) {
@@ -1642,33 +1733,31 @@ export class TacsimPortStore {
       }
     }
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
-    // from chat-offer chip extraction and unfenced voyage/tow/clamp state transitions.
-    if (consumedPlayerAuthoredSys) {
+    // from unfenced voyage/tow/clamp state transitions.
+    if (consumedPlayerAuthoredSys || !serverLine) {
       if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
         this.#pushModalLine(trimmed);
       }
       return { consumedBySilentQuery };
     }
+    // A listing puts its commands on its own cards. Rows of them would push the offer the player
+    // was just made out of the chip bar.
+    const listed = consumedBySilentQuery || JOB_LISTING_RE.test(line);
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
       line,
       null,
       "sys",
+      listed ? [] : serverOffers,
     );
     if (nextOffers !== this.chatOffers) {
       this.chatOffers = nextOffers;
     }
     const prevDocked = this.trade.hullDocked;
     const prevHasVoyage = this.trade.voyage !== null;
-    const uwMatch = /under way for\s+([^,;]+?),\s*leg\s+(\d+)\s+of\s+(\d+);\s*arrives in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^.]+))?/i.exec(
-      trimmed,
-    );
-    const clrMatch = !uwMatch
-      ? /Clearance granted\.\s+.+?\s+is\s+under\s+way\s+for\s+([^.;]+?)(?:;\s*arrives\s+in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^.]+))?)?\.?$/i.exec(
-          trimmed,
-        )
-      : null;
+    const uwMatch = UNDER_WAY_RE.exec(trimmed);
+    const clrMatch = !uwMatch ? CLEARANCE_RE.exec(trimmed) : null;
     if (uwMatch) {
       const destination = (uwMatch[1] ?? "").trim();
       const leg = Number.parseInt(uwMatch[2] ?? "1", 10) || 1;
@@ -1696,7 +1785,6 @@ export class TacsimPortStore {
     } else if (clrMatch) {
       const destination = (clrMatch[1] ?? "").trim();
       const etaIcDays = (clrMatch[2] ?? "").trim();
-      const etaUtc = clrMatch[3] ? clrMatch[3].trim() : null;
       this.trade = {
         ...this.trade,
         hullDocked: false,
@@ -1707,15 +1795,15 @@ export class TacsimPortStore {
           leg: 1,
           legs: 1,
           etaIcDays,
-          etaUtc,
+          etaUtc: null,
           etaRealSeconds: null,
           progressPermille: 0,
           capturedAtMs: Date.now(),
-          summary: `→ ${destination}${etaIcDays ? ` · ETA ${etaIcDays}d` : ""}${etaUtc ? ` (~${etaUtc})` : ""}`,
+          summary: `→ ${destination} · ETA ${etaIcDays}d`,
         },
       };
       this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (/berth clamps release/i.test(trimmed)) {
+    } else if (LOCK_SEALS_RE.test(trimmed)) {
       const dest = this.trade.voyage?.destination || this.selectedDestination || "Corridor";
       this.trade = {
         ...this.trade,
@@ -1735,7 +1823,7 @@ export class TacsimPortStore {
         },
       };
       this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (/(?:\bdocked\s+at\s+|\bdocks\s+at\s+|:\s*docked\s+|\bsettled(?:\s+on\s+the\s+pad)?\s+at\s+)/i.test(trimmed)) {
+    } else if (AT_PORT_RES.some((re) => re.test(trimmed))) {
       if (this.trade.voyage !== null) {
         this.trade = { ...this.trade, hullDocked: true, voyage: null };
         this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
@@ -1747,17 +1835,14 @@ export class TacsimPortStore {
       this.spaceCombatTally = null;
     }
     const guidMatch = /^helm guidance mode set:\s*`?([a-z_]+)`?/i.exec(trimmed);
-    const towLockMatch = /tow line locked to disabled derelict\s+(#\d+)/i.exec(trimmed);
-    const clampLockMatch =
-      /(?:hard dock and magnetic collar seal confirmed on derelict [^#]*\((#\d+)\)|collar hard-docked to derelict\s+(#\d+))/i.exec(
-        trimmed,
-      );
+    const towLockMatch = TOW_LOCK_RE.exec(trimmed);
+    const clampLockMatch = CLAMP_LOCK_RE.exec(trimmed);
     const apMatch = /^autopilot engaged for [^`]*`([^`]+)`/i.exec(trimmed);
     // Review B-22: Only update our own bridge seat pill when the assigned actor is "You" or matches our own character name.
     const seatMatch = /^(.+?)\s+now holds `(command|helm|tactical|ew|engineering|flight_ops)` on\b/i.exec(trimmed);
     if (guidMatch?.[1]) {
       this.spaceGuidanceMode = guidMatch[1].toLowerCase();
-    } else if (/^decoupled from corridor leg\b|already decoupled in free flight/i.test(trimmed)) {
+    } else if (/^(?:Decoupled from corridor leg\b|Ship is already decoupled in free flight)/.test(trimmed)) {
       this.spaceDecoupled = true;
       this.spaceAutopilotDest = null;
     } else if (apMatch?.[1]) {
@@ -1768,14 +1853,14 @@ export class TacsimPortStore {
       if (assignedWho === "you" || (selfName.length > 0 && assignedWho === selfName)) {
         this.spaceBridgeSeat = seatMatch[2].toLowerCase();
       }
-    } else if (/vacate your bridge station/i.test(trimmed)) {
+    } else if (/^You vacate your bridge station\b/.test(trimmed)) {
       this.spaceBridgeSeat = null;
     } else if (clampLockMatch?.[1] || clampLockMatch?.[2]) {
       this.spaceClampedDerelict = clampLockMatch[1] ?? clampLockMatch[2] ?? null;
     } else if (towLockMatch?.[1]) {
       this.spaceTowTarget = towLockMatch[1];
       this.spaceClampedDerelict = towLockMatch[1];
-    } else if (/tow line and collar clamp released|no active tow line/i.test(trimmed)) {
+    } else if (TOW_RELEASE_RE.test(trimmed)) {
       this.spaceTowTarget = null;
       this.spaceClampedDerelict = null;
     }
@@ -1789,9 +1874,7 @@ export class TacsimPortStore {
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) {
-      // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
-      this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, spaceEv);
-      this.spaceCombatEvents = [...this.spaceCombatEvents, spaceEv].slice(-24);
+      this.#pushSpaceCombatEvent(spaceEv);
       const isPdcConfigToggle =
         spaceEv.kind === "pdc" &&
         /(auto-intercept (enabled|disabled)|mode set)/i.test(spaceEv.summary);
@@ -2407,6 +2490,14 @@ export class TacsimPortStore {
 
   consumeChatOffer(key: string): void {
     this.chatOffers = consumeChatOfferKey(this.chatOffers, key);
+  }
+
+  /** A chip leaves the bar when its own command is sent. */
+  chatOfferSent(line: string): void {
+    const sent = this.chatOffers.find((o) => o.command === line);
+    if (sent) {
+      this.consumeChatOffer(sent.key);
+    }
   }
 
   clearChatOffers(): void {

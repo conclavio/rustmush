@@ -29,14 +29,30 @@ function sampleStationDoc(): JsonValue {
       digest: "0".repeat(64),
     },
     entries: {
+      neighborhood: {
+        kind: "neighborhood",
+        def: {
+          name: "Ceres Freeport",
+          region: "region.ceres_freeport",
+          locality: "locality.ceres_freeport",
+          setting: "station",
+          footprint: [[100, 90], [220, 90], [220, 200], [100, 200]],
+          room_budget: { target: 12, maximum: 16 },
+        },
+      },
       "site.freeport_hub": {
         kind: "site",
-        def: { name: "Freeport Hub", site_kind: "site.transit" },
+        def: {
+          name: "Freeport Hub",
+          site_kind: "site.transit",
+          footprint: [[110, 100], [210, 100], [210, 190], [110, 190]],
+        },
       },
       "structure.freeport_hub": {
         kind: "structure",
         def: {
           site: "site.freeport_hub",
+          footprint: [[110, 100], [210, 100], [210, 190], [110, 190]],
           floors: [
             { index: 0, name: "Freight Deck", height_m: 6, z_offset_m: 0 },
             { index: 1, name: "Public Deck", height_m: 4.5, z_offset_m: 6 },
@@ -236,7 +252,9 @@ describe("Station Layout & Storefront Editor model", () => {
     bp = extractStationBlueprint(doc)!;
     expect(bp.rooms.find((r) => r.id === added.roomId)).toBeUndefined();
     expect(bp.exits.find((e) => e.id === exitAdded.exitId)).toBeUndefined();
-    expect(validateStationBlueprint(bp).some((i) => i.code === "dangling_item_room")).toBe(true);
+    // The room's own item goes with it, so nothing is left pointing at it.
+    expect(bp.items.map((it) => it.id)).toEqual(["item.occator_manifold"]);
+    expect(validateStationBlueprint(bp).some((i) => i.code === "dangling_item_room")).toBe(false);
     expect(snapToGrid(113, 5)).toBe(115);
   });
 
@@ -292,6 +310,9 @@ describe("Station Layout & Storefront Editor model", () => {
       "../crates/tacsim/content/atlas/neighborhood.ahuna_flank.json",
     );
     const ahunaDoc = JSON.parse(fs.readFileSync(ahunaPath, "utf-8")) as JsonValue;
+    // The shipped budget holds one room; this story adds a second.
+    (ahunaDoc as { entries: { neighborhood: { def: { room_budget: { maximum: number } } } } })
+      .entries.neighborhood.def.room_budget.maximum = 2;
     // Add Room and Add Feature on a structure-less surface pack must emit surface: "ground"
     const addedRoom = addStationRoom(ahunaDoc, {
       name: "Survey Camp",
@@ -354,5 +375,58 @@ describe("Station Layout & Storefront Editor model", () => {
     expect(codes.has("invalid_room_access")).toBe(true);
     expect(codes.has("missing_room_surface")).toBe(true);
     expect(codes.has("non_touching_missing_portal_distance")).toBe(true);
+  });
+
+  // 53a, B-014: the vendor cards show four fields of a bid, and the shipped bids carry more.
+  it("changes only the edited figure of a shipped vendor, whichever vendor it is", () => {
+    const contentDir = path.resolve(process.cwd(), "../crates/tacsim/content");
+    const read = (rel: string): JsonValue =>
+      JSON.parse(fs.readFileSync(path.join(contentDir, rel), "utf8")) as JsonValue;
+    type Row = Record<string, unknown>;
+    type Vendor = { stock?: Row[]; asks?: Row[]; bids?: Row[] };
+    type Lane = { entries: Record<string, { kind: string; def: { area: string; vendors?: Vendor[] } }> };
+
+    let vendors = 0;
+    let refreshed = 0;
+    for (const file of fs.readdirSync(path.join(contentDir, "lane"))) {
+      const lane = read(`lane/${file}`);
+      for (const [portId, entry] of Object.entries((lane as unknown as Lane).entries)) {
+        const authored = entry.kind === "port" ? (entry.def.vendors ?? []) : [];
+        if (authored.length === 0) continue;
+        const blueprint = extractStationBlueprint(read(`atlas/${entry.def.area}.json`))!;
+        const overlays = buildStationOverlays(blueprint, null, null, lane);
+        expect(overlays.portId).toBe(portId);
+        for (const v of overlays.vendors) {
+          vendors += 1;
+          const at = `${file} ${portId} ${v.org}`;
+          const save = (patch: Partial<typeof v>): JsonValue =>
+            upsertStationStorefrontInLaneDoc(lane, portId, v.index, { ...v, ...patch });
+          const expected = (list: "stock" | "asks" | "bids", key: string): JsonValue => {
+            const copy = JSON.parse(JSON.stringify(lane)) as Lane;
+            const row = copy.entries[portId]!.def.vendors![v.index]![list]![0]!;
+            row[key] = (row[key] as number) + 1;
+            return copy as unknown as JsonValue;
+          };
+
+          expect(save({}), `${at}: saved as it was`).toEqual(lane);
+          if (v.stock.length > 0) {
+            const stock = v.stock.map((s, i) => (i === 0 ? { ...s, qty: s.qty + 1 } : s));
+            expect(save({ stock }), `${at}: stock`).toEqual(expected("stock", "qty"));
+          }
+          if (v.asks.length > 0) {
+            const asks = v.asks.map((a, i) => (i === 0 ? { ...a, priceMajor: a.priceMajor + 1 } : a));
+            expect(save({ asks }), `${at}: ask`).toEqual(expected("asks", "price_major"));
+          }
+          if (v.bids.length > 0) {
+            const bids = v.bids.map((b, i) => (i === 0 ? { ...b, priceMajor: b.priceMajor + 1 } : b));
+            expect(save({ bids }), `${at}: bid`).toEqual(expected("bids", "price_major"));
+          }
+          refreshed += (authored[v.index]!.bids ?? []).filter((b) => "refresh" in b).length;
+        }
+      }
+    }
+    expect(vendors).toBeGreaterThan(0);
+    // Without a bid that carries a refresh this test would show nothing.
+    expect(refreshed).toBeGreaterThan(0);
   });
 });

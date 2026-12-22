@@ -67,6 +67,7 @@
     ZOOM_MIN_PERMILLE,
     arcMdeg,
     canvasClickHeadingDeg,
+    fireRuleLine,
     gateLine,
     gateWord,
     nextLock,
@@ -99,6 +100,7 @@
   import { tacsimAudio } from "$lib/tacsim/audio";
   import {
     decodeSpaceFireFeed,
+    dockingSecondsLeftAtMost,
     evaluateDockingTelemetry,
     extractOrbitalHolotankSummary,
     isSpaceDockingActive,
@@ -134,6 +136,7 @@
     targetTerrainCover = null,
     forceBalance = null,
     deckManagesKeys = false,
+    mayFire = () => !lockedContactNonFireable,
   }: {
     app: GameApp;
     headingDeg: number;
@@ -158,6 +161,10 @@
     forceBalance?: { text: string; tone: "ok" | "even" | "danger" } | null;
     /** Review B-02: When hosted inside TacsimSceneDeck, the deck owns space order keys (`X`, `F1-F3`, `P`, `R`, etc.). */
     deckManagesKeys?: boolean;
+    /** The screen's word on a shot at what is locked, asked at each press. It answers a refused
+     * press itself, and lets the second press on a neutral go (B-115). A picture with no screen
+     * to answer for it fires on nothing but a live hostile. */
+    mayFire?: () => boolean;
   } = $props();
 
   let userWanted = $state<boolean | null>(null);
@@ -175,6 +182,26 @@
     if (dockData === null) {
       submittedDockingSessionId = null;
     }
+  });
+
+  const dockSessionId = $derived.by((): string | null => {
+    const id = (app.picture.spaceDockingData as { session_id?: unknown } | null)?.session_id;
+    return typeof id === "string" ? id : null;
+  });
+  /** The most seconds the server can still give this docking approach, on the wall's clock. */
+  let dockSecondsLeft = $state<number | null>(null);
+  $effect(() => {
+    if (dockSessionId === null) {
+      dockSecondsLeft = null;
+      return;
+    }
+    const firstSeen = Date.now();
+    const count = (): void => {
+      dockSecondsLeft = dockingSecondsLeftAtMost(firstSeen, Date.now());
+    };
+    count();
+    const timer = setInterval(count, 1_000);
+    return () => clearInterval(timer);
   });
 
   const PICTURE_WIDTH_KEY = "rustmush.pictureWidth";
@@ -961,31 +988,33 @@
     });
   });
 
-  function sendFireRule(): void {
-    if (frame?.wreck) return;
-    fireRuleArmed = true;
-    const clampedOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(fireRuleOdds)));
-    fireRuleOdds = clampedOdds;
-    if ((gateAssumed ?? frame?.weapons_free) === false) {
-      app.helm("FIRE FREE");
-      gateAssumed = true;
+  function setFireRuleOdds(pct: number): void {
+    if (Number.isFinite(pct)) {
+      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(pct)));
     }
-    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${clampedOdds}`);
   }
 
+  function sendFireRule(): void {
+    setFireRuleOdds(fireRuleOdds);
+    app.helm(fireRuleLine(fireRuleWeapon, fireRuleOdds));
+  }
+
+  // B-450: these choose the rule's values and never give the order to open fire. An armed rule is
+  // sent again with its new value, once a drag ends; an unarmed one waits for the toggle.
   function onFireWeaponChange(ev: Event): void {
     if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
-    sendFireRule();
+    if (fireRuleArmed) sendFireRule();
+  }
+
+  function onFireOddsInput(ev: Event): void {
+    if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
+    setFireRuleOdds(Number((ev.currentTarget as HTMLInputElement).value));
   }
 
   function onFireOddsChange(ev: Event): void {
-    if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
-    const raw = Number((ev.currentTarget as HTMLInputElement).value);
-    if (Number.isFinite(raw)) {
-      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
-    }
-    sendFireRule();
+    onFireOddsInput(ev);
+    if (fireRuleArmed && !frame?.wreck) sendFireRule();
   }
 
   /** The header's button and `F`: arm the rule, or remove the slots the frame
@@ -1000,6 +1029,11 @@
       if (slots.length === 0) app.helm(`FIRE ${fireRuleWeapon} OFF`);
       for (const slot of slots) app.helm(`MIND RULE ${slot} OFF`);
     } else {
+      fireRuleArmed = true;
+      if ((gateAssumed ?? frame?.weapons_free) === false) {
+        app.helm("FIRE FREE");
+        gateAssumed = true;
+      }
       sendFireRule();
     }
   }
@@ -1260,21 +1294,21 @@
           !ev.repeat &&
           !frame?.wreck &&
           !powerNotOnline &&
-          !lockedContactNonFireable &&
           !(
             frame &&
             (frame.weapons.length === 0 ||
               frame.weapons.every((w) => !w.ready || (w.rounds_max > 0 && w.rounds <= 0)))
-          )
+          ) &&
+          mayFire()
         ) {
           tacsimAudio.playRailgunCrack();
           app.helm("FIRE ALL");
         }
         break;
       case "fireSlot":
-        if (!ev.repeat && !frame?.wreck && !powerNotOnline && !unarmedHull && !lockedContactNonFireable) {
+        if (!ev.repeat && !frame?.wreck && !powerNotOnline && !unarmedHull) {
           const w = frame?.weapons[key.slot];
-          if (w?.id && !(w.rounds_max > 0 && w.rounds <= 0)) {
+          if (w?.id && !(w.rounds_max > 0 && w.rounds <= 0) && mayFire()) {
             tacsimAudio.playForCommand(`FIRE ${w.id}`);
             app.helm(`FIRE ${w.id}`);
           }
@@ -1346,7 +1380,7 @@
     );
     if (desig !== null) {
       const clicked = frame.contacts.find((c) => c.designator === desig);
-      if (clicked?.reads_dead || isFriendlyGroundContact(clicked) || isNeutralGroundContact(clicked)) {
+      if (clicked?.reads_dead || isFriendlyGroundContact(clicked)) {
         return;
       }
       app.picture.lockAsked = { designator: desig, at: Date.now() };
@@ -1434,7 +1468,7 @@
                     ? "No weapons mounted"
                     : allWeaponsDry
                       ? "All weapons out of ammo"
-                      : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                      : fireRuleLine(fireRuleWeapon, effectiveFireRuleOdds)}
             onclick={toggleFireRule}
           >{gateWord(gateAssumed ?? frame.weapons_free)}</button>
           {#if frame.weapons.length > 0}
@@ -1459,7 +1493,7 @@
               max="100"
               step="5"
               value={effectiveFireRuleOdds}
-              oninput={onFireOddsChange}
+              oninput={onFireOddsInput}
               onchange={onFireOddsChange}
             />
             <span class="readout wf-odds">&gt;={effectiveFireRuleOdds}%</span>
@@ -1476,7 +1510,7 @@
                 class="toggle zoom-btn wpn-slot-btn"
                 class:armed={w.ready && !frame.wreck && !isDry && !powerNotOnline && !lockedContactNonFireable}
                 class:danger={!frame.wreck && isDry}
-                disabled={frame.wreck || powerNotOnline || isDry || lockedContactNonFireable}
+                disabled={frame.wreck || powerNotOnline || isDry || lockedContactWrecked || lockedContactFriendly}
                 data-dry={isDry ? "true" : "false"}
                 data-cycling={isCycling ? "true" : "false"}
                 title={frame.wreck
@@ -1492,12 +1526,12 @@
                         : lockedContactFriendly
                           ? "Friendly target locked — fire blocked"
                           : lockedContactNeutral
-                            ? "Neutral target locked — fire blocked"
+                            ? "Neutral target locked: press twice to fire"
                             : isCycling
                               ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
                               : `Fire ${w.id} (Shift+${idx + 1})`}
                 onclick={() => {
-                  if (frame?.wreck || powerNotOnline || isDry || lockedContactNonFireable) return;
+                  if (frame?.wreck || powerNotOnline || isDry || !mayFire()) return;
                   tacsimAudio.playForCommand(`FIRE ${w.id}`);
                   app.helm(`FIRE ${w.id}`);
                 }}>{idx + 1}:{w.id}{isDry ? " Dry" : isCycling ? ` ${cdSec}s` : ""}</button
@@ -1682,11 +1716,9 @@
             >ETA {dockingHud.touchdownEtaS.toFixed(1)}s</span
           >
         {/if}
-        {#if dockingHud.remainingSec !== null}
-          <span
-            class="dock-metric"
-            class:danger={dockingHud.remainingSec <= 10}
-            aria-label="docking tape remaining">{dockingHud.remainingSec.toFixed(1)}s left</span
+        {#if dockSecondsLeft !== null}
+          <span class="dock-metric" class:danger={dockSecondsLeft <= 10} aria-label="docking time remaining"
+            >At most {dockSecondsLeft}s left</span
           >
         {/if}
         <span

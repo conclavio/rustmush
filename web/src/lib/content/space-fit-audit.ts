@@ -1,6 +1,14 @@
 // Space Fit Torpedo Salvo Screen, Magazine Endurance & 6-DOF RCS Damping Auditor
 // for `space/fits.json` (Doc 49 unit CC.8, Content Studio PR 44).
 import type { JsonValue } from "../proto";
+import { sanitizeSpaceFitMount, spaceMountMagazineCap } from "./catalog-editor";
+import {
+  SHIPPED_GUNS,
+  layGunCatalog,
+  mayMissReferences,
+  spaceMountRow,
+  type GunCatalog,
+} from "./shipped-guns";
 import {
   analyzeSpaceMountBallistics,
   analyzeSpaceMountPackReadiness,
@@ -47,11 +55,82 @@ function ratioPct(num: number, den: number): number {
   return Math.round((num / den) * 100);
 }
 
+/** The eight thruster rates, each 1 to 10,000: `SpaceRcsDef::check` in
+ * `crates/tacsim/src/definitions/space_mount.rs`. */
+const RCS_FIELDS = [
+  "trans_dv_mmps_per_frame",
+  "closure_dv_mmps_per_frame",
+  "attitude_rate_mdeg_s_per_frame",
+  "roll_rate_mdeg_s_per_frame",
+  "damp_trans_mmps_per_frame",
+  "damp_attitude_mdeg_s_per_frame",
+  "damp_roll_mdeg_s_per_frame",
+  "kg_per_pulse_batch",
+] as const;
+const MAX_RCS = 10_000;
+
+function rcsFieldRefused(rcs: Record<string, unknown>, field: string): boolean {
+  const val = rcs[field];
+  if (val === undefined) return false;
+  return typeof val !== "number" || !(val >= 1 && val <= MAX_RCS);
+}
+
+/**
+ * What the loader refuses in one slot: `SpaceFitDef::check` and `check_against` in
+ * `crates/tacsim/src/definitions/space_mount.rs`. A laser names its modes and its start mode and
+ * keeps no magazine. Every other family names a magazine and has no modes. A slot whose row no known
+ * pack declares has an unknown family, so nothing is said of it here.
+ */
+function slotLoaderFaults(
+  m: Record<string, unknown>,
+  name: string,
+  guns: GunCatalog,
+): SpaceFitFinding[] {
+  const row = spaceMountRow(typeof m.mount === "string" ? m.mount : "", guns);
+  if (!row) return [];
+  const faults: SpaceFitFinding[] = [];
+  const fault = (code: string, message: string): void => {
+    faults.push({ severity: "error", code, message });
+  };
+  const modes = Array.isArray(m.modes) ? m.modes : [];
+  if (row.family === "laser") {
+    if (modes.length === 0 || m.mode === undefined) {
+      fault("INVALID_LASER_MODE", `Laser mount '${name}' must name its modes and its start mode.`);
+    } else if (
+      modes.some((x) => !row.laserModes.includes(x)) ||
+      new Set(modes).size !== modes.length ||
+      !modes.includes(m.mode)
+    ) {
+      fault(
+        "INVALID_LASER_MODE",
+        `Laser mount '${name}' has modes [${modes.join(", ")}] and starts in '${String(m.mode)}'; its row works in [${row.laserModes.join(", ")}].`,
+      );
+    }
+    if (m.magazine !== undefined) {
+      fault("LASER_HAS_MAGAZINE", `Laser mount '${name}' keeps no magazine, but one is set.`);
+    }
+    return faults;
+  }
+  const cap = spaceMountMagazineCap(row.family);
+  if (typeof m.magazine !== "number") {
+    fault("MISSING_MAGAZINE", `Mount '${name}' must name its magazine.`);
+  } else if (m.magazine < 0 || m.magazine > cap) {
+    fault("MAGAZINE_OUT_OF_BOUNDS", `Mount '${name}' stows ${m.magazine}; the limit is 0 to ${cap}.`);
+  }
+  if (modes.length > 0 || m.mode !== undefined) {
+    fault("MODES_ON_NON_LASER", `Mount '${name}' is not a laser, so it has no modes.`);
+  }
+  return faults;
+}
+
 /**
  * Analyze a `space_fit` entry definition for torpedo salvo screen coverage,
  * point-defense/torpedo/spinal magazine endurance, and 6-DOF RCS damping ratios.
  */
-export function analyzeSpaceFit(def: JsonValue | null): SpaceFitAuditReport {
+export function analyzeSpaceFit(
+  def: JsonValue | null,
+  guns: GunCatalog = SHIPPED_GUNS,
+): SpaceFitAuditReport {
   const obj = asRecord(def);
   const mounts = Array.isArray(obj.mounts) ? obj.mounts : [];
   const decoys = typeof obj.decoys === "number" ? obj.decoys : 0;
@@ -87,54 +166,44 @@ export function analyzeSpaceFit(def: JsonValue | null): SpaceFitAuditReport {
       }
     }
 
-    if (ref.includes("laser")) {
-      const declaredModes = Array.isArray(m.modes)
-        ? m.modes.filter((x): x is string => typeof x === "string")
-        : [];
-      const validMode =
-        (mode === "defence" || mode === "offence") &&
-        (declaredModes.length === 0 || declaredModes.includes(mode));
-      if (!validMode) {
-        findings.push({
-          severity: "error",
-          code: "INVALID_LASER_MODE",
-          message: `Laser mount '${id || ref}' has invalid mode '${mode}'.`,
-        });
-      }
+    findings.push(...slotLoaderFaults(m, id || ref, guns));
+
+    const family = spaceMountRow(ref, guns)?.family;
+    if (family === "laser") {
       if (mode === "defence") defenseLasers += 1;
       else offenseLasers += 1;
-    } else if (ref.includes("rotary_pd")) {
+    } else if (family === "point_defence") {
       rotaryPds += 1;
       totalPdcRounds += Math.max(0, mag);
-      if (mag <= 0) {
+      if (m.magazine === 0) {
         findings.push({
-          severity: "error",
+          severity: "warning",
           code: "EMPTY_WEAPON_MAGAZINE",
           message: `Rotary mount '${id || ref}' has an empty magazine (${mag} rounds).`,
         });
-      } else if (mag < 1000) {
+      } else if (mag > 0 && mag < 1000) {
         findings.push({
           severity: "warning",
           code: "LOW_PDC_MAGAZINE",
           message: `Rotary mount '${id || ref}' carries only ${mag} rounds (< 1,000 recommended).`,
         });
       }
-    } else if (ref.includes("tubes")) {
+    } else if (family === "tubes") {
       torpedoTubes += 1;
       totalTorpRounds += Math.max(0, mag);
-      if (mag <= 0) {
+      if (m.magazine === 0) {
         findings.push({
-          severity: "error",
+          severity: "warning",
           code: "EMPTY_WEAPON_MAGAZINE",
           message: `Torpedo mount '${id || ref}' has an empty magazine (${mag} torpedoes).`,
         });
       }
-    } else if (ref.includes("spinal")) {
+    } else if (family === "spinal") {
       spinalGuns += 1;
       totalSpinalRounds += Math.max(0, mag);
-      if (mag <= 0) {
+      if (m.magazine === 0) {
         findings.push({
-          severity: "error",
+          severity: "warning",
           code: "EMPTY_WEAPON_MAGAZINE",
           message: `Spinal mount '${id || ref}' has an empty magazine (${mag} rounds).`,
         });
@@ -175,18 +244,11 @@ export function analyzeSpaceFit(def: JsonValue | null): SpaceFitAuditReport {
     typeof rcs.roll_rate_mdeg_s_per_frame === "number"
       ? rcs.roll_rate_mdeg_s_per_frame
       : 240;
-  const kgPerPulse =
-    typeof rcs.kg_per_pulse_batch === "number" ? rcs.kg_per_pulse_batch : null;
-  if (
-    transDv <= 0 ||
-    attRate <= 0 ||
-    rollRate <= 0 ||
-    (kgPerPulse !== null && kgPerPulse <= 0)
-  ) {
+  if (RCS_FIELDS.some((field) => rcsFieldRefused(rcs, field))) {
     findings.push({
       severity: "error",
       code: "NON_POSITIVE_RCS_RATE",
-      message: "Thruster authority rates and pulse propellant mass must all be positive.",
+      message: `Thruster rates and pulse propellant mass must each lie in 1 to ${MAX_RCS}.`,
     });
   }
   const dampTrans =
@@ -292,6 +354,7 @@ export function flipDualModeLaserPosture(
   doc: JsonValue,
   entryId: string,
   targetMode: "defence" | "offence",
+  guns: GunCatalog = SHIPPED_GUNS,
 ): JsonValue {
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = asRecord(next.entries);
@@ -307,7 +370,7 @@ export function flipDualModeLaserPosture(
       ? m.modes.filter((x): x is string => typeof x === "string")
       : [];
     const supportsTarget = declaredModes.length === 0 || declaredModes.includes(targetMode);
-    if (ref.includes("laser") && supportsTarget && curMode !== targetMode) {
+    if (spaceMountRow(ref, guns)?.family === "laser" && supportsTarget && curMode !== targetMode) {
       m.mode = targetMode;
       mounts[i] = m;
       break;
@@ -321,128 +384,44 @@ export function flipDualModeLaserPosture(
 }
 
 /**
- * 1-click space-fit healer: deduplicates mount IDs, fixes invalid laser modes,
- * tops up empty/low kinetic magazines, restores decoys when zero, and repairs
- * non-positive RCS rates + unbalanced damping ratios.
+ * Mend what the loader refuses in one space fit, and nothing else (Q-53-21): slot ids, laser
+ * modes, magazines and thruster rates out of bounds. Screening, decoys, thin magazines and
+ * damping are design, so the audit reports them and this leaves them alone.
  */
 export function repairSpaceFit(
   doc: JsonValue,
   entryId: string,
+  guns: GunCatalog = SHIPPED_GUNS,
 ): { doc: JsonValue; fixedCount: number } {
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(next.entries);
-  const entry = asRecord(entries[entryId]);
-  const def = asRecord(entry.def);
+  const def = asRecord(asRecord(asRecord(next.entries)[entryId]).def);
   if (Object.keys(def).length === 0) return { doc, fixedCount: 0 };
 
   let fixedCount = 0;
-  const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
-  const seen = new Set<string>();
-  for (let i = 0; i < mounts.length; i++) {
-    const m = { ...asRecord(mounts[i]) };
-    const rawId = typeof m.id === "string" ? m.id : "";
-    const ref = typeof m.mount === "string" ? m.mount : "";
-    if (rawId) {
-      if (seen.has(rawId)) {
-        let suffix = 2;
-        let cand = `${rawId}_${suffix}`;
-        while (seen.has(cand)) {
-          suffix++;
-          cand = `${rawId}_${suffix}`;
-        }
-        m.id = cand;
-        seen.add(cand);
-        fixedCount++;
-      } else {
-        seen.add(rawId);
+  if (Array.isArray(def.mounts)) {
+    const mounts = def.mounts.map(asRecord);
+    const allIds = new Set(mounts.map((m) => String(m.id ?? "")));
+    const earlier = new Set<string>();
+    def.mounts = mounts.map((m) => {
+      const repeated = earlier.has(String(m.id ?? "").trim());
+      const fixed = sanitizeSpaceFitMount(m, repeated ? allIds : earlier, guns);
+      for (const key of ["id", "mount", "magazine", "modes", "mode"]) {
+        if (JSON.stringify(fixed[key]) !== JSON.stringify(m[key])) fixedCount++;
       }
-    }
-
-    if (ref.includes("laser")) {
-      const mode = typeof m.mode === "string" ? m.mode : "offence";
-      const declared = Array.isArray(m.modes)
-        ? m.modes.filter((x): x is string => typeof x === "string")
-        : [];
-      const valid =
-        (mode === "defence" || mode === "offence") &&
-        (declared.length === 0 || declared.includes(mode));
-      if (!valid) {
-        const pick =
-          declared.find((x) => x === "defence" || x === "offence") ?? "defence";
-        m.mode = pick;
-        fixedCount++;
-      }
-    } else if (ref.includes("rotary_pd")) {
-      const mag = typeof m.magazine === "number" ? m.magazine : 0;
-      if (mag < 1000) {
-        m.magazine = 2000;
-        fixedCount++;
-      }
-    } else if (ref.includes("tubes")) {
-      const mag = typeof m.magazine === "number" ? m.magazine : 0;
-      if (mag <= 0) {
-        m.magazine = 8;
-        fixedCount++;
-      }
-    } else if (ref.includes("spinal")) {
-      const mag = typeof m.magazine === "number" ? m.magazine : 0;
-      if (mag <= 0) {
-        m.magazine = 20;
-        fixedCount++;
-      }
-    }
-    mounts[i] = m;
+      earlier.add(String(fixed.id));
+      allIds.add(String(fixed.id));
+      return fixed;
+    });
   }
-  def.mounts = mounts;
 
-  const decoys = typeof def.decoys === "number" ? def.decoys : 0;
-  if (decoys <= 0) {
-    def.decoys = 4;
+  const rcs = asRecord(def.rcs);
+  for (const field of RCS_FIELDS) {
+    if (!rcsFieldRefused(rcs, field)) continue;
+    const val = typeof rcs[field] === "number" ? rcs[field] : 1;
+    rcs[field] = Math.max(1, Math.min(MAX_RCS, val));
     fixedCount++;
   }
 
-  const rcs = { ...asRecord(def.rcs) };
-  if (Object.keys(rcs).length > 0) {
-    if (typeof rcs.trans_dv_mmps_per_frame !== "number" || rcs.trans_dv_mmps_per_frame <= 0) {
-      rcs.trans_dv_mmps_per_frame = 40;
-      fixedCount++;
-    }
-    if (
-      typeof rcs.attitude_rate_mdeg_s_per_frame !== "number" ||
-      rcs.attitude_rate_mdeg_s_per_frame <= 0
-    ) {
-      rcs.attitude_rate_mdeg_s_per_frame = 200;
-      fixedCount++;
-    }
-    if (
-      typeof rcs.roll_rate_mdeg_s_per_frame !== "number" ||
-      rcs.roll_rate_mdeg_s_per_frame <= 0
-    ) {
-      rcs.roll_rate_mdeg_s_per_frame = 240;
-      fixedCount++;
-    }
-    if (typeof rcs.kg_per_pulse_batch === "number" && rcs.kg_per_pulse_batch <= 0) {
-      rcs.kg_per_pulse_batch = 15;
-      fixedCount++;
-    }
-    const transDv = Number(rcs.trans_dv_mmps_per_frame);
-    const attRate = Number(rcs.attitude_rate_mdeg_s_per_frame);
-    const rollRate = Number(rcs.roll_rate_mdeg_s_per_frame);
-    const tPct = ratioPct(Number(rcs.damp_trans_mmps_per_frame ?? 0), transDv);
-    const aPct = ratioPct(Number(rcs.damp_attitude_mdeg_s_per_frame ?? 0), attRate);
-    const rPct = ratioPct(Number(rcs.damp_roll_mdeg_s_per_frame ?? 0), rollRate);
-    if (tPct < 35 || tPct > 75 || aPct < 35 || aPct > 75 || rPct < 35 || rPct > 75) {
-      rcs.damp_trans_mmps_per_frame = Math.max(1, Math.round(transDv * 0.5));
-      rcs.damp_attitude_mdeg_s_per_frame = Math.max(1, Math.round(attRate * 0.5));
-      rcs.damp_roll_mdeg_s_per_frame = Math.max(1, Math.round(rollRate * 0.5));
-      fixedCount++;
-    }
-    def.rcs = rcs;
-  }
-
-  entry.def = def;
-  entries[entryId] = entry;
-  next.entries = entries;
   return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }
 
@@ -623,9 +602,10 @@ export function simulateSalvoInterception(
   def: JsonValue | null,
   incomingTorpedoes = 2,
   useDecoy = false,
+  guns: GunCatalog = SHIPPED_GUNS,
 ): SalvoInterceptionReport {
   const incoming = Math.max(1, Math.min(16, Math.round(incomingTorpedoes)));
-  const audit = analyzeSpaceFit(def);
+  const audit = analyzeSpaceFit(def, guns);
   let rem = incoming;
   const decoyDiverted = useDecoy && audit.decoys > 0 ? Math.min(1, rem) : 0;
   rem -= decoyDiverted;
@@ -654,19 +634,10 @@ export function simulateSalvoInterception(
 }
 
 // =========================================================================
-// Space Fit Fleet Readiness Scorecard & 1-Click 6-Stage Pack Healer (PR 201)
+// Space Fit Fleet Readiness Scorecard & Pack Healer (PR 201)
 // =========================================================================
 
 export const CANONICAL_SPACE_MOUNTS_PACK_ID = "tacsim.pack.space_mounts";
-
-export const CANONICAL_SPACE_MOUNT_IDS: ReadonlyArray<string> = [
-  "tacsim.space_mount.rotary_pd",
-  "tacsim.space_mount.spinal_gun",
-  "tacsim.space_mount.spinal_gun_slow",
-  "tacsim.space_mount.turret_laser",
-  "tacsim.space_mount.turret_laser_short",
-  "tacsim.space_mount.twin_tubes",
-];
 
 export type SpaceFitReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
@@ -708,8 +679,6 @@ export interface SpaceFitPackHealResult {
   repairedMountRefs: number;
   repairedUnitRefs: number;
   repairedFitFields: number;
-  screenedHulls: number;
-  synthesizedFits: number;
   pinnedManifestRequires: number;
   totalActions: number;
   scoreBefore: number;
@@ -782,24 +751,6 @@ function inferCanonicalSpaceMountRef(mountId: string, rawRef: string): string {
   return "tacsim.space_mount.rotary_pd";
 }
 
-function pickSpaceFitPresetForUnit(unitId: string, unitClass?: string): SpaceFitPresetId {
-  const id = unitId.toLowerCase();
-  const cls = (unitClass ?? "").toLowerCase();
-  if (id.includes("halcyon") || id.includes("cruiser")) return "halcyon_cruiser";
-  if (id.includes("raider")) return "raider_heavy";
-  if (
-    id.includes("corvette") ||
-    id.includes("frigate") ||
-    id.includes("destroyer") ||
-    id.includes("escort") ||
-    id.includes("picket") ||
-    cls === "capital"
-  ) {
-    return "corvette_escort";
-  }
-  return "dray_hauler";
-}
-
 function resolveCanonicalShipUnitId(
   fitId: string,
   knownUnits: Set<string>,
@@ -832,12 +783,15 @@ function resolveCanonicalShipUnitId(
   return "tacsim.unit.dray";
 }
 
-function buildSpaceFitEntrySlug(unitId: string): string {
-  const stripped = unitId.startsWith("tacsim.unit.")
-    ? unitId.slice("tacsim.unit.".length)
-    : unitId;
-  const cleaned = stripped.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
-  return cleaned.length > 0 ? cleaned : "ship";
+/** `knownUnits` are the server's; without them no hull is called unknown. */
+function isUnknownUnitRef(
+  unitRef: string,
+  knownUnits: ReadonlySet<string>,
+  guns: GunCatalog,
+  mayMiss: boolean,
+): boolean {
+  if (!unitRef) return true;
+  return knownUnits.size > 0 && !mayMiss && !knownUnits.has(unitRef) && !guns.units.has(unitRef);
 }
 
 /**
@@ -848,18 +802,14 @@ function buildSpaceFitEntrySlug(unitId: string): string {
 export function analyzeSpaceFitPackReadiness(
   doc: JsonValue | null,
   unitsCatalog: ReadonlyArray<SpaceFitUnitRef> = [],
-  knownMountIds: ReadonlyArray<string> = [],
+  guns: GunCatalog = SHIPPED_GUNS,
 ): SpaceFitPackReadinessReport {
   const obj = asRecord(doc);
   const entries = asRecord(obj.entries);
   const manifest = asRecord(obj.manifest);
   const hasManifest = Object.keys(manifest).length > 0;
   const manifestId = typeof manifest.id === "string" ? manifest.id : "";
-
-  const validMounts = new Set<string>(CANONICAL_SPACE_MOUNT_IDS);
-  for (const m of knownMountIds) {
-    if (typeof m === "string" && m.trim().length > 0) validMounts.add(m.trim());
-  }
+  const mayMiss = mayMissReferences(doc, guns);
 
   const knownUnits = new Set<string>();
   const eligibleMap = new Map<string, SpaceFitUnitRef>();
@@ -894,7 +844,7 @@ export function analyzeSpaceFitPackReadiness(
   for (const fitId of fitIds) {
     const entry = asRecord(entries[fitId]);
     const def = asRecord(entry.def);
-    const fitRep = analyzeSpaceFit(def as JsonValue);
+    const fitRep = analyzeSpaceFit(def as JsonValue, guns);
 
     if (fitRep.screenRating === "warship") warshipCount++;
     else if (fitRep.screenRating === "hauler") haulerCount++;
@@ -912,7 +862,7 @@ export function analyzeSpaceFitPackReadiness(
     }
 
     const unitRef = typeof def.unit === "string" ? def.unit.trim() : "";
-    if (!unitRef || (knownUnits.size > 0 && !knownUnits.has(unitRef))) {
+    if (isUnknownUnitRef(unitRef, knownUnits, guns, mayMiss)) {
       unknownUnitRefFitIds.push(fitId);
       totalErrors++;
     } else {
@@ -927,7 +877,7 @@ export function analyzeSpaceFitPackReadiness(
       if (mRef.startsWith("tacsim.space_mount.")) {
         usesCanonicalSpaceMounts = true;
       }
-      if (!mRef || !validMounts.has(mRef)) {
+      if (!mRef || (!mayMiss && !guns.mounts.has(mRef))) {
         unknownMountRefCount++;
         totalErrors++;
         fitHasUnknownMount = true;
@@ -944,8 +894,8 @@ export function analyzeSpaceFitPackReadiness(
     if (coveredUnits.has(uid)) {
       coveredShipUnitCount++;
     } else {
+      // Shown, not scored: one pack cannot see the fits that other packs hold.
       uncoveredShipUnitIds.push(uid);
-      totalWarnings++;
     }
   }
 
@@ -971,14 +921,11 @@ export function analyzeSpaceFitPackReadiness(
   const grade = spaceFitGradeFromScore(readinessScore);
   const readyForRelease =
     fitCount > 0 && totalErrors === 0 && totalWarnings === 0 && readinessScore >= 90;
-  const autoFixableCount =
-    fitCount > 0 || uncoveredShipUnitIds.length > 0 ? totalErrors + totalWarnings : 0;
+  const autoFixableCount = totalErrors + (missingSpaceMountsRequire ? 1 : 0);
 
   let nextPriorityAction: string;
-  if (fitCount === 0 && uncoveredShipUnitIds.length === 0) {
+  if (fitCount === 0) {
     nextPriorityAction = "Add a space_fit entry or apply a hull loadout preset.";
-  } else if (fitCount === 0 && uncoveredShipUnitIds.length > 0) {
-    nextPriorityAction = `Synthesize space fits for ${uncoveredShipUnitIds.length} uncovered ship hull(s).`;
   } else if (unknownMountRefCount > 0) {
     nextPriorityAction = `Repair ${unknownMountRefCount} dangling space mount reference(s) across ${unknownMountFitIds.length} fit(s).`;
   } else if (unknownUnitRefFitIds.length > 0) {
@@ -989,8 +936,6 @@ export function analyzeSpaceFitPackReadiness(
     nextPriorityAction = `Screen ${unscreenedCount} unscreened hull(s) to at least 1.0 torp/salvo capacity.`;
   } else if (unbalancedRcsFitIds.length > 0) {
     nextPriorityAction = `Balance 6-DOF RCS damping ratios on ${unbalancedRcsFitIds.length} fit(s).`;
-  } else if (uncoveredShipUnitIds.length > 0) {
-    nextPriorityAction = `Add canonical space fits for ${uncoveredShipUnitIds.length} uncovered ship hull(s).`;
   } else if (missingSpaceMountsRequire) {
     nextPriorityAction = "Pin tacsim.pack.space_mounts in manifest.requires.";
   } else if (totalWarnings > 0) {
@@ -1026,20 +971,18 @@ export function analyzeSpaceFitPackReadiness(
 }
 
 /**
- * 1-click idempotent 6-stage space-fit fleet healer:
- * 1. Repairs dangling `mounts[*].mount` refs to canonical `tacsim.space_mount.*`.
- * 2. Rebinds empty/unknown `def.unit` refs to valid ship units.
- * 3. Runs `repairSpaceFit` on every fit (IDs, laser modes, magazines, decoys, RCS).
- * 4. Screens any `UNSCREENED_HULL` fit to >= 1.0 torp/salvo (flips dual-mode laser or adds rotary PD).
- * 5. Synthesizes canonical `space_fit` entries for uncovered eligible ship hulls.
- * 6. Pins `tacsim.pack.space_mounts` in `manifest.requires` when missing.
+ * Mend what the loader refuses in a pack of space fits, and nothing else (Q-53-21):
+ * 1. `mounts[*].mount` refs that no known pack declares.
+ * 2. Empty or unknown `def.unit` refs.
+ * 3. `repairSpaceFit` on every fit.
+ * 4. The `tacsim.pack.space_mounts` pin in `manifest.requires` when it is missing.
  */
 export function healSpaceFitPack(
   doc: JsonValue,
   unitsCatalog: ReadonlyArray<SpaceFitUnitRef> = [],
-  knownMountIds: ReadonlyArray<string> = [],
+  guns: GunCatalog = SHIPPED_GUNS,
 ): SpaceFitPackHealResult {
-  const before = analyzeSpaceFitPackReadiness(doc, unitsCatalog, knownMountIds);
+  const before = analyzeSpaceFitPackReadiness(doc, unitsCatalog, guns);
   if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
     return {
       doc,
@@ -1047,8 +990,6 @@ export function healSpaceFitPack(
       repairedMountRefs: 0,
       repairedUnitRefs: 0,
       repairedFitFields: 0,
-      screenedHulls: 0,
-      synthesizedFits: 0,
       pinnedManifestRequires: 0,
       totalActions: 0,
       scoreBefore: before.readinessScore,
@@ -1057,11 +998,6 @@ export function healSpaceFitPack(
       gradeAfter: before.grade,
       summary: "No space-fit document available to heal.",
     };
-  }
-
-  const validMounts = new Set<string>(CANONICAL_SPACE_MOUNT_IDS);
-  for (const m of knownMountIds) {
-    if (typeof m === "string" && m.trim().length > 0) validMounts.add(m.trim());
   }
 
   const knownUnits = new Set<string>();
@@ -1075,6 +1011,7 @@ export function healSpaceFitPack(
       eligibleMap.set(uid, u);
     }
   }
+  const mayMiss = mayMissReferences(doc, guns);
   const sortedKnownUnits = Array.from(knownUnits).sort(ordinalCompare);
   const eligibleShipUnitIds = Array.from(eligibleMap.keys()).sort(ordinalCompare);
 
@@ -1089,8 +1026,6 @@ export function healSpaceFitPack(
   let repairedMountRefs = 0;
   let repairedUnitRefs = 0;
   let repairedFitFields = 0;
-  let screenedHulls = 0;
-  let synthesizedFits = 0;
   let pinnedManifestRequires = 0;
 
   // Stage 1: Repair dangling mounts[*].mount refs
@@ -1102,21 +1037,8 @@ export function healSpaceFitPack(
         const m = { ...asRecord(def.mounts[i]) };
         const mId = typeof m.id === "string" ? m.id : "";
         const mRef = typeof m.mount === "string" ? m.mount.trim() : "";
-        if (!mRef || !validMounts.has(mRef)) {
-          const canonical = inferCanonicalSpaceMountRef(mId, mRef);
-          m.mount = canonical;
-          if (canonical.includes("laser")) {
-            const declared = Array.isArray(m.modes)
-              ? m.modes.filter((x): x is string => typeof x === "string")
-              : [];
-            if (declared.length === 0) {
-              m.modes = ["offence", "defence"];
-            }
-            const curMode = typeof m.mode === "string" ? m.mode : "";
-            if (curMode !== "defence" && curMode !== "offence") {
-              m.mode = "defence";
-            }
-          }
+        if (!mRef || (!mayMiss && !guns.mounts.has(mRef))) {
+          m.mount = inferCanonicalSpaceMountRef(mId, mRef);
           def.mounts[i] = m;
           repairedMountRefs++;
         }
@@ -1131,7 +1053,7 @@ export function healSpaceFitPack(
     const entry = asRecord(entriesObj[fitId]);
     const def = asRecord(entry.def);
     const unitRef = typeof def.unit === "string" ? def.unit.trim() : "";
-    if (!unitRef || (knownUnits.size > 0 && !knownUnits.has(unitRef))) {
+    if (isUnknownUnitRef(unitRef, knownUnits, guns, mayMiss)) {
       def.unit = resolveCanonicalShipUnitId(
         fitId,
         knownUnits,
@@ -1146,100 +1068,20 @@ export function healSpaceFitPack(
 
   // Stage 3: Run repairSpaceFit on every existing space_fit
   for (const fitId of existingFitIds) {
-    const res = repairSpaceFit(workingDoc as JsonValue, fitId);
+    const res = repairSpaceFit(workingDoc as JsonValue, fitId, guns);
     if (res.fixedCount > 0) {
       workingDoc = res.doc as Record<string, unknown>;
       repairedFitFields += res.fixedCount;
     }
   }
 
-  // Stage 4: Screen any UNSCREENED_HULL fits to >= 1.0 torp/salvo
-  const entriesAfterRepair = asRecord(workingDoc.entries);
-  for (const fitId of existingFitIds) {
-    const entry = asRecord(entriesAfterRepair[fitId]);
-    const def = asRecord(entry.def);
-    let fitRep = analyzeSpaceFit(def as JsonValue);
-    if (fitRep.screenRating !== "unscreened") continue;
-
-    // Try flipping one eligible dual-mode laser to defence first
-    const flipped = flipDualModeLaserPosture(workingDoc as JsonValue, fitId, "defence");
-    const flippedDef = asRecord(asRecord(asRecord(flipped).entries)[fitId]).def as JsonValue;
-    const flippedRep = analyzeSpaceFit(flippedDef);
-    if (flippedRep.screenCapacity > fitRep.screenCapacity) {
-      workingDoc = flipped as Record<string, unknown>;
-      fitRep = flippedRep;
-    }
-
-    const curEntries = asRecord(workingDoc.entries);
-    const curEntry = asRecord(curEntries[fitId]);
-    const curDef = asRecord(curEntry.def);
-    const mounts = Array.isArray(curDef.mounts) ? [...curDef.mounts] : [];
-    const seenIds = new Set<string>();
-    for (const rawM of mounts) {
-      const id = typeof asRecord(rawM).id === "string" ? String(asRecord(rawM).id) : "";
-      if (id) seenIds.add(id);
-    }
-
-    const preferredPdcIds = ["pdc_dorsal", "pdc_ventral", "pdc_port", "pdc_stbd"];
-    while (fitRep.screenCapacity < 1.0) {
-      let nextId = preferredPdcIds.find((cand) => !seenIds.has(cand));
-      if (!nextId) {
-        let idx = 1;
-        while (seenIds.has(`pdc_${idx}`)) idx++;
-        nextId = `pdc_${idx}`;
-      }
-      seenIds.add(nextId);
-      mounts.push({
-        id: nextId,
-        mount: "tacsim.space_mount.rotary_pd",
-        magazine: 2000,
-      });
-      curDef.mounts = mounts;
-      fitRep = analyzeSpaceFit(curDef as JsonValue);
-    }
-    curDef.mounts = mounts;
-    curEntry.def = curDef;
-    curEntries[fitId] = curEntry;
-    workingDoc.entries = curEntries;
-    screenedHulls++;
-  }
-
-  // Stage 5: Synthesize canonical space_fit entries for uncovered eligible ship hulls
-  const entriesForSynth = asRecord(workingDoc.entries);
-  const coveredUnits = new Set<string>();
-  for (const key of Object.keys(entriesForSynth)) {
-    const entry = asRecord(entriesForSynth[key]);
-    if (entry.kind !== "space_fit") continue;
-    const unitRef = typeof asRecord(entry.def).unit === "string" ? String(asRecord(entry.def).unit).trim() : "";
-    if (unitRef) coveredUnits.add(unitRef);
-  }
-  for (const uid of eligibleShipUnitIds) {
-    if (coveredUnits.has(uid)) continue;
-    const u = eligibleMap.get(uid)!;
-    const presetId = pickSpaceFitPresetForUnit(uid, u.class);
-    const synthDef = buildSpaceFitPresetDef(presetId);
-    synthDef.unit = uid;
-    synthDef.label = u.label && u.label.trim().length > 0 ? u.label.trim() : uid;
-
-    const baseId = `tacsim.space_fit.${buildSpaceFitEntrySlug(uid)}`;
-    let newId = baseId;
-    let suffix = 2;
-    while (Object.prototype.hasOwnProperty.call(entriesForSynth, newId)) {
-      newId = `${baseId}_${suffix}`;
-      suffix++;
-    }
-    entriesForSynth[newId] = { kind: "space_fit", def: synthDef };
-    coveredUnits.add(uid);
-    synthesizedFits++;
-  }
-  workingDoc.entries = entriesForSynth;
-
-  // Stage 6: Pin tacsim.pack.space_mounts in manifest.requires if missing
+  // Stage 4: Pin tacsim.pack.space_mounts in manifest.requires if missing
   const manifestObj = asRecord(workingDoc.manifest);
+  const fittedEntries = asRecord(workingDoc.entries);
   if (Object.keys(manifestObj).length > 0 && !docHasSpaceMountsRequire(workingDoc)) {
     let usesCanonicalMounts = false;
-    for (const key of Object.keys(entriesForSynth)) {
-      const entry = asRecord(entriesForSynth[key]);
+    for (const key of Object.keys(fittedEntries)) {
+      const entry = asRecord(fittedEntries[key]);
       if (entry.kind !== "space_fit") continue;
       const mounts = Array.isArray(asRecord(entry.def).mounts)
         ? (asRecord(entry.def).mounts as unknown[])
@@ -1266,14 +1108,12 @@ export function healSpaceFitPack(
     repairedMountRefs +
     repairedUnitRefs +
     repairedFitFields +
-    screenedHulls +
-    synthesizedFits +
     pinnedManifestRequires;
   const changed = totalActions > 0;
   const outDoc = changed ? (workingDoc as JsonValue) : doc;
-  const after = analyzeSpaceFitPackReadiness(outDoc, unitsCatalog, knownMountIds);
+  const after = analyzeSpaceFitPackReadiness(outDoc, unitsCatalog, guns);
   const summary = changed
-    ? `Healed space fit fleet pack (${totalActions} action(s): ${repairedMountRefs} mount ref(s), ${repairedUnitRefs} unit ref(s), ${repairedFitFields} fit field(s), ${screenedHulls} screened hull(s), ${synthesizedFits} synthesized fit(s), ${pinnedManifestRequires} manifest pin(s); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
+    ? `Healed space fit fleet pack (${totalActions} action(s): ${repairedMountRefs} mount ref(s), ${repairedUnitRefs} unit ref(s), ${repairedFitFields} fit field(s), ${pinnedManifestRequires} manifest pin(s); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
     : `Space fit fleet pack already clean (${after.readinessScore}% Grade ${after.grade}).`;
 
   return {
@@ -1282,8 +1122,6 @@ export function healSpaceFitPack(
     repairedMountRefs,
     repairedUnitRefs,
     repairedFitFields,
-    screenedHulls,
-    synthesizedFits,
     pinnedManifestRequires,
     totalActions,
     scoreBefore: before.readinessScore,
@@ -1445,6 +1283,7 @@ export function isSpaceMountPackDoc(doc: JsonValue | null | undefined): boolean 
  */
 export function auditCatalogSpaceOrdnanceSuite(
   inputs: readonly SpaceOrdnanceCatalogPackInput[],
+  guns: GunCatalog = SHIPPED_GUNS,
 ): CatalogSpaceOrdnanceSuiteReport {
   interface PackStatus {
     packId: string;
@@ -1460,7 +1299,6 @@ export function auditCatalogSpaceOrdnanceSuite(
   const fitPackStatuses: PackStatus[] = [];
   const mountIdOwners = new Map<string, string[]>();
   const fitIdOwners = new Map<string, string[]>();
-  const mountDefById = new Map<string, { familyKind: SpaceMountBallisticsFamily; sustainedDpm: number }>();
   const mountUsageCount = new Map<string, number>();
   const mountRows: SpaceMountUsageRow[] = [];
   const fitRows: SpaceFitOrdnanceRow[] = [];
@@ -1526,10 +1364,6 @@ export function auditCatalogSpaceOrdnanceSuite(
       owners.push(vp.packId);
       mountIdOwners.set(mid, owners);
 
-      if (!mountDefById.has(mid)) {
-        mountDefById.set(mid, { familyKind: bal.familyKind, sustainedDpm: bal.sustainedDpm });
-      }
-
       mountRows.push({
         packId: vp.packId,
         mountId: mid,
@@ -1546,8 +1380,11 @@ export function auditCatalogSpaceOrdnanceSuite(
     }
   }
 
-  const liveMountIds = Array.from(mountDefById.keys()).sort(cmpOrdinalSpace);
-  const hasMountCatalog = mountRows.length > 0;
+  const suiteGuns = layGunCatalog(validPacks.map((vp) => vp.doc), guns);
+  const mountFigures = (mountRef: string) => {
+    const row = suiteGuns.mounts.get(mountRef);
+    return row ? analyzeSpaceMountBallistics(row.def as JsonValue) : null;
+  };
 
   let totalSlotCount = 0;
   let resolvedSlotCount = 0;
@@ -1557,7 +1394,8 @@ export function auditCatalogSpaceOrdnanceSuite(
   for (let idx = 0; idx < validPacks.length; idx++) {
     const vp = validPacks[idx]!;
     if (!vp.hasFits) continue;
-    const fPack = analyzeSpaceFitPackReadiness(vp.doc, [], liveMountIds);
+    const fPack = analyzeSpaceFitPackReadiness(vp.doc, [], suiteGuns);
+    const mayMiss = mayMissReferences(vp.doc, suiteGuns);
     fitPackStatuses.push({
       packId: vp.packId,
       kind: "fit",
@@ -1580,7 +1418,7 @@ export function auditCatalogSpaceOrdnanceSuite(
     for (const fid of fIds) {
       const def = asRecord(entries[fid]).def as JsonValue;
       const defObj = asRecord(def);
-      const fitAudit = analyzeSpaceFit(def);
+      const fitAudit = analyzeSpaceFit(def, suiteGuns);
       const rawLabel = typeof defObj.label === "string" ? defObj.label.trim() : "";
       const label = rawLabel || fid;
       const unitId = typeof defObj.unit === "string" ? defObj.unit.trim() : "";
@@ -1601,10 +1439,10 @@ export function auditCatalogSpaceOrdnanceSuite(
         const mountRef = typeof slot.mount === "string" ? slot.mount.trim() : "";
         totalSlotCount += 1;
 
-        if (!hasMountCatalog) continue;
-
-        const mInfo = mountDefById.get(mountRef);
+        const mInfo = mountFigures(mountRef);
         if (!mInfo) {
+          // A pack that nobody here has read may hold it, so it is not checked.
+          if (mountRef && mayMiss) continue;
           fitUnresolved += 1;
           unresolvedSlotCount += 1;
           slotFindings.push({
@@ -1802,14 +1640,7 @@ export function auditCatalogSpaceOrdnanceSuite(
       if (cf) findings.push(...cf);
     }
 
-    if (totalFits > 0 && totalMounts === 0) {
-      findings.push({
-        severity: "warning",
-        code: "MISSING_FIT_OR_MOUNT_HALF",
-        targetId: "mounts",
-        message: "Space fit packs were supplied without any space_mount catalog; stage mounts.json to cross-verify weapon slots.",
-      });
-    } else if (totalMounts > 0 && totalFits === 0) {
+    if (totalMounts > 0 && totalFits === 0) {
       findings.push({
         severity: "warning",
         code: "MISSING_FIT_OR_MOUNT_HALF",

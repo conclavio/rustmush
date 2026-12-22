@@ -1,6 +1,14 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { auditFleetRosterCoverage, buildFleetBalanceReport, exportFleetBalanceMarkdown } from "./fleet-balance";
-import { extractUnitShipModel } from "./unit-ship-editor";
+import {
+  auditFleetClassTiers,
+  auditFleetRosterCoverage,
+  buildFleetBalanceReport,
+  exportFleetBalanceMarkdown,
+} from "./fleet-balance";
+import { extractUnitShipModel, unitCatalogRow } from "./unit-ship-editor";
+import type { JsonValue } from "../proto";
 import type { UnitCatalogEntry } from "./store";
 
 const CATALOG_UNITS: UnitCatalogEntry[] = [
@@ -105,4 +113,43 @@ describe("fleet-balance", () => {
     ]);
     expect(cov.summary).toContain("2/6 roles (33%)");
   });
+
+  it("wants a dry mass from ships and vehicles only, and guns from none that are unarmed by design", () => {
+    const row = (id: string, unitClass: string, over: Partial<UnitCatalogEntry> = {}): UnitCatalogEntry => ({
+      ...CATALOG_UNITS[0]!,
+      unit_id: `tacsim.unit.${id}`,
+      class: unitClass,
+      weapon_count: 0,
+      dry_mass_t: 0,
+      ...over,
+    });
+    const errors = (rows: UnitCatalogEntry[]) =>
+      auditFleetRosterCoverage(buildFleetBalanceReport(rows, null))
+        .findings.filter((f) => f.severity === "error")
+        .map((f) => `${f.code} ${f.unitId}`);
+    expect(
+      errors([row("relay_station", "station"), row("drone_mk1", "drone"), row("conduct_carrier", "armour")]),
+    ).toEqual([]);
+    expect(errors([row("bare_tank", "armour"), row("tv_empty", "vehicle", { weapon_count: 1 })])).toEqual([
+      "UNARMED_COMBAT_UNIT tacsim.unit.bare_tank",
+      "ZERO_MASS_UNIT tacsim.unit.tv_empty",
+    ]);
+  });
+
+  it("judges the shipped biped against walkers, not tanks", () => {
+    const units = ["biped_mk1", "biped_mk2", "line_tank", "heavy_mk1"].map(
+      (id) =>
+        JSON.parse(
+          readFileSync(path.resolve(process.cwd(), `../crates/tacsim/content/units/${id}.json`), "utf8"),
+        ) as JsonValue,
+    );
+    const rows = units.map((doc) => {
+      const [id, entry] = Object.entries((doc as { entries: Record<string, { def: JsonValue }> }).entries)[0]!;
+      return unitCatalogRow("pack", "units/x.json", id, entry.def)!;
+    });
+    const audit = auditFleetClassTiers(buildFleetBalanceReport(rows, extractUnitShipModel(units[0]!)));
+    expect(audit.activeClass).toBe("walker");
+    expect(audit.activeVerdict).toBe("within_band");
+  });
+
 });

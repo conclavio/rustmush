@@ -61,16 +61,21 @@ fn get_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if let Some(l) = o.locks.get(&LockType::Basic)
         && !eval_lock(ctx.w, l, ctx.actor, MAX_LOCK_DEPTH)
     {
-        let fail =
-            attr_text(ctx.w, target, "fail").unwrap_or_else(|| "You can't pick that up.".into());
-        return Err(CmdError::msg(fail));
+        return Err(match attr_text(ctx.w, target, "fail") {
+            Some(theirs) => CmdError::PlayerText(theirs),
+            None => CmdError::msg("You can't pick that up."),
+        });
     }
     ctx.check_carry_attempt(ctx.actor, target, ctx.actor)
         .map_err(|r| CmdError::msg(r.to_plain_text()))?;
     ctx.w.move_to(target, ctx.actor)?;
     let name = display_name(ctx.w, target);
-    let succ = attr_text(ctx.w, target, "succ").unwrap_or_else(|| format!("You take {name}."));
-    ctx.out.info(ctx.actor, succ);
+    match attr_text(ctx.w, target, "succ") {
+        Some(theirs) => ctx
+            .out
+            .player_text_to_actor(ctx.actor, "system", "", &theirs, ""),
+        None => ctx.out.info(ctx.actor, format!("You take {name}.")),
+    }
     if let Some(loc) = my_loc {
         let osucc = attr_text(ctx.w, target, "osucc")
             .map_or_else(|| format!(" takes {name}."), |m| format!(" {m}"));
@@ -118,8 +123,12 @@ fn drop_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .map_err(|r| CmdError::msg(r.to_plain_text()))?;
     ctx.w.move_to(target, dest)?;
     let name = display_name(ctx.w, target);
-    let msg = attr_text(ctx.w, target, "drop").unwrap_or_else(|| format!("You drop {name}."));
-    ctx.out.info(ctx.actor, msg);
+    match attr_text(ctx.w, target, "drop") {
+        Some(theirs) => ctx
+            .out
+            .player_text_to_actor(ctx.actor, "system", "", &theirs, ""),
+        None => ctx.out.info(ctx.actor, format!("You drop {name}.")),
+    }
     let odrop = attr_text(ctx.w, target, "odrop")
         .map_or_else(|| format!(" drops {name}."), |m| format!(" {m}"));
     let text = RichText::new()

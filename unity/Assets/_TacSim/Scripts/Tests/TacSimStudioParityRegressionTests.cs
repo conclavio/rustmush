@@ -151,9 +151,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, arb.Count);
             Assert.AreEqual(3000L, arb[0].FullHoldProfitCr); // capped by intake=30 * (200-100)
             Assert.Less(arb[0].RouteDays, 10.0); // inter-body sky flip-burn (~5.8d), not base_s
-
-            var voy = TacSimCorridorVoyageModel.Simulate(doc, goods, "dray");
-            Assert.AreEqual(30, voy.BestLeg.UnitsLoaded); // capped by intake=30
         }
 
         [Test]

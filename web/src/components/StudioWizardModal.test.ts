@@ -108,30 +108,38 @@ describe("StudioWizardModal.svelte", () => {
     render(StudioWizardModal, { onGenerate, onClose: vi.fn() });
 
     expect(screen.getByLabelText("New Content Creation Wizard")).toBeTruthy();
+    expect(screen.getByText(/Publish the region first, then the station, then its cast/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
     expect(onGenerate).toHaveBeenCalledTimes(1);
     const res = onGenerate.mock.calls[0]![0];
+    expect(res.summary).toContain(
+      "region.vesta_outpost, neighborhood.vesta_outpost, tacsim.cast.vesta_outpost",
+    );
     expect(res.primary.repoPath).toContain("atlas/neighborhood.");
-    expect(res.companions).toHaveLength(1);
+    // B-203: the station brings its own ground, and does not stand on the Ceres Freeport's.
+    expect(res.companions).toHaveLength(2);
+    expect(res.primary.doc.entries.neighborhood.def.region).toBe("region.vesta_outpost");
   });
 
-  it("stages companion Region Biome pack when Region checkbox is checked and updates live pre-stage quality preview", async () => {
+  it("leaves out the companion Region Biome pack when the Region checkbox is cleared and updates live pre-stage quality preview", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, { onGenerate, onClose: vi.fn() });
+    // One deck: the wizard joins two with the `lift` mode, which the atlas refuses (53a, B-016).
+    await fireEvent.input(screen.getByLabelText(/Decks/), { target: { value: "1" } });
 
     const preview = screen.getByTestId("wizard-quality-preview");
     expect(preview.textContent).toContain("Grade A");
-    expect(preview.textContent).toContain("2/2 audited");
+    expect(preview.textContent).toContain("3/3 audited");
     expect(preview.textContent).toContain("Refs A");
 
     await fireEvent.click(screen.getByLabelText(/Region Biome pack/i));
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("3/3 audited");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("2/2 audited");
 
     await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
     expect(onGenerate).toHaveBeenCalledTimes(1);
     const res = onGenerate.mock.calls[0]![0];
-    expect(res.companions).toHaveLength(2);
-    expect(res.companions[1].repoPath).toContain("atlas/region.");
+    expect(res.companions).toHaveLength(1);
+    expect(res.companions[0].repoPath).toContain("cast/");
   });
 
   it("switches to Ship / Unit domain and generates a unit pack", async () => {
@@ -249,24 +257,56 @@ describe("StudioWizardModal.svelte", () => {
     expect(screen.getByTestId("storefront-bundle-economics-preview").textContent).toContain("Grade A 100%");
   });
 
-  it("switches to New Solar Corridor domain, displays Grade A 100% pre-stage preview, and stages lane pack (PR 237)", async () => {
-    const onGenerate = vi.fn();
+  it("B-019, B-021: offers no corridor and no raider wizard, and says why when one is asked for", async () => {
     render(StudioWizardModal, {
-      onGenerate,
+      initialDomain: "corridor",
+      onGenerate: vi.fn(),
       onClose: vi.fn(),
-      catalog: sampleCatalog(),
     });
+    expect(screen.queryByRole("button", { name: "New Solar Corridor" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New Raider Encounters" })).toBeNull();
+    expect(screen.getByTestId("wizard-unoffered").textContent).toContain("lane/ceres_phobos.json");
 
-    await fireEvent.click(screen.getByRole("button", { name: "New Solar Corridor" }));
-    expect(screen.getByLabelText("Corridor Archetype")).toBeTruthy();
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    await fireEvent.click(screen.getByRole("button", { name: "New Quest Pack" }));
+    expect(screen.queryByTestId("wizard-unoffered")).toBeNull();
+  });
 
-    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
-    expect(onGenerate).toHaveBeenCalledTimes(1);
-    const res = onGenerate.mock.calls[0]![0];
-    expect(res.primary.tab).toBe("corridor");
-    expect(res.primary.repoPath).toBe("lane/vesta_pallas_spur.json");
-    expect(res.primary.id).toBe("tacsim.lane.vesta_pallas_spur");
+  it("B-202: the preview is advice, and never says that a pack is ready", async () => {
+    render(StudioWizardModal, { onGenerate: vi.fn(), onClose: vi.fn(), catalog: sampleCatalog() });
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain(
+      "Advice only, not checked by the server",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Storefront Bundle (3 Files)" }));
+    expect(screen.getByTestId("storefront-bundle-economics-preview").textContent).toContain(
+      "Advice only, not checked by the server",
+    );
+  });
+
+  it("B-022: a quest looks at a detail that the chosen room has, and is blocked in a room with none", async () => {
+    const onGenerate = vi.fn();
+    const catalog = sampleCatalog();
+    catalog.stations[0]!.rooms.push({
+      id: "room.phobos_lounge",
+      name: "Phobos Lounge",
+      zone: "public",
+      tags: [],
+      details: ["tide clock", "bar"],
+    });
+    render(StudioWizardModal, { initialDomain: "quest", onGenerate, onClose: vi.fn(), catalog });
+
+    const room = screen.getByLabelText("Checkpoint Room ID") as HTMLInputElement;
+    const submit = screen.getByRole("button", { name: /Generate & Stage/i }) as HTMLButtonElement;
+    expect(room.value).toBe("room.phobos_lounge");
+    await fireEvent.click(submit);
+    const entries = onGenerate.mock.calls[0]![0].primary.doc.entries;
+    expect(entries["quest.freeport_dispatch_arrival"].def.checkpoints[0].detail).toBe("tide clock");
+
+    await fireEvent.input(room, { target: { value: "room.phobos_exchange" } });
+    expect(submit.disabled).toBe(true);
+    await fireEvent.change(screen.getByLabelText("Quest Arc Archetype"), {
+      target: { value: "trade_delivery" },
+    });
+    expect(submit.disabled).toBe(false);
   });
 
   it("switches to New Quest Pack domain, displays Grade A 100% pre-stage preview, and stages quests pack (PR 238)", async () => {
@@ -281,6 +321,10 @@ describe("StudioWizardModal.svelte", () => {
     expect(screen.getByLabelText("Quest Arc Archetype")).toBeTruthy();
     expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
 
+    // The catalog does not know this station, so the author names the detail.
+    await fireEvent.input(screen.getByLabelText("Station Pack ID"), {
+      target: { value: "neighborhood.ceres_freeport" },
+    });
     await fireEvent.change(screen.getByLabelText("Quest Arc Archetype"), {
       target: { value: "branching_choice_arc" },
     });
@@ -315,33 +359,6 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.primary.repoPath).toBe("arenas/dust_basin.json");
     expect(res.primary.id).toBe("tacsim.pack.dust_basin");
     expect(res.summary).toContain("6v6");
-  });
-
-  it("switches to New Raider Encounters domain, auto-populates live catalog port/units for Grade A 100% preview, and stages raiders pack (PR 245)", async () => {
-    const onGenerate = vi.fn();
-    render(StudioWizardModal, {
-      onGenerate,
-      onClose: vi.fn(),
-      catalog: sampleCatalog(),
-    });
-
-    await fireEvent.click(screen.getByRole("button", { name: "New Raider Encounters" }));
-    expect(screen.getByLabelText("Encounter Archetype")).toBeTruthy();
-    expect((screen.getByLabelText("Target Frontier Port ID") as HTMLInputElement).value).toBe("phobos_port");
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
-
-    await fireEvent.change(screen.getByLabelText("Encounter Archetype"), {
-      target: { value: "heavy_raider_gauntlet" },
-    });
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
-
-    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
-    expect(onGenerate).toHaveBeenCalledTimes(1);
-    const res = onGenerate.mock.calls[0]![0];
-    expect(res.primary.tab).toBe("components");
-    expect(res.primary.repoPath).toBe("field/belt_raiders.json");
-    expect(res.primary.id).toBe("tacsim.field.belt_raiders");
-    expect(res.summary).toContain("3 waves, 13 hulls");
   });
 
   it("switches to New Cast Pack domain, pre-fills live catalog station/rooms for Grade A 100% preview, and stages cast pack (PR 254)", async () => {

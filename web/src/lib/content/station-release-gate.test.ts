@@ -31,23 +31,40 @@ function makeCatalog(ports: PortCatalogEntry[] = []): CatalogData {
   };
 }
 
+/** A 300 m square hull: the ground every station here stands on. */
+const HULL = [[0, 0], [300, 0], [300, 300], [0, 300]];
+
+const requires = (slug: string) => [{ id: `region.${slug}`, version: 1 }];
+
 function makeBrokenStationDoc(): JsonValue {
   return {
-    manifest: { id: "neighborhood.broken_freeport", version: 1, kind: "neighborhood" },
+    manifest: {
+      id: "neighborhood.broken_freeport",
+      version: 1,
+      kind: "neighborhood",
+      requires: requires("broken_freeport"),
+    },
     entries: {
       neighborhood: {
         kind: "neighborhood",
-        def: { name: "Broken Freeport", region: "sol", setting: "station" },
+        def: {
+          name: "Broken Freeport",
+          region: "region.broken_freeport",
+          locality: "locality.broken_freeport",
+          setting: "station",
+          footprint: HULL,
+          room_budget: { target: 4, maximum: 8 },
+        },
       },
       "site.hub": {
         kind: "site",
-        def: { name: "Broken Hub", site_kind: "site.transit", footprint: [[0, 0], [300, 300]] },
+        def: { name: "Broken Hub", site_kind: "site.transit", footprint: HULL },
       },
       "structure.hub": {
         kind: "structure",
         def: {
           site: "site.hub",
-          name: "Broken Hub",
+          footprint: HULL,
           floors: [
             { index: 0, name: "Freight Deck", z_offset_m: 0, height_m: 4.5 },
             { index: 1, name: "Concourse Deck", z_offset_m: 4.5, height_m: 4.5 },
@@ -61,7 +78,7 @@ function makeBrokenStationDoc(): JsonValue {
           short_desc: "Arrival hall.",
           desc: "You see warp travelers crossing gravity plating.",
           kind: "hangar_invalid",
-          access: "staff",
+          access: "lobby",
           surface: { floor: ["structure.hub", 1] },
           footprint: { rect: [[10, 10], [40, 35]] },
           markers: ["port.dock", "port.dock", "invalid.flag"],
@@ -185,15 +202,31 @@ describe("station-release-gate", () => {
 
   it("bootstraps an empty station pack to 100% Grade A idempotently", () => {
     const emptyDoc: JsonValue = {
-      manifest: { id: "neighborhood.blank_outpost", version: 1, kind: "neighborhood" },
+      manifest: {
+        id: "neighborhood.blank_outpost",
+        version: 1,
+        kind: "neighborhood",
+        requires: requires("blank_outpost"),
+      },
       entries: {
         neighborhood: {
           kind: "neighborhood",
-          def: { name: "Blank Outpost", region: "sol", setting: "station" },
+          def: {
+            name: "Blank Outpost",
+            region: "region.blank_outpost",
+            locality: "locality.blank_outpost",
+            setting: "station",
+            footprint: HULL,
+            room_budget: { target: 4, maximum: 8 },
+          },
+        },
+        "site.outpost": {
+          kind: "site",
+          def: { name: "Outpost Core", site_kind: "site.transit", footprint: HULL },
         },
         "structure.outpost": {
           kind: "structure",
-          def: { name: "Outpost Core", floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
+          def: { site: "site.outpost", footprint: HULL, floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
         },
       },
     };
@@ -217,11 +250,31 @@ describe("station-release-gate", () => {
 
   it("installs an emergency escape hatch for a public room trapped behind a locked door", () => {
     const trappedDoc: JsonValue = {
-      manifest: { id: "neighborhood.trapped_test", version: 1, kind: "neighborhood" },
+      manifest: {
+        id: "neighborhood.trapped_test",
+        version: 1,
+        kind: "neighborhood",
+        requires: requires("trapped_test"),
+      },
       entries: {
+        neighborhood: {
+          kind: "neighborhood",
+          def: {
+            name: "Trapped Test",
+            region: "region.trapped_test",
+            locality: "locality.trapped_test",
+            setting: "station",
+            footprint: HULL,
+            room_budget: { target: 4, maximum: 8 },
+          },
+        },
+        "site.hub": {
+          kind: "site",
+          def: { name: "Trapped Test", site_kind: "site.transit", footprint: HULL },
+        },
         "structure.hub": {
           kind: "structure",
-          def: { floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
+          def: { site: "site.hub", footprint: HULL, floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
         },
         "room.berth": {
           kind: "room",

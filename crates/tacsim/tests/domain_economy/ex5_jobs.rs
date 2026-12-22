@@ -131,6 +131,18 @@ fn ex5_the_board_lists_retrieval_passage_and_survey_as_typed_kinds() {
         board.contains(&format!("Take it: +salvage/accept #{}", hull.0)),
         "{board}"
     );
+    // Each command is marked as the server's own offer, or no client gives it a button.
+    let events = rig.tw.run(viewer, "+market/jobs market=ceres");
+    let offered = mush_testkit::offered(&events);
+    let takes: Vec<&str> = board
+        .lines()
+        .filter_map(|line| line.split_once("Take it: ").map(|(_, take)| take))
+        .filter(|take| take.starts_with('+'))
+        .collect();
+    assert!(
+        !takes.is_empty() && offered == takes,
+        "{offered:?} / {board}"
+    );
     for line in board.lines() {
         assert!(line.chars().count() <= 120, "over 120 columns: {line}");
     }

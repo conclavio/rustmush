@@ -16,6 +16,7 @@ import {
   canvasClickHeadingDeg,
   dockOrderToFrameInput,
   dockOrderToInputMask,
+  fireRuleLine,
   gateLine,
   gateWord,
   lockOrder,
@@ -200,6 +201,8 @@ describe("the weapons gate (doc 21 cut G.12c)", () => {
     expect(gateLine(false)).toBe("FIRE FREE");
     expect(gateLine(true)).toBe("FIRE HOLD");
     expect(gateLine(null)).toBe("FIRE HOLD");
+    // Q-53-14: the rule asks nothing before it fires, so it names a hostile lock.
+    expect(fireRuleLine("ALL", 60)).toBe("FIRE ALL WHEN odds >= 60 AND target = best_hostile");
     expect(gateWord(false)).toBe("weapons HOLD");
     expect(gateWord(true)).toBe("weapons free");
     expect(gateWord(null)).toBe("weapons free");

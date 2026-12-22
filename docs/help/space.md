@@ -151,7 +151,8 @@ A patrol is resupplied. The customs corvette and the belt raider you meet on a l
 On the full-screen TUI, the canopy and the holotank take these keys. Each one sends the line you could have typed. The web and 3D clients have buttons for the same orders, and their keys differ in places.
 
 ```text
-Tab, Shift-Tab   lock the next or previous contact
+Tab, Shift-Tab   lock the next or previous contact; among a cluster's rocks,
+                 choose the rock that h and y act on
 z, F1            fire the lasers
 x, t, F2         launch torpedoes
 m                torpedoes in a salvo: one, two or four
@@ -163,14 +164,14 @@ k                the next emissions posture
 X                cut the thrust
 u                leave the corridor for free flight
 o, b             point the ship along her course, or against it
-h                match speed with the rock you have locked
-y                approach the rock or derelict you have locked
+h                match speed with the rock the key line names
+y                approach that rock, or the derelict you have locked
 v                the next view
 , . = -          turn and zoom the holotank
 Esc, q           close the picture
 ```
 
-The fire keys do nothing while your lock is not a hostile.
+The key line names the nearest rock until you choose another. The fire keys send nothing while your lock is not a hostile, and tell you what it is.
 
 In the docking view the keys fly the ship: `w` `s` `a` `d` slide her, the arrows turn her nose, `q` and `e` roll her, `r` and `f` close faster or slower, `x` steadies her, and Backspace breaks off.
 

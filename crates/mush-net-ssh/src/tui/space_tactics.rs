@@ -198,10 +198,16 @@ pub struct SpaceFireSnapshot {
     pub lock_id: Option<String>,
     pub lock: Option<SpaceHeldLock>,
     pub emcon: String,
+    /// Whether the ship is in a combat bubble (only there does the feed carry `fire`). Outside
+    /// one the server's `emcon` word is a constant, not the posture the ship holds.
+    pub in_bubble: bool,
     pub thrust_permille: i64,
     pub site_id: Option<String>,
     pub mining: Option<SpaceMiningState>,
     pub hull_pct: Option<i64>,
+    /// Whether the server says the ship is out of the fight (`disabled`, or the word in
+    /// `hull_status`). A ship can be at 43% and disabled, or at 0% and still working.
+    pub disabled: Option<bool>,
     pub heat_permille: Option<i64>,
     pub delta_v_mps: Option<f64>,
     pub pdc_mode: Option<SpacePdcMode>,
@@ -237,6 +243,12 @@ impl SpaceFireSnapshot {
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned),
             hull_pct: space.get("hull_pct").and_then(Value::as_i64),
+            disabled: space.get("disabled").and_then(Value::as_bool).or_else(|| {
+                space
+                    .get("hull_status")
+                    .and_then(Value::as_str)
+                    .map(|word| word == "disabled")
+            }),
             heat_permille: space.get("heat_permille").and_then(Value::as_i64),
             delta_v_mps: space.get("delta_v_mps").and_then(Value::as_f64),
             pdc_mode: space
@@ -253,6 +265,7 @@ impl SpaceFireSnapshot {
         };
 
         if let Some(fire) = space.get("fire").filter(|v| v.is_object()) {
+            snap.in_bubble = true;
             snap.lock_id = fire
                 .get("lock_id")
                 .and_then(Value::as_str)
@@ -355,7 +368,8 @@ impl SpaceFireSnapshot {
 
     #[must_use]
     pub fn is_wrecked(&self) -> bool {
-        self.hull_pct.is_some_and(|h| h <= 0)
+        self.disabled
+            .unwrap_or_else(|| self.hull_pct.is_some_and(|h| h <= 0))
     }
 
     #[must_use]
@@ -537,10 +551,11 @@ pub struct SpaceAlert {
 #[must_use]
 pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> Vec<SpaceAlert> {
     if snap.is_wrecked() {
+        let hull = snap.hull_pct.unwrap_or(0);
         return vec![SpaceAlert {
             severity: SpaceAlertSeverity::Danger,
             label: "Hull Wrecked".to_string(),
-            detail: "0% integrity — systems offline".to_string(),
+            detail: format!("{hull}% integrity — systems offline"),
             action_command: None,
         }];
     }
@@ -877,6 +892,44 @@ pub fn has_ready_offensive_family(
     snap.mounts
         .iter()
         .any(|m| m.family == family && m.is_offensive_ready())
+}
+
+/// The posture an order line asks for (`+helm/emcon <word>`), in the words
+/// [`next_space_emcon`] cycles; the aliases are the server's own (`parse_emcon_token`).
+#[must_use]
+pub fn ordered_space_emcon(line: &str) -> Option<&'static str> {
+    let mut words = line.split_whitespace();
+    if !words.next()?.eq_ignore_ascii_case("+helm/emcon") {
+        return None;
+    }
+    match words.next()?.to_ascii_lowercase().as_str() {
+        "0" | "ghost" | "silent" => Some("ghost"),
+        "1" | "passive" | "reduced" => Some("passive"),
+        "2" | "standard" | "std" | "active" | "nominal" => Some("standard"),
+        "3" | "combat" | "active_combat" | "beacon" | "full" => Some("combat"),
+        _ => None,
+    }
+}
+
+/// The cluster rock `+helm/match` and `+helm/approach` act on: a pocket held as the lock, the
+/// rock `Tab` chose, or the nearest one.
+#[must_use]
+pub fn target_rock<'a>(
+    contacts: &'a [OrbitalContact],
+    lock_id: Option<&str>,
+    chosen: Option<&str>,
+) -> Option<&'a str> {
+    let rocks = || {
+        contacts
+            .iter()
+            .filter(|c| c.is_rock() && is_cluster_pocket_id(&c.id))
+    };
+    let named =
+        |id: Option<&str>| rocks().find(|c| id.is_some_and(|i| c.id.eq_ignore_ascii_case(i)));
+    named(lock_id)
+        .or_else(|| named(chosen))
+        .or_else(|| rocks().min_by(|a, b| a.range_km.total_cmp(&b.range_km)))
+        .map(|c| c.id.as_str())
 }
 
 /// Cycle EMCON posture (`ghost -> passive -> standard -> combat -> ghost`), recognizing
@@ -1223,6 +1276,26 @@ mod tests {
         assert_eq!(alerts[0].label, "Hull Wrecked");
         assert!(evaluate_space_alpha_strike(&snap, false, false, 1).is_empty());
         assert!(!has_ready_offensive_family(&snap, "laser", false, false));
+    }
+
+    /// B-145: the server's `disabled` says when a ship is out of the fight, not its hull figure.
+    #[test]
+    fn b145_a_disabled_ship_is_wrecked_at_any_hull() {
+        let read = |raw: Value| SpaceFireSnapshot::decode(&raw);
+        let holed = read(json!({ "hull_pct": 43, "disabled": true, "hull_status": "disabled" }));
+        assert!(holed.is_wrecked());
+        assert_eq!(
+            evaluate_space_alerts(&holed, false)[0].detail,
+            "43% integrity — systems offline"
+        );
+        assert!(read(json!({ "hull_pct": 43, "hull_status": "disabled" })).is_wrecked());
+        let working = json!({ "hull_pct": 0, "disabled": false, "hull_status": "operational" });
+        assert!(!read(working).is_wrecked());
+        assert!(
+            read(json!({ "hull_pct": 0 })).is_wrecked(),
+            "no status: the figure"
+        );
+        assert!(!read(json!({ "hull_pct": 12 })).is_wrecked());
     }
 
     #[test]

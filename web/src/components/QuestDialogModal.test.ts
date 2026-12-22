@@ -658,7 +658,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(logView.container.textContent).toContain("CARBON ORE: 2/1 t");
     const preflightLog = screen.getByLabelText("quest sailing preflight");
     expect(preflightLog.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(preflightLog.textContent).toContain("✓ Propellant 12t");
+    expect(preflightLog.textContent).toContain("Propellant 12t");
     expect(preflightLog.textContent).toContain("✗ Provisions 0d");
     expect(preflightLog.textContent).toContain("→ Stickney Yards");
     logView.unmount();
@@ -1036,7 +1036,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pf3Empty.textContent).toContain("✗ metals 0/5");
     dlg3Empty.unmount();
 
-    // 2. Step 6 post-mine with 0t carbon_ore -> crimson .recover alert + recover rig hint + live Ship Hold readout, suppresses premature [PRE-FLIGHT OK], keeps Recover Rig prep chip
+    // 2. Step 6 post-mine with 0t carbon_ore -> crimson .recover alert + recover rig hint + live Ship Hold readout, suppresses premature [RUN +SHIP/PLAN], keeps Recover Rig prep chip
     quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlg6Recover = render(QuestDialogModal, { app: makeApp([]), onCmd: vi.fn() });
     const hold6Recover = screen.getByLabelText("quest hold progress");
@@ -1048,7 +1048,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(screen.getByLabelText("surface prospecting quick commands")).toBeTruthy();
     dlg6Recover.unmount();
 
-    // 3. Step 6 post-mine with 1t carbon_ore stowed -> emerald [ORE HOLD READY] + updated Ship Hold, shows [PRE-FLIGHT OK] -> Ceres Freeport, hides redundant Recover Rig prep strip
+    // 3. Step 6 post-mine with 1t carbon_ore stowed -> emerald [ORE HOLD READY] + updated Ship Hold, shows [RUN +SHIP/PLAN] -> Ceres Freeport, hides redundant Recover Rig prep strip
     quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlg6Stowed = render(QuestDialogModal, {
       app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]),
@@ -1060,7 +1060,8 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(hold6Ok.classList.contains("recover")).toBe(false);
     expect(screen.getByLabelText("ship hold telemetry").textContent).toContain("Ship Hold: 1.0t cargo · 10t propellant · 12d provisions");
     const pf6Ready = screen.getByLabelText("quest sailing preflight");
-    expect(pf6Ready.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pf6Ready.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pf6Ready.classList.contains("ready")).toBe(false);
     expect(pf6Ready.textContent).toContain("→ Ceres Freeport");
     expect(screen.queryByLabelText("surface prospecting quick commands")).toBeNull();
     dlg6Stowed.unmount();
@@ -1392,14 +1393,15 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pfLow.textContent).toContain("Cargo ~9900cr");
     lowView.unmount();
 
-    // 2. Refueled to 55t & 10d -> emerald [PRE-FLIGHT OK] with 55/50t, 10/5d, real ETA, & Cargo ~9900cr
+    // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN], never green, with 55/50t, 10/5d, real ETA, & Cargo ~9900cr
     quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
     const okView = render(QuestDialogModal, { app: makeApp(55_000, 10), onCmd: vi.fn() });
     const pfOk = screen.getByLabelText("quest sailing preflight");
-    expect(pfOk.classList.contains("ready")).toBe(true);
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
-    expect(pfOk.textContent).toContain("✓ Propellant 55/50t");
-    expect(pfOk.textContent).toContain("✓ Provisions 10/5d");
+    expect(pfOk.classList.contains("ready")).toBe(false);
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ready")).toBe(false);
+    expect(pfOk.textContent).toContain("Propellant 55/50t");
+    expect(pfOk.textContent).toContain("Provisions 10/5d");
     expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
     expect(pfOk.textContent).toContain("Cargo ~9900cr");
     okView.unmount();

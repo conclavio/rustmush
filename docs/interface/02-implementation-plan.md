@@ -2343,7 +2343,8 @@ Six standing rules:
   interactive prompt, and choice-only keeps the worst case "a stale choice
   ignored" rather than "a held token fired twice". *(Note, 2026-12-21: the
   offer chips built since are not a `Request`. The client holds a command for
-  each chip and sends it when the player takes the chip.)*
+  each chip. A chip only puts it in the input line, and the player sends it
+  (Q-53-6 in `docs/design/53-clients-and-studio-retrospective.md`).)*
 - **D-I-22 ★** A server-initiated request (I10) is **ephemeral / RAM-only**
   (owner 2026-09-05): a RAM `pending_requests` map on the engine, the deadline
   on the existing `Scheduler`, the resume through the `AsyncCompletion` re-entry

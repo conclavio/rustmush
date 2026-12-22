@@ -18,9 +18,11 @@
     figures,
     History,
     loadDraft,
+    loadSubmissions,
     models,
     rename,
     saveDraft,
+    saveSubmission,
     sections,
     sensorComponents,
     sensors,
@@ -200,8 +202,14 @@
     if (!draft || !rpc) return;
     checking = true;
     checkError = "";
-    const answer = await rpc.request({ op: "check", id: draft.id, version: draft.version, rules: draft.rules });
+    const sent = draft;
+    const answer = await rpc.request({ op: "check", id: sent.id, version: sent.version, rules: sent.rules });
     checking = false;
+    if (draft !== sent) {
+      // The answer is about older rules: with it, the export and the pull request would lose the edit.
+      checkError = "The design changed while it was checked. Check it again.";
+      return;
+    }
     if (answer.status !== "checked") {
       checkError = answer.status === "error" ? answer.message : "The server answered a check with a publish.";
       checkedPack = null;
@@ -271,20 +279,25 @@
     prBusy = true;
     prError = "";
     prStatus = "";
-    const payload = buildDesignPrRequest(draft, checkedPack, {
+    const [design, pack] = [draft, checkedPack];
+    const payload = await buildDesignPrRequest(design, pack, {
       branchSlug: prBranchSlug,
       title: prTitle,
       body: prBody,
       baseBranch: prBaseBranch,
       dryRun,
+      submissions: loadSubmissions(storage, buildDesignPrSummary(design, pack).rulesPath),
     });
     const res = await submitPrFn(prToken, payload);
     prBusy = false;
     if (!res.ok) {
-      prError = res.error;
+      prError = res.conflict
+        ? `${res.error} The designer cannot load the text on ${prBaseBranch || "main"}: revise this design in the Content Studio (Ships & Units, Looks & Dolls), or give it another name here.`
+        : res.error;
       prResponse = null;
       return;
     }
+    if (!dryRun) saveSubmission(storage, payload.files);
     prResponse = res.data;
     prStatus = dryRun
       ? `Dry-run validated ${res.data.files_changed.length} file(s) against ${res.data.base_branch}.`

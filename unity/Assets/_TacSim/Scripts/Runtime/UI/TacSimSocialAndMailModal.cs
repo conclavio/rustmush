@@ -1192,8 +1192,14 @@ namespace TacSim.UI
             var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD, FOUNDRY & MOBILE FLEET", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
             SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.48f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
             // Review B-188: Refresh only the affected relay subsystem on action buttons instead of bursting all 4 relay queries.
-            var stockBtn = CreateButton(relayPane.transform, "STOCK", new Color(0.20f, 0.34f, 0.46f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand()); OnCommandRequested?.Invoke("+relaypair"); });
-            SetRect(stockBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.61f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
+            // The foundry issues its starting blanks once, so the button says so and asks first (53a B-028).
+            _relayStockIssueBtn = CreateButton(relayPane.transform, "ISSUE STOCK", new Color(0.20f, 0.34f, 0.46f), () =>
+            {
+                if (!ConsumeOrArmConfirm("relay_stock_issue", _relayStockIssueBtn, "ISSUE STOCK", "CONFIRM")) return;
+                OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand());
+                OnCommandRequested?.Invoke("+relaypair");
+            });
+            SetRect(_relayStockIssueBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.61f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
             var fundBtn = CreateButton(relayPane.transform, "FUND FLEET", new Color(0.14f, 0.46f, 0.38f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetFundCommand()); OnCommandRequested?.Invoke("+relayfleet"); });
             SetRect(fundBtn.GetComponent<RectTransform>(), new Vector2(0.62f, 1f), new Vector2(0.76f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
             var consentBtn = CreateButton(relayPane.transform, "CONSENT", new Color(0.52f, 0.36f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetConsentCommand()); OnCommandRequested?.Invoke("+relayfleet"); });
@@ -1610,6 +1616,9 @@ namespace TacSim.UI
         public Button PartyUninviteButtonForTests => _partyUninviteBtn;
         public Button PartyKickButtonForTests => _partyKickBtn;
         public Button PartyRoleButtonForTests => _partyRoleBtn;
+
+        private Button _relayStockIssueBtn;
+        public Button RelayStockIssueButtonForTests => _relayStockIssueBtn;
 
         private string _armedConfirmKey = string.Empty;
         private Text _armedConfirmLabel;
@@ -2211,6 +2220,7 @@ namespace TacSim.UI
             _chanSpeakInput.text = string.Empty;
             if (string.IsNullOrEmpty(msg)) return;
             OnCommandRequested?.Invoke($"{ch.Alias} {msg}");
+            _chanSpeakInput.ActivateInputField();
         }
 
         private void SubmitJoinChannel()

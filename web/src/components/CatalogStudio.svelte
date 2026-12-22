@@ -19,7 +19,6 @@
     duplicateCabTemplate,
     duplicateGoodRow,
     duplicateRulesPackEntry,
-    isLaserSpaceMountId,
     nextUniqueMountId,
     parseSpaceMountSummary,
     removeCabTemplate,
@@ -63,9 +62,9 @@
     HULL_LAYUP_PRESETS,
     analyzeHullLayupReadiness,
     healHullLayupFleetPack,
-    repairHullLayupPack,
     stampHullLayupPreset,
   } from "$lib/content/hull-layup-audit";
+  import { hullUnitsCatalog } from "$lib/content/staged-catalog-overlay";
   import {
     SPACE_FIT_PRESETS,
     type SpaceOrdnanceCatalogPackInput,
@@ -158,9 +157,9 @@
     WEAPON_ROLE_PRESETS,
     analyzeWeaponThermalEnvelope,
     applyWeaponRolePreset,
-    autoTuneWeaponThermalEnvelope,
     compareWeaponDefs,
   } from "$lib/content/weapon-compare";
+  import { SUITE_SCOPE_NOTE, spaceMountRow, studioGunCatalog } from "$lib/content/shipped-guns";
   import {
     analyzeMindScript,
     auditMindCallGraph,
@@ -170,6 +169,7 @@
   import {
     analyzeMindSuiteReadiness,
     healMindSuite,
+    isHouseMindPath,
   } from "$lib/content/mind-envelope-studio";
   import {
     GOVERNED_HARDWARE_PRESETS,
@@ -192,6 +192,7 @@
   import ResolutionAmmoCorePlantStudio from "./ResolutionAmmoCorePlantStudio.svelte";
   import ArenaStudio from "./ArenaStudio.svelte";
   import RelayServiceAndConductStudio from "./RelayServiceAndConductStudio.svelte";
+  import HealPreview from "./HealPreview.svelte";
   import MindEnvelopeStudio from "./MindEnvelopeStudio.svelte";
 
   let {
@@ -208,6 +209,7 @@
 
   let selectedId = $state<string>("");
   let searchQuery = $state<string>("");
+  let showMindHeal = $state<boolean>(false);
   let weaponRolePresetId = $state<string>("tank_cannon");
   let weaponCompareTargetId = $state<string>("tacsim.weapon.cannon_105");
   let weaponCompareTargetWidthM = $state<number>(3.5);
@@ -232,6 +234,9 @@
   let spaceOrdnanceCopyNote = $state<string>("");
   let economyNetworkCopyNote = $state<string>("");
 
+  const gunCatalog = $derived(
+    studioGunCatalog(catalog, [...stagedFiles.map((f) => f.currentDoc), documentJson]),
+  );
   const catalogWeaponArsenal = $derived.by(() => {
     const packs: GroundWeaponCatalogPackInput[] = [];
     let activeManifestId = "";
@@ -252,14 +257,14 @@
       }
       packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
     }
-    return packs.length > 0 ? auditCatalogWeaponArsenal(packs) : null;
+    return packs.length > 0 ? auditCatalogWeaponArsenal(packs, [], gunCatalog) : null;
   });
 
   async function copyWeaponArsenalMarkdown(): Promise<void> {
     if (!catalogWeaponArsenal) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogWeaponArsenal.markdownReport);
+        await navigator.clipboard.writeText(`${catalogWeaponArsenal.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         weaponArsenalCopyNote = "Copied Arsenal Matrix (.md)";
         return;
       } catch {
@@ -296,7 +301,7 @@
     if (!catalogSensorEwSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogSensorEwSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogSensorEwSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         sensorEwSuiteCopyNote = "Copied EW Suite Matrix (.md)";
         return;
       } catch {
@@ -326,14 +331,14 @@
       }
       packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
     }
-    return packs.length > 0 ? auditCatalogSpaceOrdnanceSuite(packs) : null;
+    return packs.length > 0 ? auditCatalogSpaceOrdnanceSuite(packs, gunCatalog) : null;
   });
 
   async function copySpaceOrdnanceMarkdown(): Promise<void> {
     if (!catalogSpaceOrdnanceSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogSpaceOrdnanceSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogSpaceOrdnanceSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         spaceOrdnanceCopyNote = "Copied Space Ordnance Matrix (.md)";
         return;
       } catch {
@@ -372,6 +377,8 @@
   const shape = $derived(detectComponentDocShape(documentJson));
   const goodsCatalog = $derived(catalog?.goods ?? []);
   const unitsCatalog = $derived(catalog?.units ?? []);
+  // A hull recipe may name a unit that is staged beside it.
+  const hullUnits = $derived(hullUnitsCatalog(stagedFiles, catalog));
 
   const rulesEntries = $derived.by(() => {
     if (shape !== "rules_pack" || !documentJson || typeof documentJson !== "object") {
@@ -451,7 +458,7 @@
     if (!catalogEconomyNetwork) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogEconomyNetwork.markdownReport);
+        await navigator.clipboard.writeText(`${catalogEconomyNetwork.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         economyNetworkCopyNote = "Copied Economy Network (.md)";
         return;
       } catch {
@@ -489,7 +496,7 @@
     if (!catalogRelayHardwareEcosystem) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogRelayHardwareEcosystem.markdownReport);
+        await navigator.clipboard.writeText(`${catalogRelayHardwareEcosystem.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         relayHardwareEcoCopyNote = "Copied Ecosystem Matrix (.md)";
         return;
       } catch {
@@ -525,7 +532,7 @@
     if (!catalogFieldOpsSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogFieldOpsSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogFieldOpsSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         fieldOpsSuiteCopyNote = "Copied Field-Ops Suite (.md)";
         return;
       } catch {
@@ -668,8 +675,8 @@
             {@const ballistics = computeWeaponBallistics(def as JsonValue)}
             {@const cone = computeDispersionConeGeometry(ballistics, 460, 136)}
             {@const rawBands = Array.isArray(def.bands) ? (def.bands as Array<Record<string, unknown>>) : []}
-            {@const weaponAudit = auditGroundWeaponDef(def as JsonValue)}
-            {@const weaponPackReadiness = documentJson ? analyzeGroundWeaponPackReadiness(documentJson) : null}
+            {@const weaponAudit = auditGroundWeaponDef(def as JsonValue, activeRuleEntry.id, gunCatalog)}
+            {@const weaponPackReadiness = documentJson ? analyzeGroundWeaponPackReadiness(documentJson, [], gunCatalog) : null}
             {@const weaponCompare = compareWeaponDefs(
               def as JsonValue,
               String(def.label ?? activeRuleEntry.id),
@@ -680,6 +687,8 @@
             {@const thermalEnv = analyzeWeaponThermalEnvelope(
               def as JsonValue,
               weaponCompareTargetWidthM,
+              activeRuleEntry.id,
+              gunCatalog,
             )}
             <div class="preset-bar" data-testid="weapon-preset-bar">
               <label class="inline-num">
@@ -695,7 +704,7 @@
                 class="mini-btn"
                 onclick={() => {
                   if (!documentJson) return;
-                  onChange(applyWeaponRolePreset(documentJson, activeRuleEntry.id, weaponRolePresetId));
+                  onChange(applyWeaponRolePreset(documentJson, activeRuleEntry.id, weaponRolePresetId, gunCatalog));
                 }}
               >
                 Apply Weapon Preset
@@ -1049,7 +1058,7 @@
                       data-testid="weapon-heal-arsenal-btn"
                       onclick={() => {
                         if (!documentJson) return;
-                        const res = healGroundWeaponPack(documentJson);
+                        const res = healGroundWeaponPack(documentJson, [], gunCatalog);
                         if (res.changed) onChange(res.doc);
                       }}
                     >
@@ -1064,7 +1073,7 @@
                     <strong>
                       Multi-Pack Weapon Matrix: Grade {catalogWeaponArsenal.grade} ({catalogWeaponArsenal.arsenalScore}%)
                     </strong>
-                    · {catalogWeaponArsenal.totalWeapons} weapon(s) in {catalogWeaponArsenal.totalPacks} pack(s) · {catalogWeaponArsenal.directCount} direct / {catalogWeaponArsenal.beamCount} beam · Ranges {catalogWeaponArsenal.coveredRangeBrackets.length}/3 · {catalogWeaponArsenal.distinctAmmunitionIds.length} ammo
+                    · {catalogWeaponArsenal.totalWeapons} weapon(s) in {catalogWeaponArsenal.totalPacks} pack(s) · {catalogWeaponArsenal.directCount} direct / {catalogWeaponArsenal.beamCount} beam · Ranges {catalogWeaponArsenal.coveredRangeBrackets.length}/3 · {catalogWeaponArsenal.distinctAmmunitionIds.length} ammo · {SUITE_SCOPE_NOTE}
                   </span>
                   <button
                     type="button"
@@ -1106,7 +1115,7 @@
                   Flight @ 600m: {weaponAudit.flightTime600mS !== null ? `${weaponAudit.flightTime600mS}s` : "n/a"}
                 </span>
                 <span class="band-pill">
-                  Thermal: {weaponAudit.heatPerPull} heat/pull · {weaponAudit.shotsToLockout !== null ? `${weaponAudit.shotsToLockout} shots to 60 ceiling` : "cold"}
+                  Thermal: {weaponAudit.heatPerPull} heat/pull · {weaponAudit.shotsToLockout !== null ? `${weaponAudit.shotsToLockout} shots to ${weaponAudit.heatCeiling} ceiling` : "cold"}
                 </span>
               </div>
               {#each weaponAudit.findings as wf, wIdx (`${wf.code}-${wIdx}`)}
@@ -1126,7 +1135,7 @@
                         {/each}
                       </optgroup>
                     {/if}
-                    <optgroup label="Doc 49 Benchmarks">
+                    <optgroup label="Shipped Benchmarks">
                       {#each SHIPPED_WEAPON_BENCHMARKS as bm (bm.id)}
                         <option value={bm.id}>{bm.label}</option>
                       {/each}
@@ -1206,49 +1215,13 @@
                 <strong>
                   Thermal Duty-Cycle &amp; Role Envelope — Grade {thermalEnv.balanceGrade} ({thermalEnv.balanceScore}%) · {thermalEnv.thermalStatus}
                 </strong>
-                {#if thermalEnv.needsThermalTuning && documentJson}
-                  <div class="head-actions">
-                    <button
-                      type="button"
-                      class="small-btn"
-                      data-testid="weapon-tune-heat-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = autoTuneWeaponThermalEnvelope(
-                          documentJson,
-                          activeRuleEntry.id,
-                          "preserve_cadence",
-                        );
-                        if (res.tuned) onChange(res.doc);
-                      }}
-                    >
-                      Auto-Tune Heat
-                    </button>
-                    <button
-                      type="button"
-                      class="small-btn"
-                      data-testid="weapon-tune-cadence-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = autoTuneWeaponThermalEnvelope(
-                          documentJson,
-                          activeRuleEntry.id,
-                          "preserve_heat_per_shot",
-                        );
-                        if (res.tuned) onChange(res.doc);
-                      }}
-                    >
-                      Auto-Tune Cycle
-                    </button>
-                  </div>
-                {/if}
               </div>
               <div class="band-list">
                 <span class="band-pill">
-                  Duty Cycle: {thermalEnv.thermalDutyCyclePct}% ({thermalEnv.sustainedRoundsPerMin}/{thermalEnv.theoreticalRoundsPerMin} rds/min · {thermalEnv.overheatLockoutsPerMin} lockout{thermalEnv.overheatLockoutsPerMin === 1 ? "" : "s"}/min)
+                  First Minute From Cold: {thermalEnv.thermalDutyCyclePct}% ({thermalEnv.sustainedRoundsPerMin}/{thermalEnv.theoreticalRoundsPerMin} rds/min · {thermalEnv.overheatLockoutsPerMin} lockout{thermalEnv.overheatLockoutsPerMin === 1 ? "" : "s"}/min)
                 </span>
                 <span class="band-pill">
-                  Peak Heat: {thermalEnv.peakHeat}/60
+                  Peak Heat: {thermalEnv.peakHeat}/{thermalEnv.heatCeiling} · cools {thermalEnv.heatDissipationPerS}/s{thermalEnv.heatBudgetUnitId ? ` on ${thermalEnv.heatBudgetUnitId}` : ""}
                 </span>
                 <span class="band-pill">
                   Sustained Throughput: {thermalEnv.compositeEffectiveHitsPerMin} hits/min (opt {thermalEnv.optimalRangeM}m)
@@ -1316,6 +1289,7 @@
               {def}
               {documentJson}
               {stagedFiles}
+              guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -1571,7 +1545,7 @@
                     <strong>
                       Multi-Pack EW Suite: Grade {catalogSensorEwSuite.grade} ({catalogSensorEwSuite.suiteScore}%)
                     </strong>
-                    · {catalogSensorEwSuite.totalEntries} entry(s) in {catalogSensorEwSuite.totalPacks} pack(s) · {catalogSensorEwSuite.sightCount} sight / {catalogSensorEwSuite.jammerCount} jammer / {catalogSensorEwSuite.filterCount} filter · Triad {catalogSensorEwSuite.triadClearRangeM}m → {catalogSensorEwSuite.triadJammedOnePodRangeM}m → {catalogSensorEwSuite.triadBurnThroughOnePodRangeM}m (+{catalogSensorEwSuite.filterNetRecoveryPct}%)
+                    · {catalogSensorEwSuite.totalEntries} entry(s) in {catalogSensorEwSuite.totalPacks} pack(s) · {catalogSensorEwSuite.sightCount} sight / {catalogSensorEwSuite.jammerCount} jammer / {catalogSensorEwSuite.filterCount} filter · Triad {catalogSensorEwSuite.triadClearRangeM}m → {catalogSensorEwSuite.triadJammedOnePodRangeM}m → {catalogSensorEwSuite.triadBurnThroughOnePodRangeM}m (+{catalogSensorEwSuite.filterNetRecoveryPct}%) · {SUITE_SCOPE_NOTE}
                   </span>
                   <button
                     type="button"
@@ -1705,6 +1679,7 @@
               {def}
               {documentJson}
               {stagedFiles}
+              guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -1748,6 +1723,7 @@
               {def}
               {documentJson}
               {stagedFiles}
+              guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -1797,7 +1773,7 @@
                     <strong>
                       Space Ordnance Matrix: Grade {catalogSpaceOrdnanceSuite.grade} ({catalogSpaceOrdnanceSuite.suiteScore}%)
                     </strong>
-                    · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked
+                    · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked · {SUITE_SCOPE_NOTE}
                   </span>
                   <button
                     type="button"
@@ -2276,8 +2252,8 @@
               <div class="band-editor-list">
                 {#each mounts as m, idx (idx)}
                   {@const mountIdStr = String(m.mount ?? "")}
-                  {@const isLaserMount = isLaserSpaceMountId(mountIdStr)}
-                  {@const magCap = spaceMountMagazineCap(mountIdStr) ?? 60000}
+                  {@const mountRow = spaceMountRow(mountIdStr, gunCatalog)}
+                  {@const magCap = mountRow ? spaceMountMagazineCap(mountRow.family) : 0}
                   <div class="band-row">
                     <input
                       class="compact-text"
@@ -2288,7 +2264,7 @@
                         onChange(
                           updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
                             id: (e.currentTarget as HTMLInputElement).value,
-                          }),
+                          }, gunCatalog),
                         )}
                     />
                     <select
@@ -2299,7 +2275,7 @@
                         onChange(
                           updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
                             mount: (e.currentTarget as HTMLSelectElement).value,
-                          }),
+                          }, gunCatalog),
                         )}
                     >
                       <option value="tacsim.space_mount.turret_laser">turret_laser</option>
@@ -2309,8 +2285,8 @@
                       <option value="tacsim.space_mount.spinal_gun">spinal_gun</option>
                       <option value="tacsim.space_mount.spinal_gun_slow">spinal_gun_slow</option>
                     </select>
-                    {#if isLaserMount}
-                      {@const laserModes = Array.isArray(m.modes) ? (m.modes as string[]) : ["offence", "defence"]}
+                    {#if mountRow?.family === "laser"}
+                      {@const laserModes = Array.isArray(m.modes) ? (m.modes as string[]) : mountRow.laserModes}
                       <label class="inline-num">
                         <span>Start Mode</span>
                         <select
@@ -2326,15 +2302,18 @@
                                 updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
                                   modes: nextModes,
                                   mode: nextMode,
-                                }),
+                                }, gunCatalog),
                               );
                             }
                           }}
                         >
-                          <option value="offence">offence</option>
-                          <option value="defence">defence</option>
+                          {#each mountRow.laserModes as word (word)}
+                            <option value={word}>{word}</option>
+                          {/each}
                         </select>
                       </label>
+                    {:else if !mountRow}
+                      <span>No known pack declares this mount.</span>
                     {:else}
                       <label class="inline-num">
                         <span>Mag</span>
@@ -2346,12 +2325,12 @@
                           oninput={(e) =>
                             documentJson &&
                             commitBoundedInt((e.currentTarget as HTMLInputElement).value, 0, magCap, 0, false, (magazine) =>
-                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine })),
+                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine }, gunCatalog)),
                             )}
                           onchange={(e) =>
                             documentJson &&
                             commitBoundedInt((e.currentTarget as HTMLInputElement).value, 0, magCap, 0, true, (magazine) =>
-                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine })),
+                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine }, gunCatalog)),
                             )}
                         />
                       </label>
@@ -2374,12 +2353,14 @@
               {@const spaceFitPackReadiness = analyzeSpaceFitPackReadiness(
                 documentJson,
                 unitsCatalog,
+                gunCatalog,
               )}
-              {@const fitAudit = analyzeSpaceFit(def as JsonValue)}
+              {@const fitAudit = analyzeSpaceFit(def as JsonValue, gunCatalog)}
               {@const salvoSim = simulateSalvoInterception(
                 def as JsonValue,
                 salvoSimIncoming,
                 salvoSimUseDecoy,
+                gunCatalog,
               )}
               <div class="calc-box" aria-label="Space fit salvo screen and RCS damping audit">
                 {#if spaceFitPackReadiness.isSpaceFitPack}
@@ -2403,7 +2384,7 @@
                         data-testid="space-fit-heal-pack-btn"
                         onclick={() => {
                           if (!documentJson) return;
-                          const res = healSpaceFitPack(documentJson, unitsCatalog);
+                          const res = healSpaceFitPack(documentJson, unitsCatalog, gunCatalog);
                           if (res.changed) onChange(res.doc);
                         }}
                       >
@@ -2418,7 +2399,7 @@
                       <strong>
                         Space Ordnance Matrix: Grade {catalogSpaceOrdnanceSuite.grade} ({catalogSpaceOrdnanceSuite.suiteScore}%)
                       </strong>
-                      · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked
+                      · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked · {SUITE_SCOPE_NOTE}
                     </span>
                     <button
                       type="button"
@@ -2456,19 +2437,19 @@
                         onclick={() =>
                           documentJson &&
                           onChange(
-                            flipDualModeLaserPosture(documentJson, activeRuleEntry.id, "defence"),
+                            flipDualModeLaserPosture(documentJson, activeRuleEntry.id, "defence", gunCatalog),
                           )}
                       >
                         Flip Laser to Defense
                       </button>
                     {/if}
-                    {#if fitAudit.findings.length > 0}
+                    {#if fitAudit.findings.some((f) => f.severity === "error")}
                       <button
                         type="button"
                         class="mini-btn"
                         onclick={() => {
                           if (!documentJson) return;
-                          const res = repairSpaceFit(documentJson, activeRuleEntry.id);
+                          const res = repairSpaceFit(documentJson, activeRuleEntry.id, gunCatalog);
                           if (res.fixedCount > 0) {
                             onChange(res.doc);
                           }
@@ -2832,7 +2813,7 @@
             {#if documentJson}
               {@const hullReadiness = analyzeHullLayupReadiness(
                 documentJson,
-                unitsCatalog,
+                hullUnits,
                 goodsCatalog,
                 shipyardStdSlipways,
                 shipyardHeavySlipways,
@@ -2865,13 +2846,13 @@
                           if (!documentJson) return;
                           const res = healHullLayupFleetPack(
                             documentJson,
-                            unitsCatalog,
+                            hullUnits,
                             goodsCatalog,
                           );
                           if (res.changed) onChange(res.doc);
                         }}
                       >
-                        Heal Shipyard Fleet ({hullReadiness.autoFixableCount})
+                        Mend refused figures ({hullReadiness.autoFixableCount})
                       </button>
                     {/if}
                   </div>
@@ -2879,22 +2860,6 @@
                     <strong>
                       Shipyard Hull Layup Parity: {hullAudit.healthScore}% · {hullAudit.hullCount} hulls ({hullAudit.lightHullCount} light / {hullAudit.heavyHullCount} heavy) · {hullAudit.totalSlipwayHours}h slipway
                     </strong>
-                    {#if hullAudit.findings.length > 0}
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const { doc: fixed, fixedCount } = repairHullLayupPack(
-                            documentJson,
-                            unitsCatalog,
-                          );
-                          if (fixedCount > 0) onChange(fixed);
-                        }}
-                      >
-                        Sync Hull Layup BOM
-                      </button>
-                    {/if}
                   </div>
                   <div class="mind-chip-row" data-testid="hull-layup-presets" aria-label="Shipyard hull layup presets">
                     <span class="card-sub">Stamp Hull:</span>
@@ -3004,7 +2969,7 @@
                         <strong>
                           Multi-Pack Economy Network: Grade {catalogEconomyNetwork.grade} ({catalogEconomyNetwork.networkScore}%)
                         </strong>
-                        · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth} · {catalogEconomyNetwork.chokepointCount} chokepoint(s)
+                        · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth} · {catalogEconomyNetwork.chokepointCount} chokepoint(s) · {SUITE_SCOPE_NOTE}
                       </span>
                       <button
                         type="button"
@@ -3182,7 +3147,7 @@
                   <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
                   · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
                   · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
-                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
                 </span>
                 <button
                   type="button"
@@ -3502,7 +3467,7 @@
                   <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
                   · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
                   · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
-                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
                 </span>
                 <button
                   type="button"
@@ -3617,6 +3582,7 @@
               {def}
               {documentJson}
               {stagedFiles}
+              guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -3865,7 +3831,7 @@
                     <strong>
                       Multi-Pack Economy Network: Grade {catalogEconomyNetwork.grade} ({catalogEconomyNetwork.networkScore}%)
                     </strong>
-                    · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth}
+                    · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth} · {SUITE_SCOPE_NOTE}
                   </span>
                   <button
                     type="button"
@@ -4056,7 +4022,7 @@
             {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
               · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
             {/if}
-            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs · {SUITE_SCOPE_NOTE}
           </span>
           <button
             type="button"
@@ -4312,7 +4278,7 @@
           {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
             · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
           {/if}
-          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
@@ -4539,7 +4505,7 @@
           {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
             · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
           {/if}
-          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
@@ -4661,7 +4627,7 @@
             {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
               · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
             {/if}
-            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs · {SUITE_SCOPE_NOTE}
           </span>
           <button
             type="button"
@@ -4990,6 +4956,7 @@
     {@const analysis = analyzeMindScript(sourceText)}
     {@const callGraph = auditMindCallGraph(sourceText)}
     {@const mindSuiteReady = analyzeMindSuiteReadiness(documentJson, "mind_script")}
+    {@const houseMind = isHouseMindPath(String(mindDoc.repo_path ?? ""))}
     <div class="inspector-pane">
       <div class="inspector-head">
         <h4>
@@ -5003,22 +4970,30 @@
       <div class="calc-box" data-testid="mind-suite-readiness-bar">
         <div class="calc-head">
           <strong>
-            Mind Suite Readiness: Grade {mindSuiteReady.grade} ({mindSuiteReady.readinessScore}%) · {mindSuiteReady.itemCount} fn(s) · {mindSuiteReady.totalErrors} err / {mindSuiteReady.totalWarnings} warn
+            Advice score: {mindSuiteReady.readinessScore}% · {mindSuiteReady.itemCount} fn(s) · {mindSuiteReady.totalErrors} err / {mindSuiteReady.totalWarnings} warn
           </strong>
-          {#if mindSuiteReady.autoFixableCount > 0}
+          {#if !houseMind && mindSuiteReady.autoFixableCount > 0}
             <button
               type="button"
               class="mini-btn"
               data-testid="mind-suite-heal-btn"
-              onclick={() => {
-                const res = healMindSuite(documentJson, "mind_script");
-                if (res.changed) onChange(res.doc);
-              }}
+              onclick={() => (showMindHeal = true)}
             >
               Heal Mind Suite ({mindSuiteReady.autoFixableCount})
             </button>
           {/if}
         </div>
+        {#if showMindHeal && mindSuiteReady.autoFixableCount > 0}
+          {@const healed = healMindSuite(mindDoc as JsonValue, "mind_script").doc}
+          <HealPreview
+            files={[{ id: String(mindDoc.repo_path ?? "mind"), before: mindDoc as JsonValue, after: healed }]}
+            onAccept={() => {
+              showMindHeal = false;
+              onChange(healed);
+            }}
+            onCancel={() => (showMindHeal = false)}
+          />
+        {/if}
       </div>
 
       <div class="calc-box">
@@ -5026,6 +5001,7 @@
           <strong>
             Static Analysis: {analysis.lineCount} lines · {analysis.byteCount} B · ~{analysis.estimatedOps} ops/think · {analysis.loopCount} loop(s) · {analysis.branchCount} branch(es)
           </strong>
+          {#if !houseMind}
           <div class="mind-template-btns">
             <button
               type="button"
@@ -5076,6 +5052,7 @@
               Kiter Template
             </button>
           </div>
+          {/if}
         </div>
 
         <div class="bar-list">
@@ -5117,11 +5094,11 @@
         <div class="calc-box" data-testid="mind-callgraph-audit">
           <div class="calc-head">
             <strong>
-              Call-Graph &amp; Memory Hygiene: {callGraph.qualityScore}% (Grade {callGraph.qualityGrade}) ·
+              Call-Graph &amp; Memory Hygiene: {callGraph.qualityScore}% ·
               Reachable {callGraph.reachableFunctions.length}/{callGraph.definedFunctions.length} fns ·
               Depth {callGraph.maxCallDepth} · Complexity {callGraph.cyclomaticComplexity}
             </strong>
-            {#if callGraph.deadFunctions.length > 0 && callGraph.reachableFunctions.includes("think")}
+            {#if !houseMind && callGraph.deadFunctions.length > 0 && callGraph.reachableFunctions.includes("think")}
               <button
                 type="button"
                 class="mini-btn"
@@ -5174,12 +5151,19 @@
       </div>
 
       <label class="field-label">
-        <span>Rhai Source (server compiles via standard sandbox on Check &amp; Sign)</span>
+        <span>
+          {#if houseMind}
+            Rhai Source. A house mind is read only here: its script, controls and manifest pin each other by digest, so edit the three files together in the repository.
+          {:else}
+            Rhai Source (server compiles via standard sandbox on Check &amp; Sign)
+          {/if}
+        </span>
         <textarea
           class="rhai-editor"
           rows="16"
           spellcheck="false"
           aria-label="Rhai tactical mind script editor"
+          readonly={houseMind}
           value={sourceText}
           oninput={(e) =>
             onChange({
@@ -5201,7 +5185,7 @@
           <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
           · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
           · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
-          · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+          · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
