@@ -3017,6 +3017,13 @@ modules and ci.yml's `--test <group> <module>::` lines the way it read whole
 targets. Run lines in design notes written before T.3 name the old targets;
 translate them as above.
 
+## The Content Studio's pull requests: `RUSTMUSH_CONTENT_REPO_DIR`
+
+The Content Studio opens a pull request from a git checkout on the server
+(`RUSTMUSH_CONTENT_REPO_DIR`, `RUSTMUSH_CONTENT_PR_TOKEN`). That checkout must have the **full
+history**. The studio looks up who last changed a file that is gone from the base branch, and a
+shallow clone cannot show it, so there the request is refused. `git fetch --unshallow` mends one.
+
 ## Discord bot (D1–D5): `[discord]`
 
 The Discord transport (`mush-net-discord`, plan `docs/interface/04-discord-implementation-plan.md`)

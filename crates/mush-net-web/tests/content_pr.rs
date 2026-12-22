@@ -1018,6 +1018,8 @@ async fn content_pr_refuses_a_stale_or_missing_baseline_instead_of_reverting_the
                 error.contains("market/goods.json") && error.contains(reason),
                 "{case}: {error}"
             );
+            // The author can go on from what the base has now without the server being rebuilt.
+            assert_eq!(body["files"][0]["base_content"], json!(on_main), "{case}");
         }
     }
     assert_eq!(
@@ -1025,6 +1027,25 @@ async fn content_pr_refuses_a_stale_or_missing_baseline_instead_of_reverting_the
         "",
         "a refused submission leaves no branch"
     );
+
+    // One request offers every text that the author has sent before; one of them is merged.
+    let merged_hash: String = Sha256::digest(b"{\"rows\":[\"ore\",\"water\"]}")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let other_hash = "0".repeat(64);
+    for (accepted, status) in [
+        (json!([other_hash, merged_hash]), StatusCode::OK),
+        (json!([other_hash]), StatusCode::CONFLICT),
+    ] {
+        let resp = submit(
+            json!({ "path": path, "accepted_sha256": accepted, "content": edited }),
+            true,
+        )
+        .await
+        .expect("accepted submit");
+        assert_eq!(resp.status(), status, "{accepted}");
+    }
 
     // From the current text the same edit goes through, and a new file needs no baseline.
     let fresh = submit(
@@ -1106,6 +1127,19 @@ async fn content_pr_refuses_to_bring_back_a_file_deleted_on_the_base() {
         let resp = submit("pr", path, baseline).await.expect("new submit");
         assert_eq!(resp.status(), StatusCode::OK, "{path}");
     }
+
+    // A shallow clone has no history to look in, so it must not call the deleted file a new one.
+    run_git(&repo.dir, &["commit", "--allow-empty", "-m", "later work"]);
+    let head = run_git(&repo.dir, &["rev-parse", "HEAD"]);
+    std::fs::write(repo.dir.join(".git/shallow"), format!("{}\n", head.trim()))
+        .expect("make the clone shallow");
+    let resp = submit("pr", "units/dray.json", Some(DRAY_ON_MAIN))
+        .await
+        .expect("shallow submit");
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body: Value = resp.json().await.expect("shallow json");
+    let error = body["error"].as_str().expect("error text");
+    assert!(error.contains("full history"), "{error}");
 }
 
 /// A browser reads `10.0` as the number 10, so its baseline hash is over `10`. The same document and

@@ -128,10 +128,20 @@ struct BaselinedPrFile {
     baseline_content: Option<String>,
     #[serde(default)]
     baseline_sha256: Option<String>,
+    /// Hashes of other texts that the base branch may hold: those the author has sent in earlier
+    /// pull requests, since only the server knows which of them is merged.
+    #[serde(default)]
+    accepted_sha256: Vec<String>,
     content: String,
 }
 
 impl BaselinedPrFile {
+    fn has_baseline(&self) -> bool {
+        self.baseline_hash().is_some()
+            || self.baseline_text().is_some()
+            || !self.accepted_sha256.is_empty()
+    }
+
     fn baseline_hash(&self) -> Option<String> {
         self.baseline_sha256
             .as_deref()
@@ -152,6 +162,9 @@ struct PreflightFileReport {
     status: String,
     upstream_exists: bool,
     detail: String,
+    /// The text of a drifted file on the base branch, for the client to show and to edit from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base_content: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -171,6 +184,20 @@ struct PreflightContentPrResp {
     has_errors: bool,
     files: Vec<PreflightFileReport>,
     studio_branches: Vec<StudioBranchSummary>,
+}
+
+/// The refusal of a submission, with what the base branch holds for each drifted file.
+struct StaleRefusal {
+    status: StatusCode,
+    message: String,
+    files: Vec<PreflightFileReport>,
+}
+
+impl IntoResponse for StaleRefusal {
+    fn into_response(self) -> Response {
+        let body = serde_json::json!({ "error": self.message, "files": self.files });
+        (self.status, Json(body)).into_response()
+    }
 }
 
 fn err_json(status: StatusCode, msg: &str) -> Response {
@@ -663,7 +690,7 @@ pub(crate) async fn submit_content_pr(
     // Each file is written whole over the base branch, so an author who started from an older copy
     // would take back whatever changed there since. A dry run is held to the same rule: it must
     // not promise a pull request that the real run refuses.
-    if let Err((status, msg)) = refuse_stale_files(
+    if let Err(refusal) = refuse_stale_files(
         &repo_dir,
         &base_branch,
         &base_sha,
@@ -672,7 +699,7 @@ pub(crate) async fn submit_content_pr(
     )
     .await
     {
-        return err_json(status, &msg);
+        return refusal.into_response();
     }
 
     // Provision a unique sequence + cryptographic random suffix for isolated worktree & branch collision safety (B-146).
@@ -1030,32 +1057,38 @@ async fn refuse_stale_files(
     base_sha: &str,
     files: &[BaselinedPrFile],
     validated_files: &[(String, String)],
-) -> Result<(), (StatusCode, String)> {
+) -> Result<(), StaleRefusal> {
     let mut stale = Vec::new();
     for (file, (norm_path, _)) in files.iter().zip(validated_files) {
         let (report, conflict, invalid) =
             compare_file_with_base(repo_dir, base_sha, norm_path.clone(), file).await;
         if invalid {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                format!("File `{norm_path}`: {}", report.detail),
-            ));
+            return Err(StaleRefusal {
+                status: StatusCode::BAD_REQUEST,
+                message: format!("File `{norm_path}`: {}", report.detail),
+                files: Vec::new(),
+            });
         }
         if conflict {
-            stale.push(format!("`{norm_path}`: {}", report.detail));
+            stale.push(report);
         }
     }
     if stale.is_empty() {
         return Ok(());
     }
-    Err((
-        StatusCode::CONFLICT,
-        format!(
+    let details: Vec<String> = stale
+        .iter()
+        .map(|report| format!("`{}`: {}", report.path, report.detail))
+        .collect();
+    Err(StaleRefusal {
+        status: StatusCode::CONFLICT,
+        message: format!(
             "Refused: {} file(s) would overwrite newer work on `{base_branch}`. {}",
             stale.len(),
-            stale.join(" ")
+            details.join(" ")
         ),
-    ))
+        files: stale,
+    })
 }
 
 /// Write `value` as the studio clients do before they hash a baseline: compact, with sorted keys and
@@ -1205,6 +1238,7 @@ async fn evaluate_preflight_file(
                     status: "invalid".to_owned(),
                     upstream_exists: false,
                     detail: msg,
+                    base_content: None,
                 },
                 false,
                 true,
@@ -1218,6 +1252,7 @@ async fn evaluate_preflight_file(
                 status: "invalid".to_owned(),
                 upstream_exists: false,
                 detail: "File exceeds 1 MiB limit.".to_owned(),
+                base_content: None,
             },
             false,
             true,
@@ -1230,6 +1265,7 @@ async fn evaluate_preflight_file(
                 status: "invalid".to_owned(),
                 upstream_exists: false,
                 detail: msg,
+                base_content: None,
             },
             false,
             true,
@@ -1237,6 +1273,34 @@ async fn evaluate_preflight_file(
     }
 
     compare_file_with_base(repo_dir, base_sha, norm_path, file).await
+}
+
+/// The last commit in the history of `base_sha` that touched `norm_path`, or an empty text.
+async fn last_change_of(
+    repo_dir: &Path,
+    base_sha: &str,
+    norm_path: &str,
+) -> Result<String, String> {
+    let shallow = run_git(repo_dir, &["rev-parse", "--is-shallow-repository"]).await?;
+    if shallow.trim() == "true" {
+        return Err(
+            "the server's checkout is a shallow clone, so it cannot show whether the file was deleted; it needs full history"
+                .to_owned(),
+        );
+    }
+    // `--full-history`: the default walk may skip the side of a merge that held the file.
+    run_git(
+        repo_dir,
+        &[
+            "rev-list",
+            "--max-count=1",
+            "--full-history",
+            base_sha,
+            "--",
+            norm_path,
+        ],
+    )
+    .await
 }
 
 /// Report on a file that the base branch does not have. It is new, unless the author started from a
@@ -1249,21 +1313,8 @@ async fn compare_missing_file_with_base(
     norm_path: String,
     file: &BaselinedPrFile,
 ) -> (PreflightFileReport, bool, bool) {
-    let has_baseline = file.baseline_hash().is_some() || file.baseline_text().is_some();
-    let last_change = if has_baseline {
-        // `--full-history`: the default walk may skip the side of a merge that held the file.
-        run_git(
-            repo_dir,
-            &[
-                "rev-list",
-                "--max-count=1",
-                "--full-history",
-                base_sha,
-                "--",
-                &norm_path,
-            ],
-        )
-        .await
+    let last_change = if file.has_baseline() {
+        last_change_of(repo_dir, base_sha, &norm_path).await
     } else {
         Ok(String::new())
     };
@@ -1293,6 +1344,7 @@ async fn compare_missing_file_with_base(
             status: status.to_owned(),
             upstream_exists: false,
             detail,
+            base_content: None,
         },
         conflict,
         invalid,
@@ -1319,6 +1371,7 @@ async fn compare_file_with_base(
                     status: "invalid".to_owned(),
                     upstream_exists: true,
                     detail: format!("Cannot compare with the base branch: {err}."),
+                    base_content: None,
                 },
                 false,
                 true,
@@ -1350,13 +1403,33 @@ async fn compare_file_with_base(
                 status: "unchanged".to_owned(),
                 upstream_exists: true,
                 detail: "Matches base branch.".to_owned(),
+                base_content: None,
             },
             false,
             false,
         );
     }
 
-    let drift = if let Some(clean_hash) = file.baseline_hash() {
+    let raw_lf = format!("{norm_upstream}\n");
+    let server_form = upstream_json.as_ref().map(ToString::to_string);
+    let upstream_hashes: Vec<String> = [
+        Some(&norm_upstream),
+        Some(&raw_lf),
+        server_form.as_ref(),
+        upstream_canonical.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|form| sha256_hex(form.as_bytes()))
+    .collect();
+    let accepted = file
+        .accepted_sha256
+        .iter()
+        .any(|hash| upstream_hashes.contains(&hash.trim().to_ascii_lowercase()));
+
+    let drift = if accepted {
+        None
+    } else if let Some(clean_hash) = file.baseline_hash() {
         if clean_hash.len() != 64
             || !clean_hash
                 .bytes()
@@ -1368,23 +1441,13 @@ async fn compare_file_with_base(
                     status: "invalid".to_owned(),
                     upstream_exists: true,
                     detail: "baseline_sha256 must be 64 lowercase hex characters.".to_owned(),
+                    base_content: None,
                 },
                 false,
                 true,
             );
         }
-        let raw_lf = format!("{norm_upstream}\n");
-        let server_form = upstream_json.as_ref().map(ToString::to_string);
-        let matches = [
-            Some(&norm_upstream),
-            Some(&raw_lf),
-            server_form.as_ref(),
-            upstream_canonical.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|form| sha256_hex(form.as_bytes()) == clean_hash);
-        (!matches).then_some(
+        (!upstream_hashes.contains(&clean_hash)).then_some(
             "Base branch file changed since baseline hash was captured; reload or merge before submitting PR.",
         )
     } else if let Some(baseline) = file.baseline_text() {
@@ -1407,6 +1470,7 @@ async fn compare_file_with_base(
                 status: "upstream_drift".to_owned(),
                 upstream_exists: true,
                 detail: detail.to_owned(),
+                base_content: Some(upstream_text),
             },
             true,
             false,
@@ -1419,6 +1483,7 @@ async fn compare_file_with_base(
             status: "clean".to_owned(),
             upstream_exists: true,
             detail: "Clean edit against current base branch.".to_owned(),
+            base_content: None,
         },
         false,
         false,
@@ -1481,6 +1546,7 @@ pub(crate) async fn preflight_content_pr(
                 status: "invalid".to_owned(),
                 upstream_exists: false,
                 detail: format!("Duplicate path in preflight submission: `{norm_path}`."),
+                base_content: None,
             });
             continue;
         }
