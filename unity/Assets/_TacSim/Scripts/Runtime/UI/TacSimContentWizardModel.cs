@@ -2498,7 +2498,7 @@ namespace TacSim.UI
                 {
                     Id = packId,
                     RepoPath = repoPath,
-                    Tab = ContentStudioTab.Stations,
+                    Tab = ContentStudioTab.Corridor,
                     Doc = doc,
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
                 },

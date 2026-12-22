@@ -5,15 +5,12 @@ import type { JsonValue } from "../proto";
 import {
   analyzeRegionBiomeReadiness,
   auditCatalogRegionAtlas,
-  CANONICAL_2350_BANNED_TERMS,
-  healRegionBiomePack,
   isRegionBiomePackDoc,
 } from "./region-biome-audit";
 import { buildNewStationDraft, previewWizardDraftQuality } from "./studio-wizards";
 import {
   analyzeWorkspaceQualityRollup,
   detectWorkspacePackDomain,
-  healWorkspaceStagedPacks,
 } from "./workspace-quality-rollup";
 
 describe("region-biome-audit", () => {
@@ -36,7 +33,7 @@ describe("region-biome-audit", () => {
     }
   });
 
-  it("detects broken region/locality invariants and heals strictly idempotently to Grade A 100%", () => {
+  it("detects broken region and locality entries", () => {
     const broken: JsonValue = {
       manifest: { id: "region.broken_test", kind: "atlas_region", version: 1, requires: [] },
       entries: {
@@ -55,7 +52,7 @@ describe("region-biome-audit", () => {
           kind: "locality",
           def: {
             name: "  ",
-            kind: "unknown_kind",
+            kind: "Unknown Kind",
             region: "region.missing",
             footprint: [[0, 0], [900, 0], [900, 900]],
           },
@@ -66,35 +63,37 @@ describe("region-biome-audit", () => {
     const before = analyzeRegionBiomeReadiness(broken);
     expect(before.grade).toBe("F");
     expect(before.readyForRelease).toBe(false);
-    expect(before.errorCount).toBe(6);
-    expect(before.warningCount).toBe(3);
-
-    const heal1 = healRegionBiomePack(broken);
-    expect(heal1.changed).toBe(true);
-    expect(heal1.afterReadiness.grade).toBe("A");
-    expect(heal1.afterReadiness.readinessScore).toBe(100);
-    expect(heal1.afterReadiness.errorCount).toBe(0);
-    expect(heal1.afterReadiness.warningCount).toBe(0);
-    expect(heal1.afterReadiness.bannedTermCount).toBe(CANONICAL_2350_BANNED_TERMS.length + 1);
-
-    const heal2 = healRegionBiomePack(heal1.doc);
-    expect(heal2.changed).toBe(false);
-    expect(heal2.totalActions).toBe(0);
+    expect(before.errorCount).toBe(7);
+    expect(before.warningCount).toBe(2);
   });
 
-  it("synthesizes a valid region entry when pack entries are empty", () => {
+  it("takes the server's kinds: interstellar and not station, and any lowercase word for a locality (B-157)", () => {
+    const pack = (kind: string, locality: string): JsonValue => ({
+      entries: {
+        "region.deep": {
+          kind: "region",
+          def: { name: "Deep", kind, extent: [[0, 0], [400, 400]], background: { surface: "void", relief_period_cm: 800, seed: 7 } },
+        },
+        "locality.lot": {
+          kind: "locality",
+          def: { name: "Lot", kind: locality, region: "region.deep", footprint: [[0, 0], [9, 0], [9, 9]] },
+        },
+      },
+    });
+    const codes = (doc: JsonValue) =>
+      analyzeRegionBiomeReadiness(doc).findings.filter((f) => f.severity === "error").map((f) => f.code);
+    expect(codes(pack("interstellar", "lot"))).toEqual([]);
+    expect(codes(pack("station", "lot"))).toEqual(["INVALID_REGION_KIND"]);
+    expect(codes(pack("surface", "A Lot"))).toEqual(["LOCALITY_INVALID_KIND"]);
+  });
+
+  it("reports a pack with no region entry", () => {
     const empty: JsonValue = {
       manifest: { id: "region.new_frontier", kind: "atlas_region", version: 1, requires: [] },
       entries: {},
     };
     const before = analyzeRegionBiomeReadiness(empty);
     expect(before.findings.map((f) => f.code)).toContain("MISSING_REGION_ENTRY");
-
-    const heal = healRegionBiomePack(empty);
-    expect(heal.synthesizedRegions).toBe(1);
-    expect(heal.afterReadiness.grade).toBe("A");
-    expect(heal.afterReadiness.readinessScore).toBe(100);
-    expect(healRegionBiomePack(heal.doc).changed).toBe(false);
   });
 
   it("keeps corridor precedence over region entries and audits 3/3 wizard station+cast+region files", () => {
@@ -135,11 +134,6 @@ describe("region-biome-audit", () => {
     const roll = analyzeWorkspaceQualityRollup(batch, null);
     expect(roll.rows[0]!.domain).toBe("region");
     expect(roll.totalErrors).toBeGreaterThan(0);
-
-    const healed = healWorkspaceStagedPacks(batch, null);
-    expect(healed.healedFilesCount).toBe(1);
-    expect(healed.reportAfter.overallGrade).toBe("A");
-    expect(healed.reportAfter.overallScore).toBe(100);
   });
 
   it("audits all 15 shipped atlas/region.*.json packs as a unified Celestial Body & Biome Atlas", () => {

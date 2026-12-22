@@ -42,18 +42,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, before.CleanNpcCount);
             Assert.AreEqual(7, before.BannedTermHitCount);
             Assert.AreEqual(1, before.SelfConflictCount);
-
-            var heal1 = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(doc);
-            Assert.IsTrue(heal1.Changed);
-            Assert.AreEqual("A", heal1.AfterReport.Grade);
-            Assert.AreEqual(100, heal1.AfterReport.QaScore);
-            Assert.AreEqual(1, heal1.AfterReport.CleanNpcCount);
-            Assert.AreEqual(0, heal1.AfterReport.BannedTermHitCount);
-            Assert.AreEqual(0, heal1.AfterReport.SelfConflictCount);
-
-            var heal2 = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(heal1.Doc);
-            Assert.IsFalse(heal2.Changed);
-            Assert.AreEqual(0, heal2.TotalActions);
         }
     }
 }

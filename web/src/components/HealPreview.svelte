@@ -17,7 +17,9 @@
   const rows = $derived(
     files.map((f) => ({
       id: f.id,
-      changes: computeSemanticDiff(f.before, f.after, Number.POSITIVE_INFINITY).changes,
+      // Every value in full: the author must see all that they accept.
+      changes: computeSemanticDiff(f.before, f.after, Number.POSITIVE_INFINITY, (v) => JSON.stringify(v))
+        .changes,
     })),
   );
 </script>

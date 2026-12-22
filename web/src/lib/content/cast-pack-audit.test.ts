@@ -9,8 +9,6 @@ import {
   analyzeCastTokenAndLoreBudget,
   auditCastPack,
   auditCatalogCastCoverage,
-  healCastPackFull,
-  healCastPackHygieneAndBudget,
   syncAllPackCommands,
 } from "./cast-pack-audit";
 
@@ -146,7 +144,7 @@ describe("cast-pack-audit", () => {
     expect(report.findings.filter((f) => f.code === "DANGLING_LORE_TAG")).toHaveLength(1);
   });
 
-  it("analyzes token budgets, trims >8 command_refs, and heals cast hygiene idempotently", () => {
+  it("analyzes token budgets, command_refs over the cap, fallbacks and lore links", () => {
     const overloadedDoc: JsonValue = {
       manifest: { id: "tacsim.cast.overloaded", version: 1, kind: "campaign_seed" },
       entries: {
@@ -192,40 +190,9 @@ describe("cast-pack-audit", () => {
     expect(before.missingFallbackNpcIds).toEqual(["npc.overcap"]);
     expect(before.orphanPoolTags).toEqual(["orphan_whisper"]);
     expect(before.danglingTagCount).toBe(1);
-
-    const healed = healCastPackHygieneAndBudget(
-      overloadedDoc,
-      extractNpcModels(overloadedDoc),
-      extractLorePools(overloadedDoc),
-      null,
-      3000,
-    );
-    expect(healed.healed).toBe(true);
-    expect(healed.commandsFixed).toBe(1);
-    expect(healed.fallbacksAdded).toBe(1);
-    expect(healed.danglingTagsPruned).toBe(1);
-    expect(healed.orphanPoolsBound).toBe(1);
-    expect(healed.tokenBudgetsScaled).toBe(1);
-
-    const npcsAfter = extractNpcModels(healed.doc);
-    expect(npcsAfter[0]?.commandRefs).toHaveLength(8);
-    expect(npcsAfter[0]?.dailyTokens).toBe(3000);
-    expect(npcsAfter[0]?.tags).toEqual(["port_ceres", "orphan_whisper"]);
-
-    const after = analyzeCastTokenAndLoreBudget(
-      npcsAfter,
-      extractLorePools(healed.doc),
-      null,
-      3000,
-    );
-    expect(after.isOverBudget).toBe(false);
-    expect(after.overCapCommandNpcIds).toHaveLength(0);
-    expect(after.missingFallbackNpcIds).toHaveLength(0);
-    expect(after.orphanPoolTags).toHaveLength(0);
-    expect(after.danglingTagCount).toBe(0);
   });
 
-  it("scores all 4 release-gate pillars, heals placement/profiles/lore/hygiene idempotently, and heals all 6 shipped cast packs", () => {
+  it("scores all 4 pillars, and finds no error in a shipped cast pack", () => {
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
@@ -293,18 +260,7 @@ describe("cast-pack-audit", () => {
     expect(before.readyForRelease).toBe(false);
     expect(before.errorCount).toBeGreaterThanOrEqual(3);
     expect(before.pillars).toHaveLength(4);
-    expect(before.autoFixableCount).toBeGreaterThan(0);
-
-    const healed = healCastPackFull(broken, cat);
-    expect(healed.changed).toBe(true);
-    expect(healed.placementRepaired).toBe(3);
-    expect(healed.profilesEnriched).toBe(3);
-    expect(healed.lorePoolsSeeded).toBe(1);
-    expect(healed.afterReadiness.readyForRelease).toBe(true);
-    expect(healed.afterReadiness.grade).toBe("A");
-    expect(healed.afterReadiness.errorCount).toBe(0);
-    expect(healed.afterReadiness.warningCount).toBe(0);
-    expect(healCastPackFull(healed.doc, cat).changed).toBe(false);
+    expect(before.autoFixableCount).toBe(0);
 
     // Real shipped repository cast packs
     const castDir = resolve(process.cwd(), "../crates/tacsim/content/cast");
@@ -312,11 +268,10 @@ describe("cast-pack-audit", () => {
     expect(files.length).toBeGreaterThanOrEqual(6);
     for (const file of files) {
       const doc = JSON.parse(readFileSync(resolve(castDir, file), "utf8")) as JsonValue;
-      const res = healCastPackFull(doc, null);
-      expect(res.afterReadiness.readyForRelease, file).toBe(true);
-      expect(res.afterReadiness.grade, file).toBe("A");
-      expect(res.afterReadiness.errorCount, file).toBe(0);
-      expect(healCastPackFull(res.doc, null).changed, file).toBe(false);
+      const report = analyzeCastPackReleaseGate(doc, null);
+      expect(report.errorCount, file).toBe(0);
+      const npcs = extractNpcModels(doc);
+      expect(syncAllPackCommands(doc, npcs).updated, file).toBe(doc);
     }
   });
 

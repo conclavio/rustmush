@@ -33,6 +33,7 @@ describe("CatalogStudio Workshop Tariff & Cab Template Auditors (PR 47)", () => 
     expect(box.textContent).toContain("EXCEEDS_BAY_CEILING");
 
     await fireEvent.click(getByRole("button", { name: /Clamp to Bay Ceiling/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
       string,
@@ -69,6 +70,7 @@ describe("CatalogStudio Workshop Tariff & Cab Template Auditors (PR 47)", () => 
     await fireEvent.click(
       getByRole("button", { name: /Repair Conflicts & Payload/i }),
     );
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
       string,
@@ -80,7 +82,7 @@ describe("CatalogStudio Workshop Tariff & Cab Template Auditors (PR 47)", () => 
     expect(tankLogi?.payload_ceiling_kg).toBe(320);
   });
 
-  it("renders workshop tariff & cab fleet readiness bars and executes 1-click full compliance healers", async () => {
+  it("renders the workshop tariff and cab readiness bars and offers no full heal", async () => {
     const brokenTariff: JsonValue = {
       version: 2,
       tariff: {
@@ -98,19 +100,11 @@ describe("CatalogStudio Workshop Tariff & Cab Template Auditors (PR 47)", () => 
       },
     };
     const onTariffChange = vi.fn();
-    const { getByTestId: getTariffById, unmount } = render(CatalogStudio, {
+    const { getByTestId: getTariffById, queryByTestId: queryTariff, unmount } = render(CatalogStudio, {
       props: { documentJson: brokenTariff, catalog: null, onChange: onTariffChange },
     });
     expect(getTariffById("workshop-tariff-readiness-bar").textContent).toContain("Tariff Readiness Grade F");
-    await fireEvent.click(getTariffById("workshop-heal-tariff-btn"));
-    expect(onTariffChange).toHaveBeenCalledTimes(1);
-    const healedTariff = (onTariffChange.mock.calls[0]?.[0] ?? {}) as {
-      version: number;
-      tariff: { max_multiplier_permille: number; duration_ic_rearm_component: number };
-    };
-    expect(healedTariff.version).toBe(1);
-    expect(healedTariff.tariff.max_multiplier_permille).toBe(2000);
-    expect(healedTariff.tariff.duration_ic_rearm_component).toBe(1800);
+    expect(queryTariff("workshop-heal-tariff-btn")).toBeNull();
     unmount();
 
     const brokenCab: JsonValue = {
@@ -124,23 +118,10 @@ describe("CatalogStudio Workshop Tariff & Cab Template Auditors (PR 47)", () => 
       },
     };
     const onCabChange = vi.fn();
-    const { getByTestId: getCabById } = render(CatalogStudio, {
+    const { getByTestId: getCabById, queryByTestId: queryCab } = render(CatalogStudio, {
       props: { documentJson: brokenCab, catalog: null, onChange: onCabChange },
     });
     expect(getCabById("cab-templates-readiness-bar").textContent).toContain("Cab Fleet Readiness Grade");
-    await fireEvent.click(getCabById("cab-heal-full-btn"));
-    expect(onCabChange).toHaveBeenCalledTimes(1);
-    const healedCab = (onCabChange.mock.calls[0]?.[0] ?? {}) as {
-      version: number;
-      templates: {
-        armour_cab: { applies: string[] };
-        walker_cab: { applies: string[] };
-        tank_cab?: unknown;
-      };
-    };
-    expect(healedCab.version).toBe(1);
-    expect(healedCab.templates.tank_cab).toBeUndefined();
-    expect(healedCab.templates.armour_cab.applies).toEqual(["tacsim.unit.line_tank"]);
-    expect(healedCab.templates.walker_cab.applies).toEqual(["tacsim.unit.biped_mk1"]);
+    expect(queryCab("cab-heal-full-btn")).toBeNull();
   });
 });

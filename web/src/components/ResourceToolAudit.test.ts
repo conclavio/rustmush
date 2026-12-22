@@ -4,18 +4,15 @@ import { fireEvent, render } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
 import type { JsonValue } from "$lib/proto";
 import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
-import {
-  analyzeMiningToolReadiness,
-  analyzeResourceTableReadiness,
-} from "$lib/content/resource-tool-audit";
 
 describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR 48)", () => {
-  it("flags duplicate resource codes and normalizes them in one click", async () => {
+  it("flags duplicate resource codes, and mends only a code that the server refuses", async () => {
     const resDoc: JsonValue = {
       version: 1,
       resources: [
         { id: "tacsim.metals", family: "metals", code: "met", label: "Metals", scale: 0, note: "" },
         { id: "tacsim.volatiles", family: "volatiles", code: "MET", label: "Volatiles", scale: 0, note: "" },
+        { id: "tacsim.rare", family: "rare_elements", code: "", label: "Rare elements", scale: 0, note: "" },
       ],
     };
     const onChange = vi.fn();
@@ -27,13 +24,13 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     expect(box.textContent).toContain("DUPLICATE_RESOURCE_CODE");
 
     await fireEvent.click(getByRole("button", { name: /Normalize Resource Codes/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
       string,
       Array<{ code: string }>
     >;
-    expect(updated.resources?.[0]?.code).toBe("MET");
-    expect(updated.resources?.[1]?.code).toBe("MET2");
+    expect(updated.resources?.map((r) => r.code)).toEqual(["met", "MET", "RAR"]);
   });
 
   it("renders Mining Tool Sortie Endurance & Coverage and repairs scanner quiet > sound radius", async () => {
@@ -64,6 +61,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     expect(box.textContent).toContain("QUIET_EXCEEDS_SOUND_RADIUS");
 
     await fireEvent.click(getByRole("button", { name: /Normalize Tool Bounds/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
       string,
@@ -108,7 +106,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     expect(benchAfter.textContent).toContain("100% (Grade A · Rank #1)");
   });
 
-  it("renders resource table and mining tool readiness bars and heals both in one click", async () => {
+  it("renders the resource table and mining tool readiness bars and offers no full heal", async () => {
     const resDoc: JsonValue = {
       version: 1,
       resources: [
@@ -123,12 +121,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     expect(resView.getByTestId("resource-table-readiness-bar").textContent).toContain(
       "Resource Table Readiness Grade F",
     );
-    await fireEvent.click(resView.getByTestId("resource-table-heal-btn"));
-    expect(onChangeRes).toHaveBeenCalledTimes(1);
-    const healedRes = analyzeResourceTableReadiness(onChangeRes.mock.calls[0]![0] as JsonValue);
-    expect(healedRes.readinessScore).toBe(100);
-    expect(healedRes.readyForRelease).toBe(true);
-    resView.unmount();
+    expect(resView.queryByTestId("resource-table-heal-btn")).toBeNull();
 
     const badTool: JsonValue = {
       version: 1,
@@ -150,11 +143,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     expect(toolView.getByTestId("mining-tool-readiness-bar").textContent).toContain(
       "Tool Compliance Grade F (30%)",
     );
-    await fireEvent.click(toolView.getByTestId("mining-tool-heal-btn"));
-    expect(onChangeTool).toHaveBeenCalledTimes(1);
-    const healedTool = analyzeMiningToolReadiness(onChangeTool.mock.calls[0]![0] as JsonValue);
-    expect(healedTool.readinessScore).toBe(100);
-    expect(healedTool.readyForRelease).toBe(true);
+    expect(toolView.queryByTestId("mining-tool-heal-btn")).toBeNull();
   });
 
   it("renders multi-pack Field-Ops Suite Matrix across staged battery/drill/scanner/resources packs and copies Markdown", async () => {

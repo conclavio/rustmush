@@ -64,6 +64,21 @@ A side's machines carry a mind too: `SIM AI MIND` is the lead's choice for the
 side's fill, out of the lead's own holdings (staff choose one of Standard
 Doctrine's presets for either side). With nothing chosen they fly Standard
 Doctrine on Line.
+They think at Class I as shipped, whatever mind they carry. `SIM AI
+CLASS II` lets the lead raise that during selection, up to the server's limit,
+and bare `SIM AI CLASS` reads it. The mind's class and the tank's core still
+limit it.
+
+**A filed mind**, your own or one you hold a license to, is chosen by its license
+number: `SIM MIND filed:<license> PROFILE <name>`. `+minds/holdings` lists your
+licenses. It flies at its certified class, so the tank's core must be of that
+class or better. A match takes no seat of the license (`help mind-licenses`).
+
+**Pilots on both sides.** When both sides have a pilot at `SIM START`, only
+Standard Doctrine flies in that match. An authored mind you chose is replaced by
+Standard Doctrine on Line, and so is a lead's choice for the fill, which keeps
+its profile only if that is one of the six presets. You are told so at the
+start, and your saved mind is not changed.
 
 ## The six presets
 
@@ -190,4 +205,5 @@ Counts are 1–64 thinks. Following sends changed trace pictures at most once
 per simulation second and stops when you lose permission. Traces expose your
 mind's public decisions, never another mind's source or private memory.
 
-See also: `help mindcraft`, `help proving`, `help simulator`, `help cockpit`.
+See also: `help mindcraft`, `help mind-licenses`, `help proving`,
+`help simulator`, `help cockpit`.

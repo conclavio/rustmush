@@ -514,6 +514,8 @@ namespace UnityEngine
                 var cams = go.GetComponentsInChildren<Camera>(includeInactive: true);
                 for (int i = 0; i < cams.Length; i++)
                     Camera.Unregister(cams[i]);
+                foreach (var part in go.GetComponentsInChildren<Component>(includeInactive: true))
+                    part.OnGone();
                 if (go.transform != null)
                     go.transform.SetParent(null);
             }
@@ -666,6 +668,9 @@ namespace UnityEngine
     {
         public GameObject gameObject { get; internal set; }
         public Transform transform => gameObject?.transform;
+
+        /// <summary>Its object was destroyed. In the engine it then equals null; here it only forgets its state.</summary>
+        protected internal virtual void OnGone() { }
         public override string name
         {
             get => gameObject != null ? gameObject.name : base.name;

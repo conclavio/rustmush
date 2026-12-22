@@ -96,6 +96,36 @@ namespace TacSim.UI
             return val;
         }
 
+        /// <summary>
+        /// What already has the slug of a new storefront, or an empty string. BuildBundle would write over
+        /// it. An org id is unique across the ports of the lane.
+        /// </summary>
+        public static string TakenBy(
+            string stationSlug,
+            string vendorSlug,
+            JsonNode stationDoc,
+            JsonNode castDoc,
+            JsonNode laneDoc)
+        {
+            string st = TacSimContentWizardModel.SanitizeSlug(stationSlug, "ceres_freeport");
+            string vs = TacSimContentWizardModel.SanitizeSlug(vendorSlug, "belt_factor");
+            string item = "item." + vs + "_manifold";
+            string clerk = "npc." + vs + "_clerk";
+            if (stationDoc != null && stationDoc["entries"][item].IsObject) return $"\"{item}\" in neighborhood.{st}";
+            if (castDoc != null && castDoc["entries"][clerk].IsObject) return $"\"{clerk}\" in tacsim.cast.{st}";
+            var entries = laneDoc != null ? laneDoc["entries"].AsObject() : null;
+            if (entries == null) return string.Empty;
+            foreach (var entry in entries)
+            {
+                var orgs = entry.Value["def"]["orgs"].AsArray();
+                var vendors = entry.Value["def"]["vendors"].AsArray();
+                if ((orgs != null && orgs.Exists(o => o.Str("id") == vs)) ||
+                    (vendors != null && vendors.Exists(v => v.Str("org") == vs)))
+                    return $"the organization \"{vs}\" at {entry.Key}";
+            }
+            return string.Empty;
+        }
+
         public static WizardResult BuildBundle(
             string stationSlug,
             string portId,

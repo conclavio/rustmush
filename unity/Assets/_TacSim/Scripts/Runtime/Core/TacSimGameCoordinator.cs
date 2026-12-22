@@ -4984,15 +4984,6 @@ namespace TacSim.Core
             }
         }
 
-        private static bool IsKnownOreFamilyToken(string token)
-        {
-            return string.Equals(token, "volatiles", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(token, "metals", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(token, "rare", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(token, "silicates", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(token, "all", StringComparison.OrdinalIgnoreCase);
-        }
-
         public static string NormalizeCorridorPortSlug(string rawHint)
         {
             if (string.IsNullOrWhiteSpace(rawHint)) return null;
@@ -5160,39 +5151,11 @@ namespace TacSim.Core
                 SitAtBridgeHelm();
                 return;
             }
-            if (cmd == "surface:launch")
-            {
-                if (Audio != null) Audio.PlayUiClick();
-                if (_ws != null && _ws.IsConnected)
-                {
-                    FlushPendingRoomMovesBeforeAction();
-                    int slot = SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1;
-                    _ws.SendLine($"+tv/{slot} launch go");
-                }
-                else
-                {
-                    LogDisconnectedCommandNotice();
-                }
-                return;
-            }
-            if (cmd == "surface:scan" || cmd == "surface:sound" || cmd == "surface:mine" ||
-                cmd == "surface:mine_stop" || cmd == "surface:plan_clear" ||
-                cmd == "surface:launch" || cmd == "surface:dump" ||
-                cmd.StartsWith("surface:plan:", StringComparison.OrdinalIgnoreCase) ||
-                cmd == "surface:unload" || cmd == "surface:recover" || cmd == "surface:claim_stake")
-            {
-                if (Audio != null && (cmd == "surface:scan" || cmd == "surface:sound"))
-                    Audio.PlayRadarScanPing();
-                int slot = SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1;
-                string realCmd = ResolveSurfaceCommand(cmd, slot);
-                if (!string.IsNullOrEmpty(realCmd))
-                    ExecutePlayerCommand(realCmd);
-                return;
-            }
             if (cmd.StartsWith("surface:family:", StringComparison.OrdinalIgnoreCase))
             {
-                string fam = cmd.Substring("surface:family:".Length).Trim();
-                if (IsKnownOreFamilyToken(fam))
+                string fam = TacSim.Surface.SurfaceMiningController.NormalizeCanonicalOreFamilyToken(
+                    cmd.Substring("surface:family:".Length));
+                if (fam.Length > 0)
                 {
                     if (Audio != null) Audio.PlayUiClick();
                     SurfaceStage?.SetOreFamilyFilter(fam);
@@ -5202,6 +5165,16 @@ namespace TacSim.Core
                         LogDisconnectedCommandNotice();
                     return;
                 }
+            }
+            if (cmd.StartsWith("surface:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Audio != null && (cmd == "surface:scan" || cmd == "surface:sound"))
+                    Audio.PlayRadarScanPing();
+                string rigCmd = ResolveSurfaceCommand(cmd, SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1);
+                // Never forward the panel's own words to the server: it knows none of them.
+                if (string.IsNullOrEmpty(rigCmd)) Debug.LogWarning($"[TacSim] Ignored unknown rig action '{cmd}'.");
+                else ExecutePlayerCommand(rigCmd);
+                return;
             }
             if (cmd == "space:mine_ping")
             {
@@ -6396,8 +6369,8 @@ namespace TacSim.Core
                                      _lastRoomView.NpcIds.Contains(nar.Actor.Id);
                 if (isDirectSpeech && isVerifiedNpc)
                     Hud.ObserveChatOfferLine(nar.Text, nar.Actor.Name, signedOnly: true);
-                // B-116: the server tells the whole hull of a contact and of the picket's hail as narration
-                // that names no actor.
+                // The server tells the whole hull of a contact and of the picket's hail as narration that names
+                // no actor.
                 if (nar.Kind == "emit" && nar.Actor == null &&
                     TacSimSpaceCombatTactics.TryParsePicketEvent(nar.Text, out var picketEv))
                     DispatchSpaceCombatEventFeedback(picketEv);

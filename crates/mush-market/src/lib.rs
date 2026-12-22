@@ -239,3 +239,6 @@ pub use lot::sale_in_force;
 
 pub mod mind_house;
 pub mod mind_house_renewal;
+
+#[cfg(test)]
+mod help_figures;

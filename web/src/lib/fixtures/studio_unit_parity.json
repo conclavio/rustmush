@@ -31,19 +31,7 @@
     }
   },
   "unitSurvivabilityAndVulnerabilityHealer": {
-    "afterHeal": {
-      "bandsMended": 0,
-      "totalFixes": 4,
-      "presentStandardBandCount": 3,
-      "unnormalizedBandCount": 1,
-      "hasKillCondition": false,
-      "avgWeightedEffectiveArmor": 188,
-      "avgWeightedEffectiveHp": 343.3,
-      "maxCatastrophicExposurePct": 0,
-      "highestRiskBand": null,
-      "survivabilityScore": 67,
-      "survivabilityGrade": "C"
-    }
+    "afterHeal": "(removed)"
   },
   "unitHardpointLoadoutOptimizer": {
     "afterHeal": {
@@ -61,6 +49,21 @@
       "errorCount": 11,
       "warningCount": 0,
       "resilienceScore": 28
+    },
+    "afterHeal": {
+      "baseFixes": 1,
+      "storeRoomFixed": "(removed)",
+      "baysFixed": 5,
+      "totalFixes": 8,
+      "reachableWalkableCountAfter": 3,
+      "avgHopsFromAirlockAfter": 1.5,
+      "chokePointRoomIdsAfter": ["corridor"],
+      "deadEndRoomIdsAfter": ["airlock", "bridge"],
+      "storeRoomIdAfter": "bridge",
+      "bayCountAfter": 1,
+      "errorCountAfter": 5,
+      "resilienceScoreAfter": 28,
+      "resilienceGradeAfter": "F"
     }
   },
   "hullLayupFleetReadinessAndHealer": {
@@ -112,14 +115,16 @@
       "loadoutFixes": 4,
       "survivabilityFixes": 0,
       "flightFixes": 3,
-      "totalActions": 11,
+      "interiorFixes": 2,
+      "totalActions": 9,
       "loadoutScoreAfter": 90,
       "survivabilityScoreAfter": 68,
+      "interiorScoreAfter": 84,
       "flightScoreAfter": 46,
-      "errorCountAfter": 1,
+      "errorCountAfter": 2,
       "warningCountAfter": 3,
-      "readinessScoreAfter": 76,
-      "gradeAfter": "B",
+      "readinessScoreAfter": 72,
+      "gradeAfter": "C",
       "readyForReleaseAfter": false
     },
     "tankBefore": {
@@ -132,30 +137,6 @@
       "totalActions": 4,
       "readinessScoreAfter": 73,
       "gradeAfter": "C",
-      "readyForReleaseAfter": false
-    }
-  },
-  "workspaceFull28DomainBatchHealer": {
-    "before": {
-      "totalErrors": 12,
-      "totalAutoFixable": 12
-    },
-    "after": {
-      "totalActions": 16,
-      "scoreAfter": 75,
-      "gradeAfter": "B",
-      "perFileActions": [
-        7,
-        2,
-        3,
-        4
-      ],
-      "blockedFilesAfter": 2,
-      "passingFilesAfter": 3,
-      "totalErrorsAfter": 4,
-      "totalWarningsAfter": 2,
-      "overallScoreAfter": 75,
-      "overallGradeAfter": "B",
       "readyForReleaseAfter": false
     }
   },

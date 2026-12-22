@@ -9,6 +9,7 @@
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import HealPreview from "./HealPreview.svelte";
   import {
     applyAssistPatchToQuest,
     applyQuestModelToDoc,
@@ -35,7 +36,6 @@
     auditQuestGiverWorkload,
     buildCheckpointFlow,
     buildQuestDagLayout,
-    rebalanceQuestGiverWorkload,
   } from "$lib/content/quest-npc-graph";
   import {
     analyzeQuestPacing,
@@ -46,8 +46,6 @@
     analyzeQuestPackCampaignReadiness,
     auditCatalogQuestCoverage,
     healQuestPackIntegrity,
-    repairQuestBrokenRooms,
-    repairQuestIntegrity,
     type QuestCoveragePackInput,
   } from "$lib/content/quest-integrity-audit";
 
@@ -93,6 +91,7 @@
     analyzeQuestPackCampaignReadiness(quests, catalog, packId),
   );
   const integrityAudit = $derived(campaignReadiness.audit);
+  let healProposal = $state.raw<{ before: JsonValue; after: JsonValue; summary: string } | null>(null);
   const giverWorkload = $derived(auditQuestGiverWorkload(quests, catalog));
   const suitePacks = $derived.by<QuestCoveragePackInput[]>(() => {
     const list: QuestCoveragePackInput[] = [];
@@ -534,31 +533,14 @@
       <div class="integrity-strip" aria-label="Quest pack integrity and choice branch audit">
         <div class="integrity-head">
           <strong>
-            Quest Pack Integrity: {integrityAudit.packScore}% ({integrityAudit.errorCount} error{integrityAudit.errorCount === 1 ? "" : "s"}, {integrityAudit.warningCount} warning{integrityAudit.warningCount === 1 ? "" : "s"})
+            Quest pack advice score: {integrityAudit.packScore}% ({integrityAudit.errorCount} error{integrityAudit.errorCount === 1 ? "" : "s"}, {integrityAudit.warningCount} warning{integrityAudit.warningCount === 1 ? "" : "s"})
           </strong>
           <span class="integrity-meta" data-testid="quest-campaign-readiness">
-            Campaign {campaignReadiness.campaignReadinessGrade} ({campaignReadiness.campaignReadinessScore}%) · {campaignReadiness.rootQuestCount} root / {campaignReadiness.chainedQuestCount} chained · {campaignReadiness.objectiveKindCount} obj kind(s)
+            Campaign advice score {campaignReadiness.campaignReadinessScore}% · {campaignReadiness.rootQuestCount} root / {campaignReadiness.chainedQuestCount} chained · {campaignReadiness.objectiveKindCount} obj kind(s)
           </span>
           <span class="integrity-meta" data-testid="quest-giver-workload-bar">
             {giverWorkload.summary}
           </span>
-          {#if documentJson && giverWorkload.rebalanceableCount > 0}
-            <button
-              type="button"
-              class="integrity-fix-btn"
-              data-testid="quest-rebalance-givers-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = rebalanceQuestGiverWorkload(documentJson, catalog);
-                if (res.changed) {
-                  onChange(res.doc);
-                  onStatus(`Rebalanced ${res.reassignedCount} quest(s) across cast givers (${res.afterReport.summary}).`);
-                }
-              }}
-            >
-              Rebalance Givers ({giverWorkload.rebalanceableCount})
-            </button>
-          {/if}
           {#if documentJson && campaignReadiness.needsHealing}
             <button
               type="button"
@@ -567,13 +549,12 @@
               onclick={() => {
                 if (!documentJson) return;
                 const res = healQuestPackIntegrity(documentJson, catalog, packId);
-                if (res.healed) {
-                  onChange(res.doc);
-                  onStatus(res.summary);
-                }
+                healProposal = res.healed
+                  ? { before: documentJson, after: res.doc, summary: res.summary }
+                  : null;
               }}
             >
-              Heal Entire Quest Pack
+              Show Quest Pack Heals
             </button>
           {/if}
           {#if integrityAudit.choiceGroups.length > 0}
@@ -581,39 +562,19 @@
               Choice Groups: {integrityAudit.choiceGroups.map((g) => `${g.group} (${g.paths.length})`).join(", ")}
             </span>
           {/if}
-          {#if activeQuest && integrityAudit.findings.some((f) => f.questId === activeQuest.entryId && f.code === "BROKEN_CHECKPOINT_ROOM")}
-            <button
-              type="button"
-              class="integrity-fix-btn"
-              onclick={() => {
-                if (!activeQuest) return;
-                const { updated, fixedCount } = repairQuestBrokenRooms(activeQuest, catalog);
-                if (fixedCount > 0) {
-                  commitQuest(updated);
-                  onStatus(`Rebound ${fixedCount} broken checkpoint room(s) on ${activeQuest.entryId}.`);
-                }
-              }}
-            >
-              Auto-Fix Broken Room
-            </button>
-          {/if}
-          {#if activeQuest && integrityAudit.findings.some((f) => f.questId === activeQuest.entryId)}
-            <button
-              type="button"
-              class="integrity-fix-btn"
-              onclick={() => {
-                if (!activeQuest) return;
-                const { updated, fixedCount } = repairQuestIntegrity(activeQuest, catalog);
-                if (fixedCount > 0) {
-                  commitQuest(updated);
-                  onStatus(`Healed ${fixedCount} integrity issue(s) on ${activeQuest.entryId}.`);
-                }
-              }}
-            >
-              Heal Quest Issues
-            </button>
-          {/if}
         </div>
+        {#if healProposal && healProposal.before === documentJson}
+          <HealPreview
+            files={[{ id: packId, before: healProposal.before, after: healProposal.after }]}
+            onAccept={() => {
+              if (!healProposal) return;
+              onChange(healProposal.after);
+              onStatus(healProposal.summary);
+              healProposal = null;
+            }}
+            onCancel={() => (healProposal = null)}
+          />
+        {/if}
         {#if integrityAudit.findings.length > 0}
           <div class="integrity-list">
             {#each integrityAudit.findings.slice(0, 8) as finding, fIdx (fIdx)}

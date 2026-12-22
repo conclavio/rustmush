@@ -412,11 +412,12 @@ namespace TacSim.UI
             return clone;
         }
 
-        public static JsonNode RepairGovernedHardware(
-            JsonNode doc,
-            string entryId,
-            IReadOnlyList<StudioGoodEntry> goodsCatalog,
-            out int fixedCount)
+        /// <summary>
+        /// Put back in bounds what the loader refuses in a hardware_catalogue or hardware_recipe entry
+        /// (HardwareCatalogueDef::validate, HardwareRecipeDef::validate and CorePrices::validate). Prices, die
+        /// quotas and work need not go up or down with the class, and no price has to cover its materials.
+        /// </summary>
+        public static JsonNode RepairGovernedHardware(JsonNode doc, string entryId, out int fixedCount)
         {
             fixedCount = 0;
             if (doc == null || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId)) return doc;
@@ -436,8 +437,6 @@ namespace TacSim.UI
                     Math.Max(1L, Math.Min(MaxHardwareRecipeWorkUnits, rawWu[1])),
                     Math.Max(1L, Math.Min(MaxHardwareRecipeWorkUnits, rawWu[2])),
                 };
-                if (nextWu[1] < nextWu[0]) nextWu[1] = nextWu[0];
-                if (nextWu[2] < nextWu[1]) nextWu[2] = nextWu[1];
                 if (nextWu[0] != rawWu[0] || nextWu[1] != rawWu[1] || nextWu[2] != rawWu[2])
                 {
                     var arr = JsonNode.NewArray();
@@ -449,15 +448,6 @@ namespace TacSim.UI
             }
 
             if (kind != "hardware_catalogue") return doc;
-
-            int scale = Math.Max(0, def.Int("scale", 2));
-            double divisor = Math.Pow(10.0, scale);
-            var prices = new Dictionary<string, double>(StringComparer.Ordinal);
-            if (goodsCatalog != null)
-            {
-                for (int i = 0; i < goodsCatalog.Count; i++)
-                    prices[goodsCatalog[i].Id] = goodsCatalog[i].ReferenceMajor;
-            }
 
             long rawTankMinor = def.Long("tank_minor", RequiredTankMinor);
             if (rawTankMinor <= 0L)
@@ -488,56 +478,47 @@ namespace TacSim.UI
                 fixedCount++;
             }
 
+            // Merge a good named twice, clamp units 1..1000 and sort ascending. A class with a line that only the
+            // author can mend (no good named, the die's own good, over four goods, an unknown key, no units) stays
+            // as written.
             var rawChain = def["die_chain"].AsArray();
             var nextChain = JsonNode.NewArray();
-            double[] matCostsCr = new double[3];
-            bool chainChanged = rawChain == null || rawChain.Count != 3;
             for (int i = 0; i < 3; i++)
             {
-                var inputOrder = new List<string>();
-                var sums = new Dictionary<string, int>(StringComparer.Ordinal);
-                var lines = (rawChain != null && i < rawChain.Count) ? rawChain[i].AsArray() : null;
-                if (lines != null)
+                var lines = rawChain != null && i < rawChain.Count && rawChain[i].IsArray ? rawChain[i] : JsonNode.NewArray();
+                var sums = new SortedDictionary<string, int>(StringComparer.Ordinal);
+                bool byHand = false;
+                for (int j = 0; j < lines.Count; j++)
                 {
-                    for (int j = 0; j < lines.Count; j++)
-                    {
-                        if (!lines[j].IsObject) { chainChanged = true; continue; }
-                        string g = lines[j].Str("good", string.Empty).Trim();
-                        int rawU = lines[j].Int("units", 1);
-                        int u = Math.Max(1, Math.Min(MaxDieChainUnits, rawU));
-                        if (string.IsNullOrEmpty(g) || string.Equals(g, ForbiddenDieChainGood, StringComparison.Ordinal)) { chainChanged = true; continue; }
-                        if (u != rawU) chainChanged = true;
-                        if (sums.ContainsKey(g)) { chainChanged = true; sums[g] = Math.Min(MaxDieChainUnits, sums[g] + u); }
-                        else { inputOrder.Add(g); sums[g] = u; }
-                    }
+                    string good = lines[j].Str("good", string.Empty).Trim();
+                    byHand |= good.Length == 0 || good == ForbiddenDieChainGood || !lines[j].ContainsKey("units");
+                    if (lines[j].IsObject)
+                        foreach (string key in lines[j].AsObject().Keys) byHand |= key != "good" && key != "units";
+                    int units = Math.Max(1, Math.Min(MaxDieChainUnits, lines[j].Int("units", 1)));
+                    sums.TryGetValue(good, out int sum);
+                    sums[good] = Math.Min(MaxDieChainUnits, sum + units);
                 }
-                var sortedOrder = new List<string>(inputOrder);
-                sortedOrder.Sort(StringComparer.Ordinal);
-                if (sortedOrder.Count > MaxDieChainLines) chainChanged = true;
-                for (int j = 0; j < sortedOrder.Count && j < inputOrder.Count; j++)
+                if (byHand || sums.Count > MaxDieChainLines)
                 {
-                    if (!string.Equals(sortedOrder[j], inputOrder[j], StringComparison.Ordinal))
-                    {
-                        chainChanged = true;
-                        break;
-                    }
+                    nextChain.Add(lines.Clone());
+                    continue;
                 }
-                var tierArr = JsonNode.NewArray();
-                double cost = 0.0;
-                for (int j = 0; j < sortedOrder.Count && j < MaxDieChainLines; j++)
+                var mended = JsonNode.NewArray();
+                foreach (var kv in sums)
                 {
-                    string g = sortedOrder[j];
-                    int u = sums[g];
-                    if (prices.TryGetValue(g, out double p)) cost += p * u;
-                    var obj = JsonNode.NewObject();
-                    obj.AsObject()["good"] = JsonNode.FromString(g);
-                    obj.AsObject()["units"] = JsonNode.FromLong(u);
-                    tierArr.AsArray().Add(obj);
+                    var line = JsonNode.NewObject();
+                    line["good"] = JsonNode.FromString(kv.Key);
+                    line["units"] = JsonNode.FromLong(kv.Value);
+                    mended.Add(line);
                 }
-                matCostsCr[i] = cost;
-                nextChain.AsArray().Add(tierArr);
+                // The order of the keys in a line is no fault.
+                bool sound = mended.Count == lines.Count;
+                for (int j = 0; sound && j < lines.Count; j++)
+                    sound = mended[j].Str("good") == lines[j].Str("good")
+                        && mended[j]["units"].ToJson() == lines[j]["units"].ToJson();
+                nextChain.Add(sound ? lines.Clone() : mended);
             }
-            if (chainChanged)
+            if (nextChain.ToJson() != def["die_chain"].ToJson())
             {
                 defObj["die_chain"] = nextChain;
                 fixedCount++;
@@ -550,9 +531,6 @@ namespace TacSim.UI
                 Math.Max(1L, Math.Min(MaxMonthlyDies, rawDies[1])),
                 Math.Max(1L, Math.Min(MaxMonthlyDies, rawDies[2])),
             };
-            if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
-            if (nextDies[2] > nextDies[1]) nextDies[1] = nextDies[2];
-            if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
             if (nextDies[0] != rawDies[0] || nextDies[1] != rawDies[1] || nextDies[2] != rawDies[2])
             {
                 var arr = JsonNode.NewArray();
@@ -562,21 +540,8 @@ namespace TacSim.UI
             }
 
             long[] rawCores = ReadThreeLongs(def["core_minor"], 300000L, 800000L, 2500000L);
-            long[] nextCores =
-            {
-                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[0])),
-                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[1])),
-                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[2])),
-            };
-            long minForSplit = (1000L + clampedPerm - 1L) / Math.Max(1, clampedPerm);
-            for (int i = 0; i < 3; i++)
-            {
-                long minForMargin = (long)Math.Ceiling(matCostsCr[i] * 1.2 * divisor);
-                if (nextCores[i] < minForMargin) nextCores[i] = Math.Min(MaxFinishedMinor, minForMargin);
-                if (nextCores[i] < minForSplit) nextCores[i] = Math.Min(MaxFinishedMinor, minForSplit);
-            }
-            if (nextCores[1] <= nextCores[0]) nextCores[1] = Math.Min(MaxFinishedMinor, nextCores[0] + Math.Max(10000L, (long)Math.Round(nextCores[0] * 0.5, MidpointRounding.AwayFromZero)));
-            if (nextCores[2] <= nextCores[1]) nextCores[2] = Math.Min(MaxFinishedMinor, nextCores[1] + Math.Max(10000L, (long)Math.Round(nextCores[1] * 0.5, MidpointRounding.AwayFromZero)));
+            long leastCore = (1000L + clampedPerm - 1L) / clampedPerm;
+            long[] nextCores = Array.ConvertAll(rawCores, n => Math.Max(leastCore, Math.Min(MaxFinishedMinor, n)));
             if (nextCores[0] != rawCores[0] || nextCores[1] != rawCores[1] || nextCores[2] != rawCores[2])
             {
                 var arr = JsonNode.NewArray();
@@ -1301,22 +1266,6 @@ namespace TacSim.UI
             return "F";
         }
 
-        private static string DefaultRecipeLabelForProcess(string proc)
-        {
-            switch (proc)
-            {
-                case "integrate": return "Certified governed core integration";
-                case "refit": return "Governed line-tank core fitting";
-                case "ungovern": return "Core fitting without the governor";
-                default: return "Governed hardware " + proc;
-            }
-        }
-
-        private static long[] DefaultRecipeWorkUnitsForProcess(string proc)
-        {
-            return proc == "integrate" ? new[] { 24L, 48L, 96L } : new[] { 1L, 2L, 4L };
-        }
-
         public sealed class StudioGovernedHardwareReadinessFinding
         {
             public string Code = string.Empty;
@@ -1347,20 +1296,6 @@ namespace TacSim.UI
             public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioGovernedHardwareReadinessFinding> Findings = new List<StudioGovernedHardwareReadinessFinding>();
-        }
-
-        public sealed class StudioGovernedHardwarePackHealResult
-        {
-            public JsonNode Doc;
-            public bool Changed;
-            public int SynthesizedCatalogue;
-            public int RepairedCatalogues;
-            public int SeededDieChainTiers;
-            public int RepairedRecipes;
-            public int SynthesizedRecipes;
-            public int TotalActions;
-            public StudioGovernedHardwarePackReadinessReport BeforeReadiness;
-            public StudioGovernedHardwarePackReadinessReport AfterReadiness;
         }
 
         public static StudioGovernedHardwarePackReadinessReport AnalyzePackReadiness(
@@ -1592,319 +1527,6 @@ namespace TacSim.UI
             res.Grade = ComputeHardwareReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
-        }
-
-        public static StudioGovernedHardwarePackHealResult HealPack(
-            JsonNode doc,
-            IReadOnlyList<StudioGoodEntry> goodsCatalog = null)
-        {
-            var before = AnalyzePackReadiness(doc, goodsCatalog);
-            if (before.AutoFixableCount == 0)
-            {
-                return new StudioGovernedHardwarePackHealResult
-                {
-                    Doc = doc != null ? doc.Clone() : JsonNode.NewObject(),
-                    Changed = false,
-                    BeforeReadiness = before,
-                    AfterReadiness = before,
-                };
-            }
-
-            JsonNode workingDoc;
-            if (doc == null || !doc.IsObject)
-            {
-                workingDoc = JsonNode.NewObject();
-                var m = JsonNode.NewObject();
-                m["id"] = JsonNode.FromString("tacsim.pack.governed_hardware");
-                m["version"] = JsonNode.FromLong(1);
-                m["kind"] = JsonNode.FromString("rules_definition");
-                workingDoc["manifest"] = m;
-                workingDoc["entries"] = JsonNode.NewObject();
-            }
-            else
-            {
-                workingDoc = doc.Clone();
-                if (!workingDoc["entries"].IsObject)
-                    workingDoc["entries"] = JsonNode.NewObject();
-            }
-
-            int synthesizedCatalogue = 0;
-            int repairedCatalogues = 0;
-            int seededDieChainTiers = 0;
-            int repairedRecipes = 0;
-            int synthesizedRecipes = 0;
-
-            bool hasGoods = goodsCatalog != null && goodsCatalog.Count > 0;
-            var knownGoods = new HashSet<string>(StringComparer.Ordinal);
-            var sortedValidGoods = new List<string>();
-            if (hasGoods)
-            {
-                for (int i = 0; i < goodsCatalog.Count; i++)
-                {
-                    string gid = goodsCatalog[i].Id;
-                    if (!string.IsNullOrEmpty(gid))
-                    {
-                        knownGoods.Add(gid);
-                        if (!string.Equals(gid, ForbiddenDieChainGood, StringComparison.Ordinal))
-                            sortedValidGoods.Add(gid);
-                    }
-                }
-                sortedValidGoods.Sort(StringComparer.Ordinal);
-            }
-            bool canUseStandardChain = !hasGoods ||
-                (knownGoods.Contains("instrument_boards") && knownGoods.Contains("strategic_ore"));
-
-            JsonNode BuildFallbackTierChain(int tierIdx)
-            {
-                var tierArr = JsonNode.NewArray();
-                if (canUseStandardChain)
-                {
-                    int[,] stdUnits = { { 1, 1 }, { 2, 1 }, { 4, 2 } };
-                    var l1 = JsonNode.NewObject();
-                    l1["good"] = JsonNode.FromString("instrument_boards");
-                    l1["units"] = JsonNode.FromLong(stdUnits[tierIdx, 0]);
-                    var l2 = JsonNode.NewObject();
-                    l2["good"] = JsonNode.FromString("strategic_ore");
-                    l2["units"] = JsonNode.FromLong(stdUnits[tierIdx, 1]);
-                    tierArr.Add(l1);
-                    tierArr.Add(l2);
-                }
-                else
-                {
-                    string fallbackGood = sortedValidGoods.Count > 0 ? sortedValidGoods[0] : "instrument_boards";
-                    long units = tierIdx == 0 ? 1L : (tierIdx == 1 ? 2L : 4L);
-                    var l = JsonNode.NewObject();
-                    l["good"] = JsonNode.FromString(fallbackGood);
-                    l["units"] = JsonNode.FromLong(units);
-                    tierArr.Add(l);
-                }
-                return tierArr;
-            }
-
-            // Stage 1: Synthesize hardware_catalogue if absent
-            var initEntries = workingDoc["entries"].AsObject();
-            bool hasCatalogue = false;
-            foreach (var kv in initEntries)
-            {
-                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "hardware_catalogue" && kv.Value["def"].IsObject)
-                {
-                    hasCatalogue = true;
-                    break;
-                }
-            }
-            if (!hasCatalogue)
-            {
-                string catId = "tacsim.hardware.catalogue";
-                int suffix = 2;
-                while (initEntries.ContainsKey(catId))
-                {
-                    catId = $"tacsim.hardware.catalogue_{suffix}";
-                    suffix++;
-                }
-                var entryNode = JsonNode.NewObject();
-                entryNode["kind"] = JsonNode.FromString("hardware_catalogue");
-                var defNode = JsonNode.NewObject();
-                defNode["format"] = JsonNode.FromLong(1);
-                defNode["instrument"] = JsonNode.FromString("tacsim.credit");
-                defNode["scale"] = JsonNode.FromLong(2);
-                defNode["tank"] = JsonNode.FromString("tacsim.unit.line_tank");
-                entryNode["def"] = defNode;
-                initEntries[catId] = entryNode;
-                workingDoc = ApplyGovernedHardwarePreset(workingDoc, catId, "concord_standard");
-                if (!canUseStandardChain)
-                {
-                    var chain = JsonNode.NewArray();
-                    chain.Add(BuildFallbackTierChain(0));
-                    chain.Add(BuildFallbackTierChain(1));
-                    chain.Add(BuildFallbackTierChain(2));
-                    workingDoc["entries"][catId]["def"]["die_chain"] = chain;
-                }
-                synthesizedCatalogue = 1;
-            }
-
-            // Stages 2 & 3: Repair catalogues & seed empty die-chain tiers
-            var catIds = new List<string>();
-            foreach (var kv in workingDoc["entries"].AsObject())
-            {
-                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "hardware_catalogue" && kv.Value["def"].IsObject)
-                    catIds.Add(kv.Key);
-            }
-            catIds.Sort(StringComparer.Ordinal);
-
-            for (int i = 0; i < catIds.Count; i++)
-            {
-                string id = catIds[i];
-                var def = workingDoc["entries"][id]["def"];
-                if (string.IsNullOrWhiteSpace(def.Str("tank", string.Empty)))
-                {
-                    def["tank"] = JsonNode.FromString("tacsim.unit.line_tank");
-                    repairedCatalogues++;
-                }
-
-                var rawChain = def["die_chain"].AsArray();
-                var nextChain = JsonNode.NewArray();
-                bool removedUnknown = false;
-                bool tierSeeded = false;
-                for (int t = 0; t < 3; t++)
-                {
-                    var rawLines = (rawChain != null && t < rawChain.Count) ? rawChain[t].AsArray() : null;
-                    var kept = JsonNode.NewArray();
-                    int validRemaining = 0;
-                    if (rawLines != null)
-                    {
-                        for (int li = 0; li < rawLines.Count; li++)
-                        {
-                            var item = rawLines[li];
-                            if (!item.IsObject)
-                            {
-                                kept.Add(item.Clone());
-                                continue;
-                            }
-                            string g = item.Str("good", string.Empty).Trim();
-                            if (hasGoods && !string.IsNullOrEmpty(g) &&
-                                !string.Equals(g, ForbiddenDieChainGood, StringComparison.Ordinal) &&
-                                !knownGoods.Contains(g))
-                            {
-                                removedUnknown = true;
-                                continue;
-                            }
-                            kept.Add(item.Clone());
-                            if (!string.IsNullOrEmpty(g) && !string.Equals(g, ForbiddenDieChainGood, StringComparison.Ordinal))
-                                validRemaining++;
-                        }
-                    }
-                    if (validRemaining == 0)
-                    {
-                        nextChain.Add(BuildFallbackTierChain(t));
-                        seededDieChainTiers++;
-                        tierSeeded = true;
-                    }
-                    else
-                    {
-                        nextChain.Add(kept);
-                    }
-                }
-                if (removedUnknown || tierSeeded)
-                {
-                    def["die_chain"] = nextChain;
-                    if (removedUnknown) repairedCatalogues++;
-                }
-
-                workingDoc = RepairGovernedHardware(workingDoc, id, goodsCatalog, out int fixedCount);
-                if (fixedCount > 0) repairedCatalogues += fixedCount;
-            }
-
-            // Stage 4: Repair hardware_recipe entries
-            var recipeIds = new List<string>();
-            foreach (var kv in workingDoc["entries"].AsObject())
-            {
-                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "hardware_recipe" && kv.Value["def"].IsObject)
-                    recipeIds.Add(kv.Key);
-            }
-            recipeIds.Sort(StringComparer.Ordinal);
-
-            var seenProcs = new HashSet<string>(StringComparer.Ordinal);
-            var claimedRecipeIds = new HashSet<string>(StringComparer.Ordinal);
-
-            // Pass 4a: Claim the first valid canonical recipe per process so existing valid recipes are preserved.
-            for (int i = 0; i < recipeIds.Count; i++)
-            {
-                string id = recipeIds[i];
-                string proc = workingDoc["entries"][id]["def"].Str("process", string.Empty).Trim();
-                if (KnownHardwareProcesses.Contains(proc) && !seenProcs.Contains(proc))
-                {
-                    seenProcs.Add(proc);
-                    claimedRecipeIds.Add(id);
-                }
-            }
-
-            // Pass 4b: Reassign or prune unclaimed (unknown/duplicate) recipes, and repair labels & work_units.
-            for (int i = 0; i < recipeIds.Count; i++)
-            {
-                string id = recipeIds[i];
-                var def = workingDoc["entries"][id]["def"];
-                string proc = def.Str("process", string.Empty).Trim();
-                if (!claimedRecipeIds.Contains(id))
-                {
-                    string nextMissing = null;
-                    for (int pi = 0; pi < CanonicalHardwareProcesses.Length; pi++)
-                    {
-                        if (!seenProcs.Contains(CanonicalHardwareProcesses[pi]))
-                        {
-                            nextMissing = CanonicalHardwareProcesses[pi];
-                            break;
-                        }
-                    }
-                    if (nextMissing != null)
-                    {
-                        def["process"] = JsonNode.FromString(nextMissing);
-                        proc = nextMissing;
-                        seenProcs.Add(proc);
-                        claimedRecipeIds.Add(id);
-                        repairedRecipes++;
-                    }
-                    else
-                    {
-                        workingDoc["entries"].RemoveKey(id);
-                        repairedRecipes++;
-                        continue;
-                    }
-                }
-
-                if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
-                {
-                    def["label"] = JsonNode.FromString(DefaultRecipeLabelForProcess(proc));
-                    repairedRecipes++;
-                }
-
-                workingDoc = RepairGovernedHardware(workingDoc, id, goodsCatalog, out int fixedCount);
-                if (fixedCount > 0) repairedRecipes += fixedCount;
-            }
-
-            // Stage 5: Synthesize any missing canonical governance recipes
-            var finalEntries = workingDoc["entries"].AsObject();
-            for (int i = 0; i < CanonicalHardwareProcesses.Length; i++)
-            {
-                string proc = CanonicalHardwareProcesses[i];
-                if (seenProcs.Contains(proc)) continue;
-                string recId = "core_" + proc;
-                int suffix = 2;
-                while (finalEntries.ContainsKey(recId))
-                {
-                    recId = $"core_{proc}_{suffix}";
-                    suffix++;
-                }
-                var recEntry = JsonNode.NewObject();
-                recEntry["kind"] = JsonNode.FromString("hardware_recipe");
-                var recDef = JsonNode.NewObject();
-                recDef["format"] = JsonNode.FromLong(1);
-                recDef["label"] = JsonNode.FromString(DefaultRecipeLabelForProcess(proc));
-                recDef["process"] = JsonNode.FromString(proc);
-                var wuArr = JsonNode.NewArray();
-                long[] wu = DefaultRecipeWorkUnitsForProcess(proc);
-                for (int w = 0; w < 3; w++) wuArr.Add(JsonNode.FromLong(wu[w]));
-                recDef["work_units"] = wuArr;
-                recEntry["def"] = recDef;
-                finalEntries[recId] = recEntry;
-                seenProcs.Add(proc);
-                synthesizedRecipes++;
-            }
-
-            var after = AnalyzePackReadiness(workingDoc, goodsCatalog);
-            int totalActions = synthesizedCatalogue + repairedCatalogues + seededDieChainTiers + repairedRecipes + synthesizedRecipes;
-            return new StudioGovernedHardwarePackHealResult
-            {
-                Doc = workingDoc,
-                Changed = totalActions > 0,
-                SynthesizedCatalogue = synthesizedCatalogue,
-                RepairedCatalogues = repairedCatalogues,
-                SeededDieChainTiers = seededDieChainTiers,
-                RepairedRecipes = repairedRecipes,
-                SynthesizedRecipes = synthesizedRecipes,
-                TotalActions = totalActions,
-                BeforeReadiness = before,
-                AfterReadiness = after,
-            };
         }
 
         // =========================================================================
