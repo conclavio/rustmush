@@ -18,8 +18,13 @@
 > - **Two ways to add new work (D-34-5).** The forms still add to an existing pack. The wizards make a
 >   new one, except the storefront wizard, which adds to the packs of a port that exists.
 >   - Ten of the twelve wizards are offered. What each writes is pinned in
->     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check and
->     Publish on it.
+>     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check on it.
+>     For nine of them it runs Publish as well.
+>   - The files of the mind wizard go out by pull request only. Its manifest pins the envelope's file with
+>     the last newline, and the server keeps a published envelope without it. So once the envelope is
+>     published, Check and Publish refuse the manifest. This is a fault of the server (cut CS.8).
+>   - A new station is published in an order: its region, the station, its cast. Check refuses a pack
+>     until the packs it requires are published. The wizard says so.
 >   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
 >     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
 >   - A wizard's preview grade is the client's advice. Only the server's Check says that a pack is good.
