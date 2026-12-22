@@ -3356,9 +3356,7 @@ namespace TacSim.UI
                 ErrorMessage = string.Empty;
                 LastPrBranch = resp.Branch;
                 LastPrUrl = resp.PrUrl;
-                StatusMessage = !string.IsNullOrEmpty(resp.PrUrl)
-                    ? $"Opened PR on {resp.Branch}: {resp.PrUrl}"
-                    : $"Committed {resp.FilesChanged.Count} file(s) to branch {resp.Branch} ({resp.CommitSha}).";
+                StatusMessage = resp.Describe();
             }
         }
 

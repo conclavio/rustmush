@@ -12,6 +12,7 @@ import {
   fullRepoPath,
   parseAndVerifyOfflinePrBundle,
   sanitizePrFilePayloads,
+  describePrResult,
   submitContentPr,
   verifyPrFilePayloads,
 } from "./workspace-pr";
@@ -74,6 +75,19 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(bundle.applyScript).toContain("git checkout -b 'content-studio/ceres-trade-update' 'main'");
     expect(bundle.applyScript).toContain("gh pr create");
     expect(fullRepoPath("crates/mush-pixel/looks/dray.json")).toBe("crates/mush-pixel/looks/dray.json");
+  });
+
+  it("53a B-225: says that a branch was pushed when no pull request was opened", () => {
+    const res = {
+      ok: true, dry_run: false, branch: "content-studio/dray-1a2b3c4d", base_branch: "main", base_sha: "abc",
+      commit_sha: "deadbeef1234", files_changed: ["a", "b"], diff: "", diff_truncated: false,
+      pushed: true, pr_url: null, pr_error: "the server has no `gh` command", next_command: "gh pr create",
+    };
+    expect(describePrResult(res)).toBe(
+      "Pushed 2 file(s) to branch content-studio/dray-1a2b3c4d, but no pull request was opened: the server has no `gh` command",
+    );
+    expect(describePrResult({ ...res, pushed: false, pr_error: null })).toContain("Committed 2 file(s)");
+    expect(describePrResult({ ...res, pr_url: "https://example.test/1", pr_error: null })).toContain("Opened PR");
   });
 
   it("submits PR payload to same-origin /api/content-studio/pr with bearer auth", async () => {

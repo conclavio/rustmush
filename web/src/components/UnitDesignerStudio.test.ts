@@ -171,8 +171,8 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
       token: "secret-tok",
       dryRun: true,
       paths: [
-        "crates/tacsim/content/units/new_design.json",
-        "crates/mush-pixel/looks/new_design.json",
+        "crates/tacsim/content/units/design_new_design.json",
+        "crates/mush-pixel/looks/design_new_design.json",
       ],
     });
     expect(screen.getByText(/Server Git Diff/)).toBeTruthy();

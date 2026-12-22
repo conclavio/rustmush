@@ -126,7 +126,21 @@ export interface SubmitContentPrResponse {
   diff_truncated: boolean;
   pushed: boolean;
   pr_url: string | null;
+  /** Why the pushed branch has no pull request yet. */
+  pr_error?: string | null;
+  /** What is left to do by hand; empty once the pull request is open. */
   next_command: string;
+  /** Where a file differs from what was sent, or is written whole. */
+  notes?: string[];
+}
+
+/** Say what a real submission did, and what it did not get done. */
+export function describePrResult(res: SubmitContentPrResponse): string {
+  if (res.pr_url) return `Opened PR on ${res.branch}: ${res.pr_url}`;
+  const files = `${res.files_changed.length} file(s)`;
+  return res.pushed
+    ? `Pushed ${files} to branch ${res.branch}, but no pull request was opened: ${res.pr_error ?? "the server gave no reason"}`
+    : `Committed ${files} to branch ${res.branch} (${res.commit_sha?.slice(0, 8)}).`;
 }
 
 export type PreflightFileStatus =

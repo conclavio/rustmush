@@ -18,6 +18,7 @@
     buildPreflightPrFilesAsync,
     buildStagedPrFiles,
     computeUnifiedDiff,
+    describePrResult,
     fetchContentRepoStatus,
     filterStagedFiles,
     filterUnifiedDiffLines,
@@ -708,7 +709,7 @@
     if (!dryRun && !confirmPrArmed) {
       confirmPrArmed = true;
       localError = "";
-      localNotice = `Ready to commit ${stagedFiles.length} signed file(s) to content-studio/${branchSlug} against ${baseBranch}. Click Confirm Create Branch & Open PR to proceed.`;
+      localNotice = `Ready to commit ${stagedFiles.length} signed file(s) to a new content-studio/${branchSlug} branch against ${baseBranch}. Click Confirm Create Branch & Open PR to proceed.`;
       return;
     }
     confirmPrArmed = false;
@@ -735,9 +736,7 @@
     prResponse = res.data;
     localNotice = dryRun
       ? `Dry-run diff generated (${res.data.files_changed.length} file(s) changed on ${res.data.base_branch}).`
-      : res.data.pr_url
-        ? `Opened PR on ${res.data.branch}: ${res.data.pr_url}`
-        : `Committed ${res.data.files_changed.length} file(s) to branch ${res.data.branch} (${res.data.commit_sha?.slice(0, 8)}).`;
+      : describePrResult(res.data);
     onStatus?.(localNotice);
   }
 
@@ -2019,7 +2018,12 @@
             Changed ({prResponse.files_changed.length}): {prResponse.files_changed.join(", ")}
           </div>
         {/if}
-        <div class="muted">Next command: <code>{prResponse.next_command}</code></div>
+        {#each prResponse.notes ?? [] as note (note)}
+          <div class="muted">{note}</div>
+        {/each}
+        {#if prResponse.next_command}
+          <div class="muted">Next command: <code>{prResponse.next_command}</code></div>
+        {/if}
         {#if prResponse.diff}
           <div class="readiness-head">
             <strong>

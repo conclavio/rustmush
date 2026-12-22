@@ -59,9 +59,14 @@ namespace TacSim.UI
         public bool DiffTruncated;
         public bool Pushed;
         public string PrUrl = string.Empty;
+        /// <summary>Why the pushed branch has no pull request yet.</summary>
+        public string PrError = string.Empty;
+        /// <summary>What is left to do by hand; empty once the pull request is open.</summary>
         public string NextCommand = string.Empty;
         public string Error = string.Empty;
         public readonly List<string> FilesChanged = new List<string>();
+        /// <summary>Where a file differs from what was sent, or is written whole.</summary>
+        public readonly List<string> Notes = new List<string>();
         /// <summary>With a refusal: the files whose base branch text is not the one the edit started from.</summary>
         public readonly List<ContentPrPreflightFileReport> DriftedFiles = new List<ContentPrPreflightFileReport>();
 
@@ -90,9 +95,25 @@ namespace TacSim.UI
             r.DiffTruncated = node.Bool("diff_truncated", false);
             r.Pushed = node.Bool("pushed", false);
             r.PrUrl = node.Str("pr_url", string.Empty);
+            r.PrError = node.Str("pr_error", string.Empty);
             r.NextCommand = node.Str("next_command", string.Empty);
             ContentStudioCatalog.ReadStringList(node["files_changed"], r.FilesChanged);
+            ContentStudioCatalog.ReadStringList(node["notes"], r.Notes);
             return r;
+        }
+
+        /// <summary>Say what a submission did, and what it did not get done.</summary>
+        public string Describe()
+        {
+            string text;
+            if (!string.IsNullOrEmpty(PrUrl))
+                text = $"Opened PR on {Branch}: {PrUrl}";
+            else if (Pushed)
+                text = $"Pushed {FilesChanged.Count} file(s) to branch {Branch}, but no pull request was opened: " +
+                    $"{(PrError.Length > 0 ? PrError : "the server gave no reason")}. Next: {NextCommand}";
+            else
+                text = $"Committed {FilesChanged.Count} file(s) to branch {Branch} ({CommitSha}).";
+            return Notes.Count > 0 ? text + "\n" + string.Join("\n", Notes) : text;
         }
     }
 
@@ -652,7 +673,8 @@ namespace TacSim.UI
                 raw = raw.Substring("tacsim.unit.design.".Length);
             else if (raw.StartsWith("tacsim.unit.", StringComparison.Ordinal))
                 raw = raw.Substring("tacsim.unit.".Length);
-            string slug = TacSimStationLayoutModel.SlugifyToken(raw, "unnamed");
+            // As the id does, the file says that this is a design: one named "heavy" must not take the shipped look's file.
+            string slug = "design_" + TacSimStationLayoutModel.SlugifyToken(raw, "unnamed");
 
             string packId = unitPackDoc != null && unitPackDoc.IsObject && unitPackDoc["manifest"].IsObject
                 ? unitPackDoc["manifest"].Str("id", string.Empty)
