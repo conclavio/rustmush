@@ -22,6 +22,7 @@ import {
   foldChatOffersFromLine,
   sanitizeChatOfferProse,
   type ChatOfferAction,
+  type PlayerText,
 } from "../tacsim/chatOffers";
 import {
   foldAccountStandingLines,
@@ -261,6 +262,15 @@ export type PendingSysParserFamily =
   | "fieldAndRigs"
   | "worldgenBuilder"
   | "simHistory";
+
+/** The panels that list another person's words: notes, tickets, recaps, intel and ship orders. */
+const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set([
+  "squadAndLog",
+  "complianceAndTickets",
+  "sceneAndNpcIntel",
+  "travelSeatsOrders",
+  "recoveryAndContacts",
+]);
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -1218,18 +1228,23 @@ export class TacsimPortStore {
     };
   }
 
-  /** `serverOffers`: the commands the server marked as its own offers in this line. */
+  /**
+   * `serverOffers`: the commands the server marked as its own offers in this line.
+   * `playerText`: how much of the line another person wrote (`playerTextIn`).
+   */
   observeSys(
     line: string,
     isError = false,
     serverOffers: readonly string[] = [],
+    playerText: PlayerText = "none",
   ): ObserveSysResult {
     const trimmed = line.trim();
     const now = Date.now();
+    const serverLine = playerText === "none";
 
     // Review B-01: Fence `@mail/read` headers & body (`MAIL: Message ...` .. `----` .. `----`)
     // so arbitrary player-mailed text can NEVER fold into panel state or offer chips.
-    if (MAIL_HEADER_START_RE.test(trimmed)) {
+    if (serverLine && MAIL_HEADER_START_RE.test(trimmed)) {
       this.#mailReadState = "header";
       this.#inRecapStream = false;
       if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
@@ -1245,7 +1260,8 @@ export class TacsimPortStore {
       }
       this.#mailReadState = "idle";
     } else if (this.#mailReadState === "body") {
-      if (trimmed === "----") {
+      // The body can hold its own `----`; only the server's closes it.
+      if (serverLine && trimmed === "----") {
         this.#mailReadState = "idle";
       }
       return { consumedBySilentQuery: false };
@@ -1253,7 +1269,7 @@ export class TacsimPortStore {
 
     // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
     // replayed player emits go ONLY to `sceneAndNpcIntel` when pending and NEVER to any other panel.
-    if (RECAP_HEADER_RE.test(trimmed)) {
+    if (serverLine && RECAP_HEADER_RE.test(trimmed)) {
       this.#inRecapStream = true;
       const pendingRecap = this.#pendingQueryEntry("sceneAndNpcIntel", now);
       let consumedSilent = false;
@@ -1282,17 +1298,26 @@ export class TacsimPortStore {
       this.#inRecapStream = false;
     }
 
+    // Another person's words are shown and nothing is read from them. A line the server opens
+    // still fills the panels that list such words; their rows are told by those opening words.
+    if (playerText === "whole") {
+      if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
+      return { consumedBySilentQuery: false };
+    }
+    const pending = (fam: PendingSysParserFamily): { silent: boolean } | null =>
+      serverLine || PLAYER_TEXT_PANELS.has(fam) ? this.#pendingQueryEntry(fam, now) : null;
+
     let consumedBySilentQuery = false;
     // Review B-86 / B-150: Feed server sys/error lines into the commit-paced batch queue
     // (ignoring pre-commit handler lines & "Queued.", advancing on "Done.", aborting on refusals).
-    if (trimmed.length > 0) {
+    if (serverLine && trimmed.length > 0) {
       this.observeBatchServerLine(trimmed, isError);
     }
     const markConsumed = (entry: { silent: boolean } | null): void => {
       if (entry?.silent) consumedBySilentQuery = true;
     };
 
-    const pHist = this.#pendingQueryEntry("marketHistory", now);
+    const pHist = pending("marketHistory");
     if (pHist) {
       const history = foldMarketHistoryLine(this.marketHistoryLines, line);
       if (history !== null) {
@@ -1300,7 +1325,7 @@ export class TacsimPortStore {
         markConsumed(pHist);
       }
     }
-    const pDepth = this.#pendingQueryEntry("marketDepth", now);
+    const pDepth = pending("marketDepth");
     if (pDepth) {
       const depth = foldMarketDepthLines(this.marketDepthLines, line);
       if (depth !== null) {
@@ -1308,7 +1333,7 @@ export class TacsimPortStore {
         markConsumed(pDepth);
       }
     }
-    const pJobs = this.#pendingQueryEntry("jobBoard", now);
+    const pJobs = pending("jobBoard");
     if (pJobs) {
       const jobs = foldJobBoardLines(this.jobBoardLines, line, serverOffers);
       if (jobs !== null) {
@@ -1316,7 +1341,7 @@ export class TacsimPortStore {
         markConsumed(pJobs);
       }
     }
-    const pInd = this.#pendingQueryEntry("industry", now);
+    const pInd = pending("industry");
     if (pInd) {
       const industry = foldIndustryOrderLines(this.industryOrderLines, line);
       if (industry !== null) {
@@ -1324,7 +1349,7 @@ export class TacsimPortStore {
         markConsumed(pInd);
       }
     }
-    const pDebts = this.#pendingQueryEntry("debts", now);
+    const pDebts = pending("debts");
     if (pDebts) {
       const debts = foldDebtLines(this.debtLines, line);
       if (debts !== null) {
@@ -1332,7 +1357,7 @@ export class TacsimPortStore {
         markConsumed(pDebts);
       }
     }
-    const pSail = this.#pendingQueryEntry("sailingOrders", now);
+    const pSail = pending("sailingOrders");
     if (pSail) {
       const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
       if (sailingOrders !== null) {
@@ -1340,7 +1365,7 @@ export class TacsimPortStore {
         markConsumed(pSail);
       }
     }
-    const pCoop = this.#pendingQueryEntry("coopStatement", now);
+    const pCoop = pending("coopStatement");
     if (pCoop) {
       const coopStmt = foldCoopStatementLines(this.coopStatementLines, line);
       if (coopStmt !== null) {
@@ -1348,7 +1373,7 @@ export class TacsimPortStore {
         markConsumed(pCoop);
       }
     }
-    const pRoster = this.#pendingQueryEntry("activeRoster", now);
+    const pRoster = pending("activeRoster");
     if (pRoster) {
       const roster = foldActiveRosterLines(this.activeRosterLines, line);
       if (roster !== null) {
@@ -1356,7 +1381,7 @@ export class TacsimPortStore {
         markConsumed(pRoster);
       }
     }
-    const pContracts = this.#pendingQueryEntry("activeContracts", now);
+    const pContracts = pending("activeContracts");
     if (pContracts) {
       const contracts = foldActiveContractsLines(this.activeContractLines, line);
       if (contracts !== null) {
@@ -1364,7 +1389,7 @@ export class TacsimPortStore {
         markConsumed(pContracts);
       }
     }
-    const pSalvage = this.#pendingQueryEntry("salvageDesk", now);
+    const pSalvage = pending("salvageDesk");
     if (pSalvage) {
       const salvage = foldSalvageDeskLines(this.salvageDeskLines, line);
       if (salvage !== null) {
@@ -1372,7 +1397,7 @@ export class TacsimPortStore {
         markConsumed(pSalvage);
       }
     }
-    const pTreasury = this.#pendingQueryEntry("treasuryDesk", now);
+    const pTreasury = pending("treasuryDesk");
     if (pTreasury) {
       const treasury = foldTreasuryGovernanceLines(this.treasuryDeskLines, line);
       if (treasury !== null) {
@@ -1380,7 +1405,7 @@ export class TacsimPortStore {
         markConsumed(pTreasury);
       }
     }
-    const pCustody = this.#pendingQueryEntry("fleetCustody", now);
+    const pCustody = pending("fleetCustody");
     if (pCustody) {
       const custody = foldFleetCustodyLines(this.fleetCustodyLines, line);
       if (custody !== null) {
@@ -1388,7 +1413,7 @@ export class TacsimPortStore {
         markConsumed(pCustody);
       }
     }
-    const pFacWo = this.#pendingQueryEntry("facilityWorkOrders", now);
+    const pFacWo = pending("facilityWorkOrders");
     if (pFacWo) {
       const facWo = foldFacilityWorkOrderLines(this.facilityWorkOrderLines, line);
       if (facWo !== null) {
@@ -1396,7 +1421,7 @@ export class TacsimPortStore {
         markConsumed(pFacWo);
       }
     }
-    const pExtract = this.#pendingQueryEntry("extractionDesk", now);
+    const pExtract = pending("extractionDesk");
     if (pExtract) {
       const ext = foldExtractionDeskLines(this.extractionDeskLines, line);
       if (ext !== null) {
@@ -1404,7 +1429,7 @@ export class TacsimPortStore {
         markConsumed(pExtract);
       }
     }
-    const pWreckLedger = this.#pendingQueryEntry("wreckAndLedger", now);
+    const pWreckLedger = pending("wreckAndLedger");
     if (pWreckLedger) {
       const wl = foldWreckAndLedgerLines(this.wreckAndLedgerLines, line);
       if (wl !== null) {
@@ -1412,7 +1437,7 @@ export class TacsimPortStore {
         markConsumed(pWreckLedger);
       }
     }
-    const pAutonomy = this.#pendingQueryEntry("autonomyAndCaptives", now);
+    const pAutonomy = pending("autonomyAndCaptives");
     if (pAutonomy) {
       const au = foldAutonomyAndCaptivesLines(this.autonomyAndCaptivesLines, line);
       if (au !== null) {
@@ -1420,7 +1445,7 @@ export class TacsimPortStore {
         markConsumed(pAutonomy);
       }
     }
-    const pCorridor = this.#pendingQueryEntry("corridorAtlas", now);
+    const pCorridor = pending("corridorAtlas");
     if (pCorridor) {
       const ca = foldCorridorAtlasAndClockLines(this.corridorAtlasLines, line);
       if (ca !== null) {
@@ -1428,7 +1453,7 @@ export class TacsimPortStore {
         markConsumed(pCorridor);
       }
     }
-    const pMindMkt = this.#pendingQueryEntry("mindMarket", now);
+    const pMindMkt = pending("mindMarket");
     if (pMindMkt) {
       const mm = foldMindMarketLines(this.mindMarketLines, line);
       if (mm !== null) {
@@ -1436,7 +1461,7 @@ export class TacsimPortStore {
         markConsumed(pMindMkt);
       }
     }
-    const pSortiePlan = this.#pendingQueryEntry("sortiePlanning", now);
+    const pSortiePlan = pending("sortiePlanning");
     if (pSortiePlan) {
       const sp = foldSortiePlanningAndStationLines(this.sortiePlanningLines, line);
       if (sp !== null) {
@@ -1444,7 +1469,7 @@ export class TacsimPortStore {
         markConsumed(pSortiePlan);
       }
     }
-    const pJourneyWorkshop = this.#pendingQueryEntry("journeyWorkshop", now);
+    const pJourneyWorkshop = pending("journeyWorkshop");
     if (pJourneyWorkshop) {
       const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
       if (jw !== null) {
@@ -1452,7 +1477,7 @@ export class TacsimPortStore {
         markConsumed(pJourneyWorkshop);
       }
     }
-    const pRecoveryContacts = this.#pendingQueryEntry("recoveryAndContacts", now);
+    const pRecoveryContacts = pending("recoveryAndContacts");
     if (pRecoveryContacts) {
       const rc = foldRecoveryAndContactsLines(this.recoveryAndContactsLines, line);
       if (rc !== null) {
@@ -1460,7 +1485,7 @@ export class TacsimPortStore {
         markConsumed(pRecoveryContacts);
       }
     }
-    const pCampaignOps = this.#pendingQueryEntry("campaignForcesOps", now);
+    const pCampaignOps = pending("campaignForcesOps");
     if (pCampaignOps) {
       const co = foldCampaignForcesAndOpsLines(this.campaignForcesOpsLines, line);
       if (co !== null) {
@@ -1468,7 +1493,7 @@ export class TacsimPortStore {
         markConsumed(pCampaignOps);
       }
     }
-    const pPersonal = this.#pendingQueryEntry("personalMarket", now);
+    const pPersonal = pending("personalMarket");
     if (pPersonal) {
       const personal = foldPersonalMarketLines(this.personalMarketLines, line);
       if (personal !== null) {
@@ -1476,7 +1501,7 @@ export class TacsimPortStore {
         markConsumed(pPersonal);
       }
     }
-    const pLots = this.#pendingQueryEntry("inventoryLots", now);
+    const pLots = pending("inventoryLots");
     if (pLots) {
       const invLots = foldInventoryLotsLines(this.inventoryLotsLines, line);
       if (invLots !== null) {
@@ -1484,7 +1509,7 @@ export class TacsimPortStore {
         markConsumed(pLots);
       }
     }
-    const pDir = this.#pendingQueryEntry("marketDirectory", now);
+    const pDir = pending("marketDirectory");
     if (pDir) {
       const dir = foldMarketDirectoryLines(this.marketDirectoryLines, line);
       if (dir !== null) {
@@ -1492,7 +1517,7 @@ export class TacsimPortStore {
         markConsumed(pDir);
       }
     }
-    const pBay = this.#pendingQueryEntry("bayReport", now);
+    const pBay = pending("bayReport");
     if (pBay) {
       const bay = foldBayLines(this.bayReportLines, line);
       if (bay !== null) {
@@ -1500,7 +1525,7 @@ export class TacsimPortStore {
         markConsumed(pBay);
       }
     }
-    const pCore = this.#pendingQueryEntry("coreDesk", now);
+    const pCore = pending("coreDesk");
     if (pCore) {
       const coreDesk = foldCoreLines(this.coreDeskLines, line);
       if (coreDesk !== null) {
@@ -1508,7 +1533,7 @@ export class TacsimPortStore {
         markConsumed(pCore);
       }
     }
-    const pAcct = this.#pendingQueryEntry("accountStanding", now);
+    const pAcct = pending("accountStanding");
     if (pAcct) {
       const acctStanding = foldAccountStandingLines(this.accountStandingLines, line);
       if (acctStanding !== null) {
@@ -1516,7 +1541,7 @@ export class TacsimPortStore {
         markConsumed(pAcct);
       }
     }
-    const pSortie = this.#pendingQueryEntry("sortieBoard", now);
+    const pSortie = pending("sortieBoard");
     if (pSortie) {
       const sortieBoard = foldSortieBoardLines(this.sortieBoardLines, line);
       if (sortieBoard !== null) {
@@ -1524,7 +1549,7 @@ export class TacsimPortStore {
         markConsumed(pSortie);
       }
     }
-    const pCond = this.#pendingQueryEntry("pilotCondition", now);
+    const pCond = pending("pilotCondition");
     if (pCond) {
       const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
       if (pilotCond !== null) {
@@ -1532,7 +1557,7 @@ export class TacsimPortStore {
         markConsumed(pCond);
       }
     }
-    const pClaims = this.#pendingQueryEntry("miningClaims", now);
+    const pClaims = pending("miningClaims");
     if (pClaims) {
       const claims = foldMiningClaimsLines(this.miningClaimLines, line);
       if (claims !== null) {
@@ -1540,7 +1565,7 @@ export class TacsimPortStore {
         markConsumed(pClaims);
       }
     }
-    const pAssay = this.#pendingQueryEntry("orbitalAssay", now);
+    const pAssay = pending("orbitalAssay");
     if (pAssay) {
       const nextAssay = foldOrbitalMiningAssayLine(this.orbitalClusterAssay, line);
       if (nextAssay !== null) {
@@ -1548,7 +1573,7 @@ export class TacsimPortStore {
         markConsumed(pAssay);
       }
     }
-    const pWorld = this.#pendingQueryEntry("worldAffairs", now);
+    const pWorld = pending("worldAffairs");
     if (pWorld) {
       const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
       if (nextWorld !== null) {
@@ -1557,7 +1582,7 @@ export class TacsimPortStore {
       }
     }
     let consumedPlayerAuthoredSys = false;
-    const pSquad = this.#pendingQueryEntry("squadAndLog", now);
+    const pSquad = pending("squadAndLog");
     if (pSquad) {
       const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
       if (nextSquad !== null) {
@@ -1567,7 +1592,7 @@ export class TacsimPortStore {
         consumedPlayerAuthoredSys = true;
       }
     }
-    const pQuarters = this.#pendingQueryEntry("quartersAndRelay", now);
+    const pQuarters = pending("quartersAndRelay");
     if (pQuarters) {
       const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
       if (nextQuarters !== null) {
@@ -1575,7 +1600,7 @@ export class TacsimPortStore {
         markConsumed(pQuarters);
       }
     }
-    const pComp = this.#pendingQueryEntry("complianceAndTickets", now);
+    const pComp = pending("complianceAndTickets");
     if (pComp) {
       const prevCompStream = this.complianceAndTickets.stream;
       const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
@@ -1594,7 +1619,7 @@ export class TacsimPortStore {
         }
       }
     }
-    const pTso = this.#pendingQueryEntry("travelSeatsOrders", now);
+    const pTso = pending("travelSeatsOrders");
     if (pTso) {
       const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
       if (nextTso.changed) {
@@ -1602,7 +1627,7 @@ export class TacsimPortStore {
         markConsumed(pTso);
       }
     }
-    const pSceneIntel = this.#pendingQueryEntry("sceneAndNpcIntel", now);
+    const pSceneIntel = pending("sceneAndNpcIntel");
     if (pSceneIntel) {
       const prevSceneStream = this.sceneAndNpcIntel.stream;
       const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
@@ -1620,7 +1645,7 @@ export class TacsimPortStore {
         }
       }
     }
-    const pRfm = this.#pendingQueryEntry("relayFoundryAndMuster", now);
+    const pRfm = pending("relayFoundryAndMuster");
     if (pRfm) {
       const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
       if (nextRfm.changed) {
@@ -1628,17 +1653,17 @@ export class TacsimPortStore {
         markConsumed(pRfm);
       }
     }
-    const pField = this.#pendingQueryEntry("fieldAndRigs", now);
+    const pField = pending("fieldAndRigs");
     // Review B-162: Always admit exact server unsolicited `+field` / `VOID_OFFERED` / `VOID_WAITING`
     // push notifications even outside a pending `+field` reply window.
-    if (pField || isUnsolicitedFieldPushLine(trimmed)) {
+    if (pField || (serverLine && isUnsolicitedFieldPushLine(trimmed))) {
       const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
       if (nextFieldRigs.changed) {
         this.fieldAndRigs = nextFieldRigs.next;
         if (pField) markConsumed(pField);
       }
     }
-    const pBuild = this.#pendingQueryEntry("worldgenBuilder", now);
+    const pBuild = pending("worldgenBuilder");
     if (pBuild) {
       const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
       if (nextBuilder.changed) {
@@ -1648,7 +1673,7 @@ export class TacsimPortStore {
     }
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
     // from unfenced voyage/tow/clamp state transitions.
-    if (consumedPlayerAuthoredSys) {
+    if (consumedPlayerAuthoredSys || !serverLine) {
       if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
         this.#pushModalLine(trimmed);
       }

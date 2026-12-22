@@ -468,13 +468,16 @@ namespace TacSim.UI
             @"\+quest/decline\s+#(\d+)=(\d+)\.([0-9a-fA-F]{12,64})\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex OfferSurveyAcceptRegex = new Regex(
-            @"\+survey/accept\s+([A-Za-z0-9_#-]+)\s+go\b",
+            @"^\+survey/accept\s+([A-Za-z0-9_#-]+)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex OfferCoreAcceptRegex = new Regex(
-            @"\+core/accept\s+#(\d+)=go\b",
+            @"^\+core/accept\s+#(\d+)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        // The total on the server's own quote line: `Quote #42: 5 × 10.00 cr = 50.00 cr — good until ...`.
-        private static readonly Regex OfferQuoteTotalRegex = new Regex(@"^\s*Quote #\d+: .+? = (.+?) — good until ", RegexOptions.Compiled);
+        // The total on the server's own quote line, `Quote #42: 5 × 10.00 cr = 50.00 cr — good until ...`, or on
+        // its price refusal, `Price moved: quote #42 priced at 50.00 cr (above your ...`.
+        private static readonly Regex OfferQuoteTotalRegex = new Regex(
+            @"^\s*(?:Quote #\d+: .+? = (?<total>.+?) — good until |Price moved: quote #\d+ priced at (?<total>.+?) \(above your )",
+            RegexOptions.Compiled);
         private static readonly Regex OfferMarketAcceptRegex = new Regex(
             @"\+market/accept\s+#?(\d+)\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -4096,7 +4099,7 @@ namespace TacSim.UI
                     {
                         Key = $"survey:{sid}",
                         TargetNpcId = sid,
-                        // Without `go` the server states the terms and files nothing.
+                        // The server states the terms and files nothing until the player adds `go`.
                         Label = $"Review Survey {sid}",
                         Command = $"+survey/accept {sid}",
                         IsSecondary = false,
@@ -4114,7 +4117,7 @@ namespace TacSim.UI
                     {
                         Key = $"core:{cid}",
                         TargetNpcId = cid,
-                        // Without `=go` the server states the price and takes nothing.
+                        // The server states the price and takes nothing until the player adds `=go`.
                         Label = $"Review Core {cid}",
                         Command = $"+core/accept {cid}",
                         IsSecondary = false,
@@ -4133,7 +4136,7 @@ namespace TacSim.UI
                     {
                         Key = $"market:{qid}",
                         TargetNpcId = qid,
-                        Label = total.Success ? $"Accept Quote #{qid} ({total.Groups[1].Value})" : $"Accept Quote #{qid}",
+                        Label = total.Success ? $"Accept Quote #{qid} ({total.Groups["total"].Value})" : $"Accept Quote #{qid}",
                         Command = $"+market/accept {qid}",
                         IsSecondary = false,
                         HasSignedToken = false
@@ -11314,17 +11317,19 @@ namespace TacSim.UI
         /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
         /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
         /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
-        /// marked as its own offers in this line.
+        /// marked as its own offers in this line. `tabLine` is what the tab logs keep in place of `richLine`: the
+        /// server's own words from a line that also quotes a player.
         /// </summary>
         public void AppendModalResponseLine(
             string richLine,
             bool resetPreviousResponses = false,
             bool playerText = false,
-            IReadOnlyList<string> serverOffers = null)
+            IReadOnlyList<string> serverOffers = null,
+            string tabLine = null)
         {
             if (_tradePanel != null && _tradePanel.activeSelf)
             {
-                if (!playerText)
+                if (!playerText || tabLine != null)
                 {
                     var tabLines = _tabEchoLines[ActiveTradeTab];
                     if (resetPreviousResponses)
@@ -11333,9 +11338,10 @@ namespace TacSim.UI
                         if (ActiveTradeTab == TradeTerminalTab.History)
                             EconomyPanels?.HistoryReply.Clear();
                     }
-                    if (!string.IsNullOrWhiteSpace(richLine))
+                    string kept = tabLine ?? richLine;
+                    if (!string.IsNullOrWhiteSpace(kept))
                     {
-                        foreach (string sub in richLine.Split('\n'))
+                        foreach (string sub in kept.Split('\n'))
                         {
                             if (string.IsNullOrWhiteSpace(sub)) continue;
                             string clean = sub.TrimEnd('\r');

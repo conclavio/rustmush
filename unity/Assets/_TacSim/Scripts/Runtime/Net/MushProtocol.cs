@@ -6,6 +6,12 @@ using TacSim.Core;
 
 namespace TacSim.Net
 {
+    /// <summary>
+    /// How much of a line another person wrote: <c>Part</c> when the server's own words open the line,
+    /// <c>Whole</c> when theirs do. Their words are shown, and no command, price or state is read from them.
+    /// </summary>
+    public enum PlayerText { None, Part, Whole }
+
     public sealed class MushObjRef
     {
         public string Id;
@@ -468,6 +474,32 @@ namespace TacSim.Net
                     offers.Add(spans[i].Str("text", string.Empty).Trim());
             }
             return offers;
+        }
+
+        /// <summary>
+        /// The tag the server puts on words another person wrote (`mush_proto::PLAYER_TEXT_TAG`).
+        /// </summary>
+        public const string PlayerTextTag = "player_text";
+
+        /// <summary>
+        /// How much of this line another person wrote. One event is one line, so a line break inside one
+        /// makes the next line theirs too.
+        /// </summary>
+        public static PlayerText PlayerTextIn(JsonNode richText)
+        {
+            var spans = richText?.AsArray();
+            if (spans == null) return PlayerText.None;
+            bool serverOpens = false, theirs = false, broken = false;
+            for (int i = 0; i < spans.Count; i++)
+            {
+                bool isObject = spans[i].IsObject;
+                string text = isObject ? spans[i].Str("text", string.Empty) : spans[i].AsString(string.Empty);
+                if (isObject && spans[i].Str("tag", string.Empty) == PlayerTextTag) theirs = true;
+                else if (!theirs && !string.IsNullOrWhiteSpace(text)) serverOpens = true;
+                if (text.IndexOf('\n') >= 0 || text.IndexOf('\r') >= 0) broken = true;
+            }
+            if (!theirs) return PlayerText.None;
+            return serverOpens && !broken ? PlayerText.Part : PlayerText.Whole;
         }
 
         /// <summary>

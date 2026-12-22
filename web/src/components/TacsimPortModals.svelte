@@ -1312,9 +1312,11 @@
     onCmd(cmd);
   }
 
-  function confirmCoreAction(key: string, cmd: string): void {
+  /** The first click arms, and sends `termsCmd` when there is one so the server states the price. */
+  function confirmCoreAction(key: string, cmd: string, termsCmd?: string): void {
     if (armedCoreAction !== key) {
       armedCoreAction = key;
+      if (termsCmd) onCmd(termsCmd);
       return;
     }
     armedCoreAction = "";
@@ -29226,7 +29228,11 @@
                             type="button"
                             class="buybtn sm"
                             onclick={() =>
-                              confirmCoreAction(`accept:${offer.coreId}`, offer.acceptCommand)}
+                              confirmCoreAction(
+                                `accept:${offer.coreId}`,
+                                offer.acceptCommand,
+                                offer.inspectCommand,
+                              )}
                           >
                             {armedCoreAction === `accept:${offer.coreId}`
                               ? "Confirm Accept Offer"

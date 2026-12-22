@@ -101,8 +101,13 @@ pub fn looks_like_untrusted_sys_block(raw_text: &str) -> bool {
 }
 
 /// The total on the server's own quote line,
-/// `Quote #42: 5 × 10.00 cr = 50.00 cr — good until …`.
+/// `Quote #42: 5 × 10.00 cr = 50.00 cr — good until …`, or on its price
+/// refusal, `Price moved: quote #42 priced at 50.00 cr (above your …`.
 fn quote_total(line: &str) -> Option<&str> {
+    if let Some(moved) = line.strip_prefix("Price moved: quote #") {
+        let (head, _) = moved.split_once(" (above your ")?;
+        return Some(head.split_once(" priced at ")?.1);
+    }
     let (head, _) = line.strip_prefix("Quote #")?.split_once(" — good until ")?;
     Some(head.split_once(" = ")?.1)
 }
@@ -223,16 +228,12 @@ fn first_arg_after<'a>(line: &'a str, verb_ci: &str) -> Option<&'a str> {
     trimmed.split_whitespace().next()
 }
 
-fn two_args_after<'a>(line: &'a str, verb_ci: &str) -> Option<(&'a str, &'a str)> {
-    let pos = find_ascii_ci(line, verb_ci)?;
-    let after = &line[pos + verb_ci.len()..];
-    if !after.starts_with(char::is_whitespace) {
-        return None;
-    }
-    let mut it = after.split_whitespace();
-    let a = it.next()?;
-    let b = it.next()?;
-    Some((a, b))
+/// The one argument of `command`, which is `verb` and nothing after that argument.
+fn only_arg_of<'a>(command: &'a str, verb: &str) -> Option<&'a str> {
+    let mut words = command.split_whitespace();
+    let named = words.next()?.eq_ignore_ascii_case(verb);
+    let arg = words.next()?;
+    (named && words.next().is_none()).then_some(arg)
 }
 
 /// Source-aware offer extractor (B-60). Returns `true` if `offers` changed.
@@ -478,54 +479,50 @@ pub fn fold_chat_offers_from_source(
             }
         }
 
-        // 7. +survey/accept <id> go (System only). The chip leaves `go` off, so the server
-        // states the terms and files nothing.
-        if is_system && let Some((sid_raw, go_raw)) = two_args_after(line, "+survey/accept") {
-            let sid = trim_token_punct(sid_raw);
-            let go = trim_token_punct(go_raw);
-            if is_id_token(sid) && go.eq_ignore_ascii_case("go") {
-                upsert_offer(
-                    offers,
-                    ChatOfferAction {
-                        key: format!("survey:{sid}"),
-                        target_npc_id: sid.to_string(),
-                        label: format!("Review Survey {sid}"),
-                        command: format!("+survey/accept {sid}"),
-                        is_secondary: false,
-                        has_signed_token: false,
-                        requires_confirm: false,
-                    },
-                );
-                changed = true;
-                continue;
-            }
+        // 7. +survey/accept <id> (System only). The server states the terms and files nothing.
+        // The form with `go` gives no chip: only the player's own typing commits.
+        if is_system
+            && let Some(sid) = only_arg_of(line, "+survey/accept")
+            && is_id_token(sid)
+        {
+            upsert_offer(
+                offers,
+                ChatOfferAction {
+                    key: format!("survey:{sid}"),
+                    target_npc_id: sid.to_string(),
+                    label: format!("Review Survey {sid}"),
+                    command: format!("+survey/accept {sid}"),
+                    is_secondary: false,
+                    has_signed_token: false,
+                    requires_confirm: false,
+                },
+            );
+            changed = true;
+            continue;
         }
 
-        // 8. +core/accept #<id>=go (System only). The chip leaves `=go` off, so the server
-        // states the price and takes nothing.
-        if is_system && let Some(arg) = first_arg_after(line, "+core/accept") {
-            let tok = trim_token_punct(arg);
-            if let Some(rest) = tok.strip_prefix('#')
-                && let Some((id, rhs)) = rest.split_once('=')
-                && is_digits(id)
-                && rhs.eq_ignore_ascii_case("go")
-            {
-                let cid = format!("#{id}");
-                upsert_offer(
-                    offers,
-                    ChatOfferAction {
-                        key: format!("core:{cid}"),
-                        target_npc_id: cid.clone(),
-                        label: format!("Review Core {cid}"),
-                        command: format!("+core/accept {cid}"),
-                        is_secondary: false,
-                        has_signed_token: false,
-                        requires_confirm: false,
-                    },
-                );
-                changed = true;
-                continue;
-            }
+        // 8. +core/accept #<id> (System only). The server states the price and takes nothing.
+        // The form with `=go` gives no chip, as above.
+        if is_system
+            && let Some(id) =
+                only_arg_of(line, "+core/accept").and_then(|arg| arg.strip_prefix('#'))
+            && is_digits(id)
+        {
+            let cid = format!("#{id}");
+            upsert_offer(
+                offers,
+                ChatOfferAction {
+                    key: format!("core:{cid}"),
+                    target_npc_id: cid.clone(),
+                    label: format!("Review Core {cid}"),
+                    command: format!("+core/accept {cid}"),
+                    is_secondary: false,
+                    has_signed_token: false,
+                    requires_confirm: false,
+                },
+            );
+            changed = true;
+            continue;
         }
 
         // 9. +market/accept [#]<id> (System only, paid -> requires confirm)
@@ -882,14 +879,20 @@ pub fn osc52_copy_bytes(text: &str) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    /// The web and Unity look for the same tag; a word that drifts hides every offer there.
+    /// The web and Unity look for the same tags. If the offer word drifts, every offer is hidden
+    /// there; if the player-text word drifts, a player's words are read as the server's.
     #[test]
-    fn the_offer_tag_is_the_web_s_and_unity_s() {
+    fn the_span_tags_are_the_web_s_and_unity_s() {
         let web = include_str!("../../../../web/src/lib/tacsim/chatOffers.ts");
         assert!(web.contains(&format!("export const OFFER_TAG = \"{OFFER_TAG}\";")));
         let unity =
             include_str!("../../../../unity/Assets/_TacSim/Scripts/Runtime/Net/MushProtocol.cs");
         assert!(unity.contains(&format!("public const string OfferTag = \"{OFFER_TAG}\";")));
+        let theirs = mush_proto::PLAYER_TEXT_TAG;
+        assert!(web.contains(&format!("export const PLAYER_TEXT_TAG = \"{theirs}\";")));
+        assert!(unity.contains(&format!(
+            "public const string PlayerTextTag = \"{theirs}\";"
+        )));
     }
 
     #[test]

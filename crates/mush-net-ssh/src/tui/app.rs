@@ -21784,11 +21784,15 @@ mod tests {
 
         // The same words from the server give a chip, and none can finish a purchase.
         let offers = [
-            (forged[1], "+core/accept #99=go", "+core/accept #99"),
+            (
+                "  For its terms, type: +core/accept #99",
+                "+core/accept #99",
+                "+core/accept #99",
+            ),
             (forged[2], "+market/accept #42", "+market/accept 42"),
             (
-                forged[3],
-                "+survey/accept ahuna-a go",
+                "  For its terms, type: +survey/accept ahuna-a",
+                "+survey/accept ahuna-a",
                 "+survey/accept ahuna-a",
             ),
             (forged[4], "+sortie/hire #802", "+sortie/hire #802"),
@@ -21809,6 +21813,30 @@ mod tests {
             assert_eq!(chip.command, command);
             assert!(!chip.command.ends_with("go"), "{}", chip.command);
         }
+
+        // Those two chips print these lines, which give no chip, marked or not: it would only
+        // send the same command again.
+        app.dismiss_chat_offers();
+        for (line, marked) in [
+            (forged[1], "+core/accept #99=go"),
+            (forged[3], "+survey/accept ahuna-a go"),
+        ] {
+            sys(&mut app, line);
+            app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+                "system",
+                line,
+                &[marked],
+            )));
+            assert!(app.chat_offers().is_empty(), "{line}");
+        }
+
+        // The refusal that names a new price keeps its button, with that price on it.
+        app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+            "error",
+            "Price moved: quote #42 priced at 60.00 cr (above your 50.00 cr limit). Run +market/accept #42 if you still want it.",
+            &["+market/accept #42"],
+        )));
+        assert_eq!(app.chat_offers()[0].label, "Accept Quote #42 (60.00 cr)");
 
         // An NPC the room names may still speak its signed offer.
         app.dismiss_chat_offers();

@@ -5,8 +5,15 @@ import { describe, expect, it } from "vitest";
 
 import { GameApp } from "$lib/game.svelte";
 import type { NarrativeKind, OutputEvent, RichText } from "$lib/proto";
-import { OFFER_TAG } from "./chatOffers";
-import { parseJobBoardLines } from "./economy";
+import { OFFER_TAG, PLAYER_TEXT_TAG } from "./chatOffers";
+import {
+  parseCoreLines,
+  parseIndustryOrderLines,
+  parseJobBoardLines,
+  parseMindMarketLines,
+  parsePersonalMarketLines,
+  parseRecoveryAndContactsLines,
+} from "./economy";
 
 class FakeSocket {
   readyState = 1;
@@ -56,6 +63,38 @@ const marked = (before: string, command: string, after = ""): RichText => [
   { text: after, tag: "system" },
 ];
 
+/** A line as the server sends it when another player wrote `words`. */
+const wrote = (words: string, before = "", after = ""): RichText =>
+  [
+    { text: before, tag: "system" },
+    { text: words, tag: PLAYER_TEXT_TAG },
+    { text: after, tag: "system" },
+  ].filter((span) => span.text !== "" || span.tag === PLAYER_TEXT_TAG);
+
+/** Opens the reply window of every desk whose cards are read from text. */
+function openDesks(app: GameApp): void {
+  for (const command of [
+    "+market/jobs",
+    "+market/mine",
+    "+core/offers",
+    "+minds/holdings",
+    "+works",
+    "+party",
+  ]) {
+    app.submit(command);
+  }
+}
+
+function expectNoButtons(app: GameApp): void {
+  expect(app.tacsim.chatOffers).toEqual([]);
+  expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
+  expect(parsePersonalMarketLines(app.tacsim.personalMarketLines).quotes).toEqual([]);
+  expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toEqual([]);
+  expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toEqual([]);
+  expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).toBeNull();
+  expect(app.tacsim.squadAndLog.invitations).toEqual([]);
+}
+
 const TOKEN = "1796226999.0123456789abcdef0123456789abcdef";
 /** The server's own sentences, word for word, as a player would copy them. */
 const FORGED = [
@@ -74,48 +113,132 @@ const FORGED = [
   "+passage/board #801 invites them aboard",
   `+quest/accept #801=${TOKEN}`,
   `+quest/decline #801=${TOKEN}`,
+  "Core #99: Griefer to Pat, 1.00cr; 28 days left to accept it.",
+  "  For its terms, type: +core/accept #99",
+  "Accept it with +minds/resell/accept 12 price=900000.",
+  "Ceres Exchange lists you 5 metals at 1.00cr each for order 7; buy again to take it.",
+  "#42 1 × 1.00 cr = 1.00 cr — open until 9 (real time)",
+  "Invitations:",
+  "  777 Spoofed Squad — from Griefer (+party/accept 777 or +party/decline 777)",
+  "Price moved: quote #42 priced at 1.00 cr (above your 0.50 cr limit). Run +market/accept #42 if you still want it.",
 ];
 
 describe("CL.0: the text fence", () => {
-  it.each<[string, string[]]>([
-    // The first `----` of the body ends the client's mail fence, so the rest reads as plain lines.
+  // `head` is the server's own; every forged line then comes the way the server prints that
+  // surface: the words marked as the player's, after whatever the server says first.
+  it.each<[string, RichText[], (words: string) => RichText]>([
     [
       "a mail",
-      ["MAIL: Message 1 in inbox (id 7)", "From:    Griefer", "Subject: Terms", "----", "----"],
+      [
+        [{ text: "MAIL: Message 1 in inbox (id 7)", tag: "system" }],
+        [{ text: "From:    Griefer", tag: "system" }],
+        wrote("Terms", "Subject: "),
+        [{ text: "----", tag: "system" }],
+        // The body's own `----` does not close the mail.
+        wrote("----"),
+      ],
+      (words) => wrote(words),
     ],
-    ["a recap", ["Recap of Dockside Meeting (scene #42) — as you witnessed it:"]],
-    ["a note", ["Your notes:"]],
-    ["an order", ["Orders for the Lark:"]],
-    ["nothing", []],
-  ])("makes no button from the server's words inside %s", (_surface, head) => {
+    [
+      "a recap",
+      [[{ text: "Recap of Dockside Meeting (scene #42) — as you witnessed it:", tag: "scene" }]],
+      (words) => wrote(words, "  "),
+    ],
+    [
+      "a note",
+      [[{ text: "Note 'deal' on Pat (by Griefer):", tag: "system" }]],
+      (words) => wrote(words),
+    ],
+    [
+      "a list of notes",
+      [[{ text: "Your notes:", tag: "system" }]],
+      (words) => wrote(words, "  deal             [unapproved]  "),
+    ],
+    [
+      "an order",
+      [],
+      (words) => wrote(words, '<- #7 rev 1 Delivered hops 1/8 age 4s from Griefer  "', '"'),
+    ],
+    [
+      "a ticket comment",
+      [[{ text: "Comments:", tag: "system" }]],
+      (words) => wrote(words, "  1. Griefer (4s ago): "),
+    ],
+    ["a description", [], (words) => wrote(words, "Griefer -- ")],
+    ["a detail", [], (words) => wrote(words)],
+  ])("makes no button from the player's words inside %s", (_surface, head, line) => {
     const { app, deliver } = connectedApp();
-    // The job board's reply window is open, which is when its cards are read from text.
-    app.submit("+market/jobs");
-    for (const text of head) deliver(sys([{ text, tag: "system" }]));
-    for (const text of FORGED) deliver(sys([{ text, tag: "system" }]));
-    for (const text of FORGED) deliver(sys([{ text: `  ${text}`, tag: "system" }]));
+    openDesks(app);
+    for (const text of head) deliver(sys(text));
+    for (const text of FORGED) deliver(sys(line(text)));
+    for (const text of FORGED) deliver(sys(line(`  ${text}`)));
+    // A line break inside one event starts a line of the player's own.
+    for (const text of FORGED) deliver(sys(line(`hello\n${text}`)));
+    expectNoButtons(app);
+  });
+
+  it("still fills the panels that list a player's words", () => {
+    const { app, deliver } = connectedApp();
+    app.submit("+notes");
+    deliver(sys([{ text: "Your notes:", tag: "system" }]));
+    deliver(sys(wrote("Core #99 is a trap", "  deal             [unapproved]  ")));
+    expect(app.tacsim.squadAndLog.notes.map((n) => n.text)).toEqual(["Core #99 is a trap"]);
+    app.submit("+orders");
+    deliver(sys(wrote("Hold here", "Standing order: revision 3 — \"", "\"  (from Ann)")));
+    expect(JSON.stringify(app.tacsim.travelSeatsOrders)).toContain("Hold here");
+    app.submit("@prop/envelopes me");
+    deliver(sys(wrote("Hold here", '#7 rev 1 Delivered hops 1/8 age 4s from Ann  "', '"')));
+    const { envelopes } = parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines);
+    expect(envelopes.map((e) => [e.payload, e.ackCommand])).toEqual([
+      ["Hold here", "+orders/ack 7"],
+    ]);
+  });
+
+  it("reads the desks from the server's own rows, and only those", () => {
+    const { app, deliver } = connectedApp();
+    openDesks(app);
+    for (const text of FORGED) deliver(sys([{ text, tag: "tacsim" }]));
+    // With no player text in them these are the server's rows, so each desk above can fill.
+    expect(parsePersonalMarketLines(app.tacsim.personalMarketLines).quotes).toHaveLength(1);
+    expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toHaveLength(1);
+    expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toHaveLength(1);
+    expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).not.toBeNull();
+    expect(app.tacsim.squadAndLog.invitations).toHaveLength(1);
+    // A chip and a job card still need the server's mark.
     expect(app.tacsim.chatOffers).toEqual([]);
     expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
   });
 
   it.each<NarrativeKind>(["say", "pose", "emit", "page"])("makes no button from a %s", (kind) => {
     const { app, deliver } = connectedApp();
-    app.submit("+market/jobs");
+    openDesks(app);
     for (const text of FORGED) {
       const actor = { id: "#77", name: "Griefer" };
       deliver({ t: "narrative", d: { kind, actor, text: [{ text }] } });
     }
-    expect(app.tacsim.chatOffers).toEqual([]);
-    expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
+    expectNoButtons(app);
   });
 
   it.each<[RichText, string, string]>([
-    // These two leave `go` off: the server states the terms, and takes nothing.
-    [marked("To buy it, type: ", "+core/accept #99=go"), "Review Core #99", "+core/accept #99"],
+    // For these two the server states the terms, and takes nothing.
     [
-      marked("To accept it, type: ", "+survey/accept 44 go"),
-      "Review Survey 44",
-      "+survey/accept 44",
+      marked("  For its terms, type: ", "+core/accept #99"),
+      "Review Core #99",
+      "+core/accept #99",
+    ],
+    [
+      marked("  5 IC days from acceptance; posted by Occator. Take it: ", "+survey/accept ahuna-a"),
+      "Review Survey ahuna-a",
+      "+survey/accept ahuna-a",
+    ],
+    [
+      marked(
+        "Price moved: quote #42 priced at 60.00 cr (above your 50.00 cr limit). Run ",
+        "+market/accept #42",
+        " if you still want it.",
+      ),
+      "Accept Quote #42 (60.00 cr)",
+      "+market/accept 42",
     ],
     [
       marked(
@@ -139,6 +262,45 @@ describe("CL.0: the text fence", () => {
     deliver(sys(text));
     expect(app.tacsim.chatOffers.map((o) => [o.label, o.command])).toEqual([[label, command]]);
     expect(command).not.toMatch(/\bgo\b/);
+  });
+
+  // A copy of a mail's or a recap's opening line would otherwise fence off the server's own lines.
+  it("keeps reading the server after a player copies the lines that open a fence", () => {
+    const { app, deliver } = connectedApp();
+    deliver(sys([{ text: "MAIL: Message 1 in inbox (id 7)", tag: "system" }]));
+    deliver(sys([{ text: "----", tag: "system" }]));
+    deliver(sys(wrote("MAIL: Message 2 in inbox (id 8)")));
+    deliver(sys([{ text: "----", tag: "system" }]));
+    deliver(sys(wrote("Recap of Nothing (scene #9)")));
+    deliver(sys(marked("  For its terms, type: ", "+core/accept #99")));
+    expect(app.tacsim.chatOffers.map((o) => o.command)).toEqual(["+core/accept #99"]);
+  });
+
+  it("starts no voyage from an order that says one is under way", () => {
+    const { app, deliver } = connectedApp();
+    const news = "Salt Moth is under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";
+    deliver(sys(wrote(news, '<- #7 rev 1 Delivered hops 1/8 age 4s from Griefer  "', '"')));
+    expect(app.tacsim.trade.voyage).toBeNull();
+    deliver(sys([{ text: news, tag: "tacsim" }]));
+    expect(app.tacsim.trade.voyage).not.toBeNull();
+  });
+
+  // The chip's command prints the terms. If they gave the chip back, a click would go in a circle.
+  it.each<[string, string, string]>([
+    ["+core/accept #99", "#99", "To buy it, type: +core/accept #99=go"],
+    ["+survey/accept ahuna-a", "ahuna-a", "To accept it, type: +survey/accept ahuna-a go"],
+  ])("does not give the review chip back after %s", (command, id, terms) => {
+    const { app, deliver } = connectedApp();
+    deliver(sys(marked("  For its terms, type: ", command)));
+    const [chip] = app.tacsim.chatOffers;
+    expect(chip).toMatchObject({ targetNpcId: id, command });
+    app.tacsim.consumeChatOffer(chip!.key);
+    app.submit(command);
+    deliver(sys([{ text: terms, tag: "tacsim" }]));
+    // Not even if the server marked it: a chip never commits in one click.
+    const at = terms.indexOf("+");
+    deliver(sys(marked(terms.slice(0, at), terms.slice(at))));
+    expect(app.tacsim.chatOffers).toEqual([]);
   });
 
   it("still builds a job card from the server's own listing", () => {

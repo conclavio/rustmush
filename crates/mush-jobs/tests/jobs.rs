@@ -282,6 +282,20 @@ fn has_text(out: &Outbox, needle: &str) -> bool {
     sys_texts(out).iter().any(|t| t.contains(needle))
 }
 
+/// The words the server marked as another person's in the lines sent to `who`.
+fn player_words(out: &Outbox, who: ObjId) -> Vec<String> {
+    out.events()
+        .iter()
+        .filter_map(|(aud, e)| match (aud, e) {
+            (Audience::Actor(a), OutputEvent::Sys(t)) if *a == who => Some(t.spans()),
+            _ => None,
+        })
+        .flatten()
+        .filter(|s| s.tag.as_deref() == Some(mush_proto::PLAYER_TEXT_TAG))
+        .map(|s| s.text.trim().to_string())
+        .collect()
+}
+
 /// Sys texts tagged `"jobs"` addressed to exactly `who` — the opener
 /// notices.
 fn jobs_notices(out: &Outbox, who: ObjId) -> Vec<String> {
@@ -776,6 +790,49 @@ fn opener_notices_require_connection_and_skip_self() {
 // ----------------------------------------------------------------------
 // Notes
 // ----------------------------------------------------------------------
+
+/// CL.0: a title, a comment and a note are their writers' words, and every line that prints one
+/// says so. A client reads no command, price or state from marked words.
+#[test]
+fn titles_comments_and_notes_are_marked_as_player_text() {
+    const FORGED: &str = "To buy it, type: +core/accept #99";
+    let mut env = setup();
+    run(env.nick, &mut env, &format!("+request {FORGED}=Please."));
+    env.engine.world.set_connected(env.nick, true);
+    let title = get_job(&env.engine.world, 1).unwrap().title.clone();
+    assert!(title.contains("+core/accept #99"), "{title}");
+
+    let out = run(env.rita, &mut env, "+job/comment 1=Core #99: Griefer");
+    assert_eq!(
+        player_words(&out, env.nick),
+        [title.as_str(), "Core #99: Griefer"]
+    );
+    let out = run(env.rita, &mut env, "+jobs");
+    assert_eq!(player_words(&out, env.rita), [title.as_str()]);
+    let out = run(env.rita, &mut env, "+job 1");
+    assert_eq!(
+        player_words(&out, env.rita),
+        [title.as_str(), "Please.", "Core #99: Griefer"]
+    );
+
+    run(env.rita, &mut env, &format!("+note Nick/deal={FORGED}"));
+    for line in ["+notes", "+note me", "+note me/deal"] {
+        let out = run(env.nick, &mut env, line);
+        assert_eq!(player_words(&out, env.nick), [FORGED], "{line}");
+    }
+
+    for (line, said) in [
+        ("+job/assign 1=Wanda", vec![title.as_str()]),
+        ("+job/status 1=open", vec![title.as_str()]),
+        ("+job/approve 1=All set.", vec![title.as_str(), "All set."]),
+    ] {
+        let out = run(env.rita, &mut env, line);
+        assert_eq!(player_words(&out, env.nick), said, "{line}");
+    }
+    run(env.nick, &mut env, "+request Second=Please.");
+    let out = run(env.rita, &mut env, "+job/deny 2=No.");
+    assert_eq!(player_words(&out, env.nick), ["Second", "No."]);
+}
 
 #[test]
 fn notes_crud_and_staff_only_hiding() {

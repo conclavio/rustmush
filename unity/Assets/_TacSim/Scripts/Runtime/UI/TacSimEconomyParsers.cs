@@ -10917,6 +10917,18 @@ namespace TacSim.UI
         private static readonly Regex RxPropEnvelopeRow = new Regex(
             @"^#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)(?:\s+hops\s+(\d+/\d+))?\s+age\s+(\d+s|stale)\s+from\s+(.+?)(?:\s{2,}""(.*)"")?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        /// <summary>
+        /// The server's own words of a `@prop/envelopes` row, without the order it quotes; null for any other
+        /// line. The payload is the issuer's words, and the tab logs feed every parser.
+        /// </summary>
+        public static string EnvelopeRowWithoutPayload(string plainLine)
+        {
+            string row = (plainLine ?? string.Empty).Trim();
+            var m = RxPropEnvelopeRow.Match(row);
+            if (!m.Success) return null;
+            return m.Groups[7].Success ? row.Substring(0, m.Groups[6].Index + m.Groups[6].Length) : row;
+        }
+
         private static readonly Regex RxPropOlderHidden = new Regex(
             @"^(\d+)\s+older record\(s\)\s+not shown\.$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);

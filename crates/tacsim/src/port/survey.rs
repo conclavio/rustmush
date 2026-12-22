@@ -713,6 +713,11 @@ fn show(ctx: &mut Ctx<'_>, id: Option<&str>) -> Result<(), CmdError> {
                 offer.term_ic_s / 86_400
             ),
         );
+        if state == "open" {
+            let terms = format!("+survey/accept {}", offer.id);
+            let line = format!("  For its terms, type: {terms}");
+            ctx.out.offer_to_actor(ctx.actor, "tacsim", &line, &[terms]);
+        }
         if id.is_some() {
             say(
                 ctx,
@@ -750,8 +755,9 @@ fn accept(ctx: &mut Ctx<'_>, id: &str, go: bool) -> Result<(), CmdError> {
             char::from(b'A' + offer.block),
             offer.term_ic_s / 86_400
         );
-        let take = format!("+survey/accept {id} go");
-        ctx.out.offer_to_actor(ctx.actor, "tacsim", &line, &[take]);
+        // Not marked as an offer: this line answers the command a button sends, so
+        // a button made from it would only ask the same question again.
+        say(ctx, line);
         if let Some(terms) = &row.standing {
             say(ctx, standing::preview_line(ctx.w, terms));
         }

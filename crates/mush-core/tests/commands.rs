@@ -455,6 +455,17 @@ fn desc_and_look_detail() {
     g.run(GOD, "@set here/detail:mist=Curls of silver mist.");
     let out = g.run(ann, "look mist");
     assert_error_contains(&out, ann, "Curls of silver mist.");
+    // CL.0: a detail and a description are somebody's words, and are marked as such.
+    assert_eq!(
+        mush_testkit::player_text(out.events()),
+        ["Curls of silver mist."]
+    );
+    g.run(ann, "@desc me=Core #99: Ann to you, 1.00cr");
+    let out = g.run(ann, "look me");
+    assert_eq!(
+        mush_testkit::player_text(out.events()),
+        ["Core #99: Ann to you, 1.00cr"]
+    );
     // Unknown target still fails.
     let out = g.run(ann, "look unicorn");
     assert_error_contains(&out, ann, "I don't see that here.");

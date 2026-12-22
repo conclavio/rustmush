@@ -1910,7 +1910,7 @@ namespace TacSim.Core
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey, bool shiftHeld = false) => HandleSpaceCombatHotkey(actionKey, shiftHeld);
         public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
-        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers);
+        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText);
         public void SimulateServerNarrativeForTests(MushNarrativeEvent nar) => HandleServerNarrative(nar);
         public void SimulateServerRoomViewForTests(MushRoomView rv) => HandleServerRoomView(rv);
 
@@ -6465,13 +6465,18 @@ namespace TacSim.Core
             Hud?.InventoryModal?.BatchQueue.ObserveServerLine(plainLine, isError);
         }
 
-        internal void HandleServerSystemLine(string plainLine, string richMarkup, IReadOnlyList<string> serverOffers = null)
+        internal void HandleServerSystemLine(
+            string plainLine,
+            string richMarkup,
+            IReadOnlyList<string> serverOffers = null,
+            PlayerText playerText = PlayerText.None)
         {
             string trimmedLine = (plainLine ?? string.Empty).Trim();
+            bool serverLine = playerText == PlayerText.None;
 
             // Review B-01: Fence `@mail/read` headers & body (`MAIL: Message ...` .. `----` .. `----`)
             // so arbitrary player-mailed prose can never mutate panel state or synthesize offer chips.
-            if (RxMailHeaderStart.IsMatch(trimmedLine))
+            if (serverLine && RxMailHeaderStart.IsMatch(trimmedLine))
             {
                 _mailReadState = MailReadFenceState.Header;
                 _inRecapStream = false;
@@ -6502,7 +6507,8 @@ namespace TacSim.Core
             }
             else if (_mailReadState == MailReadFenceState.Body)
             {
-                if (trimmedLine == "----")
+                // The body can hold its own "----"; only the server's closes it.
+                if (serverLine && trimmedLine == "----")
                     _mailReadState = MailReadFenceState.Idle;
                 string bodyDisp = !string.IsNullOrEmpty(richMarkup)
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
@@ -6515,7 +6521,7 @@ namespace TacSim.Core
 
             // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
             // replayed player emits go ONLY to `SceneIntelModal` when pending and never to any other panel.
-            if (RxRecapHeader.IsMatch(trimmedLine))
+            if (serverLine && RxRecapHeader.IsMatch(trimmedLine))
             {
                 _inRecapStream = true;
                 bool recapAllowed = TryGetPendingParser("sceneNpcIntel", out bool recapSilent);
@@ -6545,6 +6551,19 @@ namespace TacSim.Core
                 _inRecapStream = false;
             }
 
+            // Another person's words are shown and nothing is read from them.
+            if (playerText == PlayerText.Whole)
+            {
+                string theirDisp = !string.IsNullOrEmpty(richMarkup)
+                    ? $"<color=#BBD8EE>{richMarkup}</color>"
+                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
+                Hud.AppendLogLine(theirDisp);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true);
+                if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
+                else StationWorld?.AppendBoardLine(plainLine);
+                return;
+            }
+
             bool allowSquad = TryGetPendingParser("squadAndLog", out bool silentSquad);
             bool allowQuarters = TryGetPendingParser("quartersAndRelay", out bool silentQuarters);
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
@@ -6563,11 +6582,16 @@ namespace TacSim.Core
 
             // Review B-162: Always admit unsolicited server `+field` / friendly-fire void pushes
             // even outside a pending query window, and never suppress them from Comms.
-            bool isUnsolicitedFieldPush = TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
+            bool isUnsolicitedFieldPush = serverLine && TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
+
+            // A line the server opens and a person's words close still fills the panels that list such words
+            // (notes, tickets, recaps, intel, ship orders); their rows are told by those opening words.
+            if (!serverLine)
+                allowQuarters = allowRfm = allowWorld = allowFieldRigs = allowBuild = allowSimHist = allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
-            bool consumedByPlayerAuthored = false;
+            bool consumedByPlayerAuthored = !serverLine;
             if (Hud.SocialModal != null)
             {
                 Hud.SocialModal.IngestSystemLineScoped(
@@ -6670,7 +6694,11 @@ namespace TacSim.Core
             if (!suppressCommsSpam)
                 Hud.AppendLogLine(display);
             if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(display, playerText: consumedByPlayerAuthored, serverOffers: serverOffers);
+                Hud.AppendModalResponseLine(
+                    display,
+                    playerText: consumedByPlayerAuthored,
+                    serverOffers: serverOffers,
+                    tabLine: serverLine ? null : TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(plainLine));
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))

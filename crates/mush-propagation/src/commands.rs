@@ -23,6 +23,7 @@ use mush_core::{
     ContactLedgerState, Ctx, IdempotencyKeyText, ModError, ModuleOp, ModuleWrite, ObjId, Powers,
     PrincipalId, Registrar, Role, World, match_object, output::display_name, perm,
 };
+use mush_proto::{OutputEvent, RichText};
 use smol_str::SmolStr;
 
 use crate::NS;
@@ -229,6 +230,17 @@ fn render_party_envelope(
         source.unwrap_or(UNIDENTIFIED_SENDER),
         envelope.payload()
     )
+}
+
+/// `line`, a rendered view of `envelope`, with its closing payload marked as the
+/// issuer's own words: an order can copy any line the game prints.
+fn envelope_line(envelope: &Envelope, line: &str) -> RichText {
+    line.strip_suffix('"')
+        .and_then(|rest| rest.strip_suffix(envelope.payload()))
+        .map_or_else(
+            || RichText::tag(NS, line),
+            |before| RichText::with_player_text(NS, before, envelope.payload(), "\""),
+        )
 }
 
 /// What an unattributable issuer renders as. Never a name, never a dbref.
@@ -674,7 +686,7 @@ fn cmd_orders(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .into_iter()
         .map(|order| (order.revision(), order.payload().to_owned(), order.issuer()))
         .collect();
-    let mut lines: Vec<String> = Vec::new();
+    let mut lines: Vec<RichText> = Vec::new();
     for envelope in traffic {
         let source = attribution(ctx, actor, envelope.issuer());
         let direction = if envelope.issuer() == actor {
@@ -682,24 +694,28 @@ fn cmd_orders(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         } else {
             "<-"
         };
-        lines.push(format!(
-            "{direction} {}",
-            render_party_envelope(envelope, actor, &at, source.as_deref())
-        ));
+        let view = render_party_envelope(envelope, actor, &at, source.as_deref());
+        lines.push(envelope_line(envelope, &format!("{direction} {view}")));
     }
     if total > MAX_ORDERS_LISTED {
-        lines.push(format!(
-            "{} older record(s) not shown; run +orders again after they compact.",
-            total.saturating_sub(MAX_ORDERS_LISTED)
+        lines.push(RichText::tag(
+            NS,
+            format!(
+                "{} older record(s) not shown; run +orders again after they compact.",
+                total.saturating_sub(MAX_ORDERS_LISTED)
+            ),
         ));
     }
     // Every standing order, **with its source** — one per issuer, because
     // supersession is per issuer and cut 7 ranks no issuer above another.
     for (revision, payload, issuer) in standing {
         let source = attribution(ctx, actor, issuer);
-        lines.push(format!(
-            "Standing order: revision {revision} — \"{payload}\"  (from {})",
-            source.as_deref().unwrap_or(UNIDENTIFIED_SENDER)
+        let source = source.as_deref().unwrap_or(UNIDENTIFIED_SENDER);
+        lines.push(RichText::with_player_text(
+            NS,
+            &format!("Standing order: revision {revision} — \""),
+            &payload,
+            &format!("\"  (from {source})"),
         ));
     }
     if lines.is_empty() {
@@ -707,7 +723,7 @@ fn cmd_orders(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     for line in lines {
-        info(ctx, line);
+        ctx.out.to_actor(actor, OutputEvent::Sys(line));
     }
     Ok(())
 }
@@ -928,15 +944,16 @@ fn prop_envelopes(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     matching.truncate(MAX_ORDERS_LISTED);
     matching.sort_unstable_by_key(|envelope| envelope.id());
     let party = staff || subject == actor;
-    let mut lines: Vec<String> = matching
+    let mut lines: Vec<RichText> = matching
         .into_iter()
         .map(|envelope| {
             let source = attribution(ctx, actor, envelope.issuer());
-            if staff {
+            let line = if staff {
                 render_envelope(envelope, &at, party, source.as_deref())
             } else {
                 render_party_envelope(envelope, actor, &at, source.as_deref())
-            }
+            };
+            envelope_line(envelope, &line)
         })
         .collect();
     if lines.is_empty() {
@@ -944,13 +961,16 @@ fn prop_envelopes(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     if total > MAX_ORDERS_LISTED {
-        lines.push(format!(
-            "{} older record(s) not shown.",
-            total.saturating_sub(MAX_ORDERS_LISTED)
+        lines.push(RichText::tag(
+            NS,
+            format!(
+                "{} older record(s) not shown.",
+                total.saturating_sub(MAX_ORDERS_LISTED)
+            ),
         ));
     }
     for line in lines {
-        info(ctx, line);
+        ctx.out.to_actor(actor, OutputEvent::Sys(line));
     }
     Ok(())
 }

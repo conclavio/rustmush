@@ -3955,13 +3955,20 @@ fn survey_commission_pays_fresh_complete_soundings_once_across_restart_and_forge
     for offer in ["ahuna-a", "kerwan-f", "juling-k", "occator-p"] {
         assert!(board.contains(offer), "{offer}: {board}");
     }
+    let events = rig.tw.run(pilot, "+survey board");
+    let open = ["ahuna-a", "kerwan-f", "juling-k", "occator-p"];
+    assert_eq!(
+        mush_testkit::offered(&events),
+        open.map(|id| format!("+survey/accept {id}")),
+        "each open entry offers the command that states its terms"
+    );
     let (preview, queued) = command(&mut rig, pilot, "+survey/accept ahuna-a");
     assert!(queued.is_empty(), "a preview does not accept: {preview}");
     let events = rig.tw.run(pilot, "+survey/accept ahuna-a");
     assert_eq!(
         mush_testkit::offered(&events),
-        ["+survey/accept ahuna-a go"],
-        "the preview marks its command as the server's own offer"
+        Vec::<String>::new(),
+        "the terms answer the marked command; marking them would make a button that repeats it"
     );
     assert!(
         preview.contains("Occator Water & Propellant +10"),

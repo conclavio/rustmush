@@ -288,6 +288,24 @@ impl Outbox {
         );
     }
 
+    /// Queue a [`OutputEvent::Sys`] line that prints another person's `words`
+    /// between the game's own `before` and `after`. The words are marked
+    /// ([`mush_proto::PLAYER_TEXT_TAG`]), so no client reads a command, a price
+    /// or a state from them.
+    pub fn player_text_to_actor(
+        &mut self,
+        actor: ObjId,
+        tag: &str,
+        before: &str,
+        words: &str,
+        after: &str,
+    ) {
+        self.to_actor(
+            actor,
+            OutputEvent::Sys(RichText::with_player_text(tag, before, words, after)),
+        );
+    }
+
     /// Queue a [`OutputEvent::Notice`] to one actor — the unified notification
     /// surface (interface plan I11): the web toast/tray, the TUI status count,
     /// the line-mode inline notice. The server owns `severity` (rule 5);
@@ -389,6 +407,16 @@ impl Outbox {
             DeliveryClass::OnAbort,
             Audience::Actor(actor),
             OutputEvent::Sys(RichText::tag("error", msg)),
+        );
+    }
+
+    /// Queue an error line ([`error`](Self::error)) that marks `command` in it as
+    /// the game's own offer ([`mush_proto::OFFER_TAG`]).
+    pub fn error_offer(&mut self, actor: ObjId, line: &str, command: &str) {
+        self.push_classified(
+            DeliveryClass::OnAbort,
+            Audience::Actor(actor),
+            OutputEvent::Sys(RichText::with_offers("error", line, &[command])),
         );
     }
 

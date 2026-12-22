@@ -716,6 +716,17 @@ pub fn last_room_view(events: &[(Audience, OutputEvent)]) -> Option<&RoomView> {
 /// The commands the server marked as its own offers ([`mush_proto::OFFER_TAG`]) in `events`: the
 /// only words of a system line a client may make a button of.
 pub fn offered(events: &[(Audience, OutputEvent)]) -> Vec<String> {
+    tagged_spans(events, mush_proto::OFFER_TAG)
+}
+
+/// The words the server marked as another person's ([`mush_proto::PLAYER_TEXT_TAG`]) in `events`:
+/// the words a client shows and reads nothing from.
+pub fn player_text(events: &[(Audience, OutputEvent)]) -> Vec<String> {
+    tagged_spans(events, mush_proto::PLAYER_TEXT_TAG)
+}
+
+/// The text of every system-line span tagged `tag`.
+fn tagged_spans(events: &[(Audience, OutputEvent)], tag: &str) -> Vec<String> {
     events
         .iter()
         .filter_map(|(_, event)| match event {
@@ -723,7 +734,7 @@ pub fn offered(events: &[(Audience, OutputEvent)]) -> Vec<String> {
             _ => None,
         })
         .flat_map(|text| &text.0)
-        .filter(|span| span.tag.as_deref() == Some(mush_proto::OFFER_TAG))
+        .filter(|span| span.tag.as_deref() == Some(tag))
         .map(|span| span.text.to_string())
         .collect()
 }

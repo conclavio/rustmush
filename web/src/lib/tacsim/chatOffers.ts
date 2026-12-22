@@ -28,6 +28,26 @@ export function serverOffersIn(text: RichText): string[] {
   return text.filter((span) => span.tag === OFFER_TAG).map((span) => span.text.trim());
 }
 
+/**
+ * The tag the server puts on words another person wrote (`mush_proto::PLAYER_TEXT_TAG`). They are
+ * shown, and no command, price or state is ever read from them.
+ */
+export const PLAYER_TEXT_TAG = "player_text";
+
+/**
+ * How much of a system line another person wrote: `"part"` when the server's own words open the
+ * line, `"whole"` when theirs do. One event is one line, so a line break inside one makes the
+ * next line theirs too.
+ */
+export type PlayerText = "none" | "part" | "whole";
+
+export function playerTextIn(text: RichText): PlayerText {
+  const first = text.findIndex((span) => span.tag === PLAYER_TEXT_TAG);
+  if (first < 0) return "none";
+  const serverOpens = text.slice(0, first).some((span) => span.text.trim().length > 0);
+  return serverOpens && !text.some((span) => /[\r\n]/.test(span.text)) ? "part" : "whole";
+}
+
 const ACTOR_HEADER_RE = /^([^:()\r\n]{2,60}?)\s+\(#(\d+)\):/;
 const PASSAGE_TOKEN_RE = /\+passage\/accept\s+#(\d+)=(\d+)\.(\d+)\.([0-9a-fA-F]{12,64})\b/i;
 const PASSAGE_SHORT_RE = /\+passage\/accept\s+#(\d+)(?!=)\b/i;
@@ -36,11 +56,15 @@ const CREW_HIRE_RE = /\+sortie\/hire\s+#(\d+)(?:=([0-9a-fA-F]{64}))?\b/i;
 const CREW_BOARD_RE = /\+sortie\/board\s+#(\d+)\b/i;
 const QUEST_ACCEPT_RE = /\+quest\/accept\s+#(\d+)=(\d+)\.([0-9a-fA-F]{12,64})\b/i;
 const QUEST_DECLINE_RE = /\+quest\/decline\s+#(\d+)=(\d+)\.([0-9a-fA-F]{12,64})\b/i;
-const SURVEY_ACCEPT_RE = /\+survey\/accept\s+([A-Za-z0-9_#-]+)\s+go\b/i;
-const CORE_ACCEPT_RE = /\+core\/accept\s+#(\d+)=go\b/i;
+const SURVEY_ACCEPT_RE = /^\+survey\/accept\s+([A-Za-z0-9_#-]+)$/i;
+const CORE_ACCEPT_RE = /^\+core\/accept\s+#(\d+)$/i;
 const MARKET_ACCEPT_RE = /\+market\/accept\s+#?(\d+)\b/i;
-/** The total on the server's own quote line, `Quote #42: 5 × 10.00 cr = 50.00 cr — good until …`. */
-const QUOTE_TOTAL_RE = /^Quote #\d+: .+? = (.+?) — good until /;
+/**
+ * The total on the server's own quote line, `Quote #42: 5 × 10.00 cr = 50.00 cr — good until …`,
+ * or on its price refusal, `Price moved: quote #42 priced at 50.00 cr (above your …`.
+ */
+const QUOTE_TOTAL_RE =
+  /^(?:Quote #\d+: .+? = (.+?) — good until |Price moved: quote #\d+ priced at (.+?) \(above your )/;
 
 function shortActorName(fullName: string | null | undefined): string {
   const trimmed = (fullName ?? "").trim();
@@ -239,7 +263,7 @@ export function foldChatOffersFromLine(
       next = upsertOffer(next, {
         key: `survey:${sid}`,
         targetNpcId: sid,
-        // Without `go` the server states the terms and files nothing.
+        // The server states the terms and files nothing until the player adds `go`.
         label: `Review Survey ${sid}`,
         command: `+survey/accept ${sid}`,
         isSecondary: false,
@@ -255,7 +279,7 @@ export function foldChatOffersFromLine(
       next = upsertOffer(next, {
         key: `core:${cid}`,
         targetNpcId: cid,
-        // Without `=go` the server states the price and takes nothing.
+        // The server states the price and takes nothing until the player adds `=go`.
         label: `Review Core ${cid}`,
         command: `+core/accept ${cid}`,
         isSecondary: false,
@@ -268,7 +292,8 @@ export function foldChatOffersFromLine(
     const mktAcc = MARKET_ACCEPT_RE.exec(line);
     if (mktAcc && mktAcc[1]) {
       const qid = mktAcc[1];
-      const total = QUOTE_TOTAL_RE.exec(lines[0] ?? "")?.[1];
+      const quoted = QUOTE_TOTAL_RE.exec(lines[0] ?? "");
+      const total = quoted?.[1] ?? quoted?.[2];
       next = upsertOffer(next, {
         key: `market:${qid}`,
         targetNpcId: qid,

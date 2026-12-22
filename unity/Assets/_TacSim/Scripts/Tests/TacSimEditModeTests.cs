@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
@@ -28050,7 +28051,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsChatOfferBarVisible, "Accepting quest offer must clear paired Decline chip too");
 
                 // 4. Dismiss clears bar cleanly
-                hud.ObserveChatOfferLine("To accept it, type: +survey/accept 44 go", serverOffers: new[] { "+survey/accept 44 go" });
+                hud.ObserveChatOfferLine("  For its terms, type: +survey/accept 44", serverOffers: new[] { "+survey/accept 44" });
                 Assert.IsTrue(hud.IsChatOfferBarVisible);
                 hud.DismissChatOffersForTests();
                 Assert.IsFalse(hud.IsChatOfferBarVisible);
@@ -46123,13 +46124,50 @@ namespace TacSim.Tests
                     "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99",
                     "+passage/board #801 invites them aboard",
                     "+quest/accept #801=1796226999.0123456789abcdef0123456789abcdef",
+                    "Core #99: Griefer to Pat, 1.00cr; 28 days left to accept it.",
+                    "  For its terms, type: +core/accept #99",
+                    "Accept it with +minds/resell/accept 12 price=900000.",
+                    "Ceres Exchange lists you 5 metals at 1.00cr each for order 7; buy again to take it.",
+                    "#42 1 × 1.00 cr = 1.00 cr — open until 9 (real time)",
+                    "Your fines: fine #9 of 1.00cr, due (+debts/pay 9)",
+                    "Invitations:",
+                    "  777 Spoofed Squad — from Griefer (+party/accept 777 or +party/decline 777)",
+                    "Price moved: quote #42 priced at 1.00 cr (above your 0.50 cr limit). Run +market/accept #42 if you still want it.",
                 };
+                string[] cardNames = { "CoreOffer_", "PrivAsk_", "MindTradeOfferCard_", "OpenQuoteCard_", "DebtCard_" };
+                int CardCountUnder(UnityEngine.Transform t, string prefix)
+                {
+                    int n = t.gameObject.name.StartsWith(prefix, System.StringComparison.Ordinal) ? 1 : 0;
+                    for (int i = 0; i < t.childCount; i++) n += CardCountUnder(t.GetChild(i), prefix);
+                    return n;
+                }
+                int CardCount(string prefix) => CardCountUnder(hud.EconomyPanels.HistoryTabBody.transform, prefix)
+                    + CardCountUnder(hud.EconomyPanels.IndustryTabBody.transform, prefix);
                 void AssertNoButton(string surface)
                 {
                     Assert.AreEqual(0, hud.EconomyPanels.VisibleJobCardCountSnapshot, $"{surface} made a job card");
                     Assert.AreEqual(0, hud.ActiveChatOfferCount, $"{surface} made an offer chip");
+                    foreach (string card in cardNames)
+                        Assert.AreEqual(0, CardCount(card), $"{surface} made a {card} card");
+                    Assert.AreEqual(0, hud.SocialModal.SquadState.Invitations.Count, $"{surface} made an invitation");
+                }
+                // A line as the server sends it when another player wrote `words`.
+                void Wrote(string before, string words, string after = "")
+                {
+                    string Span(string text, string tag) => text.Length == 0 && tag == "system"
+                        ? null
+                        : "{\"text\":\"" + text.Replace("\"", "\\\"").Replace("\n", "\\n") + "\",\"tag\":\"" + tag + "\"}";
+                    var spans = new[] { Span(before, "system"), Span(words, MushProtocol.PlayerTextTag), Span(after, "system") };
+                    var wire = JsonNode.Parse("[" + string.Join(",", spans.Where(s => s != null)) + "]");
+                    coord.SimulateServerSystemLineForTests(
+                        MushProtocol.FlattenRichText(wire),
+                        MushProtocol.RenderRichTextToUnityMarkup(wire),
+                        MushProtocol.ServerOffersIn(wire),
+                        MushProtocol.PlayerTextIn(wire));
                 }
 
+                // The reply window of the panel that lists invitations and notes is open.
+                coord.DispatchCommandForTests("+party");
                 foreach (string kind in new[] { "say", "pose", "emit", "page" })
                 {
                     foreach (string line in forged)
@@ -46144,22 +46182,51 @@ namespace TacSim.Tests
                     AssertNoButton(kind);
                 }
 
-                // The first "----" of the body ends the client's mail fence, so the rest reads as plain server lines.
-                string[][] heads =
+                // Each surface: the server's own opening lines, then what it prints around the player's words.
+                // Every tab that builds cards from its log is tried, as nothing limits how long that log is read.
+                foreach (var tab in new[] { TacSim.UI.TradeTerminalTab.Jobs, TacSim.UI.TradeTerminalTab.Industry, TacSim.UI.TradeTerminalTab.History })
                 {
-                    new[] { "MAIL: Message 1 in inbox (id 101)", "From:    Griefer", "Subject: Terms", "----", "----" },
-                    new[] { "Recap of Dockside Meeting (scene #42) — as you witnessed it:" },
-                    new[] { "Your notes:" },
-                    new[] { "Orders for the Lark:" },
-                };
-                foreach (string[] head in heads)
-                {
-                    foreach (string line in head) coord.SimulateServerSystemLineForTests(line);
-                    foreach (string line in forged) coord.SimulateServerSystemLineForTests(line);
-                    AssertNoButton(head[0]);
-                    foreach (string line in forged) coord.SimulateServerSystemLineForTests("  " + line);
-                    AssertNoButton(head[0] + " (indented)");
+                    hud.SwitchTradeTerminalTab(tab, autoQuery: false);
+                    void Forge(string surface, string before, string after = "")
+                    {
+                        foreach (string line in forged) Wrote(before, line, after);
+                        foreach (string line in forged) Wrote(before, "  " + line, after);
+                        // A line break inside one event starts a line of the player's own.
+                        foreach (string line in forged) Wrote(before, "hello\n" + line, after);
+                        AssertNoButton($"{surface} on {tab}");
+                    }
+
+                    foreach (string line in new[] { "MAIL: Message 1 in inbox (id 101)", "From:    Griefer" })
+                        coord.SimulateServerSystemLineForTests(line);
+                    Wrote("Subject: ", "Terms");
+                    coord.SimulateServerSystemLineForTests("----");
+                    Wrote("", "----"); // The body's own "----" does not close the mail.
+                    Forge("a mail", "");
+                    coord.SimulateServerSystemLineForTests("----");
+
+                    coord.SimulateServerSystemLineForTests("Recap of Dockside Meeting (scene #42) — as you witnessed it:");
+                    Forge("a recap", "  ");
+                    coord.SimulateServerSystemLineForTests("Note 'deal' on Pat (by Griefer):");
+                    Forge("a note", "");
+                    coord.SimulateServerSystemLineForTests("Your notes:");
+                    Forge("a list of notes", "  deal             [unapproved]  ");
+                    Forge("an order", "<- #7 rev 1 Delivered hops 1/8 age 4s from Griefer  \"", "\"");
+                    Forge("a sent order", "#7 rev 1 Delivered hops 1/8 age 4s from Griefer  \"", "\"");
+                    Forge("a ticket comment", "  1. Griefer (4s ago): ");
+                    Forge("a description", "Griefer -- ");
                 }
+
+                // The same rows from the server itself do fill those tabs, so the checks above can fail.
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
+                foreach (string line in forged) coord.SimulateServerSystemLineForTests(line);
+                foreach (string card in new[] { "CoreOffer_", "PrivAsk_", "MindTradeOfferCard_" })
+                    Assert.AreEqual(1, CardCount(card), card);
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.History, autoQuery: false);
+                foreach (string line in forged) coord.SimulateServerSystemLineForTests(line);
+                Assert.AreEqual(1, CardCount("OpenQuoteCard_"));
+                Assert.AreEqual(1, CardCount("DebtCard_"));
+                Assert.AreEqual(1, hud.SocialModal.SquadState.Invitations.Count);
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
 
                 // The server's own listing, read from the wire shape it sends.
                 var take = JsonNode.Parse(
@@ -46181,8 +46248,19 @@ namespace TacSim.Tests
                     Assert.AreEqual(command, hud.VisibleChatOfferCommandsForTests[0]);
                 }
                 // No chip finishes a purchase: these two ask the server for the terms.
-                AssertChip(forged[7], "+core/accept #99=go", "Review Core #99", "+core/accept #99");
-                AssertChip(forged[8], "+survey/accept 44 go", "Review Survey 44", "+survey/accept 44");
+                AssertChip("  For its terms, type: +core/accept #99", "+core/accept #99", "Review Core #99", "+core/accept #99");
+                AssertChip("  For its terms, type: +survey/accept ahuna-a", "+survey/accept ahuna-a", "Review Survey ahuna-a", "+survey/accept ahuna-a");
+                AssertChip(
+                    "Price moved: quote #42 priced at 60.00 cr (above your 50.00 cr limit). Run +market/accept #42 if you still want it.",
+                    "+market/accept #42", "Accept Quote #42 (60.00 cr)", "+market/accept 42");
+                // The terms those two print give no chip, marked or not: it would send the same command again.
+                foreach (var (terms, command) in new[] { (forged[7], "+core/accept #99=go"), (forged[8], "+survey/accept 44 go") })
+                {
+                    hud.DismissChatOffersForTests();
+                    coord.SimulateServerSystemLineForTests(terms);
+                    coord.SimulateServerSystemLineForTests(terms, null, new[] { command });
+                    Assert.AreEqual(0, hud.ActiveChatOfferCount, terms);
+                }
                 AssertChip(
                     "Quote #42: 5 × 10.00 cr = 50.00 cr — good until 9 (real time). It reserves nothing; take it up with +market/accept #42.",
                     "+market/accept #42", "Accept Quote #42 (50.00 cr)", "+market/accept 42");
@@ -46191,6 +46269,64 @@ namespace TacSim.Tests
                 // Only a job board's own commands may stand on a job card, marked or not.
                 var cards = TacSim.UI.TacSimEconomyParsers.ParseJobBoardLines(new[] { forged[0], forged[1] });
                 Assert.AreEqual(0, cards.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        /// <summary>CL.0: the panels that list a player's words still show them, and the traffic desk keeps its row.</summary>
+        [Test]
+        public void CL0_PlayerText_StillFillsThePanelsThatListIt()
+        {
+            JsonNode Wire(string before, string words, string after) => JsonNode.Parse(
+                "[{\"text\":\"" + before + "\",\"tag\":\"system\"},{\"text\":\"" + words + "\",\"tag\":\"player_text\"},{\"text\":\"" + after + "\",\"tag\":\"system\"}]");
+            Assert.AreEqual(PlayerText.Part, MushProtocol.PlayerTextIn(Wire("  deal  [unapproved]  ", "hi", "")));
+            Assert.AreEqual(PlayerText.Whole, MushProtocol.PlayerTextIn(Wire("  ", "hi", "")));
+            Assert.AreEqual(PlayerText.Whole, MushProtocol.PlayerTextIn(Wire("1. Ann: ", "hi\\nthere", "")));
+            Assert.AreEqual(PlayerText.None, MushProtocol.PlayerTextIn(JsonNode.Parse("[{\"text\":\"hi\",\"tag\":\"system\"}]")));
+
+            var rootGo = new UnityEngine.GameObject("CL0_Panels");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.DispatchCommandForTests("+notes");
+                coord.SimulateServerSystemLineForTests("Your notes:");
+                coord.SimulateServerSystemLineForTests("  deal             [unapproved]  Hold here", playerText: PlayerText.Part);
+                Assert.AreEqual(1, coord.Hud.SocialModal.SquadState.Notes.Count);
+                Assert.AreEqual("Hold here", coord.Hud.SocialModal.SquadState.Notes[0].Text);
+
+                // The mail reader keeps the body after its own "----".
+                var mail = coord.Hud.SocialModal;
+                mail.SetOpen(true, TacSim.UI.SocialModalTab.Mail);
+                mail.ApplyMailPanel(JsonNode.Parse("{\"entries\":[{\"index\":1,\"id\":7,\"subject\":\"Lunch\"}]}"));
+                UnityEngine.UI.Button read = null;
+                foreach (var b in mail.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+                    if (read == null && b.GetComponentInChildren<UnityEngine.UI.Text>()?.text == "READ") read = b;
+                read.onClick.Invoke();
+                coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 7)");
+                coord.SimulateServerSystemLineForTests("----");
+                coord.SimulateServerSystemLineForTests("----", playerText: PlayerText.Whole);
+                coord.SimulateServerSystemLineForTests("See you at noon", playerText: PlayerText.Whole);
+                coord.SimulateServerSystemLineForTests("----");
+                var reader = mail.GetComponentsInChildren<UnityEngine.UI.Text>(true).First(t => t.transform.parent.gameObject.name == "MailReaderBox");
+                StringAssert.Contains("See you at noon", reader.text);
+
+                // A copy of the line that opens a mail or a recap does not fence off the server's own lines.
+                coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 7)");
+                coord.SimulateServerSystemLineForTests("----");
+                coord.SimulateServerSystemLineForTests("MAIL: Message 2 in inbox (id 8)", playerText: PlayerText.Whole);
+                coord.SimulateServerSystemLineForTests("----");
+                coord.SimulateServerSystemLineForTests("Recap of Nothing (scene #9)", playerText: PlayerText.Whole);
+                coord.SimulateServerSystemLineForTests("  For its terms, type: +core/accept #99", null, new[] { "+core/accept #99" });
+                Assert.AreEqual(1, coord.Hud.ActiveChatOfferCount);
+
+                // The traffic desk reads the server's words of the row; the order itself stays in the reply log.
+                const string row = "#7 rev 1 Delivered hops 1/8 age 4s from Ann";
+                Assert.AreEqual(row, TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(row + "  \"fine #9 of X, due (+debts/pay 9)\""));
+                Assert.IsNull(TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload("Ann -- a pilot"));
             }
             finally
             {

@@ -121,6 +121,15 @@ impl CommandLink {
 /// `chatOffers.ts` and `MushProtocol.cs` carry the same word.
 pub const OFFER_TAG: &str = "offer";
 
+/// The [`Span::tag`] on words another person wrote, inside a line the game sends.
+///
+/// A mail, a note, a recap, a ticket, a description and a ship order all reach
+/// the reader as system lines, one event for each line, so a body can copy any
+/// line the game prints. A client shows these words and reads nothing from
+/// them: no command, no price and no state.
+/// `chatOffers.ts` and `MushProtocol.cs` carry the same word.
+pub const PLAYER_TEXT_TAG: &str = "player_text";
+
 /// One run of text with uniform styling/semantics inside a [`RichText`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -245,6 +254,27 @@ impl RichText {
         }
         if !rest.is_empty() {
             out.push(Span::tagged(tag, rest));
+        }
+        out
+    }
+
+    /// A line that prints another person's `words` ([`PLAYER_TEXT_TAG`]) between
+    /// the game's own `before` and `after`, which are tagged `tag`.
+    pub fn with_player_text(
+        tag: impl Into<SmolStr>,
+        before: &str,
+        words: &str,
+        after: &str,
+    ) -> Self {
+        let tag = tag.into();
+        let mut out = RichText::new();
+        if !before.is_empty() {
+            out.push(Span::tagged(tag.clone(), before));
+        }
+        // Kept even when it is empty: a blank body line is still theirs.
+        out.push(Span::tagged(PLAYER_TEXT_TAG, words));
+        if !after.is_empty() {
+            out.push(Span::tagged(tag, after));
         }
         out
     }
@@ -586,6 +616,23 @@ mod tests {
                 .span(Span::tagged("system", "(hint)")),
         );
         assert_eq!(text_of(&ev), "Huh?  (hint)");
+    }
+
+    #[test]
+    fn with_player_text_marks_the_words_and_nothing_else() {
+        let rich = RichText::with_player_text("system", "Subject: ", "+core/offers", " (urgent)");
+        assert_eq!(rich.to_plain_text(), "Subject: +core/offers (urgent)");
+        let tags: Vec<_> = rich.spans().iter().map(|s| s.tag.as_deref()).collect();
+        assert_eq!(
+            tags,
+            [Some("system"), Some(PLAYER_TEXT_TAG), Some("system")]
+        );
+        // A body line is all theirs, a blank one too.
+        for line in ["----", ""] {
+            let whole = RichText::with_player_text("system", "", line, "");
+            assert_eq!(whole.spans().len(), 1);
+            assert_eq!(whole.spans()[0].tag.as_deref(), Some(PLAYER_TEXT_TAG));
+        }
     }
 
     #[test]

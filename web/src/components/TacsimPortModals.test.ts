@@ -4403,10 +4403,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Fit to Hull" }));
     expect(onCmd).toHaveBeenCalledWith("+core/fit #412=#99 go");
     onCmd.mockClear();
+    // CL.0 (B-453): the first click asks the server for the terms, so its price is on screen.
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Accept Offer" }));
-    expect(onCmd).not.toHaveBeenCalled();
+    expect(onCmd.mock.calls).toEqual([["+core/accept #510"]]);
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Accept Offer" }));
-    expect(onCmd).toHaveBeenCalledWith("+core/accept #510=go");
+    expect(onCmd.mock.calls).toEqual([["+core/accept #510"], ["+core/accept #510=go"]]);
     r1.unmount();
 
     // 2. Co-op Desk renders Credit Line & Prospecting License standing badges + 1-click actions

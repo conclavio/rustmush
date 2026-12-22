@@ -9439,7 +9439,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       exits: [],
       ambient: {},
     });
-    store.observeSys("To accept it, type: +survey/accept 44 go", false, ["+survey/accept 44 go"]);
+    store.observeSys("  For its terms, type: +survey/accept 44", false, ["+survey/accept 44"]);
     expect(store.chatOffers).toHaveLength(1);
     store.observeRoom({
       id: "#101",

@@ -62,6 +62,7 @@ import type { PixelModule } from "./pixel/wasm";
 import { exitCommand, exitKeys, type NavIntent } from "./keys";
 import {
   isBackgroundUiQuery,
+  playerTextIn,
   sanitizeChatOfferProse,
   serverOffersIn,
   shouldAlwaysShowSysInScrollback,
@@ -760,7 +761,12 @@ export class GameApp {
     c.on("sys", (env) => {
       const plain = plainText(env.d);
       const isErrorSys = env.d.some((span) => span.tag?.toLowerCase() === "error");
-      const obs = this.tacsim.observeSys(plain, isErrorSys, serverOffersIn(env.d));
+      const obs = this.tacsim.observeSys(
+        plain,
+        isErrorSys,
+        serverOffersIn(env.d),
+        playerTextIn(env.d),
+      );
       // Review B-25: Hide ONLY lines actively consumed by a pending silent UI query (never
       // suppressing unrelated arrival notices or flood refusals via a blind time window).
       const suppressScrollback =
