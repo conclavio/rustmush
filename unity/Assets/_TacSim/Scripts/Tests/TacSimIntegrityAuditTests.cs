@@ -183,5 +183,27 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        /// <summary>53a, B-162: a table has no manifest, and the server refuses one that is given one.</summary>
+        [Test]
+        public void B162_ReconcileLeavesAStandaloneTableWithoutAManifest()
+        {
+            var table = JsonNode.Parse(@"{ ""goods"": [] }");
+            var report = new EvaluatedAuditReport();
+            report.Drift.Add(new StudioAuditDrift
+            {
+                PackId = "market/goods.json",
+                RepoPath = "market/goods.json",
+                Status = "table_override",
+                ShippedVersion = 1,
+            });
+            var staged = new[] { new StagedContentFile { Id = "market/goods.json", RepoPath = "market/goods.json", CurrentDoc = table } };
+
+            var res = TacSimIntegrityAuditModel.ReconcileStagedDriftVersions(report, staged);
+            Assert.AreEqual(0, res.ReconciledCount);
+            Assert.IsTrue(res.BeforePlan.ReadyForPr);
+            Assert.AreEqual("live_table_differs", res.BeforePlan.Items[0].DriftKind);
+            Assert.That(res.BeforePlan.Items[0].ActionHint, Does.Contain("differs from source"));
+        }
     }
 }

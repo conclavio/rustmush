@@ -523,6 +523,15 @@ namespace TacSim.UI
                         actionHint = $"Retired live pack '{d.PackId}' is archived and untouched in Workspace.";
                     }
                 }
+                else if (string.Equals(d.Status, "table_override", StringComparison.Ordinal))
+                {
+                    // A table has no manifest and so no version, which leaves nothing to collide or to bump.
+                    driftKind = "live_table_differs";
+                    severity = "info";
+                    actionHint = hasStaged
+                        ? $"The live table '{d.PackId}' differs from source; the staged copy brings the source up to date."
+                        : $"The live table '{d.PackId}' differs from source; stage it to bring the source up to date.";
+                }
                 else
                 {
                     int liveV = d.LiveVersion ?? 0;
@@ -628,7 +637,7 @@ namespace TacSim.UI
                 if (!stagedById.TryGetValue(item.PackId, out var staged) || staged.CurrentDoc == null) continue;
 
                 var cloned = staged.CurrentDoc.Clone();
-                if (!cloned["manifest"].IsObject) cloned["manifest"] = JsonNode.NewObject();
+                if (!cloned["manifest"].IsObject) continue;
                 cloned["manifest"]["version"] = JsonNode.FromLong(item.RecommendedVersion.Value);
 
                 var upd = new StudioDriftVersionUpdate
