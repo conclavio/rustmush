@@ -2458,6 +2458,7 @@ const PICKET_DOWN_LINES = [
   /^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)/,
   /^\[PICKET\] You (?:refuse inspection|burn past)/,
   /^No customs picket is hailing this ship/,
+  /^No active space bubble(?: for this ship)?\.$/,
   /^Republic Customs picket has already cleared this ship/,
   /^You already ran the Republic Customs picket/,
 ];
@@ -2480,7 +2481,7 @@ export function parsePicketEvent(rawLine: string, seq: number): SpaceCombatEvent
     seq,
     kind: "picket",
     tone: up ? "warn" : "info",
-    tag: /^\[SPACE\] (?:Interdiction|Drive offline)/.test(line) ? "Contact" : "Picket",
+    tag: /^(?:\[SPACE\] (?:Interdiction|Drive offline)|No active space bubble)/.test(line) ? "Contact" : "Picket",
     summary: truncateEventText(line.replace(/^\[[^\]]*\] /, "")),
     targetId: /Corvette `([^`]+)`/.exec(line)?.[1] ?? null,
     ...(up || down ? { picketActive: up } : {}),

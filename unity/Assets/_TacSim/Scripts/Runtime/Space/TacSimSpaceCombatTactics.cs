@@ -377,12 +377,13 @@ namespace TacSim.Space
             @"^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)|" +
             @"^\[PICKET\] You (?:refuse inspection|burn past)|" +
             @"^No customs picket is hailing this ship|" +
+            @"^No active space bubble(?: for this ship)?\.$|" +
             @"^Republic Customs picket has already cleared this ship|" +
             @"^You already ran the Republic Customs picket");
         // Other words of customs: worth a row in the log, and the banner stays as it is.
         private static readonly Regex RxPicketOther = new Regex(
             @"^(?:\d\d:\d\d UTC )?\[PICKET\] |^Republic Customs is still recording ");
-        private static readonly Regex RxContactLine = new Regex(@"^\[SPACE\] (?:Interdiction|Drive offline)");
+        private static readonly Regex RxContactLine = new Regex(@"^(?:\[SPACE\] (?:Interdiction|Drive offline)|No active space bubble)");
         private static readonly Regex RxLineTag = new Regex(@"^\[[^\]]*\] ");
         private static readonly Regex RxCorvetteId = new Regex(@"Corvette `([^`]+)`");
 

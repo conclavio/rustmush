@@ -16,6 +16,8 @@
   { "banner": "down", "line": "[PICKET] You refuse inspection and run the Republic Customs picket! Corvette transitions to Hostile; campaign front `Kirkwood` #3 advanced." },
   { "banner": "down", "line": "[PICKET] You burn past the Republic Customs picket's boundary uncleared. Corvette `customs_1` is logging the run." },
   { "banner": "down", "line": "No customs picket is hailing this ship." },
+  { "banner": "down", "line": "No active space bubble for this ship." },
+  { "banner": "down", "line": "No active space bubble." },
   { "banner": "down", "line": "Republic Customs picket has already cleared this ship." },
   { "banner": "down", "line": "Republic Customs picket has already cleared this ship; cannot run the picket after clearance." },
   { "banner": "down", "line": "You already ran the Republic Customs picket; inspection is no longer available." },
