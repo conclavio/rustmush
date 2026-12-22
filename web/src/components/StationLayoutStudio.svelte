@@ -154,14 +154,15 @@
     companionRevisionOf?: (packId: string) => number;
     /** Why a pack may not be changed or published from here now, or an empty text. */
     companionRefusal?: (packId: string) => string;
-    /** Hand over what was published. False when the pack was edited since `sentRevision`. */
+    /** Hand over what was signed and what was then published. False when the pack was edited since `sentRevision`. */
     onCompanionPublished?: (
       packId: string,
       repoPath: string,
-      pack: JsonValue,
+      signed: JsonValue,
       digest: string | null,
       cascade: JsonValue[],
       sentRevision: number,
+      published: JsonValue,
     ) => boolean;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
@@ -955,7 +956,7 @@
         return;
       }
       const published = pubRes.pack ?? signed;
-      if (!handOver(packId, repoPath, published, checkRes.digest, checkRes.cascade, sentRevision)) {
+      if (!handOver(packId, repoPath, signed, checkRes.digest, checkRes.cascade, sentRevision, published)) {
         onStatus?.(`${pubRes.summary} Your later edits are kept and are not published yet.`);
         return;
       }

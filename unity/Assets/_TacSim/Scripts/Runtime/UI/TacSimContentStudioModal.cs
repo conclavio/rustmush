@@ -2845,7 +2845,10 @@ namespace TacSim.UI
                         _refusals.Clear();
                         _refusals.AddRange(pubRefusals);
                         if (pubPack != null && !kept)
+                        {
                             ActiveDocument = pubPack.Clone();
+                            ComputedDigest = Workspace.Get(pubId)?.Digest ?? string.Empty;
+                        }
                         if (_refusals.Count > 0)
                         {
                             ErrorMessage = $"Publish refused: {_refusals[0]}";

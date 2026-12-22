@@ -483,6 +483,19 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(ws.get("a")).toMatchObject({ currentDoc: { n: 3 }, checked: true, digest: "new" });
   });
 
+  it("takes the signature away when a publish raised the version", () => {
+    const ws = new ContentWorkspace();
+    const doc = (version: number, digest: string): JsonValue => ({ manifest: { id: "a", version, digest }, entries: {} });
+    ws.stageEdit("a", "atlas/a.json", doc(4, "0"), doc(4, "0"));
+    ws.markChecked("a", "atlas/a.json", doc(4, "4"), "four", [], [], ws.revisionOf("a"));
+    // The text that was checked is the text that is live.
+    expect(ws.markPublished("a", doc(4, "4"), ws.revisionOf("a"))).toBe(true);
+    expect(ws.get("a")).toMatchObject({ checked: true, digest: "four" });
+    // The packs that pin version 4 must follow, and only a new check names them.
+    expect(ws.markPublished("a", doc(5, "5"), ws.revisionOf("a"))).toBe(true);
+    expect(ws.get("a")).toMatchObject({ currentDoc: doc(5, "5"), checked: false, digest: null });
+  });
+
   it("verifies PR file payloads, detects security/syntax violations, sanitizes idempotently, and verifies offline PR bundles (PR 240)", () => {
     const signedDoc = JSON.stringify(
       { manifest: { id: "tacsim.pack.test", version: 1, digest: "a".repeat(64) }, entries: {} },

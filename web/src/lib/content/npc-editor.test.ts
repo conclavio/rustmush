@@ -164,7 +164,7 @@ describe("npc-editor (Cut CS.1)", () => {
     >;
     const manifest = updatedDoc.manifest as { requires: Array<{ id: string; version: number }> };
     expect(manifest.requires).toEqual([
-      { id: "neighborhood.stickney_yards", version: 5 },
+      { id: "neighborhood.stickney_yards", version: 4 },
     ]);
   });
 

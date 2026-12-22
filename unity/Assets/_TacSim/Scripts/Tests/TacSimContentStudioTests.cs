@@ -478,7 +478,7 @@ namespace TacSim.Tests
             Assert.IsFalse(savedQ["entries"]["quest.demo"]["def"]["checkpoints"][0].ContainsKey("detail"));
             var reqs = savedQ["manifest"]["requires"].AsArray();
             Assert.IsTrue(reqs.Exists(r => r.Str("id") == "tacsim.passengers.stickney" && r.Int("version") == 2));
-            Assert.IsTrue(reqs.Exists(r => r.Str("id") == "tacsim.cast.ceres_freeport" && r.Int("version") == 3));
+            Assert.IsTrue(reqs.Exists(r => r.Str("id") == "tacsim.cast.ceres_freeport" && r.Int("version") == 1));
             Assert.IsTrue(reqs.Exists(r => r.Str("id") == "neighborhood.ceres_freeport" && r.Int("version") == 9));
 
             // 4. Corridor region entry extraction + NaN stowage guard + no-op RemoveRoomDetail

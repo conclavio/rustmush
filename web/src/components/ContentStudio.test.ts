@@ -740,6 +740,21 @@ describe("ContentStudio.svelte", () => {
     await settle();
     expect(stagedInStorage().map((f) => [f.id, f.checked]).sort()).toEqual([[CAST, true], ["tacsim.dep", true]]);
 
+    // The server raised the version, so the pack is not the one that was checked.
+    await addNpc("Tomas Reyes");
+    const edited = stagedInStorage().find((f) => f.id === CAST)!.currentDoc as { manifest: Record<string, JsonValue> };
+    const raised = { ...edited, manifest: { ...edited.manifest, version: 8 } };
+    await fireEvent.click(screen.getByRole("button", { name: "Publish Cast Pack" }));
+    client.reply(lastInvoke(client, "check").id, {
+      status: "checked", id: CAST, repo_path: "cast/ceres_freeport.json", refusals: [], pack: edited, digest: "3".repeat(64), cascade: [],
+    });
+    await settle();
+    client.reply(lastInvoke(client, "publish").id, {
+      status: "published", id: CAST, version: 8, refusals: [], summary: "Published.", pack: raised,
+    });
+    await settle();
+    expect(stagedInStorage().find((f) => f.id === CAST)).toMatchObject({ checked: false, currentDoc: raised });
+
     // From the editor no check is sent first, so the answer cannot name the packs that must be raised.
     await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
     await openDocument("tacsim.crew.ceres", "crew/ceres.json");

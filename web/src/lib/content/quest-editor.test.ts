@@ -92,9 +92,9 @@ describe("quest-editor (Cut CS.2)", () => {
     ];
     const pinsOf = (doc: JsonValue) =>
       (doc as { manifest: { requires: Array<{ id: string; version: number }> } }).manifest.requires;
-    // A new pin takes the version that the world has applied, or else the catalog's own.
+    // A new pin takes the repository's version. The world is ahead of it with a trial.
     expect(pinsOf(applyQuestModelToDoc(SAMPLE_QUEST_DOC, quest!, packs))).toEqual([
-      { id: "neighborhood.ceres_freeport", version: 5 },
+      { id: "neighborhood.ceres_freeport", version: 4 },
       { id: "tacsim.passengers.stickney", version: 2 },
     ]);
     // B-443: a pin that the pack has already stands while a quest needs it, and goes when none does.
@@ -104,7 +104,7 @@ describe("quest-editor (Cut CS.2)", () => {
       { id: "tacsim.unused", version: 1 },
     ];
     expect(pinsOf(applyQuestModelToDoc(pinned, quest!, packs))).toEqual([
-      { id: "neighborhood.ceres_freeport", version: 5 },
+      { id: "neighborhood.ceres_freeport", version: 4 },
       { id: "tacsim.passengers.stickney", version: 7 },
     ]);
   });

@@ -860,12 +860,14 @@
   function applyCompanionPublish(
     packId: string,
     path: string,
-    pack: JsonValue,
+    signed: JsonValue,
     digest: string | null,
     cascade: JsonValue[],
     sentRevision: number,
+    published: JsonValue,
   ): boolean {
-    if (!workspace.markChecked(packId, path, pack, digest, [], cascade, sentRevision)) return false;
+    if (!workspace.markChecked(packId, path, signed, digest, [], cascade, sentRevision)) return false;
+    workspace.markPublished(packId, published, workspace.revisionOf(packId));
     syncWorkspaceSnapshot();
     if (selectedPackId === packId) showActiveStagedCopy();
     return true;

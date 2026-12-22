@@ -664,12 +664,19 @@ export class ContentWorkspace {
 
   /**
    * Take the server's answer to a publish, under the same rule as {@link markChecked}. It gives no
-   * signature: a publish names no cascade, so a pack that was not checked must still be.
+   * signature: a publish names no cascade, so a pack that was not checked must still be. It takes one
+   * away when the server raised the version, because the packs that pin this one must then follow.
    */
   markPublished(id: string, publishedDoc: JsonValue, sentRevision: number): boolean {
     if (sentRevision !== this.revisionOf(id)) return false;
     const entry = this.#files.get(id);
-    if (entry) entry.currentDoc = cloneJson(publishedDoc);
+    if (entry) {
+      if (!sameApartFromDigest(entry.currentDoc, publishedDoc)) {
+        entry.checked = false;
+        entry.digest = null;
+      }
+      entry.currentDoc = cloneJson(publishedDoc);
+    }
     return true;
   }
 

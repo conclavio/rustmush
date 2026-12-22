@@ -449,5 +449,22 @@ namespace TacSim.Tests
             Assert.IsTrue(ws.MarkChecked("a", "units/a.json", PackDoc("a", 2, "", "second"), "new", null, null, ws.RevisionOf("a")));
             Assert.IsTrue(ws.Get("a").IsChecked);
         }
+
+        [Test]
+        public void APublishThatRaisesTheVersionTakesTheSignatureAway()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("a", "atlas/a.json", PackDoc("a", 4, ""), PackDoc("a", 4, "", "edited"));
+            ws.MarkChecked("a", "atlas/a.json", PackDoc("a", 4, "", "edited"), "four", null, null, ws.RevisionOf("a"));
+            Assert.IsTrue(ws.MarkPublished("a", PackDoc("a", 4, "", "edited"), ws.RevisionOf("a")));
+            Assert.IsTrue(ws.Get("a").IsChecked, "the text that was checked is the text that is live");
+
+            Assert.IsTrue(ws.MarkPublished("a", PackDoc("a", 5, "", "edited"), ws.RevisionOf("a")));
+            var staged = ws.Get("a");
+            Assert.AreEqual(5, staged.CurrentDoc["manifest"].Int("version"));
+            Assert.IsFalse(staged.IsChecked);
+            Assert.AreEqual(string.Empty, staged.Digest);
+            Assert.IsTrue(staged.IsPublished);
+        }
     }
 }

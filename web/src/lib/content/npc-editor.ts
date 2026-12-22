@@ -93,8 +93,8 @@ export function utf8ByteLength(text: string): number {
 
 /**
  * Write the pins of every pack in `needed` over the pins `keep` holds on to. A pin that the document
- * has already stands; a new one takes the version this world has applied, or else the catalog's own.
- * The server raises a pin that is too old when it checks the pack, so an unknown pack starts at 1.
+ * has already stands; a new one takes the catalog's version, which is the repository's. The live world
+ * may be ahead of it with somebody's trial, which is in no file. The server raises a pin that is too old when it checks the pack, so an unknown pack starts at 1.
  */
 export function writeRequiredPins(
   manifest: Record<string, unknown>,
@@ -115,7 +115,7 @@ export function writeRequiredPins(
   for (const id of needed) {
     if (pins.has(id)) continue;
     const pack = packs.find((p) => p.id === id);
-    pins.set(id, pack?.latched_version ?? pack?.version ?? 1);
+    pins.set(id, pack?.version ?? 1);
   }
   manifest.requires = Array.from(pins.entries())
     .sort(([a], [b]) => a.localeCompare(b))

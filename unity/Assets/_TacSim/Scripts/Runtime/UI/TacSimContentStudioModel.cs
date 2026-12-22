@@ -1207,7 +1207,9 @@ namespace TacSim.UI
 
         /// <summary>
         /// Take the server's answer to a publish, under the same rule as MarkChecked: text that the
-        /// author has edited since <paramref name="sentRevision"/> stays as it is.
+        /// author has edited since <paramref name="sentRevision"/> stays as it is. When the server raised
+        /// the version, the signature goes: the packs that pin this one must follow, and only a check
+        /// names them.
         /// </summary>
         public bool MarkPublished(string id, JsonNode publishedDoc, long sentRevision)
         {
@@ -1217,6 +1219,11 @@ namespace TacSim.UI
                 entry.IsPublished = true;
                 if (publishedDoc != null)
                 {
+                    if (!SameApartFromDigest(entry.CurrentDoc, publishedDoc))
+                    {
+                        entry.IsChecked = false;
+                        entry.Digest = string.Empty;
+                    }
                     entry.CurrentDoc = publishedDoc.Clone();
                     entry.SignedDoc = publishedDoc.Clone();
                 }
@@ -1650,8 +1657,9 @@ namespace TacSim.UI
             });
         }
 
-        /// <summary>The version this world has applied, or else the catalog's own. The server raises a pin
-        /// that is too old when it checks the pack, so an unknown pack starts at 1.</summary>
+        /// <summary>The catalog's version, which is the repository's. The live world may be ahead of it with
+        /// somebody's trial, which is in no file. The server raises a pin that is too old when it checks
+        /// the pack, so an unknown pack starts at 1.</summary>
         private static int RequiredPackVersion(string packId, ContentStudioCatalog catalog)
         {
             if (catalog == null) return 1;
@@ -1659,7 +1667,7 @@ namespace TacSim.UI
             {
                 var pack = catalog.Packs[i];
                 if (string.Equals(pack.Id, packId, StringComparison.Ordinal))
-                    return pack.LatchedVersion ?? pack.Version;
+                    return pack.Version;
             }
             return 1;
         }
