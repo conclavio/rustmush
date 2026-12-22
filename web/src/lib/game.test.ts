@@ -3789,6 +3789,15 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(app.paletteEntries.some((e) => e.insert === "+tv/1 recover go")).toBe(false);
   });
 
+  it("tells the quests when the server puts rig 1 in the bay (B-456)", () => {
+    const { app, ws } = boot(["tacsim.quests"]);
+    ws.deliver(panel(10, "tacsim.quests", "keyframe", { schema: 1, active: [{ key: "q", title: "Mine" }] }));
+    ws.deliver(panel(11, "tv.status", "keyframe", { rig: { slot: 2, state: "bay" } }));
+    expect(app.quests.active[0]?.rigInBay).toBe(false);
+    ws.deliver(panel(12, "tv.status", "keyframe", { rig: { slot: 1, state: "bay" } }));
+    expect(app.quests.active[0]?.rigInBay).toBe(true);
+  });
+
   it("defers Step 6 ready milestone until 1t carbon_ore is stowed and guards Exchange Hall arrival toast", () => {
     const { app, ws } = boot(["tacsim.quests", "port.trade"]);
 

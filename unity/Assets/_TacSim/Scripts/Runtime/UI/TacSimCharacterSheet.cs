@@ -1910,7 +1910,7 @@ namespace TacSim.UI
                     sb.AppendFormat("Site: <b>{0}</b>\n", MushProtocol.EscapeUnityRichText(_surface.ActiveSiteTitle));
                     sb.AppendFormat("Rig Slot: <b>#{0}</b>  |  State: <b>{1}</b>\n",
                         _surface.AddressedRigSlot,
-                        MushProtocol.EscapeUnityRichText((string.IsNullOrEmpty(_surface.RigStateWord) ? "bay" : _surface.RigStateWord).ToUpperInvariant()));
+                        MushProtocol.EscapeUnityRichText((_surface.RigStateWord ?? "bay").ToUpperInvariant()));
                     sb.AppendFormat("Grid Cell: <b>({0}, {1})</b>  |  Hdg: <b>{2:000}°</b>\n",
                         _surface.AuthoritativeSiteCellX,
                         _surface.AuthoritativeSiteCellY,

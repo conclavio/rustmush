@@ -88,6 +88,7 @@
     if (!questMining.scanDone) return { label: "Scan Site", verb: "scan go" };
     if (!questMining.soundDone) return { label: "Sound Pocket", verb: "sound go" };
     if (!questMining.mineDone) return { label: "Mine Ore", verb: "mine go" };
+    if (!questMining.recoverRig) return null;
     return { label: "Recover Rig", verb: "recover go" };
   });
 
@@ -293,7 +294,8 @@
 
   const questMiningHoldState = $derived.by((): "stowed" | "recover" | null => {
     if (!questMining?.mineDone || questMiningHoldQty === null) return null;
-    return questMiningHoldQty > 0 ? "stowed" : "recover";
+    if (questMiningHoldQty > 0) return "stowed";
+    return questMining.recoverRig ? "recover" : null;
   });
 
   const questReturnPreflight = $derived(
@@ -823,13 +825,6 @@
   let surfaceRecoveryTargetDraft = $state<string>("");
   const twice = secondPress(() => app);
 
-  // A plan is for one rig at one site.
-  const planFor = $derived(`${q.selectedRig ?? 1} ${activeRegistrySiteSlug}`);
-  $effect(() => {
-    void planFor;
-    queuedPlanTargets = [];
-  });
-
   function togglePlanTarget(target: string): void {
     const tok = target.trim().toUpperCase();
     if (!tok) return;
@@ -899,6 +894,12 @@
       ? block.site.toLowerCase().replace(/\s+/g, "_")
       : groundBlock?.sites[0]?.venue ?? "commons",
   );
+  // A plan is for one rig at one site.
+  const planFor = $derived(`${q.selectedRig ?? 1} ${activeRegistrySiteSlug}`);
+  $effect(() => {
+    void planFor;
+    queuedPlanTargets = [];
+  });
 
   function prefill(line: string): void {
     app.focusComposer(line);

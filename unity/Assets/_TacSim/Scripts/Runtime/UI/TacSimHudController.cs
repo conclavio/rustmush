@@ -6015,7 +6015,7 @@ namespace TacSim.UI
             if (QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining) && mining.MineDone)
             {
                 int oreQty = _boundTradeState.GetHoldCommodityQuantity(mining.TargetOreSlug);
-                needsRigRecovery = oreQty == 0;
+                needsRigRecovery = mining.RecoverRig && oreQty == 0;
                 oreHoldReady = oreQty > 0;
             }
         }

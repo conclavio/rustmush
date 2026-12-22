@@ -1780,6 +1780,7 @@
     if (!questMining.scanDone) return { label: "Scan Site (+tv/1 scan go)", command: "+tv/1 scan go" };
     if (!questMining.soundDone) return { label: "Sound Pocket (+tv/1 sound go)", command: "+tv/1 sound go" };
     if (!questMining.mineDone) return { label: "Mine Ore (+tv/1 mine go)", command: "+tv/1 mine go" };
+    if (!questMining.recoverRig) return null;
     return { label: "Recover Rig (+tv/1 recover go)", command: "+tv/1 recover go" };
   });
   const trackedQuestStep = $derived.by((): number | null => {
@@ -1809,7 +1810,8 @@
   });
   const questMiningHoldState = $derived.by((): "stowed" | "recover" | null => {
     if (!questMining?.mineDone) return null;
-    return questMiningHoldQty > 0 ? "stowed" : "recover";
+    if (questMiningHoldQty > 0) return "stowed";
+    return questMining.recoverRig ? "recover" : null;
   });
   const portDockingActive = $derived(
     isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),

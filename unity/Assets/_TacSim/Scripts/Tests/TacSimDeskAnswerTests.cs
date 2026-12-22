@@ -171,7 +171,6 @@ namespace TacSim.Tests
         public void SoldOre_LeavesTheQuestToFinish_AndARigInTheBayIsNotAskedFor()
         {
             var root = new GameObject("SoldOreRoot");
-            var surfaceGo = new GameObject("SoldOreSurface");
             try
             {
                 var hud = root.AddComponent<TacSimHudController>();
@@ -203,18 +202,17 @@ namespace TacSim.Tests
                 // With the giver elsewhere, the rig's own status decides.
                 Apply(false);
                 Assert.IsTrue(journal.HasActiveStep6RigRecovery(out _), "no status yet: the hold is the only sign");
-                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
-                journal.BindSurfaceStage(surface);
-                Assert.IsTrue(journal.HasActiveStep6RigRecovery(out _), "still no status");
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }"));
+                journal.ObserveRigStatus(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }"));
                 Assert.IsTrue(journal.HasActiveStep6RigRecovery(out _));
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""bay"" } }"));
+                journal.ObserveRigStatus(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""bay"" } }"));
                 Assert.IsFalse(journal.HasActiveStep6RigRecovery(out _));
+                Apply(false);
+                Assert.IsFalse(journal.HasActiveStep6RigRecovery(out _), "a new quest list keeps the rig's status");
+                Assert.IsFalse(journal.TryGetStowageAwareSuggestedCommand(journal.LatestPanel.Active[0], out _, out string next), next);
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(root);
-                UnityEngine.Object.DestroyImmediate(surfaceGo);
             }
         }
 

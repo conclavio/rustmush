@@ -1765,7 +1765,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
           next_room_entry: "room.c07_exchange",
           next_room_name: "Ceres Exchange",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
             { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
@@ -1826,6 +1826,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("status", { name: "active quest coop ready to turn in" })).toBeNull();
     rCoop1.unmount();
 
+    quests.active[0]!.canFinishNow = true;
     const coopReady = makeApp(quests, "coop", stowedOreStowage);
     render(TacsimPortModals, { props: { app: coopReady, onCmd: onCmdCoop } });
     const coopTurnIn = screen.getByRole("status", { name: "active quest coop ready to turn in" });

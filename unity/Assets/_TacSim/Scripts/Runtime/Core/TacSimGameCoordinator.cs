@@ -279,7 +279,6 @@ namespace TacSim.Core
 
             if (Hud.OpsDirectory != null)
                 Hud.OpsDirectory.BindSources(StationWorld, ShipInterior, Wayfinder, TradeState, SpaceStage, SurfaceStage, ArenaStage);
-            Hud.QuestJournal?.BindSurfaceStage(SurfaceStage);
             if (Hud.CommandPalette != null)
             {
                 Hud.CommandPalette.BindWorldSources(StationWorld, ShipInterior, ArenaStage, SpaceStage);
@@ -3811,9 +3810,6 @@ namespace TacSim.Core
                             var trackedBay = Hud.QuestJournal.GetTrackedActiveQuest();
                             int stepNo = TacSimQuestJournal.GuidedStepNumber(trackedBay?.Key);
                             int holdOre = TradeState != null ? TradeState.GetHoldCommodityQuantity(bayMining.TargetOreSlug) : -1;
-                            // An empty hold asks for the rig only while the journal does.
-                            bool rigHome = holdOre == 0 && !Hud.QuestJournal.HasActiveStep6RigRecovery(out _);
-                            if (rigHome) holdOre = -1;
                             string retPortId = null;
                             string retPortLabel = null;
                             if (bayMining.MineDone)
@@ -3832,7 +3828,7 @@ namespace TacSim.Core
                             bayQuestBanner = FormatVehicleBayQuestBannerMarkup(bayMining, holdOre, retPortId, retPortLabel, stepNo) + "\n\n";
                             if (bayMining.MineDone)
                             {
-                                bool oreStowed = holdOre > 0 || rigHome;
+                                bool oreStowed = holdOre > 0 || !bayMining.RecoverRig;
                                 if (oreStowed)
                                 {
                                     if (trackedBay != null && trackedBay.CanFinishNow && !string.IsNullOrEmpty(trackedBay.FinishCmd))
@@ -3859,7 +3855,8 @@ namespace TacSim.Core
                                             ExecutePlayerCommand("+ship/leave");
                                         }));
                                     }
-                                    bayActions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                                    if (bayMining.RecoverRig)
+                                        bayActions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
                                 }
                                 else
                                 {
@@ -4351,7 +4348,7 @@ namespace TacSim.Core
                    TradeState != null &&
                    !string.IsNullOrEmpty(TradeState.ShipHullId) &&
                    Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining) &&
-                   mining.MineDone &&
+                   mining.RecoverRig &&
                    TradeState.GetHoldCommodityQuantity(mining.TargetOreSlug) == 0;
         }
 
@@ -4411,7 +4408,7 @@ namespace TacSim.Core
             string soundMark = mining.SoundDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string mineMark = mining.MineDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string stepTag = guidedStep > 0 ? $" [Step {guidedStep}/7]" : string.Empty;
-            bool needsRigRecovery = mining.MineDone && holdOreQty == 0;
+            bool needsRigRecovery = mining.RecoverRig && holdOreQty == 0;
             bool oreHoldReady = mining.MineDone && holdOreQty > 0;
             string headerTag;
             if (oreHoldReady)
@@ -7062,6 +7059,7 @@ namespace TacSim.Core
                     HandleDockingPanelFrame(data);
                     break;
                 case "tv.status":
+                    Hud?.QuestJournal?.ObserveRigStatus(data);
                     if (SurfaceStage != null)
                     {
                         SurfaceStage.ApplyTvStatusFrame(data);

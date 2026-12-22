@@ -166,7 +166,7 @@ export function extractSurfaceMiningPrepActions(
       { label: "Recover Rig", command: recoverCmd },
     ];
   }
-  return [{ label: "Recover Rig", command: recoverCmd }];
+  return mining.recoverRig ? [{ label: "Recover Rig", command: recoverCmd }] : [];
 }
 
 export function evaluateQuestStowageReadiness(
@@ -381,7 +381,7 @@ export function formatQuestHoldReadinessSummary(
     }
     const targetQty = 1;
     const ready = currentQty >= targetQty;
-    const recover = mining.mineDone && !quest.canFinishNow && !quest.canCheckNow && !quest.rigInBay;
+    const recover = mining.recoverRig;
     const label = mining.targetOreSlug.replaceAll("_", " ").toUpperCase();
     const primary: QuestStowageReadiness = {
       commoditySlug: mining.targetOreSlug,
@@ -904,6 +904,8 @@ export interface QuestSurfaceMiningStatus {
   soundDone: boolean;
   hasMineStep: boolean;
   mineDone: boolean;
+  /** The ore is mined, nothing says that rig 1 is home, and the quest cannot be finished or checked here. */
+  recoverRig: boolean;
   nextStepText: string;
 }
 
@@ -1184,7 +1186,7 @@ export function extractQuestSuggestedAction(
   }
   if (stowage) {
     const miningGuard = extractActiveSurfaceMiningStatus([quest], quest.key);
-    if (miningGuard?.mineDone) {
+    if (miningGuard?.recoverRig) {
       const wantOre = normalizeGoodSlug(miningGuard.targetOreSlug);
       const haveOre = (stowage.cargoLines ?? []).reduce(
         (sum, l) =>
@@ -1241,22 +1243,20 @@ export function extractQuestSuggestedAction(
   }
   const mining = extractActiveSurfaceMiningStatus([quest], quest.key);
   if (mining?.mineDone) {
-    if (stowage) {
-      const want = normalizeGoodSlug(mining.targetOreSlug);
-      let haveOre = 0;
-      for (const line of stowage.cargoLines ?? []) {
-        if (normalizeGoodSlug(line.good) === want || normalizeGoodSlug(line.label) === want) {
-          haveOre += Math.max(0, Math.floor(line.qty));
-        }
+    const want = normalizeGoodSlug(mining.targetOreSlug);
+    let haveOre = 0;
+    for (const line of stowage?.cargoLines ?? []) {
+      if (normalizeGoodSlug(line.good) === want || normalizeGoodSlug(line.label) === want) {
+        haveOre += Math.max(0, Math.floor(line.qty));
       }
-      if (haveOre >= 1) {
-        const retDest = extractActiveDestinationPort([quest], quest.key);
-        const portId =
-          retDest?.portId ?? inferStationPortFromRoomEntry(quest.nextRoomEntry) ?? "ceres";
-        const portLabel =
-          retDest?.portLabel ?? (portId === "stickney" ? "Stickney Yards" : "Ceres Freeport");
-        return { label: `Plan ${portLabel}`, command: `+ship/plan ${portId}` };
-      }
+    }
+    if (haveOre >= 1 || !mining.recoverRig) {
+      const retDest = extractActiveDestinationPort([quest], quest.key);
+      const portId =
+        retDest?.portId ?? inferStationPortFromRoomEntry(quest.nextRoomEntry) ?? "ceres";
+      const portLabel =
+        retDest?.portLabel ?? (portId === "stickney" ? "Stickney Yards" : "Ceres Freeport");
+      return { label: `Plan ${portLabel}`, command: `+ship/plan ${portId}` };
     }
     return { label: "Recover Rig", command: "+tv/1 recover go" };
   }
@@ -1718,7 +1718,7 @@ export function resolveQuestShipTargetCompartment(
     }
     // Post-mine on surface pad: if live stowage is loaded and mined ore has not yet been recovered
     // from the rig hopper into the ship hold, direct the pilot to Vehicle Bay (+tv/1 recover go).
-    if (stowage) {
+    if (stowage && mining.recoverRig) {
       const targetSlug = normalizeGoodSlug(mining.targetOreSlug);
       const oreQty = (stowage.cargoLines ?? []).reduce(
         (sum, c) =>
@@ -1823,6 +1823,7 @@ export function extractActiveSurfaceMiningStatus(
         soundDone,
         hasMineStep: hasMine,
         mineDone,
+        recoverRig: mineDone && !q.canFinishNow && !q.canCheckNow && !q.rigInBay,
         nextStepText: q.nextStep,
       };
     }

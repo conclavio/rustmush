@@ -119,8 +119,7 @@ namespace TacSim.Surface
         public int AddressedRigSlot { get; private set; } = 1;
         public bool AddressedRigIsAway { get; private set; }
         public bool RigOnGround { get; private set; }
-        /// <summary>The `state` word of the last `tv.status` frame; empty until one arrives.</summary>
-        public string RigStateWord { get; private set; } = string.Empty;
+        public string RigStateWord { get; private set; } = "bay";
         public bool IsRigHeld { get; private set; }
         public int AuthoritativeSiteCellX { get; private set; } = 128;
         public int AuthoritativeSiteCellY { get; private set; } = 128;
@@ -293,7 +292,7 @@ namespace TacSim.Surface
         {
             IsExcursionActive = false;
             RigOnGround = false;
-            RigStateWord = string.Empty;
+            RigStateWord = "bay";
             IsRigHeld = false;
             _activeLegWaypoints.Clear();
             _hasDriveWaypoint = false;

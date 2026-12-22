@@ -4,7 +4,6 @@ using System.Text;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
-using TacSim.Surface;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
@@ -128,6 +127,8 @@ namespace TacSim.UI
         public readonly bool SoundDone;
         public readonly bool HasMineStep;
         public readonly bool MineDone;
+        /// <summary>The ore is mined, nothing says that rig 1 is home, and the quest cannot be finished or checked here.</summary>
+        public readonly bool RecoverRig;
         public readonly string NextStepText;
 
         public QuestSurfaceMiningStatus(
@@ -140,7 +141,8 @@ namespace TacSim.UI
             bool soundDone,
             bool hasMineStep,
             bool mineDone,
-            string nextStepText)
+            string nextStepText,
+            bool? recoverRig = null)
         {
             QuestTitle = questTitle ?? string.Empty;
             TargetOreSlug = targetOreSlug ?? string.Empty;
@@ -151,6 +153,7 @@ namespace TacSim.UI
             SoundDone = soundDone;
             HasMineStep = hasMineStep;
             MineDone = mineDone;
+            RecoverRig = recoverRig ?? mineDone;
             NextStepText = nextStepText ?? string.Empty;
         }
 
@@ -160,6 +163,8 @@ namespace TacSim.UI
                 return "Prep: +license  |  +tv/lease  |  +chart/ground";
             if (!MineDone)
                 return "Prep: +chart/ground  |  Recover: +tv/1 recover go";
+            if (!RecoverRig)
+                return NextStepText;
             return $"Recover: +tv/1 recover go (unload {TargetOreSlug} into hold)";
         }
     }
@@ -438,18 +443,23 @@ namespace TacSim.UI
             }
         }
 
-        private SurfaceMiningController _boundSurfaceStage;
+        private bool _rigInBay;
 
-        public void BindSurfaceStage(SurfaceMiningController surface)
+        /// <summary>Reads where rig 1, which the recover command names, is from a `tv.status` frame.</summary>
+        public void ObserveRigStatus(JsonNode frame)
         {
-            _boundSurfaceStage = surface;
+            if (frame == null || !frame.IsObject || frame["rig"].Int("slot", 0) != 1) return;
+            _rigInBay = frame["rig"].Str("state", string.Empty) == "bay";
+            MarkRigInBay(LatestPanel);
+            SyncStructuredTrackerCard();
         }
 
-        /// <summary>The server's last word on rig 1, which the recover command names, puts it in the bay.</summary>
-        private bool IsRigInBay =>
-            _boundSurfaceStage != null &&
-            _boundSurfaceStage.AddressedRigSlot == 1 &&
-            string.Equals(_boundSurfaceStage.RigStateWord, "bay", StringComparison.Ordinal);
+        private void MarkRigInBay(MushQuestsPanel panel)
+        {
+            if (panel == null) return;
+            foreach (var q in panel.Active)
+                if (q != null) q.RigInBay = _rigInBay;
+        }
 
         private bool IsAboardHullWrecked => _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
         private bool IsAboardDockingActive => _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
@@ -1027,7 +1037,7 @@ namespace TacSim.UI
                 {
                     summary = $"[ORE HOLD READY] {oreLabel}: {oreCur}/1 t";
                 }
-                else if (qm.MineDone && !q.CanFinishNow && !q.CanCheckNow && !IsRigInBay)
+                else if (qm.RecoverRig)
                 {
                     summary = $"[RECOVER RIG FIRST] {oreLabel}: {oreCur}/1 t (run +tv/1 recover go)";
                 }
@@ -1817,6 +1827,7 @@ namespace TacSim.UI
         {
             if (panel == null) return;
             LatestPanel = panel;
+            MarkRigInBay(panel);
             _twice.Disarm();
 
             // Detect genuine server-side quest transitions after initial login hydration
@@ -2449,7 +2460,8 @@ namespace TacSim.UI
                     soundDone,
                     hasMine,
                     mineDone,
-                    q.NextStep);
+                    q.NextStep,
+                    mineDone && !q.CanFinishNow && !q.CanCheckNow && !q.RigInBay);
                 return true;
             }
             return false;
@@ -3139,6 +3151,7 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
+            _rigInBay = false;
             for (int i = 0; i < _tabLines.Length; i++)
             {
                 _tabLines[i].Clear();
@@ -4197,7 +4210,7 @@ namespace TacSim.UI
                 command = "+tv/1 mine go";
                 return true;
             }
-            if (TryGetSurfaceMiningStatusForQuest(active, out var miningStatus) && miningStatus.MineDone)
+            if (TryGetSurfaceMiningStatusForQuest(active, out var miningStatus) && miningStatus.RecoverRig)
             {
                 label = "Recover Rig";
                 command = "+tv/1 recover go";
@@ -4248,7 +4261,7 @@ namespace TacSim.UI
             bool hasHull = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId);
             if (hasHull &&
                 TryGetSurfaceMiningStatusForQuest(active, out var qmGuard) &&
-                qmGuard.MineDone &&
+                qmGuard.RecoverRig &&
                 _boundTradeState.GetHoldCommodityQuantity(qmGuard.TargetOreSlug) < 1)
             {
                 label = "Recover Rig";

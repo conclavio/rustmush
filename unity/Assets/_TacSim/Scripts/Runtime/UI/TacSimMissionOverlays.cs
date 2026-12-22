@@ -4250,7 +4250,7 @@ namespace TacSim.UI
             int heldOre = hasLiveStowage && hasAnyMining && activeQm.MineDone
                 ? _tradeState.GetHoldCommodityQuantity(activeQm.TargetOreSlug)
                 : -1;
-            bool recoverRigFirst = hasAnyMining && activeQm.MineDone && heldOre == 0;
+            bool recoverRigFirst = hasAnyMining && activeQm.RecoverRig && heldOre == 0;
             bool oreHoldReady = hasAnyMining && activeQm.MineDone && heldOre > 0;
 
             Color goldPanel = new Color(0.08f, 0.11f, 0.17f, 0.94f);
