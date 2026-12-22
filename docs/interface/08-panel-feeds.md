@@ -115,7 +115,8 @@ and the text beside it is the line with which the command would refuse.
 
 - **`can_order`, `can_undock`**: whether `+ship/order` and `+ship/undock` take this ship from the reader
   now. Only the row with `is_commanded` can say yes. What is typed is checked later: the step, or the
-  destination with its stores, hold and bay.
+  destination with its stores, load and bay. A ship on sale, or one with goods still promised into or
+  out of her hold, says no.
 - **`may_trade_hold`**: whether the reader may buy and sell from her hold, by `+market` or by a step of
   a plan. A pilot of an organization's ship may fly her without it.
 - **`berth_arrears`** is what is owed for her berths at every port, as `+debts` lists it. It is null

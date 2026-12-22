@@ -3539,6 +3539,51 @@ pub(crate) struct Berthed<'w> {
     def: &'w PortDef,
 }
 
+/// **What the market has promised holds her**: goods not yet aboard or not yet gone, or the ship
+/// herself on sale.
+fn promised(w: &World, hull: ObjId, view: &HullView<'_>, name: &str) -> Result<(), DepartRefusal> {
+    use DepartRefusalKind as K;
+    // Lead ruling L13: promised goods hold the hull.
+    if let Some(vault) = hold_vault(w, view) {
+        match goods_pending_aboard(w, EndpointRef(vault)) {
+            Some(Pending::Quote(quote)) => {
+                return Err(refusal(
+                    K::GoodsComing,
+                    GOODS_COMING
+                        .replace("{quote}", &quote.to_string())
+                        .replace("{name}", name),
+                ));
+            }
+            Some(Pending::Listing(listing)) => {
+                return Err(refusal(
+                    K::ListingHolds,
+                    LISTING_HOLDS
+                        .replace("{listing}", &listing.to_string())
+                        .replace("{name}", name),
+                ));
+            }
+            Some(Pending::Sale(quote)) => {
+                let line = GOODS_LEAVING
+                    .replace("{quote}", &quote.to_string())
+                    .replace("{name}", name);
+                return Err(DepartRefusal {
+                    offer: Some(format!("+market/accept {quote}")),
+                    ..refusal(K::GoodsLeaving, line)
+                });
+            }
+            None => {}
+        }
+    }
+    // Doc 48e (48d H-09): a hull on sale is sold where she lies (Q-48-6), so she does not leave.
+    if mush_market::asset_on_sale(w, hull) {
+        return Err(refusal(
+            K::ListingHolds,
+            HULL_ON_SALE.replace("{name}", name),
+        ));
+    }
+    Ok(())
+}
+
 /// **Whether `pilot` may ask for `hull`'s clearance now**: the first checks of
 /// [`prepare_departure`], which need no destination. `port.fleet` asks it too. `book` reads the
 /// passenger book.
@@ -3619,6 +3664,7 @@ pub(crate) fn clearance_open<'w>(
     {
         return Err(refusal(K::Quarantined, line));
     }
+    promised(w, hull, &view, &name)?;
     Ok(Berthed {
         burn,
         last_seq,
@@ -3633,8 +3679,8 @@ pub(crate) fn clearance_open<'w>(
 /// **Every check before a departure is filed, then the filing** (doc 18 cut IC9's
 /// `+ship/undock` body, factored for IC11's depart step; lead rulings L4, L13, L14,
 /// L21, L28 of IC9, L8 of IC11): exactly the undock's refusals in its order — the
-/// burn wired, the sailing papers, the berth, the pilot aboard, the route, the goods
-/// not yet aboard, the plan, the tank and the locker, the launch dry run, the
+/// burn wired, the sailing papers, the berth, the pilot aboard, the goods not yet
+/// aboard, the route, the plan, the tank and the locker, the launch dry run, the
 /// sequence, the check and the key — each typed. The plan is made **now**: the burn's
 /// prepare refuses a future `depart_ic`, so a queued `at=` is the order arm's due gate,
 /// never a future-dated plan (L8). Writes nothing.
@@ -3713,44 +3759,6 @@ pub(crate) fn prepare_departure(
         RigSkip::None,
         matches!(queued, Queued::Live).then_some(&options.leave),
     )?;
-    // Lead ruling L13: promised goods hold the hull.
-    if let Some(vault) = hold_vault(w, &view) {
-        match goods_pending_aboard(w, EndpointRef(vault)) {
-            Some(Pending::Quote(quote)) => {
-                return Err(refusal(
-                    K::GoodsComing,
-                    GOODS_COMING
-                        .replace("{quote}", &quote.to_string())
-                        .replace("{name}", &name),
-                ));
-            }
-            Some(Pending::Listing(listing)) => {
-                return Err(refusal(
-                    K::ListingHolds,
-                    LISTING_HOLDS
-                        .replace("{listing}", &listing.to_string())
-                        .replace("{name}", &name),
-                ));
-            }
-            Some(Pending::Sale(quote)) => {
-                let line = GOODS_LEAVING
-                    .replace("{quote}", &quote.to_string())
-                    .replace("{name}", &name);
-                return Err(DepartRefusal {
-                    offer: Some(format!("+market/accept {quote}")),
-                    ..refusal(K::GoodsLeaving, line)
-                });
-            }
-            None => {}
-        }
-    }
-    // Doc 48e (48d H-09): a hull on sale is sold where she lies (Q-48-6), so she does not leave.
-    if mush_market::asset_on_sale(w, hull) {
-        return Err(refusal(
-            K::ListingHolds,
-            HULL_ON_SALE.replace("{name}", &name),
-        ));
-    }
     // Doc 39 cut IN.10 (Q-39-34): a house ferry sails with the house's hands, one soul, under its
     // DARK helm (a Thing, never counted aboard); doc 41 cut RS.6b: as does a recovery house's
     // hull under its dispatcher.
