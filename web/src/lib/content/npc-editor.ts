@@ -249,6 +249,7 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
         ...newCrewTerms(def.npc),
         port: typeof terms.port === "string" ? terms.port : "ceres",
         duties: asStringArray(terms.duties),
+        fee_minor: finiteNum(terms.fee_minor) ?? 0,
         entryKey,
         entryKind: kind === "crew_offer" ? "crew_offer" : "crew_for_hire",
         mission_scope:
@@ -268,6 +269,7 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
         opening_fare_minor: openingFare,
         max_fare_minor: maxFare,
         funding_minor: finiteNum(def.funding_minor) ?? maxFare,
+        deadline_days: finiteNum(def.deadline_days) ?? 1,
         entryKey,
       });
     }

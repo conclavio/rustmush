@@ -1000,14 +1000,14 @@ describe("ContentStudio.svelte", () => {
     const cards = [...document.querySelectorAll<HTMLElement>(".npc-card")];
     await fireEvent.click(cards.find((c) => c.textContent?.includes("Okafor"))!);
     expect(document.querySelector(".npc-card.selected")?.textContent).toContain("Okafor");
-    answer({ npc: { name: "Kessler Drafted" } });
+    answer({ name: "Kessler Drafted" });
     await waitFor(() => expect(names()).toEqual({ "npc.kessler": "Kessler Drafted", "npc.okafor": "Okafor" }));
 
     // Another pack: the draft is dropped, and the author is told.
     await fireEvent.click(screen.getByRole("button", { name: "LLM Draft New NPC" }));
     await fireEvent.click(screen.getByRole("tab", { name: /Ships & Units/ }));
     await waitFor(() => expect(rawEditor().value).toContain("tacsim.pack.corvette"));
-    answer({ slug: "late", npc: { name: "Late" } });
+    answer({ slug: "late", name: "Late" });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("it was dropped"));
     expect(stagedInStorage().map((f) => f.id)).toEqual(["tacsim.crew.ceres"]);
     expect(rawEditor().value).toBe(JSON.stringify(UNIT_DOC, null, 2));

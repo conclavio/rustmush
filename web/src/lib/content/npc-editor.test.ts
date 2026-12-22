@@ -138,6 +138,8 @@ describe("npc-editor (Cut CS.1)", () => {
     const route = { npc: "npc.rider", origin: "ceres", destination: "stickney" };
     const flat = { ...route, opening_fare_minor: 35_000, max_fare_minor: 35_000, funding_minor: 35_000 };
     expect(heal({ fare_minor: 35_000, deadline_days: 14 })).toEqual(flat);
+    // Nothing writes the deadline, but the cast audit still reads it.
+    expect(extractNpcModels(passengerDoc({ fare_minor: 1, deadline_days: 0 }))[0]!.passengerTerms!.deadline_days).toBe(0);
     expect(heal({ opening_fare_minor: 35_000, max_fare_minor: 20_000, funding_minor: 1 })).toEqual(flat);
   });
 

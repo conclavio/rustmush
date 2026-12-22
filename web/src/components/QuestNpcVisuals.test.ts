@@ -147,8 +147,8 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
       onError: vi.fn(),
     };
     const view = render(QuestStudio, props);
-    const charter = () => view.getByRole<HTMLOptionElement>("option", { name: /Passenger Charter/ });
-    const add = () => view.getByRole<HTMLButtonElement>("button", { name: "Add From Template" });
+    const charter = () => view.getByRole("option", { name: /Passenger Charter/ }) as HTMLOptionElement;
+    const add = () => view.getByRole("button", { name: "Add From Template" }) as HTMLButtonElement;
     expect(charter().disabled).toBe(true);
     expect(add().disabled).toBe(false);
 
