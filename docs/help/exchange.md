@@ -20,7 +20,8 @@ you want to sell first:
 lists the lot at a price per unit, in minor units of the venue's currency (a
 price of 700 is 7.00cr). From that moment the lot is held for the listing, so
 you cannot also use it or list it twice. A listing stands for 14 days unless
-you name `days=`, and up to 90.
+you name `days=`, and up to 90. These are real days, for bids too: 14 of them
+are 336 IC days at the live clock.
 
 A buyer quotes it with `+market/quote`, and takes it up with `+market/accept`
 into a vault of their own. A lot is sold whole: a quote names all of it, and
@@ -34,8 +35,9 @@ yours. You do not need to be there.
 `+market/post #<hull> price=<n> [to=<player>] [market=<venue>] [days=<n>]`
 
 lists a hull whose title you hold, at one price for the whole of her. Her hold
-must be empty (her fuel and stores go with her), she must be out of the bay,
-with nothing in flight and no leased rig aboard. A hull with a governed core
+must be empty (her fuel and stores go with her), she must be docked at the
+market she is listed in and out of the bay, with nobody and no leased rig aboard
+and nothing in flight. A hull with a governed core
 fitted is not listed here: she sells only with her core, by private offer to
 one player, `+core/offer #<hull>=<player> price=<n>` (see `help hardware`).
 
@@ -88,6 +90,16 @@ Add `to=<player>` to a listing or a bid to make it a private offer. Only that
 player can see it, quote it or take it up (or, for a bid, sell into it); to
 everyone else it does not exist. A private offer is how two players trade
 something between themselves at an agreed price.
+
+## Contracts
+
+Players can also write an agreement of their own with `@contract`: who pays, what
+is handed over, what must happen first, and by when (`help @contract`). Accepting
+puts your share into escrow at once, and nobody can take it out by hand. If the
+writer changes the terms, everyone else's acceptance is void and their escrow goes
+back. A dispute freezes the escrow until every party agrees to settle or refund, or
+staff decide. A draft nobody finishes is deleted after 7 real days, and you may have
+16 contracts open at once.
 
 ## Taking it down
 
@@ -170,9 +182,11 @@ command that takes it:
 - **Escort:** stay near a hull through her passage or her field sortie. Take
   one with +escort/accept and the hull or rig you escort with.
 
-A job paying more than 10,000 cr asks for a bond of a fifth of its pay. The bond
-is escrowed from your account when you take the job. It comes back with the pay
-when the work is done, and goes to the poster if the work is not done in time.
+A survey or escort job paying more than 10,000 cr asks for a bond of a fifth of its
+pay. A retrieval always asks for one, a fifth of the fee and at least 100 cr, and a
+haul asks for a quarter of the goods' declared value. The bond is escrowed
+from your account when you take the job. It comes back with the pay when the
+work is done, and goes to the poster if the work is not done in time.
 
 To take a retrieval for your organization, add as=<org>:
 +salvage/accept <job> as=<org> go. You need the right to spend the
@@ -206,8 +220,11 @@ tacsim:<good>, for example +market/history tacsim:metals.
 Some houses use up what they buy. Syrtis Bonded at Deimos and the Selk
 Townships Board at Titan build off-map, so each IC day they use up some of the
 structural alloys and instrument boards their bids took in. The Lunar Habitat
-Board feeds its people from its own provisions. A house that uses its stores up
-wants more, so its bid stays open and its price comes back up.
+Board feeds its people from its own provisions. The Strategic Reserve at Deimos uses
+up its water ice and carbon billet, and Occator's tank farm at Isidis its reaction
+mass. A house that uses its stores up wants more, so its bid stays open and its
+price comes back up. A bid that has filled opens again by about what its house uses,
+once an IC day; `+market/list` shows how much it still takes.
 
 Off-map buyers pay these houses back for what they use, so their bids stay
 funded. That is the only money that comes into the lane after it opens: it
@@ -215,7 +232,7 @@ reaches you when you sell into their bids.
 
 ## Haulers
 
-The Vesta Carrying Company of Ceres runs two Drays between the lane's ports. A
+The Vesta Carrying Company of Ceres runs three Drays between the lane's ports. A
 hauler buys a lot from one port's house and sells it to a house one route
 away, whenever the price gap pays for the trip's fuel and stores with some
 margin left. Its trips are real passages: a hauler bound from Ceres to Stickney
@@ -250,6 +267,17 @@ The parts a workshop takes in, from its bids and from the hulls it scraps, go
 up on its board as lot asks at the reference price, one of each part at a time.
 A worn part is not listed, and no yard order or bay replace takes one from the
 stores. A yard order buys its parts from the workshop's stores at its port.
+
+## Retrievals
+
+  +salvage/retrieve <hull>[=<port>] [fee=<cr>] [go]
+
+Posts a job to bring in a hull of yours that lies out on a site; with no port named
+she goes to Ceres. The fee is escrowed when you post, and cannot be under Tycho
+Mutual's own quote, which the preview shows. If nobody takes the job within 28 IC
+days, or whoever took it does not deliver in 28 more, Tycho Mutual takes it, and a
+late taker's bond is yours. A hull carried in for a retrieval is held for the job:
+nobody gains a salvage claim on her. `+salvage/jobs` lists the open ones.
 
 ## Hauls
 
