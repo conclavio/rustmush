@@ -278,7 +278,8 @@ namespace TacSim.UI
             var reportedRooms = new HashSet<string>(walkability.UnreachableRoomIds, StringComparer.Ordinal);
             reportedRooms.UnionWith(evacuation.TrappedRoomIds);
             var layoutSchemaErrors = FilterOwnedLayoutErrors(layoutIssues, reportedRooms);
-            bool overlapRefused = layoutIssues.Exists(i => i.Code == "room_overlap" && i.IsError);
+            // The atlas compares every shape by its cells; the walkability pairs are rectangles only.
+            var refusedOverlaps = layoutIssues.FindAll(i => i.Code == "room_overlap" && i.IsError);
             if (layoutSchemaErrors.Count > 0)
             {
                 var first = layoutSchemaErrors[0];
@@ -336,17 +337,20 @@ namespace TacSim.UI
                     Message = $"{walkability.AsymmetricExits.Count} one-way exit(s) lack a matching return passage.",
                 });
             }
-            if (walkability.OverlappingPairs.Count > 0)
+            int pairCount = walkability.OverlappingPairs.Count;
+            int overlapCount = Math.Max(pairCount, refusedOverlaps.Count);
+            if (overlapCount > 0)
             {
                 findings.Add(new StudioStationReleaseGateFinding
                 {
-                    Severity = overlapRefused ? "error" : "warning",
+                    Severity = refusedOverlaps.Count > 0 ? "error" : "warning",
                     Pillar = "topology",
                     Code = "OVERLAPPING_ROOMS",
-                    FocusId = walkability.OverlappingPairs[0].RoomAId,
-                    Count = walkability.OverlappingPairs.Count,
-                    AutoFixable = true,
-                    Message = $"{walkability.OverlappingPairs.Count} same-deck room pair(s) have overlapping footprints.",
+                    FocusId = pairCount > 0 ? walkability.OverlappingPairs[0].RoomAId : refusedOverlaps[0].FocusId ?? string.Empty,
+                    Count = overlapCount,
+                    // The tidy tool moves rectangles only.
+                    AutoFixable = pairCount > 0,
+                    Message = $"{overlapCount} same-deck room pair(s) have overlapping footprints.",
                 });
             }
             if (evacuation.MaxEvacuationS > 90.0)

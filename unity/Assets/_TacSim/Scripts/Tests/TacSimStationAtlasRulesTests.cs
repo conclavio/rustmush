@@ -92,7 +92,10 @@ namespace TacSim.Tests
         [TestCase("unlocked_restricted_room")]
         [TestCase("dangling_feature_room")]
         [TestCase("room_overlap")]
-        public void ReleaseGate_RefusesWhatTheAtlasRefuses(string code)
+        [TestCase("room_overlap", true)]
+        [TestCase("unknown_kind")]
+        [TestCase("lore_budget")]
+        public void ReleaseGate_RefusesWhatTheAtlasRefuses(string code, bool polygon = false)
         {
             var doc = Ceres();
             JsonNode Def(string id) => doc["entries"][id]["def"];
@@ -101,8 +104,16 @@ namespace TacSim.Tests
             if (code == "invalid_exit_mode") Def("exit.c03_c14")["portal"]["mode"] = JsonNode.FromString("lift");
             if (code == "unlocked_restricted_room") Def("room.c03_arrivals")["access"] = JsonNode.FromString("restricted");
             if (code == "dangling_feature_room") Def("feature.counter_c07")["room"] = JsonNode.FromString("room.gone");
-            if (code == "room_overlap")
+            // The walkability tool sees rectangles only, so no pair of its own names the polygon's lap.
+            if (polygon)
+                Def("room.c03_arrivals")["footprint"] = JsonNode.Parse(@"{""polygon"":[[110,140],[145,140],[145,165],[110,165]]}");
+            else if (code == "room_overlap")
                 Def("room.c03_arrivals")["footprint"]["rect"] = Def("room.c04_concourse")["footprint"]["rect"].Clone();
+
+            if (code == "unknown_kind") doc["entries"]["feature.counter_c07"]["kind"] = JsonNode.FromString("chamber");
+            if (code == "lore_budget")
+                doc["entries"]["lore.long"] = JsonNode.Parse(
+                    @"{""kind"":""lore"",""def"":{""tag"":""long"",""entries"":[""" + new string('x', 16 * 1024) + @"""]}}");
 
             Assert.IsTrue(Errors(doc).Exists(e => e.StartsWith(code + " ", StringComparison.Ordinal)));
             Assert.IsFalse(TacSimStationReleaseGateModel.AnalyzeReleaseGate(doc).ReadyForRelease);

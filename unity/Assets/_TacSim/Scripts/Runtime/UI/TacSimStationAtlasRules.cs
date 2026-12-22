@@ -44,11 +44,26 @@ namespace TacSim.UI
         private static readonly string[] RoomFlags = { "outdoors", "sheltered", "dark", "safe", "jump_ok" };
         private static readonly string[] ItemFlags = { "enter_ok", "opaque", "sticky", "safe" };
 
+        /// <summary>The kinds that an applier owns: `apply.rs` `KINDS`, and `mush-npc/src/content.rs`.</summary>
+        public static readonly string[] EntryKinds =
+        {
+            "region", "heightfield", "locality", "checkpoint", "connection", "neighborhood", "site",
+            "structure", "room", "feature", "item", "exit", "hook", "secret", "npc", "lore",
+        };
+        /// <summary>The kinds of the game's own appliers, `tacsim/src/content.rs` `register_appliers`.</summary>
+        private static readonly string[] GameEntryKinds =
+        {
+            "location", "route", "arena", "port", "regions", "relay_network", "passenger", "crew_offer",
+            "quest", "commodity", "recipe", "hardware_recipe", "hardware_catalogue", "deposit", "facility",
+            "formation", "body", "unit", "weapon", "ammunition", "sensor", "core", "plant", "resolution",
+        };
+
         private const double MaxCoordM = 1_000_000; // geom.rs
         private const int MaxPolygonPoints = 64; // geom.rs
         private const int MaxFloors = 64; // record.rs
         private const int MaxFeaturesPerRoom = 64; // validate.rs
         private const int MaxNpcsPerPack = 32; // validate.rs
+        private const int MaxLoreBytes = 16 * 1024; // validate.rs
         private const int MaxTextBytes = 8 * 1024; // record.rs
         private const int MaxSecretBytes = 4 * 1024; // record.rs
         private const int MaxAmbienceLines = 24; // def.rs
@@ -522,6 +537,11 @@ namespace TacSim.UI
 
             private void Schema()
             {
+                foreach (var kv in _kindOf)
+                {
+                    if (Array.IndexOf(EntryKinds, kv.Value) < 0 && Array.IndexOf(GameEntryKinds, kv.Value) < 0)
+                        Refuse("unknown_kind", $"Entry {kv.Key} has kind \"{kv.Value}\", which nothing on the server owns.", kv.Key);
+                }
                 foreach (var shape in Defs)
                 {
                     foreach (var e in All(shape.Key))
@@ -838,6 +858,11 @@ namespace TacSim.UI
                 int npcs = All("npc").Count;
                 if (npcs > MaxNpcsPerPack) Refuse("npc_budget", $"The pack has {npcs} NPCs; at most {MaxNpcsPerPack}.");
 
+                foreach (var e in All("lore"))
+                {
+                    int size = Encoding.UTF8.GetByteCount(e.Value.ToJson());
+                    if (size > MaxLoreBytes) Refuse("lore_budget", $"Lore {e.Key} has {size} bytes; at most {MaxLoreBytes}.", e.Key);
+                }
                 TextLimit("item", "desc", MaxTextBytes);
                 TextLimit("hook", "text", MaxTextBytes);
                 TextLimit("secret", "truth", MaxSecretBytes);
