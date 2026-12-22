@@ -1127,6 +1127,24 @@ mod tests {
             .collect()
     }
 
+    fn with_ctx<T>(
+        tw: &mut mush_testkit::TestWorld,
+        act: impl FnOnce(&mut mush_core::Ctx<'_>) -> T,
+    ) -> T {
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        act(&mut mush_core::Ctx {
+            w: &mut engine.world,
+            actor: mush_core::GOD,
+            switches: Default::default(),
+            args: Default::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(crate::NS.into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        })
+    }
+
     /// Put `debtor` in arrears for `hull`'s berth at `port`, as the port's tick does.
     fn owe_berth(
         tw: &mut mush_testkit::TestWorld,
@@ -1136,18 +1154,6 @@ mod tests {
         minor: i64,
     ) -> TestResult {
         use mush_economy::{Account, AccountId, AccountStatus, InstrumentId};
-        let mut out = mush_core::Outbox::new();
-        let engine = tw.engine_mut();
-        let mut ctx = mush_core::Ctx {
-            w: &mut engine.world,
-            actor: mush_core::GOD,
-            switches: Default::default(),
-            args: Default::default(),
-            out: &mut out,
-            reg: &engine.registry,
-            module: Some(crate::NS.into()),
-            typed_state: mush_core::ModuleActionState::unavailable(),
-        };
         let (debit, credit) = match debtor {
             PrincipalId::Object(id) => (u64::from(id.0), 9_000),
             _ => (8_000, 9_000),
@@ -1171,24 +1177,27 @@ mod tests {
                 revision: 1,
                 approval: None,
             };
-            check!(mush_economy::open_account(&mut ctx, account));
+            check!(with_ctx(tw, |ctx| mush_economy::open_account(ctx, account)));
         }
-        let _ = mush_economy::create_debt(
-            &mut ctx,
-            AccountId(debit),
-            AccountId(credit),
-            Amount::from_minor(minor),
-            &crate::port::berth::berth_namespace(port, hull),
-        )
+        let ns = crate::port::berth::berth_namespace(port, hull);
+        let (debit, credit) = (AccountId(debit), AccountId(credit));
+        let amount = Amount::from_minor(minor);
+        let _ = with_ctx(tw, |ctx| {
+            mush_economy::create_debt(ctx, debit, credit, amount, &ns)
+        })
         .map_err(|e| format!("the debt: {e}"))?;
         Ok(())
     }
 
+    fn mates_station() -> Result<mush_sim::StationId, &'static str> {
+        mush_sim::StationId::new("mate").ok_or("a station id")
+    }
+
     /// Give `hull` a cabin with `who` in it, at a station of hers.
     fn seat_aboard(tw: &mut mush_testkit::TestWorld, hull: ObjId, who: ObjId) -> TestResult {
-        use mush_sim::data::{HostAssignments, SpatialState, StationAssignment};
         let w = tw.world_mut();
         let cabin = w.create(ObjKind::Room, "Cabin", ObjId(1), None)?;
+        let dock = w.create(ObjKind::Room, "Dock", ObjId(1), None)?;
         let yard = &mut w.module_state_mut::<TacsimStore>().ok_or("the store")?.yard;
         if let Some(owned::Held::Present(row)) = yard.owned.get_mut(&hull)
             && let owned::OwnedBody::Ship(row) = &mut row.body
@@ -1196,17 +1205,20 @@ mod tests {
             row.rooms.insert(CanonicalId::new("cabin")?, cabin.0);
         }
         w.move_to(who, cabin)?;
-        let station = mush_sim::StationId::new("mate").ok_or("a station id")?;
-        let seat = StationAssignment {
-            actor: who,
-            assigned_at: 0,
-            granted: None,
-        };
-        let seats = [(station, seat)].into();
-        let state = w.module_state_mut::<SpatialState>().ok_or("the space")?;
-        state
-            .assignments
-            .insert(hull, HostAssignments { host: hull, seats });
+        let station = mates_station()?;
+        let posture = mush_sim::passive_rules_value(json!({}))?;
+        let channels = [mush_core::ChannelId::new("comms").ok_or("a channel")?].into();
+        with_ctx(tw, |ctx| -> Result<(), String> {
+            let domain =
+                mush_sim::open_passive_domain(ctx, dock, dock).map_err(|e| e.to_string())?;
+            let pose = mush_sim::data::Pose::passive(posture);
+            mush_sim::place(ctx, hull, domain, pose).map_err(|e| e.to_string())?;
+            mush_sim::declare_station(ctx, hull, &station, "mate", &channels, None, 1)
+                .map_err(|e| e.to_string())?;
+            mush_sim::commands::assign_station(ctx, hull, &station, who)
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })?;
         Ok(())
     }
 
@@ -1369,12 +1381,10 @@ mod tests {
             check_eq!((who, json!(sent)), (who, want));
         }
         // As a visitor the friend's ship is not theirs to see.
-        let _ = tw
-            .world_mut()
-            .module_state_mut::<mush_sim::data::SpatialState>()
-            .ok_or("the space")?
-            .assignments
-            .remove(&friends);
+        let station = mates_station()?;
+        with_ctx(&mut tw, |ctx| {
+            mush_sim::vacate_station(ctx, friends, &station, pilot).map_err(|e| e.to_string())
+        })?;
         let frame = test_rig::pull(&mut tw, pilot, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
         check_eq!(frame["active_hull_id"], json!(hull.to_string()));
         check_eq!(frame["hulls"]["total"], json!(1));
