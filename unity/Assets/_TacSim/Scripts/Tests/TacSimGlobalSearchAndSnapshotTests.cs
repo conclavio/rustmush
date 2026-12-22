@@ -333,6 +333,19 @@ namespace TacSim.Tests
                 modal.ApplyDocumentEdit(edited);
                 modal.UndoEdit();
                 Assert.AreEqual("room.pier", Room());
+
+                // The same holds for an edit of a pack that the batch did not touch.
+                const string other = "tacsim.cast.pallas";
+                modal.Workspace.StageEdit(other, "cast/pallas.json", null, JsonNode.Parse(
+                    @"{""manifest"":{""id"":""tacsim.cast.pallas"",""version"":1},""entries"":{}}"));
+                modal.OpenPackInEditor(other);
+                edited = modal.ActiveDocument.Clone();
+                edited["entries"]["lore.quay"] = JsonNode.Parse(@"{""kind"":""lore"",""def"":{""tag"":""quay""}}");
+                modal.ApplyDocumentEdit(edited);
+                modal.UndoEdit();
+                Assert.AreEqual("room.pier", Room());
+                Assert.IsFalse(modal.ActiveDocument["entries"].ContainsKey("lore.quay"));
+                modal.OpenPackInEditor(cast);
                 modal.UndoEdit();
                 Assert.AreEqual("room.quay", Room());
                 Assert.IsTrue(HasRoom("room.quay"));
