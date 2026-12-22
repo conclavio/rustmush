@@ -46,8 +46,11 @@ fn info(ctx: &mut Ctx<'_>, msg: impl Into<String>) {
 }
 
 fn is_admin(ctx: &Ctx<'_>) -> bool {
-    perm::has_power(ctx.w, ctx.actor, Powers::SIM_ADMIN)
-        || perm::has_role(ctx.w, ctx.actor, Role::Royalty)
+    is_admin_in(ctx.w, ctx.actor)
+}
+
+fn is_admin_in(w: &World, who: ObjId) -> bool {
+    perm::has_power(w, who, Powers::SIM_ADMIN) || perm::has_role(w, who, Role::Royalty)
 }
 
 fn store<'a>(ctx: &'a Ctx<'_>) -> Option<&'a PropagationStore> {
@@ -199,7 +202,82 @@ pub fn render_envelope(
     )
 }
 
+/// What the sender of an envelope may know of it: [`sender_view`]'s answer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SenderView {
+    /// The state as the sender knows it. Never `Delivered` and never `Superseded`.
+    pub state: EnvelopeState,
+    /// The IC second the sender learned that state, or `None` while the envelope
+    /// is in flight: a hop time or an arrival time would tell how far off the
+    /// recipient is.
+    pub since_ic: Option<i64>,
+}
+
+/// Whether anything of this envelope has left its sender. An `Expired` record no
+/// longer says which state it ended in, so this reads what a departure leaves
+/// behind: a hop, a leg under way or flown, or a first unit put on a link. The
+/// operator that admitted that unit stays on the record when the route is redrawn.
+fn has_departed(envelope: &Envelope) -> bool {
+    !envelope.path().is_empty()
+        || envelope.transit().is_some_and(|transit| {
+            transit.physical_legs > 0
+                || transit.serialization.is_some()
+                || !transit.admitted_operators.is_empty()
+        })
+}
+
+/// **The one projection of an envelope for its sender** (B-482): local dispatch
+/// knowledge and a received acknowledgement, never the recipient's arrival
+/// state, a supersession, an early expiry or a remote hop.
+///
+/// Every reader that shows a sender their own traffic asks this, so `+orders`
+/// and the `port.network` feed cannot drift apart.
+#[must_use]
+pub fn sender_view(store: &PropagationStore, envelope: &Envelope, at: &ClockStamp) -> SenderView {
+    let view = |state, since_ic| SenderView { state, since_ic };
+    match envelope.state() {
+        EnvelopeState::Acknowledged => {
+            return view(EnvelopeState::Acknowledged, Some(envelope.advanced().at));
+        }
+        // A newer order replaces an acknowledged one in the record, but the
+        // sender has already been told. The acknowledgement is an envelope of its
+        // own and it is younger than its original, so it is still in the book.
+        EnvelopeState::Superseded => {
+            if let Some(ack) = store.envelopes().find(|ack| {
+                ack.ack_of() == Some(envelope.id()) && ack.state() == EnvelopeState::Delivered
+            }) {
+                return view(EnvelopeState::Acknowledged, Some(ack.advanced().at));
+            }
+        }
+        EnvelopeState::Queued
+        | EnvelopeState::Transmitted
+        | EnvelopeState::Delivered
+        | EnvelopeState::Expired => {}
+    }
+    // The time limit is the sender's own clock, so it is the same for every
+    // envelope still unanswered, whatever became of it at the far end.
+    let ttl = crate::record::envelope_ttl_secs(envelope.kind());
+    if envelope.age(at) >= ttl {
+        return view(
+            EnvelopeState::Expired,
+            Some(envelope.issued().at.saturating_add(ttl)),
+        );
+    }
+    // An order that ended before it left still reads as waiting to leave. A change
+    // to `Transmitted` here would tell the sender that the recipient is gone.
+    let waiting = match envelope.state() {
+        EnvelopeState::Queued => true,
+        EnvelopeState::Expired => !has_departed(envelope),
+        _ => false,
+    };
+    if waiting {
+        return view(EnvelopeState::Queued, Some(envelope.issued().at));
+    }
+    view(EnvelopeState::Transmitted, None)
+}
+
 fn render_party_envelope(
+    store: &PropagationStore,
     envelope: &Envelope,
     viewer: ObjId,
     at: &ClockStamp,
@@ -208,18 +286,7 @@ fn render_party_envelope(
     if envelope.issuer() != viewer {
         return render_envelope(envelope, at, true, source);
     }
-    // A sender's view contains local dispatch knowledge and a received ACK, not
-    // the recipient's arrival state, supersession or remote hop progress.
-    let state = match envelope.state() {
-        EnvelopeState::Queued => EnvelopeState::Queued,
-        EnvelopeState::Acknowledged => EnvelopeState::Acknowledged,
-        EnvelopeState::Expired
-            if envelope.age(at) >= crate::record::envelope_ttl_secs(envelope.kind()) =>
-        {
-            EnvelopeState::Expired
-        }
-        _ => EnvelopeState::Transmitted,
-    };
+    let state = sender_view(store, envelope, at).state;
     let age = envelope
         .checked_age(at)
         .map_or_else(|| "stale".into(), |n| format!("{n}s"));
@@ -408,7 +475,7 @@ fn cmd_contact(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 ///
 /// Cut 7 records **no authority relation**: an order is a message, and who a
 /// unit *obeys* is cut 9's command relation, one predicate away from here.
-fn may_address(ctx: &Ctx<'_>, actor: ObjId, recipient: ObjId) -> bool {
+fn may_address(w: &World, actor: ObjId, recipient: ObjId) -> bool {
     // **E7c11 B0, deviation (h) — the order-authority half of the ingress.**
     // `actor` is the character that TYPED; `acting` is the actor whose reach
     // answers. For a proxy driver they differ, and the narrowing is real in both
@@ -431,29 +498,32 @@ fn may_address(ctx: &Ctx<'_>, actor: ObjId, recipient: ObjId) -> bool {
     // wider reach stand down first, which is what every seat refusal already
     // tells them. This narrows an existing arm's precondition — it adds no
     // fourth arm and is byte-unchanged for every non-proxy actor.
-    let drive = mush_sim::proxy_drive_of(ctx.w, actor);
+    let drive = mush_sim::proxy_drive_of(w, actor);
     let acting = drive.as_ref().map_or(actor, |drive| drive.npc);
-    if actor == recipient || acting == recipient || (drive.is_none() && is_admin(ctx)) {
+    if actor == recipient || acting == recipient || (drive.is_none() && is_admin_in(w, actor)) {
         return true;
     }
-    if viewable_holders(ctx, actor).contains(&PrincipalId::Object { id: recipient }) {
+    if viewable_holders_of(w, actor).contains(&PrincipalId::Object { id: recipient }) {
         return true;
     }
-    let Some(state) = ctx.w.module_state::<mush_sim::SpatialState>() else {
+    let Some(state) = w.module_state::<mush_sim::SpatialState>() else {
         return false;
     };
     match (
-        crate::context::place_of(state, ctx.w, acting),
-        crate::context::place_of(state, ctx.w, recipient),
+        crate::context::place_of(state, w, acting),
+        crate::context::place_of(state, w, recipient),
     ) {
         (Some(here), Some(there)) => here == there,
         _ => false,
     }
 }
 
-/// How an issuer renders to a viewer, through the same gate `+order` uses.
-fn attribution(ctx: &Ctx<'_>, viewer: ObjId, issuer: ObjId) -> Option<String> {
-    may_address(ctx, viewer, issuer).then(|| display_name(ctx.w, issuer))
+/// How a party to an envelope renders to `viewer`, through the same gate
+/// `+order` uses. `None` means the viewer may be told neither the name nor the
+/// dbref: the command prints [`UNIDENTIFIED_SENDER`], a panel feed sends null.
+#[must_use]
+pub fn attribution(w: &World, viewer: ObjId, party: ObjId) -> Option<String> {
+    may_address(w, viewer, party).then(|| display_name(w, party))
 }
 
 fn next_revision(store: &PropagationStore, issuer: ObjId, recipient: ObjId) -> u32 {
@@ -582,7 +652,7 @@ fn cmd_order(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // (T12/T13); its attribution lives in cut 10's `SeatAudit`.
     let issuer = mush_sim::driving_actor(ctx.w, ctx.actor);
     let resolved = match_object(ctx.w, ctx.actor, ctx.args.lhs()).ok();
-    let Some(recipient) = resolved.filter(|id| may_address(ctx, ctx.actor, *id)) else {
+    let Some(recipient) = resolved.filter(|id| may_address(ctx.w, ctx.actor, *id)) else {
         info(ctx, NO_SUCH_CONTACT);
         return Ok(());
     };
@@ -688,13 +758,13 @@ fn cmd_orders(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .collect();
     let mut lines: Vec<RichText> = Vec::new();
     for envelope in traffic {
-        let source = attribution(ctx, actor, envelope.issuer());
+        let source = attribution(ctx.w, actor, envelope.issuer());
         let direction = if envelope.issuer() == actor {
             "->"
         } else {
             "<-"
         };
-        let view = render_party_envelope(envelope, actor, &at, source.as_deref());
+        let view = render_party_envelope(store, envelope, actor, &at, source.as_deref());
         lines.push(envelope_line(envelope, &format!("{direction} {view}")));
     }
     if total > MAX_ORDERS_LISTED {
@@ -709,7 +779,7 @@ fn cmd_orders(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // Every standing order, **with its source** — one per issuer, because
     // supersession is per issuer and cut 7 ranks no issuer above another.
     for (revision, payload, issuer) in standing {
-        let source = attribution(ctx, actor, issuer);
+        let source = attribution(ctx.w, actor, issuer);
         let source = source.as_deref().unwrap_or(UNIDENTIFIED_SENDER);
         lines.push(RichText::with_player_text(
             NS,
@@ -947,11 +1017,11 @@ fn prop_envelopes(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let mut lines: Vec<RichText> = matching
         .into_iter()
         .map(|envelope| {
-            let source = attribution(ctx, actor, envelope.issuer());
+            let source = attribution(ctx.w, actor, envelope.issuer());
             let line = if staff {
                 render_envelope(envelope, &at, party, source.as_deref())
             } else {
-                render_party_envelope(envelope, actor, &at, source.as_deref())
+                render_party_envelope(store, envelope, actor, &at, source.as_deref())
             };
             envelope_line(envelope, &line)
         })

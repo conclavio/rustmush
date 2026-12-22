@@ -19,7 +19,7 @@ use std::sync::Arc;
 use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::{
-    Account, AccountStatus, Amount, ContractState, EconomicContract, EconomicVisibility,
+    Account, AccountId, AccountStatus, Amount, ContractState, EconomicContract, EconomicVisibility,
     EconomyStore, InstrumentId, Obligation, ObligationStatus,
 };
 use mush_market::{HISTORY_PERIODS, MarketId, MarketStore, PriceSeries, PriceSide};
@@ -276,6 +276,12 @@ fn actor_acts_for_or_is(w: &World, actor: ObjId, principal: &PrincipalId) -> boo
     matches!(principal, PrincipalId::Organization(_)) && mush_economy::acts_for(w, actor, principal)
 }
 
+/// An account number, when `actor` may view the account; `@obligation/list` prints "an account"
+/// otherwise. Being a party to a debt gives no standing over the other side's account (B-497).
+fn shown_account(w: &World, actor: ObjId, id: AccountId) -> Option<u64> {
+    mush_economy::may_view_account(w, actor, id).then_some(id.0)
+}
+
 fn build_obligations_json(w: &World, actor: ObjId) -> Vec<Value> {
     let Some(economy) = w.module_state::<EconomyStore>() else {
         return Vec::new();
@@ -309,8 +315,8 @@ fn build_obligations_json(w: &World, actor: ObjId) -> Vec<Value> {
                 "status": status,
                 "amount_minor": o.amount.minor(),
                 "amount_text": format_price(w, credit_inst.as_ref(), o.amount),
-                "debit_account_id": o.debit_account.0,
-                "credit_account_id": o.credit_account.0,
+                "debit_account_id": shown_account(w, actor, o.debit_account),
+                "credit_account_id": shown_account(w, actor, o.credit_account),
                 "grace_missed": grace_missed,
                 "grace_deadline_at": grace_deadline_at,
             })

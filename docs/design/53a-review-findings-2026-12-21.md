@@ -17,6 +17,8 @@ raises.
 - **The server changed little and held up well.** It refuses most of what the clients get wrong, so
   many failures are a dead button or a wrong promise and not lost money. The worst server finding is
   B-024: one staff check can stop the world.
+- **81 more came the same day,** from the five new panel feeds: 3 P1, 40 P2 and 38 P3. They are in §10,
+  with their own fix order, and are not in the counts above.
 - **Nothing here is fixed.** The review changed no code.
 
 ## 1. How the list was made
@@ -32,7 +34,7 @@ raises.
   **No server, browser, Unity editor or Rust test was run.** Where a P1 depends on something only
   read, its entry says so.
 
-The numbers run to B-480. B-206 and B-445 are not used: the last check found that they repeated B-195 and
+The numbers run to B-480, and §10 adds B-481 to B-561. B-206 and B-445 are not used: the last check found that they repeated B-195 and
 B-149.
 
 **Priorities.**
@@ -43,8 +45,8 @@ B-149.
 | P2 | A wrong figure, a refused button or a lost edit in a narrower case, or one with an easy way round |
 | P3 | Cosmetic, rare, latent, or a gap in a test |
 
-"Since" names the pull request that brought the behavior in. Line numbers are at `2f8cec7a2` and will
-drift. "Studio" is the web Content Studio.
+"Since" names the pull request that brought the behavior in. Line numbers are at `2f8cec7a2`, and in
+§10 at `42fa47325`. They will drift. "Studio" is the web Content Studio.
 
 **What "Unity" means on a studio entry.** It means that the C# copy holds the same fault. It does not
 always mean that a Unity user can reach it.
@@ -72,8 +74,12 @@ always mean that a Unity user can reach it.
 | 6 | **Mend the controls that cannot work.** Most are a few lines each | B-003, B-004, B-005, B-006, B-007, B-008, B-033, B-034 |
 | 7 | **Make Check refuse what Publish cannot apply.** | B-016, B-017, B-057, B-444, B-015 |
 
-Batches 1 to 3 are small and can go first without any ruling. Doc 53 §6 asks the questions that
-decide the lasting fix for batches 3, 5 and 7.
+Batches 1 to 3 are small and can go first. Doc 53 §6 holds the rulings that decide the lasting fix for
+batches 3, 5 and 7. The feeds have their own batches, F1 to F4, in §10. F1 should go before #2370 merges.
+
+**The Unity studio stays** (Q-53-26, as ruled). So each studio fix goes into the C# copy as well. That
+includes the faults listed in §1 that no Unity control reaches yet: they must be mended before a control is
+added.
 
 ## 3. P1: fix before anyone else uses these screens
 
@@ -4901,3 +4907,1487 @@ them again.
   on.
 - **P3s got less attention.** Each was confirmed at its line, but few were reproduced.
 - **Security was looked at only as part of each area.** This was not a penetration test.
+
+## 10. Added the same day: the five panel feeds
+
+Five typed feeds merged or opened after the review above: `port.industry` ([#2365](https://github.com/conclavio/rustmush/pull/2365)), `port.finance`
+([#2366](https://github.com/conclavio/rustmush/pull/2366)), `port.fleet` ([#2367](https://github.com/conclavio/rustmush/pull/2367)), `port.operations` ([#2368](https://github.com/conclavio/rustmush/pull/2368)) and `port.network` ([#2370](https://github.com/conclavio/rustmush/pull/2370)).
+They are what Q-53-2 asks for. They were reviewed the same way, at `42fa47325`, the head of #2370.
+
+- **81 bugs: 3 P1, 40 P2 and 38 P3.** They come from 121 findings. A second reader checked each one
+  and refuted none, though many were narrowed.
+- **No client reads these feeds yet.** A wrong figure or flag harms nobody today. A leak is
+  different: any signed-in player can send the query by hand.
+- **#2370 was still open when this was written.** Links to `port_network_feed.rs` work once it
+  merges. Its leaks are best mended before that, or in a pull request that lands with it.
+- **What was run.** Temporary tests, since removed. Some built one frame from records made by hand.
+  One booted a full test world and sent all five queries through its engine, as a new Co-op pilot
+  and as a staff character. "Run live" in an entry means that test world: no server process and no
+  client was started. They confirmed 11 entries, in whole or in part: B-481, B-482, B-483, B-488,
+  B-491, B-495, B-501, B-511, B-523, B-524, B-539. The rest come from reading.
+- **What is sound.** The feeds change nothing, a disabled world answers only that it is disabled,
+  and most money figures that were compared with the commands agree. B-495, B-506 and B-528 are the
+  exceptions. The faults are in who may see a row, in flags that copy only part of a command's test,
+  and in lists that are cut without a word.
+
+**The order to fix them.**
+
+| Batch | What | Bugs |
+|---|---|---|
+| F1 | **Leaks in #2370, before it merges.** One filter on `dispatch_ref()` closes B-483 and most of B-515 | B-482, B-483, B-515, B-517, B-522, B-523, B-524, B-550 |
+| F2 | **Leaks already on main** | B-481, B-497, B-503, B-507, B-543, B-545 |
+| F3 | **One set of wire rules for all five,** before any client is written against them: ids, clocks, limits, unreadable records, and a test through the live path | B-491, B-498, B-511, B-552, B-553, B-554, B-556, B-557, B-559 |
+| F4 | **The rest, feed by feed,** each before its first client reads it. The usual fix is to share the command's own test, as Q-53-1 rules | all others |
+
+**Three need a word from the owner:** whether crew may see a captain's passengers (B-507), whether the strength
+of a public hold is public (B-524), and whether everyone may know that a field is open on a site (B-544).
+
+### 10.1 P1
+
+#### B-481. A player who returned a leased rig can follow the next lessee's position, pocket, plan and scan log live
+
+*server; since [#2368](https://github.com/conclavio/rustmush/pull/2368)*
+
+A leases a rig, returns it, then queries `port.operations` with `include_returned_leases: true`.
+When B leases the same rig, A's returned row carries B's live site, position, act, pocket, ore, plan
+steps and last eight log lines, for as long as B works it. The counter hands out the lowest-numbered
+free rig, so A can pass a rig to the next customer for the price of one lease.
+
+The rig's record is keyed by the rig, not the lease, and the feed attaches it to every lease row
+without checking the operator, the excursion or the lease status. Design decision D16 says no
+surface shows another player's knowledge. The site map and `+tv` both check this.
+
+The default query leaks less, in the other direction. Until B's first act, B sees the last lines
+about A's rig, usually its return to A's named ship and what it unloaded. If somebody else hauled
+the rig home, nothing rewrites the record. A's last readings and position then stay in it.
+
+Workaround: none for B.
+
+Reproduced in part: a temporary test gave two leases one rig record. The returned lease's row showed
+the current lessee's data, and a new lease's row showed the old record. The points at which play
+clears the record were checked by reading only.
+
+**Fix.** Send telemetry only on a live lease, and only when the record's operator is the actor or
+crew working for them. Send the log, run and plan only for the rig's open excursion. `log_for` in
+the site map has that rule for the log. `projection_run` checks the operator but not the excursion,
+and both refuse crew, so the run, the plan and crew rigs need the test added. Otherwise send null.
+
+**Where.**
+[port_operations_feed.rs:304](../../crates/tacsim/src/port_operations_feed.rs#L304),
+[tick.rs:1593](../../crates/tacsim/src/surface/tick.rs#L1593),
+[site_map.rs:2909](../../crates/tacsim/src/port/site_map.rs#L2909),
+[tv.rs:3183](../../crates/tacsim/src/port/tv.rs#L3183),
+[tv.rs:4191](../../crates/tacsim/src/port/tv.rs#L4191)
+
+#### B-482. The sender of an order can read when it arrived, before any acknowledgement has traveled back
+
+*server; since [#2370](https://github.com/conclavio/rustmush/pull/2370)*
+
+Alice sends `+order Bob=...` over a long link and pulls `port.network`. Their row still says
+`transmitted`, but `advanced_at` jumps at each relay hop and again when the server records that the
+order reached Bob. This happens on every order, with default parameters. The time also gives away
+how far off Bob is.
+
+The state word leaks too. When a newer order from Alice arrives, the older one that Bob already held
+becomes `superseded` at once. By default that row vanishes from Alice's list. An order that ends
+early, for example because Bob is gone, turns `expired` or vanishes the same way.
+
+`+orders` hides nearly all of this on purpose. Its rule is that a sender's view holds "not the
+recipient's arrival state, supersession or remote hop progress". The feed changes only Delivered to
+`transmitted` and sends the rest as stored. The PR promises that senders see `transmitted` until the
+acknowledgement arrives, and its test checks only the state word.
+
+There is no way round on the player's side.
+
+Reproduced with temporary tests. On delivery `advanced_at` went from 0 to 500 while the row still
+said `transmitted`, and an older order read `superseded`.
+
+**Fix.** Share one projection with `render_party_envelope`: a sender sees Superseded and early
+Expired as `transmitted` until the time limit passes. An order whose acknowledgement has already
+arrived must stay `acknowledged`, with that arrival time, when a newer order replaces it. `+orders`
+gets this wrong today, so fix it in the shared projection. Otherwise, send `advanced_at` to the
+sender only for queued, acknowledged and timed-out rows, and work out `is_terminal` from the shown
+state. Add a test that compares the whole row before and after delivery.
+
+**Where.**
+[port_network_feed.rs:329](../../crates/tacsim/src/port_network_feed.rs#L329),
+[port_network_feed.rs:311](../../crates/tacsim/src/port_network_feed.rs#L311),
+[commands.rs:210](../../crates/mush-propagation/src/commands.rs#L210),
+[record.rs:859](../../crates/mush-propagation/src/record.rs#L859),
+[pass.rs:628](../../crates/mush-propagation/src/pass.rs#L628)
+
+#### B-483. Speaking once on an in-character channel shows the speaker, by name, who can hear it, hidden staff included
+
+*server; since [#2370](https://github.com/conclavio/rustmush/pull/2370)*
+
+A player says one line on an in-character channel and pulls `port.network` while the copies are in
+transit. The server makes one envelope per listener, with the speaker as sender. The feed lists each
+as an `outgoing` row with `recipient_id` and `recipient_name`, up to 32 rows.
+
+The rows name every member who can hear the channel, and members flagged DARK are not left out.
+Members who gagged the channel or who ignore the speaker get no copy, so a missing name tells the
+speaker that too. The rows show membership and listening state, not who is connected.
+
+The channel's member list refuses exactly this to players: "In-character channel UI does not report
+remote presence or listening state." `+orders` skips these envelopes, and the feed never tests for
+them.
+
+Limit: the rows go once the channel takes in each copy. That is a long time across a relay and very
+short locally.
+
+There is no way round for the people listed.
+
+Reproduced in part: a temporary test sent one channel copy, and the row named its listener. The
+hidden and gagged cases were read only.
+
+**Fix.** Skip every envelope whose `dispatch_ref()` is set, as `+orders` does. If channel traffic is
+wanted later, send one row per line that names no recipient.
+
+**Where.**
+[port_network_feed.rs:287](../../crates/tacsim/src/port_network_feed.rs#L287),
+[port_network_feed.rs:326](../../crates/tacsim/src/port_network_feed.rs#L326),
+[commands.rs:657](../../crates/mush-propagation/src/commands.rs#L657),
+[commands.rs:819](../../crates/mush-comsys/src/commands.rs#L819),
+[transit.rs:278](../../crates/mush-comsys/src/transit.rs#L278)
+
+### 10.2 P2
+
+**Works and yards, `port.industry` (7)**
+
+- **B-484. An organization's officer sees a colleague's order but is told they can neither deliver
+  to it nor collect it.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) Alice books a
+  hull at Stickney for their organization. Bob also acts for it and stands in the port. The feed
+  lists the order to Bob, but `can_deliver` and `can_collect` are false in every phase.
+  `+yard/deliver` and `+yard/collect` accept anyone who acts for the beneficiary, so both would
+  work. The feed tests only for the requester. Only `/cancel` and `/buy` are the requester's alone.
+  The row names neither the requester nor the organization, and no flag carries a reason. Way round:
+  type the command with the order number. Bare `+yard` does not list a colleague's order. Checked by
+  reading. **Fix:** Put the `requester or acts_for(beneficiary)` test in one read-only function in
+  `works.rs`, and call it from `deliver`, `collect` and the feed. Keep the requester test for
+  `can_cancel`. Send the requester's and beneficiary's names, and a short reason beside each false
+  flag.
+  [port_industry_feed.rs:366](../../crates/tacsim/src/port_industry_feed.rs#L366),
+  [port_industry_feed.rs:368](../../crates/tacsim/src/port_industry_feed.rs#L368),
+  [port_industry_feed.rs:236](../../crates/tacsim/src/port_industry_feed.rs#L236),
+  [works.rs:1701](../../crates/tacsim/src/port/works.rs#L1701),
+  [works.rs:1872](../../crates/tacsim/src/port/works.rs#L1872)
+
+- **B-485. The feed says an order can be delivered to or collected when the player has nowhere to
+  load from, and the server refuses.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) A
+  player whose ship is away stands at the works with no open locker there. They have one order
+  awaiting materials and one finished parts order. The feed sends `can_deliver` and `can_collect`
+  true. Both commands refuse, and say where the ship is berthed or that it is under way. A ship
+  cleared to sail is refused too. The commands need a docked hold or an open locker, and the feed
+  tests neither. Also, for a short time after a parts order finishes, `can_collect` is true while
+  the command answers "That order is still settling." No reason is sent with either flag. Checked by
+  reading. **Fix:** Run `docked_hold`, which needs only `&World`, for these flags and send its
+  refusal as the reason. Skip it for a house order's delivery and for a finished hull, which use no
+  hold. Report a finished order as settling while its output is still a bulk lot or an untraced
+  part.
+  [port_industry_feed.rs:365](../../crates/tacsim/src/port_industry_feed.rs#L365),
+  [port_industry_feed.rs:367](../../crates/tacsim/src/port_industry_feed.rs#L367),
+  [works.rs:765](../../crates/tacsim/src/port/works.rs#L765),
+  [works.rs:1717](../../crates/tacsim/src/port/works.rs#L1717),
+  [works.rs:1895](../../crates/tacsim/src/port/works.rs#L1895)
+
+- **B-486. The feed says a player may order at a works or yard that is up for sale, where every new
+  order is refused.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) An owner lists
+  their yard for sale. A customer's frame still says `may_order` true, with free slots and prices
+  and no word of the sale. `+yard/order` answers "That facility is up for sale and takes no new
+  order until the sale closes or is withdrawn." The flag copies only the first permission test. It
+  also stays true for a player with 16 open orders, one who cannot cover the booking fee, staff with
+  no credit account, and a quarantined facility. An operator's own order at its mothballed facility
+  is refused as well. Quarantine does show in its own field. Checked by reading. **Fix:** Write one
+  read-only order gate that `order`, `book` and the feed all call. It takes the sale, mothballed
+  house order, 16-order cap and booking fee tests from `book`, the account test from `order`, and
+  the quarantine test from `mush_industry::commands::draft`. Send its refusal as a short reason
+  beside `may_order`.
+  [port_industry_feed.rs:156](../../crates/tacsim/src/port_industry_feed.rs#L156),
+  [works.rs:1376](../../crates/tacsim/src/port/works.rs#L1376),
+  [works.rs:1386](../../crates/tacsim/src/port/works.rs#L1386),
+  [works.rs:1372](../../crates/tacsim/src/port/works.rs#L1372),
+  [store.rs:1360](../../crates/mush-industry/src/store.rs#L1360)
+
+- **B-487. The open-order count includes colleagues' orders, so an officer can look over the
+  16-order limit when they can still order.**
+  ([#2365](https://github.com/conclavio/rustmush/pull/2365)) Alice has 3 open orders of their own
+  and acts for an organization whose other members have booked 14 for it. The frame sends
+  `open_contract_count` 17 beside `max_open_contracts` 16. A client that compares them would stop
+  Alice ordering, but `+works/order` would accept the order. The server's limit counts only orders
+  the player booked. The feed counts every order the player may see, and staff see every
+  organization's orders. A client can count the rows marked `is_requester` instead, but the frame
+  holds only the first 64 open orders. Checked by reading. **Fix:** Count only orders whose
+  requester is the player for `open_contract_count`, with one helper shared with `book`. If the
+  visible total is useful, send it as a separate field.
+  [port_industry_feed.rs:603](../../crates/tacsim/src/port_industry_feed.rs#L603),
+  [port_industry_feed.rs:650](../../crates/tacsim/src/port_industry_feed.rs#L650),
+  [port_industry_feed.rs:236](../../crates/tacsim/src/port_industry_feed.rs#L236),
+  [works.rs:1384](../../crates/tacsim/src/port/works.rs#L1384)
+
+- **B-488. The feed offers up to 100 runs of every works recipe, but part recipes are refused past
+  3, 6 or 32.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) At either works a player
+  asks for 4 runs of `mount_mg`. The feed says `max_order_qty` 100, but `+works/order` answers "The
+  works lays at most 32 parts an order; order fewer." `mount_mg`, `pod_ecm`, `pod_eccm`,
+  `sight_thermal` and `sight_visual` make 10 parts a run, so their limit is 3. `plant_light` makes
+  5, so its limit is 6. The ten recipes that make one part stop at 32. Bulk recipes such as metals
+  and ammunition do allow 100. The feed sends one fixed number for the whole works. The refusal
+  costs nothing. Run live: the frame at Ceres said 100 for all 28 works recipes. The refusals were
+  read in the code and the recipe file. **Fix:** Add a function beside `parts_laid` that gives a
+  recipe's largest order: 100, or 32 divided by its largest part output. Use it in `quote`, `order`
+  and the feed.
+  [port_industry_feed.rs:164](../../crates/tacsim/src/port_industry_feed.rs#L164),
+  [port_industry_feed.rs:201](../../crates/tacsim/src/port_industry_feed.rs#L201),
+  [works.rs:975](../../crates/tacsim/src/port/works.rs#L975),
+  [works.rs:1263](../../crates/tacsim/src/port/works.rs#L1263),
+  [act.rs:64](../../crates/tacsim/src/port/bay_work/act.rs#L64)
+
+- **B-489. The feed's bay block can only describe a ship, so a rig under repair in a workshop
+  never appears.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) A player berths a
+  damaged rig in the Ceres workshop, orders repairs and opens the feed there. The bay block shows
+  their docked ship instead, or nothing. The rig's order, time left, bale and berth are nowhere in
+  the frame, and the query has no way to name a hull. The block picks the player's ship and then
+  drops any hull that is not a ship. Rigs are the main users of workshop berths, so `berthed` stays
+  null for a ship docked in the ordinary way. Way round: `+bay <rig>` in the same room shows all of
+  it. Checked by reading. **Fix:** Add an optional hull to the query, allowed by the same rule as
+  `may_inspect`, and list the rigs in the room or under the player's bay right. Make `may_inspect`
+  and `right_of` callable from a read-only query so the command and the feed share them.
+  [port_industry_feed.rs:429](../../crates/tacsim/src/port_industry_feed.rs#L429),
+  [port_industry_feed.rs:435](../../crates/tacsim/src/port_industry_feed.rs#L435),
+  [port_industry_feed.rs:53](../../crates/tacsim/src/port_industry_feed.rs#L53),
+  [ship.rs:332](../../crates/tacsim/src/port/ship.rs#L332),
+  [command.rs:237](../../crates/tacsim/src/port/bay_work/command.rs#L237)
+
+- **B-490. A finished works order is shown as having received none of its materials.**
+  ([#2365](https://github.com/conclavio/rustmush/pull/2365)) A player supplies the whole bill, the
+  order finishes, and it waits to be collected. The feed sends rows such as required 40, delivered
+  0, shortfall 40 beside "delivered, ready to collect". A client that draws the rows tells the
+  player to bring everything again. The feed reads the escrow as it stands now in every phase, but
+  finishing the order uses the materials up. `+works` reports a shortage only while the order awaits
+  materials. Closed orders show the same zeros. A finished hull still shows its parts as delivered
+  until it is collected, but not its materials. The phase and the deliver and collect flags are not
+  affected. Checked by reading. **Fix:** Work out `delivered` and `shortfall` only while the work
+  order is a draft, as `phase_word` does. For a running or finished order, send the line as fully
+  delivered, or null for both. Keep the live reading for a canceled or failed order that is still
+  open, and send null on closed orders. The test needs a real read context, because without one
+  `delivered` is always 0.
+  [port_industry_feed.rs:278](../../crates/tacsim/src/port_industry_feed.rs#L278),
+  [port_industry_feed.rs:281](../../crates/tacsim/src/port_industry_feed.rs#L281),
+  [provider.rs:4964](../../crates/mush-industry/src/provider.rs#L4964),
+  [pool.rs:1336](../../crates/mush-inventory/src/pool.rs#L1336),
+  [works.rs:1167](../../crates/tacsim/src/port/works.rs#L1167)
+
+**Money and the market, `port.finance` (11)**
+
+- **B-491. At Ceres and Stickney the price history and order book stop at 24 goods, so water ice
+  is left out and nothing says rows were cut.**
+  ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A player at the Ceres market opens a
+  finance panel that asks for every good. The shipped port prices 27 goods, and Stickney prices 29.
+  Both lists run in code order and stop at 24. The price history always loses the last goods once
+  prices have been recorded, and the order book loses them when more than 24 goods are listed. Ceres
+  drops water ice, which a house sells there, and two part bids. Stickney drops torpedoes, water ice
+  and three part bids. No total or flag says so. Asking for the good by code still works, but the
+  client cannot know to ask. The debt, contract and account lists are cut as silently. Run live at
+  Ceres: both lists held 24 goods and no water ice. The Stickney count comes from the shipped lane
+  pack. **Fix:** Raise both caps above the largest shipped port, or page by good as `port.trade`
+  does with `next_after`. Send a total or a truncated flag beside every capped list.
+  [port_finance_feed.rs:395](../../crates/tacsim/src/port_finance_feed.rs#L395),
+  [port_finance_feed.rs:497](../../crates/tacsim/src/port_finance_feed.rs#L497),
+  [port_finance_feed.rs:58](../../crates/tacsim/src/port_finance_feed.rs#L58),
+  [port_finance_feed.rs:60](../../crates/tacsim/src/port_finance_feed.rs#L60),
+  [client_sync.rs:2267](../../crates/tacsim/src/client_sync.rs#L2267)
+
+- **B-492. The best bid and the spread can come from a buyer who has no money.**
+  ([#2366](https://github.com/conclavio/rustmush/pull/2366)) House A bids 500 cr for 100 t of
+  metals, but its account is empty. House B bids 420 cr and can pay. The panel gives 500 cr as the
+  best bid, takes the spread from it, and counts A's 100 t in the running total. A sale to A is
+  refused with "That house cannot pay for that right now, so nothing was sold." The feed takes the
+  first bid price without looking at its funded quantity. `+market/list` marks the same row "not
+  buying". The only sign in the feed is `funded_qty: 0` on that price row, so a careful client can
+  skip it. Checked by reading. **Fix:** Take the best bid, the spread and the running total from
+  funded quantity only, and send the unfunded quantity as a separate field.
+  [port_finance_feed.rs:535](../../crates/tacsim/src/port_finance_feed.rs#L535),
+  [port_finance_feed.rs:522](../../crates/tacsim/src/port_finance_feed.rs#L522),
+  [commands.rs:516](../../crates/mush-market/src/commands.rs#L516),
+  [trade.rs:2787](../../crates/mush-market/src/trade.rs#L2787)
+
+- **B-493. A buyer who can pay for one unit is shown as able to pay for the whole bid.**
+  ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A house has 600 cr free and bids 500 cr
+  a tonne for 400 t. The panel says `funded_qty` is 400, but the house can buy 1 t. A pilot who
+  hauls 100 t on that figure sells one. The listing summary's `funded` flag means only that the
+  buyer can pay for one unit, and the feed then counts the bid's full quantity. Several bids by one
+  house also draw on the same account, and each is counted in full. The server's own sale preview,
+  `bid_take`, divides the available money by the price. Workaround: `+market/sell <listing>` shows
+  what a bid would really take. Checked by reading. **Fix:** Work out the units a buyer can pay for
+  as `bid_take` does, from available money or escrow divided by price and capped at the quantity.
+  Share one account's money across all of its bids.
+  [port_finance_feed.rs:488](../../crates/tacsim/src/port_finance_feed.rs#L488),
+  [commands.rs:460](../../crates/mush-market/src/commands.rs#L460),
+  [trade.rs:2635](../../crates/mush-market/src/trade.rs#L2635)
+
+- **B-494. The order book mixes private offers and lots sold only whole into the public prices,
+  with nothing to tell them apart.** ([#2366](https://github.com/conclavio/rustmush/pull/2366))
+  Alice offers a good privately to Bob at 10 cr while the public price is 50 cr. Both of their
+  panels show 10 cr as the port's best ask, and the spread is wrong. Staff get every hidden listing
+  mixed in. A 40-unit lot sold only whole also sets the best ask, and a client that offers 10 units
+  of it is refused. Different grades and the player's own listings share the same price rows. The
+  feed adds up every listing the reader may see and drops the exact-lot, private, grade and supply
+  fields that `port.trade` sends. `+market/depth` counts public listings only and is the same for
+  everyone. Checked by reading. **Fix:** Count only listings that are public, have no `private_to`
+  and pass `is_public_seller`, whoever asks. `MarketStore::projection` cannot be reused, because it
+  leaves out bids. Keep whole lots out of the price rows, or mark them and their grade.
+  [port_finance_feed.rs:464](../../crates/tacsim/src/port_finance_feed.rs#L464),
+  [port_finance_feed.rs:485](../../crates/tacsim/src/port_finance_feed.rs#L485),
+  [api.rs:1814](../../crates/mush-market/src/api.rs#L1814),
+  [projection.rs:234](../../crates/mush-market/src/projection.rs#L234),
+  [trade.rs:383](../../crates/mush-market/src/trade.rs#L383)
+
+- **B-495. Every pilot on a Co-op charter is shown a 0.01 cr debt that never falls due and cannot be
+  paid.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A new pilot runs
+  `+coop/enroll`. Their debt list then holds an active debt of 0.01 cr for as long as the charter
+  lasts, while `+debts` says "You owe nothing." A client that puts a pay button on the row gets "You
+  owe no debt" back. The amount is a placeholder rent that the charter's lease needs. It is set on a
+  manual clock at the largest possible date, so it never falls due. A rig lease adds the same row
+  (`port/tv.rs:4412`). The feed lists every debt that is not settled or canceled, and it sends
+  nothing to mark this one. `+debts` lists only one-time debts that a player can pay.
+  `@obligation/list` does show the placeholder. Run live: a newly enrolled pilot had the row, and
+  `+debts` said that they owed nothing. **Fix:** Leave out debts that never fall due. Mark the rest
+  as payable or not with the same rule as `+debts` (`owed` in `retrieval.rs`).
+  [port_finance_feed.rs:288](../../crates/tacsim/src/port_finance_feed.rs#L288),
+  [coop.rs:1820](../../crates/tacsim/src/port/coop.rs#L1820),
+  [retrieval.rs:1347](../../crates/tacsim/src/surface/retrieval.rs#L1347),
+  [buyout.rs:742](../../crates/tacsim/src/port/buyout.rs#L742)
+
+- **B-496. An organization's debts and contracts are shown to its officer as if they were the
+  officer's own.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A faction officer who
+  may spend the faction's money opens the panel. The faction owes 40,000 cr, and the row says only
+  `role: debtor`, so it reads as the officer's personal debt. `+debts` lists personal debts only,
+  and `+debts/pay` refuses this one. If the officer acts for both sides, money owed to one of them
+  is also labeled debtor. The feed treats "this is me" and "I act for this organization" as the same
+  answer and does not say which one matched. For a debt, a client can look up the paying account in
+  the `accounts` list, which has `is_personal`. Contract rows offer no such clue. Checked by
+  reading. **Fix:** Add `is_personal` and the organization's id and name to each debt and contract
+  row. Put the player's own rows first, before the cap.
+  [port_finance_feed.rs:276](../../crates/tacsim/src/port_finance_feed.rs#L276),
+  [port_finance_feed.rs:300](../../crates/tacsim/src/port_finance_feed.rs#L300),
+  [port_finance_feed.rs:339](../../crates/tacsim/src/port_finance_feed.rs#L339),
+  [retrieval.rs:1481](../../crates/tacsim/src/surface/retrieval.rs#L1481)
+
+- **B-497. The debt list gives each side the other side's account number, which the text commands
+  hide.** ([#2366](https://github.com/conclavio/rustmush/pull/2366),
+  [#2368](https://github.com/conclavio/rustmush/pull/2368)) A captain owes a fee to another player.
+  The panel's data holds both account numbers, including the creditor's, which the captain has no
+  right to see. An officer on the creditor's side gets the debtor's personal account number in the
+  same way. `@obligation/list` and `@obligation/show` print "an account" instead, and a comment
+  there records this same leak being fixed. Only a number leaks: reading the balance or spending
+  from the account is still refused. Any signed-in player can send the query today. The mining
+  claims in `port.operations` also give everyone the fee contract's number for claims that are not
+  theirs. `+registry` does not print it, but that contract is public and `@contract/list` shows it
+  to anyone, so this half is untidy, not a leak. Checked by reading. **Fix:** Send an account id
+  only when `mush_economy::may_view_account` allows it, and null otherwise. Send `fee_contract_id`
+  only on the player's own claims.
+  [port_finance_feed.rs:312](../../crates/tacsim/src/port_finance_feed.rs#L312),
+  [port_finance_feed.rs:313](../../crates/tacsim/src/port_finance_feed.rs#L313),
+  [commands.rs:5365](../../crates/mush-economy/src/commands.rs#L5365),
+  [commands.rs:576](../../crates/mush-economy/src/commands.rs#L576),
+  [port_operations_feed.rs:408](../../crates/tacsim/src/port_operations_feed.rs#L408)
+
+- **B-498. Contract and debt deadlines do not say which clock they use, so game dates and real dates
+  look the same.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A captain has a
+  passenger contract, whose deadline is in game time, and an open market purchase, whose deadline is
+  in real time. Both arrive as `deadline_at` with a bare number. The frame sends the game time and
+  the real time but no rule for choosing, so one of the two countdowns is wrong by the whole gap
+  between the calendars. Survey contracts use game time too, and the Co-op buyout uses real time. A
+  debt's `grace_deadline_at` has the same gap, although every shipped debt that can enter grace uses
+  game time. The server's deadline type always carries its clock, and the feed drops it.
+  `@contract/show` and `@obligation/show` print it. Checked by reading. **Fix:** Send the clock
+  beside each deadline, for example `{clock: "ic" | "utc" | "cadence" | "manual", at}`.
+  `deadline_lapsed` in `client_sync.rs` shows how the server reads each one.
+  [port_finance_feed.rs:359](../../crates/tacsim/src/port_finance_feed.rs#L359),
+  [port_finance_feed.rs:166](../../crates/tacsim/src/port_finance_feed.rs#L166),
+  [clock.rs:76](../../crates/mush-economy/src/clock.rs#L76),
+  [economy.rs:267](../../crates/tacsim/src/port/passenger/economy.rs#L267),
+  [trade.rs:1587](../../crates/mush-market/src/trade.rs#L1587)
+
+- **B-499. After a Co-op buyout is filed or finished, the panel still says the pilot must save
+  almost the full price again.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A pilot
+  with 125,000 cr pays a 120,000 cr buyout. While it is pending, and after the hull is theirs, the
+  panel gives a buyout gap of 115,000 cr. A pilot whose charter was revoked also gets a gap, for a
+  hull they cannot buy. The gap is always the price less the money available now, whatever the
+  charter's status. A filed buyout's payment is held and a finished one's is spent, so neither
+  counts as available. `+coop/buyout` refuses all three of those states before it looks at money,
+  and `+coop/statement` prints no gap. A pilot with no open account is treated as having 0 cr, which
+  is rare. A client can hide the gap by reading `status` in the same block. Checked by reading.
+  **Fix:** Send the gap only while the enrollment is active and its lease is in force
+  (`live_charter`). Send null otherwise, and null when no account can be read.
+  [port_finance_feed.rs:239](../../crates/tacsim/src/port_finance_feed.rs#L239),
+  [port_finance_feed.rs:214](../../crates/tacsim/src/port_finance_feed.rs#L214),
+  [buyout.rs:355](../../crates/tacsim/src/port/buyout.rs#L355),
+  [coop.rs:1364](../../crates/tacsim/src/port/coop.rs#L1364)
+
+- **B-501. A staff character's finance and works panels fill with every organization's accounts,
+  debts, contracts and orders.** ([#2366](https://github.com/conclavio/rustmush/pull/2366),
+  [#2365](https://github.com/conclavio/rustmush/pull/2365)) A staff member who also plays opens the
+  finance panel. Every organization's debt is listed with `role: debtor`, as if they owed it. The
+  accounts stop at the 32 lowest ids and the debts at the 48 oldest, so their own can be pushed off.
+  The works panel counts every organization's orders against a limit of 16 that applies to their own
+  orders only. The feeds decide what is "mine" with `acts_for` and `may_view_account`, which say yes
+  to staff for every organization. `+credit`, `+debts` and `+works` are personal. The staff member's
+  main account is still sent in `credit`, and contracts are newest first, so new ones of their own
+  still show. Run live: in a fresh test world a staff character's frame listed 30 accounts of
+  organizations, and another pilot's debt. The works half was read only. **Fix:** Decide "mine" by
+  the player, or by a capability they hold in the organization, as `principal_holders` does when it
+  leaves staff out. Put the player's own rows first, before any cap. Add a separate staff view if
+  one is wanted.
+  [api.rs:914](../../crates/mush-economy/src/api.rs#L914),
+  [port_finance_feed.rs:230](../../crates/tacsim/src/port_finance_feed.rs#L230),
+  [port_finance_feed.rs:276](../../crates/tacsim/src/port_finance_feed.rs#L276),
+  [port_industry_feed.rs:236](../../crates/tacsim/src/port_industry_feed.rs#L236),
+  [notice.rs:366](../../crates/mush-economy/src/notice.rs#L366)
+
+- **B-502. The debt list does not say who is owed, what for, when payment falls due or whether it
+  repeats.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A pilot has a daily berth
+  charge and a one-time debt due within 28 game days. Both arrive as debtor, active and an amount,
+  with two account numbers. Nothing says which one repeats, who is owed or when it is due. The
+  server's record holds the creditor, the schedule, the cause and the missed total, and the feed
+  drops them all. The one date it sends, `grace_deadline_at`, is never filled for a one-time debt,
+  because those have no grace. A missed debt put back to active looks new, although the desk still
+  refuses that pilot. `+debts` names the creditor and `@obligation/show` prints the due date, so a
+  client must still read the text. Checked by reading. **Fix:** Add the debtor's and creditor's
+  names (`principal_name`), a short cause word, the repeat period or null, the next due time with
+  its clock, and the missed total. Add a payable flag from the `owed` rule behind `+debts/pay`.
+  [port_finance_feed.rs:306](../../crates/tacsim/src/port_finance_feed.rs#L306),
+  [obligation.rs:436](../../crates/mush-economy/src/obligation.rs#L436),
+  [api.rs:3088](../../crates/mush-economy/src/api.rs#L3088),
+  [retrieval.rs:1404](../../crates/tacsim/src/surface/retrieval.rs#L1404),
+  [commands.rs:5294](../../crates/mush-economy/src/commands.rs#L5294)
+
+**Ships, plans and crew, `port.fleet` (9)**
+
+- **B-503. A ship's private sailing plan, with its price limits and log, is shown to her next
+  captain and to her crew.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Alice files
+  a plan on a Co-op ship: sell metals at no less than 40 cr, then depart daily at 14:00. Alice's
+  charter is recalled and Bob charters the same ship. Bob's `port.fleet` row carries Alice's object
+  number, unfinished steps, price limits, the hold reason and the last eight log lines.
+  `+ship/orders` tells Bob "No sailing plan is filed", because only the author may read a plan. A
+  recall holds the plan and never deletes it, so it shows until Bob files a new one. A pilot who
+  holds only `unit.deploy` on an organization's ship sees the officer's trade plan the same way. A
+  crew member with a bridge station sees the captain's plan when they stand aboard or name the ship
+  by `hull_id`. The feed asks only whether the reader may see the cargo. Checked by reading.
+  **Fix:** Pass the actor into `build_orders_plan_json` and send the plan only when `doc.author` is
+  the actor, as `orders_cmd` does. For anyone else send null, or a flag that another person's plan
+  is filed, with the refusal `order_cmd` would give. If staff or officers should read it, make that
+  a stated rule.
+  [port_fleet_feed.rs:580](../../crates/tacsim/src/port_fleet_feed.rs#L580),
+  [port_fleet_feed.rs:230](../../crates/tacsim/src/port_fleet_feed.rs#L230),
+  [orders.rs:1113](../../crates/tacsim/src/port/orders.rs#L1113),
+  [recall.rs:441](../../crates/tacsim/src/port/recall.rs#L441),
+  [ship.rs:1742](../../crates/tacsim/src/port/ship.rs#L1742)
+
+- **B-504. A player held captive sees no ships at all, although `+ship` still shows them theirs.**
+  ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Alice charters a ship with a sailing
+  plan filed, and is captured in the field. Alice's fleet frame has an empty `hulls` list, as if the
+  ship were lost. Asking for the ship by `hull_id` is refused the same way. `+ship` and
+  `+ship/orders` still print the ship and the plan, because the command lets those two reads pass
+  for a captive on purpose. The feed runs every hull through `may_view_stowage`, which refuses a
+  captive before it looks at the charter or title. That rule exists to stop captives reading the
+  captor's cargo. `active_hull_id` can still name the captor's ship, which is not in the list.
+  Checked by reading. **Fix:** Give the feed its own gate. A captive keeps every hull that `helm_of`
+  or `trade_hulls` gives them, and only the path through a bridge station is refused while
+  `crew::held` is set. Leave `may_view_stowage` as it is for cargo.
+  [port_fleet_feed.rs:500](../../crates/tacsim/src/port_fleet_feed.rs#L500),
+  [port_fleet_feed.rs:485](../../crates/tacsim/src/port_fleet_feed.rs#L485),
+  [ship.rs:1730](../../crates/tacsim/src/port/ship.rs#L1730),
+  [ship.rs:789](../../crates/tacsim/src/port/ship.rs#L789)
+
+- **B-505. The ship marked active can differ from the one that `+ship/order` and `+ship/undock`
+  command.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Alice charters ship A and
+  owns ship B. Both are docked at Ceres and Alice stands aboard B. The feed marks B active, so a
+  client draws the order form for B. `+ship`, `+ship/order` and `+ship/undock` take no ship name and
+  always mean A, because a charter comes before a title. The order is refused with "You file the A's
+  sailing plan aboard her, or in the port where she is docked", and undock with "You undock from
+  aboard the A". If Alice stands in a port room instead and B has the lower object number, B is
+  still marked active and the order is filed on A. No field names the ship the commands will use.
+  Checked by reading. **Fix:** Send `helm_hull_id` and a `commanded` flag on each row, both from
+  `helm_of`, and treat `is_active` as a display hint. Better, say on each row whether orders and
+  undock apply, with a short reason (Q-53-1).
+  [port_fleet_feed.rs:571](../../crates/tacsim/src/port_fleet_feed.rs#L571),
+  [ship.rs:1678](../../crates/tacsim/src/port/ship.rs#L1678),
+  [coop.rs:661](../../crates/tacsim/src/port/coop.rs#L661),
+  [orders.rs:1583](../../crates/tacsim/src/port/orders.rs#L1583),
+  [voyage.rs:3906](../../crates/tacsim/src/port/voyage.rs#L3906)
+
+- **B-506. Berth arrears read 0 cr on a ship that has left the port, on an organization's ship,
+  and for crew and staff.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) A captain's
+  account runs dry at Ceres and unpaid berth days become a debt. They undock, or dock at Stickney,
+  and the feed says `0 cr`, though the debt stands. The feed looks only under the port where the
+  ship lies now, and sends a fixed 0 for a ship that is not docked. It also asks only for debts in
+  the reader's own name. An organization's ship owes in the organization's name, so its officer
+  reads 0 cr. So do crew and staff, whoever owes. `+debts` lists a captain's own berth debts from
+  anywhere and can pay them. Organizations that the port exempts owe nothing, so 0 is right for
+  them. Checked by reading. **Fix:** Find the debtor as `berths_wanted` does, the active charterer
+  or else the title holder. Add up every berth debt of theirs that names this hull, as
+  `collect_lien` does, and send a row for each port and a total. Send null when the reader may not
+  see the debtor's debts.
+  [port_fleet_feed.rs:554](../../crates/tacsim/src/port_fleet_feed.rs#L554),
+  [port_fleet_feed.rs:562](../../crates/tacsim/src/port_fleet_feed.rs#L562),
+  [berth.rs:238](../../crates/tacsim/src/port/berth.rs#L238),
+  [berth.rs:381](../../crates/tacsim/src/port/berth.rs#L381),
+  [retrieval.rs:1340](../../crates/tacsim/src/surface/retrieval.rs#L1340)
+
+- **B-507. Crew, and a ship's next captain, can read another captain's passenger bookings and
+  fares.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Bob holds a bridge station on
+  Alice's ship. When Bob stands aboard, or names the ship by `hull_id`, the `passengers` list has
+  Alice's bookings with the fare, contract number and deadline. A captain who later charters the
+  ship can ask for completed passengers and see what Alice's last travelers paid. `+passage` lists
+  only the captain's own bookings, and tells anyone else who asks a traveler "I already have
+  arrangements for this journey." The contract itself is visible to its parties only. The feed keeps
+  a booking when the reader is its captain or when its ship is in their list. Only the latest
+  booking of each traveler is kept, so this is not a full history. Checked by reading. **Fix:** Keep
+  only bookings whose captain is the actor. If crew should know who is aboard, send them the name,
+  destination and phase of live bookings, with no fare, contract or finished trips. The PR states
+  the wider rule on purpose, so it needs a ruling.
+  [port_fleet_feed.rs:587](../../crates/tacsim/src/port_fleet_feed.rs#L587),
+  [commands.rs:425](../../crates/tacsim/src/port/passenger/commands.rs#L425),
+  [commands.rs:353](../../crates/tacsim/src/port/passenger/commands.rs#L353),
+  [economy.rs:271](../../crates/tacsim/src/port/passenger/economy.rs#L271)
+
+- **B-508. Crew status can put a player at a port while they are riding a carrier in a running
+  field.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Alice was set down at Ceres
+  last week, so the stored crew record says Ceres. Alice now rides a carrier in a live field.
+  `+sortie/condition` says "aboard the carrier" and gives its number. The feed says location `port`,
+  `ceres`. The command reads the place through `crew_location`, which puts a running field's own
+  list of people aboard ahead of the stored record, unless the player is in custody. The feed reads
+  the stored record directly. That record is not cleared when a player recovers, and boarding a
+  carrier does not change it. Its place changes only at a later event, such as a check-in, a capture
+  or an extraction. Way round: type `+sortie/condition`. Checked by reading. **Fix:** Take the place
+  from `crew::crew_location(w, actor)`, and fall back to `rec.location` as `status_line` does.
+  [port_fleet_feed.rs:379](../../crates/tacsim/src/port_fleet_feed.rs#L379),
+  [crew.rs:520](../../crates/tacsim/src/field/crew.rs#L520),
+  [crew.rs:2299](../../crates/tacsim/src/field/crew.rs#L2299)
+
+- **B-509. The feed shows no extraction for captives and released passengers who may ask for one.**
+  ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Alice has been held past the captivity
+  bound, so `+sortie/extract` is now the way out. The feed sends `extractable_unit_id` as null and
+  does not say when the bound falls, so a client would hide or disable the button. A passenger
+  released aboard someone else's ship gets the same null. The field copies `extractable()`, which
+  covers only stranded and incapacitated characters. The command also accepts a captive past the
+  bound and a released passenger, through `may_extract`. In reverse, a stranded pilot whose
+  extraction is already coming still gets a unit id, and the command answers that it is on its way.
+  The `extraction` block in the same frame does show that one. Way round: type the command. Checked
+  by reading. **Fix:** Send `may_extract`, a short reason and the IC time of the captivity bound.
+  Work them out in one helper beside `may_extract` in `field/crew.rs` that covers the gate, a
+  pending extraction and the place, and have `extract_cmd` call it too.
+  [port_fleet_feed.rs:468](../../crates/tacsim/src/port_fleet_feed.rs#L468),
+  [crew.rs:299](../../crates/tacsim/src/field/crew.rs#L299),
+  [crew.rs:421](../../crates/tacsim/src/field/crew.rs#L421),
+  [crew.rs:399](../../crates/tacsim/src/field/crew.rs#L399),
+  [crew.rs:1791](../../crates/tacsim/src/field/crew.rs#L1791)
+
+- **B-510. A pilot allowed to fly an organization's ship is labeled crew, and she drops off their
+  list when they board another ship.** ([#2367](https://github.com/conclavio/rustmush/pull/2367))
+  Bob holds only `unit.deploy` on a House ship, so they may plan and undock her but not trade her
+  hold. The feed gives Bob's standing as `crew`. When Bob takes a station on a friend's ship, the
+  House ship leaves Bob's list. As a visitor there Bob sees no ships at all. She also drops off at a
+  port where a ship they may trade from is docked. `+ship` still prints her from anywhere. The list
+  is the active hull plus `trade_hulls`, which leaves out ships whose hold they may not trade. The
+  hull from `helm_of` gets in only as the active hull, when Bob is aboard no ship and no ship they
+  may trade from is docked where they stand. The standing word is worked out from the same trade
+  list. Way round: ask for her by `hull_id`. Checked by reading. **Fix:** Add the hull from
+  `helm_of` to the collected list. In `standing_for_hull`, read the `Standing` from `helm_of` before
+  falling back to `crew`, which also mends `port.trade`. Send `may_trade_hold` as its own flag.
+  [port_fleet_feed.rs:496](../../crates/tacsim/src/port_fleet_feed.rs#L496),
+  [ship.rs:1653](../../crates/tacsim/src/port/ship.rs#L1653),
+  [coop.rs:729](../../crates/tacsim/src/port/coop.rs#L729),
+  [owned.rs:444](../../crates/tacsim/src/port/owned.rs#L444),
+  [coop.rs:699](../../crates/tacsim/src/port/coop.rs#L699)
+
+- **B-511. The fleet feed refuses the hull id that it sends out itself.**
+  ([#2367](https://github.com/conclavio/rustmush/pull/2367)) A client reads a ship's `hull_id` as
+  `"#901"` and asks for that ship with `{"hull_id":"#901"}`. The answer is "Invalid port fleet
+  query." with no hint. Every object id in the frame is written as text with a leading `#`, but the
+  query accepts only a bare number, and any type mismatch gives the same general refusal. The
+  network feed takes and sends its faction and region ids as numbers, so the two feeds disagree. The
+  feed's own test passes the number 42 and never sends back an id from a frame. Way round: strip the
+  `#` and send a number. Run live: the id from a fresh frame was refused. **Fix:** Accept a number
+  or a `#901` string with a small deserializer. `ObjId::from_str` reads the string form but requires
+  the `#`, so handle the bare number separately. Test that an id from the frame works as a query.
+  [port_fleet_feed.rs:66](../../crates/tacsim/src/port_fleet_feed.rs#L66),
+  [port_fleet_feed.rs:565](../../crates/tacsim/src/port_fleet_feed.rs#L565),
+  [client_sync.rs:1791](../../crates/tacsim/src/client_sync.rs#L1791),
+  [obj.rs:44](../../crates/mush-core/src/obj.rs#L44)
+
+**Rigs, claims, salvage and tickets, `port.operations` (3)**
+
+- **B-512. A pilot who owns their rigs is told they have none.**
+  ([#2368](https://github.com/conclavio/rustmush/pull/2368)) A player has a rig they own, built at a
+  yard, in the bay of the ship they fly or out on a site. The feed's `rigs` list is empty. `+tv`
+  shows the rig with its place, charge, hopper and act. The feed reads only stored lease records. An
+  owned rig never has one: the server builds its row on each read, and `+tv` and the rig commands
+  add those rows. A rig that somebody else leased into the player's ship is missing too, but the PR
+  limits the list to the actor's own leases. Way round: `+tv`. Checked by reading. **Fix:** Add
+  `owned::title_views_for(w, actor)` to the stored leases, as `leased_rigs` does. Mark each row
+  leased or owned, so that clients do not draw the owned row's zero fee and endless term. Decide
+  whether other lessees' rigs on the player's own ship belong in the list.
+  [port_operations_feed.rs:343](../../crates/tacsim/src/port_operations_feed.rs#L343),
+  [owned.rs:633](../../crates/tacsim/src/port/owned.rs#L633),
+  [act.rs:448](../../crates/tacsim/src/surface/act.rs#L448),
+  [tv.rs:1578](../../crates/tacsim/src/port/tv.rs#L1578)
+
+- **B-513. A hull the player has under tow in space never appears in their salvage custody.**
+  ([#2368](https://github.com/conclavio/rustmush/pull/2368)) A pilot hard-docks to a derelict in
+  space, runs `+helm/tow`, and now holds custody of it. `+salvage` lists it. When somebody answers
+  for the title, the tow files the claim at once, so the row shows a contract and a running contest
+  window. The feed's `salvage.custody` is empty. The feed walks only the site records, but a space
+  tow is kept in a separate book that `+salvage` reads as well. The PR says the list holds the hulls
+  the actor holds. Way round: `+salvage`. Checked by reading. **Fix:** Build the list from
+  `custody_rows`, the source `+salvage` uses, made to work from the feed's read context, then filter
+  on the holder. Mark a space row as in space. Do not copy the command's fallback, which files it
+  under the Freeport.
+  [port_operations_feed.rs:546](../../crates/tacsim/src/port_operations_feed.rs#L546),
+  [claim.rs:1898](../../crates/tacsim/src/surface/claim.rs#L1898),
+  [commands.rs:7241](../../crates/tacsim/src/space/commands.rs#L7241),
+  [commands.rs:7261](../../crates/tacsim/src/space/commands.rs#L7261)
+
+- **B-514. A player whose own hull is claimed as salvage gets no sign of it in the feed, and the
+  custodian cannot see when the contest window closes.**
+  ([#2368](https://github.com/conclavio/rustmush/pull/2368)) B recovers A's wreck and files a claim.
+  The hull becomes B's title unless the claim is defeated in time. `+salvage` shows A the row with
+  their role, the contract, the real time left and the number of contests. It also shows it to the
+  landholder, evidence holders and anyone told. A's feed has nothing, because it keeps only rows the
+  actor holds. B sees "filed" and a contract number, with no window, paused flag or contest count.
+  The PR states the holder-only scope, so this is a design gap. IC mail tells the title holder and
+  the landholder when the claim is filed, and `+salvage` still lists it. Checked by reading.
+  **Fix:** Add the claims the actor stands in, with their roles, by sharing the test in `list_cmd`.
+  Give each filed row the window's end from `effective_window`, a paused flag and the contest count,
+  and say that the clock is real seconds.
+  [port_operations_feed.rs:546](../../crates/tacsim/src/port_operations_feed.rs#L546),
+  [port_operations_feed.rs:449](../../crates/tacsim/src/port_operations_feed.rs#L449),
+  [claim.rs:2626](../../crates/tacsim/src/surface/claim.rs#L2626),
+  [claim.rs:2646](../../crates/tacsim/src/surface/claim.rs#L2646),
+  [claim.rs:2689](../../crates/tacsim/src/surface/claim.rs#L2689)
+
+**Relays, orders and factions, `port.network` (10)**
+
+- **B-515. Mail and channel copies are listed among a player's orders with nothing to tell them
+  apart, and they can push the real orders off the list.**
+  ([#2370](https://github.com/conclavio/rustmush/pull/2370)) A letter on its way to a player can
+  show as an incoming `delivered` row. If a client offers to acknowledge it, `+orders/ack` answers
+  "No such traffic." The automatic receipt for a letter shows as an `outgoing` row that the
+  addressee never sent. The feed sends no `kind`, so a client cannot sort these out. The list also
+  stops at 32 rows without saying so. A squad leader with two orders that have arrived but are not
+  acknowledged speaks on a full 32-member channel, and the copies push both orders off. `+orders`
+  drops mail and channel traffic before its own cap of 32 and then prints how many rows it left out.
+  The extra rows last only while the traffic is in transit. Checked by reading. **Fix:** Filter out
+  envelopes with a `dispatch_ref()` before the cap, as `+orders` does. Add a `kind` field and a
+  count of the rows left out.
+  [port_network_feed.rs:346](../../crates/tacsim/src/port_network_feed.rs#L346),
+  [port_network_feed.rs:319](../../crates/tacsim/src/port_network_feed.rs#L319),
+  [commands.rs:657](../../crates/mush-propagation/src/commands.rs#L657),
+  [commands.rs:743](../../crates/mush-propagation/src/commands.rs#L743),
+  [transit.rs:151](../../crates/mush-mail/src/transit.rs#L151)
+
+- **B-516. An order drops off the recipient's list once their acknowledgement reaches the sender,
+  although they are still under it.** ([#2370](https://github.com/conclavio/rustmush/pull/2370)) Bob
+  receives an order and types `+orders/ack`. When the acknowledgement reaches the sender, the order
+  becomes Acknowledged. The feed calls that finished for Bob and drops the row by default, so a
+  panel shows no order at all. The rules still count an acknowledged order as standing, and
+  `+orders` lists it and prints a "Standing order" line. Asking with `include_terminal_envelopes`
+  brings the row back, but marked as finished. Orders that a newer one replaced cannot be fetched at
+  all, while `+orders` shows them. Checked by reading. **Fix:** For the recipient, keep Acknowledged
+  rows as live while the order stands, and add a `standing` flag from `pass::standing_orders`.
+  Include Superseded rows when finished rows are asked for.
+  [port_network_feed.rs:294](../../crates/tacsim/src/port_network_feed.rs#L294),
+  [port_network_feed.rs:300](../../crates/tacsim/src/port_network_feed.rs#L300),
+  [pass.rs:666](../../crates/mush-propagation/src/pass.rs#L666),
+  [commands.rs:673](../../crates/mush-propagation/src/commands.rs#L673)
+
+- **B-517. The feed names the sender of an order where `+orders` says "an unidentified sender".**
+  ([#2370](https://github.com/conclavio/rustmush/pull/2370)) Someone in the same room gives Bob an
+  order and then leaves. Bob can no longer address them, because they are in another place and are
+  not one of Bob's units. `+orders` now shows the order as "from an unidentified sender". The feed
+  gives `issuer_name` and `issuer_id` for the same order. The command passes every sender through
+  `attribution`, which gives a name only when `may_address` allows it, and the fallback is
+  documented as "Never a name, never a dbref". The feed looks up the name with no check. The test
+  runs when the list is read, so an ordinary move by either person is enough. Checked by reading.
+  **Fix:** Export the `may_address` and `attribution` rule from `mush-propagation` in a form that
+  takes `&World`, and use it here. When it refuses, send null for both the name and the id.
+  [port_network_feed.rs:324](../../crates/tacsim/src/port_network_feed.rs#L324),
+  [port_network_feed.rs:323](../../crates/tacsim/src/port_network_feed.rs#L323),
+  [commands.rs:443](../../crates/mush-propagation/src/commands.rs#L443),
+  [commands.rs:399](../../crates/mush-propagation/src/commands.rs#L399),
+  [commands.rs:235](../../crates/mush-propagation/src/commands.rs#L235)
+
+- **B-518. The feed shows that an order arrived but not what it says.**
+  ([#2370](https://github.com/conclavio/rustmush/pull/2370)) Bob opens a panel built on the feed
+  with one delivered order. It can show who sent it, its revision number and its time, but not what
+  Bob was told to do. The row has no order text and no contact for a report, and the frame has no
+  list of standing orders. `+orders` prints the text to both the sender and the recipient, and
+  prints each standing order with its text. The PR says the feed ends scraping of `+order`, but a
+  client must still read the printed output for the one thing that matters. Workaround: use
+  `+orders`. Checked by reading. **Fix:** Send the order text to the sender always, and to the
+  recipient on the rows they may already see. Add the contact id for reports and a standing flag
+  from `pass::standing_orders`.
+  [port_network_feed.rs:319](../../crates/tacsim/src/port_network_feed.rs#L319),
+  [commands.rs:230](../../crates/mush-propagation/src/commands.rs#L230),
+  [commands.rs:182](../../crates/mush-propagation/src/commands.rs#L182),
+  [commands.rs:700](../../crates/mush-propagation/src/commands.rs#L700)
+
+- **B-519. A faction's officers are not shown their own faction's covert holdings, so a region
+  they hold looks unclaimed.** ([#2370](https://github.com/conclavio/rustmush/pull/2370)) A faction
+  holds a region covertly. One of its officers runs `+territory` or `+faction <name>` and sees the
+  hold. In the feed the same region has an empty `control` list, which a client would draw as
+  unclaimed. Both commands keep a record when `visibility_passes` allows it or when the viewer is an
+  officer of the holder. The feed uses `visibility_passes` alone, and that returns false for a
+  covert record to everyone but staff. The PR's own test asserts the wrong rule: its Alice is level
+  2, which is officer level by default, and it expects the covert hold to be missing. Workaround:
+  `+territory`. Checked by reading. **Fix:** Add `|| state.is_officer(actor, rec.faction)` to the
+  test in `build_control_json`, and correct the unit test so that an officer sees the covert hold
+  and an ordinary member does not.
+  [port_network_feed.rs:428](../../crates/tacsim/src/port_network_feed.rs#L428),
+  [port_network_feed.rs:790](../../crates/tacsim/src/port_network_feed.rs#L790),
+  [commands.rs:1642](../../crates/mush-faction/src/commands.rs#L1642),
+  [commands.rs:1572](../../crates/mush-faction/src/commands.rs#L1572),
+  [data.rs:644](../../crates/mush-faction/src/data.rs#L644)
+
+- **B-520. A relay link reads as usable while the player's service on it is suspended.**
+  ([#2370](https://github.com/conclavio/rustmush/pull/2370)) A player whose relay service is
+  suspended pulls the feed. This can follow an operator's restriction, missed subscription payments,
+  or a permanent sanction for destroying a relay. Every public link still says `can_use: true`, but
+  the router keeps their traffic off the suspended links. `can_use` tests only the right of
+  carriage, and that is true for everyone on a public link. The router's `allowed_as` also requires
+  that service is not suspended. The feed sends no service status, class or reason, so a client
+  cannot tell. A throttled player also cannot see their lower class. `+relay` prints the class and
+  service status for each link, and `+relay/status` gives the reasons. Checked by reading. **Fix:**
+  Set `can_use` to false when `service::status_as` returns Suspended. Send the service status, the
+  player's class and a short reason for each link, from the same calls that `board` makes. Add the
+  schedule's aging figure, which `+relay` also prints.
+  [port_network_feed.rs:185](../../crates/tacsim/src/port_network_feed.rs#L185),
+  [access.rs:148](../../crates/mush-propagation/src/access.rs#L148),
+  [service.rs:568](../../crates/mush-propagation/src/service.rs#L568),
+  [service.rs:689](../../crates/mush-propagation/src/service.rs#L689)
+
+- **B-521. When a player's right to speak for an organization lapses, the feed says they speak
+  personally, but every send is refused.**
+  ([#2370](https://github.com/conclavio/rustmush/pull/2370)) A player chose `+relay/represent org:4`
+  and later loses the `relay.speak` right. The feed sends `representation: null` and `can_use: true`
+  on the public links, which reads as ordinary personal service. In fact `+order`, mail and
+  in-character channel lines are all refused with "Communication representation is no longer
+  authorized; select personal or obtain relay.speak authority." The feed turns that error into "no
+  organization" and drops it. `+relay/represent` still names the stored organization, and
+  `+relay/status` returns the error. Workaround: `+relay/represent personal`. This applies when
+  relay routing is on, as it is in the shipped setup. Checked by reading. **Fix:** Match on the
+  result of `access::selected`. On an error, send the stored organization id with `valid: false` and
+  the refusal text, and set `can_use` to false on every link.
+  [port_network_feed.rs:204](../../crates/tacsim/src/port_network_feed.rs#L204),
+  [access.rs:72](../../crates/mush-propagation/src/access.rs#L72),
+  [commands.rs:517](../../crates/mush-propagation/src/commands.rs#L517),
+  [communication.rs:31](../../crates/mush-core/src/communication.rs#L31)
+
+- **B-522. A player given use of a private relay link, but not the right to know of it, is told
+  its name.** ([#2370](https://github.com/conclavio/rustmush/pull/2370)) An operator runs
+  `+relay/access independent/#<Bob>=use`, so Bob's traffic may cross the link without Bob being told
+  it exists. The feed leaves the link out of `pairs`, but its `private_grants` list shows
+  `independent` with the right `use`. The grants loop checks only that the grant names Bob, or an
+  organization Bob currently represents, and never asks whether they may discover the link. The help
+  says that a private link without discovery rights gives the same reply as an unknown one, and a
+  server test holds `+relay/schedule` to that. The PR says such links are completely omitted. A
+  grant for a link that is no longer installed is listed as well. Checked by reading. **Fix:** Skip
+  a grant when its link is not in the registry or when `access::discoverable` refuses it to the
+  player. Both checks are needed, because a leftover discover grant still passes the second.
+  [port_network_feed.rs:236](../../crates/tacsim/src/port_network_feed.rs#L236),
+  [port_network_feed.rs:245](../../crates/tacsim/src/port_network_feed.rs#L245),
+  [access.rs:136](../../crates/mush-propagation/src/access.rs#L136),
+  [relay_registry.rs:5876](../../crates/mush-server/tests/split_boundary/relay_registry.rs#L5876)
+
+- **B-523. Any player can see which end of a relay link is unpowered, unstaffed or damaged, and
+  which room it stands in.** ([#2370](https://github.com/conclavio/rustmush/pull/2370)) One end of a
+  public relay link loses power. `+relay` tells a player only that the link is Degraded, with its
+  class, service and schedule. The feed also says which end it is, whether it is enabled, powered,
+  staffed, damaged or destroyed, its node id, its operator and the object number of its room. For a
+  ship-mounted link opened to public carriage, that room is aboard the ship. Today only the staff
+  command `@relay` prints these, and it refuses everyone but simulation staff before it reads the
+  name. The feed also sends the registry revision, which goes up when a hidden private link is
+  installed, so a watcher can tell that something changed. The PR promises only per-link state. Run
+  live: an ordinary pilot's frame held these flags, node ids and room numbers for public links.
+  **Fix:** Send players the link state and, if wanted, a label for each end. Send the condition
+  flags, node ids, room and registry revision only to staff or to holders of `relay.inspect` on that
+  link.
+  [port_network_feed.rs:168](../../crates/tacsim/src/port_network_feed.rs#L168),
+  [port_network_feed.rs:171](../../crates/tacsim/src/port_network_feed.rs#L171),
+  [port_network_feed.rs:261](../../crates/tacsim/src/port_network_feed.rs#L261),
+  [relay.rs:388](../../crates/mush-sim/src/relay.rs#L388),
+  [service.rs:696](../../crates/mush-propagation/src/service.rs#L696)
+
+- **B-524. Every player's faction rows carry staff-only facts: the organization behind a faction and
+  the strength of each hold.** ([#2370](https://github.com/conclavio/rustmush/pull/2370)) Staff bind
+  a public faction to a hidden organization with `@faction/org`. Every player's frame then carries
+  that organization's number in `org_id`, so they learn that a backer exists and which id it has.
+  `+faction` never mentions a backer, and its money lines show nothing at all to a viewer without
+  the right, by design. Each public hold also carries its `strength`, which `+territory` and
+  `+faction` leave out. Only staff `@faction/show` prints either figure. A relay operator's name is
+  sent without a hidden check too, though that matters only if staff mark an operator hidden. The
+  same file does check hidden organizations for stances. Run live for `strength`, which an ordinary
+  pilot's frame held. The hidden organization was read only. **Fix:** Send `org_id` and `strength`
+  only to staff, unless the owner rules that strength is public. For relay operators, use the rule
+  in `render_principal` in `mush-economy`: a hidden organization shows only to staff, members and
+  grantees.
+  [port_network_feed.rs:394](../../crates/tacsim/src/port_network_feed.rs#L394),
+  [port_network_feed.rs:448](../../crates/tacsim/src/port_network_feed.rs#L448),
+  [port_network_feed.rs:170](../../crates/tacsim/src/port_network_feed.rs#L170),
+  [commands.rs:1102](../../crates/mush-faction/src/commands.rs#L1102),
+  [commands.rs:1148](../../crates/mush-faction/src/commands.rs#L1148)
+
+### 10.3 P3
+
+**Works and yards, `port.industry` (7)**
+
+- **B-525. The feed marks a fee as risen on orders already running, finished or closed, where a
+  rise changes nothing.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) A player's
+  order is running when the facility's owner raises the margin. From then on the order shows
+  `fee_risen` true, and so does every finished or closed order there that was booked at a lower fee.
+  A client could read this as a warning that the works will cancel the order. It will not: the
+  server makes that test only while the order is a draft, before it takes the fee. An order booked
+  with no fee also reads as risen once the facility has one. Checked by reading. **Fix:** Send
+  `fee_risen` only while the order is open and its work order is a draft, and false or null
+  otherwise. In that phase also send the live fee, because a fee that has fallen is charged at the
+  lower figure.
+  [port_industry_feed.rs:270](../../crates/tacsim/src/port_industry_feed.rs#L270),
+  [works.rs:2610](../../crates/tacsim/src/port/works.rs#L2610),
+  [works.rs:423](../../crates/tacsim/src/port/works.rs#L423)
+
+- **B-526. A canceled or failed order is shown with all its work done, and a collected order keeps
+  a running storage countdown.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) A player
+  asks for closed orders. One that was canceled before any work started comes back as "canceled"
+  with 48 of 48 work units, so a progress bar reads 100%. While the same order was still open and
+  waiting to return its bill, it read 0. The feed reports full progress for every closed order,
+  whatever closed it. Separately, a collected order still counts down its free storage until 28 IC
+  days after it was finished, although nothing is stored. Both show only when closed orders are
+  asked for. Checked by reading. **Fix:** Report full progress only for collected and seized orders.
+  For canceled and failed ones, use the work order's schedule if it can be read, or null. Send the
+  storage countdown only while the order is open and is not a house order.
+  [port_industry_feed.rs:296](../../crates/tacsim/src/port_industry_feed.rs#L296),
+  [port_industry_feed.rs:342](../../crates/tacsim/src/port_industry_feed.rs#L342),
+  [port_industry_feed.rs:356](../../crates/tacsim/src/port_industry_feed.rs#L356)
+
+- **B-527. The feed offers Cancel while an order is still being drafted, and withholds it while a
+  delivery settles, though the server does the opposite.**
+  ([#2365](https://github.com/conclavio/rustmush/pull/2365)) Just after booking, the feed says
+  "booked" and `can_cancel` true. The command answers "That order is still being drafted; try again
+  shortly." While a delivery settles, the feed says `can_cancel` false, but `+works/cancel` never
+  checks for that and accepts. An order whose work record cannot be read also shows as "booked" with
+  `can_cancel` true, and the command answers "You have no such order here." The first two last only
+  a short time, and trying again works. Checked by reading. **Fix:** Give the feed a drafting phase
+  and an unknown phase, both with `can_cancel` false. Then share one read-only cancel gate between
+  `cancel` and the feed, and decide there whether a settling delivery blocks a cancel.
+  [port_industry_feed.rs:353](../../crates/tacsim/src/port_industry_feed.rs#L353),
+  [port_industry_feed.rs:373](../../crates/tacsim/src/port_industry_feed.rs#L373),
+  [port_industry_feed.rs:376](../../crates/tacsim/src/port_industry_feed.rs#L376),
+  [works.rs:2348](../../crates/tacsim/src/port/works.rs#L2348),
+  [works.rs:2351](../../crates/tacsim/src/port/works.rs#L2351)
+
+- **B-528. Repair lines for work in a carrier's bay show half the real time, and a labor cost that
+  is not charged away from port.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) A
+  small ship is under repair in a carrier's bay. The times on the feed's job lines add up to half
+  the order's own start-to-finish time, because a carrier's bay takes twice as long and the feed
+  copies the workshop's figure. Away from port the lines also list a labor cost, although the
+  order's fee is 0 and `+bay` prints "no fee". The block is called `active_order`, but it keeps the
+  last finished or canceled order, with its status. An ordinary docked ship is always in the
+  workshop class, so few ships show this today. Rigs would, once B-489 is fixed. Checked by reading.
+  **Fix:** Send each line's time through `BayQuote::secs` with the order's class, as `+bay` does.
+  Send null money, or a fee-charged flag, when the order has no contract. Rename the block
+  `last_order`, or send it only while the order is open.
+  [port_industry_feed.rs:480](../../crates/tacsim/src/port_industry_feed.rs#L480),
+  [port_industry_feed.rs:478](../../crates/tacsim/src/port_industry_feed.rs#L478),
+  [port_industry_feed.rs:461](../../crates/tacsim/src/port_industry_feed.rs#L461),
+  [jobs.rs:244](../../crates/tacsim/src/port/bay_work/jobs.rs#L244),
+  [command.rs:476](../../crates/tacsim/src/port/bay_work/command.rs#L476)
+
+- **B-529. The feed's damage summary is empty for a ship that has lost armor or has jammed or
+  destroyed parts.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) A ship comes home
+  with armor shot off and a jammed mount, but its internal structure is whole. The feed's bay block
+  sends `damage_summary` null, which a client would draw as undamaged. `+bay ship` on the same ship
+  lists the armor and unjam jobs with prices. The feed borrows the damage line from `+ship`, which
+  reads only each section's internals. The frame has no quote and no needs-repair flag to correct
+  it. Way round: `+bay`. Checked by reading. **Fix:** Send a needs-repair flag from
+  `needs_repair_here`, and the jobs from `quote_here`. Both already take only `&World`. If the
+  summary stays as it is, rename it `structure_damage`.
+  [port_industry_feed.rs:441](../../crates/tacsim/src/port_industry_feed.rs#L441),
+  [ship.rs:840](../../crates/tacsim/src/port/ship.rs#L840),
+  [mod.rs:894](../../crates/tacsim/src/port/bay_work/mod.rs#L894),
+  [mod.rs:919](../../crates/tacsim/src/port/bay_work/mod.rs#L919)
+
+- **B-530. The feed leaves the port id empty at the eleven ports with no works or yard, although
+  it names the port.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) A player stands at
+  Aitken Highport on Luna. The frame has the venue and the port's name, but `port_id` is null. A
+  client that keys on `port_id` would treat the player as not in a port. The feed takes the id only
+  from a works or yard in the port. Of the thirteen ports in the shipped lane file, only Ceres and
+  Stickney have them. `venue` still identifies the port. Checked by reading the code and the lane
+  file. **Fix:** Take `port_id` from the port whose rooms hold the player, the same lookup that
+  gives `venue`. Then send `shop_bale` only where the port has a workshop, because
+  `TacsimStore::shop_bale` returns an empty bale for any port id.
+  [port_industry_feed.rs:582](../../crates/tacsim/src/port_industry_feed.rs#L582),
+  [port_industry_feed.rs:644](../../crates/tacsim/src/port_industry_feed.rs#L644),
+  [market.rs:534](../../crates/tacsim/src/port/market.rs#L534),
+  [store.rs:886](../../crates/tacsim/src/store.rs#L886)
+
+- **B-531. The feed prices one run only, so a client that multiplies it shows a wrong fee and
+  wrong days for a batch.** ([#2365](https://github.com/conclavio/rustmush/pull/2365)) One run of
+  metals is sent as 1 IC day and 89 cr. For 10 runs a client that multiplies gets 10 IC days and 890
+  cr, but `+works/quote metals 10` says 1 IC day and 882 cr. The server multiplies the work first
+  and then rounds up. The feed rounds for one run and does not send the facility's margin, so the
+  batch fee cannot be worked out exactly. It also sends `daily_cost`, the operator's running cost,
+  which the PR calls a daily fee rate. No customer pays it. Way round: `+works/quote`. The fees were
+  recomputed from the shipped terms; the rest was read. **Fix:** Take an optional recipe and
+  quantity in the query and answer with the figures `quote` works out, through one shared function.
+  Label `daily_cost` as the operator's running cost, or drop it.
+  [port_industry_feed.rs:169](../../crates/tacsim/src/port_industry_feed.rs#L169),
+  [port_industry_feed.rs:200](../../crates/tacsim/src/port_industry_feed.rs#L200),
+  [port_industry_feed.rs:224](../../crates/tacsim/src/port_industry_feed.rs#L224),
+  [works.rs:1231](../../crates/tacsim/src/port/works.rs#L1231),
+  [cost.rs:142](../../crates/mush-industry/src/cost.rs#L142)
+
+**Money and the market, `port.finance` (7)**
+
+- **B-500. The latest price in the history can be weeks old, and nothing says that nobody posts it
+  now.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A house stopped bidding for a
+  good three game weeks ago, but its selling price is still recorded each week. The panel's
+  `latest_bid_minor` gives the old bid, and `bid_delta_minor` ends at the same old point.
+  `+market/history` prints "bid none" for those weeks. The server looks back to the last week that
+  has a bid and returns that week's number, and the feed throws the number away. It also sends
+  neither the current week number nor the length of a week, so a client cannot date any row. The
+  weekly rows are in the same block, so a careful client can see that the newest one has no bid.
+  Checked by reading. **Fix:** Send null when the newest row has no price on that side, or send the
+  week of each latest price. Also send the current period and its length from `period_of` and
+  `PERIOD_IC_SECS`.
+  [port_finance_feed.rs:420](../../crates/tacsim/src/port_finance_feed.rs#L420),
+  [port_finance_feed.rs:365](../../crates/tacsim/src/port_finance_feed.rs#L365),
+  [history.rs:135](../../crates/mush-market/src/history.rs#L135),
+  [price.rs:793](../../crates/tacsim/src/port/price.rs#L793)
+
+- **B-532. The Co-op status says active for a charter that is disputed or no longer in force.**
+  ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A pilot's lease is disputed, or it has
+  ended and the enrollment record has not caught up. The panel says `active`, while
+  `+coop/statement` says "Charter: not in force." and `+coop/buyout` refuses. The feed copies the
+  status in the enrollment record, but the rule is that the lease decides. An enrollment that cannot
+  be read, and an alt of an account that is already enrolled, both get `coop: null`, the same as a
+  pilot who never joined. `+coop` tells all three apart. A client can match `lease_contract_id` to
+  the contract list, which does show a disputed lease. Checked by reading. **Fix:** Add `in_force`,
+  true when `live_charter` returns a contract that matches the enrollment's lease, as
+  `statement_lines` does. Send a separate state for books that cannot be read.
+  [port_finance_feed.rs:244](../../crates/tacsim/src/port_finance_feed.rs#L244),
+  [port_finance_feed.rs:584](../../crates/tacsim/src/port_finance_feed.rs#L584),
+  [coop.rs:1363](../../crates/tacsim/src/port/coop.rs#L1363),
+  [buyout.rs:363](../../crates/tacsim/src/port/buyout.rs#L363)
+
+- **B-533. A contract set to staff visibility disappears from the panels of the people who signed
+  it.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) An issuer sets a draft contract
+  to staff visibility and offers it. Two players accept, and their money is held. Neither of them
+  sees the contract in the panel, but `@contract/list` still lists it for both of them and
+  `@contract/show` gives them the full terms. The feed drops staff-only contracts for every reader
+  who is not staff before it checks who the parties are. The rule that owns this,
+  `may_view_contract`, lets any party see their own contract. The pull request describes the
+  exclusion as intended, so it is a deliberate choice that conflicts with that rule. It should be
+  rare. Checked by reading. **Fix:** Drop the extra staff test and keep the party test. A party
+  always passes `may_view_contract`, so nothing new is shown to anyone else.
+  [port_finance_feed.rs:333](../../crates/tacsim/src/port_finance_feed.rs#L333),
+  [contract_live.rs:151](../../crates/mush-economy/src/contract_live.rs#L151),
+  [contract_live.rs:5048](../../crates/mush-economy/src/contract_live.rs#L5048),
+  [contract_live.rs:1689](../../crates/mush-economy/src/contract_live.rs#L1689)
+
+- **B-534. Asking for a good by the name that the text commands use returns an empty market
+  instead of an error.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A client asks
+  for `tacsim:metals`, the form that `+market/history` and `+market/depth` require. The query
+  succeeds with no price history and no order book, which reads as a good that nobody trades. A
+  misspelled code does the same. The feed compares the word with the bare code only, and its check
+  covers length and control characters, not whether the good exists. The lists are also empty when
+  the player is not at a market, although `venue` is null then. A client that reuses the bare codes
+  from the feed's own rows is not affected. Checked by reading. **Fix:** Accept the `ruleset:code`
+  form as well, and refuse a good that the catalog does not know.
+  [port_finance_feed.rs:93](../../crates/tacsim/src/port_finance_feed.rs#L93),
+  [port_finance_feed.rs:391](../../crates/tacsim/src/port_finance_feed.rs#L391),
+  [port_finance_feed.rs:469](../../crates/tacsim/src/port_finance_feed.rs#L469),
+  [history.rs:288](../../crates/mush-market/src/history.rs#L288)
+
+- **B-535. Aboard ship the finance panel has no prices for any port, although the text commands
+  answer for a named market from anywhere.**
+  ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A captain under way to Stickney opens
+  the finance panel to compare prices, and both market lists are empty. Sitting aboard a docked ship
+  gives the same result. `+market/history` and `+market/depth` both take `market=<venue>` and answer
+  from the same seat. The feed takes the market only from the room the player stands in, and it
+  refuses an unknown field, so a client cannot name one. The pull request says that the lists are
+  for the player's own venue, so the scope is deliberate. The frame does send `venue: null`, so a
+  client can tell why the lists are empty. Checked by reading. **Fix:** Keep the feed to the
+  player's own venue. Q-53-10 rules that the daily bulletin is the only remote view of another
+  port's prices, and `port.trade` already sends it as `market_bulletins`. Point the client there.
+  Ask the owner before adding a `venue` parameter for the weekly history.
+  [port_finance_feed.rs:68](../../crates/tacsim/src/port_finance_feed.rs#L68),
+  [port_finance_feed.rs:381](../../crates/tacsim/src/port_finance_feed.rs#L381),
+  [client_sync.rs:2050](../../crates/tacsim/src/client_sync.rs#L2050),
+  [history.rs:285](../../crates/mush-market/src/history.rs#L285),
+  [commands.rs:590](../../crates/mush-market/src/commands.rs#L590)
+
+- **B-536. The contract list does not say whether the player has accepted, who the other side is
+  or how much money is involved.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) Two
+  offered contracts each show 1 of 2 acceptances. One waits for the player, and the other waits for
+  the other side. The rows look the same, and neither names a party or an amount, so a client cannot
+  tell which one needs an Accept button. `@contract/show` prints the parties, who has accepted and
+  what each one pays. The count can also be out of date on a draft. Amending a contract keeps the
+  author's acceptance, and a later edit changes the terms. The text page then stops counting that
+  acceptance, but the feed still does until the contract is offered again. Checked by reading.
+  **Fix:** Add the party names, `accepted_by_you`, and what the player pays and receives. Count only
+  acceptances whose `consent_hash` matches the current terms, as `@contract/show` does.
+  [port_finance_feed.rs:354](../../crates/tacsim/src/port_finance_feed.rs#L354),
+  [contract_live.rs:5129](../../crates/mush-economy/src/contract_live.rs#L5129),
+  [contract_live.rs:5159](../../crates/mush-economy/src/contract_live.rs#L5159),
+  [contract_live.rs:4252](../../crates/mush-economy/src/contract_live.rs#L4252)
+
+- **B-537. After an outage or a clock freeze, some contract deadlines in the panel are earlier than
+  the real ones.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) Two players have an
+  open contract with a real-time deadline when the game is frozen for six hours. On resume the
+  server adds the six hours and tells the parties the new closing time. The panel still sends the
+  original time, so a client says that the contract has expired while it is still open. The server
+  keeps the extra time in a separate field and leaves the signed terms alone, and the feed reads the
+  signed terms. `@contract/show` prints the extended time. Only real-time contracts that were open
+  at the freeze are affected, such as player contracts and salvage claims. Ordinary market purchases
+  get the extra time too. Managed contracts, such as mind purchases, do not. Checked by reading.
+  **Fix:** Send `effective_deadline()` in place of `consent.deadline`, with its clock beside it.
+  [port_finance_feed.rs:359](../../crates/tacsim/src/port_finance_feed.rs#L359),
+  [contract.rs:1396](../../crates/mush-economy/src/contract.rs#L1396),
+  [contract_live.rs:6915](../../crates/mush-economy/src/contract_live.rs#L6915),
+  [contract_live.rs:5222](../../crates/mush-economy/src/contract_live.rs#L5222)
+
+**Ships, plans and crew, `port.fleet` (6)**
+
+- **B-538. A passenger whose fare is not yet reserved, or not yet paid, looks the same as one who
+  is ready or paid.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Alice accepts a
+  traveler. Until the traveler's side accepts and the fare is held, the feed says `booked`, just as
+  it does afterward. A client that offers Board then gets "The passage must be booked and its fare
+  reserved before boarding." After arrival, `delivered` does not say whether the fare was paid.
+  `+passage` tells all four states apart with `economy::active` and `economy::settled`, and the feed
+  drops both facts. The wait is normally short, and a later try succeeds with nothing lost. Checked
+  by reading. **Fix:** Add `fare_reserved` from `economy::active` and `paid` from
+  `economy::settled`. Add whether the captain may board or cancel now, with a reason, taken from the
+  checks in `movement::board` and `movement::cancel`.
+  [port_fleet_feed.rs:367](../../crates/tacsim/src/port_fleet_feed.rs#L367),
+  [commands.rs:355](../../crates/tacsim/src/port/passenger/commands.rs#L355),
+  [commands.rs:358](../../crates/tacsim/src/port/passenger/commands.rs#L358),
+  [movement.rs:224](../../crates/tacsim/src/port/passenger/movement.rs#L224)
+
+- **B-539. Every ship in the list says "Aboard the ..." even when the player is ashore.**
+  ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Alice stands in a bar at Ceres and owns
+  two ships docked at Stickney. Both rows carry a `status_line` such as "Aboard the Kestrel
+  (FPC-D-0007), docked at Stickney Yards." Alice is aboard neither. The text is the line that a room
+  inside the ship shows on `look`, and every form of it starts with "Aboard the". `+ship` uses a
+  different line, which starts with the ship's name and class. The row has no field that says
+  whether the player is aboard. Only the wording is wrong. Run live: a pilot standing in the port
+  gallery got this line. **Fix:** Use `ship_line`, the line `+ship` prints, which is private to
+  `port/ship.rs` today. Add an `aboard` flag from `voyage::aboard`.
+  [port_fleet_feed.rs:577](../../crates/tacsim/src/port_fleet_feed.rs#L577),
+  [ship.rs:107](../../crates/tacsim/src/port/ship.rs#L107),
+  [ship.rs:660](../../crates/tacsim/src/port/ship.rs#L660),
+  [ship.rs:698](../../crates/tacsim/src/port/ship.rs#L698)
+
+- **B-540. A ship in free flight is still shown on passage to her old destination, with a leg and an
+  arrival time.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) Alice uses
+  `+helm/decouple` partway through a passage to Stickney. The feed still sends `voyage.passage` with
+  status `under_way`, Stickney as the destination, the leg and an ETA. The `status_line` says the
+  same. The ship has left the lane, and her journey is only paused, so the ETA keeps moving back.
+  Decoupling marks the journey `Promoted`, and `is_under_way` counts that state as moving, so
+  `passage_of` reads it as a normal passage. No field says free flight. `docked` false is also all
+  the feed says for a ship with no known position, because `UnderWay` and `Elsewhere` share one
+  branch. Checked by reading. **Fix:** Send one `berth` word for each hull: docked, settled, under
+  way, free flight or elsewhere. Read the free-flight book first, then `berth_of`. While she is in
+  free flight, send `voyage.passage` as null or mark it paused.
+  [port_fleet_feed.rs:169](../../crates/tacsim/src/port_fleet_feed.rs#L169),
+  [port_fleet_feed.rs:562](../../crates/tacsim/src/port_fleet_feed.rs#L562),
+  [ship.rs:422](../../crates/tacsim/src/port/ship.rs#L422),
+  [voyage.rs:747](../../crates/tacsim/src/port/voyage.rs#L747),
+  [journey.rs:142](../../crates/mush-sim/src/journey.rs#L142)
+
+- **B-541. The sailing plan leaves out when the next departure is due and the port where each
+  order runs.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) A ship is under way and
+  her next order is `depart stickney at=daily 14:00`. `+ship/orders` prints the order, its
+  destination and the due time after "Next due". The feed sends `departs_at_utc` null, the same as
+  for a plan with no departure. That field comes from the status line's helper, which answers only
+  for a docked ship with a running plan and a time still ahead. `+ship/orders` also names the port
+  for orders that will run elsewhere, and the feed gives none. A client must walk the plan itself,
+  which B-133 shows clients getting wrong. Each step's raw rule is sent. Checked by reading.
+  **Fix:** Add the due time from `depart_due` to the next step, and the port for each step from
+  `ports_of_orders`. Send the "Next due" answer as fields, with its state, from the logic in
+  `next_due`.
+  [port_fleet_feed.rs:314](../../crates/tacsim/src/port_fleet_feed.rs#L314),
+  [orders.rs:1067](../../crates/tacsim/src/port/orders.rs#L1067),
+  [orders.rs:1046](../../crates/tacsim/src/port/orders.rs#L1046),
+  [orders.rs:995](../../crates/tacsim/src/port/orders.rs#L995),
+  [orders.rs:1191](../../crates/tacsim/src/port/orders.rs#L1191)
+
+- **B-542. Asking for one ship gives an empty list with no reason when refused, and still lists
+  passengers of other ships.** ([#2367](https://github.com/conclavio/rustmush/pull/2367)) A client
+  asks for ship 42 just after the charter ended. It gets `enabled` true and an empty `hulls` list,
+  which looks the same as having no ships. If the captain has a booking on another ship, that
+  booking is still in `passengers`, because the filter ignores `hull_id` for the captain's own
+  bookings. Without `hull_id`, the list stops at 16 ships and leaves out the highest-numbered ones.
+  The passenger list stops at 32. Neither gives a count or a flag, although the sailing plan does
+  send its total. A ship whose record cannot be found is skipped in silence. Checked by reading.
+  **Fix:** Send the requested hull's id with a short refusal reason. Add a total and a truncated
+  flag for ships and passengers. When `hull_id` is given, limit passengers to that ship.
+  [port_fleet_feed.rs:485](../../crates/tacsim/src/port_fleet_feed.rs#L485),
+  [port_fleet_feed.rs:497](../../crates/tacsim/src/port_fleet_feed.rs#L497),
+  [port_fleet_feed.rs:548](../../crates/tacsim/src/port_fleet_feed.rs#L548),
+  [port_fleet_feed.rs:587](../../crates/tacsim/src/port_fleet_feed.rs#L587),
+  [port_fleet_feed.rs:592](../../crates/tacsim/src/port_fleet_feed.rs#L592)
+
+- **B-543. A docked ship is still shown as having departed for the port where she already lies.**
+  ([#2367](https://github.com/conclavio/rustmush/pull/2367)) A ship flies from Ceres to Stickney and
+  docks. The feed keeps sending `voyage.departed` with the route, fuel, crew days and pilot. It
+  stays until a later clearance lapses or is stood down, or she launches again. A client that draws
+  the block shows a trip in progress. A new captain of the ship also sees the last pilot's object
+  number and trip. The record means "the passage the hull last left under", and arrival does not
+  clear it. The server's own reader, `org_flyer`, ignores it while the ship is docked, and the feed
+  has no such test. Way round: `voyage.passage` is null once she docks. Checked by reading. **Fix:**
+  Send `departed` only while the ship is not docked, as `org_flyer` does. Otherwise send null, or
+  rename it `last_passage` and send the pilot's id only to that pilot.
+  [port_fleet_feed.rs:207](../../crates/tacsim/src/port_fleet_feed.rs#L207),
+  [voyage.rs:138](../../crates/tacsim/src/port/voyage.rs#L138),
+  [owned.rs:484](../../crates/tacsim/src/port/owned.rs#L484),
+  [voyage.rs:4028](../../crates/tacsim/src/port/voyage.rs#L4028)
+
+**Rigs, claims, salvage and tickets, `port.operations` (6)**
+
+- **B-544. The feed tells every player which mining sites have a fight open now, and since when,
+  wherever they are.** ([#2368](https://github.com/conclavio/rustmush/pull/2368)) A player docked at
+  Ceres, with no ship, rig or claim on any site, queries the feed. `salvage.promoted_sites` lists
+  every site with an open field, the field's number and the IC second it opened. By polling it they
+  learn of each new fight. Doc 32 (Q-CF-7) calls an open field a fact that everyone on the site
+  observes, and the opening line goes only to people there and to players with a stake in the field.
+  The fact is not secret today: `+salvage/ask <site>/<block>` tells anyone, anywhere, that a field
+  is open on the site they name. The feed adds the opening time, the number and all sites at once.
+  The PR lists `promoted_sites` on purpose. Checked by reading. **Fix:** Ask the owner whether an
+  open field is public. If it is not, send the row only to a player with a hull or rig on the site
+  or a place in the field, and put the same check in `block_named` and in `named`, which gives the
+  same line for a hull in custody.
+  [port_operations_feed.rs:554](../../crates/tacsim/src/port_operations_feed.rs#L554),
+  [claim.rs:3175](../../crates/tacsim/src/surface/claim.rs#L3175),
+  [claim.rs:3292](../../crates/tacsim/src/surface/claim.rs#L3292),
+  [mod.rs:372](../../crates/tacsim/src/field/mod.rs#L372)
+
+- **B-545. In a fight, the feed follows the leader named at admission, and shows a captive the unit
+  list of their captor's party.** ([#2368](https://github.com/conclavio/rustmush/pull/2368)) An
+  operation's leader is replaced during a field. The new leader, if neither a pilot nor aboard a
+  carrier, gets an empty `active_fields`, while `+field` shows them the field. The replaced leader
+  keeps the party's unit list. `+field` reads the operation's current roster; the feed reads the
+  leader stored at admission. The feed also accepts anyone aboard a carrier when it was admitted. A
+  captive held there gets the party letter and the name, id and arrival flag of each unit in it.
+  `+field` never accepts "aboard", and prints only the field's number, the site, the party letter
+  and the party count. The PR lists the aboard case on purpose, but says nothing of captives. Both
+  cases are rare. Checked by reading. **Fix:** Find the party as `+field` does, with
+  `parties::led_now`, made to work from the feed's read context, and then the pilot. Keep the aboard
+  case for crew, but refuse anyone `crew::held` names.
+  [port_operations_feed.rs:621](../../crates/tacsim/src/port_operations_feed.rs#L621),
+  [port_operations_feed.rs:628](../../crates/tacsim/src/port_operations_feed.rs#L628),
+  [commands.rs:225](../../crates/tacsim/src/field/commands.rs#L225),
+  [parties.rs:443](../../crates/tacsim/src/field/parties.rs#L443),
+  [crew.rs:379](../../crates/tacsim/src/field/crew.rs#L379)
+
+- **B-546. Asking the feed for a site by its name or location id returns empty claims and salvage
+  instead of an error.** ([#2368](https://github.com/conclavio/rustmush/pull/2368)) A client sends
+  `{"site": "Occator Rim"}` or `{"site": "occator_rim"}`. The reply is a normal frame with no
+  claims, custody or known salvage. It reads as if no block there were claimed, although content
+  gives that site 4 held blocks and 12 papers. Only the port id, `occator_port`, works, and a typo
+  gives the same false empty. `+registry` accepts the name, the location id or the port id, and
+  refuses anything else. The feed's own test passes `occator_rim` and checks only that the call
+  succeeds. The rows carry the port id, so a client that reuses an id from the feed is safe. Checked
+  by reading. **Fix:** Resolve the parameter with `chart::site_named`, and return an error when it
+  finds nothing. Make the test call `query_with_context` and check for a row.
+  [port_operations_feed.rs:479](../../crates/tacsim/src/port_operations_feed.rs#L479),
+  [port_operations_feed.rs:831](../../crates/tacsim/src/port_operations_feed.rs#L831),
+  [chart.rs:1094](../../crates/tacsim/src/surface/chart.rs#L1094),
+  [claims.rs:2347](../../crates/tacsim/src/port/claims.rs#L2347),
+  [ceres_phobos.json:3327](../../crates/tacsim/content/lane/ceres_phobos.json#L3327)
+
+- **B-547. A rig whose lease staff have ended is still drawn as an active lease with days left.**
+  ([#2368](https://github.com/conclavio/rustmush/pull/2368)) Staff end the economy lease on a
+  player's rig while the rig's own record still says active. The feed reports status active, not
+  past term, with time remaining. `+tv` says the lease has ended and to hand the rig back, and a
+  launch is refused. `+tv` checks the economy lease before the record's status; the feed reads only
+  the record. Separately, a rig several terms past its end shows one term's fee and no sum owed,
+  while `+tv` prints the full amount. The fee itself is right. The wrong status is rare, since it
+  needs a staff act. Way round: `+tv`. Checked by reading. **Fix:** Add a lease-live flag from
+  `tv::rig_lease_live`. For a rig past its term, add the terms due and the amount owed from
+  `owed_of`.
+  [port_operations_feed.rs:298](../../crates/tacsim/src/port_operations_feed.rs#L298),
+  [port_operations_feed.rs:317](../../crates/tacsim/src/port_operations_feed.rs#L317),
+  [tv.rs:3014](../../crates/tacsim/src/port/tv.rs#L3014),
+  [tv.rs:1629](../../crates/tacsim/src/port/tv.rs#L1629),
+  [tv.rs:3355](../../crates/tacsim/src/port/tv.rs#L3355)
+
+- **B-548. Clients must still read printed text for rig charge and hopper, tonnes worked, a
+  claim's contest window and the license price.**
+  ([#2368](https://github.com/conclavio/rustmush/pull/2368)) A claim holder near the end of a term
+  sees the end date, but not whether they have worked the tonnes a renewal needs. A rival cannot see
+  whether a block can still be contested. A rig row has no charge, hopper load, posture or queued
+  unload. A player without a license sees no fee, no term and no reason they may be barred from
+  buying one. `+registry`, `+tv` and `+license` print these figures, and `+license/buy` gives the
+  refusal. The PR says the feed ends the scraping of those commands, and for these it does not. The
+  values it does send are not wrong. Checked by reading. **Fix:** Add worked, floor, first reading
+  and contest end to claims, reusing `worked_and_floor`. Add charge, hopper load and capacity,
+  posture and queued unload to rigs. Add fee, term and may-buy with a reason to the license.
+  Otherwise correct the PR's claim and list what is missing.
+  [port_operations_feed.rs:394](../../crates/tacsim/src/port_operations_feed.rs#L394),
+  [port_operations_feed.rs:284](../../crates/tacsim/src/port_operations_feed.rs#L284),
+  [port_operations_feed.rs:215](../../crates/tacsim/src/port_operations_feed.rs#L215),
+  [claims.rs:180](../../crates/tacsim/src/port/claims.rs#L180),
+  [licence.rs:794](../../crates/tacsim/src/port/licence.rs#L794)
+
+- **B-549. A mining claim that has lapsed is still listed under its old holder, and still counts
+  as their own.** ([#2368](https://github.com/conclavio/rustmush/pull/2368)) A prospector releases a
+  block, or their claim ends unpaid. The feed goes on sending the block with them as holder and
+  `is_own` true, and `own_claims_only` returns it too. `+registry` treats the block as unclaimed,
+  and `+claim/list` leaves it out. A client that draws the holder shows a free block as taken, and
+  its count against the claim limit is too high. The row does say `live: false` and gives the lapse
+  time, so a careful client can work it out. It lasts until somebody stakes the block again. Blocks
+  with no claim or paper are left out, so open ground and commons look the same. Checked by reading.
+  **Fix:** Send a null claim when `lapsed_ic` is set, as `+registry` does, and leave such blocks out
+  of `own_claims_only`. Give every block a state: open, commons, held or claimed.
+  [port_operations_feed.rs:386](../../crates/tacsim/src/port_operations_feed.rs#L386),
+  [port_operations_feed.rs:600](../../crates/tacsim/src/port_operations_feed.rs#L600),
+  [claims.rs:2383](../../crates/tacsim/src/port/claims.rs#L2383),
+  [claims.rs:2300](../../crates/tacsim/src/port/claims.rs#L2300),
+  [claims.rs:2801](../../crates/tacsim/src/port/claims.rs#L2801)
+
+**Relays, orders and factions, `port.network` (2)**
+
+- **B-550. A suspended member of a hidden organization still sees its current stances in the
+  feed.** ([#2370](https://github.com/conclavio/rustmush/pull/2370)) A hidden organization suspends
+  a member and then declares a stance toward a public faction. `+faction <name>` leaves that row out
+  for the suspended person. The feed lists it with the organization's name, the stance and the date.
+  The feed accepts any membership record, and suspension keeps the record. The command's
+  `side_listed` requires an active membership, and a faction test checks that a suspended member
+  gets the same reply as for an unknown name. So the feed brings back a fault that was already
+  fixed. The harm is small, because the person already knew the organization and its name. Checked
+  by reading. **Fix:** Make `side_listed` in `mush-faction` public and call it here, instead of
+  keeping a second copy of the rule.
+  [port_network_feed.rs:490](../../crates/tacsim/src/port_network_feed.rs#L490),
+  [stance_commands.rs:69](../../crates/mush-faction/src/stance_commands.rs#L69),
+  [faction.rs:1099](../../crates/mush-faction/tests/faction.rs#L1099)
+
+- **B-551. Staff who hold only the faction power get the player view, and no staff view marks
+  which factions are hidden.** ([#2370](https://github.com/conclavio/rustmush/pull/2370)) A staff
+  member has the `FACTION_ADMIN` power but is below Royalty. `+factions` and `+territory` show them
+  hidden factions and covert holds. The feed shows them neither, because it tests only for the
+  Royalty role, while the commands' `is_admin` accepts the power or the role. A Royalty viewer does
+  get hidden factions in the feed, but with nothing to mark them, so they may name one in public by
+  mistake. `+factions` adds "[HIDDEN]" for staff. The first fault shows too little and not too much,
+  and both touch staff only. Checked by reading. **Fix:** Make the faction crate's `is_admin` public
+  and use it for `is_staff` here. Send a `hidden` field on faction rows to staff.
+  [port_network_feed.rs:537](../../crates/tacsim/src/port_network_feed.rs#L537),
+  [port_network_feed.rs:389](../../crates/tacsim/src/port_network_feed.rs#L389),
+  [commands.rs:46](../../crates/mush-faction/src/commands.rs#L46),
+  [commands.rs:1435](../../crates/mush-faction/src/commands.rs#L1435)
+
+**All five feeds (10)**
+
+- **B-552. When the server cannot read a stored record, the feeds say nothing is there: 0 delivered,
+  every slot free, no passengers, no claims.**
+  ([#2365](https://github.com/conclavio/rustmush/pull/2365),
+  [#2367](https://github.com/conclavio/rustmush/pull/2367),
+  [#2368](https://github.com/conclavio/rustmush/pull/2368)) A captain has delivered goods to a works
+  order, and the escrow record then fails to read. `port.industry` says 0 delivered, shows the whole
+  bill short and can offer Deliver again. The rule in `read_pool_in` is that a failed read is never
+  0, but the feed turns it into 0. A failed slot read becomes every slot free. `+works` has both
+  faults too. `port.fleet` sends no passengers when the manifest does not read, though undocking is
+  then refused. `port.operations` leaves out unreadable claims and rig leases, where `+registry` and
+  `+tv` say that they cannot be read. It leaves out unreadable site records too, as the text
+  commands do. A missing record is rightly empty or free. This needs a damaged record. Checked by
+  reading. **Fix:** Keep the error. Send null for delivered, shortfall and free slots, and turn the
+  `can_*` flags off with a reason. Mark passengers, claims, sites and rigs `record_unreadable`, as
+  the feeds already do for voyages and rig telemetry; `tv_lease_unreadable_for` answers it for rigs,
+  and `passenger::store::list` has the checks for the manifest.
+  [port_industry_feed.rs:279](../../crates/tacsim/src/port_industry_feed.rs#L279),
+  [works.rs:636](../../crates/tacsim/src/port/works.rs#L636),
+  [port_fleet_feed.rs:331](../../crates/tacsim/src/port_fleet_feed.rs#L331),
+  [port_operations_feed.rs:590](../../crates/tacsim/src/port_operations_feed.rs#L590),
+  [port_operations_feed.rs:344](../../crates/tacsim/src/port_operations_feed.rs#L344)
+
+- **B-553. Long lists in all five feeds are cut at a limit without saying so, and the rows dropped
+  can be the ones that matter most.** ([#2365](https://github.com/conclavio/rustmush/pull/2365),
+  [#2366](https://github.com/conclavio/rustmush/pull/2366),
+  [#2367](https://github.com/conclavio/rustmush/pull/2367),
+  [#2368](https://github.com/conclavio/rustmush/pull/2368),
+  [#2370](https://github.com/conclavio/rustmush/pull/2370)) A staff member has 40 open tickets
+  assigned. `port.operations` sends the 32 touched last and does not say that the eight longest
+  untouched are missing. Most capped lists in the five feeds are cut like this, with no total or
+  flag. `port.industry` does count open orders, but keeps the oldest 64, so a person's own newest
+  can go. `port.finance` stops at 32 accounts in store order. With returned leases included, 16 old
+  ones from the same or a lower bay slot push out the rig in use. Claims at Urvara Reach are dropped
+  once four other sites fill 64 rows, and lapsed claims count. The `site` and `own_claims_only`
+  parameters avoid that one. Ordinary players seldom reach these limits. Checked by reading.
+  **Fix:** Send one shared shape for each capped list: the rows, a total and a truncated flag. Put
+  live rows and the actor's own first, and leave lapsed claims out by default. Give tickets their
+  opener and assignee names, as `+jobs` does.
+  [port_operations_feed.rs:690](../../crates/tacsim/src/port_operations_feed.rs#L690),
+  [port_industry_feed.rs:607](../../crates/tacsim/src/port_industry_feed.rs#L607),
+  [port_finance_feed.rs:225](../../crates/tacsim/src/port_finance_feed.rs#L225),
+  [port_operations_feed.rs:350](../../crates/tacsim/src/port_operations_feed.rs#L350),
+  [port_operations_feed.rs:583](../../crates/tacsim/src/port_operations_feed.rs#L583)
+
+- **B-554. When a frame passes 128 KiB the player gets one line of refusal and no data, and 8 to 16
+  long tickets are enough to do it.** ([#2365](https://github.com/conclavio/rustmush/pull/2365),
+  [#2366](https://github.com/conclavio/rustmush/pull/2366),
+  [#2368](https://github.com/conclavio/rustmush/pull/2368),
+  [#2370](https://github.com/conclavio/rustmush/pull/2370)) A player has 16 open requests with very
+  long text, or a staff member has many long tickets assigned. The `port.operations` query answers
+  only "Port operations payload too large.", so the license, rigs, claims and salvage are gone too.
+  Each ticket carries its whole last comment, up to 16 KiB, and eight of those fill the frame. A
+  typed line stops at 8,192 characters, so in plain English it takes about 16. No parameter leaves
+  open tickets out, so the panel fails until some close. The size check refuses the whole frame and
+  trims nothing first. About eight to sixteen full-length faction charters, which only staff can
+  write, do the same to `port.network`. By estimate, full lists could also pass the limit in
+  `port.finance` and `port.industry`. Checked by reading; the finance estimate comes from sample
+  rows. **Fix:** Send a short preview of the last comment and of each charter, cut at a character
+  boundary, with a flag. When a frame is still over the limit, drop its largest list, mark it
+  truncated and send the rest. Let a client ask for one section.
+  [port_operations_feed.rs:668](../../crates/tacsim/src/port_operations_feed.rs#L668),
+  [port_operations_feed.rs:131](../../crates/tacsim/src/port_operations_feed.rs#L131),
+  [port_network_feed.rs:393](../../crates/tacsim/src/port_network_feed.rs#L393),
+  [client_sync.rs:1800](../../crates/tacsim/src/client_sync.rs#L1800),
+  [data.rs:31](../../crates/mush-jobs/src/data.rs#L31)
+
+- **B-555. Each pull of the fleet, industry and finance feeds walks every past contract or order, so
+  the feeds cost more as the world ages.**
+  ([#2365](https://github.com/conclavio/rustmush/pull/2365),
+  [#2366](https://github.com/conclavio/rustmush/pull/2366),
+  [#2367](https://github.com/conclavio/rustmush/pull/2367)) A captain keeps the fleet desk open in a
+  world with months of trade behind it. Nothing is pushed, so the client must pull again and again.
+  Each further hull they hold title to costs about five walks over every contract that ever moved
+  value, because `live_charter` reads settled contracts too. At the 16-hull cap that is more than 80
+  walks a pull. `port.industry` copies every works order ever booked, then keeps the actor's few.
+  `port.finance` walks every account and contract. The world task does this work. The only limit is
+  the typed-line allowance of 10 a second. `port.trade` and the text commands already do the same
+  scans on a smaller scale. The cost was counted from the code, not timed on an old world. On a
+  fresh one every frame took under 4 ms. **Fix:** Make the economy's `live_contracts` index public
+  and use it in `live_charter`. Work out the actor's hulls and charter once a pull and pass them
+  down. Read works orders by reference through an index by requester and by beneficiary, use
+  `accounts_of` for the actor's own accounts, and give panel pulls their own smaller allowance.
+  [coop.rs:610](../../crates/tacsim/src/port/coop.rs#L610),
+  [port_fleet_feed.rs:500](../../crates/tacsim/src/port_fleet_feed.rs#L500),
+  [port_fleet_feed.rs:550](../../crates/tacsim/src/port_fleet_feed.rs#L550),
+  [port_industry_feed.rs:597](../../crates/tacsim/src/port_industry_feed.rs#L597),
+  [store.rs:869](../../crates/tacsim/src/store.rs#L869)
+
+- **B-556. The five feeds spell ids, times and money in several ways, and some fields do not say
+  which one they use.** ([#2365](https://github.com/conclavio/rustmush/pull/2365),
+  [#2366](https://github.com/conclavio/rustmush/pull/2366),
+  [#2367](https://github.com/conclavio/rustmush/pull/2367),
+  [#2368](https://github.com/conclavio/rustmush/pull/2368),
+  [#2370](https://github.com/conclavio/rustmush/pull/2370)) A client author writes one reader for
+  ids, one for times and one for money, and gets wrong joins, dates or prices in some panels. A
+  person is `#12` in most fields, `obj:12` in claims and a bare 12 in a sailing step's crew. An
+  organization is a number, `org:7` or `o7`. `issued_at` is game time in `port.network`, but
+  `opened_at` and `enrolled_at` are real time. Price limits in sailing steps are whole credits, and
+  other money is in minor units. A port is `port_id`, `port` or `port_entry`.
+  `storage_grace_remaining_secs` counts game seconds without saying so, so its 28 days pass in 28
+  real hours at the live clock. Each value is right; only the labels mislead. Checked by reading.
+  **Fix:** Write one page of wire rules before the first client reads a feed, and make all five
+  follow it: one id form, `_ic` or `_utc` on every time, `_minor` on money, and one name for a port.
+  Rename the storage field to end in `_ic_secs`, and send when the first charge falls, which is one
+  game day after it reaches 0.
+  [port_operations_feed.rs:374](../../crates/tacsim/src/port_operations_feed.rs#L374),
+  [port_network_feed.rs:328](../../crates/tacsim/src/port_network_feed.rs#L328),
+  [port_network_feed.rs:484](../../crates/tacsim/src/port_network_feed.rs#L484),
+  [port_fleet_feed.rs:261](../../crates/tacsim/src/port_fleet_feed.rs#L261),
+  [port_industry_feed.rs:411](../../crates/tacsim/src/port_industry_feed.rs#L411)
+
+- **B-557. No test runs the industry, fleet or operations feed the way the live server does, and
+  most of the who-may-see-what rules in all five are untested.**
+  ([#2365](https://github.com/conclavio/rustmush/pull/2365),
+  [#2366](https://github.com/conclavio/rustmush/pull/2366),
+  [#2367](https://github.com/conclavio/rustmush/pull/2367),
+  [#2368](https://github.com/conclavio/rustmush/pull/2368),
+  [#2370](https://github.com/conclavio/rustmush/pull/2370)) A later change breaks how one of these
+  three feeds reads its stored records. Every player then sees 0 delivered, all slots free, or no
+  passengers, claims or salvage, and every test still passes. The engine always calls
+  `query_with_context`. The tests call `query`, or build the frame with no context, where those
+  figures are fixed. `port.finance` and `port.network` do run the live path, but no test there fills
+  accounts, debts, contracts, order depth or relay grants. Two tests check that a log is cut to
+  eight lines, but none checks a `can_*` flag, a cap on a main list, the byte limit, a private
+  listing, a staff contract, or who may see a hull or passenger. Outside the feed files, the only
+  test that mentions them is a name list in `boot_parity.rs`. This is a test gap, not a present
+  fault. Checked by reading. **Fix:** For each feed, send `Inbound::Query` through a rig, as the
+  `port.trade` fixture test does, with a booked order, a passenger, a claimed block, accounts and
+  listings in place. Start with what another player must not see: staff contracts, private listings,
+  another captain's hull by `hull_id`, and bay details for a passenger.
+  [engine.rs:4994](../../crates/mush-core/src/engine.rs#L4994),
+  [port_industry_feed.rs:917](../../crates/tacsim/src/port_industry_feed.rs#L917),
+  [port_fleet_feed.rs:720](../../crates/tacsim/src/port_fleet_feed.rs#L720),
+  [port_operations_feed.rs:931](../../crates/tacsim/src/port_operations_feed.rs#L931),
+  [coop.rs:2974](../../crates/tacsim/tests/domain_economy/coop.rs#L2974)
+
+- **B-558. Four of the new feed tests check less than they claim, and two of them would pass with
+  the feature broken.** ([#2365](https://github.com/conclavio/rustmush/pull/2365),
+  [#2367](https://github.com/conclavio/rustmush/pull/2367),
+  [#2368](https://github.com/conclavio/rustmush/pull/2368),
+  [#2370](https://github.com/conclavio/rustmush/pull/2370)) Someone removes the check that hides
+  private relay links from `port.network`. The test `hides_undiscoverable_private_relay_pairs` still
+  passes, because it never installs its registry or builds a frame. The crew test checks Alice's
+  record only when `crew_status` is not null, so a feed that always sent null would pass. It never
+  checks the countdown in its name. The tickets test says that it filters closed jobs, but closes
+  none. An industry test builds a repair record for a hull and checks nothing about it. No envelope
+  test covers the arrival time, or expired and superseded orders. The checks that Bob cannot see
+  Alice's crew record or ticket do work. Checked by reading. **Fix:** Install the registry with a
+  stub relay service, and assert on the pairs in the whole frame. Remove the null guard and check
+  `remaining_ic_secs`. Close a ticket and query both ways. Assert on the bay, or delete that setup.
+  [port_network_feed.rs:908](../../crates/tacsim/src/port_network_feed.rs#L908),
+  [port_network_feed.rs:215](../../crates/tacsim/src/port_network_feed.rs#L215),
+  [port_fleet_feed.rs:722](../../crates/tacsim/src/port_fleet_feed.rs#L722),
+  [port_operations_feed.rs:1077](../../crates/tacsim/src/port_operations_feed.rs#L1077),
+  [port_industry_feed.rs:913](../../crates/tacsim/src/port_industry_feed.rs#L913)
+
+- **B-559. A client author has no sample frame, type or help page for any of the five feeds.**
+  ([#2365](https://github.com/conclavio/rustmush/pull/2365),
+  [#2366](https://github.com/conclavio/rustmush/pull/2366),
+  [#2367](https://github.com/conclavio/rustmush/pull/2367),
+  [#2368](https://github.com/conclavio/rustmush/pull/2368),
+  [#2370](https://github.com/conclavio/rustmush/pull/2370)) Each of the three clients would have to
+  write its decoder from the Rust source and invent its own sample frames. That is how the web and
+  terminal decoders for `port.trade` came to read keys that the server never sent (doc 48d, C-19 and
+  C-20). `port.trade` now has a shared sample file, and a test holds it to a live frame. The new
+  feeds have none. Their names appear nowhere in the help, the interface docs or the web sources.
+  The frames are untyped JSON, so no TypeScript type can be exported. This is groundwork to do
+  before the first client moves, not a fault in what the feeds send. Checked by reading and
+  searching. **Fix:** Add a sample file for each feed, written from an engine query and held by a
+  test, as `port_trade_frame_matches_the_clients_shared_fixture` does with `TACSIM_BLESS=1`. Prefer
+  typed structs with a TypeScript export over `json!` values.
+  [coop.rs:2974](../../crates/tacsim/tests/domain_economy/coop.rs#L2974),
+  [boot_parity.rs:327](../../crates/mush-server/tests/split_boundary/boot_parity.rs#L327),
+  [port_industry_feed.rs:640](../../crates/tacsim/src/port_industry_feed.rs#L640),
+  [48d-gemini-final-review.md:198](../../docs/design/48d-gemini-final-review.md#L198)
+
+- **B-560. The helper that reads a character's own notes was added with the operations feed, but
+  nothing calls it.** ([#2368](https://github.com/conclavio/rustmush/pull/2368)) The pull request
+  for `port.operations` adds `public_notes_for` to the jobs module as a read helper. A search of the
+  crates finds only its definition and its export. The feed has no notes section, so a player's
+  notes are not in it and they still use `+notes`. The pull request does not list `+notes` among the
+  commands that the feed replaces, so no promised section is missing. The helper itself is correct:
+  it stops at the first staff-only note or the next owner. This is unused public code. Checked by
+  reading and searching. **Fix:** Add a `notes` section to `port.operations` that calls the helper
+  and sends category, text and approval, or remove the helper and its export.
+  [api.rs:321](../../crates/mush-jobs/src/api.rs#L321),
+  [lib.rs:70](../../crates/mush-jobs/src/lib.rs#L70)
+
+- **B-561. The works code now holds two copies of the free-slot count and of the facility lookup,
+  and two wordings of an order's phase.** ([#2365](https://github.com/conclavio/rustmush/pull/2365))
+  Someone later fixes the slot count or the facility lookup behind `+works`, and the industry panel
+  goes on showing the old answer. `slots_free_in` has the same body as `slots_free` and differs only
+  in the context it takes. `facility_at_room` repeats the loop in `here`. Both pairs agree today.
+  The phase wording already differs: `+works` says "booked, short 6 metals" where the feed says
+  "booked, awaiting materials", and the two spell the canceled state differently. No information is
+  lost, because the feed's bill rows carry the shortfall. This is upkeep risk only. Checked by
+  reading. **Fix:** Have `here` call `facility_at_room` and turn None into its refusal. Give the
+  slot count one body that takes the two reads as arguments. Return one phase value that both
+  `phase_word` and the feed turn into text.
+  [works.rs:609](../../crates/tacsim/src/port/works.rs#L609),
+  [works.rs:641](../../crates/tacsim/src/port/works.rs#L641),
+  [works.rs:675](../../crates/tacsim/src/port/works.rs#L675),
+  [works.rs:710](../../crates/tacsim/src/port/works.rs#L710),
+  [port_industry_feed.rs:310](../../crates/tacsim/src/port_industry_feed.rs#L310)

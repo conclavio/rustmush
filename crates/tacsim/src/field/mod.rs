@@ -215,6 +215,14 @@ impl FieldBook {
         self.live.get(site)
     }
 
+    /// Run `live` with no arena behind it: for a test that only reads who stands in the field.
+    #[cfg(test)]
+    pub(crate) fn host_for_test(&mut self, live: FieldLive) {
+        let task = self.next_task();
+        self.live
+            .insert(live.field.site.clone(), Hosted { task, live });
+    }
+
     /// The site whose field runs on task `task`.
     #[must_use]
     pub(crate) fn site_of_task(&self, task: MatchId) -> Option<&CanonicalId> {

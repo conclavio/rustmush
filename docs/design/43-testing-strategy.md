@@ -87,7 +87,8 @@ lint path, a quiet skip in a deploy script) are cut TS.0's; nothing else here re
 | **The external bot** | `mush-bot` (71k src lines, 740 tests): an SSH line-mode player with goals, budgets, recall, regression gates (`docs/bot/regression.md`), adversarial playtests (`docs/bot/playtesting.md`) | the game as a player meets it, from outside the process; the mining canary (nine minutes of game clock at rate 24, 168 after enrolment since 2026-10-27) | two matrix cells (`bot` 12 summed min, `bot-stories` 26); `bot-win-rate` and `bot-muster-rate` dispatch-only (75–120 min) |
 | **Live acceptance scripts** | `scripts/relay-r*-{live.mjs,ssh.py,fresh.py,world-fixture.py}` (44 files), `scripts/client-*-live.*` (4), their evidence under `docs/design/evidence/` | one relay or client cut proved against dev1 on the day, with the transcript kept | by hand, once; the evidence is the record |
 | **The tripwires** | `mush-contract-tests`: 33 binaries, 13,294 lines; the registries `state-slot-owners.toml` (138 rows), `panic_budget/<crate>.txt` (35 files), `MEASURED` in `restriction_lints.rs` (51 crates × 6 lints) | the compiled production registry (exit words, macro names, help, projections, RNG routing, serialization policy) and the source tree (panic surface, lint floors, slot ownership, feature census, gated-test reachability, shard completeness, matcher call sites, grid vocabulary, toolchain pin) | seconds each; the four guards run before every push (feature census, panic budget, restriction lints, state-slot owners) |
-| **The web client** | `web/`: 80 vitest files, ~876 cases, 9 mounted-component tests (jsdom), 71 lib-module tests, 4 files of source probes; svelte-check over every component in the build | the TypeScript controllers and stores (only 3 hand-written lib modules have no importing test); component logic lives in tested lib modules | the `web` job, 1.4 min; no browser, `environment: "node"` with 11 files opting into jsdom |
+| **The web client** | `web/`: 80 vitest files, ~876 cases, 9 mounted-component tests (jsdom), 71 lib-module tests, 4 files of source probes; svelte-check over every component in the build | the TypeScript controllers and stores (only 3 hand-written lib modules have no importing test); component logic lives in tested lib modules | the `web` job, 1.4 min; no browser, `environment: "node"` with 11 files opting into jsdom *(note, 2026-12-21: 252 files and 2,708 tests now, 92 of the files on jsdom, and the job takes 6.2 min; one browser story runs in `rest-mushd`, §10)* |
+| **The Unity client** *(row added 2026-12-21)* | `unity/`: 1,917 NUnit tests in `unity/CI~` | the C# logic, compiled against hand-written Unity stubs; never the Unity editor, a build or the screen ([its page](../interface/07-unity-client.md#tests)) | the `unity` job, 28 s of tests |
 | **Shell** | `scripts/tests/{reset-instance,gateway-swap,check-web-bundle}.sh` against stub `systemctl`; `bash -n` over nine deploy scripts; `shellcheck` over one | the swap and reset scripts' control flow; the three instance files render and pass `--check-config` on debug binaries | the `provisioning` job, 9 min |
 | **Static analysis** | CodeQL (actions, JS/TS, Python on every push; Rust weekly, 50 min, 425 noise alerts excluded) | the usual | `codeql.yml` |
 
@@ -95,7 +96,7 @@ lint path, a quiet skip in a deploy script) are cut TS.0's; nothing else here re
 
 | Tier | Trigger | What runs | Wall |
 |---|---|---|---|
-| **Pull request / push to main** | `ci.yml` on every non-docs push; no cancellation of a superseded run | the `test` matrix of 20 cells (tacsim-lib, tacsim-integration-1..10, tacsim-minds, lint, rest-libs, rest-mushd, rest-server, rest-server-boundary, rest-gateway, bot, bot-stories) under `cargo nextest run -P ci` with `cargo test --doc` beside each sweep; plus features, documentation, provisioning, kernel-contracts, redis-faults, definition-wire-fixtures, direct-rand-policy, truth-serialization-policy, web; 21 jobs, 29 with the matrix | 19 min 45 s on run 41683232696 (the cells 9–20 min, shard_4 the wall); 341 runner-minutes; the hosted machines vary ~2× run to run |
+| **Pull request / push to main** | `ci.yml` on every non-docs push; no cancellation of a superseded run *(note, 2026-12-21: a newer push to a pull request now cancels its older run, and a waiting run on main is replaced by the next one; the workflow has 26 jobs)* | the `test` matrix of 20 cells (tacsim-lib, tacsim-integration-1..10, tacsim-minds, lint, rest-libs, rest-mushd, rest-server, rest-server-boundary, rest-gateway, bot, bot-stories) under `cargo nextest run -P ci` with `cargo test --doc` beside each sweep; plus features, documentation, provisioning, kernel-contracts, redis-faults, definition-wire-fixtures, direct-rand-policy, truth-serialization-policy, web; 21 jobs, 29 with the matrix | 19 min 45 s on run 41683232696 (the cells 9–20 min, shard_4 the wall); 341 runner-minutes; the hosted machines vary ~2× run to run |
 | **Nightly** (04:17 UTC) | the schedule | everything above plus the release-profile build check, `scale`, `tacsim-harness`, M7 at production pace, M8 | hours; **nobody watches it** (`ci.yml:59` says so in its own words); red on 10-28, 29, 30, 31, 11-01, 02 and 03, green last on 10-27 |
 | **Dispatch** | `gh workflow run CI` (one input, `mind_pulse_ms`) | everything, including the six dispatch-only jobs | hours |
 | **The VPS gate** | `scripts/vps-gate.sh [--wip] [--packages …]` → `gate.yml`, `workflow_dispatch` only, never on a PR (a fork's PR must never reach the owner's boxes); inputs kind, runner, packages, extra, redis — no `env` | the whole workspace sweep against a private Redis, the bot in the background; or the harness or the cost lane on conclav.io | conclav.dev warm ~19 min at 32 threads; conclav.io ~81 min |
@@ -538,7 +539,7 @@ together. TS.0, TS.1, TS.15, TS.16 and TS.21 may start now.
 | **TS.12 partition experiment** | a branch where tacsim's tests are four domain binaries and the ten cells run `--partition hash:k/10` over them; measure link minutes per cell and the balance over three runs against main | ends resharding if the link cost is under the reshard cost | M to measure; Q-43-5 |
 | **TS.13 shellcheck the rest** | run it over the five unlisted and the nine `bash -n` scripts, fix the findings, add them to the gate | the rule in the file | S–M |
 | **TS.14 release check on PRs** | `cargo check --release -p mushd -p mush-server -p mush-gateway --features tls` in the lint cell | catches `cfg(not(debug_assertions))` errors on the PR; LTO stays nightly | S; Q-43-10 |
-| **TS.15 cancel superseded runs** | `concurrency: { group: ci-${{ github.event_name }}-${{ github.ref }}, cancel-in-progress: ${{ github.event_name == 'pull_request' }} }` in `ci.yml`: a newer push to a PR branch cancels the older run; pushes to main keep every run (the bisect and the rebalances read main's JUnit) | 18 of the last 100 PR runs ran superseded | S |
+| **TS.15 cancel superseded runs** | `concurrency: { group: ci-${{ github.event_name }}-${{ github.ref }}, cancel-in-progress: ${{ github.event_name == 'pull_request' }} }` in `ci.yml`: a newer push to a PR branch cancels the older run; pushes to main keep every run (the bisect and the rebalances read main's JUnit) | 18 of the last 100 PR runs ran superseded *(note, 2026-12-21: pushes to main share one group since 2026-12-19, by the owner's amendment, so only dispatches keep every run)* | S |
 | **TS.16 the field tempo** | the two lane3 regressions in `field_gc4` (and `gc5_review…`, the two one-field gc5 tests, `cf6c`) take the rig's default `disengage_s` where the body does nothing inside the field; one representative journey per family keeps 90; measured on shard_1's JUnit (expected −12 summed minutes, the cell off the wall); lands before doc 42's CR.1 and doc 41's RS.1, which rewrite `field_gc5`'s and `field_gc4`'s gates (§10.2) | 5.8 | S |
 | **TS.17 release-runtime smoke** | in the nightly release job, after the build it already pays for: `--check-config` on the three release binaries; boot mushd on the memory store with a self-signed cert and fetch the embedded SPA over TLS; boot gateway + server and see one handshake and one verb; exit | nothing in CI has ever run a release binary | S–M; Q-43-13 |
 | **TS.18 variant identities** | `FIELD_RAID=director`, `MINE_RATE=24`, the GC12 sizes and the harness variants become named entries (a matrix cell, a `by-hand:` row with its last revision, or a distinct test id) in TS.2's manifest; the director-raid run recorded once | 5.9 | S (with TS.2) |
@@ -636,7 +637,9 @@ decisions and §8.1 what they change elsewhere.
   every dependency once in the release profile's metadata; measured on TS.14's own PR run, and moved to a cell
   of its own if it sets the wall.
 - **D-43-14 fixes the concurrency expression.** `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`;
-  pushes to main, the schedule and dispatches keep every run.
+  pushes to main, the schedule and dispatches keep every run. *(Note, 2026-12-21: the owner amended this
+  on 2026-12-19. Pushes to main share one group, so a waiting run is replaced by the next. `ci.yml` has
+  no schedule. Dispatches still keep every run.)*
 - **D-43-4 is ruled** (2026-11-04: `opt-level = 1` kept, TS.3 merged). **D-43-5 is ruled** (2026-11-04: adopted) on TS.12's figures
   (the partition refreshed on 2026-11-05: about +31 s a cell, wall and balance no worse than main).
 - **D-43-12 keeps the house rule**: TS.3b's audit may name a step that boots a world to test one refusal, and
@@ -698,7 +701,8 @@ Doc 38 §9 reads the 42 cuts of docs 39–42 and doc 23 §17 as one set; this se
 twenty-two against them. Six amendments, none a ruling's. Checked at `535efcb6`: `ci.yml` has no `concurrency`
 block and one cron (TS.15 and D-43-11 stand); the field rigs are under `tests/support/field/` (PR #344) while the
 two-`Ground` table is still `shard_9/field_story.rs:56` (doc 40 FR.0's hoist is that table alone); the `web` job
-runs `npm` only.
+runs `npm` only. *(Note, 2026-12-21: the `web` job now also installs Rust and builds the picture module
+to WASM.)*
 
 1. **TS.9's job.** The ruling named the `web` job; it builds no Rust (1.4 min). Booting `mushd` there adds a
    full build to the shortest cell. The smoke rides `rest-mushd`, which already builds the binary, or TS.17's
@@ -868,7 +872,8 @@ and 175 after, with the `<module>::` prefix stripped: none gone, none new.
   at its first `#[cfg(test)]`) and the web client (`web/src/`, no `*.test.ts`, no fixtures) are
   scanned for command-shaped string literals: a `+verb`/`@verb` with its `/switches`; an upper-case
   cockpit line of two words or more, or one word in a send context; and a key table's or send helper's
-  argument (`Run(`, `Prefill(`, `cmd:`, `line:`, `sendLine(`, `orders.push(` and their kin). Each
+  argument (`Run(`, `Prefill(`, `cmd:`, `line:`, `sendLine(`, `orders.push(` and their kin). *(Note,
+  2026-12-21: the Unity client's runtime scripts are scanned as well.)* Each
   head must resolve through the registry's own `lookup` against `production_composition()`, and
   each literal switch must be one the spec declares. Exceptions go in
   `client-verbs-allowlist.toml`, each with a reason; a switch-level row excuses that switch alone,

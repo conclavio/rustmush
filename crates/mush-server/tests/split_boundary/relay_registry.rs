@@ -5910,6 +5910,229 @@ async fn pb_one_unit_private_hardware_serializes_and_revocation_discards_partial
     assert!(rerouted.path().is_empty());
     assert!(!rig.run(bob, "+orders").contains(&"p".repeat(300)));
 }
+/// The `port.network` frame as the live server answers it: a query through the
+/// engine, not a call to the handler.
+fn network_frame(rig: &mut Rig, actor: mush_core::ObjId) -> serde_json::Value {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    rig.tw.engine_mut().step(
+        mush_core::Inbound::Query {
+            conn: 1,
+            actor,
+            id: 1,
+            name: "port.network".into(),
+            args: serde_json::json!({}),
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events()
+        .iter()
+        .find_map(|(_, event)| match event {
+            mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
+                mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("a port.network panel reply")
+}
+fn network_relays(rig: &mut Rig, actor: mush_core::ObjId) -> serde_json::Value {
+    network_frame(rig, actor)["relays"].clone()
+}
+fn install_registry(rig: &mut Rig, mut registry: RelayRegistry) {
+    registry.revision += 1;
+    let mut out = mush_core::Outbox::new();
+    let engine = rig.tw.engine_mut();
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: GOD,
+        switches: Default::default(),
+        args: Default::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some("content".into()),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    mush_sim::relay::install(&mut ctx, registry).unwrap();
+}
+fn network_pair(relays: &serde_json::Value, id: &str) -> Option<serde_json::Value> {
+    relays["pairs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == id)
+        .cloned()
+}
+/// B-522: a right to use a private link is not a right to know of it.
+#[tokio::test]
+async fn port_network_does_not_name_a_link_its_user_may_not_know_of() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(GOD, &format!("+relay/access independent/{bob}=use"));
+    assert_eq!(
+        rig.run(bob, "+relay/schedule independent"),
+        rig.run(bob, "+relay/schedule missing")
+    );
+    let seen = network_relays(&mut rig, bob);
+    assert!(!seen.to_string().contains("independent"), "{seen}");
+
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/{bob}=discover,use"),
+    );
+    let seen = network_relays(&mut rig, bob);
+    assert_eq!(seen["private_grants"][0]["pair"], "independent", "{seen}");
+    assert!(network_pair(&seen, "independent").is_some(), "{seen}");
+}
+/// B-522: a grant outlives its link, and a removed link is not listed.
+#[tokio::test]
+async fn port_network_does_not_list_a_grant_for_a_removed_link() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/{bob}=discover,use"),
+    );
+    let mut registry = rig.registry();
+    let gone = registry.pairs.remove(&cid("independent")).unwrap();
+    for half in &gone.halves {
+        registry.nodes.remove(&half.node);
+    }
+    install_registry(&mut rig, registry);
+    let grants = &rig.pb_state().access.grants;
+    assert!(grants.iter().any(|g| g.pair == cid("independent")));
+    let seen = network_relays(&mut rig, bob);
+    assert!(!seen.to_string().contains("independent"), "{seen}");
+}
+/// B-523: the state of a link is on the `+relay` board. What is wrong, at which
+/// end and in which room is for staff and holders of relay.inspect.
+#[tokio::test]
+async fn port_network_shows_link_hardware_only_to_an_inspector() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(GOD, &format!("+relay/access independent/{bob}=discover"));
+    rig.run(GOD, "@relay/power luna_ceres.luna=off");
+    let seen = network_relays(&mut rig, bob);
+    let link = network_pair(&seen, "luna_ceres").unwrap();
+    assert_ne!(link["state"], "live", "{link}");
+    for withheld in [
+        "class_policy",
+        "is_public",
+        "capacity_units_per_ic_second",
+        "endpoints",
+    ] {
+        assert!(link[withheld].is_null(), "{withheld}: {link}");
+    }
+    assert!(seen["registry_revision"].is_null(), "{seen}");
+
+    let staff = network_relays(&mut rig, GOD);
+    assert!(staff["registry_revision"].is_u64(), "{staff}");
+    let link = network_pair(&staff, "luna_ceres").unwrap();
+    let ends = link["endpoints"].as_array().unwrap();
+    assert_eq!(ends.len(), 2);
+    assert!(ends.iter().any(|end| end["powered"] == false), "{link}");
+
+    // `@relay` answers a holder of the power, so the feed does too.
+    let engineer = rig.tw.spawn_player("RelayEngineer");
+    rig.tw.world_mut().get_mut(engineer).unwrap().powers = mush_core::Powers::SIM_ADMIN;
+    assert!(
+        rig.run(engineer, "@relay/show luna_ceres")
+            .contains("powered=false")
+    );
+    let shown = network_relays(&mut rig, engineer);
+    assert_eq!(shown["registry_revision"], staff["registry_revision"]);
+    let link = network_pair(&shown, "luna_ceres").unwrap();
+    assert_eq!(link["endpoints"].as_array().unwrap().len(), 2, "{link}");
+
+    // The capability opens its own operator's links and no others.
+    let org = rig.registry().operator;
+    rig.run(GOD, &format!("@org/grant {bob}={org} relay.inspect"));
+    let seen = network_relays(&mut rig, bob);
+    let link = network_pair(&seen, "luna_ceres").unwrap();
+    assert!(link["endpoints"][0]["powered"].is_boolean(), "{link}");
+    let other = network_pair(&seen, "independent").unwrap();
+    assert!(other["endpoints"].is_null(), "{other}");
+    assert!(seen["registry_revision"].is_null(), "{seen}");
+}
+/// B-482, by the live path: the recipient moves away and is destroyed, before the
+/// order leaves or on its way, and neither the sender's row nor `+orders` shows it.
+#[tokio::test]
+async fn port_network_does_not_tell_a_sender_what_became_of_the_recipient() {
+    use mush_propagation::EnvelopeState;
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    let ceres = rig.registry().nodes[&cid("ceres")].coverage[0];
+    let luna = rig.registry().nodes[&cid("malapert")].coverage[0];
+    for (name, leaves) in [("NearHand", false), ("FarHand", true)] {
+        let hand = rig.tw.spawn_player(name);
+        rig.run(GOD, &format!("@teleport {hand}={ceres}"));
+        rig.run(bob, &format!("+order {hand}=Hold"));
+        let id = rig.last_envelope().id();
+        let row = |rig: &mut Rig| {
+            network_frame(rig, bob)["envelopes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == id)
+                .cloned()
+                .expect("the order is listed")
+        };
+        let line = |rig: &mut Rig| {
+            let said = rig.run(bob, "+orders");
+            let head = format!("#{id} rev");
+            let line = said.lines().find(|line| line.contains(&head));
+            line.expect("the order is printed").to_owned()
+        };
+        let waiting = row(&mut rig);
+        assert_eq!(waiting["state"], "queued", "{waiting}");
+        assert_eq!(waiting["kind"], "order", "{waiting}");
+        assert!(waiting["recipient_name"].is_null(), "{waiting}");
+        rig.run(GOD, &format!("@teleport {hand}={luna}"));
+        assert_eq!(row(&mut rig), waiting);
+        if leaves {
+            for _ in 0..8 {
+                if rig.envelope(id).state() == EnvelopeState::Transmitted {
+                    break;
+                }
+                rig.pass();
+            }
+            assert_eq!(rig.envelope(id).state(), EnvelopeState::Transmitted);
+            // On its first leg, so only the route shows that it left.
+            assert!(rig.envelope(id).path().is_empty());
+        }
+        let (told, printed) = (row(&mut rig), line(&mut rig));
+        rig.tw.world_mut().destroy(hand).unwrap();
+        rig.pass();
+        assert_eq!(rig.envelope(id).state(), EnvelopeState::Expired);
+        assert_eq!(row(&mut rig), told);
+        assert_eq!(line(&mut rig), printed);
+    }
+}
+/// A player's faction rows go by name, as `+faction` does: a number would show
+/// where a hidden faction stands in the order they were made.
+#[tokio::test]
+async fn port_network_gives_faction_numbers_only_to_staff() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    rig.run(GOD, "@faction/create Lamp Trust");
+    rig.run(GOD, "@faction/create Shaded Lamp");
+    rig.run(GOD, "@faction/set Shaded Lamp=hidden:yes");
+    let named = |frame: &serde_json::Value, name: &str| {
+        let rows = frame["factions"].as_array().unwrap();
+        rows.iter().find(|row| row["name"] == name).cloned()
+    };
+    let player = network_frame(&mut rig, bob);
+    let trust = named(&player, "Lamp Trust").expect("a public faction is listed");
+    assert!(trust["id"].is_null(), "{trust}");
+    assert!(named(&player, "Shaded Lamp").is_none(), "{player}");
+    let staff = network_frame(&mut rig, GOD);
+    for name in ["Lamp Trust", "Shaded Lamp"] {
+        assert!(named(&staff, name).unwrap()["id"].is_u64(), "{staff}");
+    }
+}
 #[tokio::test]
 async fn pb_corrupt_policy_and_serialization_refuse_boot_without_resetting_spend() {
     let mut rig = Rig::new(true).await;

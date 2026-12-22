@@ -39,6 +39,7 @@ use mush_config::generation::Generation;
 use mush_drain::lifecycle::{DrainConfig, Trigger};
 use mush_ipc::IpcEndpoint;
 use mush_store::ObjectStore;
+use tokio::net::TcpSocket;
 use tokio::sync::{mpsc, oneshot};
 
 pub use mush_storykit::{
@@ -52,23 +53,44 @@ pub use mush_storykit::{
 /// never a span written at the call.
 pub const HEAL: Duration = mush_gateway::HEAL_WITHIN;
 
-/// **The gateway's answers while its server half is not admitting yet**
-/// (`ConnectErr::WorldGone`, `crates/mush-gateway/src/bridge_common.rs`). A
-/// rig that starts the two halves independently waits on the gateway's
-/// listener, and nothing there says the server half has been wired, so the
-/// first login can land in that window.
-pub const WORLD_NOT_UP: [&str; 2] = [
+/// **What a login reads while the server half is not admitting yet**
+/// (`ConnectErr`, `crates/mush-gateway/src/bridge_common.rs`). A rig that
+/// starts the two halves independently waits on the gateway's listener, and
+/// nothing there says the server half has been wired, so the first login can
+/// land in that window.
+///
+/// The first is `ConnectErr::WorldGone`: the link is not wired yet. The
+/// second is `ConnectErr::Busy`: the link is up and a commit of the server's
+/// boot is still being written, so the server put the login's readiness
+/// question off for 250 ms (`COMMAND_DEFER_MS`) and answered Busy
+/// (`docs/flaky-tests.md` row 29). A real refusal
+/// (`ConnectErr::NotAdmitted`) is not here: it is never typed again.
+pub const LOGIN_NOT_ADMITTED: [&str; 2] = [
     "Connection failed: the game is shutting down",
-    "character creation failed: the world is shutting down",
+    "Connection failed: the game is busy",
 ];
 
+/// What a `create` reads in the same window: no character was made, so no
+/// login followed. Kept apart from [`LOGIN_NOT_ADMITTED`] because a story that
+/// waits for the login of a `create` typed twice still has the first one's
+/// refusal on its screen.
+const CREATE_NOT_ADMITTED: &str = "character creation failed: the world is shutting down";
+
+/// The welcome screen's rate limit (one line a second after a burst of five,
+/// `crates/mush-net-ssh/src/server.rs`): what a login typed again too soon
+/// reads instead of an answer.
+const TYPED_TOO_FAST: &str = "You're doing that too fast.";
+
 /// **Type `line` until it is answered by one of `answers`**, typing it again
-/// while the gateway says its server half is not up yet ([`WORLD_NOT_UP`]),
-/// under [`STEP_TIMEOUT`]. Answers which of `answers` came. Each try waits
-/// for an answer, so the retry is paced by the gateway, not by a sleep.
+/// while the gateway says its server half is not up yet
+/// ([`LOGIN_NOT_ADMITTED`], [`CREATE_NOT_ADMITTED`]) or that the last try came
+/// too soon after the one before it, under [`STEP_TIMEOUT`]. Answers which of
+/// `answers` came. Each try waits for an answer, so the retry is paced by the
+/// gateway, not by a sleep.
 pub async fn when_admitted(term: &mut Term, line: &str, answers: &[&str]) -> usize {
     let mut needles: Vec<&str> = answers.to_vec();
-    needles.extend(WORLD_NOT_UP);
+    needles.extend(LOGIN_NOT_ADMITTED);
+    needles.extend([CREATE_NOT_ADMITTED, TYPED_TOO_FAST]);
     let mut which = None;
     mush_storykit::wait_until(
         STEP_TIMEOUT,
@@ -106,8 +128,12 @@ pub struct ServerUnit {
     store: Arc<dyn ObjectStore>,
     make_config: Box<dyn Fn() -> Config + Send + Sync>,
     /// The endpoint every boot binds. `None` until the first boot (or until
-    /// [`at`](ServerUnit::at) fixes one before any boot).
+    /// [`at_reserved_port`](ServerUnit::at_reserved_port) fixes one before any
+    /// boot).
     endpoint: Mutex<Option<IpcEndpoint>>,
+    /// What holds [`at_reserved_port`](ServerUnit::at_reserved_port)'s port
+    /// for this unit, where a socket can. Never read: it holds by being open.
+    _hold: Option<TcpSocket>,
     running: Mutex<Option<Running>>,
     boots: AtomicUsize,
 }
@@ -125,33 +151,48 @@ impl ServerUnit {
             store,
             make_config: Box::new(make_config),
             endpoint: Mutex::new(None),
+            _hold: None,
             running: Mutex::new(None),
             boots: AtomicUsize::new(0),
         }
     }
 
-    /// Fix the endpoint before any boot, so a gateway can be aimed at a unit
-    /// that has not started yet (the boot-into-the-gap proof).
-    pub fn at(self, endpoint: IpcEndpoint) -> ServerUnit {
-        *lock(&self.endpoint) = Some(endpoint);
+    /// Fix the endpoint before any boot, at a loopback port nothing listens
+    /// on, so a gateway can be aimed at a unit that has not started yet (the
+    /// boot-into-the-gap proof).
+    ///
+    /// The unit boots seconds later, and the port has to be free then. A port
+    /// bound once to learn its number and then released is anybody's: on a box
+    /// running many test processes another can take it, and then the boot fails
+    /// (`docs/flaky-tests.md` row 12). So on Linux, where CI runs, the socket
+    /// stays bound for the unit's life and never listens. The kernel gives a
+    /// bound port to nobody who asks for any port, a dial to it is still
+    /// refused, and the server's listener may bind beside it because both set
+    /// `SO_REUSEADDR` (tokio's `TcpListener::bind` does, on Unix). Windows
+    /// has no such pair of rules, so there the port is released as before.
+    pub fn at_reserved_port(mut self) -> ServerUnit {
+        let socket = TcpSocket::new_v4().expect("a socket to reserve a port with");
+        let hold = cfg!(target_os = "linux");
+        if hold {
+            socket
+                .set_reuseaddr(true)
+                .expect("the reserved port can be shared with the server's listener");
+        }
+        socket
+            .bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .expect("reserve a port");
+        let addr = socket.local_addr().expect("the reserved address");
+        *lock(&self.endpoint) = Some(IpcEndpoint::Tcp(addr));
+        self._hold = hold.then_some(socket);
         self
     }
 
-    /// A loopback endpoint nothing is listening on: bound once to learn a free
-    /// port, then released. For [`at`](ServerUnit::at).
-    pub fn reserve_endpoint() -> IpcEndpoint {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("reserve a port");
-        let addr = listener.local_addr().expect("the reserved address");
-        drop(listener);
-        IpcEndpoint::Tcp(addr)
-    }
-
     /// The endpoint the unit binds. Panics before the first boot unless
-    /// [`at`](ServerUnit::at) fixed one.
+    /// [`at_reserved_port`](ServerUnit::at_reserved_port) fixed one.
     pub fn endpoint(&self) -> IpcEndpoint {
         lock(&self.endpoint)
             .clone()
-            .expect("the unit has an endpoint once it has booted (or was fixed with `at`)")
+            .expect("the unit has an endpoint once it has booted (or was fixed at a reserved port)")
     }
 
     /// Point a gateway config at this unit: the gateway dials `[ipc].listen`.
@@ -188,7 +229,13 @@ impl ServerUnit {
             };
             rt.block_on(async move {
                 tokio::select! {
-                    _ = mush_server::serve_with_store(cfg, Some(ipc_tx), Some(store)) => {}
+                    // A boot that fails says why, or the story's failure is a
+                    // dropped channel and nothing else.
+                    served = mush_server::serve_with_store(cfg, Some(ipc_tx), Some(store)) => {
+                        if let Err(why) = served {
+                            eprintln!("the server unit stopped: {why}");
+                        }
+                    }
                     // The forced exit (a crash, a stop): return from `block_on`
                     // so the runtime and its IPC sockets drop and the gateway
                     // sees a boundary EOF the gateway never initiated. Only an

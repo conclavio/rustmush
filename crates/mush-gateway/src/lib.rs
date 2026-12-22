@@ -5424,7 +5424,28 @@ mod tests {
     /// exactly like a failed fence, before local readiness is published.
     #[tokio::test]
     async fn enter_game_untracked_connection_compensates_without_session_info() {
-        use crate::bridge_common::{ConnectErr, GameBridge};
+        // The boundary is live and the server said "not bound": a refusal
+        // in its own words, not a shutdown (doc 33 GG.2).
+        enter_game_unwinds_on(
+            ServiceResp::ConnectionReady(false),
+            crate::bridge_common::ConnectErr::NotAdmitted,
+        )
+        .await;
+    }
+
+    /// A server that kept the readiness question waiting behind a commit
+    /// answers `Busy`. That unwinds the same way, and the player is told the
+    /// game is busy, not to call staff (`docs/flaky-tests.md` row 29).
+    #[tokio::test]
+    async fn enter_game_on_a_busy_world_compensates_and_says_busy() {
+        enter_game_unwinds_on(ServiceResp::Busy, crate::bridge_common::ConnectErr::Busy).await;
+    }
+
+    async fn enter_game_unwinds_on(
+        answer: ServiceResp,
+        expected: crate::bridge_common::ConnectErr,
+    ) {
+        use crate::bridge_common::GameBridge;
         use mush_config::ipguard::IpGuard;
 
         let sessions = Arc::new(SessionManager::new());
@@ -5468,7 +5489,7 @@ mod tests {
             } => id,
             other => panic!("expected ConnectionReady, got {other:?}"),
         };
-        answer_request(&pending, ready_id, ServiceResp::ConnectionReady(false));
+        answer_request(&pending, ready_id, answer);
         assert!(matches!(
             wire_rx.recv().await,
             Some(ToServer::Inbound(WireInbound::ConnDown {
@@ -5477,12 +5498,7 @@ mod tests {
                 ..
             }))
         ));
-        // The boundary is live and the server said "not bound": a refusal
-        // in its own words, not a shutdown (doc 33 GG.2).
-        assert_eq!(
-            entered.await.expect("enter task panicked"),
-            Err(ConnectErr::NotAdmitted)
-        );
+        assert_eq!(entered.await.expect("enter task panicked"), Err(expected));
         assert_eq!(sessions.connection_count(), 0);
         assert_eq!(sessions.session_count(), 0);
         assert!(

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The runtime assembly, as a player build compiles it. -->
+  <PropertyGroup>
+    <Asmdef>$(UnityScripts)Runtime/TacSim.Client.asmdef</Asmdef>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(UnityScripts)Runtime/**/*.cs" />
+  </ItemGroup>
+  <Import Project="../Asmdef.targets" />
+</Project>

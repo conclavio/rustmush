@@ -1,0 +1,27 @@
+<Project>
+  <!-- The references of one Unity assembly, read from its own .asmdef and never written down twice: Unity
+       compiles by that file, so a reference missing there must fail here. A project sets `Asmdef` and
+       imports this file.
+
+       An assembly is given the `UnityEditor` stubs only when its asmdef is for the Editor platform. The
+       runtime assembly is compiled as a player build compiles it, so an editor call in it needs its
+       `#if UNITY_EDITOR`.
+
+       A name with no stub project here (the test runner, the URP editor assembly) is skipped: code that
+       uses one fails to compile until its stub is written. -->
+  <PropertyGroup>
+    <AsmdefText>$([System.IO.File]::ReadAllText('$(Asmdef)'))</AsmdefText>
+    <AsmdefRefs>$([System.Text.RegularExpressions.Regex]::Match($(AsmdefText), '"references":[^]]*').Value)</AsmdefRefs>
+    <AsmdefPlatforms>$([System.Text.RegularExpressions.Regex]::Match($(AsmdefText), '"includePlatforms":[^]]*').Value)</AsmdefPlatforms>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(Stubs)UnityEngine/UnityEngine.csproj" />
+    <ProjectReference Include="$(Stubs)UnityEditor/UnityEditor.csproj" Condition="$(AsmdefPlatforms.Contains('&quot;Editor&quot;'))" />
+    <ProjectReference Include="$(Stubs)UnityEngine.UI/UnityEngine.UI.csproj" Condition="$(AsmdefRefs.Contains('&quot;UnityEngine.UI&quot;'))" />
+    <ProjectReference Include="$(Stubs)Unity.TextMeshPro/Unity.TextMeshPro.csproj" Condition="$(AsmdefRefs.Contains('&quot;Unity.TextMeshPro&quot;'))" />
+    <ProjectReference Include="$(Stubs)Unity.RenderPipelines.Core.Runtime/Unity.RenderPipelines.Core.Runtime.csproj" Condition="$(AsmdefRefs.Contains('&quot;Unity.RenderPipelines.Core.Runtime&quot;'))" />
+    <ProjectReference Include="$(Stubs)Unity.RenderPipelines.Universal.Runtime/Unity.RenderPipelines.Universal.Runtime.csproj" Condition="$(AsmdefRefs.Contains('&quot;Unity.RenderPipelines.Universal.Runtime&quot;'))" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)TacSim.Client/TacSim.Client.csproj" Condition="$(AsmdefRefs.Contains('&quot;TacSim.Client&quot;'))" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)TacSim.Client.Editor/TacSim.Client.Editor.csproj" Condition="$(AsmdefRefs.Contains('&quot;TacSim.Client.Editor&quot;'))" />
+  </ItemGroup>
+</Project>

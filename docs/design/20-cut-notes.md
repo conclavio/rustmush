@@ -1122,13 +1122,15 @@ Logs are in C:/Users/faeni/AppData/Local/Temp/claude/C--Users-faeni-cc-rustmush/
   - The egress is definition data only (`EgressDef`); no `EgressSpec` is written until SM.3b.
   - Occator's counter is the Ceres Exchange Hall. The rigs are `OWP-TV-01..08`, in "Occator Vehicle Shed".
   - Refit refusals also cover provisions in the hold, a rig in the bay (or a live lease record) and being away from the desk.
+    *(Note, 2026-12-21: provisions no longer stop a refit. Propellant and provisions stay aboard if they
+    fit the new design.)*
   - The lease mechanics:
     - an economy lease with a 1-minor Manual rent;
     - one public post carrying the term fee and an engine-owned `tacsim.tv.deposit` hold;
     - "re-debited at the next dock" is as built "at the pilot's next `+tv/lease` act" (the at-dock hook is residual R1);
     - a forfeit captures the whole deposit, and the rig waits to be returned;
     - the return is keyed on the lessee's own record, so a Revoked pilot can still hand a rig back.
-- **§1 beat 1.** "at Occator's counter" is the Exchange Hall. "+coop/refit … refused under way or with cargo aboard" also refuses with provisions aboard and with a rig in the bay.
+- **§1 beat 1.** "at Occator's counter" is the Exchange Hall. "+coop/refit … refused under way or with cargo aboard" also refuses with provisions aboard and with a rig in the bay. *(Note, 2026-12-21: provisions no longer stop a refit; see the note on refit refusals above.)*
 - **§11, the Dray-P row.** "2.3 t of headroom" is exactly 2,320 kg (178,680 of 181,000 with two occupants; 178,580 with one).
 - **New text owed (§4.3 or §9, plus doc 18 §4.1's recall and buyout paragraphs): a charter's end with rigs aboard.**
   - `+coop/buyout` refuses with `BUYOUT_BAY` and `+coop/release` with `RECALL_BAY`.

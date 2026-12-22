@@ -1100,6 +1100,8 @@ mod exec_tests {
     struct Seen {
         frames: Mutex<Vec<ToServer>>,
         binds: AtomicBool,
+        /// It answers the readiness question `Busy`, whatever `binds` says.
+        busy: AtomicBool,
         stall_next_down: Mutex<
             Option<(
                 tokio::sync::oneshot::Sender<()>,
@@ -1128,6 +1130,9 @@ mod exec_tests {
         fn request(&self, req: ServiceReq) -> BoxFuture<'_, Option<ServiceResp>> {
             let resp = match req {
                 ServiceReq::Barrier => Some(ServiceResp::Barrier),
+                ServiceReq::ConnectionReady { .. } if self.0.busy.load(Ordering::SeqCst) => {
+                    Some(ServiceResp::Busy)
+                }
                 ServiceReq::ConnectionReady { .. } => Some(ServiceResp::ConnectionReady(
                     self.0.binds.load(Ordering::SeqCst),
                 )),
@@ -1144,6 +1149,7 @@ mod exec_tests {
         let seen = Arc::new(Seen {
             frames: Mutex::new(Vec::new()),
             binds: AtomicBool::new(binds),
+            busy: AtomicBool::new(false),
             stall_next_down: Default::default(),
         });
         let bridge = SshBridge::new(
@@ -1543,6 +1549,21 @@ mod exec_tests {
         );
         assert_eq!(frames(&seen), vec![bare_up(5), bare_down(5)]);
         assert!(sessions.conn_handle(ConnId(5)).is_none());
+        assert!(sessions.bare_conns().is_empty());
+    }
+
+    /// A server that is only busy refuses nothing: the exec is undone the same
+    /// way and told to try again (`docs/flaky-tests.md` row 29).
+    #[tokio::test]
+    async fn an_exec_on_a_busy_server_is_undone_and_told_so() {
+        let (bridge, sessions, seen) = rig(true);
+        seen.busy.store(true, Ordering::SeqCst);
+        let (conn, _rx) = exec_conn(5);
+        assert_eq!(
+            bridge.connect_exec(conn, "acct", u64::from(PILOT.0)).await,
+            Err(ConnectErr::Busy)
+        );
+        assert_eq!(frames(&seen), vec![bare_up(5), bare_down(5)]);
         assert!(sessions.bare_conns().is_empty());
     }
 

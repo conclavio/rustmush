@@ -170,7 +170,7 @@ Counts: 137 items verified (124 open, 10 partly or disputed, 3 closed) plus the 
   - waits on: a cut that asks for it (the notes: 'the picture can do the same when it is asked for')
   - source: docs/design/21-graphics-engine.md:478 "a live `@arena/watch` picture is not drawn yet"; 21-cut-notes.md:277 "**The live picture is left out.**"
 - **W-29** [open, M, deferred-by-design, cut G.8] Replay picture's time slider by mouse is unbuilt (keys only)
-  - G.8 scrubs with `,`, `.`, `[` and `]`. The §2 row's 'keys, then a mouse' needs mouse input, and the SSH TUI parses no mouse events at all (there is no SGR mouse handling anywhere in mush-net-ssh).
+  - G.8 scrubs with `,`, `.`, `[` and `]`. The §2 row's 'keys, then a mouse' needs mouse input, and the SSH TUI parses no mouse events at all (there is no SGR mouse handling anywhere in mush-net-ssh). *(Note, 2026-12-21: it does now. `keys.rs` reads SGR mouse events, off until the player types `/mouse`.)*
   - waits on: mouse input parsing in the SSH TUI (shared with W-30): enabling SGR mouse mode in the TUI's enter/leave bytes and a `Key` form for it, then a hit test on the t…
   - source: docs/design/21-graphics-engine.md:226 "the replay's grid keyframes as a picture with a time slider (keys, then a mouse)"
 - **W-30** [open, M, deferred-by-design, cut none] Mouse-look (SGR pixel mouse mode) is later

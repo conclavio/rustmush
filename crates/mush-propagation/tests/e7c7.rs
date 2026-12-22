@@ -994,12 +994,16 @@ fn e7c7_b3_an_envelope_whose_recipient_is_destroyed_expires_and_is_attributed() 
         book(&tw).envelope(id).unwrap().state(),
         EnvelopeState::Queued
     );
+    let told = ok(&mut tw, fx.ann, "+orders");
+    assert!(told.contains("Queued"), "{told}");
     tw.world_mut().destroy(fx.bob).unwrap();
     let seen = pass(&mut tw);
     assert_eq!(
         book(&tw).envelope(id).unwrap().state(),
         EnvelopeState::Expired
     );
+    // B-482: the order never left, so its sender learns nothing of the end.
+    assert_eq!(ok(&mut tw, fx.ann, "+orders"), told);
     assert!(
         seen.contains("recipient") && seen.contains(&format!("#{}", fx.bob.0)),
         "the expiry is attributed: {seen}"
@@ -1209,6 +1213,39 @@ fn e7c7_o5_an_ack_is_itself_a_delivery_and_a_lost_one_leaves_the_issuer_uninform
     );
     let after = ok(&mut tw, fx.ann, "+orders");
     assert!(after.contains("Acknowledged"), "{after}");
+}
+
+/// **B-482.** An acknowledgement the issuer has received is not taken back when
+/// a newer order replaces the one it answered; an order that was never
+/// acknowledged still reads `Transmitted` whatever replaced it.
+#[test]
+fn a_replaced_order_keeps_the_acknowledgement_its_issuer_received() {
+    let line = |tw: &mut TestWorld, who: ObjId, id: u64| {
+        ok(tw, who, "+orders")
+            .lines()
+            .find(|line| line.contains(&format!("#{id} rev")))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (mut tw, fx) = scene();
+    let answered = deliver(&mut tw, fx.ann, fx.bob, "plan a");
+    ok(&mut tw, fx.bob, &format!("+orders/ack {answered}"));
+    pass(&mut tw);
+    assert!(line(&mut tw, fx.ann, answered).contains("Acknowledged"));
+
+    let unanswered = deliver(&mut tw, fx.ann, fx.bob, "plan b");
+    deliver(&mut tw, fx.ann, fx.bob, "plan c");
+    let store = book(&tw);
+    for id in [answered, unanswered] {
+        assert_eq!(
+            store.envelope(id).unwrap().state(),
+            EnvelopeState::Superseded
+        );
+    }
+    let seen = line(&mut tw, fx.ann, answered);
+    assert!(seen.contains("Acknowledged"), "{seen}");
+    let seen = line(&mut tw, fx.ann, unanswered);
+    assert!(seen.contains("Transmitted"), "{seen}");
 }
 
 /// A **duplicate ack is a HIT**: no second envelope, no second write.

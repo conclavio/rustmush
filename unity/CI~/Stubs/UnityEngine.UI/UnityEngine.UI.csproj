@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="UnityEngineUiStubs.cs" />
+    <ProjectReference Include="$(Stubs)UnityEngine/UnityEngine.csproj" />
+  </ItemGroup>
+</Project>

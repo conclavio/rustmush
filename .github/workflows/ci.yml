@@ -1786,6 +1786,25 @@ jobs:
         run: node --test scripts/stamp-commit.test.mjs
       - name: Build
         run: npm run build
+      # Doc 53 unit CL.4: how big the main script is, on every run, because it
+      # grew 4.5 times in six days and nothing said so. This only prints. The
+      # budget that fails the build is unit CL.15's (ruling Q-53-27). The main
+      # script is the module the built page itself names.
+      - name: Main script size
+        run: |
+          node --input-type=module - <<'JS'
+          import { appendFileSync, readFileSync } from "node:fs";
+          import { gzipSync } from "node:zlib";
+          const page = readFileSync("dist/index.html", "utf8");
+          const tag = (page.match(/<script\b[^>]*>/g) ?? []).find((t) => t.includes('type="module"'));
+          const src = tag?.match(/\bsrc="\/?([^"]+)"/)?.[1];
+          if (!src) throw new Error("dist/index.html names no module script");
+          const code = readFileSync(`dist/${src}`);
+          const mb = (bytes) => `${(bytes / 1e6).toFixed(2)} MB (${bytes} bytes)`;
+          const line = `Main script ${src}: ${mb(code.length)} minified, ${mb(gzipSync(code).length)} gzipped`;
+          console.log(line);
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
+          JS
 
   unity:
     runs-on: ubuntu-latest
@@ -1794,7 +1813,11 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "8.0.x"
-      - name: Compile C# scripts and run NUnit tests
+      # The client's three assemblies are compiled apart, each against only
+      # what its own .asmdef references, over stubs of the engine (doc 53
+      # unit CL.4, ruling Q-53-29). unity/CI~/TacSim.CI.csproj says how, and
+      # what this does not prove: Unity itself is never opened here.
+      - name: Compile the three Unity assemblies apart and run NUnit tests
         run: dotnet test unity/CI~/TacSim.CI.csproj --configuration Release --verbosity normal
 
   # Doc 43 TS.2's failure channel (D-43-3) is GitHub's own email for a failed
