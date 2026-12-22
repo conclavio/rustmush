@@ -347,6 +347,10 @@ friendly or a wreck. On a neutral, the web asks first: your first press answers
 press fires. The TUI and the 3D client do not fire on a neutral from these keys
 yet; type `FIRE` there. The standing orders are not held back: `f`
 (`FIRE FREE`) and `F` (fire by itself) still go out whatever you have locked.
+The rule the web arms fires only at a hostile lock, because it cannot ask you
+first. The rule the TUI and the 3D client arm fires at any lock you have
+identified, a neutral or a friendly too, and so does a rule you type without
+`target = best_hostile`.
 
 `FIRE` shoots the lock with your machine's main gun — the cannon on a tank that
 carries one, the autocannon on the scout car; `WEAPONSTATUS` lists what you
@@ -819,7 +823,8 @@ While the picture is showing (the bottom line names the keys):
   ! @ # $        fire the first, second, third or fourth mount alone
                  (Shift and the digit, on a US keyboard)
   F              fire by itself or stop: `FIRE ALL WHEN odds >= 60`, and off
-                 again (it sends `FIRE FREE` first if fire is held)
+                 again (it sends `FIRE FREE` first if fire is held); the web
+                 adds `AND target = best_hostile`
   t, T           lock the next or previous contact: hostiles first, then
                  unidentified, then your own side, nearest first in each;
                  with nothing locked, the first

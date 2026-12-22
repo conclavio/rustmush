@@ -67,6 +67,7 @@
     ZOOM_MIN_PERMILLE,
     arcMdeg,
     canvasClickHeadingDeg,
+    fireRuleLine,
     gateLine,
     gateWord,
     nextLock,
@@ -995,7 +996,7 @@
 
   function sendFireRule(): void {
     setFireRuleOdds(fireRuleOdds);
-    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`);
+    app.helm(fireRuleLine(fireRuleWeapon, fireRuleOdds));
   }
 
   // B-450: these choose the rule's values and never give the order to open fire. An armed rule is
@@ -1467,7 +1468,7 @@
                     ? "No weapons mounted"
                     : allWeaponsDry
                       ? "All weapons out of ammo"
-                      : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                      : fireRuleLine(fireRuleWeapon, effectiveFireRuleOdds)}
             onclick={toggleFireRule}
           >{gateWord(gateAssumed ?? frame.weapons_free)}</button>
           {#if frame.weapons.length > 0}

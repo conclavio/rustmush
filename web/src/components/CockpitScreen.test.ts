@@ -642,15 +642,15 @@ describe("interactive cockpit controls", () => {
     expect(app.helm).toHaveBeenLastCalledWith("MIND RULE 1 OFF");
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     await fireEvent.click(toggle);
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 60");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 60 AND target = best_hostile");
 
     const select = screen.getByLabelText("weapons free weapon") as HTMLSelectElement;
     await fireEvent.change(select, { target: { value: "cannon" } });
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon WHEN odds >= 60");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon WHEN odds >= 60 AND target = best_hostile");
 
     const slider = screen.getByLabelText("weapons free odds") as HTMLInputElement;
     await fireEvent.change(slider, { target: { value: "75" } });
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon WHEN odds >= 75");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon WHEN odds >= 75 AND target = best_hostile");
 
     // B-450: a drag moves the figure at every step and sends the rule once, at its end.
     vi.mocked(app.helm).mockClear();
@@ -659,7 +659,7 @@ describe("interactive cockpit controls", () => {
     expect(document.querySelector(".wf-odds")?.textContent).toBe(">=85%");
     expect(app.helm).not.toHaveBeenCalled();
     await fireEvent.change(slider, { target: { value: "85" } });
-    expect(vi.mocked(app.helm).mock.calls).toEqual([["FIRE cannon WHEN odds >= 85"]]);
+    expect(vi.mocked(app.helm).mock.calls).toEqual([["FIRE cannon WHEN odds >= 85 AND target = best_hostile"]]);
   });
 
   it("B-450: with no rule armed the odds, the presets and the mount list send nothing, and the toggle opens fire", async () => {
@@ -678,7 +678,7 @@ describe("interactive cockpit controls", () => {
 
     // The values wait for the one control that arms the rule.
     await fireEvent.click(screen.getByLabelText("weapons free toggle"));
-    expect(vi.mocked(app.helm).mock.calls).toEqual([["FIRE FREE"], ["FIRE cannon WHEN odds >= 80"]]);
+    expect(vi.mocked(app.helm).mock.calls).toEqual([["FIRE FREE"], ["FIRE cannon WHEN odds >= 80 AND target = best_hostile"]]);
   });
 
   it("orders SPEED <kph> QUIET when dragging the speed slider", async () => {
@@ -872,7 +872,7 @@ describe("interactive cockpit controls", () => {
     expect(app.helm).toHaveBeenLastCalledWith("MIND RULE 1 OFF");
 
     await fireEvent.click(screen.getByRole("button", { name: "Arm machine_gun" }));
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE machine_gun WHEN odds >= 60");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE machine_gun WHEN odds >= 60 AND target = best_hostile");
 
     // Combat event flash pills summarize fixture notices
     const events = screen.getByLabelText("combat event flash");
@@ -2377,7 +2377,7 @@ describe("interactive cockpit controls", () => {
 
     await fireEvent.click(btn80);
     await tick();
-    expect(helmSpy).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 80");
+    expect(helmSpy).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 80 AND target = best_hostile");
     expect(btn80.classList.contains("active")).toBe(true);
     expect(btn80.getAttribute("aria-pressed")).toBe("true");
     expect(btn60.classList.contains("active")).toBe(false);
@@ -3770,7 +3770,7 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect((screen.getByRole("button", { name: "60%" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.click(screen.getByLabelText("weapons free toggle"));
-    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70");
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70 AND target = best_hostile");
 
     // 2. Power offline disables weapons, Volley, Fire Locked, Heading North, and shows Reactor Cold in action bar
     cockpit.applyFrame({

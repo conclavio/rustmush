@@ -59,6 +59,7 @@
   import {
     DEFAULT_MAX_SPEED_KPH,
     DEFAULT_REVERSE_KPH,
+    fireRuleLine,
     gateWord,
     speedLine,
   } from "$lib/picture";
@@ -582,7 +583,7 @@
         app.helm("FIRE FREE");
       }
       const oddsPct = Math.max(10, compactOddsFloorPct, fireRuleOdds);
-      app.helm(`FIRE ${weapon.id} WHEN odds >= ${oddsPct}`);
+      app.helm(fireRuleLine(weapon.id, oddsPct));
     }
   }
 
@@ -1089,7 +1090,7 @@
 
   function sendFireRule(): void {
     setFireRuleOdds(fireRuleOdds);
-    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`);
+    app.helm(fireRuleLine(fireRuleWeapon, fireRuleOdds));
   }
 
   function isAllWeaponsDry(): boolean {
@@ -2982,7 +2983,7 @@
                           ? "No weapons mounted"
                           : isAllWeaponsDry()
                             ? "All weapons out of ammo"
-                            : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                            : fireRuleLine(fireRuleWeapon, effectiveFireRuleOdds)}
               onclick={toggleFireRule}>{gateWord(frame.weapons_free)}</button
             >
             <select
@@ -3034,7 +3035,7 @@
                             : !fireRuleArmed && isAllWeaponsDry()
                               ? "All weapons out of ammo"
                               : fireRuleArmed
-                                ? `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`
+                                ? fireRuleLine(fireRuleWeapon, pct)
                                 : `Set the odds to ${pct}%`}
                   onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
                 >
@@ -3208,7 +3209,7 @@
                         : "Reactor offline — click Startup"
                       : fit.outOfAmmo
                         ? `${weapon.id} out of ammo`
-                        : `FIRE ${weapon.id} WHEN odds >= ${effectiveFireRuleOdds}`}
+                        : fireRuleLine(weapon.id, effectiveFireRuleOdds)}
                 onclick={() => toggleWeaponArm(weapon)}
                 >{weapon.armed ? `S${weapon.armed.slot} Disarm` : `Arm >=${effectiveFireRuleOdds}%`}</button
               >

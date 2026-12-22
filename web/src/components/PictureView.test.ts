@@ -427,7 +427,7 @@ describe("PictureView mounted: the cockpit's keys (doc 21 §7.3, cut G.12c)", ()
     const bare = mount(fixtureFrame({ rules: [], weapons_free: false }));
     await tick();
     await press(bare.frame, "F", { shiftKey: true });
-    expect(bare.helm.mock.calls).toEqual([["FIRE FREE"], ["FIRE ALL WHEN odds >= 60"]]);
+    expect(bare.helm.mock.calls).toEqual([["FIRE FREE"], ["FIRE ALL WHEN odds >= 60 AND target = best_hostile"]]);
     // Disarmed again before a frame gave it a slot: the one disarm that reaches it.
     await press(bare.frame, "F", { shiftKey: true });
     expect(bare.helm.mock.calls.at(-1)).toEqual(["FIRE ALL OFF"]);
@@ -1604,7 +1604,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     const wfBtn = document.querySelector("button.wf-btn") as HTMLButtonElement;
     await fireEvent.click(wfBtn);
-    expect(mFloor.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70");
+    expect(mFloor.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70 AND target = best_hostile");
     mFloor.unmount();
 
     const coldRaw = fixtureFrame({
@@ -1800,13 +1800,13 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.change(screen.getByLabelText("picture auto-fire weapon"), { target: { value: "cannon" } });
     expect(m.helm).not.toHaveBeenCalled();
     await fireEvent.click(document.querySelector("button.wf-btn")!);
-    expect(m.helm.mock.calls).toEqual([["FIRE FREE"], ["FIRE cannon WHEN odds >= 75"]]);
+    expect(m.helm.mock.calls).toEqual([["FIRE FREE"], ["FIRE cannon WHEN odds >= 75 AND target = best_hostile"]]);
     // Armed: a drag sends the rule once, at its end.
     m.helm.mockClear();
     await fireEvent.input(slider, { target: { value: "80" } });
     await fireEvent.input(slider, { target: { value: "90" } });
     await fireEvent.change(slider, { target: { value: "90" } });
-    expect(m.helm.mock.calls).toEqual([["FIRE cannon WHEN odds >= 90"]]);
+    expect(m.helm.mock.calls).toEqual([["FIRE cannon WHEN odds >= 90 AND target = best_hostile"]]);
     m.unmount();
   });
 
