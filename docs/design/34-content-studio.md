@@ -31,10 +31,13 @@
 >     studio reads it. The running game keeps the definitions that it booted with. Commit the file.
 >   - **Refused.** The game cannot load the document, and nothing was published.
 > - **Check refuses what Publish cannot apply (Q-53-20).** It runs the same loaders and the station
->   checks of `@atlas/pack` before anything is written. A fault that the
->   world's own copy already has does not count against the new text. It also raises a pin that is older than the
->   version the world holds. A `terms.port`, `origin` or `destination` is a port's venue word
->   (`ceres`), never its entry id (`ceres_port`).
+>   checks of `@atlas/pack` before anything is written.
+>   - A fault that the world's own copy already has does not count against the new text.
+>   - A pin that is older than the version the world holds is raised.
+>   - A `terms.port`, `origin` or `destination` is a port's venue word (`ceres`), never its entry id
+>     (`ceres_port`).
+>   - An NPC's name must be free in the world.
+>   - An arena needs its ground. If this world does not have the ground pack yet, publish that first.
 > - **To change a house mind's envelope and its manifest,** publish the envelope first. Check then
 >   compares the manifest's digest with the text that a pull request writes for the stored envelope.
 > - **There is a third exit.** With the content pull request service switched on
