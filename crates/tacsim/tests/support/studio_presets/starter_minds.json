@@ -1,0 +1,28 @@
+{
+  "minds": [
+    {
+      "kind": "picket",
+      "source": "// Patrol picket interception doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.reads_dead != true {\n            emcon(true);\n            lock(row.id);\n            trace(\"picket_lock_hostile\");\n            return;\n        }\n    }\n    hold();\n}"
+    },
+    {
+      "kind": "miner",
+      "source": "// Automated surface/belt mining doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.range_m < 2500 {\n            hold();\n            trace(\"miner_threat_evade\");\n            return;\n        }\n    }\n    trace(\"miner_cycle_clear\");\n}"
+    },
+    {
+      "kind": "escort",
+      "source": "// Convoy escort point-defense doctrine (Class I)\nfn think(v, c) {\n    let foe = ();\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.reads_dead != true {\n            foe = row.id;\n            break;\n        }\n    }\n    if foe != () {\n        lock(foe);\n        for w in v.weapons {\n            let m = space_mount(v, w.id);\n            if m != () && m.state == \"ready\" && m.mode == \"offence\" {\n                fire(w.id, 1);\n            }\n        }\n        trace(\"escort_engage\");\n    }\n}"
+    },
+    {
+      "kind": "flanker",
+      "source": "// Ground flanker & screen skirmisher doctrine (Class I), on the stock card\nfn think(v, card) {\n    if v.power != \"online\" {\n        if v.power == \"off\" { startup(); }\n        return;\n    }\n    let health = health_permille(v);\n    if health < card.withdraw_permille {\n        let home = entry_cell(v);\n        if home != () { goto(home); }\n        trace(\"flanker_fall_back\");\n        return;\n    }\n    let range = ranges(v, card.band_permille, true);\n    let foe = best_hostile(v, card.weight_range, card.weight_facet, card.weight_health, health, (), range.release_cm, (), ());\n    if foe == () {\n        hold();\n        return;\n    }\n    if v.lock != foe { lock(foe); }\n    let goal = stand_off_cell(v, foe, range.stand_cm);\n    if goal != () { goto(goal); }\n    let guns = 0;\n    for weapon in v.weapons {\n        if guns < slots() && weapon.rounds > 0 {\n            arm(weapon.id, foe, max(card.min_odds_permille, v.odds_floor_permille), 15, 0, 0, range.release_cm / 100);\n            guns += 1;\n        }\n    }\n    trace(\"flanker_engage\");\n}"
+    },
+    {
+      "kind": "heavy_anchor",
+      "source": "// Armored objective hold anchor doctrine (Class I), on the stock card\nfn think(v, card) {\n    if v.power != \"online\" {\n        if v.power == \"off\" { startup(); }\n        return;\n    }\n    if v.objective != () && !hold_arrived(v) {\n        goto(v.objective.cell);\n        trace(\"anchor_advance\");\n    } else {\n        hold();\n    }\n    let range = ranges(v, card.band_permille, true);\n    let foe = best_hostile(v, card.weight_range, card.weight_facet, card.weight_health, health_permille(v), (), range.engage_cm, (), ());\n    if foe == () { return; }\n    if v.lock != foe { lock(foe); }\n    let guns = 0;\n    for weapon in v.weapons {\n        if guns < slots() && weapon.rounds > 0 {\n            arm(weapon.id, foe, max(card.min_odds_permille, v.odds_floor_permille), 15, 0, 0, range.engage_cm / 100);\n            guns += 1;\n        }\n    }\n    trace(\"anchor_fire\");\n}"
+    },
+    {
+      "kind": "brawler_kiter",
+      "source": "// Standoff kiter with ammo and heat discipline doctrine (Class I), on the stock card\nfn think(v, card) {\n    if v.power != \"online\" {\n        if v.power == \"off\" { startup(); }\n        return;\n    }\n    if v.weapons.len() > 0 && is_dry(v) {\n        let home = entry_cell(v);\n        if home != () { goto(home); }\n        trace(\"kiter_winchester\");\n        return;\n    }\n    let range = ranges(v, card.band_permille, true);\n    let foe = best_hostile(v, card.weight_range, card.weight_facet, card.weight_health, health_permille(v), (), range.release_cm, (), ());\n    if foe == () {\n        hold();\n        return;\n    }\n    if v.lock != foe { lock(foe); }\n    let goal = stand_off_cell(v, foe, range.engage_cm);\n    if goal != () { goto(goal); }\n    let guns = 0;\n    for weapon in v.weapons {\n        if guns < slots() && weapon.rounds > 0 && !would_overheat(v, weapon.id) {\n            arm(weapon.id, foe, max(card.min_odds_permille, v.odds_floor_permille), 15, 0, 0, range.release_cm / 100);\n            guns += 1;\n        }\n    }\n    trace(\"kiter_salvo\");\n}"
+    }
+  ]
+}

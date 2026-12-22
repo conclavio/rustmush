@@ -59,6 +59,8 @@ namespace TacSim.UI
         private JsonNode _loadedLaneDoc;
         private JsonNode _castBaseline;
         private JsonNode _laneBaseline;
+        // The room that a second press deletes, with what the author was told about it.
+        private string _armedDelete = string.Empty;
 
         public GameObject Root => _root;
         public int ActiveDeckIndex { get; private set; } = 1;
@@ -330,8 +332,12 @@ namespace TacSim.UI
         public string TriggerDuplicateSelectedRoom()
         {
             if (_doc == null || string.IsNullOrEmpty(SelectedRoomId)) return string.Empty;
-            var updated = TacSimStationLayoutModel.DuplicateRoom(_doc, SelectedRoomId, out string newRoomId);
-            if (string.IsNullOrEmpty(newRoomId)) return string.Empty;
+            var updated = TacSimStationLayoutModel.DuplicateRoom(_doc, SelectedRoomId, out string newRoomId, out string error);
+            if (string.IsNullOrEmpty(newRoomId))
+            {
+                ShowRefusal(error);
+                return string.Empty;
+            }
             SelectedRoomId = newRoomId;
             _onCommitDoc?.Invoke(updated, $"Duplicated room -> {newRoomId}.");
             return newRoomId;
@@ -445,14 +451,27 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(updated, $"Toggled port.dock marker on {rm.Id}.");
         }
 
+        /// <summary>Delete the selected room. When more goes or is left behind, the first press only says what.</summary>
         public void TriggerDeleteSelectedRoom()
         {
             var rm = FindRoom(SelectedRoomId);
             if (_doc == null || rm == null) return;
             string removed = rm.Id;
+            string bound = string.Join("; ", TacSimStationLayoutModel.RoomRemovalWarnings(
+                _blueprint, _catalog, _companionCastDoc, _companionLaneDoc, removed));
+            string armed = removed + ": " + bound;
+            if (bound.Length > 0 && !string.Equals(_armedDelete, armed, StringComparison.Ordinal))
+            {
+                _armedDelete = armed;
+                ShowRefusal($"Press Delete again to delete {removed}: {bound}.");
+                return;
+            }
+            _armedDelete = string.Empty;
             SelectedRoomId = string.Empty;
             var updated = TacSimStationLayoutModel.RemoveRoom(_doc, removed);
-            _onCommitDoc?.Invoke(updated, $"Removed room {removed} and its connected exits.");
+            _onCommitDoc?.Invoke(updated, bound.Length > 0
+                ? $"Removed room {removed} and its connected exits ({bound})."
+                : $"Removed room {removed} and its connected exits.");
         }
 
         public void ToggleConnectExitMode()
@@ -1085,7 +1104,8 @@ namespace TacSim.UI
         public int TriggerAutoArrangeActiveDeck()
         {
             if (_doc == null) return 0;
-            var updated = TacSimStationAutoLayoutModel.AutoArrangeDeck(_doc, ActiveDeckIndex, out int moved);
+            var updated = TacSimStationAutoLayoutModel.AutoArrangeDeck(_doc, ActiveDeckIndex, out int moved, out string error);
+            ShowRefusal(error);
             if (moved > 0)
                 _onCommitDoc?.Invoke(updated, $"Auto-arranged {moved} room(s) on Deck {ActiveDeckIndex}.");
             return moved;
@@ -1155,12 +1175,21 @@ namespace TacSim.UI
         {
             if (_doc == null) return null;
             var res = TacSimStationAutoLayoutModel.StampWingTemplate(_doc, ActiveDeckIndex, kind, SelectedRoomId);
+            ShowRefusal(res.Error);
             if (res.CreatedRoomIds.Count > 0)
             {
                 SelectedRoomId = res.CreatedRoomIds[0];
                 _onCommitDoc?.Invoke(res.Doc, $"Stamped {kind} ({res.CreatedRoomIds.Count} rooms) on Deck {ActiveDeckIndex}.");
             }
             return res;
+        }
+
+        /// <summary>Say on the diagnostics line why a press changed nothing.</summary>
+        private void ShowRefusal(string error)
+        {
+            if (_diagText == null || string.IsNullOrEmpty(error)) return;
+            _diagText.color = new Color(1f, 0.52f, 0.48f);
+            _diagText.text = error;
         }
 
         public string ExportActiveDeckSvg()

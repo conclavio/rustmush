@@ -448,10 +448,69 @@ describe("pr-readiness", () => {
     expect(exp.powershellScript).not.toContain("&&");
     expect(JSON.parse(exp.manifestJson).schema).toBe("tacsim.studio.pr_wave_stack.v1");
 
+    // B-183: a clean checkout has none of the edits, so the script writes them itself.
+    expect(exp.bashScript).toContain(
+      "mkdir -p 'crates/tacsim/content/atlas'\nprintf '%s' '{\n  \"manifest\": {\n    \"id\": \"region.vesta_ridge\"",
+    );
+
     const unsigned = buildWorkspacePrWaveStackExport([{ ...reg, checked: false }]);
     expect(unsigned.readyToExecute).toBe(false);
     expect(unsigned.unsignedTotalCount).toBe(1);
     expect(unsigned.findings.map((f) => f.code)).toEqual(["UNSIGNED_WAVE_FILES"]);
     expect(unsigned.bashScript).toContain("# [blocked]");
+  });
+
+  it("B-183: puts every required wave under the one that needs them, and writes snapshots", () => {
+    const pack = (id: string, repoPath: string, requires: string[], more = {}): StagedWorkspaceFile =>
+      makeStaged({
+        id,
+        repoPath,
+        baselineDoc: null,
+        currentDoc: { manifest: { id, version: 1, requires: requires.map((r) => ({ id: r, version: 1 })) }, entries: {} },
+        ...more,
+      });
+    const old = { manifest: { id: "tacsim.cast.a", version: 1 }, entries: { n: { note: "It's dark" } } };
+    const files = [
+      pack("tacsim.arena.solo", "arenas/solo.json", []),
+      pack("tacsim.cast.a", "cast/a.json", [], {
+        baselineDoc: old,
+        currentDoc: { ...old, manifest: { id: "tacsim.cast.a", version: 2 } },
+        latchedVersion: 1,
+        preserveHistorical: true,
+      }),
+      pack("region.b", "atlas/region.b.json", []),
+      pack("tacsim.quests.c", "quests/c.json", ["tacsim.cast.a", "region.b"]),
+    ];
+    const plan = planWorkspacePrWaves(files);
+    const quest = plan.waves.find((w) => w.fileIds.includes("tacsim.quests.c"))!;
+    const under = new Set<string>();
+    for (let w = quest; w; w = plan.waves.find((x) => x.suggestedBranch === w.baseBranch)!) {
+      for (const id of w.fileIds) under.add(id);
+    }
+    expect([...under].sort()).toEqual(["region.b", "tacsim.cast.a", "tacsim.quests.c"]);
+    expect(plan.waves.find((w) => w.fileIds.includes("tacsim.arena.solo"))!.baseBranch).toBe("main");
+    expect([plan.independentWaveCount, plan.stackedWaveCount]).toEqual([2, 2]);
+
+    const exp = buildWorkspacePrWaveStackExport(files);
+    const snapshot = "crates/tacsim/content/cast/a-v1.json";
+    expect(exp.steps.find((s) => s.fileIds.includes("tacsim.cast.a"))!.sourcePaths).toEqual([
+      "crates/tacsim/content/cast/a.json",
+      snapshot,
+    ]);
+    expect(exp.bashScript).toMatch(/git add -- [^\n]*'crates\/tacsim\/content\/cast\/a-v1\.json'/);
+    expect(exp.bashScript).toContain("It'\"'\"'s dark");
+    expect(exp.bashScript).toContain(`> '${snapshot}'`);
+    const written = [...exp.powershellScript.matchAll(/WriteAllBytes\(\(Join-Path \$PWD '([^']+)'\), \[Convert\]::FromBase64String\('([^']+)'\)\)/g)];
+    expect(written.map((m) => m[1]).sort()).toEqual(exp.steps.flatMap((s) => s.sourcePaths).sort());
+    expect(atob(written.find((m) => m[1] === snapshot)![2]!)).toBe(`${JSON.stringify(old, null, 2)}\n`);
+
+    // A wave on a blocked one cannot run either.
+    const blocked = buildWorkspacePrWaveStackExport(
+      files.map((f) => (f.id === "region.b" ? { ...f, checked: false } : f)),
+    );
+    const bottom = blocked.steps.find((s) => s.fileIds.includes("region.b"))!;
+    expect(blocked.steps.filter((s) => !s.executable).map((s) => s.waveIndex)).toContain(quest.waveIndex);
+    expect(blocked.bashScript).toContain("which is blocked.");
+    expect(blocked.bashScript).not.toContain(`git checkout -B '${bottom.suggestedBranch}'`);
   });
 });

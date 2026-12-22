@@ -569,6 +569,14 @@ namespace TacSim.UI
             return key.StartsWith(newSlug + "_", StringComparison.Ordinal) ? key : newSlug + "_" + key;
         }
 
+        private static List<JsonNode> DocsOf(IReadOnlyList<StagedContentFile> stagedFiles)
+        {
+            var docs = new List<JsonNode>();
+            for (int i = 0; stagedFiles != null && i < stagedFiles.Count; i++)
+                if (stagedFiles[i] != null) docs.Add(stagedFiles[i].CurrentDoc);
+            return docs;
+        }
+
         public static StudioCloneVerificationReport VerifyClonedPack(
             JsonNode sourceDoc,
             string originalId,
@@ -680,7 +688,8 @@ namespace TacSim.UI
                         CurrentDoc = clonedDoc,
                     },
                 },
-                catalog);
+                catalog,
+                DocsOf(stagedFiles));
             var row = rollup.Rows.Count > 0 ? rollup.Rows[0] : null;
             rep.Rollup = rollup;
             rep.Domain = row != null ? row.Domain : "unsupported";
@@ -879,7 +888,8 @@ namespace TacSim.UI
                         CurrentDoc = workingDoc,
                     },
                 },
-                catalog);
+                catalog,
+                DocsOf(stagedFiles));
             int domainHealActions = healRes.TotalActions;
             var finalDoc = healRes.HealedFiles.Count > 0 ? healRes.HealedFiles[0].NextDoc : workingDoc;
 
@@ -943,7 +953,7 @@ namespace TacSim.UI
                 for (int i = 0; i < stagedFiles.Count; i++)
                 {
                     var f = stagedFiles[i];
-                    if (f != null) cumulativeStaged.Add(new StagedContentFile { Id = f.Id, RepoPath = f.RepoPath });
+                    if (f != null) cumulativeStaged.Add(f);
                 }
             }
 
@@ -988,7 +998,12 @@ namespace TacSim.UI
                     }
 
                     seenBatchTargetIds.Add(after.TargetId);
-                    cumulativeStaged.Add(new StagedContentFile { Id = after.TargetId, RepoPath = after.TargetRepoPath });
+                    cumulativeStaged.Add(new StagedContentFile
+                    {
+                        Id = after.TargetId,
+                        RepoPath = after.TargetRepoPath,
+                        CurrentDoc = verified.Result.Primary.Doc,
+                    });
 
                     batch.TotalFixesApplied += verified.TotalFixes;
                     scoreSum += after.IntegrityScore;

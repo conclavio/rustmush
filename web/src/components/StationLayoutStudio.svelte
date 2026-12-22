@@ -29,6 +29,7 @@
     removeStationFeature,
     removeStationNpcInCastDoc,
     removeStationRoom,
+    stationRoomRemovalWarnings,
     removeStationStorefrontInLaneDoc,
     removeStationStorefrontItem,
     renameStationDeck,
@@ -136,6 +137,7 @@
     companionRevisionOf,
     companionRefusal,
     onCompanionPublished,
+    onOpenPack,
     onStatus,
     onError,
   }: {
@@ -164,6 +166,8 @@
       sentRevision: number,
       published: JsonValue,
     ) => boolean;
+    /** Open another pack in the editor, such as the crew pack that owns an NPC listed here. */
+    onOpenPack?: (packId: string) => void;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
@@ -231,6 +235,8 @@
   let newNpcName = $state<string>("");
   let newNpcTier = $state<string>("supporting");
   let newNpcPersona = $state<string>("");
+  /** The act that waits for a second press, and what the author was told it will do. */
+  let armed = $state.raw<{ act: string; warning: string } | null>(null);
   let editingNpcId = $state<string | null>(null);
   let selectedVendorIdx = $state<number | null>(null);
   let newVendorOrg = $state<string>("");
@@ -377,6 +383,15 @@
       const deckRoom = blueprint.rooms.find((r) => r.floorIndex === activeDeck);
       selectedRoomId = deckRoom?.id ?? blueprint.rooms[0]!.id;
     }
+  });
+
+  // A half-filled NPC form and an act that waits for its second press belong to one station.
+  const stationId = $derived(blueprint?.packId ?? "");
+  $effect(() => {
+    void stationId;
+    clearNpcForm();
+    newNpcTier = "supporting";
+    armed = null;
   });
 
   // Load the station's cast pack and lane pack when the station changes, and again when the
@@ -772,10 +787,33 @@
   function handleDuplicateSelectedRoom(): void {
     if (!documentJson || !selectedRoom) return;
     const res = duplicateStationRoom(documentJson, selectedRoom.id);
-    if (!res.roomId) return;
+    if (!res.roomId) {
+      onError?.(res.error ?? `Could not duplicate ${selectedRoom.id}.`);
+      return;
+    }
     selectedRoomId = res.roomId;
     onChange(res.doc);
     onStatus?.(`Duplicated ${selectedRoom.id} -> ${res.roomId}.`);
+  }
+
+  /** True on the press that may act. The first press only shows `warning`, when there is one. */
+  function pressedTwice(act: string, warning: string): boolean {
+    if (!warning || (armed?.act === act && armed.warning === warning)) {
+      armed = null;
+      return true;
+    }
+    armed = { act, warning };
+    return false;
+  }
+
+  function handleDeleteSelectedRoom(): void {
+    if (!documentJson || !blueprint || !selectedRoom) return;
+    const roomId = selectedRoom.id;
+    const warnings = stationRoomRemovalWarnings(blueprint, overlays, roomId);
+    if (!pressedTwice(`delete:${roomId}`, warnings.join("; "))) return;
+    onChange(removeStationRoom(documentJson, roomId));
+    selectedRoomId = null;
+    onStatus?.(`Deleted ${roomId}${warnings.length > 0 ? ` (${warnings.join("; ")})` : ""}.`);
   }
 
   function handleQuickFeature(kind: "counter" | "wall"): void {
@@ -833,11 +871,27 @@
     onStatus?.(`Added storefront manifold ${res.itemId} in ${selectedRoom.name}.`);
   }
 
+  function clearNpcForm(): void {
+    editingNpcId = null;
+    newNpcName = "";
+    newNpcPersona = "";
+  }
+
   function handleSaveStationNpc(): void {
-    if (!blueprint || !selectedRoom || !newNpcName.trim()) return;
+    const existingOverlay = editingNpcId
+      ? overlays?.npcs.find((n) => n.packId === cast.id && n.entryId === editingNpcId) ?? null
+      : null;
+    // An edit keeps the NPC where they are. The room selector in the list moves them.
+    const roomId = existingOverlay?.room ?? selectedRoom?.id;
+    if (!blueprint || !roomId || !newNpcName.trim()) return;
     if (castBlocked) {
       // A pack started here would replace the station's own cast, which was not read.
       onError?.(`${cast.id} is not loaded, so its NPCs cannot be edited yet.`);
+      return;
+    }
+    if (editingNpcId && !existingOverlay) {
+      // Saving would add a second copy of them here, without the rest of their profile.
+      onError?.(`${editingNpcId} is not in ${cast.id}, so there is nothing to update.`);
       return;
     }
     const baseCast: JsonValue =
@@ -852,19 +906,16 @@
         },
         entries: {},
       } as JsonValue);
-    const existingOverlay = editingNpcId
-      ? overlays?.npcs.find((n) => n.entryId === editingNpcId) ?? null
-      : null;
     const isEditing = Boolean(editingNpcId);
     const res = upsertStationNpcInCastDoc(baseCast, blueprint.packId, {
       entryId: editingNpcId ?? undefined,
       name: newNpcName,
-      room: selectedRoom.id,
+      room: roomId,
       tier: newNpcTier,
       persona: newNpcPersona,
       background: isEditing
         ? existingOverlay?.background || undefined
-        : `Stationed at ${selectedRoom.name} in ${blueprint.name}.`,
+        : `Stationed at ${selectedRoom?.name ?? roomId} in ${blueprint.name}.`,
       speechStyle: isEditing
         ? existingOverlay?.speechStyle || undefined
         : "Direct, practical portside register.",
@@ -882,9 +933,7 @@
     if (!commitCompanion("cast", res.doc)) return;
     const cId = cast.id;
     onStatus?.(`Updated ${res.entryId} in ${cId} (ready to Check & Publish).`);
-    editingNpcId = null;
-    newNpcName = "";
-    newNpcPersona = "";
+    clearNpcForm();
   }
 
   function handleMoveStationNpc(entryId: string, targetRoomId: string): void {
@@ -898,12 +947,19 @@
 
   function handleAutoRebalanceOccupancy(): void {
     if (!blueprint || !castDoc || occupancyRebalance.moves.length === 0) return;
+    const major = occupancyRebalance.moves.filter((m) => m.npcTier === "major");
+    const warning = major.map((m) => `${m.npcName} (major): ${m.fromRoomId} to ${m.toRoomId}`).join("; ");
+    if (!pressedTwice("rebalance", warning)) return;
     const res = applyOccupancyRebalanceToCastDoc(castDoc, occupancyRebalance);
     if (res.appliedCount === 0) return;
     if (!commitCompanion("cast", res.doc)) return;
     const cId = cast.id;
+    const after = analyzeStationOccupancy(
+      blueprint,
+      buildStationOverlays(blueprint, catalog, res.doc, laneDoc),
+    );
     onStatus?.(
-      `Rebalanced ${res.appliedCount} NPC(s) in ${cId} (${occupancyRebalance.beforeLivelinessScore}% -> ${occupancyRebalance.afterLivelinessScore}%).`,
+      `Rebalanced ${res.appliedCount} NPC(s) in ${cId} (${occupancyRebalance.beforeLivelinessScore}% -> ${after.livelinessScore}%).`,
     );
   }
 
@@ -912,11 +968,7 @@
     const nextCast = removeStationNpcInCastDoc(castDoc, entryId);
     if (nextCast === castDoc) return;
     if (!commitCompanion("cast", nextCast)) return;
-    if (editingNpcId === entryId) {
-      editingNpcId = null;
-      newNpcName = "";
-      newNpcPersona = "";
-    }
+    if (editingNpcId === entryId) clearNpcForm();
     const cId = cast.id;
     onStatus?.(`Removed ${entryId} from ${cId}.`);
   }
@@ -1106,6 +1158,10 @@
   function handleAutoTidyDeck(): void {
     if (!documentJson) return;
     const res = autoArrangeStationDeck(documentJson, activeDeck, 0, Math.max(1, gridSize || 5));
+    if (res.error) {
+      onError?.(res.error);
+      return;
+    }
     if (res.movedCount === 0) {
       onStatus?.(`Deck ${activeDeck} is already cleanly arranged.`);
       return;
@@ -1130,7 +1186,10 @@
   function handleStampWing(): void {
     if (!documentJson) return;
     const res = stampStationWingTemplate(documentJson, activeDeck, wingTemplateKind, selectedRoomId);
-    if (res.createdRoomIds.length === 0) return;
+    if (res.createdRoomIds.length === 0) {
+      onError?.(res.error ?? `Could not stamp ${wingTemplateKind}.`);
+      return;
+    }
     onChange(res.doc);
     selectedRoomId = res.createdRoomIds[0]!;
     onStatus?.(
@@ -2016,10 +2075,15 @@
               disabled={!castDoc}
               onclick={handleAutoRebalanceOccupancy}
             >
-              Auto-Rebalance Cast ({occupancyRebalance.moves.length})
+              {armed?.act === "rebalance"
+                ? "Confirm Rebalance"
+                : `Auto-Rebalance Cast (${occupancyRebalance.moves.length})`}
             </button>
           {/if}
         </div>
+        {#if armed?.act === "rebalance"}
+          <div class="prose-ok" role="alert">Press again to move {armed.warning}.</div>
+        {/if}
         {#if occupancyRebalance.moves.length > 0}
           <div class="prose-ok" data-testid="station-occupancy-rebalance">
             Rebalance Plan: {occupancyRebalance.beforeLivelinessScore}% -&gt; {occupancyRebalance.afterLivelinessScore}%
@@ -2027,6 +2091,9 @@
             {#if occupancyRebalance.pinnedCodeBoundCount > 0}
               · {occupancyRebalance.pinnedCodeBoundCount} code-bound preserved
             {/if}
+            {#each occupancyRebalance.moves as m (m.npcEntryId)}
+              <div>{m.npcName} ({m.npcTier}): {m.fromRoomId} -&gt; {m.toRoomId}</div>
+            {/each}
           </div>
         {/if}
         {#if occupancy.findings.length === 0}
@@ -2342,16 +2409,15 @@
                   <button
                     type="button"
                     class="danger-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      onChange(removeStationRoom(documentJson, selectedRoom.id));
-                      selectedRoomId = null;
-                    }}
+                    onclick={handleDeleteSelectedRoom}
                   >
-                    Delete Room
+                    {armed?.act === `delete:${selectedRoom.id}` ? "Confirm Delete" : "Delete Room"}
                   </button>
                 </div>
               </div>
+              {#if armed?.act === `delete:${selectedRoom.id}`}
+                <p class="muted" role="alert">Press again to delete the room: {armed.warning}.</p>
+              {/if}
               <label class="field">
                 <span>Name</span>
                 <input
@@ -2639,7 +2705,8 @@
                 {/if}
               </div>
             </div>
-            {#each (overlays?.npcs ?? []).filter((n) => showAllStationNpcs || !selectedRoom || n.room === selectedRoom.id) as npc (npc.entryId)}
+            {#each (overlays?.npcs ?? []).filter((n) => showAllStationNpcs || !selectedRoom || n.room === selectedRoom.id) as npc (`${npc.packId}:${npc.entryId}`)}
+              {@const owned = npc.packId === cast.id}
               <div class="list-row">
                 <div>
                   <strong>{npc.name}</strong> <code>{npc.entryId}</code> ({npc.tier})
@@ -2651,7 +2718,13 @@
                   {/if}
                 </div>
                 <div class="row-btns">
-                  {#if castDoc}
+                  {#if !owned}
+                    <span class="muted">Read only: in <code>{npc.packId}</code></span>
+                    {#if onOpenPack}
+                      <button type="button" onclick={() => onOpenPack(npc.packId)}>Open Pack</button>
+                    {/if}
+                  {/if}
+                  {#if castDoc && owned}
                     <select
                       aria-label={`Move NPC ${npc.entryId} to room`}
                       value={npc.room}
@@ -2666,18 +2739,20 @@
                       {/each}
                     </select>
                   {/if}
-                  <button
-                    type="button"
-                    onclick={() => {
-                      editingNpcId = npc.entryId;
-                      newNpcName = npc.name;
-                      newNpcTier = npc.tier;
-                      newNpcPersona = npc.persona;
-                    }}
-                  >
-                    Edit
-                  </button>
-                  {#if castDoc}
+                  {#if owned}
+                    <button
+                      type="button"
+                      onclick={() => {
+                        editingNpcId = npc.entryId;
+                        newNpcName = npc.name;
+                        newNpcTier = npc.tier;
+                        newNpcPersona = npc.persona;
+                      }}
+                    >
+                      Edit
+                    </button>
+                  {/if}
+                  {#if castDoc && owned}
                     <button
                       type="button"
                       class="danger-btn"
@@ -2803,7 +2878,7 @@
                           )}
                       >
                         <option value="">(none)</option>
-                        {#each overlays.npcs as npc (npc.entryId)}
+                        {#each overlays.npcs as npc (`${npc.packId}:${npc.entryId}`)}
                           <option value={npc.entryId}>{npc.name} ({npc.entryId})</option>
                         {/each}
                       </select>
@@ -2901,7 +2976,7 @@
                   <span>Signatory NPC</span>
                   <select bind:value={newVendorSignatory}>
                     <option value="">(auto)</option>
-                    {#each overlays.npcs as npc (npc.entryId)}
+                    {#each overlays.npcs as npc (`${npc.packId}:${npc.entryId}`)}
                       <option value={npc.entryId}>{npc.name} ({npc.entryId})</option>
                     {/each}
                   </select>

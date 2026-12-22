@@ -3,7 +3,10 @@
   // Hull Black Box Flight Recorder (+hull/box), Customs & Law Receipts (+law),
   // and Captain's Character Notes (+notes / +note).
 
+  import { untrack } from "svelte";
+  import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     buildLawReportCommand,
     prepareLawReportPreview,
@@ -87,7 +90,8 @@
     | "blackbox"
     | "law"
     | "notes";
-  let activeTab = $state<SquadTab>("party");
+  // An open void offer lasts seconds, so the desk opens on the tab that takes it.
+  let activeTab = $state<SquadTab>(untrack(() => app.tacsim.fieldAndRigs.friendlyFireVoidPending) ? "field" : "party");
 
   const FIELD_BEARINGS = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
   const FIELD_BANDS = ["", "close", "near", "far", "distant"] as const;
@@ -110,11 +114,7 @@
   let relayCargoDraft = $state("");
   let relayRefitWoDraft = $state("");
   let musterOpDraft = $state("");
-  let armedLockMusterOp = $state("");
-  let armedLeaveTenancyId = $state("");
-  let armedPartyAction = $state("");
-  // Review B-206: 2-click safety confirmation for lethal `+field/fire`.
-  let armedFieldFire = $state(false);
+  const twice = secondPress(() => app);
   let actionHint = $state("");
 
   const squad = $derived(app.tacsim.squadAndLog);
@@ -169,69 +169,42 @@
       actionHint = "Enter a valid operation id (e.g. op12).";
       return;
     }
-    armedLockMusterOp = "";
     actionHint = "";
     app.tacsim.inspectOperationMuster(musterOpDraft);
   }
 
-  function handleLockMuster(opId: string): void {
-    if (armedLockMusterOp !== opId) {
-      armedLockMusterOp = opId;
-      actionHint = `Locking roster for ${opId} is permanent. Click Confirm Lock Roster to proceed.`;
+  /** The desk's two-press buttons: what each sends, and what it names. */
+  const LOCK_NAMES = "locks the operation's roster for good";
+  const LEAVE_PARTY_NAMES = "leaves the party";
+  const DISBAND_NAMES = "disbands the party for good";
+  const RELAY_STOCK_NAMES = "the foundry issues its starting blanks once";
+  const fieldFireCmd = $derived(buildFieldFireContactCommand(fieldBearing, fieldBand || null));
+  const fieldFireNames = $derived(
+    `opens fire on bearing ${fieldBearing.toUpperCase()}${fieldBand ? `, ${fieldBand} band` : ", any band"}; it can cost faction standing`,
+  );
+
+  function runTwice(cmd: string | null, names: string, scope: SquadTab, errMsg: string): void {
+    if (cmd && !twice.press(cmd, names)) {
+      actionHint = "";
       return;
     }
-    armedLockMusterOp = "";
-    runAndRefresh(buildMusterCommand(opId, true), "command", "Invalid operation id.");
+    runAndRefresh(cmd, scope, errMsg);
   }
 
   function selectTab(tab: SquadTab): void {
     activeTab = tab;
     actionHint = "";
-    armedLeaveTenancyId = "";
-    armedPartyAction = "";
-    armedFieldFire = false;
+    twice.disarm();
     refreshCurrentTab(tab, false);
   }
 
   function handleFieldOpenFire(): void {
-    const cmd = buildFieldFireContactCommand(fieldBearing, fieldBand || null);
-    if (!cmd) {
-      actionHint = "Pick a bearing.";
-      return;
-    }
-    if (!armedFieldFire) {
-      armedFieldFire = true;
-      actionHint = `Opening fire on bearing ${fieldBearing} risks faction standing. Click Confirm Fire to proceed.`;
-      return;
-    }
-    armedFieldFire = false;
     actionHint = "";
+    if (!fieldFireCmd || !twice.press(fieldFireCmd, fieldFireNames)) return;
     // Review B-162: Never follow `+field/fire` with an automatic `+field`/`+tv` refresh;
     // the server pushes `FIELD_OPENED`/`VOID_OFFERED` unsolicited and expires a friendly-fire
     // void offer on the very next command.
-    onCmd(cmd);
-  }
-
-  function handleLeaveParty(partyId: string): void {
-    const key = `leave:${partyId}`;
-    if (armedPartyAction !== key) {
-      armedPartyAction = key;
-      actionHint = `Leaving party #${partyId}. Click Confirm Leave to proceed.`;
-      return;
-    }
-    armedPartyAction = "";
-    runAndRefresh(buildPartyLeaveCommand(partyId), "party", "Could not leave party.");
-  }
-
-  function handleDisbandParty(partyId: string): void {
-    const key = `disband:${partyId}`;
-    if (armedPartyAction !== key) {
-      armedPartyAction = key;
-      actionHint = `Disbanding party #${partyId} is permanent. Click Confirm Disband to proceed.`;
-      return;
-    }
-    armedPartyAction = "";
-    runAndRefresh(buildPartyDisbandCommand(partyId), "party", "Could not disband party.");
+    onCmd(fieldFireCmd);
   }
 
   function runAndRefresh(cmd: string | null, scope: SquadTab, errMsg: string): void {
@@ -252,16 +225,6 @@
     }
     guestDraft = "";
     runAndRefresh(cmd, "quarters", "");
-  }
-
-  function handleLeaveHome(tenancyId: string): void {
-    if (armedLeaveTenancyId !== tenancyId) {
-      armedLeaveTenancyId = tenancyId;
-      actionHint = `Moving out of tenancy #${tenancyId} is permanent. Click Confirm Move Out to proceed.`;
-      return;
-    }
-    armedLeaveTenancyId = "";
-    runAndRefresh(buildHomeLeaveCommand(tenancyId), "quarters", "");
   }
 
   function handleCreateParty(ev: SubmitEvent): void {
@@ -326,9 +289,7 @@
         type="button"
         class="sq-btn"
         onclick={() => {
-          armedPartyAction = "";
-          armedLeaveTenancyId = "";
-          armedFieldFire = false;
+          twice.disarm();
           refreshCurrentTab(activeTab, true);
         }}
       >
@@ -466,6 +427,7 @@
   {#if actionHint}
     <div class="sq-hint">{actionHint}</div>
   {/if}
+  <SecondPressLine {twice} />
 
   <div class="sq-body">
     {#if activeTab === "party"}
@@ -540,17 +502,17 @@
                       <button
                         type="button"
                         class="sq-btn"
-                        class:danger={armedPartyAction === `leave:${party.id}`}
-                        onclick={() => handleLeaveParty(party.id)}
+                        class:danger={twice.armed(buildPartyLeaveCommand(party.id), LEAVE_PARTY_NAMES)}
+                        onclick={() => runTwice(buildPartyLeaveCommand(party.id), LEAVE_PARTY_NAMES, "party", "Could not leave party.")}
                       >
-                        {armedPartyAction === `leave:${party.id}` ? "Confirm Leave" : "Leave"}
+                        {twice.armed(buildPartyLeaveCommand(party.id), LEAVE_PARTY_NAMES) ? "Confirm Leave" : "Leave"}
                       </button>
                       <button
                         type="button"
                         class="sq-btn danger"
-                        onclick={() => handleDisbandParty(party.id)}
+                        onclick={() => runTwice(buildPartyDisbandCommand(party.id), DISBAND_NAMES, "party", "Could not disband party.")}
                       >
-                        {armedPartyAction === `disband:${party.id}` ? "Confirm Disband" : "Disband"}
+                        {twice.armed(buildPartyDisbandCommand(party.id), DISBAND_NAMES) ? "Confirm Disband" : "Disband"}
                       </button>
                     </div>
                   {/if}
@@ -682,12 +644,13 @@
                     {/if}
                   </div>
                   {#if !home.isGuestOnly}
+                    {@const leaveNames = `moves out of ${home.propertyName} (#${home.tenancyId}) for good`}
                     <button
                       type="button"
                       class="sq-btn danger"
-                      onclick={() => handleLeaveHome(home.tenancyId)}
+                      onclick={() => runTwice(buildHomeLeaveCommand(home.tenancyId), leaveNames, "quarters", "")}
                     >
-                      {armedLeaveTenancyId === home.tenancyId ? "Confirm Move Out" : "Move Out"}
+                      {twice.armed(buildHomeLeaveCommand(home.tenancyId), leaveNames) ? "Confirm Move Out" : "Move Out"}
                     </button>
                   {/if}
                 </div>
@@ -879,9 +842,9 @@
             <button
               type="button"
               class="sq-btn"
-              onclick={() => runAndRefresh(buildRelayPairStockCommand(), "relay", "")}
+              onclick={() => runTwice(buildRelayPairStockCommand(), RELAY_STOCK_NAMES, "relay", "")}
             >
-              Issue Stock
+              {twice.armed(buildRelayPairStockCommand(), RELAY_STOCK_NAMES) ? "Confirm Issue" : "Issue Stock"}
             </button>
             <button
               type="button"
@@ -1429,9 +1392,9 @@
             <button
               type="button"
               class="sq-btn danger"
-              onclick={() => handleLockMuster(rfm.musterOperationId)}
+              onclick={() => runTwice(buildMusterCommand(rfm.musterOperationId, true), LOCK_NAMES, "command", "Invalid operation id.")}
             >
-              {armedLockMusterOp === rfm.musterOperationId
+              {twice.armed(buildMusterCommand(rfm.musterOperationId, true), LOCK_NAMES)
                 ? `Confirm Lock (${rfm.musterOperationId})`
                 : `Lock Roster (${rfm.musterOperationId})`}
             </button>
@@ -1556,7 +1519,7 @@
               class="sq-btn danger"
               onclick={handleFieldOpenFire}
             >
-              {armedFieldFire ? "Confirm Fire?" : "Open Fire"}
+              {twice.armed(fieldFireCmd, fieldFireNames) ? "Confirm Fire?" : "Open Fire"}
             </button>
           </div>
         </div>

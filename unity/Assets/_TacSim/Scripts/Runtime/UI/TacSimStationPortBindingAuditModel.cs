@@ -242,8 +242,6 @@ namespace TacSim.UI
             {
                 if (blueprint.Decks[i].Index == 0) { freightDeck = 0; break; }
             }
-            int nextX = Math.Max(200, (int)Math.Round(blueprint.MaxX) + 15);
-            int baseY = (int)Math.Round(blueprint.MinY);
 
             string anchorRoomId = string.Empty;
             for (int i = 0; i < rep.Roles.Count; i++)
@@ -262,6 +260,15 @@ namespace TacSim.UI
                 if (entriesObj.ContainsKey(roomId)) return;
                 bool isStaff = role == "spine";
                 int deck = (role == "dockmaster" || role == "spine") ? freightDeck : defaultDeck;
+                // Beside the room it opens from, inside the hull. With no free place the finding stays open.
+                var cur = TacSimStationLayoutModel.ParseBlueprint(cloned);
+                var beside = cur.Rooms.Find(r => r.Id == anchorRoomId);
+                bool placed = TacSimStationLayoutModel.FindSpot(
+                    cloned, cur, blueprint.PrimaryStructureId, deck, 25, 20,
+                    beside != null ? Math.Round((double)beside.X1, 2) : 0,
+                    beside != null ? Math.Round((double)beside.Y0, 2) : 0,
+                    out double spotX, out double spotY);
+                if (!placed || TacSimStationLayoutModel.RoomBudgetProblem(cur, 1).Length > 0) return;
                 string label = isGallery ? "Visiting Berth Gallery" : (TitleCase(role) + " Hall");
 
                 var def = JsonNode.NewObject();
@@ -280,11 +287,11 @@ namespace TacSim.UI
                 defObj["surface"] = surface;
 
                 var p0 = JsonNode.NewArray();
-                p0.AsArray().Add(JsonNode.FromLong(nextX));
-                p0.AsArray().Add(JsonNode.FromLong(baseY));
+                p0.AsArray().Add(JsonNode.FromDouble(spotX));
+                p0.AsArray().Add(JsonNode.FromDouble(spotY));
                 var p1 = JsonNode.NewArray();
-                p1.AsArray().Add(JsonNode.FromLong(nextX + 25));
-                p1.AsArray().Add(JsonNode.FromLong(baseY + 20));
+                p1.AsArray().Add(JsonNode.FromDouble(spotX + 25));
+                p1.AsArray().Add(JsonNode.FromDouble(spotY + 20));
                 var rectArr = JsonNode.NewArray();
                 rectArr.AsArray().Add(p0);
                 rectArr.AsArray().Add(p1);
@@ -302,13 +309,12 @@ namespace TacSim.UI
                     markers.AsArray().Add(JsonNode.FromString("port.dock"));
                     defObj["markers"] = markers;
                 }
-                if (isStaff) defObj["access"] = JsonNode.FromString("staff");
+                if (isStaff) defObj["access"] = JsonNode.FromString("restricted");
 
                 var roomEntry = JsonNode.NewObject();
                 roomEntry.AsObject()["kind"] = JsonNode.FromString("room");
                 roomEntry.AsObject()["def"] = def;
                 entriesObj[roomId] = roomEntry;
-                nextX += 30;
                 count++;
 
                 if (string.IsNullOrEmpty(anchorRoomId))

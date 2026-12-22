@@ -95,7 +95,7 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(screen.getByText(/Closing: 33\.8 m\/s/)).toBeTruthy();
   });
 
-  it("duplicates and removes raider parties and proving scenarios, edits ramp coordinates, and removes scenario spawns", async () => {
+  it("duplicates and removes raider parties, edits ramp coordinates, and edits the proving scenarios without changing the set", async () => {
     let raiderDoc: JsonValue = {
       schema: 5,
       raiders: [
@@ -144,7 +144,7 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Remove Party" }));
     expect((raiderDoc as { raiders: unknown[] }).raiders).toHaveLength(1);
 
-    // Proving scenarios duplicate/remove & spawn cell editing/deletion
+    // The server fixes the set of proving scenarios, so nothing here adds, renames or removes one (53a B-197).
     let scDoc: JsonValue = {
       format: 1,
       ground: "tacsim.arena.proving_ground",
@@ -160,28 +160,23 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
         scDoc = next;
       },
     });
-    expect((screen.getByRole("button", { name: "Remove Scenario" }) as HTMLButtonElement).disabled).toBe(true);
+    for (const name of ["Duplicate Scenario", "Remove Scenario", "Add Formation Preset"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.queryByLabelText("Scenario Name")).toBeNull();
+    expect(screen.getByTestId("scenarios-audit").textContent).toContain("INVALID_SCENARIO_SET");
     expect((screen.getByRole("button", { name: "Remove Blue spawn 1" }) as HTMLButtonElement).disabled).toBe(true);
 
     await fireEvent.click(screen.getByRole("button", { name: "Remove Red spawn 2" }));
     expect((scDoc as { scenarios: Array<{ red: unknown[] }> }).scenarios[0]!.red).toHaveLength(1);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Duplicate Scenario" }));
-    const dupSc = (scDoc as { scenarios: Array<{ name: string }> }).scenarios;
-    expect(dupSc.map((s) => s.name)).toEqual(["duel", "duel_copy"]);
-
-    await rerender({
-      documentJson: scDoc,
-      catalog: emptyCatalog(),
-      onChange: (next: JsonValue) => {
-        scDoc = next;
-      },
-    });
-    await fireEvent.click(screen.getByRole("button", { name: "Remove Scenario" }));
-    expect((scDoc as { scenarios: Array<{ name: string }> }).scenarios.map((s) => s.name)).toEqual(["duel"]);
+    await fireEvent.change(screen.getByLabelText("Scenario Mode"), { target: { value: "hold" } });
+    expect((scDoc as { scenarios: Array<{ name: string; mode: string }> }).scenarios.map((s) => `${s.name} ${s.mode}`)).toEqual([
+      "duel hold",
+    ]);
   });
 
-  it("stamps raider wave presets with live threat budget telemetry and adds 6v6 proving formation presets", async () => {
+  it("stamps raider wave presets with live threat budget telemetry", async () => {
     let raiderDoc: JsonValue = {
       schema: 5,
       raiders: [
@@ -225,30 +220,6 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
       },
     });
     expect(screen.getByTestId("raider-budget-bar").textContent).toContain("4788 (extreme)");
-
-    // Switch to proving scenarios and add ridge_hold 6v6 formation preset
-    let scDoc: JsonValue = {
-      format: 1,
-      ground: "tacsim.arena.proving_ground",
-      chassis: { I: "tacsim.unit.line_tank", II: "tacsim.unit.line_tank", III: "tacsim.unit.heavy_mk1" },
-      scenarios: [{ name: "muster", mode: "skirmish", red: [], blue: [] }],
-    };
-    await rerender({
-      documentJson: scDoc,
-      catalog: emptyCatalog(),
-      onChange: (next: JsonValue) => {
-        scDoc = next;
-      },
-    });
-    const formSelect = screen.getByLabelText("Proving formation preset") as HTMLSelectElement;
-    await fireEvent.change(formSelect, { target: { value: "ridge_hold" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Add Formation Preset" }));
-    const scenarios = (scDoc as { scenarios: Array<{ name: string; mode: string; red: unknown[]; blue: unknown[] }> }).scenarios;
-    expect(scenarios).toHaveLength(2);
-    expect(scenarios[1]!.name).toBe("ridge_hold");
-    expect(scenarios[1]!.mode).toBe("hold");
-    expect(scenarios[1]!.red).toHaveLength(6);
-    expect(scenarios[1]!.blue).toHaveLength(6);
   });
 
   it("applies space picket engagement vector presets and simulates weapon-range intercept envelopes", async () => {
@@ -315,8 +286,8 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("3762s");
   });
 
-  it("renders campaign escalation curve diagnostics and auto-tunes inverted director gates to Grade A", async () => {
-    let raiderDoc: JsonValue = {
+  it("renders campaign escalation curve diagnostics as advice, with no tool that rewrites the schedules", async () => {
+    const raiderDoc: JsonValue = {
       schema: 5,
       raiders: [
         {
@@ -367,71 +338,58 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
       ],
     };
 
-    const { rerender } = render(CatalogStudio, {
-      props: {
-        documentJson: raiderDoc,
-        catalog: emptyCatalog(),
-        onChange: (next: JsonValue) => {
-          raiderDoc = next;
-        },
-      },
+    render(CatalogStudio, {
+      props: { documentJson: raiderDoc, catalog: emptyCatalog(), onChange: () => {} },
     });
 
     const curveBefore = screen.getByTestId("raider-campaign-curve");
-    expect(curveBefore.textContent).toContain("48% (Grade D)");
+    expect(curveBefore.textContent).toContain("48%");
+    expect(curveBefore.textContent).not.toContain("Grade");
     expect(curveBefore.textContent).toContain("INVERTED_THREAT_GATE");
     expect(curveBefore.textContent).toContain("DIFFICULTY_SPIKE");
     expect(curveBefore.textContent).toContain("COOLDOWN_STARVATION");
     expect(curveBefore.textContent).toContain("DUPLICATE_DIRECTOR_GATE");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Auto-Tune Director Curve" }));
-    await rerender({
-      documentJson: raiderDoc,
-      catalog: emptyCatalog(),
-      onChange: (next: JsonValue) => {
-        raiderDoc = next;
-      },
-    });
-
-    const curveAfter = screen.getByTestId("raider-campaign-curve");
-    expect(curveAfter.textContent).toContain("100% (Grade A)");
-    expect(curveAfter.textContent).toContain("Max Step 2.1x");
-    expect(curveAfter.textContent).not.toContain("INVERTED_THREAT_GATE");
+    expect(screen.queryByRole("button", { name: /Auto-Tune/ })).toBeNull();
+    expect(screen.queryByTestId("encounter-suite-heal-btn")).toBeNull();
   });
 
-  it("renders unified Encounter Suite Readiness bar and heals proving scenarios to 100% Grade A in one click", async () => {
+  it("shows what a heal would change before it changes anything, and gives a score with no letter", async () => {
     let scDoc: JsonValue = {
       format: 2,
-      ground: "",
-      scenarios: [{ name: "duel", mode: "skirmish", red: [[100, 97]], blue: [[100, 97]] }],
+      ground: "tacsim.arena.proving_ground",
+      chassis: { I: "tacsim.unit.line_tank", II: "tacsim.unit.line_tank", III: "tacsim.unit.heavy_mk1" },
+      scenarios: ["duel", "muster", "hold"].map((name) => ({
+        name,
+        mode: name === "hold" ? "hold" : "skirmish",
+        red: [],
+        blue: [],
+      })),
     };
-
-    const { rerender } = render(CatalogStudio, {
-      props: {
-        documentJson: scDoc,
-        catalog: emptyCatalog(),
-        onChange: (next: JsonValue) => {
-          scDoc = next;
-        },
-      },
-    });
-
-    const barBefore = screen.getByTestId("encounter-suite-readiness-bar");
-    expect(barBefore.textContent).toContain("Grade F (8%)");
-    expect(barBefore.textContent).toContain("Modes 1/2");
-
-    await fireEvent.click(screen.getByTestId("encounter-suite-heal-btn"));
-    await rerender({
+    const props = () => ({
       documentJson: scDoc,
       catalog: emptyCatalog(),
       onChange: (next: JsonValue) => {
         scDoc = next;
       },
     });
+    const { rerender } = render(CatalogStudio, { props: props() });
 
-    const barAfter = screen.getByTestId("encounter-suite-readiness-bar");
-    expect(barAfter.textContent).toContain("Grade A (100%)");
-    expect(barAfter.textContent).toContain("Modes 2/2");
+    const bar = screen.getByTestId("encounter-suite-readiness-bar");
+    expect(bar.textContent).toMatch(/Advice score:\s+84%/);
+    expect(bar.textContent).not.toContain("Grade");
+
+    await fireEvent.click(screen.getByTestId("encounter-suite-heal-btn"));
+    expect(screen.getByTestId("heal-preview").textContent).toContain("format");
+    expect((scDoc as { format: number }).format).toBe(2);
+    await fireEvent.click(screen.getByTestId("heal-cancel-btn"));
+    expect((scDoc as { format: number }).format).toBe(2);
+
+    await fireEvent.click(screen.getByTestId("encounter-suite-heal-btn"));
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
+    expect((scDoc as { format: number }).format).toBe(1);
+    await rerender(props());
+    expect(screen.getByTestId("encounter-suite-readiness-bar").textContent).toContain("100%");
     expect(screen.queryByTestId("encounter-suite-heal-btn")).toBeNull();
   });
 
@@ -505,6 +463,7 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(portBar.textContent).toContain("2 pack(s)");
     expect(portBar.textContent).toContain("2/3 pillars");
     expect(portBar.textContent).toContain("4 hull(s)");
+    expect(portBar.textContent).not.toContain("Grade");
 
     await fireEvent.click(screen.getByTestId("copy-encounter-portfolio-md-btn"));
     expect(screen.getByTestId("encounter-portfolio-copy-note").textContent).toContain("Encounter Matrix (.md)");

@@ -11,12 +11,26 @@
 > - **The web workbench has eight pills (D-34-1):** Stations & Storefronts, NPCs & Cast, Quests,
 >   Ships & Units, Looks & Dolls, Components & Goods, Corridor & Relays, and Workspace & PR.
 > - **The split between studios in the §1 table no longer holds.** The older studios still edit their
->   own files. The Content Studio now edits these as well: arenas, unit files and looks, mind scripts
->   with their envelopes and manifests, and the industry packs. Both clients also have a station layout
+>   own files. The Content Studio now edits these as well: arenas, unit files and looks, the
+>   stock minds, and the industry packs. A house or acceptance mind can be read there but not changed:
+>   its script, controls and manifest pin each other, so they are edited together as files (Q-53-24).
+>   Both clients also have a station layout
 >   editor for the neighborhood and region files, so spatial layout is no longer only for Room Drafts
 >   and hand edits.
 > - **Two ways to add new work (D-34-5).** The forms still add to an existing pack. The wizards make a
 >   new one, except the storefront wizard, which adds to the packs of a port that exists.
+>   - Ten of the twelve wizards are offered. What each writes is pinned in
+>     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check on it.
+>     For nine of them it runs Publish as well.
+>   - The files of the mind wizard go out by pull request only. Its manifest pins the envelope's file with
+>     the last newline, and the server keeps a published envelope without it. So once the envelope is
+>     published, Check and Publish refuse the manifest. This is a fault of the server (cut CS.8).
+>   - A new station is published in an order: its region, the station, its cast. Check refuses a pack
+>     until the packs it requires are published. The wizard says so.
+>   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
+>     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
+>   - A wizard's preview grade is the client's advice. Only the server's Check says that a pack is good.
+>   - An arena stands on the Proving Ground, the only ground that every world has.
 > - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.
 > - **Publish is a trial on a running world (D-34-2, amended by Q-53-22).** The repository is the only
 >   lasting copy, and the `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built. The
@@ -62,7 +76,8 @@
 >   The only lock is the one on the ID of an entry that the world already holds.
 > - **A quest has twelve kinds of objective, not eight (§3.2).** The four new ones are
 >   `market_purchase`, `market_sale`, `ship_refit` and `surface_mine`.
-> - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The web form still offers three.
+> - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The forms offer all four, and an
+>   assist draft may name each of them. A draft for an NPC who has hire terms leaves their duties alone.
 > - **The digest pins moved (D-34-6).** They are in `crates/tacsim/tests/domain_arena/content.rs`
 >   (`DIGESTS`), `domain_economy/stations.rs` and `domain_economy/sites.rs`.
 > - **The counts have grown.**

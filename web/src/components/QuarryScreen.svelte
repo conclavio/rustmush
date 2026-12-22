@@ -60,12 +60,15 @@
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     extractSurfaceMiningPrepActions,
     inferStationPortFromRoomEntry,
     normalizeGoodSlug,
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
   import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
+  import SecondPressLine from "./SecondPressLine.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
 
   let { app }: { app: GameApp } = $props();
 
@@ -304,13 +307,13 @@
     if (q.mode !== "ground" && block !== null) return null;
     const propellantTonnes = Math.floor(Math.max(0, liveStowage.propellantKg) / 1000);
     const provisionsDays = Math.max(0, Math.floor(liveStowage.provisionsCrewDays));
-    const ready = propellantTonnes > 0 && provisionsDays > 0;
+    const stocked = propellantTonnes > 0 && provisionsDays > 0;
     const currentPort =
       app.tacsim?.trade?.venueId ||
       app.tacsim?.ambient?.port ||
       app.tacsim?.trade?.hullPort ||
       null;
-    const restockNeed = !ready && !quarryAshoreBlocked
+    const restockNeed = !stocked && !quarryAshoreBlocked
       ? resolveOriginPortRestockNeed(
           app.quests.active,
           app.quests.trackedKey,
@@ -324,7 +327,7 @@
     return {
       propellantTonnes,
       provisionsDays,
-      ready,
+      stocked,
       restockNeed,
       aboardDocked,
     };
@@ -591,9 +594,12 @@
     const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
     const cargoT = Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000);
     const cargoMaxT = Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000);
-    const needFuelT = Math.max(1, telemetry?.burnTonnes ?? 1);
+    // The server may answer with no passage ("no passage from ..."). Then its words stand, and no
+    // burn is known: only an empty tank is a lack.
+    const unplanned = targetSite && !telemetry ? targetSite.passage || "burn not known" : "";
+    const needFuelT = telemetry?.burnTonnes ?? 0;
     const roundTripFuelT = needFuelT * 2;
-    const lowFuel = haveFuelT < needFuelT;
+    const lowFuel = haveFuelT < Math.max(1, needFuelT);
     const roundTripShort = !lowFuel && haveFuelT < roundTripFuelT;
     const lowStores = haveStoresD < 1;
     const settledPad = Boolean(app.tacsim?.ambient?.settledPad);
@@ -603,6 +609,7 @@
     return {
       targetSite,
       telemetry,
+      unplanned,
       haveFuelT,
       tankMaxT,
       haveStoresD,
@@ -615,7 +622,7 @@
       lowFuel,
       roundTripShort,
       lowStores,
-      ready: !lowFuel && !lowStores,
+      stocked: !lowFuel && !lowStores,
       settledPad,
       aboardDocked,
     };
@@ -805,7 +812,6 @@
         : p.grade.grade === "rich" || p.grade.grade === "fair",
     );
   });
-  let armedReleaseKey = $state<string | null>(null);
   let renewCycleIndex = $state(0);
   // Wave OB: Surface Mining Depth, Click-to-Queue Route Planner, Mind-Sealed Launch, Field Recovery & Claim Contestation state.
   let queuedPlanTargets = $state<string[]>([]);
@@ -814,7 +820,7 @@
   let surfaceMindDraft = $state<string>("");
   let surfaceMindOrgDraft = $state<string>("");
   let surfaceRecoveryTargetDraft = $state<string>("");
-  let armedSurfaceOp = $state<string | null>(null);
+  const twice = secondPress(() => app);
 
   function togglePlanTarget(target: string): void {
     const tok = target.trim().toUpperCase();
@@ -826,14 +832,8 @@
     }
   }
 
-  function armAndPrefillSurfaceOp(key: string, cmd: string): void {
-    if (!cmd) return;
-    if (armedSurfaceOp !== key) {
-      armedSurfaceOp = key;
-      return;
-    }
-    armedSurfaceOp = null;
-    prefill(cmd);
+  function prefillTwice(cmd: string | null): void {
+    if (cmd && twice.press(cmd)) prefill(cmd);
   }
   const orderedClaims = $derived.by(() =>
     [...parsedClaims.claims].sort((a, b) => {
@@ -1169,18 +1169,16 @@
           {#if questReturnPreflight}
             <span
               class="qm-preflight"
-              class:ok={questReturnPreflight.ready}
               aria-label="quarry return preflight"
             >
-              · {#if questReturnPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d{#if !questReturnPreflight.ready && app.tacsim?.ambient?.settledPad && questReturnDest}{" "}· Surface pad (no market) — restock at {questReturnDest.portLabel}{/if}
+              · {preflightTag(questReturnPreflight.stocked)} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d{#if !questReturnPreflight.stocked && app.tacsim?.ambient?.settledPad && questReturnDest}{" "}· Surface pad (no market) — restock at {questReturnDest.portLabel}{/if}
             </span>
           {:else if questExpeditionPreflight}
             <span
               class="qm-preflight"
-              class:ok={questExpeditionPreflight.ready}
               aria-label="quarry expedition preflight"
             >
-              · {#if questExpeditionPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questExpeditionPreflight.propellantTonnes}t · Stores {questExpeditionPreflight.provisionsDays}d{#if questExpeditionPreflight.restockNeed}{" "}· {#if questExpeditionPreflight.aboardDocked}Step ashore (+ship/leave) → {questExpeditionPreflight.restockNeed.roomName}{:else}Restock {questExpeditionPreflight.restockNeed.commoditySlug} at {questExpeditionPreflight.restockNeed.roomName}{/if}{:else if !questExpeditionPreflight.ready && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
+              · {preflightTag(questExpeditionPreflight.stocked)} Fuel {questExpeditionPreflight.propellantTonnes}t · Stores {questExpeditionPreflight.provisionsDays}d{#if questExpeditionPreflight.restockNeed}{" "}· {#if questExpeditionPreflight.aboardDocked}Step ashore (+ship/leave) → {questExpeditionPreflight.restockNeed.roomName}{:else}Restock {questExpeditionPreflight.restockNeed.commoditySlug} at {questExpeditionPreflight.restockNeed.roomName}{/if}{:else if !questExpeditionPreflight.stocked && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
             </span>
           {/if}
         </div>
@@ -1208,29 +1206,29 @@
         {#if groundShipPreflight}
           <div
             class="ground-ship-bar"
-            class:warn={!groundShipPreflight.ready}
-            class:ready={groundShipPreflight.ready}
+            class:warn={!groundShipPreflight.stocked || groundShipPreflight.unplanned !== ""}
             role="status"
             aria-label="ground chart ship readiness"
           >
             <div class="gsb-copy">
-              <span class="gsb-badge">{groundShipPreflight.ready ? "Ready to Hop" : "Check Supplies"}</span>
+              <span class="gsb-badge">{groundShipPreflight.stocked ? preflightTag(!groundShipPreflight.unplanned) : "Check Supplies"}</span>
               <span class="gsb-vitals">
                 Fuel {groundShipPreflight.haveFuelT}{#if groundShipPreflight.tankMaxT > 0}/{groundShipPreflight.tankMaxT}{/if}t · Stores {groundShipPreflight.haveStoresD}d · Hold {groundShipPreflight.cargoT}{#if groundShipPreflight.cargoMaxT > 0}/{groundShipPreflight.cargoMaxT}{/if}t
               </span>
               {#if groundShipPreflight.targetSite}
                 <span class="gsb-target">
                   → <strong>{groundShipPreflight.targetSite.site}</strong>:{" "}
-                  {#if !groundShipPreflight.ready}
-                    {#if groundShipPreflight.lowFuel}Low fuel {groundShipPreflight.haveFuelT}/{groundShipPreflight.needFuelT}t (+{groundShipPreflight.needFuelAdd}t){/if}{#if groundShipPreflight.lowFuel && groundShipPreflight.lowStores}{" "}·{" "}{/if}{#if groundShipPreflight.lowStores}Low stores (0d){/if}
-                  {:else}
-                    burn {groundShipPreflight.needFuelT}t (1-way){#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}{#if groundShipPreflight.roundTripShort}{" "}· <span class="rt-warn">Est. Unladen RT Short ({groundShipPreflight.haveFuelT}/{groundShipPreflight.roundTripFuelT}t · +{groundShipPreflight.roundTripFuelAdd}t+ to return)</span>{:else}{" "}· 1-Way OK (Est. ~{groundShipPreflight.roundTripFuelT}t+ RT; laden return higher){/if}
+                  {groundShipPreflight.unplanned}{#if groundShipPreflight.unplanned && !groundShipPreflight.stocked}{" "}·{" "}{/if}
+                  {#if !groundShipPreflight.stocked}
+                    {#if groundShipPreflight.lowFuel}Low fuel {groundShipPreflight.haveFuelT}{#if groundShipPreflight.needFuelT > 0}/{groundShipPreflight.needFuelT}t (+{groundShipPreflight.needFuelAdd}t){:else}t{/if}{/if}{#if groundShipPreflight.lowFuel && groundShipPreflight.lowStores}{" "}·{" "}{/if}{#if groundShipPreflight.lowStores}Low stores (0d){/if}
+                  {:else if !groundShipPreflight.unplanned}
+                    burn {groundShipPreflight.needFuelT}t (1-way){#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}{#if groundShipPreflight.roundTripShort}{" "}· <span class="rt-warn">Est. Unladen RT Short ({groundShipPreflight.haveFuelT}/{groundShipPreflight.roundTripFuelT}t · +{groundShipPreflight.roundTripFuelAdd}t+ to return)</span>{:else}{" "}· Est. ~{groundShipPreflight.roundTripFuelT}t+ RT; laden return higher{/if}
                   {/if}
                 </span>
               {/if}
             </div>
             <div class="gsb-btns">
-              {#if !groundShipPreflight.ready && !groundShipPreflight.settledPad && !quarryHullWrecked && !quarryDockingActive && !quarryUnderWay}
+              {#if !groundShipPreflight.stocked && !groundShipPreflight.settledPad && !quarryHullWrecked && !quarryDockingActive && !quarryUnderWay}
                 <button
                   type="button"
                   class="gsb-btn warn"
@@ -1243,8 +1241,7 @@
                 <button
                   type="button"
                   class="gsb-btn"
-                  class:warn={!quarryDepartBlock && !groundShipPreflight.ready}
-                  class:ready={!quarryDepartBlock && groundShipPreflight.ready}
+                  class:warn={!quarryDepartBlock && !groundShipPreflight.stocked}
                   disabled={quarryDepartBlock !== null}
                   title={quarryDepartBlock?.reason ?? `Prefill +ship/undock ${groundShipPreflight.targetSite.venue}`}
                   onclick={() => {
@@ -1253,7 +1250,7 @@
                 >
                   {#if quarryDepartBlock}
                     {quarryDepartBlock.label}
-                  {:else if !groundShipPreflight.ready}
+                  {:else if !groundShipPreflight.stocked}
                     {groundShipPreflight.lowFuel ? "Low Fuel — Undock" : "Low Stores — Undock"}
                   {:else}
                     Undock: {groundShipPreflight.targetSite.site}
@@ -1865,6 +1862,8 @@
       {/if}
       {#if block}
         {@const activeSlot = q.selectedRig ?? 1}
+        {@const scrapWreckCmd = formatSurfaceFieldRecoveryCommand(activeSlot, "scrap", surfaceRecoveryTargetDraft, true)}
+        {@const forgetSiteCmd = formatSurfaceForgetCommand(activeRegistrySiteSlug, true)}
         {@const parsedCycles = Number.parseInt(surfaceMineCyclesDraft, 10)}
         {@const planGoCmd = formatSurfaceRoutePlanCommand(activeSlot, queuedPlanTargets, surfaceMineFamilyDraft, true)}
         {@const planPreviewCmd = formatSurfaceRoutePlanCommand(activeSlot, queuedPlanTargets, surfaceMineFamilyDraft, false)}
@@ -2075,26 +2074,18 @@
             <button
               type="button"
               class="mini-pin-btn warn"
-              class:armed={armedSurfaceOp === `scrap:${activeSlot}`}
-              onclick={() =>
-                armAndPrefillSurfaceOp(
-                  `scrap:${activeSlot}`,
-                  formatSurfaceFieldRecoveryCommand(activeSlot, "scrap", surfaceRecoveryTargetDraft, true),
-                )}
+              class:armed={twice.armed(scrapWreckCmd)}
+              onclick={() => prefillTwice(scrapWreckCmd)}
             >
-              {armedSurfaceOp === `scrap:${activeSlot}` ? "Confirm Scrap" : "Scrap Wreck"}
+              {twice.armed(scrapWreckCmd) ? "Confirm Scrap" : "Scrap Wreck"}
             </button>
             <button
               type="button"
               class="mini-pin-btn warn"
-              class:armed={armedSurfaceOp === `forget:${activeRegistrySiteSlug}`}
-              onclick={() =>
-                armAndPrefillSurfaceOp(
-                  `forget:${activeRegistrySiteSlug}`,
-                  formatSurfaceForgetCommand(activeRegistrySiteSlug, true),
-                )}
+              class:armed={twice.armed(forgetSiteCmd)}
+              onclick={() => prefillTwice(forgetSiteCmd)}
             >
-              {armedSurfaceOp === `forget:${activeRegistrySiteSlug}` ? "Confirm Forget" : "Forget Site"}
+              {twice.armed(forgetSiteCmd) ? "Confirm Forget" : "Forget Site"}
             </button>
           </div>
         </section>
@@ -2167,6 +2158,7 @@
         </div>
       </div>
 
+      <SecondPressLine {twice} />
       {#if claimsWorkSummary}
         <div class="claims-summary-bar" role="status" aria-label="mining claims work summary">
           {claimsWorkSummary.claimCount} {claimsWorkSummary.claimCount === 1 ? "claim" : "claims"} · {claimsWorkSummary.renewableCount} renew ready · {claimsWorkSummary.remainingFloorT}t work floor left{#if claimsWorkSummary.estFloorWorkCr > 0}{" "}(~{claimsWorkSummary.estFloorWorkCr}cr){/if}
@@ -2176,8 +2168,7 @@
       {#if orderedClaims.length > 0}
         <ul class="claims-list">
           {#each orderedClaims as c (`${c.site}:${c.block}`)}
-            {@const releaseKey = `${c.site}:${c.block}`}
-            {@const isReleaseArmed = armedReleaseKey === releaseKey}
+            {@const isReleaseArmed = twice.armed(c.releaseCommand)}
             {@const claimPlotCmd = resolveClaimPlotCommand(c)}
             <li class="claim-card" class:renew-ready={c.canRenew}>
               <div class="claim-top">
@@ -2221,14 +2212,7 @@
                     title={isReleaseArmed
                       ? `Click again to prefill ${c.releaseCommand}`
                       : "Click twice to confirm releasing this claim"}
-                    onclick={() => {
-                      if (!isReleaseArmed) {
-                        armedReleaseKey = releaseKey;
-                        return;
-                      }
-                      armedReleaseKey = null;
-                      prefill(c.releaseCommand);
-                    }}
+                    onclick={() => prefillTwice(c.releaseCommand)}
                   >
                     {isReleaseArmed ? "Confirm Release" : "Release"}
                   </button>
@@ -2250,7 +2234,7 @@
             {/if}
           </div>
           {#each parsedClaims.registryBlocks as rb (`${rb.block}-${rb.statusKind}`)}
-            {@const contestKey = `contest:${rb.block}`}
+            {@const contestGoCmd = rb.contestGoCommand ?? formatClaimContestCommand(rb.block, true)}
             <div class="reg-row">
               <strong>Block {rb.block}</strong>
               <span class="muted">{rb.holderOrIssuer} · {rb.detailText}</span>
@@ -2267,14 +2251,10 @@
                   <button
                     type="button"
                     class="mini-pin-btn warn"
-                    class:armed={armedSurfaceOp === contestKey}
-                    onclick={() =>
-                      armAndPrefillSurfaceOp(
-                        contestKey,
-                        rb.contestGoCommand ?? formatClaimContestCommand(rb.block, true),
-                      )}
+                    class:armed={twice.armed(contestGoCmd)}
+                    onclick={() => prefillTwice(contestGoCmd)}
                   >
-                    {armedSurfaceOp === contestKey ? "Confirm Contest" : "Contest Block"}
+                    {twice.armed(contestGoCmd) ? "Confirm Contest" : "Contest Block"}
                   </button>
                 </div>
               {/if}
@@ -2536,9 +2516,6 @@
     color: #fde68a;
     font-weight: 700;
   }
-  .qm-preflight.ok {
-    color: #6ee7b7;
-  }
   .qm-head {
     display: flex;
     align-items: center;
@@ -2662,9 +2639,9 @@
     margin-bottom: 0.45rem;
     padding: 0.35rem 0.55rem;
     border-radius: 6px;
-    border: 1px solid rgba(52, 211, 153, 0.5);
-    background: rgba(10, 34, 30, 0.72);
-    color: #dcfce7;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    background: rgba(8, 28, 40, 0.9);
+    color: #e0f2fe;
     font-family: var(--mono, monospace);
     font-size: 0.74rem;
   }
@@ -2688,8 +2665,8 @@
     letter-spacing: 0.05em;
     padding: 0.06rem 0.4rem;
     border-radius: 4px;
-    color: #052e16;
-    background: #34d399;
+    color: #082f49;
+    background: #38bdf8;
   }
   .ground-ship-bar.warn .gsb-badge {
     color: #451a03;
@@ -2707,9 +2684,9 @@
   .gsb-btn {
     padding: 0.14rem 0.52rem;
     border-radius: 4px;
-    border: 1px solid #34d399;
-    background: #0d6e4c;
-    color: #e6fff5;
+    border: 1px solid #38bdf8;
+    background: #0c4a6e;
+    color: #e0f2fe;
     font: inherit;
     font-size: 0.72rem;
     font-weight: 700;

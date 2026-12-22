@@ -62,7 +62,9 @@ import type { PixelModule } from "./pixel/wasm";
 import { exitCommand, exitKeys, type NavIntent } from "./keys";
 import {
   isBackgroundUiQuery,
+  playerTextIn,
   sanitizeChatOfferProse,
+  serverOffersIn,
   shouldAlwaysShowSysInScrollback,
 } from "./tacsim/chatOffers";
 import { isFriendlyGroundContact, isNeutralGroundContact } from "./tacsim/groundCombatTactics";
@@ -152,6 +154,7 @@ import {
   QuestsStore,
   type QuestMilestone,
   evaluateSailingPreflightReadiness,
+  preflightTag,
   extractActiveDestinationPort,
   extractActiveSurfaceMiningStatus,
   extractActiveTradeNeed,
@@ -243,8 +246,8 @@ const HELP_LINES = [
 
 /** What the composer offers the shell (registered by `Game.svelte`). */
 export interface ComposerHandle {
-  /** Focus the box, optionally replacing its text. */
-  focus(prefill?: string): void;
+  /** Focus the box, optionally replacing its text; `keep` puts the old text in the history. */
+  focus(prefill?: string, keep?: boolean): void;
   blur(): void;
   cycleMode(): void;
   text(): string;
@@ -733,7 +736,7 @@ export class GameApp {
       this.tacsim.observeComposing(env.d);
     });
     c.on("narrative", (env) => {
-      // Capture 1-click offers on the raw payload first, then strip raw HMAC tokens from prose.
+      // Capture chat offers on the raw payload first, then strip raw HMAC tokens from prose.
       this.tacsim.observeNarrative(env.d);
       const actor = env.d.actor ?? null;
       const rawPlain = plainText(env.d.text);
@@ -759,7 +762,12 @@ export class GameApp {
     c.on("sys", (env) => {
       const plain = plainText(env.d);
       const isErrorSys = env.d.some((span) => span.tag?.toLowerCase() === "error");
-      const obs = this.tacsim.observeSys(plain, isErrorSys);
+      const obs = this.tacsim.observeSys(
+        plain,
+        isErrorSys,
+        serverOffersIn(env.d),
+        playerTextIn(env.d),
+      );
       // Review B-25: Hide ONLY lines actively consumed by a pending silent UI query (never
       // suppressing unrelated arrival notices or flood refusals via a blind time window).
       const suppressScrollback =
@@ -1863,6 +1871,17 @@ export class GameApp {
     queueMicrotask(() => this.composer?.focus(prefill));
   }
 
+  /** Put a chat chip's command in the box and send nothing (Q-53-6). What was typed there goes
+   * to the history. A hidden prompt keeps its box: its text must not reach the history. */
+  fillComposer(command: string): void {
+    if (this.session.masked) {
+      this.#localNotice("Answer the prompt first. The offer stays.");
+      this.focusComposer();
+      return;
+    }
+    queueMicrotask(() => this.composer?.focus(command, true));
+  }
+
   /** **Switch to the screen `id`** (a tab's click), pulling what it reads where it pulls on
    * entry (doc 20 cut SM.9: the quarry asks for both frames). */
   switchScreen(id: string): boolean {
@@ -2327,7 +2346,7 @@ export class GameApp {
           extractActiveTradeNeed([aq], aq.key),
           liveStowage,
         );
-        if (pf) return pf.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
+        if (pf) return preflightTag(pf.stocked);
       }
       return hold ? hold.tag : "";
     };
@@ -2340,7 +2359,7 @@ export class GameApp {
       if (tag === "[CHECK BEFORE UNDOCK]" || tag === "[REFIT CHECK]" || tag === "[CLEAR HOLD FIRST]") {
         return "warn";
       }
-      if (ready || tag === "[ORE HOLD READY]" || tag === "[PRE-FLIGHT OK]" || tag === "[READY]" || tag === "[HOLD READY]") {
+      if (ready || tag === "[ORE HOLD READY]" || tag === "[READY]" || tag === "[HOLD READY]") {
         return "ready";
       }
       return "quest";
@@ -2651,7 +2670,7 @@ export class GameApp {
           ? evaluateSailingPreflightReadiness(nextDest, null, liveStowage)
           : null;
       const nextRestock =
-        nextPreflight && !nextPreflight.ready && !paletteAshoreBlocked
+        nextPreflight && !nextPreflight.stocked && !paletteAshoreBlocked
           ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided)
           : null;
       if (this.tacsim.isAboardShip) {
@@ -2702,8 +2721,8 @@ export class GameApp {
       }
       if (nextDest && !palettePlanBlocked) {
         const pfPrefix = nextPreflight
-          ? nextPreflight.ready
-            ? "[PRE-FLIGHT OK] "
+          ? nextPreflight.stocked
+            ? `${preflightTag(true)} `
             : nextRestock
               ? this.tacsim.isAboardShip && !settledPad
                 ? `[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) → ${nextRestock.roomName}] `
@@ -2716,7 +2735,7 @@ export class GameApp {
           command: `+ship/plan ${nextDest.portId}`,
           title: `Sail → ${nextDest.portLabel} [Step ${nextGuided.step}/7]`,
           detail: `${pfPrefix}+ship/plan ${nextDest.portId} — ${nextDest.questTitle}`,
-          tone: nextPreflight ? (nextPreflight.ready ? "ready" : "warn") : undefined,
+          tone: nextPreflight && !nextPreflight.stocked ? "warn" : undefined,
         });
       }
 
@@ -2938,9 +2957,8 @@ export class GameApp {
                   key: `corridor.sail.${destCode}`,
                   command: planCmd,
                   title: `Sail → ${destLabel}${etaSummary ? ` (${etaSummary})` : ""}`,
-                  detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d${payPart} · ${planCmd}`,
-                  ready: true,
-                  tone: "ready",
+                  // The chart plans an empty hull: only the plan can clear her (B-027).
+                  detail: `Empty hull: Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d${payPart} · ${planCmd}`,
                   keywords: `sail plan depart corridor route eta ${destCode} ${destLabel}`,
                 });
               }
@@ -2979,8 +2997,7 @@ export class GameApp {
         const lockedGroundNonFireable =
           lockedGroundContact !== null &&
           (lockedGroundContact.reads_dead === true ||
-            isFriendlyGroundContact(lockedGroundContact) ||
-            isNeutralGroundContact(lockedGroundContact));
+            isFriendlyGroundContact(lockedGroundContact));
         for (const ct of groundFrame.contacts) {
           if (isFriendlyGroundContact(ct) || isNeutralGroundContact(ct) || ct.reads_dead || !ct.designator) continue;
           combatItems.push({
@@ -3682,6 +3699,11 @@ export class GameApp {
     }
     if (run && !entry.local) {
       this.composer?.setText("");
+      const held = /^fire( all)?$/.test(entry.insert) ? this.cockpit.fireHeldBack() : null;
+      if (held !== null) {
+        this.#localNotice(held);
+        return;
+      }
       if (entry.combatCommands && entry.combatCommands.length > 0) {
         for (const cmd of entry.combatCommands) {
           this.submit(cmd);
@@ -3737,7 +3759,8 @@ export class GameApp {
   /** Submit a read-only background UI hydration query without echoing CLI spam to scrollback. */
   submitUiQuery(line: string): void {
     const trimmed = line.trim();
-    if (trimmed.length === 0) return;
+    // Q-53-9: a query closes an open void offer like any other command, so none is sent until then.
+    if (trimmed.length === 0 || this.tacsim.fieldAndRigs.friendlyFireVoidPending) return;
     if (!isBackgroundUiQuery(trimmed)) {
       this.submit(trimmed);
       return;
@@ -3764,7 +3787,10 @@ export class GameApp {
     }
     if (!this.client.sendLine(line)) {
       this.#localNotice("Not connected — command dropped.");
+      return;
     }
+    this.tacsim.closeVoidOffer();
+    this.tacsim.chatOfferSent(trimmed);
   }
 
   /**

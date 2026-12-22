@@ -123,6 +123,8 @@ mod lw2_offense_record;
 mod lw3_law_audit;
 #[path = "domain_economy/lw4_record.rs"]
 mod lw4_record;
+#[path = "domain_economy/market_cl12.rs"]
+mod market_cl12;
 #[path = "domain_economy/mill.rs"]
 mod mill;
 #[path = "domain_economy/mining.rs"]

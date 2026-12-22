@@ -1,0 +1,424 @@
+{
+  "tool": "outer_bodies",
+  "cases": [
+    {
+      "name": "preset main_belt_metallic",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/main_belt_metallic",
+              "value": {
+                "kind": "body",
+                "def": {
+                  "outer_kind": "asteroid_cluster",
+                  "orbit_au": 2.65,
+                  "period_days": 1575.673,
+                  "phase_deg_at_epoch": 35,
+                  "epoch_ic": 74152540800,
+                  "radius_km": 320,
+                  "surface_mg": 1,
+                  "elements": [
+                    [
+                      74152540800,
+                      2.65,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0.228473801
+                    ]
+                  ],
+                  "zone": "core",
+                  "ore_families": [
+                    "metal_ore",
+                    "strategic_ore"
+                  ],
+                  "spectral_classes": [
+                    "m_type",
+                    "s_type"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "preset trojan_ice_cluster",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/trojan_ice_cluster",
+              "value": {
+                "kind": "body",
+                "def": {
+                  "outer_kind": "asteroid_cluster",
+                  "orbit_au": 5.204,
+                  "period_days": 4332.406,
+                  "phase_deg_at_epoch": 312.562,
+                  "epoch_ic": 74152540800,
+                  "radius_km": 600,
+                  "surface_mg": 1,
+                  "elements": [
+                    [
+                      74152540800,
+                      5.204,
+                      0,
+                      0,
+                      0,
+                      0,
+                      312.562,
+                      0.083094705
+                    ]
+                  ],
+                  "zone": "frontier",
+                  "ore_families": [
+                    "ice_ore",
+                    "carbon_ore"
+                  ],
+                  "spectral_classes": [
+                    "c_type"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "preset jovian_ice_moon",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/jovian_ice_moon",
+              "value": {
+                "kind": "body",
+                "def": {
+                  "outer_kind": "moon",
+                  "orbit_au": 0.00449,
+                  "period_days": 3.551,
+                  "phase_deg_at_epoch": 110,
+                  "epoch_ic": 74152540800,
+                  "radius_km": 1561,
+                  "surface_mg": 134,
+                  "elements": [
+                    [
+                      74152540800,
+                      0.00449,
+                      0,
+                      0,
+                      0,
+                      0,
+                      110,
+                      101.379892988
+                    ]
+                  ],
+                  "parent": "jupiter"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "preset kuiper_dwarf_world",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/kuiper_dwarf_world",
+              "value": {
+                "kind": "body",
+                "def": {
+                  "outer_kind": "planet",
+                  "orbit_au": 39.48,
+                  "period_days": 90607.276,
+                  "phase_deg_at_epoch": 240,
+                  "epoch_ic": 74152540800,
+                  "radius_km": 1188,
+                  "surface_mg": 63,
+                  "elements": [
+                    [
+                      74152540800,
+                      39.48,
+                      0,
+                      0,
+                      0,
+                      0,
+                      240,
+                      0.003973191
+                    ]
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "add planet",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/outer_planet",
+              "value": {
+                "kind": "body",
+                "def": {
+                  "outer_kind": "planet",
+                  "orbit_au": 14,
+                  "period_days": 19133.279,
+                  "phase_deg_at_epoch": 45,
+                  "epoch_ic": 74152540800,
+                  "radius_km": 22000,
+                  "surface_mg": 850,
+                  "elements": [
+                    [
+                      74152540800,
+                      14,
+                      0,
+                      0,
+                      0,
+                      0,
+                      45,
+                      0.018815384
+                    ]
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "add moon",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/outer_moon",
+              "value": {
+                "kind": "body",
+                "def": {
+                  "outer_kind": "moon",
+                  "orbit_au": 0.008,
+                  "period_days": 7.2,
+                  "phase_deg_at_epoch": 45,
+                  "epoch_ic": 74152540800,
+                  "radius_km": 1400,
+                  "surface_mg": 120,
+                  "elements": [
+                    [
+                      74152540800,
+                      0.008,
+                      0,
+                      0,
+                      0,
+                      0,
+                      45,
+                      50
+                    ]
+                  ],
+                  "parent": "jupiter"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "add asteroid_cluster",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/belt_cluster",
+              "value": {
+                "kind": "body",
+                "def": {
+                  "outer_kind": "asteroid_cluster",
+                  "orbit_au": 3.2,
+                  "period_days": 2090.847,
+                  "phase_deg_at_epoch": 45,
+                  "epoch_ic": 74152540800,
+                  "radius_km": 500,
+                  "surface_mg": 1,
+                  "elements": [
+                    [
+                      74152540800,
+                      3.2,
+                      0,
+                      0,
+                      0,
+                      0,
+                      45,
+                      0.172179026
+                    ]
+                  ],
+                  "zone": "frontier",
+                  "ore_families": [
+                    "ice_ore",
+                    "metal_ore"
+                  ],
+                  "spectral_classes": [
+                    "c_type",
+                    "s_type"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "duplicate ceres_halo",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/ceres_halo_copy",
+              "value": {
+                "def": {
+                  "elements": [
+                    [
+                      74152540800,
+                      2.86563,
+                      0,
+                      0,
+                      0,
+                      0,
+                      296.377,
+                      0.214048604
+                    ]
+                  ],
+                  "epoch_ic": 74152540800,
+                  "orbit_au": 2.86563,
+                  "ore_families": [
+                    "ice_ore",
+                    "carbon_ore",
+                    "metal_ore"
+                  ],
+                  "outer_kind": "asteroid_cluster",
+                  "period_days": 1681.861,
+                  "phase_deg_at_epoch": 296.377,
+                  "radius_km": 500,
+                  "spectral_classes": [
+                    "c_type",
+                    "s_type"
+                  ],
+                  "surface_mg": 1,
+                  "zone": "core"
+                },
+                "kind": "body"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "duplicate europa",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/europa_copy",
+              "value": {
+                "def": {
+                  "elements": [
+                    [
+                      74152540800,
+                      0.00449,
+                      0,
+                      0,
+                      0,
+                      0,
+                      119.244,
+                      101.294316263
+                    ]
+                  ],
+                  "epoch_ic": 74152540800,
+                  "orbit_au": 0.00449,
+                  "outer_kind": "moon",
+                  "parent": "jupiter",
+                  "period_days": 3.554,
+                  "phase_deg_at_epoch": 119.244,
+                  "radius_km": 1561,
+                  "surface_mg": 131
+                },
+                "kind": "body"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "edit kirkwood_gap_3_1",
+      "files": [
+        {
+          "id": "tacsim.sky.outer_bodies",
+          "repo_path": "sky/outer_bodies.json",
+          "adds": [
+            {
+              "at": "/entries/kirkwood_gap_3_1/def/elements",
+              "value": [
+                [
+                  74152540800,
+                  2.7,
+                  0,
+                  0,
+                  0,
+                  0,
+                  50,
+                  0.222156809
+                ]
+              ]
+            },
+            {
+              "at": "/entries/kirkwood_gap_3_1/def/orbit_au",
+              "value": 2.7
+            },
+            {
+              "at": "/entries/kirkwood_gap_3_1/def/period_days",
+              "value": 1620.477
+            },
+            {
+              "at": "/entries/kirkwood_gap_3_1/def/phase_deg_at_epoch",
+              "value": 50
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

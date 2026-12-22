@@ -12,6 +12,7 @@
   // Every string printed here comes out of `$lib/chart`'s pure helpers, which
   // vitest pins; nothing here decides a figure.
   import type { GameApp } from "$lib/game.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     bodyLines,
     bodyPoints,
@@ -33,6 +34,7 @@
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
@@ -245,7 +247,7 @@
   );
   const chartOriginRestock = $derived(
     chartPreflight &&
-      !chartPreflight.ready &&
+      !chartPreflight.stocked &&
       !(app.tacsim?.isAboardShip && chartAshoreBlocked) &&
       app.quests
       ? resolveOriginPortRestockNeed(
@@ -311,7 +313,8 @@
         const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
         const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
         if (!lowFuel && !lowStores) {
-          supply = { ready: true, text: `Supplies OK (${haveFuelT}/${needFuelT}t)` };
+          // The chart plans an empty hull, so its figures clear nothing (B-027).
+          supply = { ready: true, text: `${preflightTag(true)} empty hull ${needFuelT}t` };
         } else {
           const parts: string[] = [];
           if (lowFuel) parts.push(`Fuel ${haveFuelT}/${needFuelT}t (+${needFuelT - haveFuelT}t)`);
@@ -441,9 +444,9 @@
     }
   }
 
-  let armedArbBuyCmd = $state<string | null>(null);
-  // Review B-85: Require 2-click confirmation before spending 2,500cr on `+license/buy go`.
-  let armedClusterLicenseBuy = $state<boolean>(false);
+  const twice = secondPress(() => app);
+  const LICENSE_BUY = "+license/buy go";
+  const LICENSE_NAMES = "spends 2,500cr on a prospecting license";
 
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
@@ -475,16 +478,6 @@
       if (found) return found;
     }
     return orderedRouteItems[0] ?? null;
-  });
-
-  $effect(() => {
-    const curCmd = activeDrawerItem?.outboundArb?.buyCommand ?? null;
-    if (armedArbBuyCmd !== null && armedArbBuyCmd !== curCmd) {
-      armedArbBuyCmd = null;
-    }
-    if (clusterLicenseReadiness.command !== "+license/buy go") {
-      armedClusterLicenseBuy = false;
-    }
   });
 
   const activeDrawerPreflight = $derived.by(() => {
@@ -582,8 +575,8 @@
           <span class="muted">— {questMining.questTitle}</span>
         {/if}
         {#if chartPreflight}
-          <span class="qpreflight" class:ok={chartPreflight.ready} aria-label="chart sailing preflight">
-            {#if chartPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if}
+          <span class="qpreflight" aria-label="chart sailing preflight">
+            {preflightTag(chartPreflight.stocked)}
             Fuel {chartPreflight.propellantTonnes}t · Stores {chartPreflight.provisionsDays}d{#if chartPreflight.cargoRequired} · {#if chartPreflight.cargoOk}✓{:else}✗{/if} {chartPreflight.cargoLabel} {chartPreflight.cargoQty}/{chartPreflight.cargoTarget}{/if}
           </span>
         {/if}
@@ -628,7 +621,7 @@
                 Ground Chart ({questMining.recommendedFamily.toUpperCase()})
               </button>
             {/if}
-            {#if chartPreflight && !chartPreflight.ready}
+            {#if chartPreflight && !chartPreflight.stocked}
               {#if !chartPreflight.cargoOk && !chartPreflight.cargoNeedsBuy}
                 <button
                   type="button"
@@ -813,16 +806,20 @@
             </div>
 
             <div class="drawer-checklist" aria-label="route preflight checklist">
-              <span class="pf-pill" class:ok={pf.fuelOk} class:warn={!pf.fuelOk}>
+              {#if pf.haveFuelT !== null && pf.fuelOk && pf.storesOk}
+                <span class="pf-pill">{preflightTag(true)}</span>
+              {/if}
+              <span class="pf-pill">Empty hull:</span>
+              <span class="pf-pill" class:warn={!pf.fuelOk}>
                 {#if pf.haveFuelT !== null && pf.needFuelT > 0}
-                  {pf.fuelOk ? "✓" : "✗"} Fuel {pf.haveFuelT}/{pf.needFuelT}t{#if !pf.fuelOk}{" "}(+{pf.needFuelT - pf.haveFuelT}t){/if}
+                  {pf.fuelOk ? "" : "✗ "}Fuel {pf.haveFuelT}/{pf.needFuelT}t{#if !pf.fuelOk}{" "}(+{pf.needFuelT - pf.haveFuelT}t){/if}
                 {:else}
                   Fuel {pf.needFuelT > 0 ? `${pf.needFuelT}t req` : "—"}
                 {/if}
               </span>
-              <span class="pf-pill" class:ok={pf.storesOk} class:warn={!pf.storesOk}>
+              <span class="pf-pill" class:warn={!pf.storesOk}>
                 {#if pf.haveStoresD !== null && pf.needStoresD > 0}
-                  {pf.storesOk ? "✓" : "✗"} Stores {pf.haveStoresD}/{pf.needStoresD}d{#if !pf.storesOk}{" "}(+{pf.needStoresD - pf.haveStoresD}d){/if}
+                  {pf.storesOk ? "" : "✗ "}Stores {pf.haveStoresD}/{pf.needStoresD}d{#if !pf.storesOk}{" "}(+{pf.needStoresD - pf.haveStoresD}d){/if}
                 {:else}
                   Stores {pf.needStoresD > 0 ? `${pf.needStoresD}d req` : "—"}
                 {/if}
@@ -846,7 +843,8 @@
                   Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
                 </span>
                 {#if arb.buyCommand && arb.loadableQty > 0}
-                  {@const arbArmed = armedArbBuyCmd === arb.buyCommand}
+                  {@const arbNames = `spends ${Math.floor(arb.totalCostMinor / 100)}cr`}
+                  {@const arbArmed = twice.armed(arb.buyCommand, arbNames)}
                   <button
                     type="button"
                     class="drawer-fix-btn arb"
@@ -855,12 +853,7 @@
                       ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
                       : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
                     onclick={() => {
-                      if (!arbArmed) {
-                        armedArbBuyCmd = arb.buyCommand!;
-                        return;
-                      }
-                      armedArbBuyCmd = null;
-                      dispatchMapCommand(arb.buyCommand!);
+                      if (twice.press(arb.buyCommand, arbNames)) dispatchMapCommand(arb.buyCommand!);
                     }}
                   >
                     {arbArmed
@@ -914,7 +907,7 @@
                       : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl?.hasBasis}{" "}({item.cargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(item.cargoNetPnl.netPnlMinor / 100)}cr net` : item.cargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(item.cargoNetPnl.netPnlMinor) / 100)}cr net` : "even"}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl?.hasBasis}{" "}({item.cargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(item.cargoNetPnl.netPnlMinor / 100)}cr net` : item.cargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(item.cargoNetPnl.netPnlMinor) / 100)}cr net` : "even"}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
                 </button>
               </li>
             {/each}
@@ -995,25 +988,21 @@
                 <button
                   type="button"
                   class="cl-lic-btn {clusterLicenseReadiness.tone}"
-                  class:armed={isPaidLicense && armedClusterLicenseBuy}
+                  class:armed={isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)}
                   disabled={clusterLicenseReadiness.disabled}
                   title={isPaidLicense
-                    ? (armedClusterLicenseBuy
+                    ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
                         ? "Confirm spending 2,500cr (+license/buy go)"
                         : "Click twice to confirm spending 2,500cr (+license/buy go)")
                     : (clusterLicenseReadiness.command ?? "License suspended by Registry")}
                   onclick={() => {
                     if (clusterLicenseReadiness.disabled || !clusterLicenseReadiness.command) return;
-                    if (isPaidLicense && !armedClusterLicenseBuy) {
-                      armedClusterLicenseBuy = true;
-                      return;
-                    }
-                    armedClusterLicenseBuy = false;
+                    if (isPaidLicense && !twice.press(LICENSE_BUY, LICENSE_NAMES)) return;
                     dispatchMapCommand(clusterLicenseReadiness.command);
                   }}
                 >
-                  {isPaidLicense && armedClusterLicenseBuy
-                    ? `Confirm ${clusterLicenseReadiness.buttonLabel}`
+                  {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
+                    ? `Confirm ${clusterLicenseReadiness.buttonLabel} (2,500cr)`
                     : clusterLicenseReadiness.buttonLabel}
                 </button>
               {/if}
@@ -1336,11 +1325,6 @@
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
   }
-  .qpreflight.ok {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.45);
-    color: #6ee7b7;
-  }
   .qarrived-btn {
     background: rgba(16, 94, 62, 0.85);
     border: 1px solid rgba(52, 211, 153, 0.75);
@@ -1369,11 +1353,6 @@
     color: #93c5fd;
     background: rgba(30, 58, 138, 0.35);
     border: 1px solid rgba(96, 165, 250, 0.45);
-  }
-  .passage-supply.ok {
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.42);
-    border: 1px solid rgba(52, 211, 153, 0.55);
   }
   .passage-supply.warn {
     color: #fed7aa;
@@ -1503,11 +1482,6 @@
     border: 1px solid rgba(148, 163, 184, 0.4);
     background: rgba(30, 41, 59, 0.7);
     color: #cbd5e1;
-  }
-  .pf-pill.ok {
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.48);
-    border-color: rgba(52, 211, 153, 0.6);
   }
   .pf-pill.warn {
     color: #fed7aa;

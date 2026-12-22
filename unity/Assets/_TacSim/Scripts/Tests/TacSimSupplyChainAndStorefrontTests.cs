@@ -65,7 +65,8 @@ namespace TacSim.Tests
         {
             var goods = new List<StorefrontGoodSpec>
             {
-                new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240, BidPriceMajor = 540, IntakeQty = 120 }
+                new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240 },
+                new StorefrontGoodSpec { Good = "carbon_ore", AskPriceMajor = 0, StockQty = 0, BidPriceMajor = 50, IntakeQty = 120 }
             };
             var val = TacSimStorefrontBundleModel.Validate(
                 "ceres_freeport", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, goods);
@@ -73,15 +74,15 @@ namespace TacSim.Tests
             Assert.AreEqual("neighborhood.ceres_freeport.item.belt_alloys_manifold", val.StorefrontItemRef);
             Assert.AreEqual("neighborhood.ceres_freeport.npc.belt_alloys_clerk", val.SignatoryNpcRef);
 
-            // Rejects inverted bid >= ask spreads
-            var invertedGoods = new List<StorefrontGoodSpec>
+            // B-018: refuses a good that the vendor would both sell and buy
+            var bothGoods = new List<StorefrontGoodSpec>
             {
-                new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 50, BidPriceMajor = 100 }
+                new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 50, BidPriceMajor = 60 }
             };
             var badVal = TacSimStorefrontBundleModel.Validate(
-                "ceres_freeport", "room.c10_slack_line", "bad_factor", "Bad Factor", "Clerk", 50000, invertedGoods);
+                "ceres_freeport", "room.c10_slack_line", "bad_factor", "Bad Factor", "Clerk", 50000, bothGoods);
             Assert.IsFalse(badVal.Ok);
-            Assert.IsTrue(badVal.Errors.Exists(e => e.Contains("strictly below ask")));
+            Assert.IsTrue(badVal.Errors.Exists(e => e.Contains("cannot both sell and buy water")));
 
             // BuildBundle populates complete clerk profile + bid boards/refresh + registration snippets and deduplicates existing orgs
             var bundle1 = TacSimStorefrontBundleModel.BuildBundle(
@@ -100,10 +101,41 @@ namespace TacSim.Tests
                 existingLaneDoc: bundle1.Companions[1].Doc);
             Assert.AreEqual(1, bundle2.Companions[1].Doc["entries"]["ceres_port"]["def"]["orgs"].AsArray().Count);
 
+            // The wizard run twice over its own packs edits its vendor and adds no second one.
+            Assert.AreEqual(bundle1.Companions[1].Doc.ToJson(), bundle2.Companions[1].Doc.ToJson());
+            WizardResult Over(WizardResult last, string vendor, int ask, params StorefrontGoodSpec[] more)
+            {
+                var rows = new List<StorefrontGoodSpec> { new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = ask, StockQty = 240 } };
+                rows.AddRange(more);
+                return TacSimStorefrontBundleModel.BuildBundle(
+                    "ceres_freeport", "ceres_port", "room.c10_slack_line", vendor, "Belt Alloys Factor", "Tamsin Sato", 75000, "company",
+                    rows, last.Primary.Doc, last.Companions[0].Doc, last.Companions[1].Doc);
+            }
+            // What the author added to the vendor by hand, and the form cannot set, stays.
+            var second = Over(bundle1, "other", 300);
+            var stored = second.Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"][0];
+            stored["mill"] = JsonNode.Parse(@"{""later"":1}");
+            var twice = Over(second, "belt_alloys", 800).Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"];
+            Assert.AreEqual(@"{""later"":1}", twice[0]["mill"].ToJson());
+            Assert.AreEqual(2, twice.Count);
+            Assert.AreEqual("belt_alloys", twice[0].Str("org"));
+            Assert.AreEqual(800, twice[0]["asks"][0].Int("price_major"));
+            Assert.AreEqual("other", twice[1].Str("org"));
+
+            // Run again without the bid, it leaves no old one: the row taken off, or the good now for sale,
+            // which the server refuses when it is also bid.
+            Assert.AreEqual(1, bundle1.Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"][0]["bids"].Count);
+            var off = Over(bundle1, "belt_alloys", 720).Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"][0];
+            Assert.IsFalse(off.AsObject().ContainsKey("bids"));
+            var sells = Over(bundle1, "belt_alloys", 720, new StorefrontGoodSpec { Good = "carbon_ore", AskPriceMajor = 90, StockQty = 40 })
+                .Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"][0];
+            Assert.AreEqual(2, sells["asks"].Count);
+            Assert.IsFalse(sells.AsObject().ContainsKey("bids"));
+
             // Rejects duplicate commodity IDs and non-positive bid intake
             var dupGoods = new List<StorefrontGoodSpec>
             {
-                new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 50, BidPriceMajor = 60, IntakeQty = 0 },
+                new StorefrontGoodSpec { Good = "water", AskPriceMajor = 0, StockQty = 0, BidPriceMajor = 60, IntakeQty = 0 },
                 new StorefrontGoodSpec { Good = "WATER", AskPriceMajor = 120, StockQty = 20 },
             };
             var dupVal = TacSimStorefrontBundleModel.Validate(
@@ -129,7 +161,7 @@ namespace TacSim.Tests
                 // Valid multi-good bundle patches existing station while preserving pre-existing room & baseline
                 var multiGoods = new List<StorefrontGoodSpec>
                 {
-                    new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240, BidPriceMajor = 540, IntakeQty = 120 },
+                    new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240 },
                     new StorefrontGoodSpec { Good = "water", AskPriceMajor = 140, StockQty = 300 },
                 };
                 bool addStorefront() => modal.CreateStorefrontBundleFromWizard(

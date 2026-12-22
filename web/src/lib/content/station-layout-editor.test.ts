@@ -29,14 +29,30 @@ function sampleStationDoc(): JsonValue {
       digest: "0".repeat(64),
     },
     entries: {
+      neighborhood: {
+        kind: "neighborhood",
+        def: {
+          name: "Ceres Freeport",
+          region: "region.ceres_freeport",
+          locality: "locality.ceres_freeport",
+          setting: "station",
+          footprint: [[100, 90], [220, 90], [220, 200], [100, 200]],
+          room_budget: { target: 12, maximum: 16 },
+        },
+      },
       "site.freeport_hub": {
         kind: "site",
-        def: { name: "Freeport Hub", site_kind: "site.transit" },
+        def: {
+          name: "Freeport Hub",
+          site_kind: "site.transit",
+          footprint: [[110, 100], [210, 100], [210, 190], [110, 190]],
+        },
       },
       "structure.freeport_hub": {
         kind: "structure",
         def: {
           site: "site.freeport_hub",
+          footprint: [[110, 100], [210, 100], [210, 190], [110, 190]],
           floors: [
             { index: 0, name: "Freight Deck", height_m: 6, z_offset_m: 0 },
             { index: 1, name: "Public Deck", height_m: 4.5, z_offset_m: 6 },
@@ -236,7 +252,9 @@ describe("Station Layout & Storefront Editor model", () => {
     bp = extractStationBlueprint(doc)!;
     expect(bp.rooms.find((r) => r.id === added.roomId)).toBeUndefined();
     expect(bp.exits.find((e) => e.id === exitAdded.exitId)).toBeUndefined();
-    expect(validateStationBlueprint(bp).some((i) => i.code === "dangling_item_room")).toBe(true);
+    // The room's own item goes with it, so nothing is left pointing at it.
+    expect(bp.items.map((it) => it.id)).toEqual(["item.occator_manifold"]);
+    expect(validateStationBlueprint(bp).some((i) => i.code === "dangling_item_room")).toBe(false);
     expect(snapToGrid(113, 5)).toBe(115);
   });
 
@@ -292,6 +310,9 @@ describe("Station Layout & Storefront Editor model", () => {
       "../crates/tacsim/content/atlas/neighborhood.ahuna_flank.json",
     );
     const ahunaDoc = JSON.parse(fs.readFileSync(ahunaPath, "utf-8")) as JsonValue;
+    // The shipped budget holds one room; this story adds a second.
+    (ahunaDoc as { entries: { neighborhood: { def: { room_budget: { maximum: number } } } } })
+      .entries.neighborhood.def.room_budget.maximum = 2;
     // Add Room and Add Feature on a structure-less surface pack must emit surface: "ground"
     const addedRoom = addStationRoom(ahunaDoc, {
       name: "Survey Camp",

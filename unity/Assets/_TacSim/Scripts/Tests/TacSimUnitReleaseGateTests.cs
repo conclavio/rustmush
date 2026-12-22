@@ -25,7 +25,7 @@ namespace TacSim.Tests
                                     { ""id"": ""right"", ""armor"": 50 },
                                     { ""id"": ""rear"", ""armor"": 40 }
                                 ],
-                                ""consequences"": []
+                                ""consequences"": [{ ""kind"": ""destroy_unit"" }, { ""kind"": ""remove_weapons"", ""section"": ""ghost"" }]
                             }],
                             ""components"": [
                                 { ""id"": ""laser_a"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
@@ -78,7 +78,7 @@ namespace TacSim.Tests
                                     { ""id"": ""rear"", ""armor"": 150 },
                                     { ""id"": ""top"", ""armor"": 100 }
                                 ],
-                                ""consequences"": []
+                                ""consequences"": [{ ""kind"": ""destroy_unit"" }, { ""kind"": ""remove_weapons"", ""section"": ""ghost"" }]
                             }],
                             ""components"": [
                                 { ""id"": ""gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
@@ -93,8 +93,19 @@ namespace TacSim.Tests
             }");
         }
 
+        /// <summary>Faults that only the schema check sees. No heal invents hit bands or silhouettes.</summary>
+        private static void AssertOnlySchemaErrors(StudioUnitReleaseGateReport report, int count)
+        {
+            var errors = report.Findings.FindAll(f => f.Severity == "error");
+            Assert.AreEqual(1, errors.Count);
+            Assert.AreEqual("SCHEMA_ERROR", errors[0].Code);
+            Assert.AreEqual(count, errors[0].Count);
+            StringAssert.Contains("facet hit-attribution band", errors[0].Message);
+            Assert.IsFalse(report.ReadyForRelease);
+        }
+
         [Test]
-        public void BrokenShipHealsAllFourPillarsToGradeAIdempotently()
+        public void BrokenShipHeal_MendsWhatTheLoaderRefuses_AndTheGateStillBlocksTheRest()
         {
             var doc = MakeBrokenShipDoc();
             var before = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(doc, "inner_corridor");
@@ -110,9 +121,7 @@ namespace TacSim.Tests
             Assert.Greater(healed.SurvivabilityFixes, 0);
             Assert.Greater(healed.FlightFixes, 0);
             Assert.Greater(healed.InteriorFixes, 0);
-            Assert.AreEqual(0, healed.ReportAfter.ErrorCount);
-            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", healed.ReportAfter.Grade);
+            AssertOnlySchemaErrors(healed.ReportAfter, 3);
 
             var second = TacSimUnitReleaseGateModel.HealUnitFull(healed.Doc, "inner_corridor");
             Assert.IsFalse(second.Healed);
@@ -120,7 +129,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void GroundTankHealsIdempotentlyAndDesignerViewTriggersFullHeal()
+        public void GroundTankHeal_WorksFromTheDesignerView_AndKeepsTheGateShut()
         {
             var host = new GameObject("UnitReleaseGateViewTest");
             try
@@ -146,12 +155,12 @@ namespace TacSim.Tests
                 Assert.That(committedNote, Does.Contain("Healed unit"));
 
                 view.Refresh(committedDoc);
-                Assert.IsTrue(view.LastReleaseGateReport.ReadyForRelease);
-                Assert.AreEqual("A", view.LastReleaseGateReport.Grade);
-                Assert.AreEqual(100, view.LastReleaseGateReport.ReadinessScore);
+                AssertOnlySchemaErrors(view.LastReleaseGateReport, 2);
+                Assert.IsFalse(view.TriggerHealUnitReleaseGateFull().Healed);
+                Assert.That(view.TelemetryText, Does.Contain("Unit advice ("));
                 Assert.IsNotNull(view.LastCatalogUnitFleetMatrix);
                 Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.TotalPacks);
-                Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.ReadyPackCount);
+                Assert.AreEqual(0, view.LastCatalogUnitFleetMatrix.ReadyPackCount);
                 Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.GroundCount);
                 Assert.That(view.TelemetryText, Does.Contain("Unit Fleet Matrix Grade"));
 

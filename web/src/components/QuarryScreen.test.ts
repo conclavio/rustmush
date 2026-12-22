@@ -429,7 +429,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     r1.unmount();
 
-    // 2. Mined ore recovered into ship hold (1t carbon_ore stowed) with fuel + stores OK -> emerald .stowed + [PRE-FLIGHT OK]
+    // 2. Mined ore recovered into ship hold (1t carbon_ore stowed) with fuel + stores OK -> emerald .stowed + [RUN +SHIP/PLAN]
     focusComposer.mockClear();
     const r2 = render(QuarryScreen, {
       props: {
@@ -455,7 +455,8 @@ describe("QuarryScreen's side pane", () => {
     expect(c2.textContent).toContain("[ORE HOLD READY] Step 6/7");
     expect(c2.classList.contains("stowed")).toBe(true);
     const pfOk = screen.getByLabelText("quarry return preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
     expect(pfOk.textContent).toContain("Fuel 5t");
     expect(screen.queryByRole("button", { name: /Recover Rig/i })).toBeNull();
     screen.getByRole("button", { name: /Return: Ceres Freeport/i }).click();
@@ -562,7 +563,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
     r2.unmount();
 
-    // 3. Stocked at Ceres -> [PRE-FLIGHT OK] & no restock button
+    // 3. Stocked at Ceres -> [RUN +SHIP/PLAN] & no restock button
     render(QuarryScreen, {
       props: {
         app: {
@@ -581,7 +582,8 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const pfOk = screen.getByLabelText("quarry expedition preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
     expect(screen.queryByRole("button", { name: /Restock Provisions/i })).toBeNull();
   });
 
@@ -639,9 +641,9 @@ describe("QuarryScreen's side pane", () => {
     expect(document.querySelector(".side")?.textContent).toContain("Low fuel (5/12t)");
     r1.unmount();
 
-    // 2. Fueled to 20t -> Ready to Hop with burn 12t · ~15m real and emerald Undock: Ahuna Flank
+    // 2. Fueled to 20t -> burn 12t · ~15m real, sent to +ship/plan and cleared by nothing (B-027)
     focusComposer.mockClear();
-    render(QuarryScreen, {
+    const r2 = render(QuarryScreen, {
       props: {
         app: {
           quarry,
@@ -665,13 +667,53 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const barOk = screen.getByRole("status", { name: "ground chart ship readiness" });
-    expect(barOk.classList.contains("ready")).toBe(true);
-    expect(barOk.textContent).toContain("Ready to Hop");
+    expect(barOk.classList.contains("ready")).toBe(false);
+    expect(barOk.textContent).toContain("[RUN +SHIP/PLAN]");
     expect(barOk.textContent).toContain("burn 12t");
     expect(barOk.textContent).toContain("~15m real");
     expect(screen.queryByRole("button", { name: /Restock Supplies/i })).toBeNull();
-    screen.getByRole("button", { name: /Undock: Ahuna Flank/i }).click();
+    const undock = screen.getByRole("button", { name: /Undock: Ahuna Flank/i });
+    expect(undock.classList.contains("ready")).toBe(false);
+    undock.click();
     expect(focusComposer).toHaveBeenCalledWith("+ship/undock ahuna");
+    r2.unmount();
+  });
+
+  it("says the server's own words for a site it plans no passage to, and invents no burn (B-027)", () => {
+    for (const [passage, fuelKg, lack] of [
+      ["no passage from Ceres Freeport", 20_000, ""],
+      ["not plannable now (the sky cannot state its revision)", 0, "Low fuel 0t"],
+    ] as const) {
+      const rawGround = fixture("body_ground.json") as unknown as { ground: Record<string, unknown> };
+      rawGround.ground.sites = [
+        { letter: "A", site: "Kerwan Floor", venue: "kerwan", tenure: "open", here: false, dark: false, best: "*", best_line: "", passage },
+      ];
+      const quarry = new QuarryStore();
+      quarry.mode = "ground";
+      quarry.applyGround(rawGround);
+      const r = render(QuarryScreen, {
+        props: {
+          app: {
+            quarry,
+            tacsim: {
+              isAboardShip: false,
+              trade: {
+                venueId: "ceres",
+                stowage: { cargoKg: 0, cargoMaxKg: 100_000, propellantKg: fuelKg, propellantMaxKg: 80_000, provisionsCrewDays: 10, cargoLines: [] },
+              },
+            },
+            focusComposer: vi.fn(),
+            refreshQuarry: vi.fn(),
+          } as unknown as GameApp,
+        },
+      });
+      const bar = screen.getByRole("status", { name: "ground chart ship readiness" });
+      expect(bar.classList.contains("warn")).toBe(true);
+      expect(bar.textContent).toContain(passage);
+      expect(bar.textContent).toContain(lack || "[CHECK BEFORE UNDOCK]");
+      expect(bar.textContent).not.toMatch(/burn|\/1t|RUN \+SHIP/);
+      r.unmount();
+    }
   });
 
   it("Wave D: renders 4-stage Surface Prospecting Pipeline Strip (Scan -> Sound -> Drill -> Recover) and prefills rig commands", () => {
@@ -2227,7 +2269,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/2 recover go");
     r.unmount();
 
-    // 2. B-97: Ground preflight with plenty of fuel shows honest 1-Way OK wording (never unconditional Round-Trip OK)
+    // 2. B-97: Ground preflight with plenty of fuel shows the estimated round-trip burn and clears neither way
     const rawGround = fixture("body_ground.json") as unknown as { ground: Record<string, unknown> };
     rawGround.ground.sites = [
       { letter: "A", site: "Kerwan Floor", venue: "kerwan", tenure: "open", here: false, dark: false, best: "*", best_line: "Rich metals pocket", passage: "passage 2 h 0 min, burn 4 t" },
@@ -2265,8 +2307,8 @@ describe("QuarryScreen's side pane", () => {
     } as unknown as GameApp;
     const rg = render(QuarryScreen, { props: { app: appG } });
     const shipBar = screen.getByLabelText("ground chart ship readiness");
-    expect(shipBar.textContent).toContain("1-Way OK (Est. ~8t+ RT; laden return higher)");
-    expect(shipBar.textContent).not.toContain("Round-Trip OK");
+    expect(shipBar.textContent).toContain("Est. ~8t+ RT; laden return higher");
+    expect(shipBar.textContent).not.toMatch(/\bOK\b/);
     rg.unmount();
   });
 

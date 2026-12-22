@@ -994,6 +994,19 @@ fn recap_renders_the_witnessed_narrative() {
     assert!(t.contains("Nick says, \"hello all\""), "{t}");
     assert!(t.contains("Nick waves"), "pose rendered: {t}");
     assert!(t.contains("round"), "round divider: {t}");
+    // CL.0: the replayed lines are marked as player text, and so is the raw log's.
+    let said = mush_testkit::player_text(out.events());
+    assert!(
+        said.contains(&"Nick says, \"hello all\"".to_string()),
+        "{said:?}"
+    );
+    assert!(said.contains(&"Nick waves".to_string()), "{said:?}");
+    let out = run(&mut r.engine, r.ann, "+timestop/log");
+    let said = mush_testkit::player_text(out.events());
+    assert!(
+        said.contains(&"Nick [say]: hello all".to_string()),
+        "{said:?}"
+    );
 }
 
 // ----------------------------------------------------------------------

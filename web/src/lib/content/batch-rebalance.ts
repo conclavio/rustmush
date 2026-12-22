@@ -1050,6 +1050,15 @@ function fileVerdictRank(v: BatchSafetyFileVerdict): number {
   }
 }
 
+/** The staged documents that a batch leaves alone. Its files may name their entries. */
+function docsBesideBatch(
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "currentDoc">>,
+  affectedFiles: ReadonlyArray<Pick<BatchAffectedFile, "id">>,
+): JsonValue[] {
+  const affectedIds = new Set(affectedFiles.map((f) => f.id));
+  return stagedFiles.filter((f) => !affectedIds.has(f.id)).map((f) => f.currentDoc);
+}
+
 /**
  * Evaluate a dry-run batch rebalance macro or bundle preview across all 30 Content Studio
  * quality domains to detect newly introduced errors, blocked release gates, or score regressions
@@ -1105,8 +1114,9 @@ export function evaluateBatchSafetyGuard(
     });
   }
 
-  const beforeRollup = analyzeWorkspaceQualityRollup(beforeSlice, catalog);
-  const afterRollup = analyzeWorkspaceQualityRollup(afterSlice, catalog);
+  const besideDocs = docsBesideBatch(stagedFiles, affectedFiles);
+  const beforeRollup = analyzeWorkspaceQualityRollup(beforeSlice, catalog, besideDocs);
+  const afterRollup = analyzeWorkspaceQualityRollup(afterSlice, catalog, besideDocs);
   const beforeRowById = new Map(beforeRollup.rows.map((r) => [r.id, r]));
   const afterRowById = new Map(afterRollup.rows.map((r) => [r.id, r]));
 
@@ -1256,7 +1266,11 @@ export function applyBatchWithRegressionHeal(
     currentDoc: af.nextDoc,
   }));
 
-  const healRes = healWorkspaceStagedPacks(postMacroSlice, catalog);
+  const healRes = healWorkspaceStagedPacks(
+    postMacroSlice,
+    catalog,
+    docsBesideBatch(stagedFiles, affectedFiles),
+  );
   const healedDocById = new Map<string, JsonValue>(
     healRes.healedFiles.map((hf) => [hf.id, hf.nextDoc]),
   );

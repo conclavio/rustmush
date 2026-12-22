@@ -5,19 +5,39 @@ import { parseCatalog } from "$lib/content/store";
 import type { JsonValue } from "$lib/proto";
 import StationLayoutStudio from "./StationLayoutStudio.svelte";
 
+/** A 300 m square hull: the ground every station here stands on. */
+const HULL = [[0, 0], [300, 0], [300, 300], [0, 300]];
+
 function makeStationDoc(): JsonValue {
   return {
     manifest: {
       id: "neighborhood.ceres_freeport",
       kind: "neighborhood",
       version: 4,
-      requires: [],
+      requires: [{ id: "region.ceres_freeport", version: 1 }],
       digest: "0".repeat(64),
     },
     entries: {
+      neighborhood: {
+        kind: "neighborhood",
+        def: {
+          name: "Ceres Freeport",
+          region: "region.ceres_freeport",
+          locality: "locality.ceres_freeport",
+          setting: "station",
+          footprint: HULL,
+          room_budget: { target: 4, maximum: 8 },
+        },
+      },
+      "site.freeport_hub": {
+        kind: "site",
+        def: { name: "Freeport Hub", site_kind: "site.transit", footprint: HULL },
+      },
       "structure.freeport_hub": {
         kind: "structure",
         def: {
+          site: "site.freeport_hub",
+          footprint: HULL,
           floors: [
             { index: 0, name: "Freight Deck", height_m: 6, z_offset_m: 0 },
             { index: 1, name: "Public Deck", height_m: 4.5, z_offset_m: 6 },
@@ -592,7 +612,7 @@ describe("StationLayoutStudio component", () => {
     };
     expect(vDoc.entries["structure.freeport_hub"]?.def.floors?.length).toBe(3);
     const liftExit = Object.values(vDoc.entries).find(
-      (e) => e.kind === "exit" && e.def.portal?.mode === "lift",
+      (e) => e.kind === "exit" && e.def.portal?.mode === "ladder",
     );
     expect(liftExit).toBeTruthy();
 
@@ -694,6 +714,55 @@ describe("StationLayoutStudio component", () => {
       entries: Record<string, { def: { room: string } }>;
     };
     expect(updatedCast.entries["npc.a"]!.def.room).toBe("room.c03_arrivals");
+  });
+
+  it("B-156: asks again before the rebalance moves a major NPC", async () => {
+    const doc = makeStationDoc() as unknown as { entries: Record<string, unknown> };
+    doc.entries["item.market_kiosk"] = {
+      kind: "item",
+      def: { name: "Market Kiosk", desc: "Kiosk.", room: "room.c03_arrivals" },
+    };
+    const npc = (name: string) => ({
+      kind: "npc",
+      def: { name, tier: "major", room_pack: "neighborhood.ceres_freeport", room: "room.c01_berth" },
+    });
+    const castDoc: JsonValue = {
+      manifest: { id: "tacsim.cast.ceres_freeport", kind: "campaign_seed", version: 1, requires: [] },
+      entries: { "npc.a": npc("Clerk A"), "npc.b": npc("Clerk B") },
+    };
+    const onCompanionChange = vi.fn();
+    const onStatus = vi.fn();
+    const view = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc as unknown as JsonValue,
+        catalog: null,
+        stagedFiles: [
+          {
+            id: "tacsim.cast.ceres_freeport",
+            repoPath: "cast/ceres_freeport.json",
+            baselineDoc: castDoc,
+            currentDoc: castDoc,
+            checked: false,
+            digest: null,
+            refusals: [],
+            cascade: false,
+            latchedVersion: 1,
+            preserveHistorical: false,
+          },
+        ],
+        rpc: null,
+        onChange: vi.fn(),
+        onCompanionChange,
+        onStatus,
+      },
+    });
+    await fireEvent.click(view.getByRole("button", { name: /Occupancy /i }));
+    await fireEvent.click(view.getByRole("button", { name: "Auto-Rebalance Cast (1)" }));
+    expect(onCompanionChange).not.toHaveBeenCalled();
+    expect(view.getByText(/Press again to move Clerk A \(major\)/)).toBeTruthy();
+    await fireEvent.click(view.getByRole("button", { name: "Confirm Rebalance" }));
+    expect(onCompanionChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Rebalanced 1 NPC(s)"));
   });
 
   it("auto-sanitizes banned theme prose cliches and restores 100% prose score in one click", async () => {
@@ -948,17 +1017,33 @@ describe("StationLayoutStudio component", () => {
   it("renders Multi-Pack Station Portfolio bar across active station + staged cast pack and copies Markdown (PR 273)", async () => {
     const { healStationReleaseGateFull } = await import("$lib/content/station-release-gate");
     const rawStDoc: JsonValue = {
-      manifest: { id: "neighborhood.test_pad", kind: "atlas_neighborhood", version: 1, requires: [] },
+      manifest: {
+        id: "neighborhood.test_pad",
+        kind: "neighborhood",
+        version: 1,
+        requires: [{ id: "region.test_pad", version: 1 }],
+      },
       entries: {
+        neighborhood: {
+          kind: "neighborhood",
+          def: {
+            name: "Test Pad",
+            region: "region.test_pad",
+            locality: "locality.test_pad",
+            setting: "station",
+            footprint: HULL,
+            room_budget: { target: 4, maximum: 8 },
+          },
+        },
         "room.berth_1": {
           kind: "room",
           def: {
             name: "Berth One",
             desc: "A quiet docking apron beneath pressurized bulkheads and gantry cranes.",
-            deck: 1,
-            rect: [0, 0, 20, 20],
-            exits: [],
-            details: [{ keys: ["gantry"], text: "Heavy overhead rails span the bay." }],
+            surface: "ground",
+            footprint: { rect: [[0, 0], [20, 20]] },
+            markers: ["port.dock"],
+            details: { gantry: "Heavy overhead rails span the bay." },
           },
         },
       },
@@ -1154,6 +1239,124 @@ describe("StationLayoutStudio companion packs", () => {
     expect([id, path]).toEqual([FREEPORT_CAST, "cast/ceres_freeport.json"]);
     expect(Object.keys((doc as { entries: object }).entries)).toHaveLength(2);
     expect(loaded).toEqual({ baselineDoc: shipped, latchedVersion: 7 });
+  });
+
+  it("B-051 & B-052: an edit keeps the NPC's room, and an NPC of another pack is read only", async () => {
+    const rpc = heldRpc();
+    const onCompanionChange = vi.fn();
+    const onOpenPack = vi.fn();
+    const crew = "tacsim.crew.ceres";
+    const view = render(StationLayoutStudio, {
+      props: {
+        documentJson: makeStationDoc(),
+        catalog: parseCatalog({
+          packs: [{ id: FREEPORT_CAST, repo_path: "cast/ceres_freeport.json", version: 7 }],
+          // The crew pack uses the entry id that the cast uses too.
+          npcs: [
+            {
+              pack_id: crew,
+              entry_id: "npc.kessler",
+              name: "Kessler Crew",
+              tier: "major",
+              role: "crew",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.c03_arrivals",
+              interfaces: [],
+              command_refs: [],
+            },
+          ],
+        } as JsonValue),
+        rpc: rpc as never,
+        onChange: vi.fn(),
+        onCompanionChange,
+        onOpenPack,
+      },
+    });
+    await rpc.answer(
+      FREEPORT_CAST,
+      documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler"), "cast/ceres_freeport.json"),
+    );
+    await fireEvent.click(view.getByText("Port Watch Arrivals"));
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    await fireEvent.click(view.getByRole("checkbox", { name: "Show all station NPCs" }));
+
+    // One Edit, one mover and one Remove: the crew pack's NPC has only a way to that pack.
+    expect(view.getByText("Kessler Crew")).toBeTruthy();
+    expect(view.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+    expect(view.getAllByRole("button", { name: "Remove NPC npc.kessler" })).toHaveLength(1);
+    await fireEvent.click(view.getByRole("button", { name: "Open Pack" }));
+    expect(onOpenPack).toHaveBeenCalledWith(crew);
+
+    await fireEvent.click(view.getByRole("button", { name: "Edit" }));
+    await fireEvent.input(view.getByPlaceholderText("e.g. Mira Chen"), { target: { value: "Kessler Edited" } });
+    await fireEvent.click(view.getByRole("button", { name: "Update NPC in Cast" }));
+    const def = onCompanionChange.mock.calls[0]![2].entries["npc.kessler"].def;
+    expect([def.name, def.room]).toEqual(["Kessler Edited", "room.c01_berth"]);
+  });
+
+  it("B-052: an edit begun at one station is not saved into the cast of the next", async () => {
+    const rpc = heldRpc();
+    const onCompanionChange = vi.fn();
+    const props = {
+      catalog: catalogOf(
+        [FREEPORT_CAST, "cast/ceres_freeport.json"],
+        [LUNA_CAST, "cast/luna_yard.json"],
+        [LANE, "lane/ceres_phobos.json"],
+      ),
+      rpc: rpc as never,
+      onChange: vi.fn(),
+      onError: vi.fn(),
+      onCompanionChange,
+    };
+    const view = render(StationLayoutStudio, { props: { ...props, documentJson: makeStationDoc() } });
+    await rpc.answer(
+      FREEPORT_CAST,
+      documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler"), "cast/ceres_freeport.json"),
+    );
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    await fireEvent.click(view.getByRole("button", { name: "Edit" }));
+    const name = () => view.getByPlaceholderText("e.g. Mira Chen") as HTMLInputElement;
+    expect(name().value).toBe("Kessler");
+
+    // The cast is read again without them: there is nothing to update.
+    const empty = { ...(castDocOf(FREEPORT_CAST, "Kessler") as object), entries: {} } as JsonValue;
+    const gone = {
+      id: FREEPORT_CAST, repoPath: "cast/ceres_freeport.json", baselineDoc: null, currentDoc: empty, checked: false,
+      digest: null, refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false,
+    };
+    await view.rerender({ ...props, documentJson: makeStationDoc(), stagedFiles: [gone] });
+    await fireEvent.click(view.getByRole("button", { name: "Update NPC in Cast" }));
+    expect(onCompanionChange).not.toHaveBeenCalled();
+    expect(props.onError).toHaveBeenCalledWith(`npc.kessler is not in ${FREEPORT_CAST}, so there is nothing to update.`);
+
+    // Another station: the form is empty, and it adds.
+    await view.rerender({ ...props, documentJson: stationOf("neighborhood.luna_yard"), stagedFiles: [] });
+    expect(name().value).toBe("");
+    expect(view.queryByRole("button", { name: "Update NPC in Cast" })).toBeNull();
+    expect(view.getByRole("button", { name: "Add NPC to Room" })).toBeTruthy();
+  });
+
+  it("B-155: names what loses its room, and asks again before it deletes one", async () => {
+    const rpc = heldRpc();
+    const onChange = vi.fn();
+    const view = render(StationLayoutStudio, {
+      props: {
+        documentJson: makeStationDoc(),
+        catalog: catalogOf([FREEPORT_CAST, "cast/ceres_freeport.json"]),
+        rpc: rpc as never,
+        onChange,
+      },
+    });
+    await rpc.answer(
+      FREEPORT_CAST,
+      documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler"), "cast/ceres_freeport.json"),
+    );
+    await fireEvent.click(view.getByText("Visiting Berth Gallery"));
+    await fireEvent.click(view.getByRole("button", { name: "Delete Room" }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(view.getByText(/people left without a room: Kessler/)).toBeTruthy();
+    await fireEvent.click(view.getByRole("button", { name: "Confirm Delete" }));
+    expect(onChange.mock.calls[0]![0].entries["room.c01_berth"]).toBeUndefined();
   });
 
   it("B-049: writes a new station's cast to its own file", async () => {

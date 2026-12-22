@@ -6,11 +6,14 @@ import {
   applyNpcModelToDoc,
   extractLorePools,
   extractNpcModels,
+  newCrewTerms,
+  newPassengerTerms,
   nextUniqueEntryId,
   type LorePoolEditorModel,
   type NpcEditorModel,
 } from "./npc-editor";
 import type { QuestEditorModel } from "./quest-editor";
+import type { PackSummary } from "./store";
 
 export interface NpcPromptPreview {
   assembledPrompt: string;
@@ -573,6 +576,7 @@ export function createNpcFromRolePreset(
   presetId: NpcRolePresetId | string,
   roomPack?: string,
   room?: string,
+  packs: readonly PackSummary[] = [],
 ): { doc: JsonValue; model: NpcEditorModel; entryId: string } {
   const preset =
     NPC_ROLE_PRESETS.find((p) => p.id === presetId) ?? NPC_ROLE_PRESETS[0]!;
@@ -606,12 +610,8 @@ export function createNpcFromRolePreset(
     crewTerms:
       preset.role === "crew"
         ? {
-            schema: 1,
-            npc: entryId,
-            port: "ceres",
+            ...newCrewTerms(entryId),
             duties: ["recovery", "mining"],
-            fee_minor: 45_000,
-            daily_wage_minor: 2_200,
             entryKey: `crew.${slug}`,
             entryKind: "crew_offer",
             mission_scope: "subordinate_operator",
@@ -620,24 +620,17 @@ export function createNpcFromRolePreset(
     passengerTerms:
       preset.role === "passenger"
         ? {
-            npc: entryId,
-            origin: "ceres",
-            destination: "stickney",
-            fare_minor: 48_000,
+            ...newPassengerTerms(entryId),
             opening_fare_minor: 48_000,
             max_fare_minor: 62_000,
             funding_minor: 75_000,
-            deadline_days: 14,
-            opening:
-              "Need a clean cabin to Stickney Yards before the settlement window closes.",
-            settled: "Prompt arrival and fair ledger, Captain.",
             entryKey: `passenger.${slug}`,
           }
         : null,
   };
 
   return {
-    doc: applyNpcModelToDoc(doc, model),
+    doc: applyNpcModelToDoc(doc, model, packs),
     model,
     entryId,
   };

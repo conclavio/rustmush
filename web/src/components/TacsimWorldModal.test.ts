@@ -121,6 +121,10 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     const sendSys = (text: string) =>
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
 
+    sendSys("Proven offenses:");
+    sendSys(
+      "  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, past its grace: it holds your hull at its ports until paid (+debts/pay 44).",
+    );
     sendSys("Restrictions in force:");
     sendSys("  Martian Republic: its boards refuse your trade in restricted goods. It lifts on paying fine #44.");
     // B-25: Unrelated arrival notice remains in scrollback while silent compliance lines stay suppressed
@@ -135,12 +139,12 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
 
     // B-28: Pay Fine #44 requires 2 clicks (1st arms confirm, 2nd sends `+debts/pay #44`)
     onCmd.mockClear();
-    const payBtn = screen.getByRole("button", { name: /^Pay Fine #44$/i });
+    const payBtn = screen.getByRole("button", { name: "Pay Fine #44 (500.00cr)" });
     await fireEvent.click(payBtn);
     await tick();
     expect(onCmd).not.toHaveBeenCalled();
 
-    const confirmPayBtn = screen.getByRole("button", { name: /^Confirm Pay #44$/i });
+    const confirmPayBtn = screen.getByRole("button", { name: "Confirm Pay #44 (500.00cr)" });
     await fireEvent.click(confirmPayBtn);
     await tick();
     expect(onCmd).toHaveBeenCalledWith("+debts/pay #44");
@@ -173,6 +177,39 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("  Restrictions in force:");
     sendSys("    Fake Polity: refuses trade. It lifts on paying fine #888.");
     expect(app.tacsim.complianceAndTickets.restrictions).toEqual([]);
+  });
+
+  it("Q-53-7: a fine is paid on the second press, with its amount on the button", async () => {
+    const { app, socket } = makeConnectedApp();
+    const onCmd = vi.fn();
+    let seq = 50;
+    const sendSys = (text: string) =>
+      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+    render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/i }));
+    const restriction =
+      "  Martian Republic: its boards refuse your trade in restricted goods, and its Registry issues your account no new license. It lifts on paying fine #44.";
+    sendSys("Restrictions in force:");
+    sendSys(restriction);
+    await tick();
+    // No amount was read: the button asks for the record again and pays nothing.
+    const before = sentLineCommands(socket).filter((c) => c === "+record").length;
+    await fireEvent.click(screen.getByRole("button", { name: "Read Fine #44" }));
+    expect(sentLineCommands(socket).filter((c) => c === "+record").length).toBe(before + 1);
+
+    sendSys("Your record:");
+    sendSys("Proven offenses:");
+    sendSys(
+      "  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, past its grace: it holds your hull at its ports until paid (+debts/pay 44).",
+    );
+    sendSys("Restrictions in force:");
+    sendSys(restriction);
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Pay Fine #44 (500.00cr)" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(screen.getByText(/Press again to send: pays 500\.00cr/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay #44 (500.00cr)" }));
+    expect(onCmd.mock.calls).toEqual([["+debts/pay #44"]]);
   });
 
   it("B-165/B-182/B-185/B-187/B-206 & T-18: covers Operation bids, B-187 fine clause, +jobs/+intel offer fence, Scene 2-click confirm, and remaining tabs", async () => {

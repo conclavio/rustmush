@@ -9,7 +9,7 @@ namespace TacSim.Tests
     {
         private static JsonNode MakeBrokenStationDoc()
         {
-            return JsonNode.Parse(@"{
+            return TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.broken_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
                 ""entries"": {
                     ""neighborhood"": {
@@ -38,7 +38,7 @@ namespace TacSim.Tests
                             ""short_desc"": ""Arrival hall."",
                             ""desc"": ""You see warp travelers crossing gravity plating."",
                             ""kind"": ""hangar_invalid"",
-                            ""access"": ""staff"",
+                            ""access"": ""lobby"",
                             ""surface"": { ""floor"": [""structure.hub"", 1] },
                             ""footprint"": { ""rect"": [[10, 10], [40, 35]] },
                             ""markers"": [""port.dock"", ""port.dock"", ""invalid.flag""],
@@ -85,7 +85,7 @@ namespace TacSim.Tests
                         ""def"": { ""name"": ""Customs Kiosk"", ""desc"": ""A brass-framed customs manifold."", ""room"": ""room.ghost_chamber"" }
                     }
                 }
-            }");
+            }"));
         }
 
         private static ContentStudioCatalog MakeBrokenPortCatalog()
@@ -135,13 +135,13 @@ namespace TacSim.Tests
         [Test]
         public void EmptyStationBootstrapsTo100PercentGradeA()
         {
-            var emptyDoc = JsonNode.Parse(@"{
+            var emptyDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.blank_outpost"", ""version"": 1, ""kind"": ""neighborhood"" },
                 ""entries"": {
                     ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Blank Outpost"", ""region"": ""sol"", ""setting"": ""station"" } },
                     ""structure.outpost"": { ""kind"": ""structure"", ""def"": { ""name"": ""Outpost Core"", ""floors"": [{ ""index"": 0, ""name"": ""Deck 0"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } }
                 }
-            }");
+            }"));
 
             var before = TacSimStationReleaseGateModel.AnalyzeReleaseGate(emptyDoc, null);
             Assert.AreEqual(0, before.RoomCount);

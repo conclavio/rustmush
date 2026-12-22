@@ -3,11 +3,12 @@
 import type { JsonValue } from "../proto";
 import {
   CATALOG_DUEL_TARGET_PREFIX,
-  DUEL_TARGET_PRESETS,
+  buildBenchmarkOpponentModel,
   buildDuelTargetFromCatalogEntry,
   simulateUnitDuel,
   type DuelSimulationResult,
 } from "./combat-duel-sim";
+import type { GunCatalog } from "./shipped-guns";
 import type { UnitCatalogEntry } from "./store";
 import {
   computeShipPerformance,
@@ -66,6 +67,7 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** The guns an estimate stands in with until the unit's own pack has loaded. */
 function defaultWeaponsForClass(unitClass: string, isShip: boolean): string[] {
   if (isShip || unitClass === "capital") {
     return ["tacsim.weapon.laser_mk1", "tacsim.weapon.autocannon_30"];
@@ -74,92 +76,6 @@ function defaultWeaponsForClass(unitClass: string, isShip: boolean): string[] {
   if (unitClass === "drone" || unitClass === "vehicle") return ["tacsim.weapon.autocannon_30"];
   if (unitClass === "walker") return ["tacsim.weapon.autocannon_30", "tacsim.weapon.laser_mk1"];
   return ["tacsim.weapon.cannon_105", "tacsim.weapon.mg_coax"];
-}
-
-/** Synthesize a comparable UnitShipModel from a built-in duel archetype preset. */
-export function buildBenchmarkComparisonUnit(presetId: string): UnitShipModel {
-  const preset =
-    DUEL_TARGET_PRESETS.find((p) => p.id === presetId) ?? DUEL_TARGET_PRESETS[0]!;
-  const isShip = preset.id === "dray" || preset.id === "corvette";
-  const unitClass =
-    preset.id === "dray"
-      ? "hauler"
-      : preset.id === "corvette"
-        ? "capital"
-        : preset.id === "biped_mk1"
-          ? "walker"
-          : preset.id === "scout_mk1"
-            ? "vehicle"
-            : "armour";
-  const weapons = defaultWeaponsForClass(unitClass, isShip);
-  const totalArmor = preset.armorFront + preset.armorSide * 2 + preset.armorRear;
-  const frontW = Math.round((preset.frontWidthM ?? preset.targetRadiusM * 2) * 100);
-  const sideW = Math.round((preset.sideWidthM ?? preset.targetRadiusM * 2) * 100);
-  return {
-    packId: `preset.${preset.id}`,
-    unitId: `preset.${preset.id}`,
-    label: preset.label,
-    unitClass,
-    isShip,
-    sensorHeightCm: isShip ? 600 : 210,
-    heatMax: isShip ? 220 : 120,
-    heatDissipationPerS: isShip ? 28 : 16,
-    note: "Built-in comparison archetype.",
-    sections: [
-      {
-        id: "hull",
-        internals: preset.internals,
-        facets: [
-          { id: "front", armor: preset.armorFront },
-          { id: "left", armor: preset.armorSide },
-          { id: "right", armor: preset.armorSide },
-          { id: "rear", armor: preset.armorRear },
-        ],
-        consequences: [],
-        struckThrough: null,
-        totalArmor,
-      },
-    ],
-    components: weapons.map((refId, index) => ({
-      index,
-      id: `mount_${index + 1}`,
-      section: "hull",
-      roleKind: "weapon",
-      refId,
-      coaxial: false,
-    })),
-    facetBands: [],
-    silhouettes: [
-      { band: "front", widthCm: frontW, heightCm: Math.max(120, Math.round(frontW * 0.65)) },
-      { band: "left", widthCm: sideW, heightCm: Math.max(120, Math.round(frontW * 0.65)) },
-      { band: "right", widthCm: sideW, heightCm: Math.max(120, Math.round(frontW * 0.65)) },
-      { band: "rear", widthCm: frontW, heightCm: Math.max(120, Math.round(frontW * 0.65)) },
-    ],
-    mobilityKind: isShip ? "none" : unitClass === "walker" ? "legged" : "tracked",
-    maxSpeedCms: isShip ? 0 : preset.id === "scout_mk1" ? 1900 : preset.id === "heavy_mk1" ? 950 : 1300,
-    accelCms2: isShip ? 0 : 280,
-    brakeCms2: isShip ? 0 : 420,
-    turnRateMdegS: isShip ? 0 : 35000,
-    reverseFactorPct: 50,
-    hasLogistics: isShip,
-    dryMassT: preset.id === "corvette" ? 1800 : preset.id === "dray" ? 420 : 0,
-    berths: isShip ? 6 : 0,
-    occupantAllowanceKg: 100,
-    payloadCeilingKg: preset.id === "dray" ? 280000 : preset.id === "corvette" ? 90000 : 0,
-    hasDrive: isShip,
-    driveClass: isShip ? "fusion_torch" : "",
-    accelMg: preset.id === "corvette" ? 350 : preset.id === "dray" ? 120 : 0,
-    exhaustKms: isShip ? 120 : 0,
-    landingAccelMg: isShip ? 250 : 0,
-    stowage: [],
-    hasInterior: false,
-    interiorSpace: "",
-    interiorRooms: [],
-    interiorExits: [],
-    totalArmor,
-    totalInternals: preset.internals,
-    maxSectionArmor: totalArmor,
-  };
 }
 
 /** Build an estimated UnitShipModel from a catalog summary before full RPC load completes. */
@@ -213,7 +129,7 @@ export function resolveComparisonOpponent(
     const entry = catalogUnits.find((u) => u.unit_id === uid);
     if (entry) return { unit: buildComparisonUnitFromCatalog(entry), isExact: false };
   }
-  return { unit: buildBenchmarkComparisonUnit(targetId), isExact: false };
+  return { unit: buildBenchmarkOpponentModel(targetId), isExact: true };
 }
 
 function sumFrontArmor(unit: UnitShipModel): number {
@@ -275,6 +191,7 @@ export function compareUnits(
     rangeM?: number;
     facet?: "front" | "side" | "rear";
     rightIsExact?: boolean;
+    guns?: GunCatalog;
   } = {},
 ): UnitComparisonReport {
   const rangeM = Math.max(50, Math.min(4000, Math.round(options.rangeM ?? 1000)));
@@ -286,12 +203,14 @@ export function compareUnits(
     rangeM,
     targetFacet: facet,
     targetUnit: right,
+    guns: options.guns,
   });
   const rightDuel = simulateUnitDuel(right, {
     targetPresetId: left.unitId,
     rangeM,
     targetFacet: facet,
     targetUnit: left,
+    guns: options.guns,
   });
 
   const leftWeapons = left.components.filter((c) => c.roleKind === "weapon").map((c) => c.refId);
@@ -435,6 +354,12 @@ export function formatUnitComparisonMarkdown(report: UnitComparisonReport): stri
         : "n/a";
     lines.push(`| ${row.label} | ${lv} | ${rv} | ${dv} |`);
   }
+  const unknown = [...report.leftDuel.weapons, ...report.rightDuel.weapons]
+    .filter((w) => !w.simulated)
+    .map((w) => w.weaponRef);
+  if (unknown.length > 0) {
+    lines.push("", `Not simulated, for want of a pack with figures: ${[...new Set(unknown)].join(", ")}.`);
+  }
   return lines.join("\n");
 }
 
@@ -470,6 +395,7 @@ export interface UnitMatchupParityOptions {
   goalMode?: UnitMatchupGoalMode;
   targetSurvivalS?: number;
   rightIsExact?: boolean;
+  guns?: GunCatalog;
 }
 
 export interface UnitMatchupParityReport {
@@ -552,7 +478,7 @@ export function analyzeUnitMatchupParity(
   const targetSurvivalS = Math.max(5, Math.min(300, Math.round(options.targetSurvivalS ?? 25)));
   const rightIsExact = options.rightIsExact ?? true;
 
-  const primary = compareUnits(left, right, { rangeM, facet, rightIsExact });
+  const primary = compareUnits(left, right, { rangeM, facet, rightIsExact, guns: options.guns });
   const leftTtkS = primary.leftDuel.timeToKillS;
   const rightTtkS = primary.rightDuel.timeToKillS;
   const ttkRatio =
@@ -565,7 +491,12 @@ export function analyzeUnitMatchupParity(
   let rangeBandsEven = 0;
   let rangeBandsLost = 0;
   for (const b of MATCHUP_RANGE_BANDS) {
-    const cmp = compareUnits(left, right, { rangeM: b.rangeM, facet, rightIsExact });
+    const cmp = compareUnits(left, right, {
+      rangeM: b.rangeM,
+      facet,
+      rightIsExact,
+      guns: options.guns,
+    });
     const lT = cmp.leftDuel.timeToKillS;
     const rT = cmp.rightDuel.timeToKillS;
     const ratio = lT !== null && rT !== null && rT > 0 ? round2(lT / rT) : null;
@@ -768,6 +699,7 @@ export function autoTuneUnitDocForMatchup(
     rangeM: beforeReport.rangeM,
     facet: beforeReport.facet,
     rightIsExact: options.rightIsExact ?? true,
+    guns: options.guns,
   });
 
   // Pass 1: Fix thermal overheat before kill

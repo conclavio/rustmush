@@ -11,6 +11,8 @@ namespace TacSim.UI
         public readonly List<string> CreatedRoomIds = new List<string>();
         public int CreatedExitCount;
         public string CreatedManifoldId = string.Empty;
+        /// <summary>Why nothing was stamped.</summary>
+        public string Error = string.Empty;
     }
 
     /// <summary>
@@ -20,15 +22,21 @@ namespace TacSim.UI
     /// </summary>
     public static class TacSimStationAutoLayoutModel
     {
+        /// <summary>
+        /// Rearrange the rooms of a deck into rows without overlaps, inside the hull. When the rooms do
+        /// not fit, nothing moves and `error` says so.
+        /// </summary>
         public static JsonNode AutoArrangeDeck(
             JsonNode doc,
             int deckIndex,
             out int movedCount,
+            out string error,
             float gapM = 0f,
             float gridSize = 5f,
             float maxRowWidthM = 110f)
         {
             movedCount = 0;
+            error = string.Empty;
             var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
             if (bp == null) return doc;
 
@@ -54,29 +62,62 @@ namespace TacSim.UI
                 return string.Compare(a.Name, b.Name, StringComparison.Ordinal);
             });
 
+            // The hull the rooms must stay in; a pack with no footprints at all packs from the origin.
+            var hull = TacSimStationAtlasRules.HullRings(doc, bp.PrimarySiteId, deckRooms[0].StructureId);
+            double grid = Math.Max(1.0, gridSize);
+            double SnapUp(double v) => Math.Ceiling(v / grid - 1e-9) * grid;
+            double loX = double.NegativeInfinity, loY = double.NegativeInfinity, hiX = double.PositiveInfinity;
+            foreach (var ring in hull)
+            {
+                double ringX0 = double.PositiveInfinity, ringY0 = double.PositiveInfinity, ringX1 = double.NegativeInfinity;
+                foreach (var p in ring)
+                {
+                    ringX0 = Math.Min(ringX0, p.X / 100);
+                    ringY0 = Math.Min(ringY0, p.Y / 100);
+                    ringX1 = Math.Max(ringX1, p.X / 100);
+                }
+                loX = Math.Max(loX, ringX0);
+                loY = Math.Max(loY, ringY0);
+                hiX = Math.Min(hiX, ringX1);
+            }
+            double startX = hull.Count > 0 ? SnapUp(loX) : 0;
+            double startY = hull.Count > 0 ? SnapUp(loY) : 0;
+            double endX = Math.Min(startX + maxRowWidthM, hiX);
+            // In a hull a room keeps its size, so what stands in it moves with it. One with no area gets some.
+            double Side(double m) =>
+                m <= 0 || hull.Count == 0 ? Math.Max(10, Math.Round(m, MidpointRounding.AwayFromZero)) : m;
+
             JsonNode nextDoc = doc;
-            float cursorX = 0f;
-            float cursorY = 0f;
-            float rowHeight = 0f;
+            double cursorX = startX;
+            double cursorY = startY;
+            double rowHeight = 0;
 
             for (int i = 0; i < deckRooms.Count; i++)
             {
                 var rm = deckRooms[i];
-                float w = Math.Max(10f, (float)Math.Round(rm.X1 - rm.X0));
-                float h = Math.Max(10f, (float)Math.Round(rm.Y1 - rm.Y0));
-                if (cursorX > 0f && cursorX + w > maxRowWidthM)
+                double w = Side(Math.Round((double)rm.X1 - rm.X0, 2));
+                double h = Side(Math.Round((double)rm.Y1 - rm.Y0, 2));
+                if (cursorX > startX && cursorX + w > endX)
                 {
-                    cursorX = 0f;
-                    cursorY = Snap(cursorY + rowHeight + gapM, gridSize);
-                    rowHeight = 0f;
+                    cursorX = startX;
+                    cursorY = SnapUp(cursorY + rowHeight + gapM);
+                    rowHeight = 0;
                 }
-                float x0 = Snap(cursorX, gridSize);
-                float y0 = Snap(cursorY, gridSize);
-                if (Math.Abs(x0 - rm.X0) > 0.01f || Math.Abs(y0 - rm.Y0) > 0.01f ||
-                    Math.Abs((x0 + w) - rm.X1) > 0.01f || Math.Abs((y0 + h) - rm.Y1) > 0.01f)
+                double x0 = SnapUp(cursorX);
+                double y0 = SnapUp(cursorY);
+                var block = TacSimStationAtlasRules.RectRing(x0, y0, x0 + w, y0 + h);
+                if (block == null || !hull.TrueForAll(outer => TacSimStationAtlasRules.RingInside(outer, block)))
+                {
+                    movedCount = 0;
+                    error = $"The rooms of Deck {deckIndex} do not fit inside the hull in rows. Nothing moved.";
+                    return doc;
+                }
+                if (Math.Abs(x0 - rm.X0) > 0.005 || Math.Abs(y0 - rm.Y0) > 0.005 ||
+                    Math.Abs((x0 + w) - rm.X1) > 0.005 || Math.Abs((y0 + h) - rm.Y1) > 0.005)
                 {
                     movedCount++;
-                    nextDoc = TacSimStationLayoutModel.UpdateRoomRect(nextDoc, rm.Id, x0, y0, x0 + w, y0 + h, deckIndex);
+                    nextDoc = TacSimStationLayoutModel.UpdateRoomRect(
+                        nextDoc, rm.Id, (float)x0, (float)y0, (float)(x0 + w), (float)(y0 + h), deckIndex);
                 }
                 cursorX = x0 + w + gapM;
                 if (h > rowHeight) rowHeight = h;
@@ -84,6 +125,10 @@ namespace TacSim.UI
             return nextDoc;
         }
 
+        /// <summary>
+        /// Stamp a wing onto free ground of a deck inside the hull. With no free place, or no rooms left in
+        /// the budget, nothing is stamped and `Error` says why.
+        /// </summary>
         public static StudioWingStampResult StampWingTemplate(
             JsonNode doc,
             int deckIndex,
@@ -94,25 +139,34 @@ namespace TacSim.UI
             var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
             if (bp == null) return result;
 
-            float originX = 0f;
-            float originY = 0f;
-            bool anyOnDeck = false;
-            bool hasExistingDock = false;
-            float maxX = float.MinValue;
-            float minY = float.MaxValue;
-            for (int i = 0; i < bp.Rooms.Count; i++)
+            bool hasExistingDock = bp.Rooms.Exists(r => r.Markers.Contains("port.dock"));
+            // Every wing has three rooms.
+            result.Error = TacSimStationLayoutModel.RoomBudgetProblem(bp, 3);
+            if (result.Error.Length > 0) return result;
+
+            // The free place nearest to the right of the rooms that the deck holds.
+            bool PlaceOn(JsonNode on, int floorIndex, float w, float h, out float x, out float y)
             {
-                var r = bp.Rooms[i];
-                if (r.Markers.Contains("port.dock")) hasExistingDock = true;
-                if (r.FloorIndex != deckIndex) continue;
-                anyOnDeck = true;
-                if (r.X1 > maxX) maxX = r.X1;
-                if (r.Y0 < minY) minY = r.Y0;
-            }
-            if (anyOnDeck)
-            {
-                originX = Snap(maxX + 10f, 5f);
-                originY = Snap(minY, 5f);
+                var onBp = TacSimStationLayoutModel.ParseBlueprint(on);
+                bool any = false;
+                float maxX = float.MinValue;
+                float minY = float.MaxValue;
+                foreach (var r in onBp.Rooms)
+                {
+                    if (r.FloorIndex != floorIndex) continue;
+                    any = true;
+                    maxX = Math.Max(maxX, r.X1);
+                    minY = Math.Min(minY, r.Y0);
+                }
+                bool found = TacSimStationLayoutModel.FindSpot(
+                    on, onBp, onBp.PrimaryStructureId, floorIndex, w, h,
+                    any ? SnapHalfUp(maxX + 10f, 5f) : 0f,
+                    any ? SnapHalfUp(minY, 5f) : 0f,
+                    out double spotX, out double spotY);
+                x = (float)spotX;
+                y = (float)spotY;
+                if (!found) result.Error = $"Deck {floorIndex} has no free {w:0} by {h:0} m inside the hull for this wing.";
+                return found;
             }
 
             if (kind == "vertical_core")
@@ -138,28 +192,8 @@ namespace TacSim.UI
                     }
                     if (upperDeckIndex < 0) upperDeckIndex = deckIndex + 1;
                 }
-                var postBp = TacSimStationLayoutModel.ParseBlueprint(curV);
-                float uOriginX = originX;
-                float uOriginY = originY;
-                bool anyUpper = false;
-                float uMaxX = float.MinValue;
-                float uMinY = float.MaxValue;
-                if (postBp != null)
-                {
-                    for (int i = 0; i < postBp.Rooms.Count; i++)
-                    {
-                        var ur = postBp.Rooms[i];
-                        if (ur.FloorIndex != upperDeckIndex) continue;
-                        anyUpper = true;
-                        if (ur.X1 > uMaxX) uMaxX = ur.X1;
-                        if (ur.Y0 < uMinY) uMinY = ur.Y0;
-                    }
-                }
-                if (anyUpper)
-                {
-                    uOriginX = Snap(uMaxX + 10f, 5f);
-                    uOriginY = Snap(uMinY, 5f);
-                }
+                if (!PlaceOn(curV, deckIndex, 20f, 15f, out float originX, out float originY)) return result;
+                if (!PlaceOn(curV, upperDeckIndex, 45f, 15f, out float uOriginX, out float uOriginY)) return result;
 
                 curV = TacSimStationLayoutModel.AddRoom(curV, "Lower Lift Lobby", deckIndex, originX, originY, originX + 20f, originY + 15f, out string r0, "indoor", "public");
                 curV = TacSimStationLayoutModel.UpdateRoomMeta(curV, r0, "Lower Lift Lobby", "Vertical transit core landing.", "Brushed steel lift doors and deck call indicators anchor the lower transit shaft.");
@@ -177,7 +211,7 @@ namespace TacSim.UI
                 result.CreatedRoomIds.Add(r1);
                 result.CreatedRoomIds.Add(r2);
 
-                curV = TacSimStationLayoutModel.AddExit(curV, r0, r1, out _, mode: "lift", forwardName: "up", reverseName: "down");
+                curV = TacSimStationLayoutModel.AddExit(curV, r0, r1, out _, mode: "ladder", forwardName: "up", reverseName: "down");
                 curV = TacSimStationLayoutModel.AddExit(curV, r1, r2, out _, forwardName: "gallery", reverseName: "mezzanine");
                 result.CreatedExitCount = 2;
 
@@ -296,6 +330,14 @@ namespace TacSim.UI
                 manifoldIdx = 1;
             }
 
+            float wingW = 0f, wingH = 0f;
+            foreach (var s in specs)
+            {
+                wingW = Math.Max(wingW, s.dx + s.w);
+                wingH = Math.Max(wingH, s.dy + s.h);
+            }
+            if (!PlaceOn(doc, deckIndex, wingW, wingH, out float wingX, out float wingY)) return result;
+
             JsonNode cur = doc;
             for (int i = 0; i < specs.Length; i++)
             {
@@ -304,10 +346,10 @@ namespace TacSim.UI
                     cur,
                     s.name,
                     deckIndex,
-                    originX + s.dx,
-                    originY + s.dy,
-                    originX + s.dx + s.w,
-                    originY + s.dy + s.h,
+                    wingX + s.dx,
+                    wingY + s.dy,
+                    wingX + s.dx + s.w,
+                    wingY + s.dy + s.h,
                     out string roomId,
                     "indoor",
                     s.access);
@@ -440,11 +482,8 @@ namespace TacSim.UI
             return idx >= 0 ? raw.Substring(idx + 1) : raw;
         }
 
-        private static float Snap(float v, float grid)
-        {
-            if (grid <= 0f) return (float)Math.Round(v);
-            return (float)Math.Round(v / grid) * grid;
-        }
+        /// <summary>`snapToGrid` of the web twin: a half rounds up.</summary>
+        private static float SnapHalfUp(float v, float grid) => (float)(Math.Floor((double)v / grid + 0.5) * grid);
 
         private static string EscapeXml(string s)
         {
@@ -851,6 +890,13 @@ namespace TacSim.UI
             return report;
         }
 
+        /// <summary>Rooms that stand outside their hull.</summary>
+        private static int StrayRooms(JsonNode doc)
+        {
+            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            return bp == null ? 0 : bp.Atlas.Issues.FindAll(i => i.Code == "outside_hull").Count;
+        }
+
         public static StudioStationGeometryRepairResult AutoPackAndRepairGeometry(
             JsonNode doc,
             StudioStationGeometryAuditOptions options = null)
@@ -892,7 +938,9 @@ namespace TacSim.UI
                     float h = Math.Max(minDim, SnapAway(Math.Max(rawH, minDim), opts.gridSnapM));
                     if (w < opts.minRoomDimM) w += opts.gridSnapM;
                     if (h < opts.minRoomDimM) h += opts.gridSnapM;
-                    curDoc = TacSimStationLayoutModel.UpdateRoomRect(curDoc, rm.Id, x0, y0, x0 + w, y0 + h, rm.FloorIndex);
+                    var candDoc = TacSimStationLayoutModel.UpdateRoomRect(curDoc, rm.Id, x0, y0, x0 + w, y0 + h, rm.FloorIndex);
+                    if (StrayRooms(candDoc) > StrayRooms(curDoc)) continue;
+                    curDoc = candDoc;
                     res.RepairedRooms++;
                     res.Actions.Add($"Normalized room '{rm.Id}' on Deck {rm.FloorIndex} to {(int)w}x{(int)h} m on {opts.gridSnapM} m grid.");
                 }
@@ -904,7 +952,7 @@ namespace TacSim.UI
             {
                 var d = repP1.Decks[di];
                 if (d.OverlapPairCount <= 0) continue;
-                var packed = AutoArrangeDeck(curDoc, d.DeckIndex, out int moved, 0f, Math.Max(1, opts.gridSnapM));
+                var packed = AutoArrangeDeck(curDoc, d.DeckIndex, out int moved, out _, 0f, Math.Max(1, opts.gridSnapM));
                 if (moved > 0)
                 {
                     curDoc = packed;
@@ -973,12 +1021,12 @@ namespace TacSim.UI
                             anchorRm.Id,
                             targetRm.Id,
                             out _,
-                            mode: "lift",
+                            mode: "ladder",
                             forwardName: goingUp ? "up" : "down",
                             reverseName: goingUp ? "down" : "up");
                         connectedSet.Add(isoDeck);
                         res.AddedLiftExits++;
-                        res.Actions.Add($"Connected isolated Deck {isoDeck} via lift between '{anchorRm.Id}' (D{anchorDeck}) and '{targetRm.Id}' (D{isoDeck}).");
+                        res.Actions.Add($"Connected isolated Deck {isoDeck} via ladder between '{anchorRm.Id}' (D{anchorDeck}) and '{targetRm.Id}' (D{isoDeck}).");
                     }
                 }
             }
@@ -1032,7 +1080,9 @@ namespace TacSim.UI
                 {
                     var candDoc = TacSimStationLayoutModel.UpdateRoomRect(curDoc, mover.Id, ax0, ay0, ax0 + mw, ay0 + mh, mover.FloorIndex);
                     var candRep = AuditFloorplanGeometry(candDoc, options);
-                    if (candRep.MisalignedShaftCount < repCur.MisalignedShaftCount && candRep.OverlapPairCount <= repCur.OverlapPairCount)
+                    if (candRep.MisalignedShaftCount < repCur.MisalignedShaftCount &&
+                        candRep.OverlapPairCount <= repCur.OverlapPairCount &&
+                        StrayRooms(candDoc) <= StrayRooms(curDoc))
                     {
                         curDoc = candDoc;
                         res.AlignedShafts++;
@@ -1055,7 +1105,9 @@ namespace TacSim.UI
                                 candDoc, dr.Id, dr.X0 + dx, dr.Y0 + dy, dr.X1 + dx, dr.Y1 + dy, dr.FloorIndex);
                         }
                         var candRep = AuditFloorplanGeometry(candDoc, options);
-                        if (candRep.MisalignedShaftCount < repCur.MisalignedShaftCount && candRep.OverlapPairCount <= repCur.OverlapPairCount)
+                        if (candRep.MisalignedShaftCount < repCur.MisalignedShaftCount &&
+                            candRep.OverlapPairCount <= repCur.OverlapPairCount &&
+                            StrayRooms(candDoc) <= StrayRooms(curDoc))
                         {
                             curDoc = candDoc;
                             shiftedDecks.Add(mover.FloorIndex);

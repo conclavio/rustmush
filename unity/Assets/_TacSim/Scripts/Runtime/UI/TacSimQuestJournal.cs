@@ -195,7 +195,8 @@ namespace TacSim.UI
         public readonly int CargoQty;
         public readonly int CargoTarget;
         public readonly bool CargoOk;
-        public readonly bool Ready;
+        /// <summary>Nothing is known to be missing. It never says the supplies cover the passage.</summary>
+        public readonly bool Stocked;
 
         public QuestSailingPreflightReadiness(
             int propellantTonnes,
@@ -216,7 +217,7 @@ namespace TacSim.UI
             CargoQty = Mathf.Max(0, cargoQty);
             CargoTarget = Mathf.Max(0, cargoTarget);
             CargoOk = !cargoRequired || CargoQty >= Mathf.Max(1, CargoTarget);
-            Ready = PropellantOk && ProvisionsOk && CargoOk;
+            Stocked = PropellantOk && ProvisionsOk && CargoOk;
         }
 
         public string FormatInlineSummary()
@@ -224,10 +225,10 @@ namespace TacSim.UI
             string cargoPart = CargoRequired
                 ? $" | {CargoLabel} {CargoQty}/{CargoTarget}" + (CargoOk ? " OK" : "!")
                 : string.Empty;
-            if (Ready)
-                return $"[PRE-FLIGHT OK] Fuel {PropellantTonnes}t | Stores {ProvisionsDays}d{cargoPart}";
-            string fuelTxt = PropellantOk ? $"{PropellantTonnes}t OK" : "0t!";
-            string storesTxt = ProvisionsOk ? $"{ProvisionsDays}d OK" : "0d!";
+            if (Stocked)
+                return $"{TacSimQuestJournal.PreflightTag(true)} Fuel {PropellantTonnes}t | Stores {ProvisionsDays}d{cargoPart}";
+            string fuelTxt = PropellantOk ? $"{PropellantTonnes}t" : "0t!";
+            string storesTxt = ProvisionsOk ? $"{ProvisionsDays}d" : "0d!";
             return $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Stores {storesTxt}{cargoPart}";
         }
     }
@@ -402,8 +403,8 @@ namespace TacSim.UI
         private float _captureExpiresAt;
         private bool _manualPinActive;
         private int _selectedQuestIndex;
-        private string _confirmAbandonKey = string.Empty;
-        private string _confirmDeclineKey = string.Empty;
+        /// <summary>The second press of ABANDON and DECLINE, in the journal and in the talk window.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private string _pendingAutoFinishQuestKey = string.Empty;
         private int _pendingAutoFinishStepsRemaining;
         private string _pendingChainNpcId = string.Empty;
@@ -899,6 +900,17 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>
+        /// The badge on every departure check. It can only find a lack, never clear a departure: no
+        /// figure the client holds is the burn at this ship's load (the sky chart plans an empty
+        /// hull), so a stocked ship is sent to `+ship/plan`, which prints it (53a B-027).
+        /// </summary>
+        public static string PreflightTag(bool stocked) => stocked ? "[RUN +SHIP/PLAN]" : "[CHECK BEFORE UNDOCK]";
+
+        /// <summary>The color of a departure check: green only once the ship is under way.</summary>
+        public static string PreflightColorHex(string summary) =>
+            summary != null && summary.StartsWith("[IN TRANSIT]", StringComparison.Ordinal) ? "#55EE99" : "#FFD166";
+
         public bool TryGetSailingPreflightReadiness(TacSimTradeAndShipState trade, out QuestSailingPreflightReadiness readiness)
         {
             readiness = default;
@@ -1091,10 +1103,10 @@ namespace TacSim.UI
                    _boundTradeState.GetHoldCommodityQuantity(status.TargetOreSlug) >= 1;
         }
 
-        public bool TryGetQuestPreflightReadinessSummary(MushActiveQuest q, out string summary, out bool ready)
+        public bool TryGetQuestPreflightReadinessSummary(MushActiveQuest q, out string summary, out bool stocked)
         {
             summary = string.Empty;
-            ready = false;
+            stocked = false;
             if (q == null || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 return false;
             if (TryGetSurfaceMiningStatusForQuest(q, out var pm) && pm.MineDone &&
@@ -1139,7 +1151,7 @@ namespace TacSim.UI
                     activeDest.IndexOf(destLabel, StringComparison.OrdinalIgnoreCase) >= 0;
                 if (headingToQuestDest)
                 {
-                    ready = true;
+                    stocked = true;
                     string liveEta = _boundTradeState.FormatCompactVoyageEta(Time.unscaledTime);
                     int pct = Mathf.Clamp(Mathf.RoundToInt(_boundTradeState.GetVoyageProgress01() * 100f), 0, 100);
                     summary = $"[IN TRANSIT] → {destLabel} ({pct}%) · {liveEta} | Fuel {fuelT}t | Provisions {provD}d";
@@ -1190,21 +1202,21 @@ namespace TacSim.UI
                 }
             }
 
-            ready = fuelOk && provOk && cargoOk;
-            if (ready)
+            stocked = fuelOk && provOk && cargoOk;
+            if (stocked)
             {
                 string fuelDisplay = needFuelT > 0 ? $"{fuelT}/{needFuelT}t" : $"{fuelT}t";
                 string provDisplay = needStoresD > 0 ? $"{provD}/{needStoresD}d" : $"{provD}d";
-                summary = $"[PRE-FLIGHT OK] Fuel {fuelDisplay} | Provisions {provDisplay} → {destLabel}{routeTail}";
+                summary = $"{PreflightTag(true)} Fuel {fuelDisplay} | Provisions {provDisplay} → {destLabel}{routeTail}";
             }
             else
             {
                 string fuelTxt = needFuelT > 0
-                    ? (fuelOk ? $"{fuelT}/{needFuelT}t OK" : $"{fuelT}/{needFuelT}t (+{needFuelT - fuelT}t)!")
-                    : (fuelOk ? $"{fuelT}t OK" : "0t!");
+                    ? (fuelOk ? $"{fuelT}/{needFuelT}t" : $"{fuelT}/{needFuelT}t (+{needFuelT - fuelT}t)!")
+                    : (fuelOk ? $"{fuelT}t" : "0t!");
                 string provTxt = needStoresD > 0
-                    ? (provOk ? $"{provD}/{needStoresD}d OK" : $"{provD}/{needStoresD}d (+{needStoresD - provD}d)!")
-                    : (provOk ? $"{provD}d OK" : "0d!");
+                    ? (provOk ? $"{provD}/{needStoresD}d" : $"{provD}/{needStoresD}d (+{needStoresD - provD}d)!")
+                    : (provOk ? $"{provD}d" : "0d!");
                 string restockSeg = string.Empty;
                 QuestTradeNeed restockNeed = default;
                 if (TryGetOriginPortRestockNeed(q, out restockNeed) && !string.IsNullOrEmpty(restockNeed.RoomName))
@@ -1296,8 +1308,8 @@ namespace TacSim.UI
                 hasDest &&
                 !string.IsNullOrEmpty(dest.PortId) &&
                 !string.Equals(dest.PortId, "commons", StringComparison.OrdinalIgnoreCase) &&
-                TryGetQuestPreflightReadinessSummary(q, out _, out bool pfOk) &&
-                pfOk)
+                TryGetQuestPreflightReadinessSummary(q, out _, out bool pfStocked) &&
+                pfStocked)
             {
                 kind = NpcQuestQuickActionKind.SailPlan;
                 destPortId = dest.PortId;
@@ -1811,8 +1823,7 @@ namespace TacSim.UI
         {
             if (panel == null) return;
             LatestPanel = panel;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
 
             // Detect genuine server-side quest transitions after initial login hydration
             // so celebration callouts and chimes never spam on reconnect.
@@ -2670,10 +2681,10 @@ namespace TacSim.UI
         public bool TryGetNextGuidedOfferPreflightSummary(
             string currentPortOrBody,
             out string summary,
-            out bool ready)
+            out bool stocked)
         {
             summary = string.Empty;
-            ready = false;
+            stocked = false;
             if (ActiveQuestCount > 0 ||
                 _boundTradeState == null ||
                 string.IsNullOrEmpty(_boundTradeState.ShipHullId))
@@ -2717,21 +2728,21 @@ namespace TacSim.UI
                     routeTail += $" · Cargo ~{destPayout.EstimatedGrossMinor / 100}cr";
                 }
             }
-            ready = fuelOk && provOk;
-            if (ready)
+            stocked = fuelOk && provOk;
+            if (stocked)
             {
                 string fuelDisplay = needFuelT > 0 ? $"{fuelT}/{needFuelT}t" : $"{fuelT}t";
                 string provDisplay = needStoresD > 0 ? $"{provD}/{needStoresD}d" : $"{provD}d";
-                summary = $"[PRE-FLIGHT OK] Fuel {fuelDisplay} | Provisions {provDisplay} → {dest.PortLabel}{routeTail}";
+                summary = $"{PreflightTag(true)} Fuel {fuelDisplay} | Provisions {provDisplay} → {dest.PortLabel}{routeTail}";
             }
             else
             {
                 string fuelTxt = needFuelT > 0
-                    ? (fuelOk ? $"{fuelT}/{needFuelT}t OK" : $"{fuelT}/{needFuelT}t (+{needFuelT - fuelT}t)!")
-                    : (fuelOk ? $"{fuelT}t OK" : "0t!");
+                    ? (fuelOk ? $"{fuelT}/{needFuelT}t" : $"{fuelT}/{needFuelT}t (+{needFuelT - fuelT}t)!")
+                    : (fuelOk ? $"{fuelT}t" : "0t!");
                 string provTxt = needStoresD > 0
-                    ? (provOk ? $"{provD}/{needStoresD}d OK" : $"{provD}/{needStoresD}d (+{needStoresD - provD}d)!")
-                    : (provOk ? $"{provD}d OK" : "0d!");
+                    ? (provOk ? $"{provD}/{needStoresD}d" : $"{provD}/{needStoresD}d (+{needStoresD - provD}d)!")
+                    : (provOk ? $"{provD}d" : "0d!");
                 string restockSeg = string.Empty;
                 if (TryGetOriginPortRestockNeed(null, out var restockNeed, curPort) &&
                     !string.IsNullOrEmpty(restockNeed.RoomName))
@@ -3002,8 +3013,7 @@ namespace TacSim.UI
 
             DialogNpcId = npcId;
             DialogQuestKey = pickKey;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_questDialogRoot != null) _questDialogRoot.SetActive(true);
             RefreshQuestDialogUi();
@@ -3015,8 +3025,7 @@ namespace TacSim.UI
             if (LatestPanel == null || string.IsNullOrEmpty(questKey)) return false;
             DialogNpcId = string.Empty;
             DialogQuestKey = questKey;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_questDialogRoot != null) _questDialogRoot.SetActive(true);
             RefreshQuestDialogUi();
@@ -3027,8 +3036,7 @@ namespace TacSim.UI
 
         private void CloseQuestDialogInternal(bool preserveChainState)
         {
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             if (!preserveChainState)
             {
                 _pendingAutoFinishQuestKey = string.Empty;
@@ -3044,8 +3052,7 @@ namespace TacSim.UI
         {
             ActiveQuestSubTab = subTab ?? "active";
             _selectedQuestIndex = ResolveDefaultJournalIndex(ActiveQuestSubTab);
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             RefreshJournalBody();
         }
 
@@ -3123,6 +3130,7 @@ namespace TacSim.UI
         {
             if (_modalRoot == null) return;
             if (open) CloseQuestDialog();
+            if (!open) _twice.Disarm();
             _modalRoot.SetActive(open);
             if (open)
             {
@@ -3146,8 +3154,7 @@ namespace TacSim.UI
             TrackedQuestKey = string.Empty;
             DialogNpcId = string.Empty;
             DialogQuestKey = string.Empty;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             _pendingAutoFinishQuestKey = string.Empty;
             _pendingAutoFinishStepsRemaining = 0;
             _pendingChainNpcId = string.Empty;
@@ -3401,14 +3408,7 @@ namespace TacSim.UI
             var active = FindActiveByKey(DialogQuestKey);
             if (active != null && !string.IsNullOrEmpty(active.AbandonCmd))
             {
-                if (_confirmAbandonKey != active.Key)
-                {
-                    _confirmAbandonKey = active.Key;
-                    _confirmDeclineKey = string.Empty;
-                    RefreshQuestDialogUi();
-                    return false;
-                }
-                _confirmAbandonKey = string.Empty;
+                if (!_twice.Press(active.AbandonCmd, active.Title, _ => RefreshQuestDialogUi())) return false;
                 OnCommandRequested?.Invoke(active.AbandonCmd);
                 CloseQuestDialog();
                 return true;
@@ -3416,14 +3416,7 @@ namespace TacSim.UI
             var offer = FindAvailableByKey(DialogQuestKey);
             if (offer != null && !offer.AllowRestart && !string.IsNullOrEmpty(offer.DeclineCmd))
             {
-                if (_confirmDeclineKey != offer.Key)
-                {
-                    _confirmDeclineKey = offer.Key;
-                    _confirmAbandonKey = string.Empty;
-                    RefreshQuestDialogUi();
-                    return false;
-                }
-                _confirmDeclineKey = string.Empty;
+                if (!_twice.Press(offer.DeclineCmd, offer.Title, _ => RefreshQuestDialogUi())) return false;
                 OnCommandRequested?.Invoke(offer.DeclineCmd);
                 CloseQuestDialog();
                 return true;
@@ -3538,9 +3531,9 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(holdSummary))
                       .Append("</color>\n");
                 }
-                if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
+                if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out _))
                 {
-                    string pfHex = pfReady ? "#55EE99" : "#FFD166";
+                    string pfHex = PreflightColorHex(pfSummary);
                     sb.Append("<color=").Append(pfHex).Append('>')
                       .Append(MushProtocol.EscapeUnityRichText(pfSummary))
                       .Append("</color>\n");
@@ -3907,8 +3900,7 @@ namespace TacSim.UI
             if (keys.Count <= 1) return;
             int idx = keys.IndexOf(DialogQuestKey);
             DialogQuestKey = keys[(idx + 1) % keys.Count];
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             RefreshQuestDialogUi();
         }
 
@@ -4498,7 +4490,7 @@ namespace TacSim.UI
                 bool canDecline = !offer.AllowRestart && !string.IsNullOrEmpty(offer.DeclineCmd);
                 if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(canDecline);
                 if (canDecline && _dlgAbandonLbl != null)
-                    _dlgAbandonLbl.text = _confirmDeclineKey == offer.Key ? "CONFIRM DECLINE" : "DECLINE";
+                    _dlgAbandonLbl.text = _twice.IsArmed(offer.DeclineCmd, offer.Title) ? "CONFIRM DECLINE" : "DECLINE";
                 return;
             }
 
@@ -4560,9 +4552,9 @@ namespace TacSim.UI
                         string holdCol = HoldReadinessColorHex(holdSummary, holdReady);
                         sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(holdSummary)}</b></color>\n");
                     }
-                    if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
+                    if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out _))
                     {
-                        string pfCol = pfReady ? "#55EE99" : "#FFD166";
+                        string pfCol = PreflightColorHex(pfSummary);
                         sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n");
                     }
                     string shipHoldLine = FormatLiveShipHoldTelemetryLine();
@@ -4597,7 +4589,7 @@ namespace TacSim.UI
                 if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(!string.IsNullOrEmpty(active.NextRoomEntry));
                 if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(true);
                 if (_dlgAbandonLbl != null)
-                    _dlgAbandonLbl.text = _confirmAbandonKey == active.Key ? "CONFIRM ABANDON" : "ABANDON QUEST";
+                    _dlgAbandonLbl.text = _twice.IsArmed(active.AbandonCmd, active.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
             }
         }
 
@@ -4611,8 +4603,7 @@ namespace TacSim.UI
                     : LatestPanel.Active.Count;
             if (count <= 1) return;
             _selectedQuestIndex = (_selectedQuestIndex + 1) % count;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             RefreshJournalBody();
         }
 
@@ -4693,14 +4684,7 @@ namespace TacSim.UI
             {
                 var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
                 if (string.IsNullOrEmpty(active.AbandonCmd)) return;
-                if (_confirmAbandonKey != active.Key)
-                {
-                    _confirmAbandonKey = active.Key;
-                    _confirmDeclineKey = string.Empty;
-                    RefreshJournalBody();
-                    return;
-                }
-                _confirmAbandonKey = string.Empty;
+                if (!_twice.Press(active.AbandonCmd, active.Title, _ => RefreshJournalBody())) return;
                 OnCommandRequested?.Invoke(active.AbandonCmd);
                 return;
             }
@@ -4708,14 +4692,7 @@ namespace TacSim.UI
             {
                 var offer = LatestPanel.Available[_selectedQuestIndex % LatestPanel.Available.Count];
                 if (offer.AllowRestart || string.IsNullOrEmpty(offer.DeclineCmd)) return;
-                if (_confirmDeclineKey != offer.Key)
-                {
-                    _confirmDeclineKey = offer.Key;
-                    _confirmAbandonKey = string.Empty;
-                    RefreshJournalBody();
-                    return;
-                }
-                _confirmDeclineKey = string.Empty;
+                if (!_twice.Press(offer.DeclineCmd, offer.Title, _ => RefreshJournalBody())) return;
                 OnCommandRequested?.Invoke(offer.DeclineCmd);
             }
         }
@@ -4818,9 +4795,9 @@ namespace TacSim.UI
                                 TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                             {
                                 sb.Append($"\n<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})");
-                                if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                                if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _))
                                 {
-                                    string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                                    string pfCol = PreflightColorHex(pfSum);
                                     sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>");
                                 }
                                 showPrefill = true;
@@ -4898,9 +4875,9 @@ namespace TacSim.UI
                             string holdCol = HoldReadinessColorHex(jHoldSummary, jHoldReady);
                             sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(jHoldSummary)}</b></color>");
                         }
-                        if (!jNeedsRigRecovery && TryGetQuestPreflightReadinessSummary(q, out string jPfSummary, out bool jPfReady))
+                        if (!jNeedsRigRecovery && TryGetQuestPreflightReadinessSummary(q, out string jPfSummary, out _))
                         {
-                            string pfCol = jPfReady ? "#55EE99" : "#FFD166";
+                            string pfCol = PreflightColorHex(jPfSummary);
                             sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(jPfSummary)}</b></color>");
                         }
                         string jShipHoldLine = FormatLiveShipHoldTelemetryLine();
@@ -4935,7 +4912,7 @@ namespace TacSim.UI
                         }
                         if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(!string.IsNullOrEmpty(q.NextRoomEntry));
                         if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(true);
-                        if (_qAbandonLbl != null) _qAbandonLbl.text = _confirmAbandonKey == q.Key ? "CONFIRM ABANDON" : "ABANDON QUEST";
+                        if (_qAbandonLbl != null) _qAbandonLbl.text = _twice.IsArmed(q.AbandonCmd, q.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
                     }
                 }
                 else if (ActiveQuestSubTab == "available")
@@ -4974,7 +4951,7 @@ namespace TacSim.UI
                         bool canDeclineOffer = !q.AllowRestart && !string.IsNullOrEmpty(q.DeclineCmd);
                         if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(canDeclineOffer);
                         if (canDeclineOffer && _qAbandonLbl != null)
-                            _qAbandonLbl.text = _confirmDeclineKey == q.Key ? "CONFIRM DECLINE" : "DECLINE";
+                            _qAbandonLbl.text = _twice.IsArmed(q.DeclineCmd, q.Title) ? "CONFIRM DECLINE" : "DECLINE";
                     }
                 }
                 else
@@ -5002,9 +4979,9 @@ namespace TacSim.UI
                             TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                         {
                             sb.Append($"<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})\n");
-                            if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                            if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _))
                             {
-                                string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                                string pfCol = PreflightColorHex(pfSum);
                                 sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>\n");
                             }
                             showCompPrefill = true;

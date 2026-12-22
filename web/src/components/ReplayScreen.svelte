@@ -281,8 +281,8 @@
   let copiedAar = $state(false);
 
   async function copyReplayAar(): Promise<void> {
-    if (!doc || !scorecard) return;
-    const summary = formatReplayAfterActionReport(doc, scorecard);
+    if (!doc) return;
+    const summary = formatReplayAfterActionReport(doc);
     try {
       await navigator.clipboard?.writeText(summary);
     } catch {

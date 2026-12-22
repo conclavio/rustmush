@@ -48,6 +48,7 @@ namespace TacSim.UI
         private static double Round1(double n) => Math.Round(n, 1, MidpointRounding.AwayFromZero);
         private static double Round2(double n) => Math.Round(n, 2, MidpointRounding.AwayFromZero);
 
+        /// <summary>The guns an estimate stands in with until the unit's own pack has loaded.</summary>
         private static string[] DefaultWeaponsForClass(string unitClass, bool isShip)
         {
             if (isShip || unitClass == "capital")
@@ -58,104 +59,9 @@ namespace TacSim.UI
             return new[] { "tacsim.weapon.cannon_105", "tacsim.weapon.mg_coax" };
         }
 
-        public static UnitShipModel BuildBenchmarkUnit(string presetId)
-        {
-            string id = string.IsNullOrWhiteSpace(presetId) ? "line_tank" : presetId.Trim();
-            string label;
-            int aFront, aSide, aRear, internals;
-            double frontWidthM, sideWidthM;
-            switch (id)
-            {
-                case "heavy_mk1":
-                    label = "Heavy Tank Mk1"; aFront = 700; aSide = 450; aRear = 250; internals = 320; frontWidthM = 4.0; sideWidthM = 7.5; break;
-                case "scout_mk1":
-                    label = "Scout Recon Mk1"; aFront = 200; aSide = 140; aRear = 100; internals = 120; frontWidthM = 2.4; sideWidthM = 4.8; break;
-                case "biped_mk1":
-                    label = "Biped Walker Mk1"; aFront = 450; aSide = 300; aRear = 220; internals = 260; frontWidthM = 5.2; sideWidthM = 5.2; break;
-                case "dray":
-                    label = "Dray Bulk Hauler"; aFront = 120; aSide = 80; aRear = 60; internals = 600; frontWidthM = 18.0; sideWidthM = 60.0; break;
-                case "corvette":
-                    label = "Customs Corvette"; aFront = 120; aSide = 80; aRear = 60; internals = 600; frontWidthM = 18.0; sideWidthM = 60.0; break;
-                default:
-                    id = "line_tank";
-                    label = "Line Tank"; aFront = 400; aSide = 250; aRear = 150; internals = 200; frontWidthM = 3.5; sideWidthM = 7.0; break;
-            }
-            bool isShip = id == "dray" || id == "corvette";
-            string unitClass = id == "dray"
-                ? "hauler"
-                : id == "corvette"
-                    ? "capital"
-                    : id == "biped_mk1"
-                        ? "walker"
-                        : id == "scout_mk1"
-                            ? "vehicle"
-                            : "armour";
-            string[] weapons = DefaultWeaponsForClass(unitClass, isShip);
-            int totalArmor = aFront + aSide * 2 + aRear;
-            int frontW = (int)Math.Round(frontWidthM * 100.0, MidpointRounding.AwayFromZero);
-            int sideW = (int)Math.Round(sideWidthM * 100.0, MidpointRounding.AwayFromZero);
-            int heightCm = Math.Max(120, (int)Math.Round(frontW * 0.65, MidpointRounding.AwayFromZero));
-
-            var model = new UnitShipModel
-            {
-                PackId = "preset." + id,
-                UnitId = "preset." + id,
-                Label = label,
-                UnitClass = unitClass,
-                IsShip = isShip,
-                SensorHeightCm = isShip ? 600 : 210,
-                HeatMax = isShip ? 220 : 120,
-                HeatDissipationPerS = isShip ? 28 : 16,
-                Note = "Built-in comparison archetype.",
-                TotalArmor = totalArmor,
-                TotalInternals = internals,
-                MaxSectionArmor = totalArmor,
-                MobilityKind = isShip ? "none" : (unitClass == "walker" ? "legged" : "tracked"),
-                MaxSpeedCms = isShip ? 0 : (id == "scout_mk1" ? 1900 : (id == "heavy_mk1" ? 950 : 1300)),
-                AccelCms2 = isShip ? 0 : 280,
-                BrakeCms2 = isShip ? 0 : 420,
-                TurnRateMdegS = isShip ? 0 : 35000,
-                ReverseFactorPct = 50,
-                HasLogistics = isShip,
-                DryMassT = id == "corvette" ? 1800.0 : (id == "dray" ? 420.0 : 0.0),
-                Berths = isShip ? 6 : 0,
-                OccupantAllowanceKg = 100.0,
-                PayloadCeilingKg = id == "dray" ? 280000.0 : (id == "corvette" ? 90000.0 : 0.0),
-                HasDrive = isShip,
-                DriveClass = isShip ? "fusion_torch" : string.Empty,
-                AccelMg = id == "corvette" ? 350.0 : (id == "dray" ? 120.0 : 0.0),
-                ExhaustKms = isShip ? 120.0 : 0.0,
-                LandingAccelMg = isShip ? 250.0 : 0.0,
-            };
-
-            var hull = new UnitSectionInfo { Id = "hull", Internals = internals, TotalArmor = totalArmor };
-            hull.Facets.Add(new UnitFacetArmor { Id = "front", Armor = aFront });
-            hull.Facets.Add(new UnitFacetArmor { Id = "left", Armor = aSide });
-            hull.Facets.Add(new UnitFacetArmor { Id = "right", Armor = aSide });
-            hull.Facets.Add(new UnitFacetArmor { Id = "rear", Armor = aRear });
-            model.Sections.Add(hull);
-
-            for (int i = 0; i < weapons.Length; i++)
-            {
-                model.Components.Add(new UnitComponentInfo
-                {
-                    Index = i,
-                    Id = "mount_" + (i + 1).ToString(CultureInfo.InvariantCulture),
-                    Section = "hull",
-                    RoleKind = "weapon",
-                    RefId = weapons[i],
-                });
-            }
-            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "front", WidthCm = frontW, HeightCm = heightCm });
-            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "left", WidthCm = sideW, HeightCm = heightCm });
-            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "right", WidthCm = sideW, HeightCm = heightCm });
-            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "rear", WidthCm = frontW, HeightCm = heightCm });
-            return model;
-        }
-
         public static UnitShipModel BuildUnitFromCatalogEntry(StudioUnitCatalogEntry entry)
         {
-            if (entry == null) return BuildBenchmarkUnit("line_tank");
+            if (entry == null) return TacSimCombatDuelModel.BuildBenchmarkOpponentModel("line_tank");
             var model = TacSimCombatDuelModel.BuildDuelTargetFromCatalogEntry(entry);
             string[] weapons = DefaultWeaponsForClass(model.UnitClass, model.IsShip);
             model.SensorHeightCm = model.IsShip ? 600 : 210;
@@ -216,7 +122,8 @@ namespace TacSim.UI
                     }
                 }
             }
-            return BuildBenchmarkUnit(targetId);
+            isExact = true;
+            return TacSimCombatDuelModel.BuildBenchmarkOpponentModel(targetId);
         }
 
         private static int SumFrontArmor(UnitShipModel unit)
@@ -289,14 +196,15 @@ namespace TacSim.UI
             UnitShipModel right,
             double rangeM = 1000.0,
             string facet = "front",
-            bool rightIsExact = true)
+            bool rightIsExact = true,
+            GunCatalog guns = null)
         {
             if (left == null || right == null) return null;
             double clampedRange = Math.Max(50.0, Math.Min(4000.0, Math.Round(rangeM, MidpointRounding.AwayFromZero)));
             string cleanFacet = facet == "side" || facet == "rear" ? facet : "front";
 
-            var leftDuel = TacSimCombatDuelModel.SimulateUnitDuel(left, right.UnitId, clampedRange, cleanFacet, null, right);
-            var rightDuel = TacSimCombatDuelModel.SimulateUnitDuel(right, left.UnitId, clampedRange, cleanFacet, null, left);
+            var leftDuel = TacSimCombatDuelModel.SimulateUnitDuel(left, right.UnitId, clampedRange, cleanFacet, guns, right);
+            var rightDuel = TacSimCombatDuelModel.SimulateUnitDuel(right, left.UnitId, clampedRange, cleanFacet, guns, left);
 
             var report = new StudioUnitComparisonReport
             {
@@ -423,6 +331,12 @@ namespace TacSim.UI
                 }
                 sb.AppendLine($"| {row.Label} | {lv} | {rv} | {dv} |");
             }
+            var unknown = TacSimCombatDuelModel.GunsNotSimulated(report.LeftDuel, report.RightDuel);
+            if (unknown.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"Not simulated, for want of a pack with figures: {string.Join(", ", unknown)}.");
+            }
             return sb.ToString().TrimEnd();
         }
 
@@ -451,6 +365,8 @@ namespace TacSim.UI
             public string GoalMode = "parity";
             public int TargetSurvivalS = 25;
             public bool RightIsExact = true;
+            /// <summary>The packs the guns' figures come from. Null reads the shipped ones.</summary>
+            public GunCatalog Guns;
         }
 
         public sealed class StudioUnitMatchupParityReport
@@ -524,7 +440,7 @@ namespace TacSim.UI
             int targetSurvivalS = Math.Max(5, Math.Min(300, options != null ? options.TargetSurvivalS : 25));
             bool rightIsExact = options == null || options.RightIsExact;
 
-            var primary = Compare(left, right, rangeM, facet, rightIsExact);
+            var primary = Compare(left, right, rangeM, facet, rightIsExact, options?.Guns);
             double? leftTtkS = primary.LeftDuel.TimeToKillS;
             double? rightTtkS = primary.RightDuel.TimeToKillS;
             double? ttkRatio = leftTtkS.HasValue && rightTtkS.HasValue && rightTtkS.Value > 0.0
@@ -555,7 +471,7 @@ namespace TacSim.UI
             };
             for (int bi = 0; bi < bands.Length; bi++)
             {
-                var cmp = Compare(left, right, bands[bi].r, facet, rightIsExact);
+                var cmp = Compare(left, right, bands[bi].r, facet, rightIsExact, options?.Guns);
                 double? lT = cmp.LeftDuel.TimeToKillS;
                 double? rT = cmp.RightDuel.TimeToKillS;
                 double? ratio = lT.HasValue && rT.HasValue && rT.Value > 0.0 ? (double?)Round2(lT.Value / rT.Value) : null;
@@ -731,7 +647,7 @@ namespace TacSim.UI
 
             var curDoc = doc;
             bool rightIsExact = options == null || options.RightIsExact;
-            var primaryBefore = Compare(initialLeft, right, beforeReport.RangeM, beforeReport.Facet, rightIsExact);
+            var primaryBefore = Compare(initialLeft, right, beforeReport.RangeM, beforeReport.Facet, rightIsExact, options?.Guns);
 
             // Pass 1: Fix thermal overheat before kill
             bool hasOverheat = false;

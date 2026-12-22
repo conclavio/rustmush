@@ -73,7 +73,7 @@ namespace TacSim.Tests
             Assert.AreEqual(5, relay.Nodes.Count);
             Assert.IsFalse(relay.TitanHasPublicRelay);
             Assert.AreEqual("+relaypair", relay.CheckRelayPairCommand);
-            Assert.AreEqual("+relaypair/stock", relay.CheckRelayStockCommand);
+            Assert.AreEqual("+relaypair", relay.CheckRelayStockCommand);
             Assert.AreEqual("+relayfleet", relay.CheckRelayFleetCommand);
         }
 
@@ -113,7 +113,7 @@ namespace TacSim.Tests
                         "+ship/plan stickney",
                         "+ship",
                         "+relaypair",
-                        "+relaypair/stock",
+                        "+relaypair",
                         "+relayfleet"
                     },
                     emitted);

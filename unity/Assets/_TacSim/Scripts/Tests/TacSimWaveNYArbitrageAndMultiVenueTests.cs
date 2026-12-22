@@ -17,6 +17,7 @@ namespace TacSim.Tests
         [SetUp]
         public void SetUp()
         {
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             _dispatched.Clear();
             _root = new GameObject("WaveNYTestRoot");
             _trade = new TacSimTradeAndShipState();
@@ -142,6 +143,7 @@ namespace TacSim.Tests
             _hud.SetExchangeSpreadSortByNetPerDayForTests(false);
             StringAssert.Contains("cr/d", _hud.FirstBulletinSpreadSummarySnapshot);
 
+            TacSimSecondPressTests.ReadEmptyPlan(_trade);
             _dispatched.Clear();
             Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
             Assert.AreEqual(0, _dispatched.Count, "First click arms 2-click confirmation");

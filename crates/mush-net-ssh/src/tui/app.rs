@@ -46,7 +46,7 @@ use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING};
 use super::chat_offers::{
     ChatOfferAction, OfferSource, consume_chat_offer_key, fold_chat_offers_from_source,
     is_background_ui_query, looks_like_untrusted_sys_block, osc52_copy_bytes,
-    sanitize_chat_offer_prose, should_always_show_sys_in_scrollback,
+    sanitize_chat_offer_prose, server_offers, should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
@@ -231,6 +231,38 @@ pub struct TuiManifest {
 /// Maximum total outbound operations (`submit + invokes + responds + queries`)
 /// accepted from a single TUI input burst (EXT-P1-5 / SSH-M3).
 pub const MAX_TUI_BURST_OPS: usize = 16;
+/// What stands between the orders of one palette entry in the input line.
+const ORDER_JOINT: &str = " ; ";
+/// The verbs in the palette's entries of several orders. The server reads no ` ; ` after
+/// any of them.
+const SEQUENCE_VERBS: [&str; 11] = [
+    "+helm/emcon",
+    "+helm/thrust",
+    "+tac/beam",
+    "+tac/pdc",
+    "+tac/railgun",
+    "+tac/scan",
+    "+tac/torp",
+    "EMCON",
+    "FIRE",
+    "HEADING",
+    "SPEED",
+];
+
+/// The orders of a line that holds several (B-138): the palette's, edited or recalled. Any other
+/// line, such as speech that quotes them, is one line and gives `None`.
+fn joined_orders(line: &str) -> Option<impl Iterator<Item = &str>> {
+    let (first, _) = line.split_once(ORDER_JOINT)?;
+    let verb = first.split_whitespace().next()?;
+    SEQUENCE_VERBS
+        .iter()
+        .any(|v| v.eq_ignore_ascii_case(verb))
+        .then(|| {
+            line.split(ORDER_JOINT)
+                .map(str::trim)
+                .filter(|order| !order.is_empty())
+        })
+}
 
 /// Maximum cumulative UTF-8 bytes of submitted command lines accepted from a
 /// single TUI input burst (EXT-P1-5). Matches [`crate::editor::MAX_FEED_OUT_BYTES`]
@@ -744,10 +776,8 @@ pub struct TuiApp {
     /// Wave A: suppress non-urgent `Sys` scrollback echoes while a read-only
     /// background UI hydration query is in flight.
     silent_ui_query_until: Option<Instant>,
-    /// PR #1347: up to 3 live 1-click chat offer chips extracted from NPC speech / Sys.
+    /// PR #1347: up to 3 live chat offer chips extracted from NPC speech / Sys.
     chat_offers: Vec<ChatOfferAction>,
-    /// Key of a paid or decline chat offer armed for 2-step confirm (B-60).
-    armed_offer_key: Option<String>,
     /// Actor `#id -> full name` cache used to label short chat offer chips.
     known_offer_actors: HashMap<String, String>,
     /// Opt-in SGR 1006 mouse tracking state toggled by `/mouse` (default false, B-145).
@@ -1155,7 +1185,6 @@ impl TuiApp {
             pixel_suspended_kind: None,
             silent_ui_query_until: None,
             chat_offers: Vec::new(),
-            armed_offer_key: None,
             known_offer_actors: HashMap::new(),
             mouse_enabled: false,
             osc52_bytes: Vec::new(),
@@ -1193,7 +1222,6 @@ impl TuiApp {
             self.avatar_modal.reset();
             self.port_walk.observe_avatar_tints(None, HashMap::new());
             self.chat_offers.clear();
-            self.armed_offer_key = None;
             self.known_offer_actors.clear();
         }
         if self.room.is_none()
@@ -2630,7 +2658,6 @@ impl TuiApp {
                 {
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
-                    self.armed_offer_key = None;
                     self.known_offer_actors.clear();
                     let tracked_q = self
                         .quests_snap
@@ -3103,7 +3130,9 @@ impl TuiApp {
                         &mut self.known_offer_actors,
                         &safe_plain,
                         None,
-                        OfferSource::System,
+                        OfferSource::System {
+                            offers: &server_offers(text),
+                        },
                     );
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.observe_sys(&safe_plain);
@@ -3285,7 +3314,6 @@ impl TuiApp {
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
                 self.chat_offers.clear();
-                self.armed_offer_key = None;
                 self.known_offer_actors.clear();
                 self.manifest.character = Some(sanitize(&character.name));
             }
@@ -3295,7 +3323,6 @@ impl TuiApp {
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
                 self.chat_offers.clear();
-                self.armed_offer_key = None;
                 self.known_offer_actors.clear();
                 // The mode resets on a resume (D-I-17). A pending request is
                 // gone server-side after a full re-attach (I10 is RAM-only),
@@ -3312,23 +3339,14 @@ impl TuiApp {
             }
             OutputEvent::Narrative { kind, actor, text } => {
                 let raw_plain = sanitize(&text.to_plain_text());
-                // B-60: Only extract signed HMAC offer tokens from spoken NPC speech (`Say`
-                // by a non-player actor). Player say/pose/page/whisper/emit never create chips.
-                let is_non_player_say = *kind == mush_proto::NarrativeKind::Say
-                    && actor.as_ref().is_some_and(|a| {
-                        let clean_name = sanitize(&a.name);
-                        let is_self = self
-                            .manifest
-                            .character
-                            .as_deref()
-                            .is_some_and(|me| me.eq_ignore_ascii_case(&clean_name));
-                        let is_connected_player = self
-                            .who
-                            .iter()
-                            .any(|w| w.name.eq_ignore_ascii_case(&clean_name));
-                        !is_self && !is_connected_player
-                    });
-                if is_non_player_say {
+                // B-60: Only extract signed HMAC offer tokens from spoken NPC speech (`Say`).
+                // The room names its NPCs by id; the WHO list is a poll old, so a player who
+                // just connected is not on it yet and must not pass for an NPC.
+                let is_npc_say = *kind == mush_proto::NarrativeKind::Say
+                    && actor
+                        .as_ref()
+                        .is_some_and(|a| self.is_room_npc(a.id.as_str()));
+                if is_npc_say {
                     offer_extracted_for_event = fold_chat_offers_from_source(
                         &mut self.chat_offers,
                         &mut self.known_offer_actors,
@@ -3744,7 +3762,11 @@ impl TuiApp {
     fn handle_key_with_budget(&mut self, key: Key, r: &mut InputResult, budget: &mut BurstBudget) {
         let flying = self.mode == Mode::Nav;
         let asked = r.queries.len();
+        let said = r.submit.len();
         self.handle_key_inner(key, r, budget);
+        for line in r.submit.get(said..).unwrap_or(&[]) {
+            self.chat_offer_sent(line);
+        }
         // The market's page asks a key raised (entering the screen, `r`, a
         // page key): out until their keyframes answer.
         let now = self.now();
@@ -3762,6 +3784,13 @@ impl TuiApp {
             self.pixel_moved = true;
         }
         r.extend_submits(self.pixel.take_orders());
+        // Typed, keyed or picked, every order of this key is in the burst now.
+        for order in r.submit.get(said..).unwrap_or(&[]) {
+            self.pixel.note_order(order);
+        }
+        for notice in self.pixel.take_notices() {
+            self.push_local_line(&notice);
+        }
     }
 
     fn flush_burst_ui(&mut self, budget: &mut BurstBudget, end_of_burst: bool) {
@@ -3788,20 +3817,6 @@ impl TuiApp {
         // while one is open it has the first say over every key but the
         // detach (the text cockpit's chat line among them, `Self::pixel_key`),
         // and screen 0's own picture passes the global keys on (G.12b).
-        if !matches!(
-            key,
-            Key::Ctrl('y')
-                | Key::Mouse(_)
-                | Key::GraphicsOk
-                | Key::GraphicsErr
-                | Key::GraphicsImageErr(_)
-                | Key::CellSize(_)
-                | Key::DeviceAttributes(_)
-                | Key::KeyboardFlags(_)
-                | Key::TermVersion(_)
-        ) {
-            self.armed_offer_key = None;
-        }
         match key {
             Key::GraphicsOk | Key::GraphicsErr => {
                 self.pixel.graphics_reply(key == Key::GraphicsOk);
@@ -3846,7 +3861,7 @@ impl TuiApp {
             {
                 // B-60: Ctrl+Y never binds to a secondary/decline chip (e.g. +quest/decline).
                 if let Some(idx) = self.chat_offers.iter().position(|o| !o.is_secondary) {
-                    self.activate_chat_offer(idx, r);
+                    self.fill_from_chat_offer(idx);
                 }
                 return;
             }
@@ -4610,6 +4625,17 @@ impl TuiApp {
         r.extend_invokes(self.workshop.take_invokes());
     }
 
+    /// The palette's docking orders: the docking picture's own key while it flies the bow, else
+    /// the order by name, which a terminal without pictures can send too (B-139).
+    fn docking_order(&mut self, key: char, order: &str, r: &mut InputResult) {
+        if self.pixel.is_active() && self.pixel.kind() == PictureKind::Docking {
+            let _ = self.pixel.key(Key::Char(key), Instant::now());
+            r.extend_submits(self.pixel.take_orders());
+        } else {
+            r.push_submit(format!("+helm/dock {order}"));
+        }
+    }
+
     fn open_quests(&mut self, r: &mut InputResult) {
         self.palette = None;
         self.help = false;
@@ -4903,10 +4929,14 @@ impl TuiApp {
                     (_, Some(p)) => format!("{p}%"),
                     (_, None) => "Locked".to_string(),
                 });
-            let next_lock_des = cockpit
-                .filter(|_| lock_idx.is_some_and(|(_, total)| total > 1))
-                .and_then(|frame| super::action_bar::cycle_hostile_designator(frame, 1))
-                .map(|(des, _, _)| des);
+            // With no hostile locked, the nearest; with one locked, the next of several.
+            let next_lock_des = cockpit.and_then(|frame| match lock_idx {
+                None => super::ground_tactics::pick_next_hostile_designator(frame, None, 1),
+                Some((_, 0..=1)) => None,
+                Some(_) => {
+                    super::action_bar::cycle_hostile_designator(frame, 1).map(|(des, _, _)| des)
+                }
+            });
             let hot = cockpit
                 .and_then(|v| v.pointer("/heat/overheated"))
                 .and_then(Value::as_bool)
@@ -5718,6 +5748,12 @@ impl TuiApp {
             r.push_respond((id, epoch, choice));
             return;
         }
+        if let Some(orders) = joined_orders(&line) {
+            for order in orders {
+                self.submit_line_with_budget(order.to_string(), r, budget);
+            }
+            return;
+        }
         self.scroll_off = 0;
         if let Some(local) = line.strip_prefix('/') {
             match local.trim() {
@@ -5770,34 +5806,36 @@ impl TuiApp {
             }
             return;
         }
-        let first = line.split_whitespace().next().unwrap_or("");
-        let explicit = line.starts_with(['"', ':', ';', '\\'])
-            || self
-                .channel_aliases
-                .iter()
-                .any(|a| a.eq_ignore_ascii_case(first));
-        let out_len = match self.sticky {
-            StickyMode::None => line.len(),
-            _ if explicit => line.len(),
-            StickyMode::Say => "say ".len().saturating_add(line.len()),
-            StickyMode::Pose => "pose ".len().saturating_add(line.len()),
-            StickyMode::Emit => "@emit ".len().saturating_add(line.len()),
-            StickyMode::Ooc => "ooc ".len().saturating_add(line.len()),
-        };
-        if !budget.can_submit(r, out_len) {
+        let prefix = self.sticky_prefix(&line);
+        if !budget.can_submit(r, prefix.len().saturating_add(line.len())) {
             return;
         }
-        let out = match self.sticky {
-            StickyMode::None => line,
-            _ if explicit => line,
-            StickyMode::Say => format!("say {line}"),
-            StickyMode::Pose => format!("pose {line}"),
-            StickyMode::Emit => format!("@emit {line}"),
-            StickyMode::Ooc => format!("ooc {line}"),
+        let out = if prefix.is_empty() {
+            line
+        } else {
+            format!("{prefix}{line}")
         };
         self.silent_ui_query_until = None;
         self.port_walk.observe_player_command(&out, Instant::now());
         r.push_submit(out);
+    }
+
+    /// What the sticky mode puts before `line` when it is sent.
+    fn sticky_prefix(&self, line: &str) -> &'static str {
+        let first = line.split_whitespace().next().unwrap_or("");
+        let explicit = line.starts_with(['"', ':', ';', '\\', '/'])
+            || self
+                .channel_aliases
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(first));
+        match self.sticky {
+            StickyMode::None => "",
+            _ if explicit => "",
+            StickyMode::Say => "say ",
+            StickyMode::Pose => "pose ",
+            StickyMode::Emit => "@emit ",
+            StickyMode::Ooc => "ooc ",
+        }
     }
 
     /// Cancel the ask the box is capturing a free-text answer for, if any.
@@ -7153,7 +7191,7 @@ impl TuiApp {
                     });
                 }
                 if let Some(plan) = gt::evaluate_ground_volley_plan(gf) {
-                    let lbl = if plan.trimmed_for_heat {
+                    let mut lbl = if plan.trimmed_for_heat {
                         format!(
                             "[Ground] Safe Volley ({}/{})",
                             plan.included, plan.total_ready
@@ -7161,7 +7199,11 @@ impl TuiApp {
                     } else {
                         format!("[Ground] Fire Volley All ({})", plan.total_ready)
                     };
-                    let detail = plan.commands.join(" ; ");
+                    // The entry only fills the line in; Enter on it is the second press.
+                    if let Some(reason) = gt::locked_non_threat_reason(gf) {
+                        lbl.push_str(&format!(" - lock is {}", reason.words()));
+                    }
+                    let detail = plan.commands.join(ORDER_JOINT);
                     let cmds = plan.commands;
                     consider("fire volley all safe", &|| PaletteEntry {
                         insert: cmds.first().cloned().unwrap_or_default(),
@@ -7358,7 +7400,7 @@ impl TuiApp {
                         pdc_cmd.to_string(),
                     ])),
                 });
-                let next_emcon = st::next_space_emcon(&snap.emcon);
+                let next_emcon = self.pixel.next_emcon(&snap);
                 let emcon_cmd = format!("+helm/emcon {next_emcon}");
                 consider("space cycle emcon posture", &|| PaletteEntry {
                     insert: emcon_cmd.clone(),
@@ -7393,9 +7435,7 @@ impl TuiApp {
                             "+helm/guidance retrograde".to_string(),
                         ])),
                     });
-                    if let Some(lid) = &snap.lock_id
-                        && matches!(lid.trim().to_ascii_uppercase().as_str(), "A" | "B" | "C")
-                    {
+                    if let Some(lid) = self.pixel.target_rock(&contacts, &snap) {
                         let mcmd = format!("+helm/match {lid}");
                         consider(&format!("match velocity lock {lid}"), &|| PaletteEntry {
                             insert: mcmd.clone(),
@@ -7627,7 +7667,8 @@ impl TuiApp {
     }
 
     /// Replace the `/query` with the highlighted entry (a client-local
-    /// command keeps its slash) and close the palette. `true` when the line
+    /// command keeps its slash) and close the palette. An entry that promises
+    /// several orders fills in all of them (B-138). `true` when the line
     /// changed or a local action was executed.
     ///
     /// B-106: `Tab` (`allow_local_exec == false`) only fills the composer line
@@ -7644,7 +7685,9 @@ impl TuiApp {
         if let Some(action) = e.quest_action {
             match action {
                 PaletteQuestAction::SubmitCommands(cmds) => {
-                    let fill = if !e.insert.trim().is_empty() {
+                    let fill = if cmds.len() > 1 {
+                        cmds.join(ORDER_JOINT)
+                    } else if !e.insert.trim().is_empty() {
                         e.insert
                     } else {
                         cmds.into_iter().next().unwrap_or_default()
@@ -7730,12 +7773,10 @@ impl TuiApp {
                             }
                         }
                         PaletteLocalAction::DockingBrake => {
-                            let _ = self.pixel.key(Key::Char('f'), Instant::now());
-                            r.extend_submits(self.pixel.take_orders());
+                            self.docking_order('f', "DOCK CLOSURE REVERSE", r);
                         }
                         PaletteLocalAction::DockingToggleDampeners => {
-                            let _ = self.pixel.key(Key::Char('x'), Instant::now());
-                            r.extend_submits(self.pixel.take_orders());
+                            self.docking_order('x', "DOCK DAMPENERS TOGGLE", r);
                         }
                         PaletteLocalAction::SwitchScreen(id) => {
                             self.switch_screen(id, r);
@@ -9482,35 +9523,66 @@ impl TuiApp {
         r.push_submit(cmd);
     }
 
-    /// Active 1-click chat offers extracted from recent NPC speech / `Sys` lines.
+    /// Whether the room frame lists `id` among its NPCs.
+    fn is_room_npc(&self, id: &str) -> bool {
+        self.room
+            .as_ref()
+            .and_then(|room| room.ambient.get("occupants")?.get("npcs")?.as_array())
+            .is_some_and(|npcs| npcs.iter().any(|npc| npc.as_str() == Some(id)))
+    }
+
+    /// Active chat offers extracted from recent NPC speech / `Sys` lines.
     #[must_use]
     pub fn chat_offers(&self) -> &[ChatOfferAction] {
         &self.chat_offers
     }
 
-    /// Activate offer chip `idx`, arming first if it requires confirmation (B-60),
-    /// otherwise consuming it (and its quest accept/decline sibling) and submitting.
-    pub fn activate_chat_offer(&mut self, idx: usize, r: &mut InputResult) {
-        let Some(offer) = self.chat_offers.get(idx).cloned() else {
+    /// Put the command of offer chip `idx` in the box and send nothing (Q-53-6). What was typed,
+    /// and a kept draft, go to the history as they would have been sent, so Up brings them back.
+    /// The sticky mode goes off, or the command would be spoken aloud.
+    fn fill_from_chat_offer(&mut self, idx: usize) {
+        let Some(command) = self.chat_offers.get(idx).map(|o| o.command.clone()) else {
             return;
         };
-        if offer.requires_confirm && self.armed_offer_key.as_deref() != Some(offer.key.as_str()) {
-            self.armed_offer_key = Some(offer.key.clone());
-            self.push_local_line(&format!(
-                "[Confirm] Press Ctrl+Y (or click chip) again to run: {} ({})",
-                offer.label, offer.command
-            ));
+        if self.answering.is_some() || self.input_mode != InputMode::Normal {
+            // The box holds an answer, perhaps a password: it must not reach the history.
+            self.push_local_line("Answer the prompt first. The offer stays.");
             return;
         }
-        self.armed_offer_key = None;
-        consume_chat_offer_key(&mut self.chat_offers, &offer.key);
-        r.push_submit(offer.command);
+        // An unedited history entry is in the history already.
+        let typed = (!self.line.is_history_unedited()).then(|| self.line.text());
+        for text in [self.draft.take(), self.line.set_aside(), typed]
+            .into_iter()
+            .flatten()
+        {
+            if !text.trim().is_empty() && text != command {
+                let prefix = self.sticky_prefix(&text);
+                self.line.set(&format!("{prefix}{text}"));
+                self.line.submit(true);
+            }
+        }
+        self.sticky = StickyMode::None;
+        self.order_prefill = false;
+        self.palette = None;
+        self.port_walk.stop_motion();
+        self.enter_input(Some(command));
+    }
+
+    /// A chip leaves the bar when its own command is sent.
+    fn chat_offer_sent(&mut self, line: &str) {
+        if let Some(key) = self
+            .chat_offers
+            .iter()
+            .find(|o| o.command == line.trim())
+            .map(|o| o.key.clone())
+        {
+            consume_chat_offer_key(&mut self.chat_offers, &key);
+        }
     }
 
     /// Dismiss all pending chat offer chips.
     pub fn dismiss_chat_offers(&mut self) {
         self.chat_offers.clear();
-        self.armed_offer_key = None;
     }
 
     /// Render the 1-row PR #1347 Chat Offer Bar and record clickable column ranges.
@@ -9531,10 +9603,7 @@ impl TuiApp {
 
         let primary_idx = self.chat_offers.iter().position(|o| !o.is_secondary);
         for (i, offer) in self.chat_offers.iter().enumerate() {
-            let is_armed = self.armed_offer_key.as_deref() == Some(offer.key.as_str());
-            let tag = if is_armed {
-                format!("[Confirm: {}]", offer.label)
-            } else if Some(i) == primary_idx {
+            let tag = if Some(i) == primary_idx {
                 format!("[Ctrl+Y: {}]", offer.label)
             } else {
                 format!("[{}]", offer.label)
@@ -9543,12 +9612,7 @@ impl TuiApp {
             if x.saturating_add(w).saturating_add(2) >= max_x {
                 break;
             }
-            let style = if is_armed {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
-            } else if offer.is_secondary {
+            let style = if offer.is_secondary {
                 Style::default().fg(Color::Gray)
             } else {
                 Style::default()
@@ -9726,7 +9790,6 @@ impl TuiApp {
                     && let Some((_, _, sid)) =
                         hits.iter().find(|(s, e, _)| ev.col >= *s && ev.col < *e)
                 {
-                    self.armed_offer_key = None;
                     let digit = sid.0;
                     self.switch_screen(digit, r);
                     return;
@@ -9742,14 +9805,13 @@ impl TuiApp {
                     match key_opt.clone() {
                         Some(key) => {
                             if let Some(idx) = self.chat_offers.iter().position(|o| o.key == key) {
-                                self.activate_chat_offer(idx, r);
+                                self.fill_from_chat_offer(idx);
                             }
                         }
                         None => self.dismiss_chat_offers(),
                     }
                     return;
                 }
-                self.armed_offer_key = None;
                 // 3. Context Action Bar slot click (exact drawn slot hit ranges, B-105)
                 if let Some((rect, ref hits)) = self.last_action_bar_hits
                     && ev.row == rect.y
@@ -15479,6 +15541,30 @@ mod tests {
         assert!(r.submit.is_empty() && held.mode() == Mode::Nav);
     }
 
+    /// B-115 (Q-53-14): the question a fire key asks at a neutral lock is on the screen the
+    /// pilot looks at, under the picture.
+    #[test]
+    fn b115_the_fire_question_is_shown_under_the_picture() {
+        let mut app = flying_app(|f| {
+            f["lock_designator"] = "BA".into();
+            for c in f["contacts"].as_array_mut().expect("contacts") {
+                if c["designator"] == "BA" {
+                    c["relation"] = "neutral".into();
+                }
+            }
+        });
+        // The terminal reports held letters, so a second `g` is a second press.
+        for keys in ["\x1b[?0u", "p", "p", "\x1b[?15u"] {
+            app.feed_input(keys.as_bytes());
+            app.pixel_sync();
+        }
+        assert!(app.pixel_active() && app.pixel.letters_held());
+        assert!(app.feed_input(b"g").submit.is_empty());
+        let text = super::super::frame_text(&mut app, 120, 40);
+        assert!(text.contains("BA is neutral. Press a"), "{text}");
+        assert_eq!(app.feed_input(b"g").submit, ["FIRE ALL"]);
+    }
+
     /// **The global keys pass through the picture** (§7.3): `^G` does
     /// nothing on screen 0; `?` and `^K` open the help and the palette over
     /// the text cockpit, and the picture comes back when they close; `"`
@@ -17326,6 +17412,138 @@ mod tests {
         assert!(app.quests_overlay.open);
         assert_eq!(app.quests_overlay.tab, QuestTab::Active);
         assert_eq!(app.quests_overlay.selected, 0);
+    }
+
+    fn panel(feed: &str, data: Value) -> OutputEvent {
+        OutputEvent::Panel {
+            feed: feed.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        }
+    }
+
+    /// B-138: an entry that promises several orders shows them all in the line, and one Enter
+    /// sends each as its own. A pose that holds the same joint goes whole.
+    #[test]
+    fn b138_a_palette_entry_of_several_orders_sends_them_all() {
+        let mut app = app();
+        app.apply_event(&panel(
+            mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+            serde_json::json!({ "hull_pct": 100, "emcon": "STD", "contacts": [] }),
+        ));
+        let picked = app.feed_input(b"\x0bsilent running\r");
+        assert!(picked.submit.is_empty(), "the line asks first");
+        assert_eq!(app.line.text(), "+helm/emcon ghost ; +helm/thrust 0");
+        let sent = app.feed_input(b"\r");
+        assert_eq!(sent.submit, ["+helm/emcon ghost", "+helm/thrust 0"]);
+        // B-137: the palette's next posture follows the order just sent, not the feed's word.
+        app.feed_input(b"\x0bcycle emcon\r");
+        assert_eq!(app.line.text(), "+helm/emcon passive");
+        app.feed_input(b"\x15");
+
+        // An edited line still goes order by order.
+        app.feed_input(b"\x0bsilent running\r");
+        let edited = app.feed_input(b"\x7f50\r");
+        assert_eq!(edited.submit, ["+helm/emcon ghost", "+helm/thrust 50"]);
+
+        let pose = app.feed_input(b":nods ; waits\r");
+        assert_eq!(
+            pose.submit.last().map(String::as_str),
+            Some(":nods ; waits")
+        );
+        let speech = "say do +helm/emcon ghost ; +helm/thrust 0";
+        let said = app.feed_input(format!("{speech}\r").as_bytes());
+        assert_eq!(said.submit, [speech], "quoted orders are speech");
+
+        // Every order edited, and a line recalled after another entry was picked.
+        app.feed_input(b"\x0bsilent running\r\x15");
+        let all = app.feed_input(b"+helm/emcon passive ; +helm/thrust 50\r");
+        assert_eq!(all.submit, ["+helm/emcon passive", "+helm/thrust 50"]);
+        app.feed_input(b"\x0bbattle stations\r");
+        let stations = ["+helm/emcon combat", "+tac/pdc auto", "+tac/scan"];
+        assert_eq!(app.feed_input(b"\r").submit, stations);
+        app.feed_input(b"\x0bsilent running\r");
+        app.feed_input(b"\r");
+        app.feed_input(b"\x1b[A\x1b[A");
+        assert_eq!(app.line.text(), stations.join(ORDER_JOINT));
+        assert_eq!(app.feed_input(b"\r").submit, stations);
+    }
+
+    /// B-138: every builder of several orders opens with a verb the split knows.
+    #[test]
+    fn b138_every_order_sequence_is_split() {
+        use super::super::{ground_tactics as gt, space_tactics as st};
+        let ground = |free: bool| {
+            serde_json::json!({
+                "seated": true, "heading_deg": 90, "max_speed_kph": 60, "ecm": "on",
+                "weapons_free": free, "lock_designator": "BA",
+                "contacts": [{ "designator": "BA", "relation": "hostile", "range_m": 200 }],
+                "weapons": [{ "id": "cannon", "ammo": 9 }, { "id": "mg", "ammo": 9 }]
+            })
+        };
+        let space = st::SpaceFireSnapshot::decode(&serde_json::json!({
+            "hull_pct": 90,
+            "fire": { "lock_id": "K1", "mounts": [
+                { "id": "L1", "family": "laser", "state": "ready", "mode": "offense" },
+                { "id": "R1", "family": "spinal", "state": "ready", "rounds": 2, "rounds_max": 9 }
+            ] }
+        }));
+        for orders in [
+            gt::build_evade_break_commands(&ground(true)),
+            gt::build_ground_stance_commands(&ground(true), "ambush"),
+            gt::build_ground_stance_commands(&ground(false), "assault"),
+            st::evaluate_space_alpha_strike(&space, false, false, 1),
+        ] {
+            assert!(orders.len() > 1, "{orders:?}");
+            let line = orders.join(ORDER_JOINT);
+            let split: Vec<&str> = joined_orders(&line).expect("a known verb").collect();
+            assert_eq!(split, orders);
+        }
+    }
+
+    /// B-139: the palette's docking brake and dampeners work on a terminal without pictures.
+    #[test]
+    fn b139_the_docking_palette_needs_no_picture() {
+        let mut app = app();
+        app.apply_event(&panel(
+            mush_pixel::docking::SPACE_DOCKING_FEED,
+            serde_json::json!({
+                "session_id": "dock-1", "port_name": "Ceres Freeport",
+                "dz_mm": 15_000, "vx_mmps": 0, "vy_mmps": 0, "vz_mmps": 200
+            }),
+        ));
+        assert!(!app.pixel.is_active() && app.pixel.docking_active());
+        let brake = app.feed_input(b"\x0bclosure brake\r");
+        assert_eq!(brake.submit, ["+helm/dock DOCK CLOSURE REVERSE"]);
+        let damp = app.feed_input(b"\x0bdocking dampeners\r");
+        assert_eq!(damp.submit, ["+helm/dock DOCK DAMPENERS TOGGLE"]);
+    }
+
+    /// B-451: with nothing locked the bar's slot names the nearest hostile.
+    #[test]
+    fn b451_the_lock_slot_names_the_nearest_hostile() {
+        let prefill = |lock: Option<&str>| {
+            let mut app = arena_app();
+            app.apply_event(&panel(
+                COCKPIT_FEED,
+                serde_json::json!({
+                    "match": 7, "unit": 1, "seated": true, "lock_designator": lock,
+                    "contacts": [
+                        { "designator": "FAR", "relation": "hostile", "range_m": 900 },
+                        { "designator": "NEAR", "relation": "hostile", "range_m": 200 },
+                        { "designator": "PAL", "relation": "friend", "friendly": true, "range_m": 50 }
+                    ]
+                }),
+            ));
+            app.feed_input(b"0");
+            let mut r = InputResult::default();
+            assert!(app.trigger_context_action_slot(3, &mut r));
+            assert!(r.submit.is_empty());
+            app.line.text()
+        };
+        assert_eq!(prefill(None), "lock NEAR");
+        assert_eq!(prefill(Some("NEAR")), "lock FAR");
+        assert_eq!(prefill(Some("PAL")), "lock NEAR");
     }
 
     #[test]
@@ -21409,24 +21627,23 @@ mod tests {
         );
         assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
 
-        // PR #1347 + Wave A + B-60: extract signed chat offer, sanitize prose, 2-step Ctrl+Y confirm
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
+        // PR #1347 + Wave A + Q-53-6: extract the signed chat offer; Ctrl+Y fills the box, Enter sends
+        app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+            "system",
             "Mara Vance (#801): If those exact terms suit you, confirm:\n+passage/accept #801=30000.1730000000.abcdef1234567890",
+            &["+passage/accept #801=30000.1730000000.abcdef1234567890"],
         )));
         assert_eq!(app.chat_offers().len(), 1);
         assert!(app.chat_offers()[0].has_signed_token);
-        assert!(app.chat_offers()[0].requires_confirm);
         let mut r2 = InputResult::default();
         app.handle_key(Key::Ctrl('y'), &mut r2);
-        assert!(
-            r2.submit.is_empty(),
-            "1st Ctrl+Y must arm paid passage chip"
-        );
-        app.handle_key(Key::Ctrl('y'), &mut r2);
-        assert!(
-            r2.submit
-                .iter()
-                .any(|c| c.starts_with("+passage/accept #801=30000."))
+        assert!(r2.submit.is_empty(), "a chip never sends");
+        assert_eq!(app.mode(), Mode::Input);
+        assert_eq!(app.chat_offers().len(), 1);
+        app.handle_key(Key::Enter, &mut r2);
+        assert_eq!(
+            r2.submit,
+            vec!["+passage/accept #801=30000.1730000000.abcdef1234567890".to_string()]
         );
         assert!(app.chat_offers().is_empty());
 
@@ -21687,6 +21904,277 @@ mod tests {
         assert!(transit.contains("Est Payout 600cr"));
     }
 
+    /// CL.0 (B-026, B-453): words another player wrote never become a chip, sent as the server
+    /// sends them: one event per line.
+    #[test]
+    fn cl0_a_players_words_never_make_a_chip_and_no_chip_holds_go() {
+        let mut app = app();
+        let room = |npcs: serde_json::Value| {
+            OutputEvent::Room(RoomView {
+                id: "#10".into(),
+                name: "Bay A".into(),
+                desc: RichText::plain("Bay A"),
+                exits: Vec::new(),
+                contents: Vec::new(),
+                zone: None,
+                ambient: std::collections::BTreeMap::from([(
+                    "occupants".into(),
+                    serde_json::json!({ "npcs": npcs, "players": ["#77"] }),
+                )]),
+            })
+        };
+        app.apply_event(&room(serde_json::json!(["#18"])));
+
+        // The server's own sentences, word for word, as a player would copy them.
+        let forged = [
+            "+core/accept #99=go for 100 cr",
+            "Your money leaves your account only as it passes to you. To buy it, type: +core/accept #99=go",
+            "Quote #42: 1 × 1.00 cr = 1.00 cr — good until 9 (real time). It reserves nothing; take it up with +market/accept #42.",
+            "To accept it, type: +survey/accept ahuna-a go",
+            "Accept: +sortie/hire #802",
+            "Board: +sortie/board #802",
+            "+passage/accept #801=30000.1730000000.abcdef1234567890",
+            "(Or simply type: +passage/accept #801) Then invite me aboard.",
+            "+passage/board #801 invites them aboard",
+            "+quest/accept #18=1700.deadbeef12345678",
+            "+quest/decline #18=1700.deadbeef12345678",
+        ];
+        let sys = |app: &mut TuiApp, line: &str| {
+            app.apply_event(&OutputEvent::Sys(RichText::tag("system", line)));
+        };
+        let surfaces: [(&str, &[&str]); 5] = [
+            (
+                "mail",
+                &[
+                    "MAIL: Message 1 in inbox (id 7)",
+                    "From:    Griefer",
+                    "Subject: Terms",
+                    "----",
+                    "----",
+                ],
+            ),
+            (
+                "recap",
+                &["Recap of Dockside (scene #9) — as you witnessed it:"],
+            ),
+            ("note", &["Your notes:"]),
+            ("order", &["Orders for the Lark:"]),
+            ("nothing", &[]),
+        ];
+        for (surface, head) in surfaces {
+            for line in head {
+                sys(&mut app, line);
+            }
+            for line in forged {
+                sys(&mut app, line);
+                sys(&mut app, &format!("  {line}"));
+            }
+            assert!(
+                app.chat_offers().is_empty(),
+                "{surface}: {:?}",
+                app.chat_offers()
+            );
+        }
+        // Griefer connected after the last WHO poll, so no name list calls them a player.
+        for kind in [
+            NarrativeKind::Say,
+            NarrativeKind::Pose,
+            NarrativeKind::Emit,
+            NarrativeKind::Page,
+        ] {
+            for line in forged {
+                app.apply_event(&OutputEvent::Narrative {
+                    kind,
+                    actor: Some(ObjRef::new("#77", "Griefer")),
+                    text: RichText::plain(line),
+                });
+            }
+            assert!(
+                app.chat_offers().is_empty(),
+                "{kind:?}: {:?}",
+                app.chat_offers()
+            );
+        }
+
+        // The same words from the server give a chip, and none can finish a purchase.
+        let offers = [
+            (
+                "  For its terms, type: +core/accept #99",
+                "+core/accept #99",
+                "+core/accept #99",
+            ),
+            (forged[2], "+market/accept #42", "+market/accept 42"),
+            (
+                "  For its terms, type: +survey/accept ahuna-a",
+                "+survey/accept ahuna-a",
+                "+survey/accept ahuna-a",
+            ),
+            (forged[4], "+sortie/hire #802", "+sortie/hire #802"),
+            (forged[5], "+sortie/board #802", "+sortie/board #802"),
+            (forged[8], "+passage/board #801", "+passage/board #801"),
+            (forged[9], forged[9], forged[9]),
+        ];
+        for (line, marked, command) in offers {
+            app.dismiss_chat_offers();
+            app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+                "system",
+                line,
+                &[marked],
+            )));
+            let [chip] = app.chat_offers() else {
+                panic!("{line}: {:?}", app.chat_offers());
+            };
+            assert_eq!(chip.command, command);
+            assert!(!chip.command.ends_with("go"), "{}", chip.command);
+        }
+
+        // A list is not an offer: rows of jobs or surveys leave a signed offer in the bar.
+        app.dismiss_chat_offers();
+        let marked = |app: &mut TuiApp, before: &str, command: &str| {
+            app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+                "market",
+                &format!("{before}{command}"),
+                &[command],
+            )));
+        };
+        let commands = |app: &TuiApp| -> Vec<String> {
+            app.chat_offers()
+                .iter()
+                .map(|o| o.command.clone())
+                .collect()
+        };
+        let passage = "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99";
+        marked(&mut app, "Accept: ", passage);
+        for id in ["a", "b", "c", "d"] {
+            let take = "  5 IC days from acceptance; posted by Occator. Take it: ";
+            marked(&mut app, take, &format!("+survey/accept {id}"));
+        }
+        assert_eq!(commands(&app), [passage]);
+        for id in ["a", "b", "c", "d"] {
+            let terms = "  For its terms, type: ";
+            marked(&mut app, terms, &format!("+survey/accept {id}"));
+        }
+        assert_eq!(
+            commands(&app),
+            [passage, "+survey/accept c", "+survey/accept d"]
+        );
+
+        // Those two chips print these lines, which give no chip, marked or not: it would only
+        // send the same command again.
+        app.dismiss_chat_offers();
+        for (line, marked) in [
+            (forged[1], "+core/accept #99=go"),
+            (forged[3], "+survey/accept ahuna-a go"),
+        ] {
+            sys(&mut app, line);
+            app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+                "system",
+                line,
+                &[marked],
+            )));
+            assert!(app.chat_offers().is_empty(), "{line}");
+        }
+
+        // The refusal that names a new price keeps its button, with that price on it.
+        app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+            "error",
+            "Price moved: quote #42 priced at 60.00 cr (above your 50.00 cr limit). Run +market/accept #42 if you still want it.",
+            &["+market/accept #42"],
+        )));
+        assert_eq!(app.chat_offers()[0].label, "Accept Quote #42 (60.00 cr)");
+
+        // An NPC the room names may still speak its signed offer.
+        app.dismiss_chat_offers();
+        app.apply_event(&OutputEvent::Narrative {
+            kind: NarrativeKind::Say,
+            actor: Some(ObjRef::new("#18", "Ilse Oduya")),
+            text: RichText::plain(forged[9]),
+        });
+        assert_eq!(app.chat_offers().len(), 1);
+    }
+
+    /// Q-53-6: a chat chip puts its command in the box, on a click and on Ctrl+Y, and sends nothing.
+    /// The chip stays until its command is sent, and the line that was there is one Up away.
+    #[test]
+    fn a_chat_chip_only_fills_the_box() {
+        for (marked, command) in [
+            ("+market/accept #42", "+market/accept 42"),
+            ("+sortie/hire #802", "+sortie/hire #802"),
+            ("+passage/board #801", "+passage/board #801"),
+            ("+core/accept #99", "+core/accept #99"),
+        ] {
+            for by_click in [false, true] {
+                let mut app = app();
+                let offer = RichText::tag(mush_proto::OFFER_TAG, marked);
+                app.apply_event(&OutputEvent::Sys(offer));
+                let _ = super::super::frame_text(&mut app, 120, 34);
+                let press = |app: &mut TuiApp| {
+                    let mut r = InputResult::default();
+                    if by_click {
+                        let (row, hits) =
+                            app.last_offer_bar_hits.clone().expect("the bar is drawn");
+                        app.handle_key(
+                            Key::Mouse(MouseEvent {
+                                kind: MouseKind::Down(MouseButton::Left),
+                                col: hits[0].0,
+                                row: row.y,
+                                shift: false,
+                                alt: false,
+                                ctrl: false,
+                            }),
+                            &mut r,
+                        );
+                    } else {
+                        app.handle_key(Key::Ctrl('y'), &mut r);
+                    }
+                    assert!(r.submit.is_empty(), "{command}: a chip never sends");
+                    assert_eq!(app.mode(), Mode::Input);
+                    assert_eq!(app.input_text(), command);
+                    assert_eq!(app.chat_offers().len(), 1, "{command}: the chip stays");
+                };
+
+                // A line typed in Say mode and left as a draft; the click also finds one in the box.
+                app.feed_input(&[0x10]);
+                app.feed_input(b"\rhold on");
+                if !by_click {
+                    app.feed_input(&[0x1b]);
+                    assert_eq!(app.draft(), Some("hold on"));
+                }
+                press(&mut app);
+                app.feed_input(b"\x1b[A");
+                assert_eq!(app.input_text(), "say hold on");
+                app.feed_input(b"\x1b[B");
+                assert_eq!(app.input_text(), command);
+                let r = app.feed_input(b"\r");
+                assert_eq!(r.submit, vec![command.to_string()], "not spoken aloud");
+                assert!(app.chat_offers().is_empty(), "{command}: sent, so gone");
+            }
+        }
+    }
+
+    /// A line set aside by Up is kept too, and a password never reaches the history.
+    #[test]
+    fn a_chat_chip_loses_no_line_and_keeps_out_of_a_hidden_prompt() {
+        let mut app = app();
+        app.feed_input(b"\rlook\rhold on\x1b[A");
+        assert_eq!(app.input_text(), "look");
+        let offer = RichText::tag(mush_proto::OFFER_TAG, "+market/accept #42");
+        app.apply_event(&OutputEvent::Sys(offer));
+        app.fill_from_chat_offer(0);
+        assert_eq!(app.input_text(), "+market/accept 42");
+        app.feed_input(b"\x1b[A");
+        assert_eq!(app.input_text(), "hold on");
+
+        app.apply_event(&OutputEvent::Prompt(PromptSpec {
+            mode: InputMode::Masked,
+            text: Some(RichText::plain("Password:")),
+        }));
+        app.feed_input(b"hunter2");
+        app.fill_from_chat_offer(0);
+        assert_eq!(app.input_text(), "hunter2");
+        assert_eq!(app.chat_offers().len(), 1);
+    }
+
     #[test]
     fn t10_review_regression_suite_b60_b105_b106_b38_b145() {
         let mut caps = caps();
@@ -21732,7 +22220,8 @@ mod tests {
         );
 
         // B-60: Ctrl+Y skips secondary/decline chips
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
+        app.apply_event(&OutputEvent::Sys(RichText::tag(
+            mush_proto::OFFER_TAG,
             "+quest/decline #18=1700.deadbeef12345678",
         )));
         assert_eq!(app.chat_offers().len(), 1);
@@ -21764,7 +22253,8 @@ mod tests {
             zone: None,
             ambient: Default::default(),
         }));
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
+        app.apply_event(&OutputEvent::Sys(RichText::tag(
+            mush_proto::OFFER_TAG,
             "+quest/accept #18=1700.deadbeef12345678",
         )));
         assert_eq!(app.chat_offers().len(), 1);

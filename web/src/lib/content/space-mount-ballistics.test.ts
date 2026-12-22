@@ -40,15 +40,19 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     const rep = analyzeSpaceMountBallistics(laserDef);
     expect(rep.familyKind).toBe("laser");
     expect(rep.envelope.find((p) => p.rangeKm === 25)?.numericValue).toBe(15);
-    expect(rep.findings.some((f) => f.code === "DEFENSE_EXCEEDS_MAX_RANGE")).toBe(true);
+    // The loader bounds the two reaches each on its own, so this one is advice.
+    expect(rep.findings.find((f) => f.code === "DEFENSE_EXCEEDS_MAX_RANGE")?.severity).toBe("warn");
     expect(rep.findings.some((f) => f.code === "LASER_CYCLE_UNDER_FLOOR")).toBe(true);
 
     const { doc: fixed, fixedCount } = normalizeSpaceMountBounds(doc, "turret_laser");
-    expect(fixedCount).toBe(2);
+    expect(fixedCount).toBe(1);
     const afterDef = (fixed as Record<string, Record<string, Record<string, JsonValue>>>).entries?.turret_laser?.def ?? null;
     const after = analyzeSpaceMountBallistics(afterDef);
     expect(after.errorCount).toBe(0);
     expect(after.sustainedDpm).toBe(360);
+    expect(
+      (afterDef as { family: { laser: Record<string, unknown> } }).family.laser.defence_range_m,
+    ).toBe(120000);
   });
 
   it("computes torpedo flight times, spinal dodge windows, and point-defense intercept speed", () => {
@@ -100,20 +104,16 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     expect(spinalBefore.envelope.map((e) => e.rangeKm)).toEqual([50, 100]);
 
     const tFix = normalizeSpaceMountBounds(doc, "fast_tubes");
-    expect(tFix.fixedCount).toBe(4);
-    expect(
-      analyzeSpaceMountBallistics(
-        (tFix.doc as Record<string, Record<string, Record<string, JsonValue>>>).entries!.fast_tubes!.def!,
-      ).findings,
-    ).toHaveLength(0);
+    expect(tFix.fixedCount).toBe(3);
+    const tDef = (tFix.doc as Record<string, Record<string, Record<string, JsonValue>>>).entries!.fast_tubes!.def!;
+    expect(analyzeSpaceMountBallistics(tDef).errorCount).toBe(0);
+    expect((tDef as { family: { tubes: { dv_mps: number } } }).family.tubes.dv_mps).toBe(2000);
 
     const sFix = normalizeSpaceMountBounds(tFix.doc, "slow_spinal");
-    expect(sFix.fixedCount).toBe(3);
-    expect(
-      analyzeSpaceMountBallistics(
-        (sFix.doc as Record<string, Record<string, Record<string, JsonValue>>>).entries!.slow_spinal!.def!,
-      ).findings,
-    ).toHaveLength(0);
+    expect(sFix.fixedCount).toBe(2);
+    const sDef = (sFix.doc as Record<string, Record<string, Record<string, JsonValue>>>).entries!.slow_spinal!.def!;
+    expect(analyzeSpaceMountBallistics(sDef).errorCount).toBe(0);
+    expect((sDef as { family: { spinal: { muzzle_mps: number } } }).family.spinal.muzzle_mps).toBe(2500);
   });
 
   it("handles corrupt non-numeric fields safely, repairs them, and preserves healthy doc reference", () => {
@@ -147,7 +147,7 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     expect(noop.doc).toBe(fixed.doc);
   });
 
-  it("scores the real shipped space/mounts.json at 100% Grade A and synthesizes all 4 families from an empty pack", () => {
+  it("scores the real shipped space/mounts.json at 100% Grade A and adds no stock mount to a small pack", () => {
     const shippedPath = path.resolve(
       __dirname,
       "../../../../crates/tacsim/content/space/mounts.json",
@@ -180,11 +180,21 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     expect(emptyBefore.grade).toBe("F");
     expect(emptyBefore.missingFamilies).toEqual(["tubes", "laser", "spinal", "point_defence"]);
 
-    const healed = healSpaceMountPack(emptyPack);
-    expect(healed.changed).toBe(true);
-    expect(healed.synthesizedFamilyMounts).toBe(4);
-    expect(healed.scoreAfter).toBe(100);
-    expect(healed.gradeAfter).toBe("A");
-    expect(healSpaceMountPack(healed.doc).changed).toBe(false);
+    // The stock mounts belong to the shipped pack, and one id in two packs is refused.
+    expect(healSpaceMountPack(emptyPack)).toMatchObject({ changed: false, doc: emptyPack });
+
+    const oneTube: JsonValue = {
+      manifest: { id: "tacsim.pack.my_tubes", version: 1, kind: "rules_definition" },
+      entries: {
+        "mod.space_mount.tubes": (shippedDoc as { entries: Record<string, JsonValue> }).entries[
+          "tacsim.space_mount.twin_tubes"
+        ]!,
+      },
+    };
+    const one = analyzeSpaceMountPackReadiness(oneTube);
+    expect(one.missingFamilies).toEqual(["laser", "spinal", "point_defence"]);
+    expect(one.readyForRelease).toBe(true);
+    expect(one.autoFixableCount).toBe(0);
+    expect(healSpaceMountPack(oneTube)).toMatchObject({ changed: false, doc: oneTube });
   });
 });

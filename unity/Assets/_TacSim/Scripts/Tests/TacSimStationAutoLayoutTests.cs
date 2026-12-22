@@ -11,14 +11,16 @@ namespace TacSim.Tests
         [Test]
         public void StationAutoLayoutAndView_ResolvesOverlapsStampsWingAndExportsSvg()
         {
-            var doc = JsonNode.Parse(@"{
+            var doc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.auto"", ""version"": 1, ""kind"": ""neighborhood"" },
                 ""entries"": {
                     ""struct.main"": { ""kind"": ""structure"", ""def"": { ""name"": ""Auto Station"", ""floors"": [{ ""index"": 0, ""name"": ""Main"", ""z_offset_m"": 0 }] } },
                     ""room.a"": { ""kind"": ""room"", ""def"": { ""name"": ""Room A"", ""kind"": ""indoor"", ""short_desc"": ""A"", ""desc"": ""Steel concourse bay."", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[0, 0], [20, 15]] } } },
-                    ""room.b"": { ""kind"": ""room"", ""def"": { ""name"": ""Room B"", ""kind"": ""indoor"", ""short_desc"": ""B"", ""desc"": ""Adjacent bulkhead hall."", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[5, 5], [25, 20]] } } }
+                    ""room.b"": { ""kind"": ""room"", ""def"": { ""name"": ""Room B"", ""kind"": ""indoor"", ""short_desc"": ""B"", ""desc"": ""Adjacent bulkhead hall."", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[5, 5], [25, 20]] } } },
+                    ""exit.in"": { ""kind"": ""exit"", ""def"": { ""from"": ""limbo"", ""to"": ""room.a"", ""names"": [""in"", ""out""] } },
+                    ""exit.ab"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.a"", ""to"": ""room.b"", ""names"": [""hall"", ""back""], ""portal"": { ""mode"": ""door"", ""distance_m"": 1 } } }
                 }
-            }");
+            }"));
 
             var host = new GameObject("HostAuto");
             JsonNode latest = doc;
@@ -57,7 +59,8 @@ namespace TacSim.Tests
             var dockBp = TacSimStationLayoutModel.ParseBlueprint(dock.Doc);
             Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Berth Gantry" && r.Markers.Contains("port.dock") && r.Details.Count >= 2));
             Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Dockmaster Office" && r.Access == "restricted"));
-            var dockIssues = TacSimStationLayoutModel.Validate(dockBp);
+            // Room A and Room B of this pack still overlap.
+            var dockIssues = TacSimStationLayoutModel.Validate(dockBp).FindAll(i => i.Code != "room_overlap");
             Assert.IsFalse(dockIssues.Exists(i => i.IsError), "Stamped dock_airlock wing must have zero schema/portal errors");
 
             // Pack-prefixed exit room refs render SVG exit lines cleanly

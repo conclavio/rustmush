@@ -2462,9 +2462,10 @@ export function auditIndustryOrder(
 
 const DEBT_ROW_RE =
   /^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts\/pay\s+\d+\s*$/i;
-// Review B-18: Fines in grace contain `(about N real hours)` before `(+debts/pay ID)` (`tacsim/src/port/record.rs:350`).
+// The Registry's own line on `+record`, from its first word to its last (`tacsim/src/port/record.rs`).
+// A name or a note that only holds the words `fine #12 of …` is not one.
 const FINE_ROW_RE =
-  /fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due).*?\(\+debts\/pay\s+\d+\)/i;
+  /^\s*[^:]+: .+?, proven by .+? IC; fine #(\d+) of (.+?), (past its grace|due)\b.*?\(\+debts\/pay \1\)\.$/;
 
 /**
  * Parses `+debts` and fine notices into interactive 1-click Pay cards.
@@ -2591,11 +2592,22 @@ export function buildPriceChartGeometry(
 }
 
 /**
- * Rolling line accumulator for `+market/jobs` & `+sortie/crew` replies.
+ * Rolling line accumulator for `+market/jobs` & `+sortie/crew` replies. A line that names the
+ * command to press is kept only when the server marked that command as its own offer
+ * (`serverOffers`): a note or an order read in the same window can hold the same words.
  */
-export function foldJobBoardLines(current: readonly string[], rawLine: string): string[] | null {
+export function foldJobBoardLines(
+  current: readonly string[],
+  rawLine: string,
+  serverOffers: readonly string[],
+): string[] | null {
   const trimmed = rawLine.trim();
   if (!trimmed) return null;
+  for (const l of trimmed.split(/\r?\n/)) {
+    const command =
+      JOB_TAKE_RE.exec(l)?.[3] ?? CREW_HIRE_CMD_RE.exec(l)?.[1] ?? CREW_BOARD_CMD_RE.exec(l)?.[1];
+    if (command && !serverOffers.includes(command.trim())) return null;
+  }
   if (/^Jobs on this board \(\d+\):/i.test(trimmed) || /^No jobs are posted on this board/i.test(trimmed)) {
     return [trimmed];
   }
@@ -5757,10 +5769,16 @@ export interface ParsedSortieDraft {
   organizerId: number;
   inspectCommand: string;
   activeCommand: string;
-  discardCommand: string;
-  activateMiningCommand: string;
-  activateCombatCommand: string;
-  activateRecoveryCommand: string;
+  /**
+   * These act on the player's own drafts, by number, so an invitation to another organizer's draft
+   * has none (B-035).
+   */
+  own: {
+    discardCommand: string;
+    activateMiningCommand: string;
+    activateCombatCommand: string;
+    activateRecoveryCommand: string;
+  } | null;
 }
 
 export interface ParsedSortieSlot {
@@ -5856,7 +5874,9 @@ export function foldSortieBoardLines(
   if (isResetHeader) {
     // Preserve draft summary rows while refreshing the active/preflight/operation snapshot.
     const keptDrafts = current.filter((line) =>
-      line.split(/\r?\n/).some((s) => SORTIE_DRAFT_RE.test(s.trim())),
+      line
+        .split(/\r?\n/)
+        .some((s) => SORTIE_DRAFT_RE.test(s.trim()) || SORTIE_DISCARD_HINT_RE.test(s.trim())),
     );
     return [...keptDrafts, trimmed];
   }
@@ -5864,10 +5884,12 @@ export function foldSortieBoardLines(
   const relevant = sublines.some(
     (l) =>
       SORTIE_DRAFT_RE.test(l) ||
+      SORTIE_DISCARD_HINT_RE.test(l) ||
       SORTIE_WP_NAMED_RE.test(l) ||
       SORTIE_WP_NONE_RE.test(l) ||
       SORTIE_ACTIVE_SLOT_RE.test(l) ||
       SORTIE_SEAT_CMD_RE.test(l) ||
+      SORTIE_DEACTIVATE_HINT_RE.test(l) ||
       SORTIE_PREFLIGHT_SLOT_RE.test(l) ||
       SORTIE_OP_SLOT_RE.test(l) ||
       SORTIE_OP_SLOT_NONE_RE.test(l) ||
@@ -5915,7 +5937,14 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
     endOperationCommand: null,
   };
 
-  const draftMap = new Map<number, ParsedSortieDraft>();
+  const draftMap = new Map<string, ParsedSortieDraft>();
+  let lastDraft: ParsedSortieDraft | null = null;
+  // The server prints the discard line of a draft to its organizer alone.
+  let ownOrganizerId: number | null = null;
+  // Whose detachment is shown. A slot holder may read another organizer's roster, whose first line
+  // names no organizer; the release line goes to the organizer alone. An operation names its organizer.
+  let rosterOwn = false;
+  let opOrganizerId: number | null = null;
   const slotMap = new Map<number, ParsedSortieSlot>();
   let currentSlotNum: number | null = null;
 
@@ -5960,17 +5989,23 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         const draftId = Number.parseInt(dm[1], 10) || 0;
         const revision = Number.parseInt(dm[2], 10) || 0;
         const organizerId = Number.parseInt(dm[3], 10) || 0;
-        draftMap.set(draftId, {
+        lastDraft = {
           draftId,
           revision,
           organizerId,
           inspectCommand: `+sortie/plan ${organizerId}:${draftId}`,
-          activeCommand: `+sortie/active ${draftId}`,
-          discardCommand: `+sortie/discard ${draftId}:${revision}`,
-          activateMiningCommand: `+sortie/activate ${draftId}:${revision}=mining`,
-          activateCombatCommand: `+sortie/activate ${draftId}:${revision}=combat`,
-          activateRecoveryCommand: `+sortie/activate ${draftId}:${revision}=recovery`,
-        });
+          activeCommand: `+sortie/active ${organizerId}:${draftId}`,
+          own: null,
+        };
+        draftMap.set(`${organizerId}:${draftId}`, lastDraft);
+        continue;
+      }
+
+      const discard = SORTIE_DISCARD_HINT_RE.exec(line);
+      if (discard) {
+        if (lastDraft && discard[1] === `${lastDraft.draftId}:${lastDraft.revision}`) {
+          ownOrganizerId = lastDraft.organizerId;
+        }
         continue;
       }
 
@@ -5994,7 +6029,15 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         board.activationRev = Number.parseInt(ah[3], 10) || null;
         board.sourceDraftRev = Number.parseInt(ah[4], 10) || null;
         board.dutyLabel = ah[5].trim();
+        rosterOwn = false;
+        opOrganizerId = null;
         currentSlotNum = null;
+        continue;
+      }
+
+      const release = SORTIE_DEACTIVATE_HINT_RE.exec(line);
+      if (release) {
+        rosterOwn = release[1] === `+sortie/deactivate ${board.activeDraftId}:${board.activationRev}`;
         continue;
       }
 
@@ -6006,17 +6049,21 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         board.activationRev = Number.parseInt(ph[2], 10) || null;
         board.sourceDraftRev = Number.parseInt(ph[3], 10) || null;
         board.dutyLabel = ph[4].trim();
+        // The server runs the preflight of the player's own roster only.
+        rosterOwn = true;
+        opOrganizerId = null;
         currentSlotNum = null;
         continue;
       }
 
       const oh = SORTIE_OP_HEAD_RE.exec(line);
-      if (oh && oh[1] && oh[3] && oh[4] && oh[5]) {
+      if (oh && oh[1] && oh[2] && oh[3] && oh[4] && oh[5]) {
         board.hasData = true;
         board.activeState = oh[1].toLowerCase() === "open" ? "open_op" : "ended_op";
         board.activeDraftId = Number.parseInt(oh[3], 10) || null;
         board.activationRev = Number.parseInt(oh[4], 10) || null;
         board.sourceDraftRev = Number.parseInt(oh[5], 10) || null;
+        opOrganizerId = Number.parseInt(oh[2], 10) || null;
         currentSlotNum = null;
         continue;
       }
@@ -6153,20 +6200,41 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
   }
 
   board.drafts = [...draftMap.values()].sort((a, b) => a.draftId - b.draftId);
+  for (const draft of board.drafts) {
+    if (draft.organizerId !== ownOrganizerId) continue;
+    const ref = `${draft.draftId}:${draft.revision}`;
+    draft.own = {
+      discardCommand: `+sortie/discard ${ref}`,
+      activateMiningCommand: `+sortie/activate ${ref}=mining`,
+      activateCombatCommand: `+sortie/activate ${ref}=combat`,
+      activateRecoveryCommand: `+sortie/activate ${ref}=recovery`,
+    };
+  }
   if (board.activeDraftId !== null && board.activationRev !== null) {
-    const fence = `${board.activeDraftId}:${board.activationRev}`;
-    board.preflightCommand = `+sortie/preflight ${fence}`;
-    board.launchAllCommand = `+sortie/launch ${fence}=all`;
-    board.operationCommand = `+sortie/operation ${fence}`;
-    board.deactivateCommand = `+sortie/deactivate ${fence}`;
-    board.endOperationCommand = `+sortie/end ${fence}`;
+    // The server reads a reference with no organizer as the player's own.
+    const ownRef = `${board.activeDraftId}:${board.activationRev}`;
+    const isOp = opOrganizerId !== null;
+    const fence = isOp ? `${opOrganizerId}:${ownRef}` : ownRef;
+    const own = isOp ? ownOrganizerId === null || ownOrganizerId === opOrganizerId : rosterOwn;
+    if (own) {
+      board.preflightCommand = `+sortie/preflight ${ownRef}`;
+      board.launchAllCommand = `+sortie/launch ${fence}=all`;
+      board.deactivateCommand = `+sortie/deactivate ${ownRef}`;
+      board.endOperationCommand = `+sortie/end ${fence}`;
+    }
+    // A closed roster has no release line; reading its operation changes nothing.
+    if (own || isOp || board.activeState === "closed") {
+      board.operationCommand = `+sortie/operation ${fence}`;
+    }
     for (const s of slotMap.values()) {
-      if (s.controllerKind === "npc" && !s.seatCommand) {
+      if (!own) s.seatCommand = null;
+      else if (s.controllerKind === "npc" && !s.seatCommand) {
         s.seatCommand = `+sortie/seat ${fence}=${s.slot}`;
       }
-      s.launchCommand = `+sortie/launch ${fence}=${s.slot}`;
-      s.recoverCommand = `+sortie/recover ${fence}=${s.slot}`;
-      s.cancelLaunchCommand = `+sortie/cancel-launch ${fence}=${s.slot}`;
+      s.launchCommand = own ? `+sortie/launch ${fence}=${s.slot}` : null;
+      s.cancelLaunchCommand = own ? `+sortie/cancel-launch ${fence}=${s.slot}` : null;
+      // A slot's operator may recover it too.
+      s.recoverCommand = own || isOp ? `+sortie/recover ${fence}=${s.slot}` : null;
     }
   }
   board.slots = [...slotMap.values()].sort((a, b) => a.slot - b.slot);
@@ -6715,6 +6783,9 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
 
 const AUTHORITATIVE_BATCH_CMD_RE =
   /^(?:\+market\/(?:buy|sell|accept|withdraw)|\+(?:works|yard)\/(?:deliver|collect)|\+claim\/renew|@inv\/move)\b/i;
+const SAILING_ORDER_CMD_RE = /^\+ship\/order\s+(?:buy|sell|depart|await|stop)\b/i;
+/** `ORDER_FILED` in `crates/tacsim/src/port/orders.rs`: the server's answer to one filed order. */
+const SAILING_ORDER_FILED_RE = /^Order \d+ filed: /;
 const BATCH_QUEUED_RE = /^queued\.?$/i;
 const BATCH_DONE_RE = /^done\.?$/i;
 const BATCH_REFUSAL_RE =
@@ -6813,6 +6884,9 @@ export class SequentialBatchDispatcher {
       // Pre-Queued synchronous handler info line: keep waiting for `"Queued."` -> `"Done."`.
       return "ignored";
     }
+
+    // Any other line can arrive first, and the next order must wait for this one's answer.
+    if (SAILING_ORDER_CMD_RE.test(this.#currentCmd) && !SAILING_ORDER_FILED_RE.test(trimmed)) return "ignored";
 
     return this.#finishCurrentAndAdvance();
   }
@@ -11375,6 +11449,8 @@ export interface ParsedSortiePlanningAndStationDesk {
   workPointText: string | null;
   editableDraftRev: string | null;
   consentFences: ParsedSortieConsentFences;
+  /** The draft the consent commands answer for: the one the server showed last. */
+  consentDraft: { id: string; revision: string; organizerId: string } | null;
   activeRoster: ParsedSortieActiveRoster | null;
   billets: ParsedStationBilletRow[];
   billetsEmpty: boolean;
@@ -11457,11 +11533,12 @@ export function parseSortiePlanningAndStationLines(
   let invitationsEmpty = false;
   let workPointText: string | null = null;
   let editableDraftRev: string | null = null;
-  const consentFences: ParsedSortieConsentFences = {
+  let consentFences: ParsedSortieConsentFences = {
     acceptCommand: null,
     readyCommand: null,
     declineCommand: null,
   };
+  let consentDraft: ParsedSortiePlanningAndStationDesk["consentDraft"] = null;
   let activeRoster: ParsedSortieActiveRoster | null = null;
   const billetMap = new Map<string, ParsedStationBilletRow>();
   let billetsEmpty = false;
@@ -11504,6 +11581,12 @@ export function parseSortiePlanningAndStationLines(
     if (mDraft) {
       plansEmpty = false;
       invitationsEmpty = false;
+      // The lines after a draft's own row are that draft's: its work point, the organizer's hints
+      // and the player's consent. What an earlier draft left behind would act on the wrong one.
+      workPointText = null;
+      editableDraftRev = null;
+      consentFences = { acceptCommand: null, readyCommand: null, declineCommand: null };
+      consentDraft = null;
       const key = `${mDraft[3]}:${mDraft[1]}`;
       draftMap.set(key, {
         id: mDraft[1]!,
@@ -11530,6 +11613,8 @@ export function parseSortiePlanningAndStationLines(
     const mFence = s.match(SORTIE_FENCE_CMD_RE);
     if (mFence) {
       const verb = mFence[1]!.toLowerCase();
+      const [organizerId, id, revision] = mFence[2]!.split(":");
+      consentDraft = { id: id!, revision: revision!, organizerId: organizerId! };
       if (verb === "accept") consentFences.acceptCommand = `+sortie/accept ${mFence[2]}`;
       else if (verb === "ready") consentFences.readyCommand = `+sortie/ready ${mFence[2]}`;
       else if (verb === "decline") consentFences.declineCommand = `+sortie/decline ${mFence[2]}`;
@@ -11658,6 +11743,7 @@ export function parseSortiePlanningAndStationLines(
     workPointText,
     editableDraftRev,
     consentFences,
+    consentDraft,
     activeRoster,
     billets,
     billetsEmpty,
@@ -16313,37 +16399,21 @@ export function buildMarketMakerSpreadAdvisor(
 
 // ── Wave OX: Voyage Pre-Flight Fuel/Provisions Readiness Checklist & Debt Solvency Paydown Planner ──
 
-export type VoyagePreflightStatus = "ready" | "needs_supplies" | "needs_repair" | "short_credits";
+export type VoyagePreflightStatus = "plan_required" | "needs_repair";
 
 export interface VoyagePreflightChecklist {
   originPortId: string;
   destPortId: string;
   destPortName: string;
-  roundTripReserve: boolean;
-  crewCount: number;
-  estTransitDays: number;
   havePropellantTonnes: number;
   maxPropellantTonnes: number;
-  requiredPropellantTonnes: number;
-  missingPropellantTonnes: number;
-  propellantAskListingId: number | null;
-  propellantTopUpCostMinor: number;
-  propellantQuoteCommand: string | null;
   haveProvisionsDays: number;
   maxProvisionsDays: number;
-  requiredProvisionsDays: number;
-  missingProvisionsDays: number;
-  provisionsAskListingId: number | null;
-  provisionsTopUpCostMinor: number;
-  provisionsQuoteCommand: string | null;
-  totalTopUpCostMinor: number;
-  creditsMinor: number;
-  affordable: boolean;
-  creditShortfallMinor: number;
   hullDamaged: boolean;
   ordnanceShort: boolean;
   status: VoyagePreflightStatus;
   statusLabel: string;
+  advisoryNote: string;
   plotRouteCommand: string | null;
   inspectBayCommand: string | null;
   rearmBayCommand: string | null;
@@ -16394,119 +16464,40 @@ const PREFLIGHT_DEST_LABELS: Readonly<Record<string, string>> = {
   isidis: "Isidis Drop",
 };
 
+/**
+ * What the ship carries and what the bay reports. The client holds no true burn for a passage, so
+ * this never says a ship is ready to leave: `+ship/plan` prints the server's figures (53a B-027).
+ */
 export function buildVoyagePreflightChecklist(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   destPortId: string | null | undefined,
   bay?: ParsedBayReport | null,
-  crewCount = 1,
-  roundTripReserve = true,
   fallbackHullRef?: string | null,
 ): VoyagePreflightChecklist {
   const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
   const rawDest = normalizeCorridorHubId(destPortId);
   const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
-  const destPortName = PREFLIGHT_DEST_LABELS[destHub] ?? destHub;
-  const safeCrew = Math.max(1, Math.min(16, Math.trunc(crewCount || 1)));
-  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
-
-  const profile = estimateRoundTripFlightProfile(originHub, destHub);
-  const estTransitDays = roundTripReserve
-    ? profile.roundTripDays
-    : Math.max(1, Math.ceil(profile.roundTripDays / 2));
-  const requiredPropellantTonnes = roundTripReserve
-    ? profile.propTonnes
-    : Math.max(1, Math.ceil(profile.propTonnes / 2));
-  const requiredProvisionsDays = estTransitDays * safeCrew;
-
-  const havePropellantTonnes = Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1_000));
-  const maxPropellantTonnes = Math.max(1, Math.floor((trade?.stowage?.propellantMaxKg ?? 80_000) / 1_000));
-  const missingPropellantTonnes = Math.max(0, requiredPropellantTonnes - havePropellantTonnes);
-
-  const haveProvisionsDays = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
-  const maxProvisionsDays = Math.max(1, Math.trunc(trade?.stowage?.provisionsMaxCrewDays ?? 120));
-  const missingProvisionsDays = Math.max(0, requiredProvisionsDays - haveProvisionsDays);
-
-  const bestAskFor = (goodSlug: string) => {
-    const asks = (trade?.asks ?? [])
-      .filter((a) => normalizeGoodSlug(a.goodId) === goodSlug && a.quantity > 0 && a.unitPriceMinor > 0)
-      .slice()
-      .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
-    return asks[0] ?? null;
-  };
-
-  const propAsk = bestAskFor("propellant");
-  const propUnitMinor = propAsk ? propAsk.unitPriceMinor : DEFAULT_PROPELLANT_UNIT_MINOR;
-  const propellantTopUpCostMinor = missingPropellantTonnes * propUnitMinor;
-  const propListingId = propAsk?.listingId && propAsk.listingId > 0 ? propAsk.listingId : null;
-  const propQuoteQty =
-    missingPropellantTonnes > 0 && propAsk
-      ? Math.max(1, Math.min(missingPropellantTonnes, Math.trunc(propAsk.quantity)))
-      : 0;
-  const propellantQuoteCommand =
-    propListingId !== null && propQuoteQty > 0 ? `+market/quote ${propListingId}=${propQuoteQty}` : null;
-
-  const provAsk = bestAskFor("provisions");
-  const provUnitMinor = provAsk ? provAsk.unitPriceMinor : DEFAULT_PROVISIONS_UNIT_MINOR;
-  const provisionsTopUpCostMinor = missingProvisionsDays * provUnitMinor;
-  const provListingId = provAsk?.listingId && provAsk.listingId > 0 ? provAsk.listingId : null;
-  const provQuoteQty =
-    missingProvisionsDays > 0 && provAsk
-      ? Math.max(1, Math.min(missingProvisionsDays, Math.trunc(provAsk.quantity)))
-      : 0;
-  const provisionsQuoteCommand =
-    provListingId !== null && provQuoteQty > 0 ? `+market/quote ${provListingId}=${provQuoteQty}` : null;
-
-  const totalTopUpCostMinor = propellantTopUpCostMinor + provisionsTopUpCostMinor;
-  const creditShortfallMinor = Math.max(0, totalTopUpCostMinor - creditsMinor);
-  const affordable = creditShortfallMinor === 0;
+  const plotRouteCommand = CORRIDOR_VENUE_WORD_SET.has(destHub) ? `+ship/plan ${destHub}` : null;
 
   const hullDamaged = Boolean(bay?.hasReport && bay.hasDamage);
   const ordnanceShort = Boolean(bay?.hasReport && bay.hasShortAmmo);
   const hullRef = bay?.hullRef || fallbackHullRef || null;
-
-  let status: VoyagePreflightStatus = "ready";
-  let statusLabel = "Cleared to Depart";
-  if (totalTopUpCostMinor > 0 && !affordable) {
-    status = "short_credits";
-    statusLabel = "Short Credits";
-  } else if (missingPropellantTonnes > 0 || missingProvisionsDays > 0) {
-    status = "needs_supplies";
-    statusLabel = "Top Up Supplies";
-  } else if (hullDamaged || ordnanceShort) {
-    status = "needs_repair";
-    statusLabel = "Repair Recommended";
-  }
+  const needsRepair = hullDamaged || ordnanceShort;
 
   return {
     originPortId: originHub,
     destPortId: destHub,
-    destPortName,
-    roundTripReserve,
-    crewCount: safeCrew,
-    estTransitDays,
-    havePropellantTonnes,
-    maxPropellantTonnes,
-    requiredPropellantTonnes,
-    missingPropellantTonnes,
-    propellantAskListingId: propListingId,
-    propellantTopUpCostMinor,
-    propellantQuoteCommand,
-    haveProvisionsDays,
-    maxProvisionsDays,
-    requiredProvisionsDays,
-    missingProvisionsDays,
-    provisionsAskListingId: provListingId,
-    provisionsTopUpCostMinor,
-    provisionsQuoteCommand,
-    totalTopUpCostMinor,
-    creditsMinor,
-    affordable,
-    creditShortfallMinor,
+    destPortName: PREFLIGHT_DEST_LABELS[destHub] ?? destHub,
+    havePropellantTonnes: Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1_000)),
+    maxPropellantTonnes: Math.max(1, Math.floor((trade?.stowage?.propellantMaxKg ?? 80_000) / 1_000)),
+    haveProvisionsDays: Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0)),
+    maxProvisionsDays: Math.max(1, Math.trunc(trade?.stowage?.provisionsMaxCrewDays ?? 120)),
     hullDamaged,
     ordnanceShort,
-    status,
-    statusLabel,
-    plotRouteCommand: CORRIDOR_VENUE_WORD_SET.has(destHub) ? `+ship/plan ${destHub}` : null,
+    status: needsRepair ? "needs_repair" : "plan_required",
+    statusLabel: needsRepair ? "Repair Recommended" : "Run +ship/plan",
+    advisoryNote: `Fuel and stores for this passage are not checked here. Run ${plotRouteCommand ?? "+ship/plan"} for the true burn.`,
+    plotRouteCommand,
     inspectBayCommand: hullDamaged && hullRef ? `+bay ${hullRef}` : null,
     rearmBayCommand: ordnanceShort && hullRef ? `+bay/order ${hullRef}=rearm` : null,
   };
@@ -19079,7 +19070,7 @@ export interface HullVariantRefitAdvisorPlan {
   totalCheckCount: number;
   failedCheckLabels: string[];
   bestMiningHoldRevenueMinor: number;
-  bestFreightLoopNetMinor: number;
+  bestFreightLoopNetMinor: number | null;
   recommendedVariant: HullVariantRefitRecommendation;
   recommendationLabel: string;
   advisoryNote: string;
@@ -19104,14 +19095,18 @@ export function buildHullVariantRefitAdvisor(
   const allDrydockChecksGreen = Boolean(drydock?.allChecksGreen);
 
   const bestMiningHoldRevenueMinor = Math.max(0, Math.trunc(miningYield?.bestFullHoldRevenueMinor ?? 0));
-  let bestFreightLoopNetMinor = 0;
+  // No list means freight was not priced, which is not the same as freight earning nothing: the
+  // refit is permanent, so with nothing to compare the card recommends nothing.
+  let bestFreightLoopNetMinor: number | null = circuits ? 0 : null;
   for (const c of circuits ?? []) {
-    if (c.netTakeHomeMinor > bestFreightLoopNetMinor) bestFreightLoopNetMinor = c.netTakeHomeMinor;
+    if (c.netTakeHomeMinor > (bestFreightLoopNetMinor ?? 0)) bestFreightLoopNetMinor = c.netTakeHomeMinor;
   }
 
   let recommendedVariant: HullVariantRefitRecommendation = "keep";
   let recommendationLabel = "Keep Current Hull";
-  if (currentVariant === "standard" || currentVariant === "prospector" || currentVariant === "unknown") {
+  if (bestFreightLoopNetMinor === null) {
+    recommendationLabel = currentVariant === "other" ? "Non-Dray Hull" : "Not Compared";
+  } else if (currentVariant === "standard" || currentVariant === "prospector" || currentVariant === "unknown") {
     if (bestMiningHoldRevenueMinor > bestFreightLoopNetMinor && bestMiningHoldRevenueMinor > 0) {
       recommendedVariant = "prospector";
       recommendationLabel =
@@ -19158,8 +19153,7 @@ export function buildHullVariantRefitAdvisor(
 
 export type CarrierJourneyReadinessStatus =
   | "anomaly"
-  | "planned_preflight_warn"
-  | "planned_ready"
+  | "planned_unchecked"
   | "en_route"
   | "idle";
 
@@ -19175,7 +19169,6 @@ export interface CarrierJourneyAdvisorPlan {
   totalLegs: number;
   remainingLegs: number;
   remainingTransitSeconds: number;
-  preflightReady: boolean;
   status: CarrierJourneyReadinessStatus;
   statusLabel: string;
   advisoryNote: string;
@@ -19186,11 +19179,9 @@ export interface CarrierJourneyAdvisorPlan {
 
 export function buildCarrierJourneyAdvisor(
   journeyDesk: ParsedJourneyAndMindWorkshopDesk | null | undefined,
-  preflight?: VoyagePreflightChecklist | null,
 ): CarrierJourneyAdvisorPlan {
   const journeys = journeyDesk?.journeys ?? [];
   const detail = journeyDesk?.journeyDetail ?? null;
-  const preflightReady = !preflight || preflight.status === "ready";
 
   const hasPlannedJourney = Boolean(detail?.isPlanned);
   const anomalyText = detail?.anomaly?.trim() || null;
@@ -19222,15 +19213,10 @@ export function buildCarrierJourneyAdvisor(
     statusLabel = "Journey Anomaly";
     advisoryNote = `Active journey anomaly reported: ${anomalyText}.`;
   } else if (hasPlannedJourney && commitDepartCommand) {
-    if (!preflightReady) {
-      status = "planned_preflight_warn";
-      statusLabel = "Planned — Check Supplies";
-      advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s)) ready to commit, but preflight flags: ${preflight?.statusLabel}.`;
-    } else {
-      status = "planned_ready";
-      statusLabel = "Planned — Ready to Depart";
-      advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s), ~${Math.round(remainingTransitSeconds / 60)}m real) cleared for departure.`;
-    }
+    // Nothing on the client can clear a departure, so a planned journey is never shown as ready.
+    status = "planned_unchecked";
+    statusLabel = "Planned — Check Supplies";
+    advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s), ~${Math.round(remainingTransitSeconds / 60)}m real). Fuel and stores are not checked here: run +ship/plan before you commit.`;
   } else if (journeys.length > 0 || (detail && !detail.isPlanned)) {
     status = "en_route";
     statusLabel = `In Transit (${cursorLeg}/${totalLegs})`;
@@ -19249,7 +19235,6 @@ export function buildCarrierJourneyAdvisor(
     totalLegs,
     remainingLegs,
     remainingTransitSeconds,
-    preflightReady,
     status,
     statusLabel,
     advisoryNote,
@@ -24588,6 +24573,9 @@ export interface RelayTariffTierRow {
   paybackIcDays: number;
 }
 
+/** Bare `+relaypair` reads the foundry's stock. `+relaypair/stock` issues it, once (53a B-028). */
+const RELAY_STOCK_READ_COMMAND = "+relaypair";
+
 export interface RelayServiceTariffPlan {
   pairInputBomMinor: number;
   retailStandardMinor: number;
@@ -24664,7 +24652,7 @@ export function buildRelayServiceTariffAdvisor(
     statusLabel,
     advisoryNote,
     relayPairCommand: "+relaypair",
-    relayStockCommand: "+relaypair/stock",
+    relayStockCommand: RELAY_STOCK_READ_COMMAND,
     relayFleetCommand: "+relayfleet",
   };
 }
@@ -28107,7 +28095,7 @@ export function buildTwoStageRelayChainPlanner(
       : `Luna Only · ${formatMinorCreditsCompact(totalChainBomMinor)} (Payback ${paybackDaysVsPriority}d Priority)`,
     advisoryNote: `Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (2 alloys + 1 board, 48 WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+2 boards, 120 WU) = ${formatMinorCreditsCompact(totalChainBomMinor)} over 168 WU (7.0d IC). Pays back in ${paybackDaysVsPriority}d vs Priority (100cr/d) or ${paybackDaysVsSovereign}d vs Sovereign (500cr/d). Malapert Exchange runs 4 trunks (1,024 B/s) across 5 nodes; Titan has NO public relay.`,
     checkRelayPairCommand: "+relaypair",
-    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
     checkRelayFleetCommand: "+relayfleet",
   };
 }
@@ -34393,7 +34381,7 @@ export function buildRelayLossAndConcordReliefAdvisor(
       "Destroying a relay station orphans its remote halves permanently, condemns the culprit with permanent Exchange anathema, and voids Tycho Mutual insurance cover. The Concord mobile relief program launches a moving relay half aboard a Halcyon capital hull after 8 verified milestones: 6 monthly 10,000 cr payments (30 IC d cadence, 60,000 cr total), consent, and refit.",
     checkRelayPairCommand: "+relaypair",
     checkRelayFleetCommand: "+relayfleet",
-    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
   };
 }
 
@@ -44360,7 +44348,7 @@ export function buildRelayFoundryBlanksRulesAdvisor(
     advisoryNote:
       "The lunar relay foundry (tacsim.relay.manufacture v2) starts from 8 stock blanks (+relaypair/stock), caps issued blanks and fabricated pairs at 2 registry nodes per pair (13 private pairs beside the 5-node public star), conserves unique lot receipts and titled pair halves, and retains dismounted Fleet cradles for checked remounting.",
     checkRelayPairCommand: "+relaypair",
-    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
     checkRelayFleetCommand: "+relayfleet",
   };
 }
@@ -50232,7 +50220,7 @@ export function buildLunaStarRelayContentRulesAdvisor(
     advisoryNote:
       "The Luna star bundles 6 geography packs (2 regions, 4 station neighborhoods) with strict operator (80 B), node label (128 B), and pair capacity (1–1,000,000 u/IC s) bounds; v1-to-v2+ migration refuses partial public expansion, preserves private pairs and loss, and keeps independent sanctions active after an arrears cure.",
     checkRelayPairCommand: "+relaypair",
-    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
     checkRelayFleetCommand: "+relayfleet",
   };
 }
@@ -55886,7 +55874,7 @@ export function buildSimRelayTopologyRulesAdvisor(
     advisoryNote:
       "The bounded relay:registry (32 nodes, 64 pairs, 64 coverage, 128 KiB) derives Live/Degraded/Dead strictly from both pair halves and records permanent attributed NodeLoss entries—never removed by repair—that irrevocably void the responsible party's insurance cover.",
     checkPairCommand: "+relaypair",
-    checkStockCommand: "+relaypair/stock",
+    checkStockCommand: RELAY_STOCK_READ_COMMAND,
     checkFleetCommand: "+relayfleet",
   };
 }

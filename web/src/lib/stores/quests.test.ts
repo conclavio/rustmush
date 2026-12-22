@@ -671,7 +671,7 @@ describe("QuestsStore", () => {
       cargoQty: 3,
       cargoTarget: 5,
       cargoOk: false,
-      ready: false,
+      stocked: false,
     });
 
     const ready = evaluateSailingPreflightReadiness(dest, need, {
@@ -679,7 +679,7 @@ describe("QuestsStore", () => {
       provisionsCrewDays: 12,
       cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5 }],
     });
-    expect(ready?.ready).toBe(true);
+    expect(ready?.stocked).toBe(true);
     expect(ready?.cargoOk).toBe(true);
 
     // Non-cargo destination (e.g. return haul without trade cargo need) checks propellant & stores only
@@ -689,7 +689,7 @@ describe("QuestsStore", () => {
       cargoLines: [],
     });
     expect(noCargo?.cargoRequired).toBe(false);
-    expect(noCargo?.ready).toBe(true);
+    expect(noCargo?.stocked).toBe(true);
   });
 
   it("detects when a cross-port buy+deliver quest requires local Exchange procurement before boarding", () => {

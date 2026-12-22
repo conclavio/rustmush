@@ -318,6 +318,8 @@ namespace TacSim.UI
         private Text _planSiteLbl;
         private Button _undockSiteBtn;
         private Image _undockSiteBg;
+        /// <summary>The Undock button with no lack found. Never green: no figure here clears the ship (53a B-027).</summary>
+        private static readonly Color UndockUncheckedColor = new Color(0.05f, 0.29f, 0.43f);
         private Text _undockSiteLbl;
         private Button _departSiteBtn;
         private Text _departSiteLbl;
@@ -364,7 +366,8 @@ namespace TacSim.UI
         private string _renewClaimCmd = string.Empty;
         private string _renewClaimBlock = string.Empty;
         private string _renewClaimsSignature = string.Empty;
-        private string _armedRenewClaimsKey = string.Empty;
+        /// <summary>The second press of RENEW and RELEASE.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private readonly List<string> _renewableClaimCmds = new List<string>();
         private Button _workClaimBtn;
         private Text _workClaimBtnLbl;
@@ -376,7 +379,6 @@ namespace TacSim.UI
         private string _releaseClaimSite = string.Empty;
         private string _releaseClaimBlock = string.Empty;
         private string _releaseClaimCmd = string.Empty;
-        private string _armedReleaseClaimKey = string.Empty;
 
         public bool IsOpen => _overlay != null && _overlay.activeSelf;
         public GroundSiteFilter ActiveSiteFilter => _siteFilter;
@@ -432,28 +434,22 @@ namespace TacSim.UI
         public bool IsRenewClaimButtonVisible => _renewClaimBtn != null && _renewClaimBtn.gameObject.activeSelf;
         public string RenewClaimButtonLabelSnapshot => _renewClaimBtnLbl != null ? _renewClaimBtnLbl.text : string.Empty;
         public int RenewableClaimCountSnapshot => _renewableClaimCmds.Count;
-        public bool IsRenewClaimArmed => !string.IsNullOrEmpty(_armedRenewClaimsKey) && string.Equals(_armedRenewClaimsKey, _renewClaimsSignature, StringComparison.OrdinalIgnoreCase);
+        public bool IsRenewClaimArmed => _twice.IsArmed(RenewCommands);
+        private string RenewCommands => _renewableClaimCmds.Count > 0 ? string.Join("\n", _renewableClaimCmds) : _renewClaimCmd;
         public bool IsWorkUnworkedClaimButtonVisible => _workClaimBtn != null && _workClaimBtn.gameObject.activeSelf;
         public bool IsWorkUnworkedClaimButtonInteractable => _workClaimBtn != null && _workClaimBtn.gameObject.activeSelf && _workClaimBtn.interactable;
         public string WorkUnworkedClaimLabelSnapshot => _workClaimBtnLbl != null ? _workClaimBtnLbl.text : string.Empty;
         public string WorkUnworkedClaimCommandSnapshot => _workClaimCmd;
         public bool IsReleaseClaimButtonVisible => _releaseClaimBtn != null && _releaseClaimBtn.gameObject.activeSelf;
         public string ReleaseClaimButtonLabelSnapshot => _releaseClaimBtnLbl != null ? _releaseClaimBtnLbl.text : string.Empty;
-        public bool IsReleaseClaimArmed => !string.IsNullOrEmpty(_armedReleaseClaimKey) && string.Equals(_armedReleaseClaimKey, _releaseClaimKey, StringComparison.OrdinalIgnoreCase);
+        public bool IsReleaseClaimArmed => _twice.IsArmed(_releaseClaimCmd, _releaseClaimKey);
 
         private bool DispatchRenewReadyClaims()
         {
             if (_renewableClaimCmds.Count == 0 && string.IsNullOrEmpty(_renewClaimCmd))
                 return false;
             // Review B-85: Require 2-click confirmation before paying/renewing claims.
-            if (!string.Equals(_armedRenewClaimsKey, _renewClaimsSignature, StringComparison.OrdinalIgnoreCase))
-            {
-                _armedRenewClaimsKey = _renewClaimsSignature;
-                RefreshRenewClaimButtonVisuals();
-                return false;
-            }
-            _armedRenewClaimsKey = string.Empty;
-            RefreshRenewClaimButtonVisuals();
+            if (!_twice.Press(RenewCommands, string.Empty, _ => RefreshRenewClaimButtonVisuals())) return false;
             if (_renewableClaimCmds.Count > 0)
             {
                 // Review B-86: Pace multi-claim renewals sequentially on server receipts.
@@ -507,14 +503,7 @@ namespace TacSim.UI
         {
             if (string.IsNullOrEmpty(_releaseClaimKey) || string.IsNullOrEmpty(_releaseClaimCmd))
                 return false;
-            if (!string.Equals(_armedReleaseClaimKey, _releaseClaimKey, StringComparison.OrdinalIgnoreCase))
-            {
-                _armedReleaseClaimKey = _releaseClaimKey;
-                RefreshReleaseClaimButtonVisuals();
-                return false;
-            }
-            _armedReleaseClaimKey = string.Empty;
-            RefreshReleaseClaimButtonVisuals();
+            if (!_twice.Press(_releaseClaimCmd, _releaseClaimKey, _ => RefreshReleaseClaimButtonVisuals())) return false;
             OnCommandRequested?.Invoke(_releaseClaimCmd);
             return true;
         }
@@ -775,7 +764,7 @@ namespace TacSim.UI
             a1.spacing = 6f; a1.childControlWidth = true; a1.childControlHeight = true; a1.childForceExpandWidth = true;
             _planSiteBtn = CreateButton(act1.transform, "Plan (+ship/plan)", new Color(0.14f, 0.46f, 0.58f), DispatchPlanPassage);
             _planSiteLbl = _planSiteBtn.GetComponentInChildren<Text>();
-            _undockSiteBtn = CreateButton(act1.transform, "Undock to Site", new Color(0.14f, 0.56f, 0.36f), DispatchUndockToSite);
+            _undockSiteBtn = CreateButton(act1.transform, "Undock to Site", UndockUncheckedColor, DispatchUndockToSite);
             _undockSiteBg = _undockSiteBtn.GetComponent<Image>();
             _undockSiteLbl = _undockSiteBtn.GetComponentInChildren<Text>();
             _departSiteBtn = CreateButton(act1.transform, "Queue Depart", new Color(0.18f, 0.40f, 0.46f), DispatchQueueDepart);
@@ -1049,10 +1038,8 @@ namespace TacSim.UI
                         {
                             int tankT = Mathf.Max(0, _tradeState.TankTonnes);
                             int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
-                            bool pfOk = tankT > 0 && storesD > 0;
-                            string pfHex = pfOk ? "#55EE99" : "#FFD166";
-                            string pfBadge = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
-                            pfPart = $"  ·  <color={pfHex}><b>{pfBadge}</b> Fuel {tankT}t | Stores {storesD}d</color>";
+                            string pfBadge = TacSimQuestJournal.PreflightTag(tankT > 0 && storesD > 0);
+                            pfPart = $"  ·  <color=#FFD166><b>{pfBadge}</b> Fuel {tankT}t | Stores {storesD}d</color>";
                         }
                         if (planBlocked)
                         {
@@ -1089,7 +1076,7 @@ namespace TacSim.UI
                         }
                         else if (tankT > 0 && storesD > 0)
                         {
-                            extra = $"  ·  <color=#55EE99><b>[PRE-FLIGHT OK]</b> Fuel {tankT}t | Stores {storesD}d</color>";
+                            extra = $"  ·  <color=#FFD166><b>{TacSimQuestJournal.PreflightTag(true)}</b> Fuel {tankT}t | Stores {storesD}d</color>";
                         }
                     }
                     if (TryGetRecommendedQuestSite(out var recSite))
@@ -1161,13 +1148,11 @@ namespace TacSim.UI
             _renewClaimCmd = string.Empty;
             _renewClaimBlock = string.Empty;
             _renewClaimsSignature = string.Empty;
-            _armedRenewClaimsKey = string.Empty;
             _workClaimCmd = string.Empty;
             _releaseClaimKey = string.Empty;
             _releaseClaimSite = string.Empty;
             _releaseClaimBlock = string.Empty;
             _releaseClaimCmd = string.Empty;
-            _armedReleaseClaimKey = string.Empty;
             SetOpen(false);
             RefreshUi();
         }
@@ -1332,6 +1317,7 @@ namespace TacSim.UI
             {
                 // Review B-152 / B-172: Clear pending claim renewal batch when modal closes.
                 BatchQueue.Clear();
+                _twice.Disarm();
                 return;
             }
             OnRefreshGroundChartRequested?.Invoke(ActiveFamily);
@@ -1897,7 +1883,7 @@ namespace TacSim.UI
             {
                 if (_undockSiteBtn != null) _undockSiteBtn.interactable = false;
                 if (_undockSiteLbl != null) _undockSiteLbl.text = departBlocked ? departBlockedLabel : "Undock to Site";
-                if (_undockSiteBg != null) _undockSiteBg.color = departBlocked ? new Color(0.42f, 0.16f, 0.16f) : new Color(0.14f, 0.56f, 0.36f);
+                if (_undockSiteBg != null) _undockSiteBg.color = departBlocked ? new Color(0.42f, 0.16f, 0.16f) : UndockUncheckedColor;
                 if (_departSiteBtn != null) _departSiteBtn.interactable = false;
                 if (_departSiteLbl != null) _departSiteLbl.text = departBlocked ? departBlockedLabel : "Queue Depart";
                 _dossierText.text = CurrentFrame != null && CurrentFrame.Lines.Count > 0
@@ -1975,19 +1961,24 @@ namespace TacSim.UI
             }
             else if (hasShipVitals)
             {
-                int needFuelT = Mathf.Max(1, siteBurnT);
+                // The server may answer with no passage ("no passage from ..."). Then its words stand, and no
+                // burn is known: only an empty tank is a lack.
+                int needFuelT = siteBurnT;
                 int roundTripFuelT = needFuelT * 2;
                 int haveFuelT = _tradeState.TankTonnes;
                 int haveStoresD = _tradeState.StoresCrewDays;
-                bool lowFuel = haveFuelT < needFuelT;
+                bool lowFuel = haveFuelT < Mathf.Max(1, needFuelT);
                 bool lowStores = haveStoresD < 1;
+                string unplanned = hasPassageTel ? string.Empty
+                    : MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(active.Passage) ? "burn not known" : active.Passage);
                 IsSelectedSiteLowSupplies = lowFuel || lowStores;
                 IsSelectedSiteRoundTripShort = !lowFuel && haveFuelT < roundTripFuelT;
                 string vitals = $"Ship: Fuel {haveFuelT}/{_tradeState.TankLimitTonnes}t · Stores {haveStoresD}d · Hold {_tradeState.HoldMassTonnes}/{_tradeState.HoldMassLimitTonnes}t";
                 if (IsSelectedSiteLowSupplies)
                 {
-                    var parts = new List<string>(2);
-                    if (lowFuel) parts.Add($"Low fuel {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)");
+                    var parts = new List<string>(3);
+                    if (!hasPassageTel) parts.Add(unplanned);
+                    if (lowFuel) parts.Add(needFuelT > 0 ? $"Low fuel {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)" : $"Low fuel {haveFuelT}t");
                     if (lowStores) parts.Add("Low stores (0d)");
                     sb.AppendLine($"<color=#FFBB44><b>Check Supplies:</b> {string.Join(" · ", parts)}  |  {vitals}</color>");
                     if (_undockSiteLbl != null) _undockSiteLbl.text = lowFuel ? "Low Fuel — Undock" : "Low Stores — Undock";
@@ -1999,16 +1990,18 @@ namespace TacSim.UI
                     // Review B-97: Server `passage` reports one-way burn at current load; laden return burns more.
                     string rtNote = IsSelectedSiteRoundTripShort
                         ? $" · <color=#FFCC55>Est. Unladen RT Short ({haveFuelT}/{roundTripFuelT}t — +{roundTripFuelT - haveFuelT}t+ to return)</color>"
-                        : $" · 1-Way OK (Est. ~{roundTripFuelT}t+ RT; laden return higher)";
-                    sb.AppendLine($"<color=#66EEAA><b>Ready to Hop:</b> burn {needFuelT}t (1-way){etaNote}{rtNote}  |  {vitals}</color>");
+                        : $" · Est. ~{roundTripFuelT}t+ RT; laden return higher";
+                    string tag = TacSimQuestJournal.PreflightTag(hasPassageTel);
+                    string passage = hasPassageTel ? $"burn {needFuelT}t (1-way){etaNote}{rtNote}" : unplanned;
+                    sb.AppendLine($"<color={TacSimQuestJournal.PreflightColorHex(tag)}><b>{tag}</b> {passage}  |  {vitals}</color>");
                     if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
-                    if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.14f, 0.56f, 0.36f);
+                    if (_undockSiteBg != null) _undockSiteBg.color = UndockUncheckedColor;
                 }
             }
             else
             {
                 if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
-                if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.14f, 0.56f, 0.36f);
+                if (_undockSiteBg != null) _undockSiteBg.color = UndockUncheckedColor;
             }
 
             if (hasQuestMining && !qMineRow.MineDone &&
@@ -2169,13 +2162,7 @@ namespace TacSim.UI
                     _renewClaimCmd = firstRenewable.RenewCommand;
                     _renewClaimBlock = firstRenewable.Block;
                     _renewClaimsSignature = string.Join("|", _renewableClaimCmds);
-                    if (!string.Equals(_armedRenewClaimsKey, _renewClaimsSignature, StringComparison.OrdinalIgnoreCase))
-                        _armedRenewClaimsKey = string.Empty;
                     RefreshRenewClaimButtonVisuals();
-                }
-                else
-                {
-                    _armedRenewClaimsKey = string.Empty;
                 }
             }
             if (_workClaimBtn != null)
@@ -2217,13 +2204,7 @@ namespace TacSim.UI
                     _releaseClaimSite = releaseCandidate.Site;
                     _releaseClaimBlock = releaseCandidate.Block;
                     _releaseClaimCmd = releaseCandidate.ReleaseCommand;
-                    if (!string.Equals(_armedReleaseClaimKey, _releaseClaimKey, StringComparison.OrdinalIgnoreCase))
-                        _armedReleaseClaimKey = string.Empty;
                     RefreshReleaseClaimButtonVisuals();
-                }
-                else
-                {
-                    _armedReleaseClaimKey = string.Empty;
                 }
             }
             _dossierText.text = sb.ToString();

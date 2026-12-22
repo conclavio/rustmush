@@ -1,12 +1,15 @@
 <script lang="ts">
   // WoW-style NPC Quest Dialog & Full Quest Log Modal (Active / Available Here / Completed).
   // Every button dispatches a server-signed `+quest/...` command via `onCmd`.
+  import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     GUIDED_TOUR_KEYS,
     buildGuidedTourRoadmap,
     evaluateCheckpointLiveBadge,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -32,8 +35,9 @@
 
   let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
 
-  let confirmAbandonKey = $state<string | null>(null);
-  let confirmDeclineKey = $state<string | null>(null);
+  const twice = secondPress(() => app);
+  const abandonNames = (title: string): string => `abandons "${title}"`;
+  const declineNames = (title: string): string => `declines "${title}" for good`;
 
   const q = $derived(app.quests);
   const tour = $derived(q.guidedTourProgress);
@@ -101,7 +105,7 @@
     return false;
   }
   const nextOfferRestockNeed = $derived(
-    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.stocked && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
       : null,
   );
@@ -132,8 +136,7 @@
   }
 
   function prefillAndClose(cmd: string): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.closeModals();
     app.focusComposer?.(cmd);
   }
@@ -202,20 +205,17 @@
   );
 
   function selectDialogQuest(key: string): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.dialogQuestKey = key;
   }
 
   function switchLogTab(tab: "active" | "available" | "completed"): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.logTab = tab;
   }
 
   function runAndReset(cmd: string, closeDialog = false, preserveChain = false): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     onCmd(cmd);
     if (closeDialog) {
       q.closeModals(preserveChain);
@@ -234,8 +234,7 @@
   function handleBackdropKey(ev: KeyboardEvent): void {
     if (ev.key === "Escape") {
       ev.stopPropagation();
-      confirmAbandonKey = null;
-      confirmDeclineKey = null;
+      twice.disarm();
       q.closeModals();
     }
   }
@@ -366,6 +365,7 @@
           {/if}
         </div>
 
+        <SecondPressLine {twice} />
         <footer class="qactions">
           <button
             type="button"
@@ -376,23 +376,15 @@
           </button>
           <button type="button" class="btn" onclick={() => q.closeModals()}>Not Now</button>
           {#if !selectedOffer.allowRestart}
-            {#if confirmDeclineKey === selectedOffer.key}
-              <button
-                type="button"
-                class="btn danger"
-                onclick={() => runAndReset(selectedOffer.declineCmd, true)}
-              >
-                Confirm Permanent Decline
-              </button>
-            {:else}
-              <button
-                type="button"
-                class="btn ghost-danger"
-                onclick={() => (confirmDeclineKey = selectedOffer.key)}
-              >
-                Decline Permanently
-              </button>
-            {/if}
+            <button
+              type="button"
+              class="btn {twice.armed(selectedOffer.declineCmd, declineNames(selectedOffer.title)) ? "danger" : "ghost-danger"}"
+              onclick={() => {
+                if (twice.press(selectedOffer.declineCmd, declineNames(selectedOffer.title))) runAndReset(selectedOffer.declineCmd, true);
+              }}
+            >
+              {twice.armed(selectedOffer.declineCmd, declineNames(selectedOffer.title)) ? "Confirm Permanent Decline" : "Decline Permanently"}
+            </button>
           {/if}
         </footer>
       {:else if selectedActive}
@@ -418,7 +410,7 @@
                 liveStowage,
               )}
         {@const activeRestock =
-          activePreflight && !activePreflight.ready && !aboardAshoreBlocked
+          activePreflight && !activePreflight.stocked && !aboardAshoreBlocked
             ? resolveOriginPortRestockNeed([selectedActive], selectedActive.key, liveStowage, currentPort)
             : null}
         <div class="qbody">
@@ -518,30 +510,30 @@
               activeRoute && activeRoute.needStoresD > 0
                 ? activePreflight.provisionsDays >= activeRoute.needStoresD
                 : activePreflight.provisionsOk}
-            {@const activeReady = activePreflight.ready && activeFuelOk && activeProvOk}
-            <div class="prep-strip" class:ready={activeReady} aria-label="quest sailing preflight">
+            {@const activeStocked = activePreflight.stocked && activeFuelOk && activeProvOk}
+            <div class="prep-strip" aria-label="quest sailing preflight">
               <span class="prep-tag">
-                {activeReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                {preflightTag(activeStocked)}
               </span>
-              <span class:ok={activeFuelOk}>
+              <span>
                 {#if activeRoute && activeRoute.needFuelT > 0}
                   {activeFuelOk
-                    ? `✓ Propellant ${activePreflight.propellantTonnes}/${activeRoute.needFuelT}t`
+                    ? `Propellant ${activePreflight.propellantTonnes}/${activeRoute.needFuelT}t`
                     : `✗ Propellant ${activePreflight.propellantTonnes}/${activeRoute.needFuelT}t (+${activeRoute.needFuelT - activePreflight.propellantTonnes}t)`}
                 {:else}
                   {activePreflight.propellantOk
-                    ? `✓ Propellant ${activePreflight.propellantTonnes}t`
+                    ? `Propellant ${activePreflight.propellantTonnes}t`
                     : "✗ Propellant 0t"}
                 {/if}
               </span>
-              <span class:ok={activeProvOk}>
+              <span>
                 {#if activeRoute && activeRoute.needStoresD > 0}
                   {activeProvOk
-                    ? `✓ Provisions ${activePreflight.provisionsDays}/${activeRoute.needStoresD}d`
+                    ? `Provisions ${activePreflight.provisionsDays}/${activeRoute.needStoresD}d`
                     : `✗ Provisions ${activePreflight.provisionsDays}/${activeRoute.needStoresD}d (+${activeRoute.needStoresD - activePreflight.provisionsDays}d)`}
                 {:else}
                   {activePreflight.provisionsOk
-                    ? `✓ Provisions ${activePreflight.provisionsDays}d`
+                    ? `Provisions ${activePreflight.provisionsDays}d`
                     : "✗ Provisions 0d"}
                 {/if}
               </span>
@@ -581,6 +573,7 @@
           {/if}
         </div>
 
+        <SecondPressLine {twice} />
         <footer class="qactions">
           {#if selectedActive.canFinishNow && !activeRecoverRig}
             <button
@@ -628,23 +621,15 @@
           >
             {q.trackedQuest?.key === selectedActive.key ? "Tracked" : "Track Quest"}
           </button>
-          {#if confirmAbandonKey === selectedActive.key}
-            <button
-              type="button"
-              class="btn danger"
-              onclick={() => runAndReset(selectedActive.abandonCmd, true)}
-            >
-              Confirm Abandon
-            </button>
-          {:else}
-            <button
-              type="button"
-              class="btn ghost-danger"
-              onclick={() => (confirmAbandonKey = selectedActive.key)}
-            >
-              Abandon Quest
-            </button>
-          {/if}
+          <button
+            type="button"
+            class="btn {twice.armed(selectedActive.abandonCmd, abandonNames(selectedActive.title)) ? "danger" : "ghost-danger"}"
+            onclick={() => {
+              if (twice.press(selectedActive.abandonCmd, abandonNames(selectedActive.title))) runAndReset(selectedActive.abandonCmd, true);
+            }}
+          >
+            {twice.armed(selectedActive.abandonCmd, abandonNames(selectedActive.title)) ? "Confirm Abandon" : "Abandon Quest"}
+          </button>
         </footer>
       {:else}
         <div class="qbody">
@@ -656,6 +641,7 @@
             {/if}
           </p>
         </div>
+        <SecondPressLine {twice} />
         <footer class="qactions">
           <button type="button" class="btn" onclick={() => q.openLog()}>Open Quest Log</button>
           <button type="button" class="btn" onclick={() => q.closeModals()}>Close</button>
@@ -774,6 +760,7 @@
         </button>
       </div>
 
+      <SecondPressLine {twice} />
       <div class="qbody">
         {#if q.logTab === "active"}
           {#if q.active.length === 0}
@@ -795,12 +782,11 @@
                 {#if nextOfferPreflight && nextOfferDest}
                   <div
                     class="hold-box"
-                    class:ready={nextOfferPreflight.ready}
                     aria-label="next guided sailing preflight"
                   >
-                    <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
-                    {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
-                    {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                    <strong>{preflightTag(nextOfferPreflight.stocked)}</strong>
+                    {nextOfferPreflight.propellantOk ? "" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
+                    {nextOfferPreflight.provisionsOk ? "" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
                   </div>
                 {/if}
                 {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked) || q.available.length > 0}
@@ -912,7 +898,7 @@
                       liveStowage,
                     )}
               {@const itemRestock =
-                itemPreflight && !itemPreflight.ready && !aboardAshoreBlocked
+                itemPreflight && !itemPreflight.stocked && !aboardAshoreBlocked
                   ? resolveOriginPortRestockNeed([item], item.key, liveStowage, currentPort)
                   : null}
               <article class="qcard" class:tracked={q.trackedQuest?.key === item.key}>
@@ -998,30 +984,30 @@
                     itemRoute && itemRoute.needStoresD > 0
                       ? itemPreflight.provisionsDays >= itemRoute.needStoresD
                       : itemPreflight.provisionsOk}
-                  {@const itemReady = itemPreflight.ready && itemFuelOk && itemProvOk}
-                  <div class="prep-strip" class:ready={itemReady} aria-label="quest sailing preflight">
+                  {@const itemStocked = itemPreflight.stocked && itemFuelOk && itemProvOk}
+                  <div class="prep-strip" aria-label="quest sailing preflight">
                     <span class="prep-tag">
-                      {itemReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                      {preflightTag(itemStocked)}
                     </span>
-                    <span class:ok={itemFuelOk}>
+                    <span>
                       {#if itemRoute && itemRoute.needFuelT > 0}
                         {itemFuelOk
-                          ? `✓ Propellant ${itemPreflight.propellantTonnes}/${itemRoute.needFuelT}t`
+                          ? `Propellant ${itemPreflight.propellantTonnes}/${itemRoute.needFuelT}t`
                           : `✗ Propellant ${itemPreflight.propellantTonnes}/${itemRoute.needFuelT}t (+${itemRoute.needFuelT - itemPreflight.propellantTonnes}t)`}
                       {:else}
                         {itemPreflight.propellantOk
-                          ? `✓ Propellant ${itemPreflight.propellantTonnes}t`
+                          ? `Propellant ${itemPreflight.propellantTonnes}t`
                           : "✗ Propellant 0t"}
                       {/if}
                     </span>
-                    <span class:ok={itemProvOk}>
+                    <span>
                       {#if itemRoute && itemRoute.needStoresD > 0}
                         {itemProvOk
-                          ? `✓ Provisions ${itemPreflight.provisionsDays}/${itemRoute.needStoresD}d`
+                          ? `Provisions ${itemPreflight.provisionsDays}/${itemRoute.needStoresD}d`
                           : `✗ Provisions ${itemPreflight.provisionsDays}/${itemRoute.needStoresD}d (+${itemRoute.needStoresD - itemPreflight.provisionsDays}d)`}
                       {:else}
                         {itemPreflight.provisionsOk
-                          ? `✓ Provisions ${itemPreflight.provisionsDays}d`
+                          ? `Provisions ${itemPreflight.provisionsDays}d`
                           : "✗ Provisions 0d"}
                       {/if}
                     </span>
@@ -1057,11 +1043,15 @@
                   <button type="button" class="btn sm" onclick={() => q.track(item.key)}>
                     {q.trackedQuest?.key === item.key ? "Tracked" : "Track"}
                   </button>
-                  {#if confirmAbandonKey === item.key}
-                    <button type="button" class="btn sm danger" onclick={() => runAndReset(item.abandonCmd, false)}>Confirm Abandon</button>
-                  {:else}
-                    <button type="button" class="btn sm ghost-danger" onclick={() => (confirmAbandonKey = item.key)}>Abandon</button>
-                  {/if}
+                  <button
+                    type="button"
+                    class="btn sm {twice.armed(item.abandonCmd, abandonNames(item.title)) ? "danger" : "ghost-danger"}"
+                    onclick={() => {
+                      if (twice.press(item.abandonCmd, abandonNames(item.title))) runAndReset(item.abandonCmd, false);
+                    }}
+                  >
+                    {twice.armed(item.abandonCmd, abandonNames(item.title)) ? "Confirm Abandon" : "Abandon"}
+                  </button>
                 </div>
               </article>
             {/each}
@@ -1091,23 +1081,15 @@
                   <button type="button" class="btn sm primary" onclick={() => runAndReset(offer.acceptCmd, false)}>Accept</button>
                   <button type="button" class="btn sm" onclick={() => q.openQuestDialog(offer.key)}>Read Full Offer</button>
                   {#if !offer.allowRestart && offer.declineCmd}
-                    {#if confirmDeclineKey === offer.key}
-                      <button
-                        type="button"
-                        class="btn sm danger"
-                        onclick={() => runAndReset(offer.declineCmd, false)}
-                      >
-                        Confirm Permanent Decline
-                      </button>
-                    {:else}
-                      <button
-                        type="button"
-                        class="btn sm ghost-danger"
-                        onclick={() => (confirmDeclineKey = offer.key)}
-                      >
-                        Decline Permanently
-                      </button>
-                    {/if}
+                    <button
+                      type="button"
+                      class="btn sm {twice.armed(offer.declineCmd, declineNames(offer.title)) ? "danger" : "ghost-danger"}"
+                      onclick={() => {
+                        if (twice.press(offer.declineCmd, declineNames(offer.title))) runAndReset(offer.declineCmd, false);
+                      }}
+                    >
+                      {twice.armed(offer.declineCmd, declineNames(offer.title)) ? "Confirm Permanent Decline" : "Decline Permanently"}
+                    </button>
                   {/if}
                 </div>
               </article>
@@ -1143,12 +1125,11 @@
               {#if nextOfferPreflight && nextOfferDest}
                 <div
                   class="hold-box"
-                  class:ready={nextOfferPreflight.ready}
                   aria-label="next guided sailing preflight"
                 >
-                  <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
-                  {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
-                  {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                  <strong>{preflightTag(nextOfferPreflight.stocked)}</strong>
+                  {nextOfferPreflight.propellantOk ? "" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
+                  {nextOfferPreflight.provisionsOk ? "" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
                 </div>
               {/if}
               {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked) || q.available.length > 0}

@@ -11,6 +11,7 @@ namespace UnityEngine
         public class EventSystem : UIBehaviour
         {
             public static EventSystem current { get; set; }
+            public bool sendNavigationEvents { get; set; } = true;
             public GameObject currentSelectedGameObject { get; set; }
             public bool IsPointerOverGameObject() => false;
             public void SetSelectedGameObject(GameObject selected) => currentSelectedGameObject = selected;
@@ -224,6 +225,7 @@ namespace UnityEngine
             public Scrollbar verticalScrollbar { get; set; }
             public ScrollbarVisibility verticalScrollbarVisibility { get; set; }
             public float verticalScrollbarSpacing { get; set; }
+            public UnityEvent<Vector2> onValueChanged { get; } = new UnityEvent<Vector2>();
         }
 
         public class Mask : EventSystems.UIBehaviour { public bool showMaskGraphic { get; set; } }

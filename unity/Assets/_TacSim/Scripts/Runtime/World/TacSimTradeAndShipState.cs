@@ -206,21 +206,45 @@ namespace TacSim.World
             @"(\d[\d,]*\.\d{2}\s*cr|\d[\d,]*\s*cr)\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        // The server's own lines on a hull, each from its first word to its last (`tacsim/src/port/ship.rs`,
+        // `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
+        // A hull's name is as the Registry admits it (`port/coop.rs`, `name_shape_ok`).
+        private const string HullName = @"(?<hull>[A-Za-z][A-Za-z0-9 '.-]{0,31})";
+        // A port's name, or a cluster's with its id: `Ceres Halo (ceres_halo)` (`voyage.rs`, `venue_name`).
+        private const string Destination = @"[^.,;()]+(?: \([a-z0-9_.]+\))?";
+        private const string Departs = @"(?:; departs \d\d:\d\d UTC \(in [^()]+\))?\.\r?$";
+
         private static readonly Regex ShipUnderWayRegex = new Regex(
-            @"under way for\s+([^,;]+?),\s*leg\s+(\d+)\s+of\s+(\d+);\s*arrives in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^\.]+))?",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            "^" + HullName + @" \([^()]+\): under way for (" + Destination + @"), leg (\d+) of (\d+); arrives in ([0-9.]+) IC days(?:, about ([^.]+))?\.\r?$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
         private static readonly Regex ClearanceGrantedUnderWayRegex = new Regex(
-            @"is under way for\s+([^,;]+?),\s*arrival in\s+([0-9.]+)\s+IC\s+days",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            @"^Clearance granted\. .+ crew-days committed; the " + HullName + @" is under way for (" + Destination + @"), arrival in ([0-9.]+) IC days\.\r?$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
         private static readonly Regex ShipClearedRegex = new Regex(
-            @"(?:^|[:,]\s+|\bis\s+)cleared for\s+([^;\.]+?)(?:\.|;|$)",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            "^(?:" + HullName + @" \([^()]+\): |Aboard the " + HullName + @" \([^()]+\), |The " + HullName +
+            @" is )cleared for (" + Destination + @")(?:; the lock is sealing|; nothing leaves the bay)?\.\r?$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
-        private static readonly Regex ShipDockedOrSettledRegex = new Regex(
-            @"(?:\bdocked\s+at\s+|\bdocks\s+at\s+|:\s*docked\s+|\bsettled(?:\s+on\s+the\s+pad)?\s+at\s+)",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex ShipAtPortRegex = new Regex(
+            "^(?:" + HullName + @" docks at (?<port>[^.,;()]+)\.\r?$" +
+            @"|\d\d:\d\d UTC " + HullName + @" (?:docked|settled on the pad) at (?<port>[^.,;()]+)[^.;()]*\." +
+            "|" + HullName + @" \([^()]+\): (?:docked|settled on the pad at) (?<port>[^.,;()]+)[^.;()]*" + Departs +
+            "|Aboard the " + HullName + @" \([^()]+\), (?:docked|settled on the pad) at (?<port>[^.,;()]+)" + Departs + ")",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
+        /// <summary>Whether this is the server's own word that the hull stands at a port or on a pad.</summary>
+        public static bool IsHullAtPortLine(string line, string ownHull = "") =>
+            line != null && IsOfHull(ShipAtPortRegex.Match(line), ownHull);
+
+        /// <summary>
+        /// Whether the line matched and names this hull. A player may own several, and `+ship` lists them all.
+        /// With no name known, any hull will do.
+        /// </summary>
+        private static bool IsOfHull(Match match, string ownHull) =>
+            match.Success && (string.IsNullOrEmpty(ownHull) ||
+                string.Equals(match.Groups["hull"].Value, ownHull, StringComparison.OrdinalIgnoreCase));
 
         private static readonly Regex OrbitalPingHeaderRegex = new Regex(
             @"^Prospecting\s+ping\s+in\s+(.+?)\s*\((Core|Frontier)\s+zone\):?$",
@@ -329,6 +353,8 @@ namespace TacSim.World
         public bool HasMarketBulletin => BulletinByGood.Count > 0;
         public List<string> SailingOrderLines { get; } = new List<string>();
         public List<string> SailingPlanMetaLines { get; } = new List<string>();
+        /// <summary>Whether the server has shown the plan, or its absence, since login.</summary>
+        public bool SailingPlanRead { get; private set; }
         public List<string> CoopStatementLines { get; } = new List<string>();
         public List<string> AccountStandingLines { get; } = new List<string>();
         public List<string> PilotConditionLines { get; } = new List<string>();
@@ -5739,6 +5765,7 @@ namespace TacSim.World
             BulletinCadence = "daily";
             SailingOrderLines.Clear();
             SailingPlanMetaLines.Clear();
+            SailingPlanRead = false;
             CoopStatementLines.Clear();
             AccountStandingLines.Clear();
             PilotConditionLines.Clear();
@@ -6854,7 +6881,7 @@ namespace TacSim.World
             }
 
             Match uwm = ShipUnderWayRegex.Match(line);
-            if (uwm.Success)
+            if (IsOfHull(uwm, ShipHullName))
             {
                 IsVoyageUnderWay = true;
                 IsVoyageDeparting = false;
@@ -6868,7 +6895,7 @@ namespace TacSim.World
                     : $"→ {VoyageDestination} (leg {VoyageLeg}/{VoyageTotalLegs}) · ETA {VoyageEtaIcDays}d (~{VoyageEtaUtc})";
                 mutated = true;
             }
-            else if (ClearanceGrantedUnderWayRegex.IsMatch(line))
+            else if (IsOfHull(ClearanceGrantedUnderWayRegex.Match(line), ShipHullName))
             {
                 Match cgm = ClearanceGrantedUnderWayRegex.Match(line);
                 IsVoyageUnderWay = true;
@@ -6882,10 +6909,7 @@ namespace TacSim.World
                 if (!followUpCommands.Contains("ui:refresh_trade"))
                     followUpCommands.Add("ui:refresh_trade");
             }
-            else if (ShipClearedRegex.IsMatch(line) &&
-                     line.IndexOf("cleared for ", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                     line.IndexOf("cannot be cleared", StringComparison.OrdinalIgnoreCase) < 0 &&
-                     line.IndexOf("not cleared", StringComparison.OrdinalIgnoreCase) < 0)
+            else if (IsOfHull(ShipClearedRegex.Match(line), ShipHullName))
             {
                 Match cm2 = ShipClearedRegex.Match(line);
                 if (cm2.Success)
@@ -6901,30 +6925,11 @@ namespace TacSim.World
                     mutated = true;
                 }
             }
-            else if (ShipDockedOrSettledRegex.IsMatch(line) && HasActiveVoyage)
+            else if (HasActiveVoyage && IsHullAtPortLine(line, ShipHullName))
             {
                 if (line.IndexOf("settled", StringComparison.OrdinalIgnoreCase) < 0)
                 {
-                    string prevDest = VoyageDestination;
-                    string rawPort = string.Empty;
-                    int atIdx = line.IndexOf(" at ", StringComparison.OrdinalIgnoreCase);
-                    if (atIdx >= 0)
-                    {
-                        rawPort = line.Substring(atIdx + 4).Trim().TrimEnd('.');
-                    }
-                    else
-                    {
-                        int dockedIdx = line.IndexOf(": docked ", StringComparison.OrdinalIgnoreCase);
-                        if (dockedIdx >= 0)
-                            rawPort = line.Substring(dockedIdx + 9).Trim().TrimEnd('.');
-                    }
-                    if (string.IsNullOrEmpty(rawPort))
-                        rawPort = prevDest;
-                    int commaIdx = rawPort.IndexOf(',');
-                    if (commaIdx > 0) rawPort = rawPort.Substring(0, commaIdx).Trim();
-                    int parenIdx = rawPort.IndexOf('(');
-                    if (parenIdx > 0) rawPort = rawPort.Substring(0, parenIdx).Trim();
-                    RecentArrivalPort = FormatArrivalPortDisplayName(string.IsNullOrEmpty(rawPort) ? prevDest : rawPort);
+                    RecentArrivalPort = FormatArrivalPortDisplayName(ShipAtPortRegex.Match(line).Groups["port"].Value.Trim());
                 }
                 ClearVoyageState();
                 mutated = true;
@@ -7039,6 +7044,8 @@ namespace TacSim.World
                     SailingOrderLines.Clear();
                     SailingPlanMetaLines.Clear();
                     SailingPlanMetaLines.Add(line);
+                    // The other header lists only what is left of the plan from one order on.
+                    if (line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0) SailingPlanRead = true;
                     consumedShipAndSailing = true;
                     mutated = true;
                 }
@@ -7074,6 +7081,7 @@ namespace TacSim.World
                 {
                     SailingOrderLines.Clear();
                     SailingPlanMetaLines.Clear();
+                    SailingPlanRead = true;
                     consumedShipAndSailing = true;
                     mutated = true;
                 }

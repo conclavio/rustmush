@@ -6,8 +6,7 @@ import type { CatalogData, PackSummary } from "./store";
 
 export type NpcRoleFilter = "all" | "station" | "crew" | "passenger" | "lore";
 
-export const CREW_DUTIES = ["mining", "combat", "recovery"] as const;
-export type CrewDuty = (typeof CREW_DUTIES)[number];
+export const CREW_DUTIES: readonly string[] = ["mining", "combat", "recovery", "technician"];
 
 export const NPC_BOUNDS = {
   maxNameBytes: 64,
@@ -32,9 +31,10 @@ export interface CrewTermsModel {
   schema: 1;
   npc: string;
   port: string;
-  duties: CrewDuty[];
+  /** As the file has them: a duty that is not in `CREW_DUTIES` stays until the author removes it. */
+  duties: string[];
+  /** The game has no such term and nothing writes it. `cast-pack-audit.ts` still reads it. */
   fee_minor: number;
-  daily_wage_minor: number;
   entryKey?: string;
   entryKind?: "crew_offer" | "crew_for_hire";
   mission_scope?: string;
@@ -44,14 +44,30 @@ export interface PassengerTermsModel {
   npc: string;
   origin: string;
   destination: string;
-  fare_minor: number;
-  opening_fare_minor?: number;
-  max_fare_minor?: number;
-  funding_minor?: number;
+  opening_fare_minor: number;
+  max_fare_minor: number;
+  funding_minor: number;
+  /** The game has no such term and nothing writes it. `cast-pack-audit.ts` still reads it. */
   deadline_days: number;
-  opening: string;
-  settled: string;
   entryKey?: string;
+}
+
+/** The terms of a new crew hire. The port is a venue word, as the server matches it. */
+export function newCrewTerms(npc: string): CrewTermsModel {
+  return { schema: 1, npc, port: "ceres", duties: ["recovery"], fee_minor: 0 };
+}
+
+/** The terms of a new passenger. The ports are venue words, as the server matches them. */
+export function newPassengerTerms(npc: string): PassengerTermsModel {
+  return {
+    npc,
+    origin: "ceres",
+    destination: "stickney",
+    opening_fare_minor: 45_000,
+    max_fare_minor: 45_000,
+    funding_minor: 45_000,
+    deadline_days: 1,
+  };
 }
 
 export interface NpcEditorModel {
@@ -91,36 +107,55 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-/**
- * Write the pins of every pack in `needed` over the pins `keep` holds on to. A pin that the document
- * has already stands; a new one takes the catalog's version, which is the repository's. The live world
- * may be ahead of it with a trial, which is in no file. The server raises a pin that is too old when it
- * checks the pack, so an unknown pack starts at 1.
- */
-export function writeRequiredPins(
-  manifest: Record<string, unknown>,
-  needed: ReadonlySet<string>,
-  packs: readonly PackSummary[] = [],
-  keep: (packId: string) => boolean = () => false,
-): void {
-  const pins = new Map<string, number>();
-  if (Array.isArray(manifest.requires)) {
-    for (const raw of manifest.requires) {
-      const pin = asRecord(raw);
-      const version = finiteNum(pin.version);
-      if (typeof pin.id === "string" && version !== null && (needed.has(pin.id) || keep(pin.id))) {
-        pins.set(pin.id, version);
-      }
+/** Every pack that the people and quests of `entries` name. */
+function neededPacks(entries: Record<string, unknown>): Set<string> {
+  const needed = new Set<string>();
+  const need = (id: unknown): void => {
+    if (typeof id === "string" && id.trim()) needed.add(id.trim());
+  };
+  for (const raw of Object.values(entries)) {
+    const entry = asRecord(raw);
+    const def = asRecord(entry.def);
+    if (entry.kind === "npc") need(def.room_pack);
+    if (entry.kind !== "quest") continue;
+    need(def.npc_pack);
+    need(def.turn_in_npc_pack);
+    const quest = asRecord(asRecord(def.prerequisite).completed).quest;
+    if (typeof quest === "string" && quest.includes("/")) need(quest.split("/")[0]);
+    for (const step of Array.isArray(def.checkpoints) ? def.checkpoints : []) {
+      need(asRecord(step).room_pack);
+      need(asRecord(asRecord(step).objective).npc_pack);
     }
   }
-  for (const id of needed) {
-    if (pins.has(id)) continue;
-    const pack = packs.find((p) => p.id === id);
-    pins.set(id, pack?.version ?? 1);
+  return needed;
+}
+
+/**
+ * Bring `requires` in `doc` in step with an edit of its entries: a pack that they name now is added,
+ * and one that only the text before the edit named goes. Every other pin stays as the author wrote it.
+ * A new pin takes the catalog's version, which is the repository's. The live world may be ahead of it
+ * with a trial, which is in no file. The server raises a pin that is too old when it checks the pack, so
+ * an unknown pack starts at 1.
+ */
+export function reconcileRequires(
+  doc: Record<string, unknown>,
+  before: JsonValue,
+  packs: readonly PackSummary[] = [],
+): void {
+  const manifest = asRecord(doc.manifest);
+  doc.manifest = manifest;
+  const needed = neededPacks(asRecord(doc.entries));
+  const neededBefore = neededPacks(asRecord(asRecord(before).entries));
+  const pins = (Array.isArray(manifest.requires) ? manifest.requires : []).filter((pin) => {
+    const id = asRecord(pin).id as string;
+    return needed.has(id) || !neededBefore.has(id);
+  });
+  for (const id of [...needed].sort()) {
+    if (id !== manifest.id && !pins.some((pin) => asRecord(pin).id === id)) {
+      pins.push({ id, version: packs.find((pack) => pack.id === id)?.version ?? 1 });
+    }
   }
-  manifest.requires = Array.from(pins.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, version]) => ({ id, version }));
+  manifest.requires = pins;
 }
 
 function asRecord(val: unknown): Record<string, unknown> {
@@ -135,6 +170,44 @@ function asStringArray(val: unknown): string[] {
 
 function finiteNum(val: unknown): number | null {
   return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
+/**
+ * Write the edit from `before` to `after` into `stored`, which is what the file holds. A field that
+ * the editor does not know stays as it is, and so does a default that the author left out. A value
+ * that the editor could not read as it stands (`before` differs from it) gives way to `after`.
+ */
+export function mergeEdit(stored: unknown, before: unknown, after: unknown): unknown {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  if (Array.isArray(stored) && Array.isArray(before) && Array.isArray(after)) {
+    if (stored.length !== before.length) return same(before, after) ? stored : after;
+    const free = before.map((_, i) => i);
+    return after.map((item, i) => {
+      const id = asRecord(item).id;
+      let at = free.findIndex((j) => same(before[j], item));
+      if (at < 0 && id !== undefined) at = free.findIndex((j) => asRecord(before[j]).id === id);
+      if (at < 0 && before.length === after.length) at = free.indexOf(i);
+      if (at < 0) return item;
+      const [from] = free.splice(at, 1);
+      return mergeEdit(stored[from!], before[from!], item);
+    });
+  }
+  const isObject = (v: unknown): boolean => v !== null && typeof v === "object" && !Array.isArray(v);
+  if (isObject(stored) && isObject(after)) {
+    const old = asRecord(before);
+    const next = asRecord(after);
+    // Another kind of entry or objective has other fields, so nothing of the old one stays.
+    if (asRecord(stored).kind !== next.kind) return after;
+    const out = { ...asRecord(stored) };
+    for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
+      const value = mergeEdit(out[key], old[key], next[key]);
+      if (value === undefined) delete out[key];
+      else out[key] = value;
+    }
+    return out;
+  }
+  const read = stored === undefined || before === undefined || same(stored, before);
+  return read && same(before, after) ? stored : after;
 }
 
 function parseLoreArray(val: unknown): LoreFactItem[] {
@@ -174,16 +247,11 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
         kind === "crew_offer" && def.terms && typeof def.terms === "object"
           ? asRecord(def.terms)
           : def;
-      const rawDuties = asStringArray(terms.duties).filter((d): d is CrewDuty =>
-        (CREW_DUTIES as readonly string[]).includes(d),
-      );
       crewByNpc.set(def.npc, {
-        schema: 1,
-        npc: def.npc,
+        ...newCrewTerms(def.npc),
         port: typeof terms.port === "string" ? terms.port : "ceres",
-        duties: rawDuties.length > 0 ? rawDuties : ["recovery"],
-        fee_minor: finiteNum(terms.fee_minor) ?? 50_000,
-        daily_wage_minor: finiteNum(terms.daily_wage_minor) ?? 2_500,
+        duties: asStringArray(terms.duties),
+        fee_minor: finiteNum(terms.fee_minor) ?? 0,
         entryKey,
         entryKind: kind === "crew_offer" ? "crew_offer" : "crew_for_hire",
         mission_scope:
@@ -192,21 +260,18 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
             : undefined,
       });
     } else if (kind === "passenger" && typeof def.npc === "string") {
-      const openingFare = finiteNum(def.opening_fare_minor) ?? undefined;
-      const maxFare = finiteNum(def.max_fare_minor) ?? undefined;
-      const funding = finiteNum(def.funding_minor) ?? undefined;
+      // Older packs of the studio hold one `fare_minor`, which the server refuses.
+      const openingFare = finiteNum(def.opening_fare_minor) ?? finiteNum(def.fare_minor) ?? 0;
+      const maxFare = finiteNum(def.max_fare_minor) ?? openingFare;
       passengerByNpc.set(def.npc, {
-        npc: def.npc,
+        ...newPassengerTerms(def.npc),
         origin: typeof def.origin === "string" ? def.origin : "ceres",
         destination:
           typeof def.destination === "string" ? def.destination : "stickney",
-        fare_minor: finiteNum(def.fare_minor) ?? openingFare ?? 40_000,
         opening_fare_minor: openingFare,
         max_fare_minor: maxFare,
-        funding_minor: funding,
-        deadline_days: finiteNum(def.deadline_days) ?? 14,
-        opening: typeof def.opening === "string" ? def.opening : "",
-        settled: typeof def.settled === "string" ? def.settled : "",
+        funding_minor: finiteNum(def.funding_minor) ?? maxFare,
+        deadline_days: finiteNum(def.deadline_days) ?? 1,
         entryKey,
       });
     }
@@ -339,16 +404,18 @@ export function relocateNpcToPort(
   return next;
 }
 
-/** Write an updated `NpcEditorModel` back into the pack JSON document and reconcile `manifest.requires`. */
-export function applyNpcModelToDoc(
-  doc: JsonValue,
-  model: NpcEditorModel,
-  packs: readonly PackSummary[] = [],
-): JsonValue {
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(clone.entries);
-  clone.entries = entries;
+function renderLoreFact(l: LoreFactItem): Record<string, unknown> {
+  const item: Record<string, unknown> = { fact: l.fact, subject: l.subject, tier: l.tier };
+  if (l.source.trim()) item.source = l.source;
+  return item;
+}
 
+function renderLorePoolEntry(pool: LorePoolEditorModel): Record<string, unknown> {
+  return { def: { entries: pool.entries.map(renderLoreFact), tag: pool.tag }, kind: "lore" };
+}
+
+/** The `npc` entry that a model stands for. */
+function renderNpcEntry(model: NpcEditorModel): Record<string, unknown> {
   const profile: Record<string, unknown> = {};
   if (model.background.trim()) profile.background = model.background;
   if (model.commandRefs.length > 0) profile.command_refs = model.commandRefs;
@@ -371,107 +438,93 @@ export function applyNpcModelToDoc(
     room_pack: model.roomPack,
     tier: model.tier,
   };
-  if (model.lore.length > 0) {
-    npcDef.lore = model.lore.map((l) => {
-      const item: Record<string, unknown> = {
-        fact: l.fact,
-        subject: l.subject,
-        tier: l.tier,
-      };
-      if (l.source.trim()) item.source = l.source;
-      return item;
-    });
-  }
+  if (model.lore.length > 0) npcDef.lore = model.lore.map(renderLoreFact);
   if (model.tags.length > 0) {
     npcDef.tags = model.tags;
   }
 
-  entries[model.entryId] = {
-    def: npcDef,
-    kind: "npc",
-  };
+  return { def: npcDef, kind: "npc" };
+}
 
-  const crewKey = model.crewTerms?.entryKey ?? `crew.${model.slug}`;
-  const passengerKey =
-    model.passengerTerms?.entryKey ?? `passenger.${model.slug}`;
+/**
+ * The `crew_offer` or `passenger` entry that a model stands for. Rust refuses every other field
+ * (`detachment/crew/content.rs`, `port/passenger/content.rs`).
+ */
+function renderTermsEntry(model: NpcEditorModel): Record<string, unknown> | undefined {
   if (model.role === "crew" && model.crewTerms) {
-    delete entries[passengerKey];
-    delete entries[`passenger.${model.slug}`];
-    delete entries[`crew_for_hire.${model.slug}`];
-    // Rust loader (`tacsim/src/detachment/crew/content.rs:17-29`) only accepts `kind: "crew_offer"`
-    // with `{ npc, terms: { schema: 1, port, mission_scope, duties } }`.
-    entries[crewKey] = {
+    return {
       def: {
         npc: model.entryId,
         terms: {
-          duties: model.crewTerms.duties.length > 0 ? model.crewTerms.duties : ["recovery"],
-          mission_scope:
-            model.crewTerms.mission_scope ?? "subordinate_operator",
+          duties: model.crewTerms.duties,
+          mission_scope: model.crewTerms.mission_scope ?? "subordinate_operator",
           port: model.crewTerms.port || "ceres",
           schema: 1,
         },
       },
       kind: "crew_offer",
     };
-  } else if (model.role === "passenger" && model.passengerTerms) {
-    delete entries[crewKey];
-    delete entries[`crew_for_hire.${model.slug}`];
-    delete entries[`crew.${model.slug}`];
-    // Rust loader (`tacsim/src/port/passenger/content.rs:32-41`) uses `#[serde(deny_unknown_fields)]`
-    // and accepts only `{ npc, origin, destination, opening_fare_minor, max_fare_minor, funding_minor }`.
-    const openingFare = Math.max(
-      1,
-      Math.round(model.passengerTerms.opening_fare_minor ?? model.passengerTerms.fare_minor ?? 30_000),
-    );
-    const maxFare = Math.max(
-      openingFare,
-      Math.round(model.passengerTerms.max_fare_minor ?? openingFare),
-    );
-    const funding = Math.max(
-      maxFare,
-      Math.round(model.passengerTerms.funding_minor ?? maxFare),
-    );
-    const pDef: Record<string, unknown> = {
-      destination: model.passengerTerms.destination || "stickney",
-      funding_minor: funding,
-      max_fare_minor: maxFare,
-      npc: model.entryId,
-      opening_fare_minor: openingFare,
-      origin: model.passengerTerms.origin || "ceres",
-    };
-    entries[passengerKey] = {
-      def: pDef,
+  }
+  if (model.role === "passenger" && model.passengerTerms) {
+    const terms = model.passengerTerms;
+    const openingFare = Math.max(1, Math.round(terms.opening_fare_minor));
+    const maxFare = Math.max(openingFare, Math.round(terms.max_fare_minor));
+    return {
+      def: {
+        destination: terms.destination || "stickney",
+        funding_minor: Math.max(maxFare, Math.round(terms.funding_minor)),
+        max_fare_minor: maxFare,
+        npc: model.entryId,
+        opening_fare_minor: openingFare,
+        origin: terms.origin || "ceres",
+      },
       kind: "passenger",
     };
-  } else {
-    delete entries[crewKey];
-    delete entries[`crew_for_hire.${model.slug}`];
-    delete entries[`crew.${model.slug}`];
-    delete entries[passengerKey];
-    delete entries[`passenger.${model.slug}`];
   }
+  return undefined;
+}
 
-  // Reconcile manifest.requires for every npc's room_pack in the pack
-  const manifest = asRecord(clone.manifest);
-  clone.manifest = manifest;
-  const selfPackId = typeof manifest.id === "string" ? manifest.id.trim() : "";
-  const needed = new Set<string>();
-  for (const raw of Object.values(entries)) {
-    const e = asRecord(raw);
-    if (e.kind === "npc") {
-      const d = asRecord(e.def);
-      if (typeof d.room_pack === "string" && d.room_pack.trim() && d.room_pack.trim() !== selfPackId) {
-        needed.add(d.room_pack.trim());
-      }
-    }
-  }
-  writeRequiredPins(
-    manifest,
-    needed,
-    packs,
-    (id) => id !== selfPackId && !id.startsWith("neighborhood."),
+/** Write an updated `NpcEditorModel` back into the pack JSON document and reconcile `manifest.requires`. */
+export function applyNpcModelToDoc(
+  doc: JsonValue,
+  model: NpcEditorModel,
+  packs: readonly PackSummary[] = [],
+): JsonValue {
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  clone.entries = entries;
+  const before = extractNpcModels(doc).find((n) => n.entryId === model.entryId);
+
+  entries[model.entryId] = mergeEdit(
+    entries[model.entryId],
+    before && renderNpcEntry(before),
+    renderNpcEntry(model),
   );
 
+  const crewKey = model.crewTerms?.entryKey ?? `crew.${model.slug}`;
+  const passengerKey =
+    model.passengerTerms?.entryKey ?? `passenger.${model.slug}`;
+  const terms = renderTermsEntry(model);
+  const termsKey = terms && (model.role === "crew" ? crewKey : passengerKey);
+  for (const key of [
+    crewKey,
+    `crew.${model.slug}`,
+    `crew_for_hire.${model.slug}`,
+    passengerKey,
+    `passenger.${model.slug}`,
+  ]) {
+    if (key !== termsKey) delete entries[key];
+  }
+  if (termsKey) {
+    const stored = entries[termsKey];
+    const refused =
+      model.role === "passenger" && asRecord(asRecord(stored).def).opening_fare_minor === undefined;
+    entries[termsKey] = refused
+      ? terms
+      : mergeEdit(stored, before && renderTermsEntry(before), terms);
+  }
+
+  reconcileRequires(clone, doc, packs);
   return clone as JsonValue;
 }
 
@@ -483,125 +536,93 @@ export function applyLorePoolToDoc(
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = asRecord(clone.entries);
   clone.entries = entries;
-  entries[pool.entryId] = {
-    def: {
-      entries: pool.entries.map((l) => {
-        const item: Record<string, unknown> = {
-          fact: l.fact,
-          subject: l.subject,
-          tier: l.tier,
-        };
-        if (l.source.trim()) item.source = l.source;
-        return item;
-      }),
-      tag: pool.tag,
-    },
-    kind: "lore",
-  };
+  const before = extractLorePools(doc).find((p) => p.entryId === pool.entryId);
+  entries[pool.entryId] = mergeEdit(
+    entries[pool.entryId],
+    before && renderLorePoolEntry(before),
+    renderLorePoolEntry(pool),
+  );
   return clone as JsonValue;
 }
 
-/** Merge an LLM Assist `patch` response into an `NpcEditorModel` (`scope: "full"` or single field). */
+const ASSIST_TEXTS = { persona: "persona", background: "background", speech_style: "speechStyle" } as const;
+const ASSIST_LISTS = {
+  goals: "goals",
+  knows: "knows",
+  does_not_know: "doesNotKnow",
+  fallback: "fallback",
+  watch: "watch",
+} as const;
+
+/**
+ * Merge an LLM Assist `patch` response into an `NpcEditorModel` (`scope: "full"` or a single field).
+ * The server puts one field at the top of the patch, and the prose of a full draft under `profile`.
+ * Returns `model` itself when the patch holds nothing that it takes. A crew hand without `crewTerms`
+ * is a new one and takes the duties of the draft, and any other keeps the duties that they have.
+ */
 export function applyAssistPatchToNpc(
   model: NpcEditorModel,
   scope: string,
   patch: JsonValue,
+  ports: CatalogData["ports"],
 ): NpcEditorModel {
   const p = asRecord(patch);
-  const next: NpcEditorModel = { ...model };
+  const profile = asRecord(p.profile);
+  const prose = { ...p, ...profile };
+  const single = scope in ASSIST_TEXTS || scope in ASSIST_LISTS;
+  const edit: Partial<NpcEditorModel> = {};
 
-  if (scope === "persona" && typeof p.persona === "string") {
-    next.persona = p.persona;
-    return next;
+  for (const [wire, field] of Object.entries(ASSIST_TEXTS)) {
+    const text = prose[wire];
+    if ((!single || scope === wire) && typeof text === "string") edit[field] = text;
   }
-  if (scope === "background" && typeof p.background === "string") {
-    next.background = p.background;
-    return next;
-  }
-  if (scope === "speech_style" && typeof p.speech_style === "string") {
-    next.speechStyle = p.speech_style;
-    return next;
-  }
-  if (scope === "goals" && Array.isArray(p.goals)) {
-    next.goals = asStringArray(p.goals);
-    return next;
-  }
-  if (scope === "knows" && Array.isArray(p.knows)) {
-    next.knows = asStringArray(p.knows);
-    return next;
-  }
-  if (scope === "does_not_know" && Array.isArray(p.does_not_know)) {
-    next.doesNotKnow = asStringArray(p.does_not_know);
-    return next;
-  }
-  if (scope === "fallback" && Array.isArray(p.fallback)) {
-    next.fallback = asStringArray(p.fallback);
-    return next;
+  for (const [wire, field] of Object.entries(ASSIST_LISTS)) {
+    const list = prose[wire];
+    if ((!single || scope === wire) && Array.isArray(list)) edit[field] = asStringArray(list);
   }
 
-  // Full NPC draft synthesis (`scope: "full"`)
-  const npcObj = asRecord(p.npc);
-  const profileObj = asRecord(npcObj.profile);
-  if (typeof npcObj.name === "string") next.name = npcObj.name;
-  if (typeof npcObj.room_pack === "string") next.roomPack = npcObj.room_pack;
-  if (typeof npcObj.room === "string") next.room = npcObj.room;
-  if (
-    npcObj.tier === "major" ||
-    npcObj.tier === "minor" ||
-    npcObj.tier === "extra"
-  ) {
-    next.tier = npcObj.tier;
-  }
-  if (Array.isArray(npcObj.tags)) next.tags = asStringArray(npcObj.tags);
-  if (typeof profileObj.persona === "string") next.persona = profileObj.persona;
-  if (typeof profileObj.background === "string")
-    next.background = profileObj.background;
-  if (typeof profileObj.speech_style === "string")
-    next.speechStyle = profileObj.speech_style;
-  if (Array.isArray(profileObj.goals))
-    next.goals = asStringArray(profileObj.goals);
-  if (Array.isArray(profileObj.knows))
-    next.knows = asStringArray(profileObj.knows);
-  if (Array.isArray(profileObj.does_not_know))
-    next.doesNotKnow = asStringArray(profileObj.does_not_know);
-  if (Array.isArray(profileObj.fallback))
-    next.fallback = asStringArray(profileObj.fallback);
-  if (Array.isArray(profileObj.interfaces))
-    next.interfaces = asStringArray(profileObj.interfaces);
-  if (Array.isArray(profileObj.command_refs))
-    next.commandRefs = asStringArray(profileObj.command_refs);
+  if (!single) {
+    if (typeof p.name === "string") edit.name = p.name;
+    if (typeof p.room_pack === "string" && typeof p.room === "string") {
+      edit.roomPack = p.room_pack;
+      edit.room = p.room;
+    }
+    if (p.tier === "major" || p.tier === "minor" || p.tier === "extra") edit.tier = p.tier;
+    if (Array.isArray(p.tags)) edit.tags = asStringArray(p.tags);
 
-  const termsObj = asRecord(p.terms);
-  if (p.role === "crew" && Object.keys(termsObj).length > 0) {
-    next.role = "crew";
-    const duties = asStringArray(termsObj.duties).filter((d): d is CrewDuty =>
-      (CREW_DUTIES as readonly string[]).includes(d),
-    );
-    next.crewTerms = {
-      schema: 1,
-      npc: next.entryId,
-      port: typeof termsObj.port === "string" ? termsObj.port : "ceres",
-      duties: duties.length > 0 ? duties : ["recovery"],
-      fee_minor: finiteNum(termsObj.fee_minor) ?? 50_000,
-      daily_wage_minor: finiteNum(termsObj.daily_wage_minor) ?? 2_500,
-    };
-  } else if (p.role === "passenger" && Object.keys(termsObj).length > 0) {
-    next.role = "passenger";
-    next.passengerTerms = {
-      npc: next.entryId,
-      origin:
-        typeof termsObj.origin === "string" ? termsObj.origin : "ceres",
-      destination:
-        typeof termsObj.destination === "string"
-          ? termsObj.destination
-          : "stickney",
-      fare_minor: finiteNum(termsObj.fare_minor) ?? 40_000,
-      deadline_days: finiteNum(termsObj.deadline_days) ?? 14,
-      opening: typeof termsObj.opening === "string" ? termsObj.opening : "",
-      settled: typeof termsObj.settled === "string" ? termsObj.settled : "",
-    };
+    // Each draft has the terms and commands of a person for hire, also one for a person who is not.
+    const terms = asRecord(p.terms);
+    // The server names a port by its entry id, and the terms hold its venue.
+    const venue = (port: unknown): string | undefined =>
+      ports.find((known) => known.id === port || known.venue === port)?.venue;
+    if (model.role === "crew") {
+      if (Array.isArray(profile.interfaces)) edit.interfaces = asStringArray(profile.interfaces);
+      if (Array.isArray(profile.command_refs)) edit.commandRefs = asStringArray(profile.command_refs);
+      const port = venue(terms.port);
+      if (model.crewTerms) {
+        if (port) edit.crewTerms = { ...model.crewTerms, port };
+      } else if (Object.keys(edit).length > 0) {
+        const fresh = newCrewTerms(model.entryId);
+        const duties = asStringArray(terms.duties).filter((d) => CREW_DUTIES.includes(d));
+        edit.crewTerms = {
+          ...fresh,
+          port: port ?? fresh.port,
+          duties: duties.length > 0 ? duties : fresh.duties,
+        };
+      }
+    } else if (model.role === "passenger" && typeof terms.opening_fare_minor === "number") {
+      const passenger = model.passengerTerms ?? newPassengerTerms(model.entryId);
+      edit.passengerTerms = {
+        ...passenger,
+        origin: venue(terms.origin) ?? passenger.origin,
+        destination: venue(terms.destination) ?? passenger.destination,
+        opening_fare_minor: terms.opening_fare_minor,
+        max_fare_minor: finiteNum(terms.max_fare_minor) ?? passenger.max_fare_minor,
+        funding_minor: finiteNum(terms.funding_minor) ?? passenger.funding_minor,
+      };
+    }
   }
-  return next;
+  return Object.keys(edit).length > 0 ? { ...model, ...edit } : model;
 }
 
 /** Allocate a collision-free `entries` key (`<prefix>.<base>_N`) even after earlier deletions. */
@@ -672,7 +693,8 @@ export function duplicateNpcInDoc(
         }
       : null,
   };
-  return { doc: applyNpcModelToDoc(doc, clone), entryId };
+  const copied = { ...asRecord(doc), entries: { ...entries, [entryId]: entries[npc.entryId] } };
+  return { doc: applyNpcModelToDoc(copied as JsonValue, clone), entryId };
 }
 
 /**

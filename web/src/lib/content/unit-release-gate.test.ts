@@ -29,7 +29,7 @@ function makeBrokenShipDoc(): JsonValue {
                 { id: "right", armor: 50 },
                 { id: "rear", armor: 40 },
               ],
-              consequences: [],
+              consequences: [{ kind: "destroy_unit" }, { kind: "remove_weapons", section: "ghost" }],
             },
           ],
           components: [
@@ -89,7 +89,7 @@ function makeBrokenGroundTankDoc(): JsonValue {
                 { id: "rear", armor: 150 },
                 { id: "top", armor: 100 },
               ],
-              consequences: [],
+              consequences: [{ kind: "destroy_unit" }, { kind: "remove_weapons", section: "ghost" }],
             },
           ],
           components: [
@@ -105,8 +105,17 @@ function makeBrokenGroundTankDoc(): JsonValue {
   };
 }
 
+/** The count of faults that only the schema check sees. No heal invents hit bands or silhouettes. */
+function onlySchemaErrors(report: ReturnType<typeof analyzeUnitReleaseGate>): number {
+  const errors = report.findings.filter((f) => f.severity === "error");
+  expect(errors.map((f) => f.code)).toEqual(["SCHEMA_ERROR"]);
+  expect(errors[0]!.message).toContain("facet hit-attribution band");
+  expect(report.readyForRelease).toBe(false);
+  return errors[0]!.count;
+}
+
 describe("unit-release-gate (Engine #101)", () => {
-  it("flags all 4 ship pillars on a broken freighter and heals to Grade A idempotently", () => {
+  it("flags all 4 ship pillars on a broken freighter, mends what the loader refuses, and still blocks it on what it cannot mend", () => {
     const doc = makeBrokenShipDoc();
     const before = analyzeUnitReleaseGate(doc, "inner_corridor");
     expect(before.hasUnit).toBe(true);
@@ -126,10 +135,7 @@ describe("unit-release-gate (Engine #101)", () => {
     expect(healed.survivabilityFixes).toBeGreaterThan(0);
     expect(healed.flightFixes).toBeGreaterThan(0);
     expect(healed.interiorFixes).toBeGreaterThan(0);
-    expect(healed.reportAfter.errorCount).toBe(0);
-    expect(healed.reportAfter.readyForRelease).toBe(true);
-    expect(healed.reportAfter.grade).toBe("A");
-    expect(healed.reportAfter.readinessScore).toBeGreaterThanOrEqual(90);
+    expect(onlySchemaErrors(healed.reportAfter)).toBe(3);
 
     // Strictly idempotent on second run
     const second = healUnitReleaseGateFull(healed.doc, "inner_corridor");
@@ -137,7 +143,7 @@ describe("unit-release-gate (Engine #101)", () => {
     expect(second.totalActions).toBe(0);
   });
 
-  it("adapts 50/50 weighting for ground combat units and heals idempotently to 100% Grade A", () => {
+  it("mends a ground unit's rack and references once, and keeps the gate shut on the bands it has not", () => {
     const doc = makeBrokenGroundTankDoc();
     const before = analyzeUnitReleaseGate(doc);
     expect(before.hasUnit).toBe(true);
@@ -152,10 +158,7 @@ describe("unit-release-gate (Engine #101)", () => {
     expect(healed.survivabilityFixes).toBeGreaterThan(0);
     expect(healed.flightFixes).toBe(0);
     expect(healed.interiorFixes).toBe(0);
-    expect(healed.reportAfter.errorCount).toBe(0);
-    expect(healed.reportAfter.readyForRelease).toBe(true);
-    expect(healed.reportAfter.grade).toBe("A");
-    expect(healed.reportAfter.readinessScore).toBe(100);
+    expect(onlySchemaErrors(healed.reportAfter)).toBe(2);
 
     expect(healUnitReleaseGateFull(healed.doc).healed).toBe(false);
   });
@@ -171,7 +174,7 @@ describe("unit-release-gate (Engine #101)", () => {
     expect(h.healed).toBe(false);
   });
 
-  it("audits and idempotently heals all 24 shipped unit and ship packs", () => {
+  it("finds no error in the 24 shipped unit and ship packs and changes none of them", () => {
     const unitsDir = resolve(process.cwd(), "../crates/tacsim/content/units");
     const files = readdirSync(unitsDir)
       .filter((f) => f.endsWith(".json"))
@@ -183,13 +186,14 @@ describe("unit-release-gate (Engine #101)", () => {
       const before = analyzeUnitReleaseGate(doc, "inner_corridor");
       expect(before.hasUnit, `${file} hasUnit`).toBe(true);
 
-      const healed = healUnitReleaseGateFull(doc, "inner_corridor");
-      expect(healed.reportAfter.errorCount, `${file} errors after heal`).toBe(0);
-      expect(healed.reportAfter.readyForRelease, `${file} readyForRelease`).toBe(true);
-      expect(healed.reportAfter.readinessScore, `${file} score`).toBeGreaterThanOrEqual(85);
+      expect(before.findings.filter((f) => f.severity === "error"), file).toEqual([]);
+      expect(before.readyForRelease, `${file} readyForRelease`).toBe(true);
+      expect(before.autoFixableCount, `${file} autoFixableCount`).toBe(0);
+      expect(before.readinessScore, `${file} score`).toBeGreaterThanOrEqual(85);
 
-      const second = healUnitReleaseGateFull(healed.doc, "inner_corridor");
-      expect(second.healed, `${file} idempotent`).toBe(false);
+      const healed = healUnitReleaseGateFull(doc, "inner_corridor");
+      expect(healed.healed, `${file} healed`).toBe(false);
+      expect(healed.doc, `${file} doc`).toBe(doc);
     }
   });
 
@@ -235,5 +239,25 @@ describe("unit-release-gate (Engine #101)", () => {
     expect(empty.fleetScore).toBe(0);
     expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_UNIT_FLEET"]);
+  });
+
+  it("is not ready while the loader would refuse an empty facet or section", () => {
+    const load = () =>
+      JSON.parse(
+        readFileSync(resolve(process.cwd(), "../crates/tacsim/content/units/line_tank.json"), "utf8"),
+      ) as { entries: Record<string, { def: { sections: Array<Record<string, unknown>> } }> };
+    const bareFacet = load();
+    const section = Object.values(bareFacet.entries)[0]!.def.sections.find(
+      (s) => (s.facets as unknown[]).length > 0,
+    )!;
+    (section.facets as Array<{ armor: number }>)[0]!.armor = 0;
+    const noInternals = load();
+    Object.values(noInternals.entries)[0]!.def.sections[0]!.internals = 0;
+    for (const doc of [bareFacet, noInternals] as unknown as JsonValue[]) {
+      const report = analyzeUnitReleaseGate(doc);
+      expect(report.readyForRelease).toBe(false);
+      expect(report.findings[0]!.code).toBe("SCHEMA_ERROR");
+      expect(healUnitReleaseGateFull(doc).doc).toBe(doc);
+    }
   });
 });

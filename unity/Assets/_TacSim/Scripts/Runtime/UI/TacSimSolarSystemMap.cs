@@ -77,7 +77,7 @@ namespace TacSim.UI
         public bool IsClusterLicenseButtonVisible => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf;
         public bool IsClusterLicenseButtonInteractable => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf && _clusterLicenseBtn.interactable;
         public string ClusterLicenseButtonLabelSnapshot => _clusterLicenseBtnLbl != null ? _clusterLicenseBtnLbl.text : string.Empty;
-        public bool IsClusterLicenseArmed => _clusterLicenseBuyArmed;
+        public bool IsClusterLicenseArmed => _twice.IsArmed(_activeClusterLicenseCmd, _clusterLicenseState);
         public bool TriggerClusterLicenseForTests() => TriggerClusterLicenseAction();
         public bool IsTilted3D => _tiltDeg > 5f;
         public float Zoom => _zoom;
@@ -138,8 +138,9 @@ namespace TacSim.UI
         private Button _clusterLicenseBtn;
         private Image _clusterLicenseBtnImg;
         private Text _clusterLicenseBtnLbl;
-        private bool _clusterLicenseBuyArmed;
-        private string _clusterLicenseArmedState = string.Empty;
+        /// <summary>The second press of BUY LICENSE.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
+        private string _clusterLicenseState = string.Empty;
         private string _activeClusterLicenseCmd = string.Empty;
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _allClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _cachedClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
@@ -1286,13 +1287,8 @@ namespace TacSim.UI
             }
 
             bool isPaidBuy = string.Equals(_activeClusterLicenseCmd, "+license/buy go", StringComparison.OrdinalIgnoreCase);
-            string licenseSig = $"{standing.HasLicense}:{standing.LicenseState}:{_activeClusterLicenseCmd}";
-            if (!isPaidBuy || !string.Equals(_clusterLicenseArmedState, licenseSig, StringComparison.OrdinalIgnoreCase))
-            {
-                _clusterLicenseBuyArmed = false;
-                _clusterLicenseArmedState = string.Empty;
-            }
-            if (isPaidBuy && _clusterLicenseBuyArmed)
+            _clusterLicenseState = standing.LicenseState;
+            if (isPaidBuy && IsClusterLicenseArmed)
             {
                 btnLabel = string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase)
                     ? "CONFIRM RENEW (2500cr)"
@@ -1316,16 +1312,8 @@ namespace TacSim.UI
                 return false;
             // Review B-85: Require 2-click confirm before spending 2,500 cr on `+license/buy go`.
             bool isPaidBuy = string.Equals(_activeClusterLicenseCmd, "+license/buy go", StringComparison.OrdinalIgnoreCase);
-            if (isPaidBuy && !_clusterLicenseBuyArmed)
-            {
-                var standing = ResolveClusterLicenseStanding();
-                _clusterLicenseBuyArmed = true;
-                _clusterLicenseArmedState = $"{standing.HasLicense}:{standing.LicenseState}:{_activeClusterLicenseCmd}";
-                RefreshClusterLicenseReadiness();
+            if (isPaidBuy && !_twice.Press(_activeClusterLicenseCmd, _clusterLicenseState, _ => RefreshClusterLicenseReadiness()))
                 return false;
-            }
-            _clusterLicenseBuyArmed = false;
-            _clusterLicenseArmedState = string.Empty;
             OnCommandRequested?.Invoke(_activeClusterLicenseCmd);
             return true;
         }
@@ -1375,13 +1363,13 @@ namespace TacSim.UI
                     ? CurrentFrame.Vantage.Port
                     : CurrentFrame?.Vantage?.Body;
                 bool hasPf = trackedQ != null
-                    ? _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfReady)
-                    : _questJournal.TryGetNextGuidedOfferPreflightSummary(vantagePort, out pfSummary, out pfReady);
+                    ? _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfStocked)
+                    : _questJournal.TryGetNextGuidedOfferPreflightSummary(vantagePort, out pfSummary, out pfStocked);
                 if (hasPf)
                 {
-                    string pfCol = pfReady ? "#55EE99" : "#FFD166";
+                    string pfCol = TacSimQuestJournal.PreflightColorHex(pfSummary);
                     questHeader += $"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n";
-                    if (!pfReady)
+                    if (!pfStocked)
                     {
                         bool aboardBlocked = IsAshoreBlocked();
                         bool isAboardDocked = !aboardBlocked && _boundTradeState != null &&
@@ -1447,11 +1435,10 @@ namespace TacSim.UI
                 {
                     int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
                     int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-                    bool pfOk = fuelT > 0 && provD > 0;
-                    string pfCol = pfOk ? "#55EE99" : "#FFD166";
-                    string pfTag = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
-                    questHeader += $"<color={pfCol}><b>{pfTag} Fuel {fuelT}t | Provisions {provD}d → {MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b></color>\n";
-                    if (!pfOk && trackedQ != null)
+                    bool pfStocked = fuelT > 0 && provD > 0;
+                    string pfTag = TacSimQuestJournal.PreflightTag(pfStocked);
+                    questHeader += $"<color=#FFD166><b>{pfTag} Fuel {fuelT}t | Provisions {provD}d → {MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b></color>\n";
+                    if (!pfStocked && trackedQ != null)
                     {
                         bool aboardBlocked = IsAshoreBlocked();
                         bool isAboardDocked = !aboardBlocked && !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
@@ -1503,7 +1490,7 @@ namespace TacSim.UI
                         bool lowStores = needStoresD > 0 && _boundTradeState.StoresCrewDays < needStoresD;
                         if (!lowFuel && !lowStores)
                         {
-                            rsb.Append($"<color=#55EE99><b>[SHIP READY]</b></color> Fuel {_boundTradeState.TankTonnes}/{needFuelT}t · Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d\n");
+                            rsb.Append($"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)}</b></color> Empty hull: Fuel {_boundTradeState.TankTonnes}/{needFuelT}t · Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d\n");
                         }
                         else
                         {
@@ -1656,19 +1643,19 @@ namespace TacSim.UI
             PreflightFuelReady = needFuelT <= 0 || haveFuelT >= needFuelT;
             PreflightStoresReady = needStoresD <= 0 || haveStoresD >= needStoresD;
 
-            if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? okBg : warnBg;
+            if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? infoBg : warnBg;
             if (_pfFuelPillText != null)
             {
                 _pfFuelPillText.text = PreflightFuelReady
-                    ? $"✓ FUEL {haveFuelT}/{needFuelT}t"
+                    ? $"FUEL {haveFuelT}/{needFuelT}t EMPTY"
                     : $"✗ FUEL {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)";
             }
 
-            if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? okBg : warnBg;
+            if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? infoBg : warnBg;
             if (_pfStoresPillText != null)
             {
                 _pfStoresPillText.text = PreflightStoresReady
-                    ? $"✓ STORES {haveStoresD}/{needStoresD}d"
+                    ? $"STORES {haveStoresD}/{needStoresD}d"
                     : $"✗ STORES {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)";
             }
 

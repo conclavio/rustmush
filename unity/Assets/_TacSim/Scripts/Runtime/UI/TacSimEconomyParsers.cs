@@ -341,6 +341,11 @@ namespace TacSim.UI
             @"^(?:>\s|\S+\s+(?:says|whispers|pages),|\S+\s+(?:arrives|leaves)\b)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // A sailing order is filed only when the server says so (`crates/tacsim/src/port/orders.rs`). Another
+        // line that comes first must not send the next order.
+        private static readonly Regex RxSailingOrderCmd = new Regex(@"^\+ship/order\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxSailingOrderFiled = new Regex(@"^Order \d+ filed: ", RegexOptions.Compiled);
+
         private readonly Queue<string> _queue = new Queue<string>();
         private readonly List<Action> _onCompleteQueue = new List<Action>();
         private bool _inFlight;
@@ -413,6 +418,9 @@ namespace TacSim.UI
                 // Pre-Queued synchronous handler info line: keep waiting for `"Queued."` -> `"Done."`.
                 return BatchObserveOutcome.Ignored;
             }
+
+            if (RxSailingOrderCmd.IsMatch(_currentCmd) && !RxSailingOrderFiled.IsMatch(trimmed))
+                return BatchObserveOutcome.Ignored;
 
             return FinishCurrentAndAdvance();
         }
@@ -544,10 +552,11 @@ namespace TacSim.UI
             @"^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts/pay\s+\d+\s*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Review B-18: Fines in grace contain `(about N real hours)` before `(+debts/pay ID)` (`tacsim/src/port/record.rs:350`).
+        // The Registry's own line on `+record`, from its first word to its last (`tacsim/src/port/record.rs`).
+        // A name or a note that only holds the words `fine #12 of …` is not one.
         private static readonly Regex RxFineLine = new Regex(
-            @"fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due).*?\(\+debts/pay\s+\d+\)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"^\s*[^:]+: .+?, proven by .+? IC; fine #(\d+) of (.+?), (past its grace|due)\b.*?\(\+debts/pay \1\)\.$",
+            RegexOptions.Compiled);
 
         // `+ship/orders`: `The Salt Moth's sailing plan (DR-01), revision 3: running.`
         private static readonly Regex RxSailingHeader = new Regex(
@@ -655,6 +664,28 @@ namespace TacSim.UI
             @"\bat\s+([^(]+?)(?:\s*\(|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>
+        /// Whether a line reads as a job's `Take it:` or a crew `Accept:`/`Board:` line, but names a command the
+        /// server did not mark as its own offer. A note or an order can hold the same words, so such a line
+        /// must not reach the job cards.
+        /// </summary>
+        public static bool IsUnofferedJobLine(string rawLine, IReadOnlyList<string> serverOffers)
+        {
+            string line = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
+            Match m = RxJobTake.Match(line);
+            string command = m.Success ? m.Groups[3].Value : null;
+            if (command == null && (m = RxCrewAction.Match(line)).Success) command = m.Groups[1].Value;
+            if (command == null) return false;
+            for (int i = 0; serverOffers != null && i < serverOffers.Count; i++)
+            {
+                if (serverOffers[i] == command.Trim()) return false;
+            }
+            return true;
+        }
+
+        /// <summary>The last line of a job on a board. Its command belongs on the job's card, not in the chip bar.</summary>
+        public static bool IsJobListingLine(string plainLine) => plainLine != null && RxJobTake.IsMatch(plainLine);
+
         public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
         {
             var result = new List<ParsedJobBoardCard>();
@@ -689,9 +720,8 @@ namespace TacSim.UI
                     if (tm.Success && !string.IsNullOrEmpty(pendingKind))
                     {
                         string takeCmd = tm.Groups[3].Value.Trim();
-                        if (seen.Add(takeCmd))
+                        if (ResolveJobPrimaryAction(takeCmd, out string label, out string cmd) && seen.Add(takeCmd))
                         {
-                            ResolveJobPrimaryAction(pendingKind, takeCmd, out string label, out string cmd);
                             result.Add(new ParsedJobBoardCard
                             {
                                 Kind = pendingKind,
@@ -1344,7 +1374,8 @@ namespace TacSim.UI
             return resolved;
         }
 
-        private static void ResolveJobPrimaryAction(string kind, string takeCmd, out string label, out string cmd)
+        /// <summary>The button for a job's command, or false for a command no job board prints.</summary>
+        private static bool ResolveJobPrimaryAction(string takeCmd, out string label, out string cmd)
         {
             string trimmed = takeCmd.Trim();
             string low = trimmed.ToLowerInvariant();
@@ -1356,14 +1387,13 @@ namespace TacSim.UI
                 !low.EndsWith(" go");
 
             cmd = needsGo ? trimmed + " go" : trimmed;
-            if (low.StartsWith("+haul/accept")) label = "ACCEPT HAUL";
-            else if (low.StartsWith("+escort/accept")) label = "ACCEPT ESCORT";
-            else if (low.StartsWith("+survey/accept")) label = "ACCEPT SURVEY";
-            else if (low.StartsWith("+salvage/accept")) label = "ACCEPT RETRIEVAL";
-            else if (low.StartsWith("+passage/offer")) label = "ASK FOR QUOTE";
-            else if (low.StartsWith("+sortie/hire")) label = "HIRE CREW";
-            else if (low.StartsWith("+sortie/board")) label = "BOARD CREW";
-            else label = $"ACCEPT {kind.ToUpperInvariant()}";
+            if (low.StartsWith("+haul/accept ")) label = "ACCEPT HAUL";
+            else if (low.StartsWith("+escort/accept ")) label = "ACCEPT ESCORT";
+            else if (low.StartsWith("+survey/accept ")) label = "ACCEPT SURVEY";
+            else if (low.StartsWith("+salvage/accept ")) label = "ACCEPT RETRIEVAL";
+            else if (low.StartsWith("+passage/offer ")) label = "ASK FOR QUOTE";
+            else label = null;
+            return label != null;
         }
 
         public static List<ParsedIndustryOrderCard> ParseIndustryOrderLines(
@@ -2754,6 +2784,31 @@ namespace TacSim.UI
         /// Wave I / Review B-64: Builds a full multi-leg trade loop (`[pre-depart] -> buy -> [refuel/stores] -> depart -> sell all`)
         /// from a Daily Bulletin Arbitrage plan with 5% buy ceiling &amp; 10% sell floor guards.
         /// </summary>
+        /// <summary>
+        /// The port that a new run must sail to before it can buy at <paramref name="buyPort"/>, or null when
+        /// the orders already filed end there. A buy filed after them happens where they end, not where the
+        /// ship is now.
+        /// </summary>
+        public static string DepartureToBuyPort(ParsedSailingPlan plan, string currentPort, string buyPort)
+        {
+            var legs = new List<TacSimTradeAndShipState.SailingOrderLegInput>();
+            if (plan != null)
+            {
+                foreach (var o in plan.Orders)
+                    legs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
+                    {
+                        Summary = o.Summary,
+                        PortLabel = o.PortLabel,
+                        IsTerminal = o.IsTerminal
+                    });
+            }
+            bool endsThere = string.Equals(
+                TacSimTradeAndShipState.ResolveCanonicalVenuePortId(buyPort),
+                TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(legs, currentPort),
+                StringComparison.OrdinalIgnoreCase);
+            return endsThere ? null : buyPort;
+        }
+
         public static List<string> BuildArbitrageLoopCommands(
             string goodSlug,
             int quantity,
@@ -4380,6 +4435,10 @@ namespace TacSim.UI
         public int OrganizerId;
         public string InspectCommand = string.Empty;
         public string ActiveCommand = string.Empty;
+        /// <summary>
+        /// The commands below act on the player's own drafts, by number. They stay empty on an invitation
+        /// to another organizer's draft (B-035).
+        /// </summary>
         public string DiscardCommand = string.Empty;
         public string ActivateMiningCommand = string.Empty;
         public string ActivateCombatCommand = string.Empty;
@@ -4574,7 +4633,15 @@ namespace TacSim.UI
             var board = new ParsedSortieBoard();
             if (rawLines == null || rawLines.Count == 0) return board;
 
-            var draftMap = new Dictionary<int, ParsedSortieDraft>();
+            var draftMap = new Dictionary<string, ParsedSortieDraft>(StringComparer.Ordinal);
+            ParsedSortieDraft lastDraft = null;
+            // The server prints the discard line of a draft to its organizer alone.
+            int ownOrganizerId = -1;
+            // Whose detachment is shown. A slot holder may read another organizer's roster, whose first
+            // line names no organizer; the release line goes to the organizer alone. An operation names
+            // its organizer.
+            bool rosterOwn = false;
+            int opOrganizerId = 0;
             var slotMap = new Dictionary<int, ParsedSortieSlot>();
             int currentSlot = 0;
 
@@ -4609,18 +4676,23 @@ namespace TacSim.UI
                         int.TryParse(dm.Groups[1].Value, out int dId);
                         int.TryParse(dm.Groups[2].Value, out int rev);
                         int.TryParse(dm.Groups[3].Value, out int orgId);
-                        draftMap[dId] = new ParsedSortieDraft
+                        lastDraft = new ParsedSortieDraft
                         {
                             DraftId = dId,
                             Revision = rev,
                             OrganizerId = orgId,
                             InspectCommand = $"+sortie/plan {orgId}:{dId}",
-                            ActiveCommand = $"+sortie/active {dId}",
-                            DiscardCommand = $"+sortie/discard {dId}:{rev}",
-                            ActivateMiningCommand = $"+sortie/activate {dId}:{rev}=mining",
-                            ActivateCombatCommand = $"+sortie/activate {dId}:{rev}=combat",
-                            ActivateRecoveryCommand = $"+sortie/activate {dId}:{rev}=recovery"
+                            ActiveCommand = $"+sortie/active {orgId}:{dId}"
                         };
+                        draftMap[$"{orgId}:{dId}"] = lastDraft;
+                        continue;
+                    }
+
+                    var discard = TacSimEconomyParsers.RxSortieDiscardHint.Match(line);
+                    if (discard.Success)
+                    {
+                        if (lastDraft != null && discard.Groups[1].Value == $"{lastDraft.DraftId}:{lastDraft.Revision}")
+                            ownOrganizerId = lastDraft.OrganizerId;
                         continue;
                     }
 
@@ -4647,7 +4719,16 @@ namespace TacSim.UI
                         int.TryParse(ah.Groups[3].Value, out board.ActivationRev);
                         int.TryParse(ah.Groups[4].Value, out board.SourceDraftRev);
                         board.DutyLabel = ah.Groups[5].Value.Trim();
+                        rosterOwn = false;
+                        opOrganizerId = 0;
                         currentSlot = 0;
+                        continue;
+                    }
+
+                    var release = TacSimEconomyParsers.RxSortieDeactivateHint.Match(line);
+                    if (release.Success)
+                    {
+                        rosterOwn = release.Groups[1].Value == $"+sortie/deactivate {board.ActiveDraftId}:{board.ActivationRev}";
                         continue;
                     }
 
@@ -4660,6 +4741,9 @@ namespace TacSim.UI
                         int.TryParse(ph.Groups[2].Value, out board.ActivationRev);
                         int.TryParse(ph.Groups[3].Value, out board.SourceDraftRev);
                         board.DutyLabel = ph.Groups[4].Value.Trim();
+                        // The server runs the preflight of the player's own roster only.
+                        rosterOwn = true;
+                        opOrganizerId = 0;
                         currentSlot = 0;
                         continue;
                     }
@@ -4669,6 +4753,7 @@ namespace TacSim.UI
                     {
                         board.HasData = true;
                         board.ActiveState = oh.Groups[1].Value.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "open_op" : "ended_op";
+                        int.TryParse(oh.Groups[2].Value, out opOrganizerId);
                         int.TryParse(oh.Groups[3].Value, out board.ActiveDraftId);
                         int.TryParse(oh.Groups[4].Value, out board.ActivationRev);
                         int.TryParse(oh.Groups[5].Value, out board.SourceDraftRev);
@@ -4805,24 +4890,44 @@ namespace TacSim.UI
                 }
             }
 
-            foreach (var d in draftMap.Values) board.Drafts.Add(d);
+            foreach (var d in draftMap.Values)
+            {
+                board.Drafts.Add(d);
+                if (d.OrganizerId != ownOrganizerId) continue;
+                string own = $"{d.DraftId}:{d.Revision}";
+                d.DiscardCommand = $"+sortie/discard {own}";
+                d.ActivateMiningCommand = $"+sortie/activate {own}=mining";
+                d.ActivateCombatCommand = $"+sortie/activate {own}=combat";
+                d.ActivateRecoveryCommand = $"+sortie/activate {own}=recovery";
+            }
             board.Drafts.Sort((a, b) => a.DraftId.CompareTo(b.DraftId));
 
             if (board.ActiveDraftId > 0 && board.ActivationRev > 0)
             {
-                string fence = $"{board.ActiveDraftId}:{board.ActivationRev}";
-                board.PreflightCommand = $"+sortie/preflight {fence}";
-                board.LaunchAllCommand = $"+sortie/launch {fence}=all";
-                board.OperationCommand = $"+sortie/operation {fence}";
-                board.DeactivateCommand = $"+sortie/deactivate {fence}";
-                board.EndOperationCommand = $"+sortie/end {fence}";
+                // The server reads a reference with no organizer as the player's own.
+                string ownRef = $"{board.ActiveDraftId}:{board.ActivationRev}";
+                bool isOp = opOrganizerId > 0;
+                string fence = isOp ? $"{opOrganizerId}:{ownRef}" : ownRef;
+                bool own = isOp ? ownOrganizerId < 0 || ownOrganizerId == opOrganizerId : rosterOwn;
+                if (own)
+                {
+                    board.PreflightCommand = $"+sortie/preflight {ownRef}";
+                    board.LaunchAllCommand = $"+sortie/launch {fence}=all";
+                    board.DeactivateCommand = $"+sortie/deactivate {ownRef}";
+                    board.EndOperationCommand = $"+sortie/end {fence}";
+                }
+                // A closed roster has no release line; reading its operation changes nothing.
+                if (own || isOp || board.ActiveState == "closed")
+                    board.OperationCommand = $"+sortie/operation {fence}";
                 foreach (var s in slotMap.Values)
                 {
-                    if (s.ControllerKind == "npc" && string.IsNullOrEmpty(s.SeatCommand))
+                    if (!own) s.SeatCommand = string.Empty;
+                    else if (s.ControllerKind == "npc" && string.IsNullOrEmpty(s.SeatCommand))
                         s.SeatCommand = $"+sortie/seat {fence}={s.Slot}";
-                    s.LaunchCommand = $"+sortie/launch {fence}={s.Slot}";
-                    s.RecoverCommand = $"+sortie/recover {fence}={s.Slot}";
-                    s.CancelLaunchCommand = $"+sortie/cancel-launch {fence}={s.Slot}";
+                    s.LaunchCommand = own ? $"+sortie/launch {fence}={s.Slot}" : string.Empty;
+                    s.CancelLaunchCommand = own ? $"+sortie/cancel-launch {fence}={s.Slot}" : string.Empty;
+                    // A slot's operator may recover it too.
+                    s.RecoverCommand = own || isOp ? $"+sortie/recover {fence}={s.Slot}" : string.Empty;
                 }
             }
             foreach (var s in slotMap.Values) board.Slots.Add(s);
@@ -9740,7 +9845,7 @@ namespace TacSim.UI
             @"^Work point:\s+(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex RxSortieDiscardHint = new Regex(
+        internal static readonly Regex RxSortieDiscardHint = new Regex(
             @"^Discard:\s+\+sortie/discard\s+(\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -9764,7 +9869,7 @@ namespace TacSim.UI
             @"^Inspect launch:\s+(\+sortie/preflight\s+\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex RxSortieDeactivateHint = new Regex(
+        internal static readonly Regex RxSortieDeactivateHint = new Regex(
             @"^Release:\s+(\+sortie/deactivate\s+\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -9953,6 +10058,14 @@ namespace TacSim.UI
                     {
                         desk.PlansEmpty = false;
                         desk.InvitationsEmpty = false;
+                        // The lines after a draft's own row are that draft's: its work point, the organizer's
+                        // hints and the player's consent. What an earlier draft left would act on the wrong one.
+                        desk.WorkPointText = string.Empty;
+                        desk.EditableDraftRev = string.Empty;
+                        desk.AcceptFenceCommand = string.Empty;
+                        desk.ReadyFenceCommand = string.Empty;
+                        desk.DeclineFenceCommand = string.Empty;
+                        desk.ConsentDraftLabel = string.Empty;
                         string key = $"{mDraft.Groups[3].Value}:{mDraft.Groups[1].Value}";
                         if (!draftMap.ContainsKey(key)) draftOrder.Add(key);
                         draftMap[key] = new ParsedSortieDraftRow
@@ -9984,6 +10097,8 @@ namespace TacSim.UI
                     if (mFence.Success)
                     {
                         string verb = mFence.Groups[1].Value.ToLowerInvariant();
+                        string[] fence = mFence.Groups[2].Value.Split(':');
+                        desk.ConsentDraftLabel = $"Plan #{fence[1]}, revision {fence[2]}, organizer #{fence[0]}";
                         if (verb == "accept") desk.AcceptFenceCommand = $"+sortie/accept {mFence.Groups[2].Value}";
                         else if (verb == "ready") desk.ReadyFenceCommand = $"+sortie/ready {mFence.Groups[2].Value}";
                         else if (verb == "decline") desk.DeclineFenceCommand = $"+sortie/decline {mFence.Groups[2].Value}";
@@ -10899,6 +11014,18 @@ namespace TacSim.UI
         private static readonly Regex RxPropEnvelopeRow = new Regex(
             @"^#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)(?:\s+hops\s+(\d+/\d+))?\s+age\s+(\d+s|stale)\s+from\s+(.+?)(?:\s{2,}""(.*)"")?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        /// <summary>
+        /// The server's own words of a `@prop/envelopes` row, without the order it quotes; null for any other
+        /// line. The payload is the issuer's words, and the tab logs feed every parser.
+        /// </summary>
+        public static string EnvelopeRowWithoutPayload(string plainLine)
+        {
+            string row = (plainLine ?? string.Empty).Trim();
+            var m = RxPropEnvelopeRow.Match(row);
+            if (!m.Success) return null;
+            return m.Groups[7].Success ? row.Substring(0, m.Groups[6].Index + m.Groups[6].Length) : row;
+        }
+
         private static readonly Regex RxPropOlderHidden = new Regex(
             @"^(\d+)\s+older record\(s\)\s+not shown\.$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -13975,12 +14102,15 @@ namespace TacSim.UI
                 { "isidis", "Isidis Drop" }
             };
 
+        /// <summary>
+        /// What the ship carries and what the bay reports. The client holds no true burn for a
+        /// passage, so this never says a ship is ready to leave: `+ship/plan` prints the server's
+        /// figures (53a B-027).
+        /// </summary>
         public static VoyagePreflightChecklist BuildVoyagePreflightChecklist(
             TacSimTradeAndShipState trade,
             string destPortId,
             ParsedBayReport bay = null,
-            int crewCount = 1,
-            bool roundTripReserve = true,
             string fallbackHullRef = null)
         {
             string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
@@ -13990,107 +14120,28 @@ namespace TacSim.UI
                 ? rawDest
                 : (originHub == "ceres" ? "stickney" : "ceres");
             string destName = PreflightDestLabels.TryGetValue(destHub, out string lbl) ? lbl : destHub;
-            int safeCrew = Math.Max(1, Math.Min(16, crewCount));
-            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
-
-            var profile = EstimateRoundTripFlightProfile(originHub, destHub);
-            int estDays = roundTripReserve ? profile.RoundTripDays : Math.Max(1, (profile.RoundTripDays + 1) / 2);
-            int reqProp = roundTripReserve ? profile.PropTonnes : Math.Max(1, (profile.PropTonnes + 1) / 2);
-            int reqProv = estDays * safeCrew;
-
-            int haveProp = trade != null ? Math.Max(0, trade.TankTonnes) : 0;
-            int maxProp = (trade != null && trade.TankLimitTonnes > 0) ? trade.TankLimitTonnes : 80;
-            int missProp = Math.Max(0, reqProp - haveProp);
-
-            int haveProv = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
-            int maxProv = (trade != null && trade.StoresLimitCrewDays > 0) ? trade.StoresLimitCrewDays : 120;
-            int missProv = Math.Max(0, reqProv - haveProv);
-
-            MarketListingRow FindBestAsk(string slug)
-            {
-                MarketListingRow best = null;
-                if (trade?.Listings == null) return null;
-                for (int i = 0; i < trade.Listings.Count; i++)
-                {
-                    var r = trade.Listings[i];
-                    if (r == null || r.IsWantedBid || r.Quantity <= 0 || r.UnitPriceMinor <= 0L) continue;
-                    if (NormalizeGoodSlug(!string.IsNullOrEmpty(r.GoodCode) ? r.GoodCode : r.ItemName) != slug) continue;
-                    if (best == null || r.UnitPriceMinor < best.UnitPriceMinor) best = r;
-                }
-                return best;
-            }
-
-            var propAsk = FindBestAsk("propellant");
-            long propUnit = propAsk != null ? propAsk.UnitPriceMinor : DefaultPropellantUnitMinor;
-            long propCost = missProp * propUnit;
-            ulong? propListingId = (propAsk != null && propAsk.ListingId > 0UL) ? (ulong?)propAsk.ListingId : null;
-            int propQuoteQty = (missProp > 0 && propAsk != null) ? Math.Max(1, Math.Min(missProp, propAsk.Quantity)) : 0;
-            string propQuoteCmd = (propListingId.HasValue && propQuoteQty > 0) ? $"+market/quote {propListingId.Value}={propQuoteQty}" : string.Empty;
-
-            var provAsk = FindBestAsk("provisions");
-            long provUnit = provAsk != null ? provAsk.UnitPriceMinor : DefaultProvisionsUnitMinor;
-            long provCost = missProv * provUnit;
-            ulong? provListingId = (provAsk != null && provAsk.ListingId > 0UL) ? (ulong?)provAsk.ListingId : null;
-            int provQuoteQty = (missProv > 0 && provAsk != null) ? Math.Max(1, Math.Min(missProv, provAsk.Quantity)) : 0;
-            string provQuoteCmd = (provListingId.HasValue && provQuoteQty > 0) ? $"+market/quote {provListingId.Value}={provQuoteQty}" : string.Empty;
-
-            long totalTopUp = propCost + provCost;
-            long creditShort = Math.Max(0L, totalTopUp - creditsMinor);
-            bool affordable = creditShort == 0L;
+            string planCmd = CorridorVenueWordSet.Contains(destHub) ? $"+ship/plan {destHub}" : string.Empty;
 
             bool hullDamaged = bay != null && bay.HasReport && bay.HasDamage;
             bool ordnanceShort = bay != null && bay.HasReport && bay.HasShortAmmo;
             string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
-
-            string status = "ready";
-            string statusLabel = "Cleared to Depart";
-            if (totalTopUp > 0L && !affordable)
-            {
-                status = "short_credits";
-                statusLabel = "Short Credits";
-            }
-            else if (missProp > 0 || missProv > 0)
-            {
-                status = "needs_supplies";
-                statusLabel = "Top Up Supplies";
-            }
-            else if (hullDamaged || ordnanceShort)
-            {
-                status = "needs_repair";
-                statusLabel = "Repair Recommended";
-            }
+            bool needsRepair = hullDamaged || ordnanceShort;
 
             return new VoyagePreflightChecklist
             {
                 OriginPortId = originHub,
                 DestPortId = destHub,
                 DestPortName = destName,
-                RoundTripReserve = roundTripReserve,
-                CrewCount = safeCrew,
-                EstTransitDays = estDays,
-                HavePropellantTonnes = haveProp,
-                MaxPropellantTonnes = maxProp,
-                RequiredPropellantTonnes = reqProp,
-                MissingPropellantTonnes = missProp,
-                PropellantAskListingId = propListingId,
-                PropellantTopUpCostMinor = propCost,
-                PropellantQuoteCommand = propQuoteCmd,
-                HaveProvisionsDays = haveProv,
-                MaxProvisionsDays = maxProv,
-                RequiredProvisionsDays = reqProv,
-                MissingProvisionsDays = missProv,
-                ProvisionsAskListingId = provListingId,
-                ProvisionsTopUpCostMinor = provCost,
-                ProvisionsQuoteCommand = provQuoteCmd,
-                TotalTopUpCostMinor = totalTopUp,
-                CreditsMinor = creditsMinor,
-                Affordable = affordable,
-                CreditShortfallMinor = creditShort,
+                HavePropellantTonnes = trade != null ? Math.Max(0, trade.TankTonnes) : 0,
+                MaxPropellantTonnes = (trade != null && trade.TankLimitTonnes > 0) ? trade.TankLimitTonnes : 80,
+                HaveProvisionsDays = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0,
+                MaxProvisionsDays = (trade != null && trade.StoresLimitCrewDays > 0) ? trade.StoresLimitCrewDays : 120,
                 HullDamaged = hullDamaged,
                 OrdnanceShort = ordnanceShort,
-                Status = status,
-                StatusLabel = statusLabel,
-                PlotRouteCommand = CorridorVenueWordSet.Contains(destHub) ? $"+ship/plan {destHub}" : string.Empty,
+                Status = needsRepair ? "needs_repair" : "plan_required",
+                StatusLabel = needsRepair ? "Repair Recommended" : "Run +ship/plan",
+                AdvisoryNote = $"Run {(planCmd.Length > 0 ? planCmd : "+ship/plan")} for the true burn",
+                PlotRouteCommand = planCmd,
                 InspectBayCommand = (hullDamaged && !string.IsNullOrEmpty(hullRef)) ? $"+bay {hullRef}" : string.Empty,
                 RearmBayCommand = (ordnanceShort && !string.IsNullOrEmpty(hullRef)) ? $"+bay/order {hullRef}=rearm" : string.Empty
             };
@@ -16399,8 +16450,11 @@ namespace TacSim.UI
             bool allGreen = drydock != null && drydock.AllChecksGreen;
 
             long bestMining = miningYield != null ? Math.Max(0L, miningYield.BestFullHoldRevenueMinor) : 0L;
+            // No list means freight was not priced, which is not the same as freight earning nothing:
+            // the refit is permanent, so with nothing to compare the card recommends nothing.
+            bool compared = circuits != null;
             long bestFreight = 0L;
-            if (circuits != null)
+            if (compared)
             {
                 for (int i = 0; i < circuits.Count; i++)
                     if (circuits[i] != null && circuits[i].NetTakeHomeMinor > bestFreight)
@@ -16409,7 +16463,11 @@ namespace TacSim.UI
 
             string recVar = "keep";
             string recLabel = "Keep Current Hull";
-            if (curVar == "standard" || curVar == "prospector" || curVar == "unknown")
+            if (!compared && curVar != "other")
+            {
+                recLabel = "Not Compared";
+            }
+            else if (curVar == "standard" || curVar == "prospector" || curVar == "unknown")
             {
                 if (bestMining > bestFreight && bestMining > 0L)
                 {
@@ -16443,7 +16501,7 @@ namespace TacSim.UI
                 PassedCheckCount = passed,
                 TotalCheckCount = totalChecks,
                 BestMiningHoldRevenueMinor = bestMining,
-                BestFreightLoopNetMinor = bestFreight,
+                BestFreightLoopNetMinor = compared ? bestFreight : (long?)null,
                 RecommendedVariant = recVar,
                 RecommendationLabel = recLabel,
                 AdvisoryNote = note,
@@ -16458,12 +16516,10 @@ namespace TacSim.UI
         }
 
         public static CarrierJourneyAdvisorPlan BuildCarrierJourneyAdvisor(
-            ParsedJourneyAndMindWorkshopDesk journeyDesk,
-            VoyagePreflightChecklist preflight = null)
+            ParsedJourneyAndMindWorkshopDesk journeyDesk)
         {
             var journeys = journeyDesk?.Journeys;
             var detail = journeyDesk?.JourneyDetail;
-            bool pfReady = preflight == null || preflight.Status == "ready";
 
             bool hasPlanned = detail != null && detail.IsPlanned;
             string anomaly = detail != null ? (detail.Anomaly ?? string.Empty).Trim() : string.Empty;
@@ -16503,18 +16559,10 @@ namespace TacSim.UI
             }
             else if (hasPlanned && !string.IsNullOrEmpty(commitCmd))
             {
-                if (!pfReady)
-                {
-                    status = "planned_preflight_warn";
-                    statusLabel = "Planned — Check Supplies";
-                    note = $"Planned route {routeId} ({remLegs} leg(s)) ready to commit, but preflight flags: {preflight.StatusLabel}.";
-                }
-                else
-                {
-                    status = "planned_ready";
-                    statusLabel = "Planned — Ready to Depart";
-                    note = $"Planned route {routeId} ({remLegs} leg(s), ~{Math.Round(remSecs / 60.0)}m real) cleared for departure.";
-                }
+                // Nothing on the client can clear a departure, so a planned journey is never shown as ready.
+                status = "planned_unchecked";
+                statusLabel = "Planned — Check Supplies";
+                note = $"Planned route {routeId} ({remLegs} leg(s), ~{Math.Round(remSecs / 60.0)}m real). Fuel and stores are not checked here: run +ship/plan before you commit.";
             }
             else if ((journeys != null && journeys.Count > 0) || (detail != null && !detail.IsPlanned))
             {
@@ -16536,7 +16584,6 @@ namespace TacSim.UI
                 TotalLegs = totalLegs,
                 RemainingLegs = remLegs,
                 RemainingTransitSeconds = remSecs,
-                PreflightReady = pfReady,
                 Status = status,
                 StatusLabel = statusLabel,
                 AdvisoryNote = note,
@@ -17305,6 +17352,11 @@ namespace TacSim.UI
                 AppendAutopilotLegCommands(plan.Commands, topCir.Outbound, topCir.DestPortId, includeConsumableFill);
                 AppendAutopilotLegCommands(plan.Commands, topCir.Backhaul, topCir.OriginPortId, false);
             }
+
+            string origin = chooseTri ? topTri.OriginPortId : topCir?.OriginPortId;
+            string sailFirst = plan.Commands.Count > 0 ? DepartureToBuyPort(sailingPlan, origin, origin) : null;
+            if (!string.IsNullOrEmpty(sailFirst))
+                plan.Commands.Insert(0, FormatSailingOrderLegCommand("depart", destPortId: sailFirst));
 
             plan.OrderCount = plan.Commands.Count;
             plan.SlotsShortfall = Math.Max(0, plan.OrderCount - remSlots);
@@ -23487,7 +23539,7 @@ namespace TacSim.UI
                     : $"Luna Only · {FormatMinorCreditsCompact(totalBom)} (Payback {paybackPrio}d Priority)",
                 AdvisoryNote = $"Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (2 alloys + 1 board, 48 WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+2 boards, 120 WU) = {FormatMinorCreditsCompact(totalBom)} over 168 WU (7.0d IC). Pays back in {paybackPrio}d vs Priority (100cr/d) or {paybackSov}d vs Sovereign (500cr/d). Malapert Exchange runs 4 trunks (1,024 B/s) across 5 nodes; Titan has NO public relay.",
                 CheckRelayPairCommand = "+relaypair",
-                CheckRelayStockCommand = "+relaypair/stock",
+                CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand,
                 CheckRelayFleetCommand = "+relayfleet"
             };
 
@@ -26005,7 +26057,7 @@ namespace TacSim.UI
                 AdvisoryNote = "Destroying a relay station orphans its remote halves permanently, condemns the culprit with permanent Exchange anathema, and voids Tycho Mutual insurance cover. The Concord mobile relief program launches a moving relay half aboard a Halcyon capital hull after 8 verified milestones: 6 monthly 10,000 cr payments (30 IC d cadence, 60,000 cr total), consent, and refit.",
                 CheckRelayPairCommand = "+relaypair",
                 CheckRelayFleetCommand = "+relayfleet",
-                CheckRelayStockCommand = "+relaypair/stock"
+                CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand
             };
             plan.Rules.Add(new RelayLossConcordRuleRow { Id = "relay_destruction_anathema", Label = "Relay Station Destruction, Orphaning & Anathema", ValueText = "Orphans remote halves · permanent anathema · Tycho cover void", Detail = "Destroying a persistent relay station orphans every remote paired half, records public canon, condemns the responsible actor with permanent Exchange anathema, and voids Tycho Mutual insurance cover." });
             plan.Rules.Add(new RelayLossConcordRuleRow { Id = "concord_relief_milestones", Label = "Concord Mobile Relief Halcyon Milestones", ValueText = "6 x 10,000 cr / 30 IC d + consent + refit = 8 steps", Detail = "The Concord relief program commissions a Halcyon capital hull carrying a moving relay half after 6 monthly 10,000 cr payments (60,000 cr total), consent, and refit (8 verified milestones before launch)." });
@@ -29596,7 +29648,7 @@ namespace TacSim.UI
                 StatusLabel = "Pack v2 · 8 Stock Blanks · 2 Nodes/Pair (13 Private Cap) · Conserved Halves · Fleet Cradle Retention",
                 AdvisoryNote = "The lunar relay foundry (tacsim.relay.manufacture v2) starts from 8 stock blanks (+relaypair/stock), caps issued blanks and fabricated pairs at 2 registry nodes per pair (13 private pairs beside the 5-node public star), conserves unique lot receipts and titled pair halves, and retains dismounted Fleet cradles for checked remounting.",
                 CheckRelayPairCommand = "+relaypair",
-                CheckRelayStockCommand = "+relaypair/stock",
+                CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand,
                 CheckRelayFleetCommand = "+relayfleet"
             };
             plan.Rules.Add(new RelayFoundryBlanksRuleRow { Id = "manufacture_pack_v2_staff_stock_blanks_and_blank_receipt_pool", Label = "Manufacture Pack v2 — 8 Initial Staff Stock Blanks & Conserved Blank Pool", ValueText = "tacsim.relay.manufacture v2 · STOCK_BLANKS = 8 (+relaypair/stock) · private_pair & relay_blank recipes", Detail = "Lunar relay fabrication pins tacsim.relay.manufacture v2 (requiring relay.entanglement knowhow), seeding the foundry pool with 8 initial blanks via +relaypair/stock and crediting additional relay_blank lots one-for-one with zero duplicate lot consumption." });
@@ -31707,7 +31759,7 @@ namespace TacSim.UI
                 StatusLabel = "6 Geography Packs (2 Reg / 4 Stations) · <= 1M u/IC s · Narrow v1->v2+ Migration · Sanctions Survive Cure",
                 AdvisoryNote = "The Luna star bundles 6 geography packs (2 regions, 4 station neighborhoods) with strict operator (80 B), node label (128 B), and pair capacity (1–1,000,000 u/IC s) bounds; v1-to-v2+ migration refuses partial public expansion, preserves private pairs and loss, and keeps independent sanctions active after an arrears cure.",
                 CheckRelayPairCommand = "+relaypair",
-                CheckRelayStockCommand = "+relaypair/stock",
+                CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand,
                 CheckRelayFleetCommand = "+relayfleet"
             };
             plan.Rules.Add(new LunaStarRelayContentRuleRow { Id = "bundled_six_geography_packs_and_luna_ceres_network", Label = "Six Bundled Geography Packs (2 Regions + 4 Station Neighborhoods) + Network", ValueText = "2 regions (Kirkwood, Mercury) · 4 neighborhoods (Malapert, Phobos, Kirkwood, Mercury) · luna_ceres", Detail = "The Luna star ships six checked Atlas geography packs—two relay compound regions and four station neighborhoods—alongside the checked luna_ceres relay network pack whose topology the simulation owner retains." });
@@ -33718,7 +33770,7 @@ namespace TacSim.UI
                 StatusLabel = "32 Nodes · 64 Pairs · 128 KiB Cap · Derived LinkState · Irrevocable Loss Void",
                 AdvisoryNote = "The bounded relay:registry (32 nodes, 64 pairs, 64 coverage, 128 KiB) derives Live/Degraded/Dead strictly from both pair halves and records permanent attributed NodeLoss entries—never removed by repair—that irrevocably void the responsible party's insurance cover.",
                 CheckPairCommand = "+relaypair",
-                CheckStockCommand = "+relaypair/stock",
+                CheckStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand,
                 CheckFleetCommand = "+relayfleet"
             };
             plan.Rules.Add(new SimRelayTopologyRuleRow { Id = "hard_relay_registry_bounds_32_nodes_64_pairs_64_coverage_128kib", Label = "Hard Relay Catalog Caps (32 Nodes, 64 Pairs, 64 Coverage, 128 KiB)", ValueText = "relay:registry v1 · Max 32 nodes · 64 pairs (Exchange/Private) · 64 coverage · 128 KiB serialized cap", Detail = "The atomic relay:registry catalog enforces hard caps at load, pack install, and every mutation: at most 32 relay nodes, 64 relay pairs, 64 coverage entries, and 131,072 serialized bytes." });
@@ -37152,6 +37204,8 @@ namespace TacSim.UI
         public string AcceptFenceCommand = string.Empty;
         public string ReadyFenceCommand = string.Empty;
         public string DeclineFenceCommand = string.Empty;
+        /// <summary>The plan, its revision and its organizer that the three consent commands act on.</summary>
+        public string ConsentDraftLabel = string.Empty;
         public ParsedSortieActiveRoster ActiveRoster;
         public bool BilletsEmpty;
         public string DrivingStatusText = string.Empty;
@@ -37998,31 +38052,15 @@ namespace TacSim.UI
         public string OriginPortId = string.Empty;
         public string DestPortId = string.Empty;
         public string DestPortName = string.Empty;
-        public bool RoundTripReserve = true;
-        public int CrewCount = 1;
-        public int EstTransitDays;
         public int HavePropellantTonnes;
         public int MaxPropellantTonnes = 80;
-        public int RequiredPropellantTonnes;
-        public int MissingPropellantTonnes;
-        public ulong? PropellantAskListingId;
-        public long PropellantTopUpCostMinor;
-        public string PropellantQuoteCommand = string.Empty;
         public int HaveProvisionsDays;
         public int MaxProvisionsDays = 120;
-        public int RequiredProvisionsDays;
-        public int MissingProvisionsDays;
-        public ulong? ProvisionsAskListingId;
-        public long ProvisionsTopUpCostMinor;
-        public string ProvisionsQuoteCommand = string.Empty;
-        public long TotalTopUpCostMinor;
-        public long CreditsMinor;
-        public bool Affordable;
-        public long CreditShortfallMinor;
         public bool HullDamaged;
         public bool OrdnanceShort;
-        public string Status = "ready";
-        public string StatusLabel = "Cleared to Depart";
+        public string Status = "plan_required";
+        public string StatusLabel = "Run +ship/plan";
+        public string AdvisoryNote = string.Empty;
         public string PlotRouteCommand = string.Empty;
         public string InspectBayCommand = string.Empty;
         public string RearmBayCommand = string.Empty;
@@ -38554,7 +38592,7 @@ namespace TacSim.UI
         public int PassedCheckCount;
         public int TotalCheckCount;
         public long BestMiningHoldRevenueMinor;
-        public long BestFreightLoopNetMinor;
+        public long? BestFreightLoopNetMinor;
         public string RecommendedVariant = "keep";
         public string RecommendationLabel = "Keep Current Hull";
         public string AdvisoryNote = string.Empty;
@@ -38579,7 +38617,6 @@ namespace TacSim.UI
         public int TotalLegs;
         public int RemainingLegs;
         public int RemainingTransitSeconds;
-        public bool PreflightReady = true;
         public string Status = "idle";
         public string StatusLabel = "No Active Journey";
         public string AdvisoryNote = string.Empty;
@@ -39837,7 +39874,7 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string RelayPairCommand = "+relaypair";
-        public string RelayStockCommand = "+relaypair/stock";
+        public string RelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand;
         public string RelayFleetCommand = "+relayfleet";
     }
 
@@ -40571,7 +40608,7 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckRelayPairCommand = "+relaypair";
-        public string CheckRelayStockCommand = "+relaypair/stock";
+        public string CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand;
         public string CheckRelayFleetCommand = "+relayfleet";
     }
 
@@ -42693,7 +42730,7 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckRelayPairCommand = "+relaypair";
         public string CheckRelayFleetCommand = "+relayfleet";
-        public string CheckRelayStockCommand = "+relaypair/stock";
+        public string CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand;
     }
 
     public sealed class MindProcurementRuleRow
@@ -46547,7 +46584,7 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckRelayPairCommand = "+relaypair";
-        public string CheckRelayStockCommand = "+relaypair/stock";
+        public string CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand;
         public string CheckRelayFleetCommand = "+relayfleet";
     }
 
@@ -48838,7 +48875,7 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckRelayPairCommand = "+relaypair";
-        public string CheckRelayStockCommand = "+relaypair/stock";
+        public string CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand;
         public string CheckRelayFleetCommand = "+relayfleet";
     }
 
@@ -51025,7 +51062,7 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckPairCommand = "+relaypair";
-        public string CheckStockCommand = "+relaypair/stock";
+        public string CheckStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand;
         public string CheckFleetCommand = "+relayfleet";
     }
 

@@ -12,7 +12,7 @@ use mush_proto::{
     RoomView, SmolStr, Span,
 };
 
-use crate::cmd::Registry;
+use crate::cmd::{CmdError, Registry};
 use crate::engine::Deferred;
 use crate::flags::{Flags, Powers};
 use crate::module::perceives_via;
@@ -271,6 +271,41 @@ impl Outbox {
         self.to_actor(actor, OutputEvent::Sys(RichText::tag(tag, msg)));
     }
 
+    /// Queue a [`OutputEvent::Sys`] line tagged `tag` in which each of
+    /// `commands` is marked as the game's own offer
+    /// ([`mush_proto::OFFER_TAG`]). Clients make buttons only from marked
+    /// commands, so a line a player wrote never becomes one.
+    pub fn offer_to_actor<S: AsRef<str>>(
+        &mut self,
+        actor: ObjId,
+        tag: &str,
+        msg: &str,
+        commands: &[S],
+    ) {
+        self.to_actor(
+            actor,
+            OutputEvent::Sys(RichText::with_offers(tag, msg, commands)),
+        );
+    }
+
+    /// Queue a [`OutputEvent::Sys`] line that prints another person's `words`
+    /// between the game's own `before` and `after`. The words are marked
+    /// ([`mush_proto::PLAYER_TEXT_TAG`]), so no client reads a command, a price
+    /// or a state from them.
+    pub fn player_text_to_actor(
+        &mut self,
+        actor: ObjId,
+        tag: &str,
+        before: &str,
+        words: &str,
+        after: &str,
+    ) {
+        self.to_actor(
+            actor,
+            OutputEvent::Sys(RichText::with_player_text(tag, before, words, after)),
+        );
+    }
+
     /// Queue a [`OutputEvent::Notice`] to one actor — the unified notification
     /// surface (interface plan I11): the web toast/tray, the TUI status count,
     /// the line-mode inline notice. The server owns `severity` (rule 5);
@@ -373,6 +408,32 @@ impl Outbox {
             Audience::Actor(actor),
             OutputEvent::Sys(RichText::tag("error", msg)),
         );
+    }
+
+    /// Queue an error line ([`error`](Self::error)) that marks `command` in it as
+    /// the game's own offer ([`mush_proto::OFFER_TAG`]).
+    pub fn error_offer(&mut self, actor: ObjId, line: &str, command: &str) {
+        self.push_classified(
+            DeliveryClass::OnAbort,
+            Audience::Actor(actor),
+            OutputEvent::Sys(RichText::with_offers("error", line, &[command])),
+        );
+    }
+
+    /// Queue `e` as the error line ([`error`](Self::error)) its actor reads.
+    pub fn cmd_error(&mut self, actor: ObjId, e: CmdError) {
+        match e {
+            CmdError::Offer { line, command } => self.error_offer(actor, &line, &command),
+            CmdError::PlayerText(words) => self.push_classified(
+                DeliveryClass::OnAbort,
+                Audience::Actor(actor),
+                // The empty span in front keeps the line an error for the clients.
+                OutputEvent::Sys(
+                    RichText::tag("error", "").tagged(mush_proto::PLAYER_TEXT_TAG, words),
+                ),
+            ),
+            e => self.error(actor, e.to_string()),
+        }
     }
 
     /// Queue an error-styled line whose truth depends on the step committing.

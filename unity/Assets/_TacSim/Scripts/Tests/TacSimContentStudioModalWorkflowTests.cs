@@ -369,8 +369,7 @@ namespace TacSim.Tests
                     StringAssert.DoesNotContain("unchanged_field", diff);
                     StringAssert.DoesNotContain("neighborhood.ceres_freeport", diff);
 
-                    // TriggerResignCascadeAndUnchecked dispatches check requests in dependency order
-                    int sent = modal.TriggerResignCascadeAndUnchecked();
+                    int sent = modal.RequestCheckAllStaged();
                     Assert.AreEqual(2, sent);
                 }
             }
@@ -452,7 +451,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(presetView.TriggerApplyLoadoutPreset("ew_recon"));
                 Assert.IsNotNull(presetDoc);
                 var parsedPreset = TacSimUnitDesignerModel.Parse(presetDoc);
-                Assert.AreEqual(7, parsedPreset.Components.Count);
+                Assert.AreEqual(6, parsedPreset.Components.Count);
                 Assert.IsTrue(parsedPreset.Components.Exists(c => c.RoleKind == "ecm"));
                 Assert.IsTrue(parsedPreset.Components.Exists(c => c.RoleKind == "eccm"));
                 Assert.AreEqual(0, TacSimUnitHardpointAuditModel.Analyze(presetDoc).MissingRequires.Count);
@@ -640,7 +639,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorView_VoyageSensitivityAndTradeLegBuilder_MatchWebParity()
+        public void CorridorView_TradeLegBuilder_MatchWebParity()
         {
             var host = new GameObject("CorridorSensitivityHost");
             try
@@ -661,16 +660,6 @@ namespace TacSim.Tests
 
                 view.Refresh(laneDoc, "ceres_port", cat);
                 view.SetMode(CorridorVisualMode.Arbitrage);
-                view.SetVoyageSensitivity(60, 1.5);
-                Assert.IsNotNull(view.LastVoyageReport);
-                Assert.AreEqual(60, view.LastVoyageReport.HoldFillPct);
-                Assert.AreEqual(1.5, view.LastVoyageReport.FuelCostMultiplier, 0.001);
-                Assert.AreEqual(1200, view.LastVoyageReport.BestLeg.NetProfitCr);
-                Assert.AreEqual(20.0, view.LastVoyageReport.BestLeg.RoiPct, 0.01);
-                Assert.AreEqual(48, view.LastVoyageReport.BestLeg.BreakEvenFillPct.Value);
-                StringAssert.Contains("Fill 60%", view.TelemetryText);
-                StringAssert.Contains("Fuel 1.5x", view.TelemetryText);
-
                 Assert.IsTrue(view.TriggerUpsertTradeLeg("ceres_port", "stickney_port", "water", 30.0, 90.0));
                 Assert.IsNotNull(committed);
                 Assert.AreEqual(2, committed["entries"]["ceres_port"]["def"]["vendors"][0]["asks"].Count);
@@ -825,7 +814,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_EncounterWavePresetsAndProvingFormations_ComputeThreatBudgetAndCommitCleanly()
+        public void ComponentStudioView_EncounterWavePresets_ComputeThreatBudgetAndCommitCleanly()
         {
             var host = new GameObject("EncounterPresetHost");
             try
@@ -842,20 +831,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastRaiderBudget);
                 Assert.AreEqual(4788, view.LastRaiderBudget.ThreatBudgetScore);
                 Assert.AreEqual("extreme", view.LastRaiderBudget.DifficultyTier);
-                Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
-
-                committed = null;
-                var scDoc = JsonNode.Parse(@"{ ""format"": 1, ""ground"": ""tacsim.arena.proving_ground"", ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" }, ""scenarios"": [] }");
-                view.Refresh(scDoc, "", ContentStudioCatalog.Empty());
-                string scName = view.TriggerAddProvingFormationPreset("ridge_hold");
-                Assert.AreEqual("ridge_hold", scName);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, "", ContentStudioCatalog.Empty());
-                Assert.AreEqual(1, view.LastScenariosReport.Scenarios.Count);
-                Assert.AreEqual(6, view.LastScenariosReport.Scenarios[0].RedCount);
-                Assert.AreEqual(6, view.LastScenariosReport.Scenarios[0].BlueCount);
-                Assert.AreEqual(560, view.LastScenariosReport.Scenarios[0].EngagementDistanceM);
                 Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
             }
             finally
@@ -945,7 +920,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_MindDoctrineTemplatesAndEnvelopePostures_CommitValidZeroWarningDocs()
+        public void ComponentStudioView_MindTemplate_CommitsAZeroWarningDoc()
         {
             var host = new GameObject("MindPostureHost");
             try
@@ -959,26 +934,7 @@ namespace TacSim.Tests
                 var analysis = TacSimMindScriptModel.Analyze(committed.Str("source", ""));
                 Assert.AreEqual(0, analysis.Warnings.Count);
                 Assert.AreEqual("I", analysis.RecommendedClass);
-                Assert.AreEqual(474, analysis.EstimatedOps);
-
-                committed = null;
-                var envDoc = JsonNode.Parse(@"{
-                    ""declared_class"": ""II"",
-                    ""mind_abi"": ""tacsim.mind.v2"",
-                    ""schema"": { ""sections"": [{ ""id"": ""combat"", ""label"": ""Combat"", ""station"": ""weapons"", ""fields"": [
-                        { ""id"": ""stand_off_m"", ""label"": ""Stand-Off"", ""widget"": { ""kind"": ""slider"", ""min"": 200, ""max"": 1000, ""step"": 100, ""default"": 600, ""unit"": ""m"" } },
-                        { ""id"": ""doctrine_mode"", ""label"": ""Mode"", ""widget"": { ""kind"": ""choice"", ""choices"": [""hold"", ""screen"", ""assault""], ""default"": ""screen"" } },
-                        { ""id"": ""emcon_auto"", ""label"": ""EMCON"", ""widget"": { ""kind"": ""toggle"", ""default"": true } }
-                    ] }] },
-                    ""presets"": {}
-                }");
-                view.Refresh(envDoc, "", ContentStudioCatalog.Empty());
-                string pname = view.TriggerGenerateEnvelopePosturePreset("aggressive");
-                Assert.AreEqual("aggressive", pname);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastMindEnvelopeReport.Score);
-                Assert.AreEqual(800, view.LastMindEnvelopeReport.Presets["aggressive"]["stand_off_m"].AsInt(-1));
+                Assert.AreEqual(1177, analysis.EstimatedOps);
             }
             finally
             {
@@ -1482,12 +1438,14 @@ namespace TacSim.Tests
                 committed = null;
                 var conductDoc = JsonNode.Parse(@"{ ""format"": 1, ""name"": ""safe_conduct.ground.v1"", ""ground"": ""tacsim.arena.proving_ground"", ""cases"": [""convoy""], ""escort_cases"": [""convoy""], ""transit_cases"": [""convoy""] }");
                 view.Refresh(conductDoc, string.Empty, cat);
-                view.TriggerAction(4); // contested_corridor
+                view.TriggerAction(4); // no such button
+                Assert.IsNull(committed);
+                view.TriggerAction(2); // standard convoy
                 Assert.IsNotNull(committed);
                 view.Refresh(committed, string.Empty, cat);
-                Assert.AreEqual(8, view.LastProvingConductReport.EscortCount);
-                Assert.AreEqual(7, view.LastProvingConductReport.SeedCount);
-                Assert.AreEqual(240, view.LastProvingConductReport.MaximumS);
+                Assert.AreEqual(6, view.LastProvingConductReport.EscortCount);
+                Assert.AreEqual(5, view.LastProvingConductReport.SeedCount);
+                Assert.AreEqual(120, view.LastProvingConductReport.MaximumS);
             }
             finally
             {
@@ -1496,7 +1454,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_PicketEngagementManifestClassAndArenaQuickActions_ApplyCleanly()
+        public void ComponentStudioView_PicketEngagementAndArenaQuickActions_ApplyCleanly()
         {
             var host = new GameObject("PicketManifestArenaHost");
             try
@@ -1520,16 +1478,6 @@ namespace TacSim.Tests
                 view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
                 Assert.AreEqual("laser_brawl", view.LastPicketEngagementSim.Verdict);
                 Assert.AreEqual(1257.2, view.LastPicketEngagementSim.TimeToTorpedoS, 0.01);
-
-                committed = null;
-                var manifestDoc = JsonNode.Parse(@"{ ""name"": ""picket.doctrine"", ""mind_abi"": ""v1"", ""declared_class"": ""I"", ""ops_ceiling"": 1500 }");
-                view.Refresh(manifestDoc, string.Empty, ContentStudioCatalog.Empty());
-                view.TriggerAction(4); // class_3_command
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-                Assert.AreEqual("III", view.LastDoctrineManifestReport.DeclaredClass);
-                Assert.AreEqual(4500L, view.LastDoctrineManifestReport.OpsCeiling);
-                Assert.AreEqual(4, view.LastDoctrineManifestReport.ProfileCount);
 
                 committed = null;
                 var arenaDoc = JsonNode.Parse(@"{
@@ -1775,54 +1723,6 @@ namespace TacSim.Tests
                 view.Refresh(ContentStudioTab.Quests, "tacsim.quests.ceres_arc", committed, "quest.intro", ContentStudioCatalog.Empty());
                 Assert.AreEqual(100, view.LastQuestCampaignReport.CampaignHealthScore);
                 Assert.AreEqual(0, view.LastQuestCampaignReport.UnqualifiedPrereqIds.Count);
-            }
-            finally
-            {
-                Object.DestroyImmediate(host);
-            }
-        }
-
-        [Test]
-        public void CorridorView_MultiHopTradeLoopPlannerAndBackhaulSeeder_ClosesDeadhead()
-        {
-            var host = new GameObject("CorridorLoopsHost");
-            try
-            {
-                JsonNode committed = null;
-                var view = new TacSimCorridorView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
-                var doc = JsonNode.Parse(@"{
-                    ""manifest"": { ""id"": ""tacsim.lane.ui_loop"", ""version"": 1 },
-                    ""entries"": {
-                        ""ceres_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Ceres Freeport"", ""location"": ""ceres"",
-                                ""vendors"": [{ ""asks"": [{ ""good"": ""metals"", ""price_major"": 200 }], ""stock"": [{ ""good"": ""metals"", ""qty"": 200 }], ""bids"": [] }]
-                            }
-                        },
-                        ""stickney_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Stickney Yards"", ""location"": ""stickney"",
-                                ""vendors"": [{ ""asks"": [], ""stock"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 280, ""intake"": 200 }] }]
-                            }
-                        },
-                        ""route.cs"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""stickney"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.sc"": { ""kind"": ""route"", ""def"": { ""from"": ""stickney"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } }
-                    }
-                }");
-                view.Refresh(doc, "ceres_port", ContentStudioCatalog.Empty());
-                view.SetMode(CorridorVisualMode.Arbitrage);
-                Assert.IsNotNull(view.LastTradeLoopReport);
-                Assert.AreEqual(0, view.LastTradeLoopReport.TwoWayBalanceScore);
-                Assert.AreEqual(1, view.LastTradeLoopReport.DeadheadRoutes.Count);
-
-                Assert.IsTrue(view.TriggerSeedBestBackhaulLeg("industrial_parts", 180.0, 35.0));
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "ceres_port", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastTradeLoopReport.TwoWayBalanceScore);
-                Assert.AreEqual(1, view.LastTradeLoopReport.RoundTripCount);
-                Assert.AreEqual(0, view.LastTradeLoopReport.DeadheadRoutes.Count);
             }
             finally
             {

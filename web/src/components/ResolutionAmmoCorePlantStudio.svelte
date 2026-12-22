@@ -2,6 +2,7 @@
   // Visual Direct-Fire Resolution Curve, Ammunition Breach Matrix, Compute Core
   // Capabilities, and Power Plant Lifecycle editors (Content Studio PR 25).
   import type { JsonValue } from "$lib/proto";
+  import { SHIPPED_GUNS, SUITE_SCOPE_NOTE, type GunCatalog } from "$lib/content/shipped-guns";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     AMMUNITION_PRESETS,
@@ -21,6 +22,8 @@
     evaluateReferenceEngagements,
     evaluateResolutionShot,
     healBallisticsPowerPack,
+    MAX_ERROR_WEIGHT,
+    mergeErrorTerms,
     isBallisticsPowerPackDoc,
     normalizePowerPlant,
     normalizeResolutionCurve,
@@ -37,6 +40,7 @@
     def,
     documentJson = null,
     stagedFiles = [],
+    guns = SHIPPED_GUNS,
     onPatch,
     onChangeDoc,
   }: {
@@ -44,6 +48,7 @@
     def: Record<string, unknown>;
     documentJson?: JsonValue | null;
     stagedFiles?: readonly StagedWorkspaceFile[];
+    guns?: GunCatalog;
     onPatch: (patch: Record<string, unknown>) => void;
     onChangeDoc?: (next: JsonValue) => void;
   } = $props();
@@ -86,14 +91,14 @@
       }
       packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
     }
-    return packs.length > 0 ? auditCatalogBallisticsPowerSuite(packs) : null;
+    return packs.length > 0 ? auditCatalogBallisticsPowerSuite(packs, guns) : null;
   });
 
   async function copySupportSuiteMarkdown(): Promise<void> {
     if (!catalogSupportSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogSupportSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogSupportSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         supportSuiteCopyNote = "Copied Support Matrix (.md)";
         return;
       } catch {
@@ -141,16 +146,8 @@
   }
 
   function patchErrorTerm(key: string, val: number): void {
-    if (!resolution) return;
-    onPatch({
-      error_terms: {
-        shooter_speed: resolution.errorTerms.shooterSpeed,
-        target_lateral_speed: resolution.errorTerms.targetLateralSpeed,
-        gunnery: resolution.errorTerms.gunnery,
-        sensor_condition: resolution.errorTerms.sensorCondition,
-        [key]: Math.max(0, Math.min(5000, Math.round(val))),
-      },
-    });
+    const weight = Math.max(0, Math.min(MAX_ERROR_WEIGHT, Math.round(val)));
+    onPatch({ error_terms: mergeErrorTerms(def.error_terms, { [key]: weight }) });
   }
 
   function handleNormalizeResolution(): void {
@@ -176,7 +173,7 @@
   }
 
   function handleApplyResolutionPreset(presetId: ResolutionCurvePresetId): void {
-    onPatch(buildResolutionPresetPatch(presetId));
+    onPatch(buildResolutionPresetPatch(presetId, def.error_terms));
   }
 </script>
 
@@ -230,6 +227,7 @@
             Weapons linked: {catalogSupportSuite.linkedWeaponAmmoCount}/{catalogSupportSuite.totalWeaponsChecked}
           </span>
         {/if}
+        <span class="bp-pill">{SUITE_SCOPE_NOTE}</span>
         <button
           type="button"
           class="bp-fix-btn"
@@ -354,7 +352,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.shooterSpeed}
             oninput={(e) => patchErrorTerm("shooter_speed", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -365,7 +363,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.targetLateralSpeed}
             oninput={(e) => patchErrorTerm("target_lateral_speed", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -376,7 +374,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.gunnery}
             oninput={(e) => patchErrorTerm("gunnery", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -387,10 +385,21 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.sensorCondition}
             oninput={(e) => patchErrorTerm("sensor_condition", Number((e.currentTarget as HTMLInputElement).value) || 0)}
+          />
+        </label>
+        <label class="bp-field">
+          <span>Beam Attenuation</span>
+          <input
+            type="number"
+            min="0"
+            max={MAX_ERROR_WEIGHT}
+            step="50"
+            value={resolution.errorTerms.beamAttenuation}
+            oninput={(e) => patchErrorTerm("beam_attenuation", Number((e.currentTarget as HTMLInputElement).value) || 0)}
           />
         </label>
       </div>

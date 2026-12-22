@@ -456,13 +456,12 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
     ctx.out.info(me, format!("To:      {to_names}"));
     ctx.out
         .info(me, format!("Date:    {}", format_datetime(msg.sent_at)));
-    ctx.out.info(
+    ctx.out.player_text_to_actor(
         me,
-        format!(
-            "Subject: {}{}",
-            msg.subject,
-            if was_urgent { " (urgent)" } else { "" }
-        ),
+        "system",
+        "Subject: ",
+        &msg.subject,
+        if was_urgent { " (urgent)" } else { "" },
     );
     if let Some(r) = msg.reply_to {
         ctx.out.info(me, format!("In-Reply-To: message id {r}"));
@@ -471,8 +470,10 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
         ctx.out.info(me, format!("Transit: {delivery}"));
     }
     ctx.out.info(me, "----");
+    // Marked as the sender's words: a body can hold its own `----` and copies of
+    // any line the game prints.
     for line in msg.body.lines() {
-        ctx.out.info(me, line);
+        ctx.out.player_text_to_actor(me, "system", "", line, "");
     }
     ctx.out.info(me, "----");
     // Mark read (write-through only when the status actually changed).
@@ -559,8 +560,13 @@ fn list_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     ctx.out.info(me, format!("--- MAIL: {folder} ---"));
     for (n, flag, from, subject, date) in rows {
         let from = display_name(ctx.w, from);
-        ctx.out
-            .info(me, format!("{n:>3} {flag} {from:<14.14} {subject} {date}"));
+        ctx.out.player_text_to_actor(
+            me,
+            "system",
+            &format!("{n:>3} {flag} {from:<14.14} "),
+            &subject,
+            &format!(" {date}"),
+        );
     }
     if total <= MAIL_LIST_PAGE_SIZE && page == 1 {
         ctx.out.info(
