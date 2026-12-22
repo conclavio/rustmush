@@ -592,7 +592,7 @@ describe("StationLayoutStudio component", () => {
     };
     expect(vDoc.entries["structure.freeport_hub"]?.def.floors?.length).toBe(3);
     const liftExit = Object.values(vDoc.entries).find(
-      (e) => e.kind === "exit" && e.def.portal?.mode === "lift",
+      (e) => e.kind === "exit" && e.def.portal?.mode === "ladder",
     );
     expect(liftExit).toBeTruthy();
 
