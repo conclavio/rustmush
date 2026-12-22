@@ -216,6 +216,11 @@ namespace TacSim.UI
         public readonly List<StudioLookCatalogEntry> Looks = new List<StudioLookCatalogEntry>();
         public readonly List<StudioModelCatalogEntry> Models = new List<StudioModelCatalogEntry>();
         public StudioAuditSummary Audit;
+        /// <summary>The server's gun, ammunition and space mount packs, as far as they are read.</summary>
+        public readonly List<JsonNode> GunPacks = new List<JsonNode>();
+        public bool GunPacksUnread;
+        /// <summary>The last read of them failed. The next catalog reads them again.</summary>
+        public bool GunPacksFailed;
 
         public static ContentStudioCatalog Empty()
         {

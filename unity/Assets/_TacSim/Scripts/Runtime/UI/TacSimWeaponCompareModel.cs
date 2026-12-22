@@ -110,10 +110,13 @@ namespace TacSim.UI
             return res;
         }
 
-        private static bool IsBeamAmmunition(string ammoId)
+        // Whether a gun's ammunition is a beam charge. Of ammunition that no known pack declares, the gun's
+        // own delivery tells.
+        private static bool TakesBeamCharge(JsonNode def, GunCatalog guns)
         {
-            return TacSimGunCatalogModel.Shipped.Ammunition.TryGetValue(ammoId.Trim(), out var ammo)
-                && ammo.Def.Str("penetration_class", string.Empty) == "beam";
+            return guns.Ammunition.TryGetValue(def.Str("ammunition", string.Empty).Trim(), out var ammo)
+                ? ammo.Def.Str("penetration_class", string.Empty) == "beam"
+                : def.Str("delivery", string.Empty) == "beam";
         }
 
         private static JsonNode BuildBandsNode((int MaxRangeM, int DispersionMrad)[] bands)
@@ -129,7 +132,7 @@ namespace TacSim.UI
             return arr;
         }
 
-        public static JsonNode ApplyWeaponRolePreset(JsonNode doc, string entryId, string presetId)
+        public static JsonNode ApplyWeaponRolePreset(JsonNode doc, string entryId, string presetId, GunCatalog guns = null)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(entryId) || string.IsNullOrWhiteSpace(presetId))
                 return doc;
@@ -150,13 +153,14 @@ namespace TacSim.UI
                 return doc;
 
             var nextDef = entry["def"].Clone();
+            if (nextDef.Str("ammunition", string.Empty).Length == 0 ||
+                TakesBeamCharge(nextDef, guns ?? TacSimGunCatalogModel.Shipped) != (preset.Delivery == "beam"))
+                nextDef["ammunition"] = JsonNode.FromString(preset.Ammunition);
             nextDef["delivery"] = JsonNode.FromString(preset.Delivery);
             nextDef["cycle_ms"] = JsonNode.FromLong(preset.CycleMs);
             nextDef["burst_rounds"] = JsonNode.FromLong(preset.BurstRounds);
             nextDef["muzzle_speed_cms"] = JsonNode.FromLong(preset.MuzzleSpeedCms);
             nextDef["heat_per_shot"] = JsonNode.FromLong(preset.HeatPerShot);
-            if (IsBeamAmmunition(nextDef.Str("ammunition", string.Empty)) != (preset.Delivery == "beam"))
-                nextDef["ammunition"] = JsonNode.FromString(preset.Ammunition);
             nextDef["bands"] = BuildBandsNode(preset.Bands);
             return TacSimContentStudioModel.UpdateRulesPackEntryDef(doc, entryId, nextDef);
         }

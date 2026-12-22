@@ -422,6 +422,7 @@ namespace TacSim.UI
             }
             weaponIds.Sort(StringComparer.Ordinal);
 
+            bool mayMiss = TacSimGunCatalogModel.MayMissReferences(doc, guns);
             var validAmmo = new HashSet<string>(guns.Ammunition.Keys, StringComparer.Ordinal);
             foreach (string ia in inlineAmmoIds) validAmmo.Add(ia);
             if (knownAmmoIds != null)
@@ -454,7 +455,7 @@ namespace TacSim.UI
                 var audit = Analyze(def, eid, guns);
                 string label = def.IsObject ? def.Str("label", eid) : eid;
                 string ammo = def.IsObject ? def.Str("ammunition", string.Empty).Trim() : string.Empty;
-                bool ammoKnown = string.IsNullOrEmpty(ammo) || validAmmo.Contains(ammo);
+                bool ammoKnown = string.IsNullOrEmpty(ammo) || mayMiss || validAmmo.Contains(ammo);
 
                 if (audit.Delivery == "beam") rep.BeamCount++;
                 else rep.DirectCount++;
@@ -560,6 +561,7 @@ namespace TacSim.UI
             }
             weaponIds.Sort(StringComparer.Ordinal);
 
+            bool mayMiss = TacSimGunCatalogModel.MayMissReferences(doc, guns);
             var validAmmo = new HashSet<string>(guns.Ammunition.Keys, StringComparer.Ordinal);
             foreach (string ia in inlineAmmoIds) validAmmo.Add(ia);
             if (knownAmmoIds != null)
@@ -596,7 +598,7 @@ namespace TacSim.UI
                 if (!def.IsObject) continue;
                 string delivery = def.Str("delivery", string.Empty).Trim() == "beam" ? "beam" : "direct";
                 string ammo = def.Str("ammunition", string.Empty).Trim();
-                if (string.IsNullOrEmpty(ammo) || !validAmmo.Contains(ammo))
+                if (string.IsNullOrEmpty(ammo) || (!mayMiss && !validAmmo.Contains(ammo)))
                 {
                     def["ammunition"] = JsonNode.FromString(InferCanonicalAmmoId(eid, delivery));
                     ammoRefsRepaired++;

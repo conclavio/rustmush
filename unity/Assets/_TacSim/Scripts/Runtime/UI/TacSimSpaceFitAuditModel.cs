@@ -66,16 +66,19 @@ namespace TacSim.UI
         /// <summary>
         /// What the loader refuses in one slot: SpaceFitDef::check and check_against in
         /// crates/tacsim/src/definitions/space_mount.rs. A laser names its modes and its start mode and keeps
-        /// no magazine. Every other family names a magazine and has no modes.
+        /// no magazine. Every other family names a magazine and has no modes. A slot whose row no known pack
+        /// declares has an unknown family, so nothing is said of it here.
         /// </summary>
-        private static List<StudioSpaceFitFinding> SlotLoaderFaults(JsonNode m, string mountRef, string name)
+        private static List<StudioSpaceFitFinding> SlotLoaderFaults(JsonNode m, string mountRef, string name, GunCatalog guns)
         {
             var faults = new List<StudioSpaceFitFinding>();
+            var row = TacSimGunCatalogModel.MountRow(mountRef, guns);
+            if (row == null) return faults;
             void Fault(string code, string message) =>
                 faults.Add(new StudioSpaceFitFinding { Severity = "error", Code = code, Message = message });
 
             int modeCount = m["modes"].IsArray ? m["modes"].Count : 0;
-            if (TacSimComponentStudioModel.IsLaserSpaceMountId(mountRef))
+            if (row.Family == "laser")
             {
                 if (modeCount == 0 || !m.ContainsKey("mode"))
                 {
@@ -83,23 +86,23 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    var known = new HashSet<string>(StringComparer.Ordinal);
+                    var known = new List<string>();
                     bool valid = true;
                     for (int k = 0; k < modeCount; k++)
                     {
                         string one = m["modes"][k].AsString();
-                        if ((one != "offence" && one != "defence") || !known.Add(one)) valid = false;
+                        if (!row.LaserModes.Contains(one) || known.Contains(one)) valid = false;
+                        known.Add(one);
                     }
                     string mode = m["mode"].AsString(string.Empty);
                     if (!valid || !known.Contains(mode))
-                        Fault("INVALID_LASER_MODE", $"Laser mount '{name}' has invalid mode '{mode}'.");
+                        Fault("INVALID_LASER_MODE", $"Laser mount '{name}' has modes [{string.Join(", ", known)}] and starts in '{mode}'; its row works in [{string.Join(", ", row.LaserModes)}].");
                 }
                 if (m.ContainsKey("magazine"))
                     Fault("LASER_HAS_MAGAZINE", $"Laser mount '{name}' keeps no magazine, but one is set.");
                 return faults;
             }
-            if (mountRef.Length == 0) return faults;
-            long cap = TacSimComponentStudioModel.SpaceMountMagazineCap(mountRef);
+            long cap = TacSimComponentStudioModel.SpaceMountMagazineCap(row.Family);
             double magazine = m["magazine"].AsDouble();
             if (!m["magazine"].IsNumber)
                 Fault("MISSING_MAGAZINE", $"Mount '{name}' must name its magazine.");
@@ -110,7 +113,7 @@ namespace TacSim.UI
             return faults;
         }
 
-        public static StudioSpaceFitAuditReport Analyze(JsonNode def)
+        public static StudioSpaceFitAuditReport Analyze(JsonNode def, GunCatalog guns = null)
         {
             var rep = new StudioSpaceFitAuditReport();
             if (def == null || !def.IsObject) return rep;
@@ -143,17 +146,18 @@ namespace TacSim.UI
                         rep.Findings.Add(new StudioSpaceFitFinding { Severity = "error", Code = "DUPLICATE_MOUNT_ID", Message = $"Duplicate mount id '{id}'." });
                     }
 
-                    var slotFaults = SlotLoaderFaults(m, mRef, string.IsNullOrEmpty(id) ? mRef : id);
+                    var slotFaults = SlotLoaderFaults(m, mRef, string.IsNullOrEmpty(id) ? mRef : id, guns);
                     errors += slotFaults.Count;
                     rep.Findings.AddRange(slotFaults);
                     bool emptyMagazine = m["magazine"].IsNumber && m["magazine"].AsDouble() == 0.0;
 
-                    if (TacSimComponentStudioModel.IsLaserSpaceMountId(mRef))
+                    string family = TacSimGunCatalogModel.MountRow(mRef, guns)?.Family;
+                    if (family == "laser")
                     {
                         if (mode == "defence") rep.DefenseLasers++;
                         else rep.OffenseLasers++;
                     }
-                    else if (mRef.IndexOf("rotary_pd", StringComparison.Ordinal) >= 0)
+                    else if (family == "point_defence")
                     {
                         rep.RotaryPds++;
                         totalPdc += Math.Max(0, mag);
@@ -168,7 +172,7 @@ namespace TacSim.UI
                             rep.Findings.Add(new StudioSpaceFitFinding { Severity = "warning", Code = "LOW_PDC_MAGAZINE", Message = $"Rotary mount '{id}' carries only {mag} rounds." });
                         }
                     }
-                    else if (mRef.IndexOf("tubes", StringComparison.Ordinal) >= 0)
+                    else if (family == "tubes")
                     {
                         rep.TorpedoTubes++;
                         totalTorp += Math.Max(0, mag);
@@ -178,7 +182,7 @@ namespace TacSim.UI
                             rep.Findings.Add(new StudioSpaceFitFinding { Severity = "warning", Code = "EMPTY_WEAPON_MAGAZINE", Message = $"Torpedo mount '{id}' has an empty magazine ({mag})." });
                         }
                     }
-                    else if (mRef.IndexOf("spinal", StringComparison.Ordinal) >= 0)
+                    else if (family == "spinal")
                     {
                         rep.SpinalGuns++;
                         totalSpinal += Math.Max(0, mag);
@@ -255,7 +259,7 @@ namespace TacSim.UI
             return next;
         }
 
-        public static JsonNode FlipDualModeLaserPosture(JsonNode doc, string entryId, string targetMode)
+        public static JsonNode FlipDualModeLaserPosture(JsonNode doc, string entryId, string targetMode, GunCatalog guns = null)
         {
             if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
@@ -280,7 +284,7 @@ namespace TacSim.UI
                         }
                     }
                 }
-                if (mRef.IndexOf("laser", StringComparison.Ordinal) >= 0 && supportsTarget && m.Str("mode", "offence") != targetMode)
+                if (TacSimGunCatalogModel.MountRow(mRef, guns)?.Family == "laser" && supportsTarget && m.Str("mode", "offence") != targetMode)
                 {
                     m["mode"] = JsonNode.FromString(targetMode);
                     break;
@@ -294,7 +298,7 @@ namespace TacSim.UI
         /// magazines and thruster rates out of bounds. Screening, decoys, thin magazines and damping are
         /// design, so the audit reports them and this leaves them alone.
         /// </summary>
-        public static JsonNode RepairSpaceFit(JsonNode doc, string entryId, out int fixedCount)
+        public static JsonNode RepairSpaceFit(JsonNode doc, string entryId, out int fixedCount, GunCatalog guns = null)
         {
             fixedCount = 0;
             if (doc == null || !doc.IsObject) return doc;
@@ -316,7 +320,7 @@ namespace TacSim.UI
                 {
                     var m = mounts[i];
                     bool repeated = earlier.Contains(m.Str("id", string.Empty).Trim());
-                    var mended = TacSimComponentStudioModel.SanitizeSpaceFitMount(m, repeated ? allIds : earlier);
+                    var mended = TacSimComponentStudioModel.SanitizeSpaceFitMount(m, repeated ? allIds : earlier, guns);
                     foreach (string key in new[] { "id", "mount", "magazine", "modes", "mode" })
                     {
                         if (m.ContainsKey(key) != mended.ContainsKey(key) || m[key].ToJson() != mended[key].ToJson())
@@ -472,10 +476,11 @@ namespace TacSim.UI
         public static StudioSalvoInterceptionReport SimulateSalvoInterception(
             JsonNode def,
             int incomingTorpedoes = 2,
-            bool useDecoy = false)
+            bool useDecoy = false,
+            GunCatalog guns = null)
         {
             int incoming = Math.Max(1, Math.Min(16, incomingTorpedoes));
-            var audit = Analyze(def);
+            var audit = Analyze(def, guns);
             int rem = incoming;
             int decoyDiv = useDecoy && audit.Decoys > 0 ? Math.Min(1, rem) : 0;
             rem -= decoyDiv;
@@ -505,16 +510,6 @@ namespace TacSim.UI
         // =========================================================================
 
         public const string CanonicalSpaceMountsPackId = "tacsim.pack.space_mounts";
-
-        public static readonly string[] CanonicalSpaceMountIds =
-        {
-            "tacsim.space_mount.rotary_pd",
-            "tacsim.space_mount.spinal_gun",
-            "tacsim.space_mount.spinal_gun_slow",
-            "tacsim.space_mount.turret_laser",
-            "tacsim.space_mount.turret_laser_short",
-            "tacsim.space_mount.twin_tubes",
-        };
 
         public sealed class StudioSpaceFitPackReadinessReport
         {
@@ -660,21 +655,21 @@ namespace TacSim.UI
             return "tacsim.unit.dray";
         }
 
+        // `knownUnits` are the server's; without them no hull is called unknown.
+        private static bool IsUnknownUnitRef(string unitRef, HashSet<string> knownUnits, GunCatalog guns, bool mayMiss)
+        {
+            if (string.IsNullOrEmpty(unitRef)) return true;
+            return knownUnits.Count > 0 && !mayMiss && !knownUnits.Contains(unitRef) && !guns.Units.ContainsKey(unitRef);
+        }
+
         public static StudioSpaceFitPackReadinessReport AnalyzePackReadiness(
             JsonNode doc,
             IReadOnlyList<StudioUnitCatalogEntry> unitsCatalog = null,
-            IReadOnlyList<string> knownMountIds = null)
+            GunCatalog guns = null)
         {
+            guns = guns ?? TacSimGunCatalogModel.Shipped;
+            bool mayMiss = TacSimGunCatalogModel.MayMissReferences(doc, guns);
             var rep = new StudioSpaceFitPackReadinessReport();
-            var validMounts = new HashSet<string>(CanonicalSpaceMountIds, StringComparer.Ordinal);
-            if (knownMountIds != null)
-            {
-                for (int i = 0; i < knownMountIds.Count; i++)
-                {
-                    string m = (knownMountIds[i] ?? string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(m)) validMounts.Add(m);
-                }
-            }
 
             var knownUnits = new HashSet<string>(StringComparer.Ordinal);
             var eligibleMap = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
@@ -716,7 +711,7 @@ namespace TacSim.UI
             {
                 string fitId = fitIds[i];
                 var def = entriesObj[fitId]["def"];
-                var fitRep = Analyze(def);
+                var fitRep = Analyze(def, guns);
 
                 if (fitRep.ScreenRating == "warship") rep.WarshipCount++;
                 else if (fitRep.ScreenRating == "hauler") rep.HaulerCount++;
@@ -734,7 +729,7 @@ namespace TacSim.UI
                 }
 
                 string unitRef = def != null && def.IsObject ? def.Str("unit", string.Empty).Trim() : string.Empty;
-                if (string.IsNullOrEmpty(unitRef) || (knownUnits.Count > 0 && !knownUnits.Contains(unitRef)))
+                if (IsUnknownUnitRef(unitRef, knownUnits, guns, mayMiss))
                 {
                     rep.UnknownUnitRefFitIds.Add(fitId);
                     rep.TotalErrors++;
@@ -754,7 +749,7 @@ namespace TacSim.UI
                         string mRef = m != null && m.IsObject ? m.Str("mount", string.Empty).Trim() : string.Empty;
                         if (mRef.StartsWith("tacsim.space_mount.", StringComparison.Ordinal))
                             usesCanonicalSpaceMounts = true;
-                        if (string.IsNullOrEmpty(mRef) || !validMounts.Contains(mRef))
+                        if (string.IsNullOrEmpty(mRef) || (!mayMiss && !guns.Mounts.ContainsKey(mRef)))
                         {
                             rep.UnknownMountRefCount++;
                             rep.TotalErrors++;
@@ -821,9 +816,10 @@ namespace TacSim.UI
         public static StudioSpaceFitPackHealResult HealPack(
             JsonNode doc,
             IReadOnlyList<StudioUnitCatalogEntry> unitsCatalog = null,
-            IReadOnlyList<string> knownMountIds = null)
+            GunCatalog guns = null)
         {
-            var before = AnalyzePackReadiness(doc, unitsCatalog, knownMountIds);
+            guns = guns ?? TacSimGunCatalogModel.Shipped;
+            var before = AnalyzePackReadiness(doc, unitsCatalog, guns);
             if (doc == null || !doc.IsObject)
             {
                 return new StudioSpaceFitPackHealResult
@@ -838,15 +834,7 @@ namespace TacSim.UI
                 };
             }
 
-            var validMounts = new HashSet<string>(CanonicalSpaceMountIds, StringComparer.Ordinal);
-            if (knownMountIds != null)
-            {
-                for (int i = 0; i < knownMountIds.Count; i++)
-                {
-                    string m = (knownMountIds[i] ?? string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(m)) validMounts.Add(m);
-                }
-            }
+            bool mayMiss = TacSimGunCatalogModel.MayMissReferences(doc, guns);
 
             var knownUnits = new HashSet<string>(StringComparer.Ordinal);
             var eligibleMap = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
@@ -899,7 +887,7 @@ namespace TacSim.UI
                     if (!m.IsObject) continue;
                     string mId = m.Str("id", string.Empty);
                     string mRef = m.Str("mount", string.Empty).Trim();
-                    if (string.IsNullOrEmpty(mRef) || !validMounts.Contains(mRef))
+                    if (string.IsNullOrEmpty(mRef) || (!mayMiss && !guns.Mounts.ContainsKey(mRef)))
                     {
                         m["mount"] = JsonNode.FromString(InferCanonicalSpaceMountRef(mId, mRef));
                         repairedMountRefs++;
@@ -915,7 +903,7 @@ namespace TacSim.UI
                 if (!entry["def"].IsObject) entry["def"] = JsonNode.NewObject();
                 var def = entry["def"];
                 string unitRef = def.Str("unit", string.Empty).Trim();
-                if (string.IsNullOrEmpty(unitRef) || (knownUnits.Count > 0 && !knownUnits.Contains(unitRef)))
+                if (IsUnknownUnitRef(unitRef, knownUnits, guns, mayMiss))
                 {
                     string resolved = ResolveCanonicalShipUnitId(fitId, knownUnits, sortedKnownUnits, eligibleShipUnitIds);
                     def["unit"] = JsonNode.FromString(resolved);
@@ -927,7 +915,7 @@ namespace TacSim.UI
             for (int i = 0; i < existingFitIds.Count; i++)
             {
                 string fitId = existingFitIds[i];
-                workingDoc = RepairSpaceFit(workingDoc, fitId, out int fixedCount);
+                workingDoc = RepairSpaceFit(workingDoc, fitId, out int fixedCount, guns);
                 repairedFitFields += fixedCount;
             }
 
@@ -966,7 +954,7 @@ namespace TacSim.UI
             int totalActions = repairedMountRefs + repairedUnitRefs + repairedFitFields + pinnedManifestRequires;
             bool changed = totalActions > 0;
             var outDoc = changed ? workingDoc : doc;
-            var after = AnalyzePackReadiness(outDoc, unitsCatalog, knownMountIds);
+            var after = AnalyzePackReadiness(outDoc, unitsCatalog, guns);
             string summary = changed
                 ? $"Healed space fit fleet pack ({totalActions} action(s): {repairedMountRefs} mount ref(s), {repairedUnitRefs} unit ref(s), {repairedFitFields} fit field(s), {pinnedManifestRequires} manifest pin(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
                 : $"Space fit fleet pack already clean ({after.ReadinessScore}% Grade {after.Grade}).";
@@ -1153,7 +1141,8 @@ namespace TacSim.UI
         }
 
         public static StudioCatalogSpaceOrdnanceSuiteReport AuditCatalogSpaceOrdnanceSuite(
-            IReadOnlyList<StudioSpaceOrdnanceCatalogPackInput> inputs)
+            IReadOnlyList<StudioSpaceOrdnanceCatalogPackInput> inputs,
+            GunCatalog guns = null)
         {
             var rep = new StudioCatalogSpaceOrdnanceSuiteReport();
             var mountPackStatuses = new List<SpacePackStatusMeta>();
@@ -1256,8 +1245,7 @@ namespace TacSim.UI
                 }
             }
 
-            var liveMountIds = new List<string>(mountDefById.Keys);
-            liveMountIds.Sort(StringComparer.Ordinal);
+            guns = TacSimGunCatalogModel.Lay(validPacks.ConvertAll(vp => vp.Doc), guns);
             bool hasMountCatalog = rep.Mounts.Count > 0;
 
             int totalSlotCount = 0;
@@ -1269,7 +1257,7 @@ namespace TacSim.UI
             {
                 var vp = validPacks[idx];
                 if (!vp.HasFits) continue;
-                var fPack = AnalyzePackReadiness(vp.Doc, null, liveMountIds);
+                var fPack = AnalyzePackReadiness(vp.Doc, null, guns);
                 fitPackStatuses.Add(new SpacePackStatusMeta
                 {
                     PackId = vp.PackId,
@@ -1301,7 +1289,7 @@ namespace TacSim.UI
                 {
                     string fid = fIds[fi];
                     var def = entriesObj[fid]["def"];
-                    var fitAudit = Analyze(def);
+                    var fitAudit = Analyze(def, guns);
                     string rawLabel = def.Str("label", string.Empty).Trim();
                     string label = !string.IsNullOrEmpty(rawLabel) ? rawLabel : fid;
                     string unitId = def.Str("unit", string.Empty).Trim();

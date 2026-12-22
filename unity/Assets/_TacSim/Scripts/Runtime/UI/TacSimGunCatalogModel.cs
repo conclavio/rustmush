@@ -1,6 +1,6 @@
-// The guns, ammunition and units that the studio's gun tools read their figures from. The base is
-// the shipped content packs; a caller lays other packs over it, so that an edited or new gun is
-// scored with its own figures (1:1 twin of web/src/lib/content/shipped-guns.ts).
+// The guns, ammunition, space mounts and units that the studio's gun tools read. The base is the
+// shipped content packs; a caller lays the server's and the staged packs over it, so that an edited
+// or new entry is judged by its own figures (1:1 twin of web/src/lib/content/shipped-guns.ts).
 using System;
 using System.Collections.Generic;
 using TacSim.Core;
@@ -19,6 +19,20 @@ namespace TacSim.UI
         public readonly Dictionary<string, GunCatalogEntry> Guns = new Dictionary<string, GunCatalogEntry>(StringComparer.Ordinal);
         public readonly Dictionary<string, GunCatalogEntry> Ammunition = new Dictionary<string, GunCatalogEntry>(StringComparer.Ordinal);
         public readonly Dictionary<string, GunCatalogEntry> Units = new Dictionary<string, GunCatalogEntry>(StringComparer.Ordinal);
+        public readonly Dictionary<string, GunCatalogEntry> Mounts = new Dictionary<string, GunCatalogEntry>(StringComparer.Ordinal);
+        /// <summary>The ids of the packs that are known to exist.</summary>
+        public readonly HashSet<string> Packs = new HashSet<string>(StringComparer.Ordinal);
+        /// <summary>Set while some of the server's packs are not read.</summary>
+        public bool Unread;
+    }
+
+    /// <summary>What the loader needs to know of a space_mount row to judge a slot that names it.</summary>
+    public sealed class SpaceMountRow
+    {
+        /// <summary>"laser", "tubes", "spinal" or "point_defence".</summary>
+        public string Family = string.Empty;
+        /// <summary>The modes a laser row works in.</summary>
+        public readonly List<string> LaserModes = new List<string>();
     }
 
     /// <summary>What one gun does with the ammunition it names.</summary>
@@ -66,12 +80,17 @@ namespace TacSim.UI
             foreach (var kv in under.Guns) res.Guns[kv.Key] = kv.Value;
             foreach (var kv in under.Ammunition) res.Ammunition[kv.Key] = kv.Value;
             foreach (var kv in under.Units) res.Units[kv.Key] = kv.Value;
+            foreach (var kv in under.Mounts) res.Mounts[kv.Key] = kv.Value;
+            res.Packs.UnionWith(under.Packs);
+            res.Unread = under.Unread;
             if (docs == null) return res;
             foreach (var doc in docs)
             {
-                if (doc == null || !doc.IsObject || !doc["entries"].IsObject) continue;
+                if (doc == null || !doc.IsObject) continue;
                 string packId = doc["manifest"].IsObject ? doc["manifest"].Str("id", string.Empty) : string.Empty;
                 long packVersion = doc["manifest"].IsObject ? doc["manifest"].Long("version", 1L) : 1L;
+                if (packId.Length > 0) res.Packs.Add(packId);
+                if (!doc["entries"].IsObject) continue;
                 foreach (var kv in doc["entries"].AsObject())
                 {
                     if (!kv.Value.IsObject || !kv.Value["def"].IsObject) continue;
@@ -86,10 +105,59 @@ namespace TacSim.UI
                         case "weapon": res.Guns[kv.Key] = row; break;
                         case "ammunition": res.Ammunition[kv.Key] = row; break;
                         case "unit": res.Units[kv.Key] = row; break;
+                        case "space_mount": res.Mounts[kv.Key] = row; break;
                     }
                 }
             }
             return res;
+        }
+
+        /// <summary>
+        /// The catalog a studio page judges by: the shipped packs, then the server's, then
+        /// <paramref name="docs"/>, which are the staged packs and the open document.
+        /// </summary>
+        public static GunCatalog ForStudio(ContentStudioCatalog catalog, IEnumerable<JsonNode> docs)
+        {
+            var under = catalog != null ? Lay(catalog.GunPacks) : Shipped;
+            var res = Lay(docs, under);
+            if (catalog == null) return res;
+            for (int i = 0; i < catalog.Packs.Count; i++) res.Packs.Add(catalog.Packs[i].Id);
+            res.Unread = catalog.GunPacksUnread;
+            return res;
+        }
+
+        /// <summary>
+        /// True when a reference that the catalog lacks may still be good: a server pack is unread, or
+        /// <paramref name="doc"/> requires a pack that nobody here has seen, such as one published live and
+        /// never merged.
+        /// </summary>
+        public static bool MayMissReferences(JsonNode doc, GunCatalog catalog)
+        {
+            if (catalog.Unread) return true;
+            if (doc == null || !doc.IsObject || !doc["manifest"].IsObject) return false;
+            var requires = doc["manifest"]["requires"];
+            for (int i = 0; requires.IsArray && i < requires.Count; i++)
+            {
+                string id = requires[i].IsObject ? requires[i].Str("id", string.Empty).Trim() : string.Empty;
+                if (id.Length > 0 && !catalog.Packs.Contains(id)) return true;
+            }
+            return false;
+        }
+
+        private static readonly string[] SpaceMountFamilies = { "laser", "tubes", "spinal", "point_defence" };
+
+        /// <summary>The row a fit's slot names, or null if no known pack declares it.</summary>
+        public static SpaceMountRow MountRow(string mountId, GunCatalog catalog = null)
+        {
+            if (!(catalog ?? Shipped).Mounts.TryGetValue((mountId ?? string.Empty).Trim(), out var mount)) return null;
+            var block = mount.Def["family"];
+            string family = block.IsObject ? Array.Find(SpaceMountFamilies, f => block[f].IsObject) : null;
+            if (family == null) return null;
+            var row = new SpaceMountRow { Family = family };
+            var modes = family == "laser" ? block["laser"]["modes"] : null;
+            foreach (string word in new[] { "offence", "defence" })
+                if (modes != null && modes.IsObject && modes[word].IsObject) row.LaserModes.Add(word);
+            return row;
         }
 
         /// <summary>A gun's figures, or null if the catalog holds no such gun or not the ammunition it names.</summary>
