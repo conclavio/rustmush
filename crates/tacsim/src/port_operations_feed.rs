@@ -30,38 +30,41 @@
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.operations`.
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
+use mush_core::output::display_name;
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::Amount;
 use mush_jobs::{Job, JobStatus, jobs_for_actor};
-use mush_org::{OrgStore, PrincipalId};
-use mush_proto::{OutputEvent, PanelFrameKind, RichText};
+use mush_org::PrincipalId;
+use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::client_sync::{check_keyframe_size, decode_closed_params, resolve_actor_venue};
+use crate::client_sync::decode_closed_params;
 use crate::field::{FieldBook, FieldLive, FieldUnit, crew, parties};
 use crate::port::board::money;
-use crate::port::coop::{name_of, port_name};
+use crate::port::coop::name_of;
 use crate::port::def::BLOCK_LETTERS;
 use crate::port::families::PortHandles;
 use crate::port::licence::{self, Licence, LicenceStanding};
-use crate::port::market::port_of_venue;
 use crate::port::readiness::report_ports;
 use crate::port::ship::is_crew_of;
 use crate::port::site_map::excursion_log;
 use crate::port::tv::{TvLease, TvLeaseStatus};
+use crate::port_feed_wire::{
+    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, is_active_member, marked,
+    merged, panel_reply, preview, principal_json, site_fields,
+};
 use crate::store::TacsimStore;
 use crate::surface::claims::{BlockKey, BlockTenure, PaperState};
 use crate::surface::excursion::{
     ExcursionId, PlanView, RigKey, RigRecord, TvRec, TvRecState, TvState,
 };
 use crate::surface::plan::plan_view_for;
-use crate::surface::retrieval::principal_name;
 use crate::surface::salvage::{ClaimSeam, SalvageCustody};
 use crate::surface::site_record::{KnownSalvage, SiteKey, SiteRecord};
 use crate::surface::tick::projection_of_plan;
@@ -74,8 +77,15 @@ pub const PORT_OPERATIONS_FEED: &str = "port.operations";
 /// Schema version for `port.operations`.
 pub const PORT_OPERATIONS_SCHEMA_VERSION: u32 = 1;
 
-/// Maximum outbound keyframe byte size for `port.operations`.
-const MAX_OPERATIONS_KEYFRAME_BYTES: usize = 128 * 1024;
+/// The sections a client may ask for by name.
+const SECTIONS: [&str; 6] = [
+    "license",
+    "rigs",
+    "claims",
+    "salvage",
+    "active_fields",
+    "jobs",
+];
 /// Maximum terrain vehicle leases returned per frame.
 const MAX_RIG_LEASES: usize = 16;
 /// Maximum recent rig log lines returned per rig.
@@ -95,9 +105,13 @@ struct PortOperationsParams {
     #[serde(default)]
     own_claims_only: Option<bool>,
     #[serde(default)]
+    include_lapsed_claims: Option<bool>,
+    #[serde(default)]
     include_returned_leases: Option<bool>,
     #[serde(default)]
     include_closed_jobs: Option<bool>,
+    #[serde(default)]
+    sections: Sections,
 }
 
 /// Register the `port.operations` pulled panel feed and query handler.
@@ -113,21 +127,26 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
 
 struct PortOperationsQuery;
 
+fn answer(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &Value,
+) -> Result<OutputEvent, RichText> {
+    const BAD_QUERY: &str = "Invalid port operations query.";
+    let parsed: PortOperationsParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+    let data = build_port_operations_frame(ctx, w, actor, &parsed);
+    panel_reply(
+        PORT_OPERATIONS_FEED,
+        data,
+        "Port operations payload too large.",
+    )
+}
+
 impl QueryHandler for PortOperationsQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port operations query.";
-        let parsed: PortOperationsParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        let data = build_port_operations_frame(None, w, actor, &parsed);
-        check_keyframe_size(
-            &data,
-            MAX_OPERATIONS_KEYFRAME_BYTES,
-            "Port operations payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_OPERATIONS_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        answer(None, w, actor, params)
     }
 
     fn query_with_context(
@@ -136,20 +155,7 @@ impl QueryHandler for PortOperationsQuery {
         actor: ObjId,
         params: &Value,
     ) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port operations query.";
-        let parsed: PortOperationsParams =
-            decode_closed_params(context.world(), actor, params, BAD_QUERY)?;
-        let data = build_port_operations_frame(Some(context), context.world(), actor, &parsed);
-        check_keyframe_size(
-            &data,
-            MAX_OPERATIONS_KEYFRAME_BYTES,
-            "Port operations payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_OPERATIONS_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        answer(Some(context), context.world(), actor, params)
     }
 }
 
@@ -186,24 +192,17 @@ fn job_status_label(status: JobStatus) -> &'static str {
     }
 }
 
-fn build_license_json(w: &World, store: &TacsimStore, actor: ObjId, now_ic: i64) -> Value {
-    let standing = licence::licence_standing(w, actor, now_ic);
-    let own_record: Option<&Licence> = match licence::gateway_account(w, actor) {
-        Some(acct) => match store.licence_state(acct) {
-            licence::LicenceState::Present(rec) if rec.holder == actor => Some(rec),
-            _ => None,
-        },
-        None => store.licence_of_holder(actor),
-    };
-
+/// Where a license stands. Of one whose record does not read nobody knows, so "not authorized" would
+/// be a false answer.
+fn license_standing_json(standing: LicenceStanding, now_ic: i64) -> Value {
     let (status, authorized, expires_ic, lapses_ic, remaining_ic_secs) = match standing {
-        LicenceStanding::Unlicensed => ("unlicensed", false, None, None, None),
+        LicenceStanding::Unlicensed => (Some("unlicensed"), Some(false), None, None, None),
         LicenceStanding::InForce {
             expires_ic,
             lapses_ic,
         } => (
-            "in_force",
-            true,
+            Some("in_force"),
+            Some(true),
             Some(expires_ic),
             Some(lapses_ic),
             Some(expires_ic.saturating_sub(now_ic).max(0)),
@@ -212,30 +211,47 @@ fn build_license_json(w: &World, store: &TacsimStore, actor: ObjId, now_ic: i64)
             expired_ic,
             lapses_ic,
         } => (
-            "grace",
-            true,
+            Some("grace"),
+            Some(true),
             Some(expired_ic),
             Some(lapses_ic),
             Some(lapses_ic.saturating_sub(now_ic).max(0)),
         ),
-        LicenceStanding::Lapsed { at_ic } => ("lapsed", false, None, Some(at_ic), Some(0)),
-        LicenceStanding::Suspended => ("suspended", false, None, None, None),
-        LicenceStanding::Other => ("other_character", false, None, None, None),
-        LicenceStanding::Unreadable => ("unreadable", false, None, None, None),
+        LicenceStanding::Lapsed { at_ic } => {
+            (Some("lapsed"), Some(false), None, Some(at_ic), Some(0))
+        }
+        LicenceStanding::Suspended => (Some("suspended"), Some(false), None, None, None),
+        LicenceStanding::Other => (Some("other_character"), Some(false), None, None, None),
+        LicenceStanding::Unreadable => (None, None, None, None, None),
     };
-
     json!({
+        "record_unreadable": matches!(standing, LicenceStanding::Unreadable),
         "status": status,
         "authorized": authorized,
         "expires_ic": expires_ic,
         "lapses_ic": lapses_ic,
         "remaining_ic_secs": remaining_ic_secs,
+    })
+}
+
+fn build_license_json(w: &World, store: &TacsimStore, actor: ObjId, now_ic: i64) -> Value {
+    let own_record: Option<&Licence> = match licence::gateway_account(w, actor) {
+        Some(acct) => match store.licence_state(acct) {
+            licence::LicenceState::Present(rec) if rec.holder == actor => Some(rec),
+            _ => None,
+        },
+        None => store.licence_of_holder(actor),
+    };
+
+    let record = json!({
         "issuer": own_record.map(|r| r.issuer.as_str()),
         "entitlement_account_id": own_record.map(|r| r.entitlement),
         "terms_bought": own_record.map(|r| r.terms),
         "first_bought_ic": own_record.map(|r| r.first_bought_ic),
         "last_contract_id": own_record.map(|r| r.contract),
-    })
+    });
+    let standing = licence::licence_standing(w, actor, now_ic);
+    merged(record, license_standing_json(standing, now_ic))
 }
 
 /// The telemetry `actor` may read of the rig on `lease`: null unless the lease is live and the
@@ -259,12 +275,20 @@ fn build_telemetry_json(
         Some(TvRecState::Unreadable) => return Some(json!({ "record_unreadable": true })),
         None => None,
     };
-    let rig: Option<&RigRecord> = ctx.and_then(|hook| {
-        let handles = w.module_state::<PortHandles>()?;
-        hook.action_state(&handles.families.excursions, &RigKey(lease.tv))
-            .ok()
-            .flatten()
-    });
+    // The rig's own record says who works for the lessee and what she has open. Without it a rig
+    // out on the ground would read as one with nothing written (B-552).
+    let rig: Option<&RigRecord> = match ctx.zip(w.module_state::<PortHandles>()) {
+        None => None,
+        Some((hook, handles)) => {
+            match hook.action_state(&handles.families.excursions, &RigKey(lease.tv)) {
+                Ok(rig) => rig,
+                Err(error) => {
+                    tracing::warn!(tv = lease.tv.0, %error, "tacsim: a rig record cannot be read");
+                    return Some(json!({ "record_unreadable": true }));
+                }
+            }
+        }
+    };
     let plan = plan_view_for(rig.and_then(|rig| rig.plan.as_ref()), Some(actor));
     let own = |operator: ObjId| {
         operator == actor
@@ -276,17 +300,18 @@ fn build_telemetry_json(
         // Nothing of theirs is written yet. A plan they filed still shows, on a fresh record.
         let plan = plan?;
         let fresh = projection_of_plan(w, rig?)?;
-        return Some(build_tv_rec_json(&fresh, Some(&plan), None, now_ic));
+        return Some(build_tv_rec_json(w, &fresh, Some(&plan), None, now_ic));
     };
     let open = rig
         .and_then(|rig| rig.excursion.as_ref())
         .map(|excursion| excursion.id);
-    Some(build_tv_rec_json(rec, plan.as_ref(), open, now_ic))
+    Some(build_tv_rec_json(w, rec, plan.as_ref(), open, now_ic))
 }
 
 /// `open` is the rig's open excursion: the run and the log are that excursion's or empty. `plan` is
 /// the reader's own; it outlives an excursion, since a plan makes several trips.
 fn build_tv_rec_json(
+    w: &World,
     rec: &TvRec,
     plan: Option<&PlanView>,
     open: Option<ExcursionId>,
@@ -333,31 +358,26 @@ fn build_tv_rec_json(
             "end": p.end.as_deref(),
         })
     });
-    let recent_log: Vec<Value> = open
-        .map_or_else(Vec::new, |open| excursion_log(rec, open))
-        .into_iter()
-        .rev()
-        .take(MAX_RIG_LOG_LINES)
-        .rev()
-        .map(|l| {
-            json!({
-                "at_ic": l.at_ic,
-                "text": l.text.as_str(),
-            })
+    let mut log = open.map_or_else(Vec::new, |open| excursion_log(rec, open));
+    log.reverse();
+    let recent_log = capped(log, MAX_RIG_LOG_LINES, |l| {
+        json!({
+            "at_ic": l.at_ic,
+            "text": l.text.as_str(),
         })
-        .collect();
+    });
 
-    json!({
+    let telemetry = json!({
         "record_unreadable": false,
         "state": tv_state_label(rec.state),
-        "site": rec.site.as_ref().map(CanonicalId::as_str),
         "pose": pose_json,
         "act": act_json,
         "run": run_json,
         "plan": plan_json,
         "waypoint_count": rec.leg.as_ref().map_or(0, |l| l.waypoints.len()),
         "recent_log": recent_log,
-    })
+    });
+    merged(telemetry, site_fields(w, rec.site.as_ref()))
 }
 
 fn build_rig_lease_json(
@@ -402,6 +422,7 @@ fn build_rig_lease_json(
     })
 }
 
+/// The reader's leases: running before forfeit before returned, then by bay slot, the newest first.
 fn build_rigs_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
@@ -409,61 +430,57 @@ fn build_rigs_json(
     actor: ObjId,
     now_ic: i64,
     include_returned: bool,
-) -> Vec<Value> {
+) -> Value {
     let mut leases: Vec<&TvLease> = store
         .tv_leases_of(actor)
         .filter(|l| include_returned || l.status != TvLeaseStatus::Returned)
         .collect();
-    leases.sort_by_key(|l| (l.slot, l.lease));
-    leases
-        .into_iter()
-        .take(MAX_RIG_LEASES)
-        .map(|l| build_rig_lease_json(ctx, w, store, actor, l, now_ic))
-        .collect()
+    leases.sort_by_key(|l| {
+        let rank = match l.status {
+            TvLeaseStatus::Active => 0_u8,
+            TvLeaseStatus::Forfeit => 1,
+            TvLeaseStatus::Returned => 2,
+        };
+        (rank, l.slot, Reverse(l.lease))
+    });
+    let list = capped(leases, MAX_RIG_LEASES, |l| {
+        build_rig_lease_json(ctx, w, store, actor, l, now_ic)
+    });
+    // A lease that does not read is on this list when it still names the reader, as `+tv` has it.
+    marked(list, store.tv_lease_unreadable_for(actor))
 }
 
-fn actor_principals(w: &World, actor: ObjId) -> BTreeSet<String> {
-    let mut owned = BTreeSet::new();
-    owned.insert(format!("obj:{}", actor.0));
-    if let Some(store) = w.module_state::<OrgStore>() {
-        let orgs = store.state();
-        for org_id in orgs.member_orgs(actor) {
-            if orgs
-                .membership(org_id, actor)
-                .is_some_and(|m| m.status == mush_org::MembershipStatus::Active)
-            {
-                owned.insert(format!("org:{}", org_id.0));
-            }
-        }
-    }
-    owned
-}
-
-fn principal_key(p: &PrincipalId) -> String {
-    match p {
-        PrincipalId::Object(id) => format!("obj:{}", id.0),
-        PrincipalId::Organization(id) => format!("org:{}", id.0),
-        PrincipalId::System(sys) => format!("system:{sys}"),
+/// Whether `holder` is the reader or an organization they are an active member of.
+fn is_own(w: &World, actor: ObjId, holder: &PrincipalId) -> bool {
+    match holder {
+        PrincipalId::Object(id) => *id == actor,
+        PrincipalId::Organization(org) => is_active_member(w, actor, *org),
+        PrincipalId::System(_) => false,
     }
 }
 
+/// One block's public tenure. A lapsed claim is null unless `include_lapsed`, which leaves the row
+/// to the other issuer's paper.
 fn build_claim_json(
     w: &World,
     tenure: &BlockTenure,
     now_ic: i64,
-    owned_principals: &BTreeSet<String>,
+    actor: ObjId,
+    include_lapsed: bool,
 ) -> Value {
-    let claim_json = tenure.claim.as_ref().map(|c| {
-        let key = principal_key(&c.holder);
-        let is_own = owned_principals.contains(&key);
+    let claim = tenure
+        .claim
+        .as_ref()
+        .filter(|c| include_lapsed || c.lapsed_ic.is_none());
+    let claim_json = claim.map(|c| {
+        let is_own = is_own(w, actor, &c.holder);
         let remaining = if c.live(now_ic) {
             c.term_end_ic.saturating_sub(now_ic).max(0)
         } else {
             0
         };
         json!({
-            "holder": key,
-            "holder_name": principal_name(w, &c.holder),
+            "holder": principal_json(w, &c.holder),
             "is_own": is_own,
             "player_held": c.player_held(),
             "epoch": c.epoch,
@@ -488,16 +505,30 @@ fn build_claim_json(
             "suspended_ic": p.suspended_ic,
         })
     });
-    json!({
-        "site": tenure.site.as_str(),
+    let row = json!({
         "block": tenure.letter.as_str(),
+        "record_unreadable": false,
         "place_id": tenure.place.to_string(),
         "claim": claim_json,
         "paper": paper_json,
-    })
+    });
+    merged(row, site_fields(w, Some(&tenure.site)))
 }
 
-fn build_known_salvage_json(site: &CanonicalId, known: &KnownSalvage) -> Value {
+/// A block whose tenure does not read. It may be anybody's, so it is sent and named: left out, it
+/// would read as open ground.
+fn build_dark_claim_json(w: &World, key: &BlockKey) -> Value {
+    let row = json!({
+        "block": key.letter.to_string(),
+        "record_unreadable": true,
+        "place_id": Value::Null,
+        "claim": Value::Null,
+        "paper": Value::Null,
+    });
+    merged(row, site_fields(w, Some(&key.site)))
+}
+
+fn build_known_salvage_json(w: &World, site: &CanonicalId, known: &KnownSalvage) -> Value {
     let items: Vec<Value> = known
         .items
         .iter()
@@ -509,11 +540,8 @@ fn build_known_salvage_json(site: &CanonicalId, known: &KnownSalvage) -> Value {
             })
         })
         .collect();
-    json!({
-        "site": site.as_str(),
-        "seen_ic": known.seen_ic,
-        "items": items,
-    })
+    let row = json!({ "seen_ic": known.seen_ic, "items": items });
+    merged(row, site_fields(w, Some(site)))
 }
 
 fn build_custody_json(w: &World, site: &CanonicalId, c: &SalvageCustody) -> Value {
@@ -521,8 +549,7 @@ fn build_custody_json(w: &World, site: &CanonicalId, c: &SalvageCustody) -> Valu
         ClaimSeam::Owed => ("owed", None),
         ClaimSeam::Filed { contract } => ("filed", Some(contract)),
     };
-    json!({
-        "site": site.as_str(),
+    let row = json!({
         "hull_id": c.hull.to_string(),
         "hull_name": name_of(w, c.hull),
         "carrier_id": c.carrier.to_string(),
@@ -532,14 +559,15 @@ fn build_custody_json(w: &World, site: &CanonicalId, c: &SalvageCustody) -> Valu
         "left_ic": c.left_ic,
         "claim_status": claim_status,
         "claim_contract_id": claim_contract_id,
-    })
+    });
+    merged(row, site_fields(w, Some(site)))
 }
 
 fn collect_site_entries(
     w: &World,
     store: &TacsimStore,
     site_filter: Option<&str>,
-) -> Vec<(CanonicalId, String)> {
+) -> Vec<CanonicalId> {
     let (_, ports) = report_ports(store, w);
     let mut out = Vec::new();
     for (entry, def) in ports {
@@ -551,39 +579,43 @@ fn collect_site_entries(
         {
             continue;
         }
-        out.push((entry, port_name(def)));
+        out.push(entry);
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.sort();
     out
 }
 
-fn project_site_records_for_actor(
+/// What the sites' records hold for the reader. One record that does not read marks all three
+/// lists: any of them may be missing rows, and nobody knows which.
+fn build_salvage_json(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     actor: ObjId,
-    sites: &[(CanonicalId, String)],
-    ctx: Option<&HookReadContext<'_>>,
-) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
-    let Some(hook) = ctx else {
-        return (Vec::new(), Vec::new(), Vec::new());
-    };
-    let Some(handles) = w.module_state::<PortHandles>() else {
-        return (Vec::new(), Vec::new(), Vec::new());
-    };
-
+    sites: &[CanonicalId],
+) -> Value {
     let mut known_out = Vec::new();
     let mut custody_out = Vec::new();
     let mut promoted_out = Vec::new();
+    let reads = ctx.zip(w.module_state::<PortHandles>());
+    let mut unreadable = reads.is_none();
 
-    for (site_id, site_name) in sites {
-        let Ok(Some(rec)) = hook.action_state(&handles.families.sites, &SiteKey(site_id.clone()))
-        else {
-            continue;
+    for site_id in sites {
+        let Some((hook, handles)) = reads else {
+            break;
+        };
+        let rec = match hook.action_state(&handles.families.sites, &SiteKey(site_id.clone())) {
+            Ok(Some(rec)) => rec,
+            Ok(None) => continue,
+            Err(error) => {
+                tracing::warn!(site = site_id.as_str(), %error, "tacsim: a site record cannot be read");
+                unreadable = true;
+                continue;
+            }
         };
         collect_site_record_views(
             w,
             actor,
             site_id,
-            site_name,
             rec,
             &mut known_out,
             &mut custody_out,
@@ -591,15 +623,18 @@ fn project_site_records_for_actor(
         );
     }
 
-    (known_out, custody_out, promoted_out)
+    custody_out.sort_by_key(|row: &Value| Reverse(row["recovered_ic"].as_i64()));
+    json!({
+        "known_salvage": marked(capped(known_out, NO_CAP, |row| row), unreadable),
+        "custody": marked(capped(custody_out, MAX_CUSTODY_ROWS, |row| row), unreadable),
+        "promoted_sites": marked(capped(promoted_out, NO_CAP, |row| row), unreadable),
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn collect_site_record_views(
     w: &World,
     actor: ObjId,
     site_id: &CanonicalId,
-    site_name: &str,
     rec: &SiteRecord,
     known_out: &mut Vec<Value>,
     custody_out: &mut Vec<Value>,
@@ -610,73 +645,88 @@ fn collect_site_record_views(
     if let Some(known) = rec.known.iter().find(|k| k.principal == actor)
         && !known.items.is_empty()
     {
-        known_out.push(build_known_salvage_json(site_id, known));
+        known_out.push(build_known_salvage_json(w, site_id, known));
     }
 
     // Strictly hulls held in `actor`'s own custody.
     for cust in rec.custody.iter().filter(|c| c.holder == actor) {
-        if custody_out.len() >= MAX_CUSTODY_ROWS {
-            break;
-        }
         custody_out.push(build_custody_json(w, site_id, cust));
     }
 
     // Physical promotion state ONLY (never disclose `promoted.by`, which is private).
     if let Some(promo) = &rec.promoted {
-        promoted_out.push(json!({
-            "site": site_id.as_str(),
-            "site_name": site_name,
-            "ordinal": promo.ordinal,
-            "opened_ic": promo.at_ic,
-        }));
+        let row = json!({ "ordinal": promo.ordinal, "opened_ic": promo.at_ic });
+        promoted_out.push(merged(row, site_fields(w, Some(site_id))));
     }
 }
 
-fn collect_claims_json(
+/// The public tenure of every block that is held or papered: standing before run out, the reader's own
+/// before the rest, then by site and block.
+fn build_claims_json(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     actor: ObjId,
     now_ic: i64,
-    sites: &[(CanonicalId, String)],
+    sites: &[CanonicalId],
     own_claims_only: bool,
-    ctx: Option<&HookReadContext<'_>>,
-) -> Vec<Value> {
-    let Some(hook) = ctx else {
-        return Vec::new();
-    };
-    let Some(handles) = w.module_state::<PortHandles>() else {
-        return Vec::new();
-    };
-    let owned = actor_principals(w, actor);
-    let mut out = Vec::new();
-
-    for (site_id, _) in sites {
+    include_lapsed: bool,
+) -> Value {
+    // A tenure that does not read is kept as a key alone.
+    let mut seen: Vec<(BlockKey, Option<&BlockTenure>)> = Vec::new();
+    let reads = ctx.zip(w.module_state::<PortHandles>());
+    for site in sites {
+        let Some((hook, handles)) = reads else {
+            break;
+        };
         for letter in BLOCK_LETTERS {
-            if out.len() >= MAX_CLAIMS {
-                return out;
-            }
             let key = BlockKey {
-                site: site_id.clone(),
+                site: site.clone(),
                 letter,
             };
-            let Ok(Some(tenure)) = hook.action_state(&handles.families.claims, &key) else {
-                continue;
-            };
-            if tenure.claim.is_none() && tenure.paper.is_none() {
-                continue;
-            }
-            if own_claims_only {
-                let is_own = tenure
-                    .claim
-                    .as_ref()
-                    .is_some_and(|c| owned.contains(&principal_key(&c.holder)));
-                if !is_own {
-                    continue;
+            match hook.action_state(&handles.families.claims, &key) {
+                Ok(Some(tenure)) => seen.push((key, Some(tenure))),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(site = site.as_str(), %error, "tacsim: a claim cannot be read");
+                    seen.push((key, None));
                 }
             }
-            out.push(build_claim_json(w, tenure, now_ic, &owned));
         }
     }
-    out
+    let own = |tenure: &BlockTenure| {
+        tenure
+            .claim
+            .as_ref()
+            .is_some_and(|c| is_own(w, actor, &c.holder))
+    };
+    let shown = |tenure: &BlockTenure| {
+        tenure
+            .claim
+            .as_ref()
+            .is_some_and(|c| include_lapsed || c.lapsed_ic.is_none())
+    };
+    seen.retain(|(_, tenure)| {
+        tenure.is_none_or(|tenure| {
+            if own_claims_only {
+                shown(tenure) && own(tenure)
+            } else {
+                shown(tenure) || tenure.paper.is_some()
+            }
+        })
+    });
+    seen.sort_by_cached_key(|(_, tenure)| {
+        tenure.map_or((false, true), |tenure| {
+            let live = tenure.claim.as_ref().is_some_and(|c| c.live(now_ic));
+            (!live && tenure.paper.is_none(), !own(tenure))
+        })
+    });
+    let list = capped(seen, MAX_CLAIMS, |(key, tenure)| {
+        tenure.map_or_else(
+            || build_dark_claim_json(w, &key),
+            |tenure| build_claim_json(w, tenure, now_ic, actor, include_lapsed),
+        )
+    });
+    marked(list, reads.is_none())
 }
 
 /// Whether `actor` is crew aboard the carrier of `row` now. The row's list is everyone who was aboard
@@ -701,17 +751,16 @@ fn crew_aboard(
             }))
 }
 
-fn build_active_fields_json(
-    ctx: Option<&HookReadContext<'_>>,
-    w: &World,
-    actor: ObjId,
-) -> Vec<Value> {
-    let Some(book) = w.module_state::<FieldBook>() else {
-        return Vec::new();
-    };
+/// The fields the reader has a part in. An operation that does not read marks the list for every
+/// reader alike: whose it is nobody can tell, and a mark for its own crew alone would tell a
+/// stranger from them.
+fn build_active_fields_json(ctx: Option<&HookReadContext<'_>>, w: &World, actor: ObjId) -> Value {
     let mut out = Vec::new();
-    for (site, hosted) in book.running() {
+    let mut unreadable = false;
+    let running = w.module_state::<FieldBook>().into_iter();
+    for (site, hosted) in running.flat_map(FieldBook::running) {
         let live = &hosted.live;
+        unreadable |= !parties::operations_read(ctx, live);
         // `+field`'s own order: the party the actor leads now, by the operation's current roster
         // and not by the leader named at admission, then the unit they pilot. Crew aboard a
         // carrier come last; `+field` has no such case.
@@ -745,26 +794,29 @@ fn build_active_fields_json(
                 })
             })
             .collect();
-        out.push(json!({
-            "site": site.as_str(),
+        let row = json!({
             "ordinal": live.field.ordinal,
             "opened_ic": live.opened_ic,
-            "at_ms": live.at_ms,
+            "at_field_ms": live.at_ms,
             "party": party_id.letter().to_string(),
             "party_count": live.parties.len(),
             "party_units": actor_units,
-        }));
+        });
+        out.push(merged(row, site_fields(w, Some(site))));
     }
-    out
+    marked(capped(out, NO_CAP, |row| row), unreadable)
 }
 
+/// The names and the comments are those `+jobs` and `+job` print to the opener and the assignee.
 fn build_job_json(w: &World, actor: ObjId, job: &Job) -> Value {
     let latest_comment = job.comments.last().map(|c| {
+        let (text, text_truncated) = preview(&c.text);
         json!({
             "who_id": c.who.to_string(),
-            "who_name": name_of(w, c.who),
-            "ts": c.ts,
-            "text": c.text.as_str(),
+            "who_name": display_name(w, c.who),
+            "at_utc": c.ts,
+            "text": text,
+            "text_truncated": text_truncated,
         })
     });
     json!({
@@ -772,23 +824,23 @@ fn build_job_json(w: &World, actor: ObjId, job: &Job) -> Value {
         "queue": job.queue.as_str(),
         "title": job.title.as_str(),
         "status": job_status_label(job.status),
+        "opener_name": display_name(w, job.opener),
+        "assignee_name": job.assignee.map(|who| display_name(w, who)),
         "is_opener": job.opener == actor,
         "is_assignee": job.assignee == Some(actor),
         "tags": job.tags.iter().map(SmolStr::as_str).collect::<Vec<_>>(),
         "comment_count": job.comments.len(),
         "latest_comment": latest_comment,
-        "opened_at": job.opened_at,
-        "updated_at": job.updated_at,
+        "opened_utc": job.opened_at,
+        "updated_utc": job.updated_at,
     })
 }
 
-fn build_jobs_json(w: &World, actor: ObjId, include_closed: bool) -> Vec<Value> {
+/// The reader's tickets: open before closed, the last touched first.
+fn build_jobs_json(w: &World, actor: ObjId, include_closed: bool) -> Value {
     let mut jobs = jobs_for_actor(w, actor, include_closed);
-    jobs.sort_by_key(|j| std::cmp::Reverse((j.updated_at, j.id)));
-    jobs.into_iter()
-        .take(MAX_JOBS)
-        .map(|j| build_job_json(w, actor, j))
-        .collect()
+    jobs.sort_by_key(|j| (j.status.is_terminal(), Reverse((j.updated_at, j.id))));
+    capped(jobs, MAX_JOBS, |j| build_job_json(w, actor, j))
 }
 
 /// Build the structured `port.operations` keyframe JSON for `actor`.
@@ -799,59 +851,35 @@ fn build_port_operations_frame(
     actor: ObjId,
     params: &PortOperationsParams,
 ) -> Value {
-    let Some(store) = w.module_state::<TacsimStore>() else {
-        return json!({
-            "schema": { "id": PORT_OPERATIONS_FEED, "version": PORT_OPERATIONS_SCHEMA_VERSION },
-            "enabled": false,
-        });
+    let Some(store) = enabled_store(w) else {
+        return disabled_frame(PORT_OPERATIONS_FEED, PORT_OPERATIONS_SCHEMA_VERSION);
     };
-    if !store.enabled() {
-        return json!({
-            "schema": { "id": PORT_OPERATIONS_FEED, "version": PORT_OPERATIONS_SCHEMA_VERSION },
-            "enabled": false,
-        });
-    }
-
+    let mut frame = FeedFrame::open(
+        w,
+        actor,
+        PORT_OPERATIONS_FEED,
+        PORT_OPERATIONS_SCHEMA_VERSION,
+        &params.sections,
+    );
     let now_ic = w.world_ic_now().at;
-    let now_utc = w.now();
-    let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-    let venue_port_label = venue
-        .as_ref()
-        .and_then(|v| port_of_venue(w, v))
-        .map(|(def, _)| port_name(def));
-
     let sites = collect_site_entries(w, store, params.site.as_deref());
-    let own_claims_only = params.own_claims_only.unwrap_or(false);
-    let include_returned_leases = params.include_returned_leases.unwrap_or(false);
-    let include_closed_jobs = params.include_closed_jobs.unwrap_or(false);
 
-    let license_json = build_license_json(w, store, actor, now_ic);
-    let rigs_json = build_rigs_json(ctx, w, store, actor, now_ic, include_returned_leases);
-    let claims_json = collect_claims_json(w, actor, now_ic, &sites, own_claims_only, ctx);
-    let (known_salvage, custody, promoted_sites) =
-        project_site_records_for_actor(w, actor, &sites, ctx);
-    let active_fields_json = build_active_fields_json(ctx, w, actor);
-    let jobs_json = build_jobs_json(w, actor, include_closed_jobs);
-
-    json!({
-        "schema": { "id": PORT_OPERATIONS_FEED, "version": PORT_OPERATIONS_SCHEMA_VERSION },
-        "enabled": true,
-        "venue": venue.as_ref().map(mush_market::MarketId::as_str),
-        "port_name": venue_port_label,
-        "aboard_docked_port": aboard_docked_port,
-        "now_ic": now_ic,
-        "now_utc": now_utc,
-        "license": license_json,
-        "rigs": rigs_json,
-        "claims": claims_json,
-        "salvage": {
-            "known_salvage": known_salvage,
-            "custody": custody,
-            "promoted_sites": promoted_sites,
-        },
-        "active_fields": active_fields_json,
-        "jobs": jobs_json,
-    })
+    frame.section("license", || build_license_json(w, store, actor, now_ic));
+    frame.section("rigs", || {
+        let returned = params.include_returned_leases.unwrap_or(false);
+        build_rigs_json(ctx, w, store, actor, now_ic, returned)
+    });
+    frame.section("claims", || {
+        let own_only = params.own_claims_only.unwrap_or(false);
+        let lapsed = params.include_lapsed_claims.unwrap_or(false);
+        build_claims_json(ctx, w, actor, now_ic, &sites, own_only, lapsed)
+    });
+    frame.section("salvage", || build_salvage_json(ctx, w, actor, &sites));
+    frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
+    frame.section("jobs", || {
+        build_jobs_json(w, actor, params.include_closed_jobs.unwrap_or(false))
+    });
+    frame.finish()
 }
 
 #[cfg(test)]
@@ -860,6 +888,9 @@ mod tests {
     use crate::detachment::sortie::{FlightKey, OperationId, SortieHandles, SurfaceCrew};
     use crate::field::{FieldLive, FieldParty, FieldUnit, PartyKey};
     use crate::port::tv::{TV_LEASE_SCHEMA, TvLeaseState};
+    use crate::port_feed_wire::test_rig::{
+        self, commit, foreign_handles, handles_mut, name_faults, rows, stage_lane, wired_world,
+    };
     use crate::surface::excursion::{
         ActKind, ActView, Excursion, RunView, TV_REC_SCHEMA, TvLogLine, TvPose,
     };
@@ -869,6 +900,8 @@ mod tests {
         Promotion, SITE_RECORD_SCHEMA, SitePose,
     };
     use mush_core::{Flags, ObjKind};
+    use mush_proto::PanelFrameKind;
+    use std::collections::BTreeSet;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -883,67 +916,9 @@ mod tests {
         ])
     }
 
-    /// The composed game, so the typed families a pulled feed reads are registered.
-    fn wired_world() -> mush_testkit::TestWorld {
-        let (mut modules, inventory) = crate::composition::domain_modules_with_tacsim();
-        modules.push(crate::composition::tacsim_module_wired(
-            crate::config::TacsimConfig {
-                enabled: true,
-                ..Default::default()
-            },
-            false,
-            inventory,
-        ));
-        mush_testkit::TestWorld::with_modules(modules)
-    }
-
     /// The feed as `actor`'s client pulls it.
     fn pull(tw: &mut mush_testkit::TestWorld, actor: ObjId, args: Value) -> Option<Value> {
-        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
-        tw.engine_mut().step(
-            mush_core::Inbound::Query {
-                conn: 1,
-                actor,
-                id: 1,
-                name: SmolStr::new_static(PORT_OPERATIONS_FEED),
-                args,
-            },
-            &mut out,
-            &mut fx,
-        );
-        out.events().iter().find_map(|(_, event)| match event {
-            OutputEvent::Reply { event, .. } => match event.as_ref() {
-                OutputEvent::Panel { data, .. } => Some(data.clone()),
-                _ => None,
-            },
-            _ => None,
-        })
-    }
-
-    /// Commit one typed record, as an authoritative action would.
-    fn commit<K, V>(
-        tw: &mut mush_testkit::TestWorld,
-        family: &mush_core::StateFamilyHandle<K, V>,
-        key: &K,
-        value: V,
-    ) -> TestResult
-    where
-        K: Send + Sync + 'static,
-        V: Clone + Send + Sync + 'static,
-    {
-        let engine = tw.engine_mut();
-        let prepared = {
-            let mut txn = engine.action_transaction(family)?;
-            if txn.get(family, key)?.is_some() {
-                txn.replace(family, key, value)?;
-            } else {
-                txn.insert(family, key, value)?;
-            }
-            txn.prepare()?
-        };
-        let (_, install) = prepared.into_parts();
-        engine.install_prepared_action(install)?;
-        Ok(())
+        test_rig::pull(tw, actor, PORT_OPERATIONS_FEED, args)
     }
 
     fn lease_of(
@@ -975,6 +950,44 @@ mod tests {
             wreck_aboard_ic: None,
             loans_issued: true,
         }
+    }
+
+    /// **B-553**: with more leases than fit, a returned one goes before a forfeit one and that before
+    /// a running one.
+    #[test]
+    fn a_cut_rig_list_keeps_the_running_leases() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let store = tw
+            .world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("tacsim is composed")?;
+        for id in 1..=20_u64 {
+            let status = match id {
+                1..=6 => TvLeaseStatus::Active,
+                7..=10 => TvLeaseStatus::Forfeit,
+                _ => TvLeaseStatus::Returned,
+            };
+            let tv = ObjId(800 + u32::try_from(id)?);
+            let lease = lease_of(id, tv, ObjId(700), alice, status);
+            store.tv_leases.insert(id, TvLeaseState::Present(lease));
+        }
+        let args = json!({ "include_returned_leases": true });
+        let frame = pull(&mut tw, alice, args).ok_or("the feed answers")?;
+        let list = &frame["rigs"];
+        let ids: Vec<u64> = rows(list)?
+            .iter()
+            .filter_map(|row| row["lease_id"].as_u64())
+            .collect();
+        let want: Vec<u64> = (1..=6)
+            .rev()
+            .chain((7..=10).rev())
+            .chain((15..=20).rev())
+            .collect();
+        check_eq!(ids, want);
+        check_eq!(list["total"], json!(20));
+        check_eq!(list["truncated"], json!(true));
+        Ok(())
     }
 
     /// `rig` with a live fill plan `author` filed.
@@ -1021,7 +1034,7 @@ mod tests {
             operator,
             hull,
             slot: 1,
-            site: CanonicalId::new("occator_rim")?,
+            site: CanonicalId::new("occator_port")?,
         });
         Ok(rig)
     }
@@ -1036,7 +1049,7 @@ mod tests {
         rec.operator = Some(operator);
         rec.excursion = rig.excursion.as_ref().map(|out| out.id);
         rec.state = TvState::Out;
-        rec.site = Some(CanonicalId::new("occator_rim")?);
+        rec.site = Some(CanonicalId::new("occator_port")?);
         rec.pose = Some(TvPose {
             x_cm: 12_500,
             y_cm: 24_500,
@@ -1072,12 +1085,16 @@ mod tests {
     }
 
     /// The telemetry of `pilot`'s one lease row.
-    fn telemetry(tw: &mut mush_testkit::TestWorld, pilot: ObjId) -> Result<Value, String> {
+    fn telemetry(
+        tw: &mut mush_testkit::TestWorld,
+        pilot: ObjId,
+    ) -> Result<Value, Box<dyn std::error::Error>> {
         let frame = pull(tw, pilot, json!({ "include_returned_leases": true }))
             .ok_or("the feed answers")?;
-        match frame["rigs"].as_array().map(Vec::as_slice) {
-            Some([row]) => Ok(row["telemetry"].clone()),
-            other => Err(format!("one lease row, not {other:?}")),
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        match rows(&frame["rigs"])?.as_slice() {
+            [row] => Ok(row["telemetry"].clone()),
+            other => Err(format!("one lease row, not {other:?}").into()),
         }
     }
 
@@ -1107,7 +1124,7 @@ mod tests {
         check_eq!(own["run"]["pocket"], json!("C117"));
         check_eq!(own["plan"]["no"], json!(1));
         check_eq!(
-            own["recent_log"],
+            own["recent_log"]["rows"],
             json!([{ "at_ic": 1_100, "text": "a reading" }])
         );
 
@@ -1120,7 +1137,7 @@ mod tests {
         check_eq!(closed["run"], Value::Null);
         check_eq!(closed["plan"]["no"], json!(1));
         check_eq!(closed["plan"]["state"], json!("live"));
-        check_eq!(closed["recent_log"], json!([]));
+        check_eq!(closed["recent_log"]["rows"], json!([]));
 
         // She returns it and Bob leases it. Until his first act the record is still hers.
         set_lease(
@@ -1140,7 +1157,7 @@ mod tests {
         for hers in ["site", "pose", "act", "run"] {
             check_eq!((hers, &filed[hers]), (hers, &Value::Null));
         }
-        check_eq!(filed["recent_log"], json!([]));
+        check_eq!(filed["recent_log"]["rows"], json!([]));
         check_eq!(telemetry(&mut tw, alice)?, Value::Null);
 
         // Bob takes it out: he reads it and she does not.
@@ -1149,6 +1166,30 @@ mod tests {
         commit(&mut tw, &rigs, &RigKey(tv), out)?;
         check_eq!(telemetry(&mut tw, bob)?["run"]["pocket"], json!("C117"));
         check_eq!(telemetry(&mut tw, alice)?, Value::Null);
+        Ok(())
+    }
+
+    /// A rig's log is cut to its newest lines, and the row says how many this excursion has.
+    #[test]
+    fn a_rigs_log_is_cut_to_its_newest_lines() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let (tv, hull) = (ObjId(50_001), ObjId(900));
+        let rigs = handles_mut(&mut tw)?.families.excursions.clone();
+        set_lease(&mut tw, lease_of(1, tv, hull, alice, TvLeaseStatus::Active));
+        let out = rig_out(tv, hull, alice)?;
+        // It has two lines already, one of them from before the launch.
+        let mut rec = projection_out(tv, alice, &out)?;
+        for n in 1..=10 {
+            rec.push_log(1_100 + n, &format!("line {n}"));
+        }
+        set_rec(&mut tw, rec);
+        commit(&mut tw, &rigs, &RigKey(tv), out)?;
+        let log = telemetry(&mut tw, alice)?["recent_log"].clone();
+        check_eq!(rows(&log)?.len(), MAX_RIG_LOG_LINES);
+        check_eq!(log["rows"][0]["text"], json!("line 10"));
+        check_eq!(log["total"], json!(11));
+        check_eq!(log["truncated"], json!(true));
         Ok(())
     }
 
@@ -1196,6 +1237,110 @@ mod tests {
         Ok(())
     }
 
+    /// **B-552**: a rig record that does not read is not a rig with nothing written, and a lease that
+    /// does not read is not the lack of one. Only the pilot it names is told.
+    #[test]
+    fn a_rig_whose_record_does_not_read_says_so() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let (tv, hull) = (ObjId(50_001), ObjId(900));
+        set_lease(&mut tw, lease_of(1, tv, hull, alice, TvLeaseStatus::Active));
+        check_eq!(telemetry(&mut tw, alice)?, Value::Null);
+        handles_mut(&mut tw)?.families.excursions = foreign_handles()?.families.excursions;
+        let dark = json!({ "record_unreadable": true });
+        check_eq!(telemetry(&mut tw, alice)?, dark);
+
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .tv_leases
+            .insert(
+                2,
+                TvLeaseState::Unreadable {
+                    pilot: Some(alice),
+                    hull: None,
+                    tv: None,
+                },
+            );
+        for (reader, told, total) in [(alice, true, Value::Null), (bob, false, json!(0))] {
+            let frame = pull(&mut tw, reader, json!({})).ok_or("the feed answers")?;
+            check_eq!(frame["rigs"]["record_unreadable"], json!(told));
+            check_eq!(frame["rigs"]["total"], total);
+        }
+        Ok(())
+    }
+
+    /// **B-552**: a block whose tenure does not read is not open ground. It has a row that says so,
+    /// also when the reader asks for their own claims, for it may be theirs.
+    #[test]
+    fn a_block_whose_tenure_does_not_read_is_not_left_out() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        let store = tw.world().module_state::<TacsimStore>().ok_or("a store")?;
+        let site = collect_site_entries(tw.world(), store, None)
+            .into_iter()
+            .next()
+            .ok_or("a site")?;
+        let args = json!({ "site": site.as_str(), "own_claims_only": true });
+        let open = pull(&mut tw, alice, args.clone()).ok_or("the feed answers")?;
+        check_eq!(open["claims"]["total"], json!(0));
+
+        handles_mut(&mut tw)?.families.claims = foreign_handles()?.families.claims;
+        let dark = pull(&mut tw, alice, args).ok_or("the feed answers")?;
+        let list = rows(&dark["claims"])?;
+        check_eq!(list.len(), BLOCK_LETTERS.len());
+        check_eq!(dark["claims"]["record_unreadable"], json!(false));
+        for row in list {
+            check_eq!(row["record_unreadable"], json!(true));
+            check_eq!(row["site"], json!(site.as_str()));
+            for unknown in ["claim", "paper", "place_id"] {
+                check_eq!((unknown, &row[unknown]), (unknown, &Value::Null));
+            }
+        }
+        Ok(())
+    }
+
+    /// **B-552**: a site record that does not read marks the three lists made from it.
+    #[test]
+    fn salvage_of_a_site_that_does_not_read_says_so() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        for (dark, total) in [(false, json!(0)), (true, Value::Null)] {
+            if dark {
+                handles_mut(&mut tw)?.families.sites = foreign_handles()?.families.sites;
+            }
+            let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+            for name in ["known_salvage", "custody", "promoted_sites"] {
+                let list = &frame["salvage"][name];
+                check_eq!((name, rows(list)?.len()), (name, 0));
+                check_eq!((name, &list["record_unreadable"]), (name, &json!(dark)));
+                check_eq!((name, &list["total"]), (name, &total));
+            }
+        }
+        Ok(())
+    }
+
+    /// A license that does not read is not a missing one.
+    #[test]
+    fn a_license_that_does_not_read_says_so_and_no_more() -> TestResult {
+        let shown = |standing| {
+            let row = license_standing_json(standing, 100);
+            json!([row["record_unreadable"], row["status"], row["authorized"]])
+        };
+        check_eq!(
+            shown(LicenceStanding::Unreadable),
+            json!([true, null, null])
+        );
+        check_eq!(
+            shown(LicenceStanding::Unlicensed),
+            json!([false, "unlicensed", false])
+        );
+        Ok(())
+    }
+
     /// **B-497**: the fee contract's number goes with the player's own claim only.
     #[test]
     fn a_claims_fee_contract_is_its_holders_to_read() -> TestResult {
@@ -1224,10 +1369,107 @@ mod tests {
             paper: None,
         };
         let w = tw.world();
-        let row = |reader| build_claim_json(w, &tenure, 150, &actor_principals(w, reader));
+        let row = |reader| build_claim_json(w, &tenure, 150, reader, false);
         check_eq!(row(alice)["claim"]["fee_contract_id"], json!(4));
         check_eq!(row(bob)["claim"]["is_own"], json!(false));
         check_eq!(row(bob)["claim"]["fee_contract_id"], Value::Null);
+        Ok(())
+    }
+
+    /// **B-553**: a lapsed claim is left out unless asked for, and past the cap the reader's own go
+    /// last, then the standing ones. A paper keeps its block's row, without the lapsed claim under it.
+    #[test]
+    fn a_cut_claim_list_keeps_the_readers_own_and_the_standing_claims() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let claims = tw
+            .world()
+            .module_state::<PortHandles>()
+            .ok_or("port handles")?
+            .families
+            .claims
+            .clone();
+        let now = tw.world().world_ic_now().at;
+        let account = mush_core::AccountId::mint("holder", 1)?;
+        let store = tw.world().module_state::<TacsimStore>().ok_or("a store")?;
+        let sites = collect_site_entries(tw.world(), store, None);
+        let mut blocks: Vec<(CanonicalId, char)> = sites
+            .iter()
+            .flat_map(|site| BLOCK_LETTERS.map(|letter| (site.clone(), letter)))
+            .collect();
+        check!(blocks.len() > MAX_CLAIMS + 4, "{} blocks", blocks.len());
+        let mut hold = |(site, letter): (CanonicalId, char), holder, lapsed: bool, paper: bool| {
+            let mut tenure = BlockTenure::new(site.clone(), letter, ObjId(70));
+            tenure.claim = Some(crate::surface::claims::BlockClaim {
+                holder: PrincipalId::Object(holder),
+                account: Some(account),
+                epoch: 0,
+                opened_ic: None,
+                registered_ic: now - 100,
+                term_start_ic: now - 100,
+                term_end_ic: now + 100,
+                worked_at_term_start: 0,
+                discovered_ic: Some(now - 200),
+                declared: None,
+                fee: Some(4),
+                refund: None,
+                lapsed_ic: lapsed.then_some(now - 1),
+            });
+            if paper {
+                tenure.paper = Some(crate::surface::claims::BlockPaper {
+                    issuer: CanonicalId::new("pallas_syndicate")?,
+                    row: CanonicalId::new("occator_outer")?,
+                    contract: 9,
+                    state: PaperState::Contested,
+                    suspended_ic: None,
+                });
+            }
+            commit(&mut tw, &claims, &BlockKey { site, letter }, tenure)
+        };
+        // Hers is the last block of all; the two before it have lapsed, one with a paper over it.
+        let hers = blocks.pop().ok_or("a block")?;
+        let papered = blocks.pop().ok_or("a block")?;
+        let lapsed = blocks.pop().ok_or("a block")?;
+        let standing = blocks.len();
+        hold(hers.clone(), alice, false, false)?;
+        hold(papered.clone(), bob, true, true)?;
+        hold(lapsed, bob, true, false)?;
+        for block in blocks {
+            hold(block, bob, false, false)?;
+        }
+
+        let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+        let list = &frame["claims"];
+        check_eq!(rows(list)?.len(), MAX_CLAIMS);
+        check_eq!(list["truncated"], json!(true));
+        check_eq!(list["total"], json!(standing + 2));
+        check_eq!(list["rows"][0]["block"], json!(hers.1.to_string()));
+        check!(list["rows"][0]["port_name"].is_string(), "{list}");
+        check_eq!(
+            list["rows"][0]["claim"]["holder"],
+            json!({ "kind": "object", "id": alice.to_string(), "name": "Alice" })
+        );
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+
+        let site = json!({ "site": papered.0.as_str() });
+        let frame = pull(&mut tw, alice, site.clone()).ok_or("the feed answers")?;
+        let under = rows(&frame["claims"])?
+            .iter()
+            .find(|row| row["block"] == json!(papered.1.to_string()))
+            .ok_or("the papered block")?;
+        check_eq!(under["claim"], Value::Null);
+        check_eq!(under["paper"]["contract_id"], json!(9));
+
+        let mut asked = site;
+        asked["include_lapsed_claims"] = json!(true);
+        let frame = pull(&mut tw, alice, asked).ok_or("the feed answers")?;
+        let list = rows(&frame["claims"])?;
+        check_eq!(list.len(), BLOCK_LETTERS.len());
+        let last = list.last().ok_or("a row")?;
+        check_eq!(last["claim"]["live"], json!(false));
+        check_eq!(last["claim"]["lapsed_ic"], json!(now - 1));
         Ok(())
     }
 
@@ -1287,6 +1529,51 @@ mod tests {
         })
     }
 
+    /// The field `operation` fights at Occator Rim from `carrier`, as it was admitted: under
+    /// `leader`, with `aboard` in her.
+    fn field_of(
+        operation: &crate::detachment::sortie::OperationRecord,
+        leader: ObjId,
+        carrier: ObjId,
+        aboard: Vec<ObjId>,
+    ) -> Result<FieldLive, Box<dyn std::error::Error>> {
+        let party = crate::arena::PartyId::nth(0).ok_or("party A")?;
+        Ok(FieldLive {
+            format: crate::field::record::FIELD_LIVE_FORMAT,
+            field: crate::surface::site_record::FieldId {
+                site: CanonicalId::new("occator_port")?,
+                ordinal: 1,
+            },
+            opened_ic: 100,
+            segment: 1,
+            at_ms: 0,
+            parties: vec![FieldParty {
+                party,
+                key: PartyKey::Operation {
+                    operation: operation.id,
+                },
+                leader: Some(leader),
+                stance_hostile: Vec::new(),
+                director: false,
+            }],
+            units: vec![FieldUnit {
+                unit: carrier,
+                party,
+                pilot: None,
+                epoch: None,
+                aboard,
+                arrived: true,
+                away: None,
+            }],
+            homes: Vec::new(),
+            fire: None,
+            owed_exits: Vec::new(),
+            held: Vec::new(),
+            tally: Vec::new(),
+            carried: Vec::new(),
+        })
+    }
+
     /// Seat each of `seats` at a station of its name aboard `hull`.
     fn crew_stations(
         tw: &mut mush_testkit::TestWorld,
@@ -1340,8 +1627,8 @@ mod tests {
         reader: ObjId,
     ) -> Result<usize, Box<dyn std::error::Error>> {
         let frame = pull(tw, reader, json!({})).ok_or("the feed answers")?;
-        let fields = frame["active_fields"].as_array().ok_or("active_fields")?;
-        Ok(fields.len())
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        Ok(rows(&frame["active_fields"])?.len())
     }
 
     /// **B-545**: a field's party is the one `+field` names. It follows the operation's current
@@ -1378,41 +1665,8 @@ mod tests {
             .ok_or("sortie handles")?
             .operations
             .clone();
-        let party = crate::arena::PartyId::nth(0).ok_or("party A")?;
-        let live = FieldLive {
-            format: crate::field::record::FIELD_LIVE_FORMAT,
-            field: crate::surface::site_record::FieldId {
-                site: CanonicalId::new("occator_rim")?,
-                ordinal: 1,
-            },
-            opened_ic: 100,
-            segment: 1,
-            at_ms: 0,
-            parties: vec![FieldParty {
-                party,
-                key: PartyKey::Operation {
-                    operation: operation.id,
-                },
-                leader: Some(old),
-                stance_hostile: Vec::new(),
-                director: false,
-            }],
-            units: vec![FieldUnit {
-                unit: carrier,
-                party,
-                pilot: None,
-                epoch: None,
-                aboard: vec![mate, gunner, ashore, captive, taken, passenger],
-                arrived: true,
-                away: None,
-            }],
-            homes: Vec::new(),
-            fire: None,
-            owed_exits: Vec::new(),
-            held: Vec::new(),
-            tally: Vec::new(),
-            carried: Vec::new(),
-        };
+        let aboard = vec![mate, gunner, ashore, captive, taken, passenger];
+        let live = field_of(&operation, old, carrier, aboard)?;
         commit(&mut tw, &operations, &operation.id.clone(), operation)?;
         if let Some(book) = tw.world_mut().module_state_mut::<FieldBook>() {
             book.host_for_test(live);
@@ -1456,6 +1710,97 @@ mod tests {
             let said = tw.seen_by(&events, reader).join("\n");
             check_eq!(said.contains(crate::field::NO_FIELD), !stands);
         }
+
+        // B-552: when the operation does not read, nobody can tell who leads it. The leader has no
+        // row, and the list says that it is not whole. It says the same to a stranger, so nothing in
+        // it tells the two apart.
+        let foreign = wired_world()
+            .world()
+            .module_state::<SortieHandles>()
+            .cloned()
+            .ok_or("sortie handles")?;
+        *tw.world_mut()
+            .module_state_mut::<SortieHandles>()
+            .ok_or("sortie handles")? = foreign;
+        for reader in [new, passenger] {
+            let args = json!({ "sections": ["active_fields"] });
+            let frame = pull(&mut tw, reader, args).ok_or("the feed answers")?;
+            check_eq!(
+                frame["active_fields"],
+                json!({ "rows": [], "total": null, "truncated": false, "record_unreadable": true })
+            );
+        }
+        Ok(())
+    }
+
+    /// **B-557**: the sample of what `port_operations.json` has no example of: a rig at work under
+    /// a plan, a block with a paper over it, and a field that is running.
+    #[test]
+    fn the_field_sample_matches_the_live_frame() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        let now = tw.world().world_ic_now().at;
+        let carrier = tw
+            .world_mut()
+            .create(ObjKind::Thing, "Salt Moth", ObjId(1), None)?;
+        let tv = tw
+            .world_mut()
+            .create(ObjKind::Thing, "OWP-TV-01", ObjId(1), None)?;
+        let place = tw
+            .world_mut()
+            .create(ObjKind::Thing, "Block C", ObjId(1), None)?;
+
+        set_lease(
+            &mut tw,
+            lease_of(1, tv, carrier, alice, TvLeaseStatus::Active),
+        );
+        let out = planned(rig_out(tv, carrier, alice)?, carrier, alice)?;
+        set_rec(&mut tw, projection_out(tv, alice, &out)?);
+        let families = handles_mut(&mut tw)?.families.clone();
+        commit(&mut tw, &families.excursions, &RigKey(tv), out)?;
+
+        let site = CanonicalId::new("occator_port")?;
+        let mut tenure = BlockTenure::new(site.clone(), 'C', place);
+        tenure.paper = Some(crate::surface::claims::BlockPaper {
+            issuer: CanonicalId::new("pallas_syndicate")?,
+            row: CanonicalId::new("occator_outer")?,
+            contract: 9,
+            state: PaperState::Suspended,
+            suspended_ic: Some(now - 100),
+        });
+        commit(
+            &mut tw,
+            &families.claims,
+            &BlockKey { site, letter: 'C' },
+            tenure,
+        )?;
+
+        let operation = operation_of(alice, carrier, &[alice])?;
+        let live = field_of(&operation, alice, carrier, vec![alice])?;
+        let operations = tw
+            .world()
+            .module_state::<SortieHandles>()
+            .ok_or("sortie handles")?
+            .operations
+            .clone();
+        commit(&mut tw, &operations, &operation.id.clone(), operation)?;
+        if let Some(book) = tw.world_mut().module_state_mut::<FieldBook>() {
+            book.host_for_test(live);
+        }
+        let args = json!({ "sections": ["rigs", "claims", "active_fields"] });
+        let frame = pull(&mut tw, alice, args).ok_or("the feed answers")?;
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        crate::port_feed_wire::port_sample::hold_sample(
+            "port_operations_field.json",
+            &frame,
+            &[
+                "/rigs/rows/0/telemetry/plan",
+                "/rigs/rows/0/telemetry/run",
+                "/claims/rows/0/paper",
+                "/active_fields/rows/0/party_units",
+            ],
+        )?;
         Ok(())
     }
 
@@ -1508,7 +1853,7 @@ mod tests {
                     w,
                     alice,
                     &json!({
-                        "site": "occator_rim",
+                        "site": "occator_port",
                         "own_claims_only": true,
                         "include_returned_leases": true,
                         "include_closed_jobs": true
@@ -1571,7 +1916,7 @@ mod tests {
         rec.operator = Some(alice);
         rec.excursion = out.excursion.as_ref().map(|out| out.id);
         rec.state = TvState::Out;
-        rec.site = Some(CanonicalId::new("occator_rim")?);
+        rec.site = Some(CanonicalId::new("occator_port")?);
         rec.pose = Some(TvPose {
             x_cm: 12_500,
             y_cm: 24_500,
@@ -1618,40 +1963,40 @@ mod tests {
         commit(&mut tw, &rigs, &RigKey(tv_active), out)?;
 
         let alice_active = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
-        check_eq!(alice_active["rigs"].as_array().map(Vec::len), Some(1));
-        check_eq!(alice_active["rigs"][0]["mark"], json!("OWP-TV-01"));
-        check_eq!(alice_active["rigs"][0]["telemetry"]["state"], json!("out"));
-        check_eq!(
-            alice_active["rigs"][0]["telemetry"]["run"]["pocket"],
-            json!("C117")
-        );
-        check_eq!(
-            alice_active["rigs"][0]["telemetry"]["recent_log"]
-                .as_array()
-                .map(Vec::len),
-            Some(MAX_RIG_LOG_LINES)
-        );
+        let rigs = rows(&alice_active["rigs"])?;
+        check_eq!(rigs.len(), 1);
+        check_eq!(rigs[0]["mark"], json!("OWP-TV-01"));
+        check_eq!(rigs[0]["telemetry"]["state"], json!("out"));
+        check_eq!(rigs[0]["telemetry"]["run"]["pocket"], json!("C117"));
+        // The newest lines, the last one first, and how many the excursion has.
+        let log = &rigs[0]["telemetry"]["recent_log"];
+        check_eq!(rows(log)?.len(), MAX_RIG_LOG_LINES);
+        check_eq!(log["rows"][0]["text"], json!("log 12"));
+        check_eq!(log["total"], json!(12));
+        check_eq!(log["truncated"], json!(true));
 
         let alice_all = pull(&mut tw, alice, json!({ "include_returned_leases": true }))
             .ok_or("the feed answers")?;
-        check_eq!(alice_all["rigs"].as_array().map(Vec::len), Some(2));
+        check_eq!(rows(&alice_all["rigs"])?.len(), 2);
 
         // Bob must never see Alice's leased rigs.
         let bob_frame = pull(&mut tw, bob, json!({})).ok_or("the feed answers")?;
-        check_eq!(bob_frame["rigs"].as_array().map(Vec::len), Some(0));
+        check_eq!(rows(&bob_frame["rigs"])?.len(), 0);
+        check_eq!(bob_frame["rigs"]["total"], json!(0));
         Ok(())
     }
 
     #[test]
     fn site_record_projection_hides_staff_truth_and_isolates_salvage() -> TestResult {
-        let mut tw = enabled_world();
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
         let alice = tw.spawn_player("Alice");
         let bob = tw.spawn_player("Bob");
         let carrier = tw
             .world_mut()
             .create(ObjKind::Thing, "Carrier", alice, None)?;
         let wreck = tw.world_mut().create(ObjKind::Thing, "Wreck", bob, None)?;
-        let site_id = CanonicalId::new("occator_rim")?;
+        let site_id = CanonicalId::new("occator_port")?;
 
         let rec = SiteRecord {
             schema: SITE_RECORD_SCHEMA,
@@ -1724,7 +2069,6 @@ mod tests {
             w,
             alice,
             &site_id,
-            "Occator Rim",
             &rec,
             &mut a_known,
             &mut a_cust,
@@ -1733,6 +2077,10 @@ mod tests {
         check_eq!(a_known.len(), 1);
         check_eq!(a_cust.len(), 1);
         check_eq!(a_promo.len(), 1);
+        check_eq!(
+            name_faults(&json!([a_known, a_cust, a_promo])),
+            Vec::<String>::new()
+        );
         // Must NEVER include `promoted.by` (who fired or marked is private).
         check!(a_promo[0].get("by").is_none());
 
@@ -1743,7 +2091,6 @@ mod tests {
             w,
             bob,
             &site_id,
-            "Occator Rim",
             &rec,
             &mut b_known,
             &mut b_cust,
@@ -1752,6 +2099,43 @@ mod tests {
         check_eq!(b_known.len(), 0);
         check_eq!(b_cust.len(), 0);
         check_eq!(b_promo.len(), 1);
+
+        // The same through the engine, with more taken than one frame carries: a full record at
+        // each of two sites. Bob's one is in no count of hers.
+        let hers = rec.custody.first().cloned().ok_or("her custody")?;
+        let sites = handles_mut(&mut tw)?.families.sites.clone();
+        for (at, site) in [site_id, CanonicalId::new("ahuna_port")?]
+            .into_iter()
+            .enumerate()
+        {
+            let custody = (0..32_u32)
+                .map(|n| {
+                    let holder = if at == 1 && n == 31 { bob } else { alice };
+                    SalvageCustody {
+                        hull: ObjId(5_000 + n),
+                        holder,
+                        recovered_by: holder,
+                        recovered_ic: 1_100 + i64::from(n),
+                        ..hers.clone()
+                    }
+                })
+                .collect();
+            let full = SiteRecord {
+                site: site.clone(),
+                custody,
+                ..rec.clone()
+            };
+            commit(&mut tw, &sites, &SiteKey(site), full)?;
+        }
+        for (reader, known, sent, total) in [(alice, 2, MAX_CUSTODY_ROWS, 63), (bob, 0, 1, 1)] {
+            let frame = pull(&mut tw, reader, json!({})).ok_or("the feed answers")?;
+            let salvage = &frame["salvage"];
+            check_eq!(rows(&salvage["known_salvage"])?.len(), known);
+            check_eq!(rows(&salvage["promoted_sites"])?.len(), 2);
+            check_eq!(rows(&salvage["custody"])?.len(), sent);
+            check_eq!(salvage["custody"]["total"], json!(total));
+            check_eq!(salvage["custody"]["truncated"], json!(total > sent));
+        }
         Ok(())
     }
 
@@ -1769,12 +2153,8 @@ mod tests {
             build_port_operations_frame(None, w, alice, &PortOperationsParams::default());
         let bob_frame = build_port_operations_frame(None, w, bob, &PortOperationsParams::default());
 
-        let alice_jobs = alice_frame["jobs"]
-            .as_array()
-            .ok_or("missing alice jobs array")?;
-        let bob_jobs = bob_frame["jobs"]
-            .as_array()
-            .ok_or("missing bob jobs array")?;
+        let alice_jobs = rows(&alice_frame["jobs"])?;
+        let bob_jobs = rows(&bob_frame["jobs"])?;
         check_eq!(alice_jobs.len(), 1);
         check_eq!(bob_jobs.len(), 1);
         check_eq!(alice_jobs[0]["is_opener"], json!(true));
@@ -1787,6 +2167,61 @@ mod tests {
             bob_jobs[0]["title"]
                 .as_str()
                 .is_some_and(|t| t.contains("Bob private request"))
+        );
+        Ok(())
+    }
+
+    /// **B-554**: sixteen tickets with comments at their limit used to refuse the whole frame. Each
+    /// comment is now a preview that says so, and a ticket carries the names `+jobs` prints.
+    #[test]
+    fn long_tickets_do_not_cost_the_reader_the_frame() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let long = "\u{2014}".repeat(mush_jobs::MAX_JOB_COMMENT_BYTES / 3);
+        for n in 1..=16 {
+            let _ = tw.run(alice, &format!("+request Ticket {n}={long}"));
+        }
+        let _ = tw.run(ObjId(1), "+job/assign 1=#1");
+        let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+        check!(frame["license"].is_object(), "{frame}");
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        let list = rows(&frame["jobs"])?;
+        check_eq!(list.len(), 16);
+        let find = |id: u64| list.iter().find(|row| row["id"] == json!(id));
+        let waiting = find(2).ok_or("ticket 2")?;
+        check_eq!(waiting["latest_comment"]["text_truncated"], json!(true));
+        let text = waiting["latest_comment"]["text"].as_str().ok_or("a text")?;
+        check!(text.len() <= 512 && long.starts_with(text), "{text}");
+        check_eq!(waiting["opener_name"], json!("Alice"));
+        check_eq!(waiting["assignee_name"], Value::Null);
+        let taken = find(1).ok_or("ticket 1")?;
+        let staff = display_name(tw.world(), ObjId(1));
+        check_eq!(taken["assignee_name"], json!(staff));
+        let events = tw.run(alice, "+jobs");
+        let printed = tw.seen_by(&events, alice).join("\n");
+        check!(printed.contains(&format!("Alice / {staff}")), "{printed}");
+        Ok(())
+    }
+
+    /// **B-553**: forty open tickets do not fit. The frame says that there are forty, and a closed one
+    /// takes no open one's place.
+    #[test]
+    fn a_cut_ticket_list_says_so_and_keeps_the_open_ones() -> TestResult {
+        let mut tw = enabled_world();
+        let staff = ObjId(1);
+        for n in 1..=41 {
+            let _ = tw.run(staff, &format!("+request Ticket {n}=please"));
+        }
+        let _ = tw.run(staff, "+job/approve 41=done");
+        let all = json!({ "include_closed_jobs": true });
+        let frame = pull(&mut tw, staff, all).ok_or("the feed answers")?;
+        let list = &frame["jobs"];
+        check_eq!(rows(list)?.len(), MAX_JOBS);
+        check_eq!(list["total"], json!(41));
+        check_eq!(list["truncated"], json!(true));
+        check!(
+            rows(list)?.iter().all(|row| row["status"] == json!("open")),
+            "{list}"
         );
         Ok(())
     }

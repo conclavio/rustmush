@@ -5956,11 +5956,11 @@ fn install_registry(rig: &mut Rig, mut registry: RelayRegistry) {
     mush_sim::relay::install(&mut ctx, registry).unwrap();
 }
 fn network_pair(relays: &serde_json::Value, id: &str) -> Option<serde_json::Value> {
-    relays["pairs"]
+    relays["pairs"]["rows"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["id"] == id)
+        .find(|p| p["pair"] == id)
         .cloned()
 }
 /// B-522: a right to use a private link is not a right to know of it.
@@ -5982,8 +5982,49 @@ async fn port_network_does_not_name_a_link_its_user_may_not_know_of() {
         &format!("+relay/access independent/{bob}=discover,use"),
     );
     let seen = network_relays(&mut rig, bob);
-    assert_eq!(seen["private_grants"][0]["pair"], "independent", "{seen}");
+    assert_eq!(
+        seen["private_grants"]["rows"][0]["pair"], "independent",
+        "{seen}"
+    );
     assert!(network_pair(&seen, "independent").is_some(), "{seen}");
+}
+/// B-556: an organization that players founded has its own name in a grant, as in `representation`.
+/// No port knows it, so the port's names for organizations do not have it.
+#[tokio::test]
+async fn port_network_names_the_organization_a_grant_is_for() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(GOD, "@org/create Dock Union");
+    let org = rig
+        .tw
+        .world()
+        .module_state::<mush_org::OrgStore>()
+        .unwrap()
+        .state()
+        .orgs()
+        .find(|org| org.name.as_str() == "Dock Union")
+        .unwrap()
+        .id;
+    for capability in ["economy.account.post", "relay.speak"] {
+        rig.run(GOD, &format!("@org/grant {bob}={org} {capability}"));
+    }
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/org:{org}=discover,use"),
+    );
+    let said = rig.run(bob, &format!("+relay/represent org:{org}"));
+    assert!(said.contains("principal selected"), "{said}");
+    let seen = network_relays(&mut rig, bob);
+    assert_eq!(
+        seen["private_grants"]["rows"][0]["principal"],
+        serde_json::json!({ "kind": "organization", "id": org.0, "name": "Dock Union" }),
+        "{seen}"
+    );
+    assert_eq!(
+        seen["representation"]["organization_name"], "Dock Union",
+        "{seen}"
+    );
 }
 /// B-522: a grant outlives its link, and a removed link is not listed.
 #[tokio::test]
@@ -6072,7 +6113,7 @@ async fn port_network_does_not_tell_a_sender_what_became_of_the_recipient() {
         rig.run(bob, &format!("+order {hand}=Hold"));
         let id = rig.last_envelope().id();
         let row = |rig: &mut Rig| {
-            network_frame(rig, bob)["envelopes"]
+            network_frame(rig, bob)["envelopes"]["rows"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -6121,7 +6162,7 @@ async fn port_network_gives_faction_numbers_only_to_staff() {
     rig.run(GOD, "@faction/create Shaded Lamp");
     rig.run(GOD, "@faction/set Shaded Lamp=hidden:yes");
     let named = |frame: &serde_json::Value, name: &str| {
-        let rows = frame["factions"].as_array().unwrap();
+        let rows = frame["factions"]["rows"].as_array().unwrap();
         rows.iter().find(|row| row["name"] == name).cloned()
     };
     let player = network_frame(&mut rig, bob);
