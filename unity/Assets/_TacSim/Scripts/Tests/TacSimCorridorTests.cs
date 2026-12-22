@@ -264,6 +264,36 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>53a, B-207: YardDef::check refuses a yard block that the yard's org does not hold.</summary>
+        [Test]
+        public void CorridorView_AYardKeepsTheBlocksThatItWorks()
+        {
+            var host = new GameObject("YardBlockHost");
+            try
+            {
+                JsonNode doc = TacSimEncounterStudioTests.Shipped("lane", "ceres_phobos.json");
+                int commits = 0;
+                var view = new TacSimCorridorView(host.transform, null, (_, __) => commits++, _ => { }, () => { });
+                view.Refresh(doc, "occator_port", ContentStudioCatalog.Empty());
+                view.SetMode(CorridorVisualMode.Claims);
+                view.CycleClaimBlock("F");
+                view.CycleClaimBlock("G");
+                Assert.AreEqual(0, commits);
+                view.CycleClaimBlock("J");
+                Assert.AreEqual(1, commits, "occator holds J, but no yard works it");
+
+                Assert.AreSame(doc, TacSimCorridorArbitrageModel.SetClaimBlockTenure(
+                    doc, "occator_port", "F", "held", "pallas_syndicate", out string refusal));
+                Assert.AreEqual("Block F stays held by occator: its yard works it.", refusal);
+                TacSimCorridorArbitrageModel.SetClaimBlockTenure(doc, "occator_port", "F", "held", "occator", out refusal);
+                Assert.IsNull(refusal);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+            }
+        }
+
         [Test]
         public void CorridorModel_PortOrgAndVendorIdsSkipCollisionsMatchWebParity()
         {

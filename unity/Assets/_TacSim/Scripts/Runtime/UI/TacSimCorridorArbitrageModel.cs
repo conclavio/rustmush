@@ -405,19 +405,25 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Set who may work a block, by the loader's rules (SiteDef::check): a held block names its holder
-        /// and no other block does, and a filed paper stands only over an open block.
+        /// Set who may work a block, by the loader's rules (SiteDef::check, YardDef::check): a held block
+        /// names its holder and no other block does, a filed paper stands only over an open block, and the
+        /// yard's org holds the blocks that the yard works.
         /// </summary>
         public static JsonNode SetClaimBlockTenure(
             JsonNode doc, string portId, string blockId, string tenure, string holder, out string refusal)
         {
             refusal = null;
             bool held = tenure == "held";
-            var blockNow = doc["entries"][portId]["def"]["site"]["blocks"][blockId];
+            var siteNow = doc["entries"][portId]["def"]["site"];
+            var blockNow = siteNow["blocks"][blockId];
+            string yardOrg = siteNow["yard"].Str("org", string.Empty);
+            bool yardWorks = (siteNow["yard"]["blocks"].AsArray() ?? new List<JsonNode>()).Exists(b => b.AsString() == blockId);
             if (held == string.IsNullOrEmpty(holder))
                 refusal = $"Block {blockId}: a held block names its holder, and only a held block does.";
             else if (tenure != "open" && blockNow["paper"].IsObject)
                 refusal = $"Block {blockId} stays open: the paper {blockNow["paper"].Str("contract", string.Empty)} is filed over it. Take the paper off first.";
+            else if (yardWorks && (!held || holder != yardOrg))
+                refusal = $"Block {blockId} stays held by {yardOrg}: its yard works it.";
             if (refusal != null) return doc;
 
             var clone = doc.Clone();
