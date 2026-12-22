@@ -655,13 +655,13 @@ their rows, buttons, types and tests.
 
 | | Before | After |
 | --- | ---: | ---: |
-| `web/src/lib/tacsim/economy.ts`, lines | 64,476 | 29,796 |
-| `web/src/lib/tacsim/economy.test.ts`, lines | 14,742 | 6,125 |
-| `TacSimEconomyParsers.cs`, lines | 54,498 | 28,589 |
+| `web/src/lib/tacsim/economy.ts`, lines | 64,476 | 29,769 |
+| `web/src/lib/tacsim/economy.test.ts`, lines | 14,742 | 6,146 |
+| `TacSimEconomyParsers.cs`, lines | 54,498 | 28,562 |
 | `TacSimEconomyPanels.cs`, lines | 28,971 | 13,298 |
 | Unity test files | 424 | 174 |
-| The web's main script | 6,653.51 kB | 5,406.72 kB |
-| The same, compressed | 1,958.90 kB | 1,534.01 kB |
+| The web's main script | 6,653.51 kB | 5,407.27 kB |
+| The same, compressed | 1,958.90 kB | 1,534.16 kB |
 
 251 wave test files held only card text and are gone, and one new test file was added. Ten more keep the
 part that tests a planner. `rulesCards.ts` and `RulesReference.svelte`, which only held the cards, went too.
@@ -686,7 +686,15 @@ into both clients by hand. Unit CL.6 is the place to end that.
 **The help links.** Each trade tab has one, and it sends `help <page>`: `trade` for the exchange book,
 `exchange` for the price history and for the jobs, `works` for the works and the yard, and `orders` for
 the sailing plan. A test on each client reads that the page exists. On the web, a test fails if any
-function in `economy.ts` takes arguments and uses none of them.
+function in `economy.ts` takes arguments and uses none of them. The trade window shows the whole page in a
+panel of its own, on the web under the header and in Unity over the open tab. The page stays out of the
+tab's lines, so the tab keeps its cards and its picks.
+
+**B-108.** Two planners that stay also gave the Kirkwood duty. The interdiction card named an amount with no
+regard to who holds the approach, and 50 cr for an empty hold. It names none now, on both clients, and
+points to `+ship/plan` and [`law`](../help/law.md). It values the cargo at risk at the catalog price where
+the board has none. `buildPolityCustomsDutyAdvisor` keeps its two amounts, and says that they apply only
+while the Republic holds the place. No feed tells a client who holds it.
 
 **B-107.** Unity's Industry tab now compares the data that it draws with what it drew last, and leaves
 its cards alone when a line changes none of it.

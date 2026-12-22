@@ -345,9 +345,9 @@ server figures. The faults above are all in text parsing, copied figures or unty
 
 **Since then (2026-12-22): the cards are gone.** Unit CL.5 wrote what players need into the help pages and
 deleted all 510 cards on both clients, with two more of the same kind. Each trade tab has a help link in
-their place, and Unity redraws its Industry tab only when its data changes. This section keeps the present
-tense of the survey, and describes the clients at `2f8cec7a2`. [53b](53b-rule-cards-sorted.md) has the
-sorting list and the counts.
+their place, and the trade window shows that page in a panel. Unity redraws its Industry tab only when its
+data changes. This section keeps the present tense of the survey, and describes the clients at `2f8cec7a2`.
+[53b](53b-rule-cards-sorted.md) has the sorting list and the counts.
 
 A rule card is a fixed paragraph in a client that restates a server rule. There were none at the base
 commit. There are now 510 in the web client, each with a C# twin in Unity, and no design doc mentions
