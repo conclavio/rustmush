@@ -3516,8 +3516,6 @@ export type SpaceInterceptAdvisoryKind = "overshoot" | "opening" | "weak_band";
 export interface SpaceInterceptAdvisory {
   kind: SpaceInterceptAdvisoryKind;
   label: string;
-  actionLabel?: string;
-  actionCommand?: string;
 }
 
 /**
