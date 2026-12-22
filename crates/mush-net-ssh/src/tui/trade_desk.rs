@@ -1094,11 +1094,9 @@ pub struct SailingOrderEntry {
     pub index: usize,
     pub text: String,
     pub paused: bool,
-    pub skip_cmd: String,
-    pub strike_cmd: String,
 }
 
-/// Parse ONLY the latest `+ship/orders` block and subsequent pause/resume/clear
+/// Parse ONLY the latest `+ship/orders` block and subsequent strike/pause/resume/clear
 /// notices from the drawer log so old legs never repeat and resumed/cleared state
 /// clears cleanly (Wave I + B-107).
 #[must_use]
@@ -1111,10 +1109,20 @@ pub fn parse_sailing_orders(lines: &[String]) -> Vec<SailingOrderEntry> {
             continue;
         }
         let low = line.to_ascii_lowercase();
-        // Reset on a fresh `+ship/orders` listing header or explicit clear/empty notice.
-        if low.starts_with("sailing plan") || low.starts_with("orders for ") {
+        // Reset on a fresh `+ship/orders` listing header (`The <name>'s sailing plan (<mark>),
+        // revision <n>: <state>.`) or an explicit clear/empty notice.
+        if low.contains("'s sailing plan (") {
             out.clear();
-            paused = low.contains("paused");
+            paused = low.ends_with(": paused.");
+            continue;
+        }
+        // `+ship/order del`: `Order <n> is struck from the sailing plan.`
+        if let Some(struck) = low
+            .strip_prefix("order ")
+            .and_then(|rest| rest.strip_suffix(" is struck from the sailing plan."))
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            out.retain(|entry| entry.index != struck);
             continue;
         }
         if low.contains("the sailing plan is cleared")
@@ -1158,6 +1166,7 @@ pub fn parse_sailing_orders(lines: &[String]) -> Vec<SailingOrderEntry> {
             || low_rest.starts_with("sell ")
             || low_rest.starts_with("depart ")
             || low_rest.starts_with("stop")
+            || low_rest.starts_with("await ")
             || low_rest.starts_with("load ")
             || low_rest.starts_with("unload "))
         {
@@ -1168,8 +1177,6 @@ pub fn parse_sailing_orders(lines: &[String]) -> Vec<SailingOrderEntry> {
                 index: idx,
                 text: rest.to_string(),
                 paused,
-                skip_cmd: format!("+ship/order skip {idx}"),
-                strike_cmd: format!("+ship/order strike {idx}"),
             };
             if let Some(existing) = out.iter_mut().find(|e| e.index == idx) {
                 *existing = entry;
@@ -1551,10 +1558,10 @@ mod tests {
 
         // B-107: parse_sailing_orders resets on header/clear and clears paused on resume
         let order_lines = vec![
-            "Sailing plan for Copperfinch:".to_string(),
+            "The Copperfinch's sailing plan (DP-7), revision 1: running.".to_string(),
             "  1. buy Water, 10 t — pending".to_string(),
             "The sailing plan is paused; nothing more runs until +ship/order resume.".to_string(),
-            "Sailing plan for Copperfinch:".to_string(),
+            "The Copperfinch's sailing plan (DP-7), revision 3: paused.".to_string(),
             "  1. buy Metals, 20 t — pending".to_string(),
             "  2. depart Stickney — pending".to_string(),
             "The sailing plan is paused; nothing more runs until +ship/order resume.".to_string(),
@@ -1569,5 +1576,43 @@ mod tests {
         let mut cleared_lines = order_lines;
         cleared_lines.push("The sailing plan is cleared.".to_string());
         assert!(parse_sailing_orders(&cleared_lines).is_empty());
+    }
+
+    /// B-136: the queue drops an order the player deletes, whether the notice or a fresh
+    /// listing says so. The lines are the server's own (`tacsim::port::orders`).
+    #[test]
+    fn b136_the_sailing_queue_forgets_struck_orders() {
+        let mut lines: Vec<String> = [
+            "The Salt Moth's sailing plan (DP-7), revision 4: running.",
+            "  1. sell Metals, all — next",
+            "  2. buy Reaction mass, fill — pending",
+            "  3. depart for Stickney now — pending",
+            "Next due: order 1 on the next tick.",
+            "Log: nothing yet.",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let indexes = |lines: &[String]| -> Vec<usize> {
+            parse_sailing_orders(lines)
+                .iter()
+                .map(|o| o.index)
+                .collect()
+        };
+        assert_eq!(indexes(&lines), [1, 2, 3]);
+
+        lines.push("Order 1 is struck from the sailing plan.".to_string());
+        assert_eq!(indexes(&lines), [2, 3], "the notice alone drops the row");
+
+        lines.extend(
+            [
+                "The Salt Moth's sailing plan (DP-7), revision 6: paused.",
+                "  3. depart for Stickney now — next",
+                "  4. await rig 1, at most 6 IC h — pending",
+                "Next due: nothing while the plan is paused (order 3 is next).",
+            ]
+            .map(str::to_string),
+        );
+        assert_eq!(indexes(&lines), [3, 4], "a fresh listing replaces the old");
+        assert!(parse_sailing_orders(&lines).iter().all(|o| o.paused));
     }
 }

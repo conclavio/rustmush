@@ -6,7 +6,7 @@
 //! - Quarters, Guests, Control Billets & Corridor Relay (`+home`, `+guest`, `+seat/list`, `+focus`, `+relay`, `+relay/outbox`, `+relay/receipts`)
 //! - Atlas Travel, Checkpoint Stakeout & Command Orders (`+travel/status`, `+stakeout`, `+intercept`, `+orders`, `+orders/ack`, `+seat/activate`)
 //! - Relay Foundry, Mobile Relay Fleet & Operation Muster (`+relaypair`, `+relayfleet`, `+muster`, `+muster/lock`)
-//! - Tactical Field ROE & Dray-P Rig Bay (`+field`, `+field/fire`, `+field/mark`, `+field/void`, `+tv/bay`, `+tv/lease`, `+tv/quiet`)
+//! - Tactical Field ROE & Dray-P Rig Bay (`+field`, `+field/fire`, `+field/mark`, `+field/void`, `+tv`, `+tv/lease`, `+tv/quiet`)
 
 use std::collections::VecDeque;
 
@@ -85,11 +85,11 @@ impl SquadDeskTab {
     pub const fn refresh_queries(self) -> &'static [&'static str] {
         match self {
             Self::Party => &["+party"],
-            Self::LogLaw => &["+hull/box", "+law", "+notes"],
+            Self::LogLaw => &["+law", "+notes"],
             Self::QuartersRelay => &["+home", "+guest", "+seat/list", "+relay"],
             Self::TravelCommand => &["+travel/status", "+stakeout", "+orders", "+seat/list"],
             Self::FoundryMuster => &["+relayfleet"],
-            Self::FieldRigs => &["+field", "+tv/bay"],
+            Self::FieldRigs => &["+field", "+tv"],
         }
     }
 }
@@ -141,9 +141,9 @@ const PARTY_ACTIONS: [DeskAction; 7] = [
 
 const LOG_LAW_ACTIONS: [DeskAction; 6] = [
     DeskAction {
-        label: "Hull Black Box Log",
-        command: "+hull/box",
-        prefill_only: false,
+        label: "Hull Black Box Log...",
+        command: "+hull/box #",
+        prefill_only: true,
         confirm_required: false,
     },
     DeskAction {
@@ -255,16 +255,16 @@ const TRAVEL_COMMAND_ACTIONS: [DeskAction; 9] = [
         confirm_required: true,
     },
     DeskAction {
-        label: "Intercept Status",
-        command: "+intercept",
-        prefill_only: false,
+        label: "Intercept Traveler...",
+        command: "+intercept ",
+        prefill_only: true,
         confirm_required: false,
     },
     DeskAction {
-        label: "Release Intercept",
-        command: "+intercept/release",
-        prefill_only: false,
-        confirm_required: true,
+        label: "Release Intercept...",
+        command: "+intercept/release ",
+        prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Standing Orders",
@@ -363,8 +363,8 @@ const FIELD_RIGS_ACTIONS: [DeskAction; 7] = [
         confirm_required: true,
     },
     DeskAction {
-        label: "Dray-P Rig Bay Status",
-        command: "+tv/bay",
+        label: "Rig Status",
+        command: "+tv",
         prefill_only: false,
         confirm_required: false,
     },
@@ -727,7 +727,7 @@ mod tests {
         assert!(!desk.open);
 
         let q2 = desk.open_on(SquadDeskTab::FieldRigs);
-        assert_eq!(q2, vec!["+field", "+tv/bay"]);
+        assert_eq!(q2, vec!["+field", "+tv"]);
         let out2 = desk.handle_key(Key::Enter);
         assert_eq!(out2.commands, vec!["+field"]);
     }
@@ -736,7 +736,6 @@ mod tests {
     fn t10_no_refresh_or_single_enter_mutates_and_field_rows_match_server() {
         const READ_ONLY_ALLOWLIST: &[&str] = &[
             "+party",
-            "+hull/box",
             "+law",
             "+notes",
             "+home",
@@ -748,19 +747,23 @@ mod tests {
             "+relay/receipts",
             "+travel/status",
             "+stakeout",
-            "+intercept",
             "+orders",
             "+relayfleet",
             "+field",
-            "+tv/bay",
+            "+tv",
             "+tv/lease",
         ];
+        // B-140: verbs the server refuses without an argument (`tacsim::surface::hull::USAGE`,
+        // `mush_atlas::travel_cmd::cmd_intercept`), and `+tv/bay`, which moves the player and
+        // reads nothing. None may be sent bare.
+        const NEVER_BARE: &[&str] = &["+hull/box", "+intercept", "+intercept/release", "+tv/bay"];
         for &tab in &SquadDeskTab::ALL {
             for &q in tab.refresh_queries() {
                 assert!(
                     READ_ONLY_ALLOWLIST.contains(&q),
                     "SquadDeskTab::{tab:?} refresh query `{q}` must be read-only"
                 );
+                assert!(!NEVER_BARE.contains(&q), "{tab:?} asks a bare `{q}`");
             }
             let mut desk = SquadDeskState::default();
             let _ = desk.open_on(tab);
@@ -771,6 +774,12 @@ mod tests {
                 desk.cursor = row;
                 desk.armed_idx = None;
                 let act = desk.current_actions()[row];
+                assert!(
+                    act.prefill_only || !NEVER_BARE.contains(&act.command),
+                    "`{}` sends a bare `{}`",
+                    act.label,
+                    act.command
+                );
                 assert!(
                     !act.command.contains("consent yes"),
                     "must never bake `yes` into consent action"

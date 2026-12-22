@@ -3537,10 +3537,22 @@ impl PortWalkState {
     }
 
     pub fn observe_sys(&mut self, text: &str) {
-        // Always parse `SIM HISTORY` replay rows even if drawer was briefly closed.
-        let parsed_hist = super::ground_tactics::parse_sim_history_lines(text);
-        if !parsed_hist.is_empty() {
-            self.sim_history_matches = parsed_hist;
+        // Always parse `SIM HISTORY` replay rows even if drawer was briefly closed. The server
+        // sends the header and each row as events of their own, newest match first: the header
+        // starts a new list, and each row joins its end.
+        for line in text.lines() {
+            if super::ground_tactics::is_sim_history_header(line) {
+                self.sim_history_matches.clear();
+            }
+            for row in super::ground_tactics::parse_sim_history_lines(line) {
+                if !self
+                    .sim_history_matches
+                    .iter()
+                    .any(|held| held.match_id == row.match_id)
+                {
+                    self.sim_history_matches.push(row);
+                }
+            }
         }
         if self.drawer.is_none() {
             return;
@@ -12391,6 +12403,36 @@ mod tests {
         for invalid in ["vesta", "pallas", "hygiea", "juno"] {
             assert!(!ids.contains(&invalid), "unexpected legacy slug {invalid}");
         }
+    }
+
+    /// B-142: `SIM HISTORY` answers one event a line, newest match first; `e` replays the
+    /// newest. The lines are the server's own (`tacsim::match_::record::history_lines`).
+    #[test]
+    fn b142_the_replay_key_takes_the_newest_match_of_the_history() {
+        let mut st = PortWalkState::new();
+        let say = |st: &mut PortWalkState, lines: &[&str]| {
+            for line in lines {
+                st.observe_sys(line);
+            }
+            st.sim_history_matches
+                .iter()
+                .map(|m| m.match_id)
+                .collect::<Vec<_>>()
+        };
+        let first = [
+            "The center's last 3 matches, newest first:",
+            "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC  (you flew RA)",
+            "  #11  red won (red held the key spot) [hold]  2 m 0 s  2 v 2  2026-09-24 13:02 UTC",
+            "  #9  draw (time ran out)  9 m 0 s  1 v 1  2026-09-24 12:02 UTC",
+        ];
+        assert_eq!(say(&mut st, &first), [12, 11, 9]);
+        let second = [
+            "The center's last 2 matches, newest first:",
+            "  #13  red won (blue eliminated)  1 m 2 s  2 v 2  2026-09-24 15:02 UTC",
+            "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC",
+        ];
+        assert_eq!(say(&mut st, &second), [13, 12]);
+        assert!(say(&mut st, &["The center has no finished match on record."]).is_empty());
     }
 
     #[test]
