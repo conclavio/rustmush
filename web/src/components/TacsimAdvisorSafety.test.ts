@@ -223,9 +223,9 @@ describe("the voyage preflight clears nothing (B-027)", () => {
     const CLEARS = new RegExp(
       [
         "PRE-FLIGHT OK|[Cc]leared to [Dd]epart|CLEARED TO DEPART|Supplies OK|Corridor Ready|Ready to Board|ROUTE READY",
-        "SHIP READY|Round-Trip Fuel OK|One-Way Only|Ready →|Ready · Fuel|\\} · Ready`",
+        "SHIP READY|Round-Trip Fuel OK|One-Way Only|Ready →|Ready · Fuel|Ready to Hop|1-Way OK|\\} · Ready`",
         '\\? "✓[^"]*" : "[^"]*"\\} (?:Fuel|Stores)\\b',
-        "class:(?:ok|ready)=\\{[^}]*(?:fuelOk|storesOk|lowFuel|lowStores|RoutePreflight|berthReadiness|roundTripFuelReady)",
+        "class:(?:ok|ready)=\\{[^}]*(?:fuelOk|storesOk|lowFuel|lowStores|RoutePreflight|berthReadiness|groundShipPreflight|roundTripFuelReady)",
       ].join("|"),
     );
     const clearing = files.filter((f) => CLEARS.test(readFileSync(resolve(src, f), "utf8")));

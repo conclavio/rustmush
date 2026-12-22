@@ -25100,7 +25100,8 @@ namespace TacSim.Tests
                         ""ports"": [],
                         ""sites"": [
                             { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10500, ""lon_mdeg"": 316200, ""tenure"": ""16 open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best_line"": ""Your readings: none."" },
-                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 20300, ""lon_mdeg"": 240400, ""tenure"": ""16 commons"", ""passage"": """", ""here"": true, ""best_line"": ""Your readings: none."" }
+                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 20300, ""lon_mdeg"": 240400, ""tenure"": ""16 commons"", ""passage"": """", ""here"": true, ""best_line"": ""Your readings: none."" },
+                            { ""letter"": ""D"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""lat_mdeg"": 1000, ""lon_mdeg"": 120000, ""tenure"": ""16 open"", ""passage"": ""no passage from Ceres Freeport"", ""here"": false, ""best_line"": ""Your readings: none."" }
                         ]
                     }
                 }"));
@@ -25137,9 +25138,13 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsFalse(coord.Hud.GroundChart.IsSelectedSiteLowSupplies);
                 Assert.AreEqual("Undock to Site", coord.Hud.GroundChart.UndockSiteLabelSnapshot);
-                Assert.Greater(coord.Hud.GroundChart.UndockSiteColorSnapshot.g, coord.Hud.GroundChart.UndockSiteColorSnapshot.r);
-                StringAssert.Contains("Ready to Hop:", coord.Hud.GroundChart.DossierTextSnapshot);
-                StringAssert.Contains("burn 12t", coord.Hud.GroundChart.DossierTextSnapshot);
+                Assert.Greater(coord.Hud.GroundChart.UndockSiteColorSnapshot.b, coord.Hud.GroundChart.UndockSiteColorSnapshot.g, "B-027: no figure here clears the ship, so the button is not green");
+                StringAssert.Contains("<color=#FFD166><b>[RUN +SHIP/PLAN]</b> burn 12t", coord.Hud.GroundChart.DossierTextSnapshot);
+
+                // 2b. A site the server plans no passage to shows the server's words and no made-up burn
+                coord.Hud.GroundChart.SelectSite("kerwan", "D");
+                StringAssert.Contains("<b>[CHECK BEFORE UNDOCK]</b> no passage from Ceres Freeport  |", coord.Hud.GroundChart.DossierTextSnapshot);
+                StringAssert.DoesNotContain("burn ", coord.Hud.GroundChart.DossierTextSnapshot);
 
                 // 3. Selecting the site where the hull is already settled disables Undock dispatch and shows At Site
                 coord.Hud.GroundChart.SelectSite("commons", "C");
@@ -46343,7 +46348,8 @@ namespace TacSim.Tests
             {
                 underWay,
                 "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres, arrival in 3.0 IC days.",
-                "Kestrel (Dray): cleared for Ceres; the lock is sealing."
+                "Kestrel (Dray): cleared for Ceres; the lock is sealing.",
+                "Kestrel (Dray): cleared for Ceres Halo (ceres_halo)"
             })
             {
                 foreach (string line in Lines(name)) ts.IngestServerLine(line, 1f, out _);
@@ -46388,6 +46394,25 @@ namespace TacSim.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        /// <summary>CL.0: the server names an orbital cluster with its id, and the whole-line patterns read it.</summary>
+        [Test]
+        public void CL0_DepartureForAnOrbitalCluster_StartsTheVoyage()
+        {
+            foreach (string line in new[]
+            {
+                "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres Halo (ceres_halo), arrival in 3.0 IC days.",
+                "Kestrel (Dray): under way for Ceres Halo (ceres_halo), leg 1 of 1; arrives in 3.0 IC days.",
+                "Kestrel (Dray): cleared for Ceres Halo (ceres_halo); the lock is sealing.",
+                "Aboard the Kestrel (FPC-D-0401), cleared for Ceres Halo (ceres_halo)."
+            })
+            {
+                var ts = new TacSimTradeAndShipState();
+                ts.IngestServerLine(line, 1f, out _);
+                Assert.IsTrue(ts.HasActiveVoyage, line);
+                Assert.AreEqual("Ceres Halo (ceres_halo)", ts.VoyageDestination, line);
             }
         }
 

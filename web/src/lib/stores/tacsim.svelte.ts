@@ -287,15 +287,17 @@ const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
 // `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
 /** A hull's name as the Registry admits it (`port/coop.rs`, `name_shape_ok`). */
 const HULL = "[A-Za-z][A-Za-z0-9 '.-]{0,31}";
+/** A port's name, or a cluster's with its id: `Ceres Halo (ceres_halo)` (`voyage.rs`, `venue_name`). */
+const DEST = "[^.,;()]+(?: \\([a-z0-9_.]+\\))?";
 const DEPARTS = "(?:; departs \\d\\d:\\d\\d UTC \\(in [^()]+\\))?\\.\\r?$";
 const UNDER_WAY_RE = new RegExp(
-  `^${HULL} \\([^()]+\\): under way for ([^.,;()]+), leg (\\d+) of (\\d+); ` +
+  `^${HULL} \\([^()]+\\): under way for (${DEST}), leg (\\d+) of (\\d+); ` +
     `arrives in ([0-9.]+) IC days(?:, about ([^.]+))?\\.\\r?$`,
   "m",
 );
 const CLEARANCE_RE = new RegExp(
   `^Clearance granted\\. .+ crew-days committed; the ${HULL} is under way for ` +
-    `([^.,;()]+), arrival in ([0-9.]+) IC days\\.\\r?$`,
+    `(${DEST}), arrival in ([0-9.]+) IC days\\.\\r?$`,
   "m",
 );
 const LOCK_SEALS_RE = new RegExp(`^The ${HULL}'s lock seals\\. Berth clamps release; `, "m");

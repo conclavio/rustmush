@@ -2381,10 +2381,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(chart.IsSelectedSiteRoundTripShort);
                 StringAssert.Contains("Est. Unladen RT Short (10/16t — +6t+ to return)", chart.DossierTextSnapshot);
 
-                // Selecting Kerwan (4t 1-way burn, 8t unladen est <= 10t fuel) shows honest 1-Way OK (laden return higher)
+                // Selecting Kerwan (4t 1-way burn, 8t unladen est <= 10t fuel) shows the estimate and clears neither way
                 chart.SelectSite("kerwan", "C");
                 Assert.IsFalse(chart.IsSelectedSiteRoundTripShort);
-                StringAssert.Contains("1-Way OK (Est. ~8t+ RT; laden return higher)", chart.DossierTextSnapshot);
+                StringAssert.Contains("Est. ~8t+ RT; laden return higher", chart.DossierTextSnapshot);
+                StringAssert.DoesNotContain("Way OK", chart.DossierTextSnapshot);
 
                 // 3. Site filters: ALL (3), OPEN (2: ahuna + kerwan), RICH (1: ahuna)
                 Assert.AreEqual(3, chart.VisibleSiteRowCountForTests);

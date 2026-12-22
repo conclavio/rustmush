@@ -210,19 +210,21 @@ namespace TacSim.World
         // `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
         // A hull's name is as the Registry admits it (`port/coop.rs`, `name_shape_ok`).
         private const string HullName = @"[A-Za-z][A-Za-z0-9 '.-]{0,31}";
+        // A port's name, or a cluster's with its id: `Ceres Halo (ceres_halo)` (`voyage.rs`, `venue_name`).
+        private const string Destination = @"[^.,;()]+(?: \([a-z0-9_.]+\))?";
         private const string Departs = @"(?:; departs \d\d:\d\d UTC \(in [^()]+\))?\.\r?$";
 
         private static readonly Regex ShipUnderWayRegex = new Regex(
-            "^" + HullName + @" \([^()]+\): under way for ([^.,;()]+), leg (\d+) of (\d+); arrives in ([0-9.]+) IC days(?:, about ([^.]+))?\.\r?$",
+            "^" + HullName + @" \([^()]+\): under way for (" + Destination + @"), leg (\d+) of (\d+); arrives in ([0-9.]+) IC days(?:, about ([^.]+))?\.\r?$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
         private static readonly Regex ClearanceGrantedUnderWayRegex = new Regex(
-            @"^Clearance granted\. .+ crew-days committed; the " + HullName + @" is under way for ([^.,;()]+), arrival in ([0-9.]+) IC days\.\r?$",
+            @"^Clearance granted\. .+ crew-days committed; the " + HullName + @" is under way for (" + Destination + @"), arrival in ([0-9.]+) IC days\.\r?$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
         private static readonly Regex ShipClearedRegex = new Regex(
             "^(?:" + HullName + @" \([^()]+\): |Aboard the " + HullName + @" \([^()]+\), |The " + HullName +
-            @" is )cleared for ([^.;()]+)(?:; the lock is sealing|; nothing leaves the bay)?\.\r?$",
+            @" is )cleared for (" + Destination + @")(?:; the lock is sealing|; nothing leaves the bay)?\.\r?$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
         private static readonly Regex ShipAtPortRegex = new Regex(

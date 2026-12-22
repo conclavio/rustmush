@@ -333,6 +333,7 @@ describe("CL.0: the text fence", () => {
     for (const name of [
       underWay,
       "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres, arrival in 3.0 IC days.",
+      "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres Halo (ceres_halo), arrival in 3.0 IC days.",
       "The Kestrel's lock seals. Berth clamps release; the drive lights.",
     ]) {
       deliver(sys(invited(name)));
@@ -354,6 +355,18 @@ describe("CL.0: the text fence", () => {
       expect(app.tacsim.trade.voyage, line).toBeNull();
       deliver(sys([{ text: underWay, tag: "tacsim" }]));
       expect(app.tacsim.trade.voyage).not.toBeNull();
+    }
+  });
+
+  it("starts the voyage to an orbital cluster, which the server names with its id", () => {
+    for (const line of [
+      "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres Halo (ceres_halo), arrival in 3.0 IC days.",
+      "Kestrel (Dray): under way for Ceres Halo (ceres_halo), leg 1 of 1; arrives in 3.0 IC days.",
+    ]) {
+      const { app, deliver } = connectedApp();
+      deliver(sys([{ text: line, tag: "tacsim" }]));
+      expect(app.tacsim.trade.voyage?.destination, line).toBe("Ceres Halo (ceres_halo)");
+      expect(app.tacsim.trade.hullDocked).toBe(false);
     }
   });
 

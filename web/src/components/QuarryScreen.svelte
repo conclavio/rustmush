@@ -592,9 +592,12 @@
     const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
     const cargoT = Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000);
     const cargoMaxT = Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000);
-    const needFuelT = Math.max(1, telemetry?.burnTonnes ?? 1);
+    // The server may answer with no passage ("no passage from ..."). Then its words stand, and no
+    // burn is known: only an empty tank is a lack.
+    const unplanned = targetSite && !telemetry ? targetSite.passage || "burn not known" : "";
+    const needFuelT = telemetry?.burnTonnes ?? 0;
     const roundTripFuelT = needFuelT * 2;
-    const lowFuel = haveFuelT < needFuelT;
+    const lowFuel = haveFuelT < Math.max(1, needFuelT);
     const roundTripShort = !lowFuel && haveFuelT < roundTripFuelT;
     const lowStores = haveStoresD < 1;
     const settledPad = Boolean(app.tacsim?.ambient?.settledPad);
@@ -604,6 +607,7 @@
     return {
       targetSite,
       telemetry,
+      unplanned,
       haveFuelT,
       tankMaxT,
       haveStoresD,
@@ -616,7 +620,7 @@
       lowFuel,
       roundTripShort,
       lowStores,
-      ready: !lowFuel && !lowStores,
+      stocked: !lowFuel && !lowStores,
       settledPad,
       aboardDocked,
     };
@@ -1207,29 +1211,29 @@
         {#if groundShipPreflight}
           <div
             class="ground-ship-bar"
-            class:warn={!groundShipPreflight.ready}
-            class:ready={groundShipPreflight.ready}
+            class:warn={!groundShipPreflight.stocked || groundShipPreflight.unplanned !== ""}
             role="status"
             aria-label="ground chart ship readiness"
           >
             <div class="gsb-copy">
-              <span class="gsb-badge">{groundShipPreflight.ready ? "Ready to Hop" : "Check Supplies"}</span>
+              <span class="gsb-badge">{groundShipPreflight.stocked ? preflightTag(!groundShipPreflight.unplanned) : "Check Supplies"}</span>
               <span class="gsb-vitals">
                 Fuel {groundShipPreflight.haveFuelT}{#if groundShipPreflight.tankMaxT > 0}/{groundShipPreflight.tankMaxT}{/if}t · Stores {groundShipPreflight.haveStoresD}d · Hold {groundShipPreflight.cargoT}{#if groundShipPreflight.cargoMaxT > 0}/{groundShipPreflight.cargoMaxT}{/if}t
               </span>
               {#if groundShipPreflight.targetSite}
                 <span class="gsb-target">
                   → <strong>{groundShipPreflight.targetSite.site}</strong>:{" "}
-                  {#if !groundShipPreflight.ready}
-                    {#if groundShipPreflight.lowFuel}Low fuel {groundShipPreflight.haveFuelT}/{groundShipPreflight.needFuelT}t (+{groundShipPreflight.needFuelAdd}t){/if}{#if groundShipPreflight.lowFuel && groundShipPreflight.lowStores}{" "}·{" "}{/if}{#if groundShipPreflight.lowStores}Low stores (0d){/if}
-                  {:else}
-                    burn {groundShipPreflight.needFuelT}t (1-way){#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}{#if groundShipPreflight.roundTripShort}{" "}· <span class="rt-warn">Est. Unladen RT Short ({groundShipPreflight.haveFuelT}/{groundShipPreflight.roundTripFuelT}t · +{groundShipPreflight.roundTripFuelAdd}t+ to return)</span>{:else}{" "}· 1-Way OK (Est. ~{groundShipPreflight.roundTripFuelT}t+ RT; laden return higher){/if}
+                  {groundShipPreflight.unplanned}{#if groundShipPreflight.unplanned && !groundShipPreflight.stocked}{" "}·{" "}{/if}
+                  {#if !groundShipPreflight.stocked}
+                    {#if groundShipPreflight.lowFuel}Low fuel {groundShipPreflight.haveFuelT}{#if groundShipPreflight.needFuelT > 0}/{groundShipPreflight.needFuelT}t (+{groundShipPreflight.needFuelAdd}t){:else}t{/if}{/if}{#if groundShipPreflight.lowFuel && groundShipPreflight.lowStores}{" "}·{" "}{/if}{#if groundShipPreflight.lowStores}Low stores (0d){/if}
+                  {:else if !groundShipPreflight.unplanned}
+                    burn {groundShipPreflight.needFuelT}t (1-way){#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}{#if groundShipPreflight.roundTripShort}{" "}· <span class="rt-warn">Est. Unladen RT Short ({groundShipPreflight.haveFuelT}/{groundShipPreflight.roundTripFuelT}t · +{groundShipPreflight.roundTripFuelAdd}t+ to return)</span>{:else}{" "}· Est. ~{groundShipPreflight.roundTripFuelT}t+ RT; laden return higher{/if}
                   {/if}
                 </span>
               {/if}
             </div>
             <div class="gsb-btns">
-              {#if !groundShipPreflight.ready && !groundShipPreflight.settledPad && !quarryHullWrecked && !quarryDockingActive && !quarryUnderWay}
+              {#if !groundShipPreflight.stocked && !groundShipPreflight.settledPad && !quarryHullWrecked && !quarryDockingActive && !quarryUnderWay}
                 <button
                   type="button"
                   class="gsb-btn warn"
@@ -1242,8 +1246,7 @@
                 <button
                   type="button"
                   class="gsb-btn"
-                  class:warn={!quarryDepartBlock && !groundShipPreflight.ready}
-                  class:ready={!quarryDepartBlock && groundShipPreflight.ready}
+                  class:warn={!quarryDepartBlock && !groundShipPreflight.stocked}
                   disabled={quarryDepartBlock !== null}
                   title={quarryDepartBlock?.reason ?? `Prefill +ship/undock ${groundShipPreflight.targetSite.venue}`}
                   onclick={() => {
@@ -1252,7 +1255,7 @@
                 >
                   {#if quarryDepartBlock}
                     {quarryDepartBlock.label}
-                  {:else if !groundShipPreflight.ready}
+                  {:else if !groundShipPreflight.stocked}
                     {groundShipPreflight.lowFuel ? "Low Fuel — Undock" : "Low Stores — Undock"}
                   {:else}
                     Undock: {groundShipPreflight.targetSite.site}
@@ -2658,9 +2661,9 @@
     margin-bottom: 0.45rem;
     padding: 0.35rem 0.55rem;
     border-radius: 6px;
-    border: 1px solid rgba(52, 211, 153, 0.5);
-    background: rgba(10, 34, 30, 0.72);
-    color: #dcfce7;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    background: rgba(8, 28, 40, 0.9);
+    color: #e0f2fe;
     font-family: var(--mono, monospace);
     font-size: 0.74rem;
   }
@@ -2684,8 +2687,8 @@
     letter-spacing: 0.05em;
     padding: 0.06rem 0.4rem;
     border-radius: 4px;
-    color: #052e16;
-    background: #34d399;
+    color: #082f49;
+    background: #38bdf8;
   }
   .ground-ship-bar.warn .gsb-badge {
     color: #451a03;
@@ -2703,9 +2706,9 @@
   .gsb-btn {
     padding: 0.14rem 0.52rem;
     border-radius: 4px;
-    border: 1px solid #34d399;
-    background: #0d6e4c;
-    color: #e6fff5;
+    border: 1px solid #38bdf8;
+    background: #0c4a6e;
+    color: #e0f2fe;
     font: inherit;
     font-size: 0.72rem;
     font-weight: 700;
