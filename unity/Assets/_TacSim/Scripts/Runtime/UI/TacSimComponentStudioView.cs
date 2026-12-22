@@ -46,6 +46,7 @@ namespace TacSim.UI
         private string _entryId = string.Empty;
         private ContentStudioCatalog _catalog;
         private GunCatalog _guns;
+        private IReadOnlyList<StudioUnitCatalogEntry> _hullUnits;
         private ComponentDocShape _shape = ComponentDocShape.Unknown;
 
         public GameObject Root => _root;
@@ -178,16 +179,23 @@ namespace TacSim.UI
         {
             CompareWeaponTargetId = string.IsNullOrWhiteSpace(targetId) ? "tacsim.weapon.cannon_105" : targetId.Trim();
             CompareWeaponTargetWidthM = targetWidthM > 0.1 ? targetWidthM : 3.5;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         /// <summary>`guns` holds the staged packs too. Without it, only the server's packs and `doc` are laid.</summary>
-        public void Refresh(JsonNode doc, string entryId, ContentStudioCatalog catalog, GunCatalog guns = null)
+        /// <param name="hullUnits">The server's units with the staged packs laid over them.</param>
+        public void Refresh(
+            JsonNode doc,
+            string entryId,
+            ContentStudioCatalog catalog,
+            GunCatalog guns = null,
+            IReadOnlyList<StudioUnitCatalogEntry> hullUnits = null)
         {
             _doc = doc;
             _entryId = entryId ?? string.Empty;
             _catalog = catalog ?? ContentStudioCatalog.Empty();
             _guns = guns ?? TacSimGunCatalogModel.ForStudio(_catalog, new[] { doc });
+            _hullUnits = hullUnits ?? _catalog.Units;
             _shape = TacSimContentStudioModel.DetectComponentDocShape(doc);
 
             var bars = new List<(string label, float pct, string value, Color color)>();
@@ -735,7 +743,7 @@ namespace TacSim.UI
                 var bottlenecks = indReadiness.Bottlenecks;
                 LastSupplyBottlenecks = bottlenecks;
                 var hullReadiness = TacSimHullLayupAuditModel.AnalyzeReadiness(
-                    _doc, _catalog.Units, _catalog.Goods, ShipyardStandardSlipways, ShipyardHeavySlipways);
+                    _doc, _hullUnits, _catalog.Goods, ShipyardStandardSlipways, ShipyardHeavySlipways);
                 var hullAudit = hullReadiness.Audit;
                 LastHullLayupReadiness = hullReadiness;
                 LastHullLayupAudit = hullAudit;
@@ -1055,7 +1063,7 @@ namespace TacSim.UI
         {
             PicketSimTargetKey = string.Equals(targetKey, "interdictor", StringComparison.Ordinal) ? "interdictor" : "raider";
             if (_doc != null && _shape == ComponentDocShape.PicketCast)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplyPicketEngagementPreset(string presetId)
@@ -1203,7 +1211,7 @@ namespace TacSim.UI
             RelaySimAvgBytes = Math.Max(1, Math.Min(65536, avgBytes));
             RelaySimPriorityPct = Math.Max(0, Math.Min(100, priorityPct));
             if (_doc != null && _shape == ComponentDocShape.RelayService)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplyRelayServicePreset(string presetId)
@@ -1247,7 +1255,7 @@ namespace TacSim.UI
         {
             HardwareFabUtilPct = Math.Max(10, Math.Min(100, utilPct));
             if (_doc != null && _shape == ComponentDocShape.RulesPack)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplyGovernedHardwarePreset(string presetId)
@@ -1393,7 +1401,7 @@ namespace TacSim.UI
         {
             SensorEnvelopeJamPods = Math.Max(0, Math.Min(3, jamPods));
             SensorEnvelopeHasFilter = hasFilter;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplySensorEwPreset(string presetId)
@@ -1427,7 +1435,7 @@ namespace TacSim.UI
         {
             SalvoSimIncomingCount = Math.Max(1, Math.Min(16, incomingTorpedoes));
             SalvoSimUseDecoy = useDecoy;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)
@@ -1644,7 +1652,7 @@ namespace TacSim.UI
         {
             CargoPlannerHullId = string.Equals(hullId, "dray_p", StringComparison.Ordinal) ? "dray_p" : "dray";
             if (_doc != null && _shape == ComponentDocShape.GoodsTable)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public string TriggerStampGoodPreset(string presetId)
@@ -1867,7 +1875,7 @@ namespace TacSim.UI
             MiningShiftDistanceKm = Math.Max(0.5, Math.Min(25.0, Math.Round(siteDistanceKm, 1, MidpointRounding.AwayFromZero)));
             MiningShiftRichness = richness == "lean" || richness == "rich" ? richness : "fair";
             if (_doc != null && _shape == ComponentDocShape.ToolDef)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplyMiningToolPreset(string presetId)
@@ -1969,7 +1977,7 @@ namespace TacSim.UI
         public TacSimHullLayupAuditModel.StudioHullLayupFleetHealResult TriggerHealHullLayupFleetPack()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimHullLayupAuditModel.HealFleetPack(_doc, _catalog?.Units, _catalog?.Goods);
+            var res = TacSimHullLayupAuditModel.HealFleetPack(_doc, _hullUnits, _catalog?.Goods);
             if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
@@ -1979,7 +1987,7 @@ namespace TacSim.UI
             ShipyardStandardSlipways = Math.Max(1, Math.Min(8, standardSlipways));
             ShipyardHeavySlipways = Math.Max(1, Math.Min(8, heavySlipways));
             if (_doc != null && _shape == ComponentDocShape.RulesPack)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public string TriggerStampHullLayupPreset(string presetId)

@@ -335,6 +335,60 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(healWorkspaceStagedPacks(gunAndFit, catalog).healedFiles.map((f) => f.id)).toEqual(["fit", "gun"]);
   });
 
+  it("finds the unit of a hull recipe among the staged packs", () => {
+    const unit = makeCrossReferencedWorkspace().find((f) => f.id === "hull")!;
+    const hulls = (work: number): JsonValue => ({
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        gunboat: {
+          kind: "recipe",
+          def: {
+            label: "Gunboat hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 163 },
+              { commodity: "industrial_parts", units: 55 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.gunboat", units: 1 }],
+            requires: ["tacsim.yard"],
+            work_units: work,
+          },
+        },
+      },
+    });
+    const file = (work: number) => ({ id: "hulls", repoPath: "industry/hulls-v2.json", currentDoc: hulls(work) });
+    const units = [{ unit_id: "tacsim.unit.space_station", class: "station", is_ship: true } as UnitCatalogEntry];
+    const catalog = { ...emptyCatalog(), units };
+    const row = (files: WorkspaceQualityFileInput[], cat: CatalogData | null, beside: JsonValue[] = []) =>
+      analyzeWorkspaceQualityRollup(files, cat, beside).rows.find((r) => r.id === "hulls")!;
+    const clean = { errorCount: 0, warningCount: 0, nextAction: "No fault found in the hull recipes" };
+
+    expect(row([file(288)], catalog).nextAction).toContain("neither on the server nor staged: gunboat");
+    expect(row([file(288), unit], catalog)).toMatchObject(clean);
+    expect(row([file(288)], catalog, [unit.currentDoc])).toMatchObject(clean);
+    // Before the server's list is here, nobody can say that a hull has no unit.
+    const cutter = JSON.parse(JSON.stringify(unit.currentDoc).replaceAll("gunboat", "cutter")) as JsonValue;
+    expect(row([file(288), { ...unit, currentDoc: cutter }], null).nextAction).toBe(clean.nextAction);
+    expect(row([file(288), { ...unit, currentDoc: cutter }], catalog).nextAction).toContain("nor staged: gunboat");
+    const delta = analyzeWorkspaceQualityDelta(
+      [{ ...file(288), baselineDoc: null }, { ...unit, baselineDoc: null }],
+      catalog,
+    );
+    expect(delta.rows.find((r) => r.id === "hulls")).toMatchObject({ currentErrors: 0, currentWarnings: 0 });
+    // A unit that its staged file no longer holds is gone.
+    const gone = { ...unit, baselineDoc: unit.currentDoc, currentDoc: { manifest: {}, entries: {} } };
+    const served = { ...catalog, units: [...units, { unit_id: "tacsim.unit.gunboat", class: "station" } as UnitCatalogEntry] };
+    expect(row([file(288), gone], served).nextAction).toContain("neither on the server nor staged: gunboat");
+
+    // The mend of a recipe of no work reads the staged unit's dry mass.
+    const healed = healWorkspaceStagedPacks([file(0), unit], catalog).healedFiles.find((f) => f.id === "hulls")!;
+    const work = (healed.nextDoc as { entries: { gunboat: { def: { work_units: number } } } }).entries.gunboat.def.work_units;
+    const alone = healWorkspaceStagedPacks([file(0)], catalog).healedFiles[0]!;
+    expect(work).toBeGreaterThan(
+      (alone.nextDoc as { entries: { gunboat: { def: { work_units: number } } } }).entries.gunboat.def.work_units,
+    );
+  });
+
   it("a clone and a batch keep the references that lead to other staged packs", () => {
     const files = makeCrossReferencedWorkspace();
     const catalog = {

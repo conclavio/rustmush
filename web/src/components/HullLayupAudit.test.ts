@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
 import type { JsonValue } from "$lib/proto";
-import { emptyCatalog } from "$lib/content/store";
+import { emptyCatalog, type UnitCatalogEntry } from "$lib/content/store";
 import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
 
 describe("CatalogStudio Shipyard Hull Layup Parity", () => {
@@ -186,10 +186,11 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
       },
     };
     const onChange = vi.fn();
+    const onServer = { unit_id: "tacsim.unit.dray", class: "hauler" } as UnitCatalogEntry;
     render(CatalogStudio, {
       props: {
         documentJson: doc,
-        catalog: emptyCatalog(),
+        catalog: { ...emptyCatalog(), units: [onServer] },
         stagedFiles: [
           {
             id: "tacsim.pack.skiff",

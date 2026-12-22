@@ -196,7 +196,8 @@ namespace TacSim.UI
             string repoPath,
             JsonNode doc,
             ContentStudioCatalog catalog,
-            GunCatalog guns)
+            GunCatalog guns,
+            IReadOnlyList<StudioUnitCatalogEntry> hullUnits)
         {
             string domain = DetectPackDomain(doc, repoPath);
             IReadOnlyList<StudioGoodEntry> goods = catalog != null ? catalog.Goods : null;
@@ -420,7 +421,7 @@ namespace TacSim.UI
                 }
                 case "hull_layup":
                 {
-                    var r = TacSimHullLayupAuditModel.AnalyzeReadiness(doc, units, goods);
+                    var r = TacSimHullLayupAuditModel.AnalyzeReadiness(doc, hullUnits, goods);
                     return new StudioWorkspaceFileQualityRow
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
@@ -680,6 +681,7 @@ namespace TacSim.UI
             string domain,
             ContentStudioCatalog catalog,
             GunCatalog guns,
+            IReadOnlyList<StudioUnitCatalogEntry> hullUnits,
             out bool healed,
             out int actionsCount)
         {
@@ -788,7 +790,7 @@ namespace TacSim.UI
                 }
                 case "hull_layup":
                 {
-                    var r = TacSimHullLayupAuditModel.HealFleetPack(doc, units, goods);
+                    var r = TacSimHullLayupAuditModel.HealFleetPack(doc, hullUnits, goods);
                     actionsCount = r.TotalFixes;
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;
@@ -928,6 +930,16 @@ namespace TacSim.UI
             return TacSimGunCatalogModel.ForStudio(catalog, docs);
         }
 
+        /// <summary>The hull audit's units, with the staged packs laid over the server's.</summary>
+        private static IReadOnlyList<StudioUnitCatalogEntry> HullUnitsFor(
+            ContentStudioCatalog catalog, IEnumerable<JsonNode> otherStagedDocs, List<StagedContentFile> files)
+        {
+            var staged = new List<StagedContentFile>();
+            foreach (var doc in otherStagedDocs ?? Array.Empty<JsonNode>()) staged.Add(new StagedContentFile { CurrentDoc = doc });
+            staged.AddRange(files);
+            return TacSimStagedCatalogOverlayModel.HullUnits(staged, catalog);
+        }
+
         /// <summary>
         /// Score the staged files. <paramref name="otherStagedDocs"/> are the staged packs beside them:
         /// a reference may lead to them, but they get no score.
@@ -947,6 +959,7 @@ namespace TacSim.UI
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
             var guns = GunsFor(catalog, otherStagedDocs, sorted);
+            var hullUnits = HullUnitsFor(catalog, otherStagedDocs, sorted);
 
             int sumScore = 0;
             int lowestScore = 100;
@@ -954,7 +967,7 @@ namespace TacSim.UI
             for (int i = 0; i < sorted.Count; i++)
             {
                 var f = sorted[i];
-                var row = EvaluateSingleFile(f.Id ?? string.Empty, f.RepoPath ?? string.Empty, f.CurrentDoc, catalog, guns);
+                var row = EvaluateSingleFile(f.Id ?? string.Empty, f.RepoPath ?? string.Empty, f.CurrentDoc, catalog, guns, hullUnits);
                 rep.Rows.Add(row);
                 if (!row.Supported)
                 {
@@ -1030,6 +1043,7 @@ namespace TacSim.UI
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
             var guns = GunsFor(catalog, otherStagedDocs, sorted);
+            var hullUnits = HullUnitsFor(catalog, otherStagedDocs, sorted);
             var nextFiles = new List<StagedContentFile>(sorted.Count);
 
             for (int i = 0; i < sorted.Count; i++)
@@ -1044,10 +1058,10 @@ namespace TacSim.UI
                     continue;
                 }
 
-                var nextDoc = HealSingleFile(id, f.CurrentDoc, beforeRow.Domain, catalog, guns, out bool healed, out int actionsCount);
+                var nextDoc = HealSingleFile(id, f.CurrentDoc, beforeRow.Domain, catalog, guns, hullUnits, out bool healed, out int actionsCount);
                 if (healed && actionsCount > 0)
                 {
-                    var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, catalog, guns);
+                    var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, catalog, guns, hullUnits);
                     result.HealedFiles.Add(new StudioWorkspaceBatchHealFileSummary
                     {
                         Id = id,
@@ -1234,13 +1248,16 @@ namespace TacSim.UI
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
             var guns = TacSimGunCatalogModel.ForStudio(catalog, sorted.ConvertAll(f => f.CurrentDoc));
             var baselineGuns = TacSimGunCatalogModel.ForStudio(catalog, sorted.ConvertAll(f => TryParseBaselineDoc(f.BaselinePrettyJson)));
+            var hullUnits = HullUnitsFor(catalog, null, sorted);
+            var baselineHullUnits = HullUnitsFor(catalog, null, sorted.ConvertAll(f =>
+                new StagedContentFile { Id = f.Id, RepoPath = f.RepoPath, CurrentDoc = TryParseBaselineDoc(f.BaselinePrettyJson) }));
 
             for (int i = 0; i < sorted.Count; i++)
             {
                 var f = sorted[i];
                 string id = f.Id ?? string.Empty;
                 string repoPath = f.RepoPath ?? string.Empty;
-                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, catalog, guns);
+                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, catalog, guns, hullUnits);
                 var baseDoc = TryParseBaselineDoc(f.BaselinePrettyJson);
 
                 if (!cur.Supported)
@@ -1273,7 +1290,7 @@ namespace TacSim.UI
                 }
 
                 rep.ComparedFiles++;
-                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, catalog, baselineGuns);
+                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, catalog, baselineGuns, baselineHullUnits);
                 int scoreDelta = cur.ReadinessScore - baseRow.ReadinessScore;
                 int errorDelta = cur.ErrorCount - baseRow.ErrorCount;
                 int warningDelta = cur.WarningCount - baseRow.WarningCount;

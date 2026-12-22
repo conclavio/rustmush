@@ -64,7 +64,7 @@
     healHullLayupFleetPack,
     stampHullLayupPreset,
   } from "$lib/content/hull-layup-audit";
-  import { buildEffectiveWorkspaceCatalog } from "$lib/content/staged-catalog-overlay";
+  import { hullUnitsCatalog } from "$lib/content/staged-catalog-overlay";
   import {
     SPACE_FIT_PRESETS,
     type SpaceOrdnanceCatalogPackInput,
@@ -375,7 +375,7 @@
   const goodsCatalog = $derived(catalog?.goods ?? []);
   const unitsCatalog = $derived(catalog?.units ?? []);
   // A hull recipe may name a unit that is staged beside it.
-  const hullUnitsCatalog = $derived(buildEffectiveWorkspaceCatalog(stagedFiles, catalog).catalog.units);
+  const hullUnits = $derived(hullUnitsCatalog(stagedFiles, catalog));
 
   const rulesEntries = $derived.by(() => {
     if (shape !== "rules_pack" || !documentJson || typeof documentJson !== "object") {
@@ -2810,7 +2810,7 @@
             {#if documentJson}
               {@const hullReadiness = analyzeHullLayupReadiness(
                 documentJson,
-                hullUnitsCatalog,
+                hullUnits,
                 goodsCatalog,
                 shipyardStdSlipways,
                 shipyardHeavySlipways,
@@ -2843,7 +2843,7 @@
                           if (!documentJson) return;
                           const res = healHullLayupFleetPack(
                             documentJson,
-                            hullUnitsCatalog,
+                            hullUnits,
                             goodsCatalog,
                           );
                           if (res.changed) onChange(res.doc);

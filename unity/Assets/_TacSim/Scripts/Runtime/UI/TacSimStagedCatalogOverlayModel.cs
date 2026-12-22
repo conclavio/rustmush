@@ -248,6 +248,18 @@ namespace TacSim.UI
             return cat;
         }
 
+        /// <summary>
+        /// The units that a hull recipe may name: the server's, with the staged packs laid over them. Empty while
+        /// the server's units are not known, because then nobody can say that a hull has no unit.
+        /// </summary>
+        public static IReadOnlyList<StudioUnitCatalogEntry> HullUnits(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentStudioCatalog catalog)
+        {
+            if (catalog == null || catalog.Units.Count == 0) return Array.Empty<StudioUnitCatalogEntry>();
+            return BuildEffectiveCatalog(stagedFiles, catalog).Catalog.Units;
+        }
+
         public static StudioEffectiveCatalogResult BuildEffectiveCatalog(
             IReadOnlyList<StagedContentFile> stagedFiles,
             ContentStudioCatalog baseCatalog = null)

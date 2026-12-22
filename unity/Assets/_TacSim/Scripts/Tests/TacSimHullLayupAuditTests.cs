@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 
 namespace TacSim.Tests
@@ -299,6 +300,113 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
+        }
+
+        private static JsonNode SkiffHulls(int work) => JsonNode.Parse(@"{
+            ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
+            ""entries"": { ""skiff"": { ""kind"": ""recipe"", ""def"": {
+                ""label"": ""Skiff hull"", ""output_lots"": ""each"",
+                ""inputs"": [
+                    { ""commodity"": ""structural_alloys"", ""units"": 163 },
+                    { ""commodity"": ""industrial_parts"", ""units"": 55 }
+                ],
+                ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.skiff"", ""units"": 1 }],
+                ""requires"": [""tacsim.yard""], ""work_units"": " + work + @"
+            } } }
+        }");
+
+        private const string SkiffUnit = @"{
+            ""manifest"": { ""id"": ""tacsim.pack.skiff"", ""version"": 1 },
+            ""entries"": { ""tacsim.unit.skiff"": { ""kind"": ""unit"", ""def"": {
+                ""label"": ""Skiff"", ""class"": ""hauler"",
+                ""sections"": [{ ""id"": ""hull"", ""facets"": [{ ""id"": ""front"", ""armor"": 5 }], ""internals"": 9 }],
+                ""logistics"": { ""dry_mass_t"": 240, ""berths"": 1 }
+            } } }
+        }";
+
+        private static ContentStudioCatalog StationOnServer()
+        {
+            var catalog = new ContentStudioCatalog();
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.space_station", UnitClass = "station", IsShip = true });
+            return catalog;
+        }
+
+        [Test]
+        public void WorkspaceRollup_FindsTheUnitOfAHullRecipeAmongTheStagedPacks()
+        {
+            StagedContentFile Hulls(int work) => new StagedContentFile { Id = "hulls", RepoPath = "industry/hulls-v2.json", CurrentDoc = SkiffHulls(work) };
+            var unit = new StagedContentFile { Id = "skiff", RepoPath = "units/skiff.json", CurrentDoc = JsonNode.Parse(SkiffUnit) };
+            var catalog = StationOnServer();
+            StudioWorkspaceFileQualityRow Row(StagedContentFile[] files, ContentStudioCatalog cat, params JsonNode[] beside) =>
+                TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, cat, beside).Rows.Find(r => r.Id == "hulls");
+
+            StringAssert.Contains("neither on the server nor staged: skiff", Row(new[] { Hulls(288) }, catalog).NextAction);
+            foreach (var row in new[] { Row(new[] { Hulls(288), unit }, catalog), Row(new[] { Hulls(288) }, catalog, unit.CurrentDoc) })
+            {
+                Assert.AreEqual(0, row.ErrorCount);
+                Assert.AreEqual(0, row.WarningCount);
+                Assert.AreEqual("No fault found in the hull recipes", row.NextAction);
+            }
+            // Before the server's list is here, nobody can say that a hull has no unit.
+            var cutter = new StagedContentFile { Id = "cutter", RepoPath = "units/cutter.json", CurrentDoc = JsonNode.Parse(SkiffUnit.Replace("skiff", "cutter")) };
+            StringAssert.Contains("nor staged: skiff", Row(new[] { Hulls(288), cutter }, catalog).NextAction);
+            StringAssert.DoesNotContain("nor staged", Row(new[] { Hulls(288), cutter }, null).NextAction);
+            var delta = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(new[] { Hulls(288), unit }, catalog).Rows.Find(r => r.Id == "hulls");
+            Assert.AreEqual(0, delta.CurrentErrors + delta.CurrentWarnings);
+
+            // The mend of a recipe of no work reads the staged unit's dry mass.
+            var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(new[] { Hulls(0), unit }, catalog).HealedFiles.Find(f => f.Id == "hulls");
+            Assert.AreEqual(288, healed.NextDoc["entries"]["skiff"]["def"].Int("work_units", 0));
+        }
+
+        [Test]
+        public void StudioModal_ComponentView_CountsAStagedUnit()
+        {
+            var go = new UnityEngine.GameObject("HullStagedUnitModal");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    modal.SetStudioOpen(true);
+                    Reply(ws, 1, @"{ ""status"": ""catalog"", ""catalog"": {
+                        ""units"": [{ ""pack_id"": ""tacsim.pack.space_station"", ""unit_id"": ""tacsim.unit.space_station"", ""class"": ""station"", ""is_ship"": true }],
+                        ""packs"": [{ ""id"": ""tacsim.industry.hulls"", ""repo_path"": ""industry/hulls-v2.json"", ""family"": ""component"", ""kind"": ""rules_definition"", ""version"": 3, ""entry_count"": 1 }]
+                    } }");
+                    modal.Workspace.StageEdit("tacsim.pack.skiff", "units/skiff.json", null, JsonNode.Parse(SkiffUnit));
+                    modal.SelectTab(ContentStudioTab.Components);
+                    Reply(ws, 2, @"{ ""status"": ""document"", ""id"": ""tacsim.industry.hulls"", ""repo_path"": ""industry/hulls-v2.json"",
+                        ""latched_version"": 3, ""retired"": false, ""content"": " + SkiffHulls(0).ToJson() + " }");
+
+                    var view = modal.ComponentStudioView;
+                    Assert.AreEqual(1, view.LastHullLayupReadiness.Audit.HullCount);
+                    Assert.IsEmpty(view.LastHullLayupReadiness.OrphanHullEntryIds);
+                    view.SetShipyardSlipways(3, 1);
+                    Assert.IsEmpty(view.LastHullLayupReadiness.OrphanHullEntryIds);
+                    Assert.IsTrue(view.TriggerHealHullLayupFleetPack().Changed);
+                    Assert.AreEqual(288, modal.ActiveDocument["entries"]["skiff"]["def"].Int("work_units", 0));
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        /// <summary>Answer the request that the modal sent last.</summary>
+        private static void Reply(MushWsClient ws, int seq, string result)
+        {
+            ulong id = 0;
+            while (ws.TryDequeueOutbound(out string wire)) id = JsonNode.Parse(wire)["d"].ULong("id");
+            ws.InjectSyntheticEnvelope(new MushEnvelope
+            {
+                Seq = (ulong)seq,
+                EventType = "invoke_result",
+                Data = JsonNode.Parse($@"{{ ""id"": {id}, ""result"": {{ ""service"": ""content_studio"", ""result"": {result} }} }}"),
+            });
+            ws.PumpMainThread();
         }
 
         [Test]

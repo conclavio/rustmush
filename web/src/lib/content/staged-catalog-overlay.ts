@@ -13,6 +13,7 @@ import {
   type PortCatalogEntry,
   type RoomCatalogEntry,
   type StationCatalogEntry,
+  type UnitCatalogEntry,
 } from "./store";
 import { unitCatalogRow } from "./unit-ship-editor";
 import type { StagedWorkspaceFile } from "./workspace-pr";
@@ -211,6 +212,18 @@ function cloneCatalogBase(base: CatalogData | null): CatalogData {
     outer_bodies: base.outer_bodies ? [...base.outer_bodies] : [],
     audit: base.audit,
   };
+}
+
+/**
+ * The units that a hull recipe may name: the server's, with the staged packs laid over them. Empty while
+ * the server's units are not known, because then nobody can say that a hull has no unit.
+ */
+export function hullUnitsCatalog(
+  stagedFiles: ReadonlyArray<CrossPackOverlayFileInput>,
+  catalog: CatalogData | null,
+): UnitCatalogEntry[] {
+  if (!catalog || catalog.units.length === 0) return [];
+  return buildEffectiveWorkspaceCatalog(stagedFiles, catalog).catalog.units;
 }
 
 /**
