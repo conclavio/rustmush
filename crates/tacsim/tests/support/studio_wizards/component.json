@@ -1,0 +1,57 @@
+{
+  "wizard": "component",
+  "cases": [
+    {
+      "name": "weapon",
+      "files": [
+        {
+          "id": "tacsim.pack.rail_75",
+          "repo_path": "weapons/rail_75.json",
+          "doc": {
+            "manifest": {
+              "id": "tacsim.pack.rail_75",
+              "version": 1,
+              "kind": "rules_definition",
+              "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "requires": [
+                {
+                  "id": "tacsim.pack.he_105",
+                  "version": 1
+                }
+              ]
+            },
+            "entries": {
+              "tacsim.weapon.rail_75": {
+                "kind": "weapon",
+                "def": {
+                  "label": "75 mm railgun",
+                  "delivery": "direct",
+                  "mount": {
+                    "section": "turret",
+                    "facet": "front"
+                  },
+                  "bands": [
+                    {
+                      "max_range_cm": 120000,
+                      "dispersion_mrad": 3
+                    },
+                    {
+                      "max_range_cm": 240000,
+                      "dispersion_mrad": 6
+                    }
+                  ],
+                  "cycle_ms": 8000,
+                  "ammunition": "tacsim.ammunition.he_105",
+                  "burst_rounds": 1,
+                  "muzzle_speed_cms": 110000,
+                  "heat_per_shot": 0,
+                  "note": "Authored via Content Studio Component Wizard."
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

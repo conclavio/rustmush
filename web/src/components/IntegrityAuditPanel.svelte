@@ -19,6 +19,7 @@
     executeLiveStudioOneClickFix,
     type StudioWizardCoverageDomain,
   } from "$lib/content/studio-health-dashboard";
+  import { UNOFFERED_WIZARDS } from "$lib/content/studio-wizards";
 
   let {
     catalog,
@@ -312,7 +313,7 @@
               </span>
             </div>
           </div>
-          {#if onLaunchWizard}
+          {#if onLaunchWizard && !(row.domain in UNOFFERED_WIZARDS)}
             <button
               type="button"
               class="jump-btn"
@@ -358,7 +359,7 @@
               >
                 Auto-Heal
               </button>
-            {:else if item.actionKind === "open_wizard" && item.wizardDomain && onLaunchWizard}
+            {:else if item.actionKind === "open_wizard" && item.wizardDomain && !(item.wizardDomain in UNOFFERED_WIZARDS) && onLaunchWizard}
               <button
                 type="button"
                 class="jump-btn"

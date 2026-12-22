@@ -20,9 +20,8 @@ describe("storefront-bundle", () => {
           good: "structural_alloys",
           askPriceMajor: 720,
           stockQty: 240,
-          bidPriceMajor: 540,
-          intakeQty: 120,
         },
+        { good: "carbon_ore", askPriceMajor: 0, stockQty: 0, bidPriceMajor: 50, intakeQty: 120 },
       ],
     };
 
@@ -38,13 +37,18 @@ describe("storefront-bundle", () => {
     expect(res.companions[1]?.repoPath).toBe("lane/ceres_phobos.json");
 
     const lane = res.companions[1]!.doc as {
-      entries: Record<string, { def: { orgs: Array<{ id: string }>; vendors: Array<{ storefront: string; signatory: string; bids?: unknown[] }> } }>;
+      entries: Record<string, { def: { orgs: Array<{ id: string }>; vendors: Array<{ storefront: string; signatory: string; stock: unknown[]; asks: unknown[]; bids?: unknown[] }> } }>;
     };
     const port = lane.entries.ceres_port!.def;
     expect(port.orgs[0]?.id).toBe("belt_alloys");
     expect(port.vendors[0]?.storefront).toBe(val.storefrontItemRef);
     expect(port.vendors[0]?.signatory).toBe(val.signatoryNpcRef);
+    expect(port.vendors[0]?.stock).toHaveLength(1);
+    expect(port.vendors[0]?.asks).toHaveLength(1);
     expect(port.vendors[0]?.bids?.length).toBe(1);
+    // B-018: the station pack refuses `tags` on an item.
+    const station = res.primary.doc as { entries: Record<string, { def: Record<string, unknown> }> };
+    expect(Object.keys(station.entries["item.belt_alloys_manifold"]!.def)).toEqual(["name", "room", "desc"]);
   });
 
   it("reports validation errors on missing room or empty goods", () => {
@@ -63,8 +67,8 @@ describe("storefront-bundle", () => {
     expect(val.errors.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("rejects inverted or negative vendor bid spreads before staging", () => {
-    const inverted = validateStorefrontBundle({
+  it("B-018: refuses a good that the vendor would both sell and buy", () => {
+    const both = validateStorefrontBundle({
       stationSlug: "ceres_freeport",
       portId: "ceres_port",
       roomId: "room.c10_slack_line",
@@ -73,10 +77,12 @@ describe("storefront-bundle", () => {
       clerkName: "A. Clerk",
       capitalMajor: 50000,
       faction: "company",
-      goods: [{ good: "water", askPriceMajor: 100, stockQty: 50, bidPriceMajor: 100 }],
+      goods: [{ good: "water", askPriceMajor: 100, stockQty: 50, bidPriceMajor: 60 }],
     });
-    expect(inverted.ok).toBe(false);
-    expect(inverted.errors.some((e) => e.includes("strictly below ask"))).toBe(true);
+    expect(both.ok).toBe(false);
+    expect(both.errors).toEqual([
+      "A vendor cannot both sell and buy water. Set its ask to 0 to buy it, or its bid to 0 to sell it.",
+    ]);
   });
 
   it("rejects duplicate commodity ids and non-positive bid intake quantities", () => {
@@ -90,7 +96,7 @@ describe("storefront-bundle", () => {
       capitalMajor: 50000,
       faction: "syndicate",
       goods: [
-        { good: "water", askPriceMajor: 100, stockQty: 50, bidPriceMajor: 60, intakeQty: 0 },
+        { good: "water", askPriceMajor: 0, stockQty: 0, bidPriceMajor: 60, intakeQty: 0 },
         { good: "WATER", askPriceMajor: 120, stockQty: 20 },
       ],
     });

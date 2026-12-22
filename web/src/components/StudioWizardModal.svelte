@@ -7,26 +7,25 @@
     buildNewArenaDraft,
     buildNewCastPackDraft,
     buildNewComponentDraft,
-    buildNewCorridorDraft,
-    buildNewEncounterDraft,
     buildNewLookDraft,
     buildNewMindDoctrineDraft,
     buildNewQuestPackDraft,
     buildNewRegionBiomeDraft,
     buildNewStationDraft,
     buildNewUnitDraft,
+    GROUND_RESOLUTIONS_CM,
     previewWizardDraftQuality,
     sanitizeSlug,
+    UNOFFERED_WIZARDS,
     type ArenaArchetype,
     type CastPackArchetype,
     type ComponentArchetype,
-    type CorridorArchetype,
-    type EncounterArchetype,
     type MindDoctrineArchetype,
     type QuestPackArchetype,
     type RegionBiomeArchetype,
     type StationArchetype,
     type UnitArchetype,
+    type UnofferedWizard,
     type WizardResult,
   } from "$lib/content/studio-wizards";
   import {
@@ -54,6 +53,8 @@
     | "region"
     | "mind";
 
+  type OfferedDomain = Exclude<WizardDomain, UnofferedWizard>;
+
   interface GoodDraftRow {
     id: number;
     good: string;
@@ -66,10 +67,10 @@
   const FALLBACK_GOODS = [
     "structural_alloys",
     "industrial_parts",
-    "water",
+    "volatiles",
     "carbon_ore",
-    "ration_packs",
-    "propellant_slush",
+    "provisions",
+    "propellant",
   ];
 
   const FACTION_OPTIONS = [
@@ -97,28 +98,24 @@
     stagedFiles?: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">>;
   } = $props();
 
-  let domain = $state<WizardDomain>("station");
+  let domain = $state<OfferedDomain>("station");
+  /** Why the wizard that was asked for is not offered; cleared when another is picked. */
+  let unofferedReason = $state<string>("");
   let slug = $state<string>("vesta_outpost");
   let title = $state<string>("Vesta Outpost");
   let stationArchetype = $state<StationArchetype>("orbital_hub");
   let decks = $state<number>(2);
   let includeStarterCast = $state<boolean>(true);
-  let includeRegionPack = $state<boolean>(false);
+  let includeRegionPack = $state<boolean>(true);
   let unitArchetype = $state<UnitArchetype>("corvette");
   let componentArchetype = $state<ComponentArchetype>("weapon");
-
-  // Solar Corridor fields
-  let corridorArchetype = $state<CorridorArchetype>("belt_trade_spur");
-  let corridorOriginName = $state<string>("Vesta Anchor");
-  let corridorTerminusName = $state<string>("Pallas Terminus");
-  let corridorIncludeMiningSite = $state<boolean>(true);
 
   // Quest Pack fields
   let questArchetype = $state<QuestPackArchetype>("station_onboarding");
   let questStationPackId = $state<string>("neighborhood.ceres_freeport");
   let questRoomEntry = $state<string>("room.c07_exchange");
+  let questRoomDetail = $state<string>("price board");
   let questGiverNpc = $state<string>("npc.petrossian");
-  let questGiverNpcPack = $state<string>("neighborhood.ceres_freeport");
   let questDestination = $state<string>("ceres");
 
   // Tactical Arena fields
@@ -126,18 +123,11 @@
   let arenaUnitId = $state<string>("tacsim.unit.line_tank");
   let arenaHoldSeconds = $state<number>(120);
 
-  // Frontier Raider Encounter fields
-  let encounterArchetype = $state<EncounterArchetype>("frontier_skirmish");
-  let encounterSitePortId = $state<string>("ahuna_port");
-  let encounterCarrierUnit = $state<string>("tacsim.unit.dray");
-  let encounterPrimaryHullUnit = $state<string>("tacsim.unit.line_tank");
-  let encounterHeavyHullUnit = $state<string>("tacsim.unit.heavy_mk1");
-
   // Standalone Cast Pack fields
   let castArchetype = $state<CastPackArchetype>("station_operations");
   let castStationPackId = $state<string>("neighborhood.ceres_freeport");
   let castPrimaryRoom = $state<string>("room.c04_concourse");
-  let castSecondaryRoom = $state<string>("room.c06_exchange");
+  let castSecondaryRoom = $state<string>("room.c07_exchange");
 
   // Region Biome fields
   let regionArchetype = $state<RegionBiomeArchetype>("regolith_crater_basin");
@@ -192,6 +182,22 @@
   const npcChoices = $derived(catalog?.npcs ?? []);
   const matchedQuestStation = $derived(
     stationChoices.find((s) => s.packId === questStationPackId.trim()) ?? null,
+  );
+
+  /** The public details of the chosen room, or null when the catalog does not know the room. */
+  const questRoomDetails = $derived(
+    matchedQuestStation?.rooms.find((r) => r.id === questRoomEntry.trim())?.details ?? null,
+  );
+  const questDetail = $derived(
+    questRoomDetails === null || questRoomDetails.includes(questRoomDetail)
+      ? questRoomDetail
+      : (questRoomDetails[0] ?? ""),
+  );
+  const questNeedsDetail = $derived(
+    domain === "quest" && questArchetype !== "trade_delivery" && !questDetail.trim(),
+  );
+  const questGiverPack = $derived(
+    npcChoices.find((n) => n.entry_id === questGiverNpc.trim())?.pack_id ?? questStationPackId,
   );
 
   function buildStorefrontSpec(): StorefrontBundleSpec {
@@ -261,21 +267,17 @@
             ? "custom_look"
             : domain === "storefront"
               ? "belt_factor"
-              : domain === "corridor"
-                ? "vesta_ceres_spur"
-                : domain === "quest"
-                  ? "freeport_dispatch"
-                  : domain === "arena"
-                    ? "dust_basin"
-                    : domain === "encounter"
-                      ? "belt_raiders"
-                      : domain === "cast"
-                        ? "vesta_hub"
-                        : domain === "region"
-                          ? "vesta_basin"
-                          : domain === "mind"
-                            ? "iron_picket"
-                            : "custom_component",
+              : domain === "quest"
+                ? "freeport_dispatch"
+                : domain === "arena"
+                  ? "dust_basin"
+                  : domain === "cast"
+                    ? "vesta_hub"
+                    : domain === "region"
+                      ? "vesta_basin"
+                      : domain === "mind"
+                        ? "iron_picket"
+                        : "custom_component",
     );
     if (domain === "station") {
       const files = [
@@ -325,15 +327,6 @@
         { id: laneId, repoPath: "lane/ceres_phobos.json", exists: isExisting(laneId, "lane/ceres_phobos.json") },
       ];
     }
-    if (domain === "corridor") {
-      return [
-        {
-          id: `tacsim.lane.${clean}`,
-          repoPath: `lane/${clean}.json`,
-          exists: isExisting(`tacsim.lane.${clean}`, `lane/${clean}.json`),
-        },
-      ];
-    }
     if (domain === "quest") {
       return [
         {
@@ -349,15 +342,6 @@
           id: `tacsim.pack.${clean}`,
           repoPath: `arenas/${clean}.json`,
           exists: isExisting(`tacsim.pack.${clean}`, `arenas/${clean}.json`),
-        },
-      ];
-    }
-    if (domain === "encounter") {
-      return [
-        {
-          id: `tacsim.field.${clean}`,
-          repoPath: `field/${clean}.json`,
-          exists: isExisting(`tacsim.field.${clean}`, `field/${clean}.json`),
         },
       ];
     }
@@ -382,19 +366,19 @@
     if (domain === "mind") {
       return [
         {
-          id: `tacsim.mind.${clean}`,
+          id: `minds/house/${clean}.manifest.json`,
           repoPath: `minds/house/${clean}.manifest.json`,
-          exists: isExisting(`tacsim.mind.${clean}`, `minds/house/${clean}.manifest.json`),
+          exists: isExisting(`minds/house/${clean}.manifest.json`, `minds/house/${clean}.manifest.json`),
         },
         {
-          id: `tacsim.mind.${clean}.envelope`,
+          id: `minds/house/${clean}.envelope.json`,
           repoPath: `minds/house/${clean}.envelope.json`,
-          exists: isExisting(`tacsim.mind.${clean}.envelope`, `minds/house/${clean}.envelope.json`),
+          exists: isExisting(`minds/house/${clean}.envelope.json`, `minds/house/${clean}.envelope.json`),
         },
         {
-          id: `tacsim.mind.${clean}.script`,
+          id: `minds/house/${clean}.rhai`,
           repoPath: `minds/house/${clean}.rhai`,
-          exists: isExisting(`tacsim.mind.${clean}.script`, `minds/house/${clean}.rhai`),
+          exists: isExisting(`minds/house/${clean}.rhai`, `minds/house/${clean}.rhai`),
         },
       ];
     }
@@ -457,15 +441,6 @@
           weaponSlots: weps,
           includeStarterSprites: lookIncludeSprites,
         });
-      } else if (domain === "corridor") {
-        result = buildNewCorridorDraft({
-          slug,
-          label: title,
-          archetype: corridorArchetype,
-          originName: corridorOriginName,
-          terminusName: corridorTerminusName,
-          includeMiningSite: corridorIncludeMiningSite,
-        });
       } else if (domain === "quest") {
         result = buildNewQuestPackDraft({
           slug,
@@ -473,8 +448,9 @@
           archetype: questArchetype,
           stationPackId: questStationPackId,
           roomEntry: questRoomEntry,
+          roomDetail: questDetail,
           giverNpc: questGiverNpc,
-          giverNpcPack: questGiverNpcPack,
+          giverNpcPack: questGiverPack,
           destination: questDestination,
         });
       } else if (domain === "arena") {
@@ -484,16 +460,6 @@
           archetype: arenaArchetype,
           unitId: arenaUnitId,
           holdSeconds: arenaHoldSeconds,
-        });
-      } else if (domain === "encounter") {
-        result = buildNewEncounterDraft({
-          slug,
-          label: title,
-          archetype: encounterArchetype,
-          sitePortId: encounterSitePortId,
-          carrierUnit: encounterCarrierUnit,
-          primaryHullUnit: encounterPrimaryHullUnit,
-          heavyHullUnit: encounterHeavyHullUnit,
         });
       } else if (domain === "cast") {
         result = buildNewCastPackDraft({
@@ -600,8 +566,13 @@
     }
   }
 
-  function switchDomain(next: WizardDomain): void {
+  function isOffered(next: WizardDomain): next is OfferedDomain {
+    return !(next in UNOFFERED_WIZARDS);
+  }
+
+  function switchDomain(next: OfferedDomain): void {
     domain = next;
+    unofferedReason = "";
     if (next === "station") {
       slug = "vesta_outpost";
       title = "Vesta Outpost";
@@ -620,23 +591,18 @@
     } else if (next === "storefront") {
       slug = "belt_alloys_factor";
       title = "Belt Alloys Factor";
-    } else if (next === "corridor") {
-      slug = "vesta_pallas_spur";
-      title = "Vesta-Pallas Trade Spur";
-      corridorOriginName = "Vesta Anchor";
-      corridorTerminusName = "Pallas Terminus";
-      corridorArchetype = "belt_trade_spur";
-      corridorIncludeMiningSite = true;
     } else if (next === "quest") {
       slug = "freeport_dispatch";
       title = "Freeport Dispatch";
       questArchetype = "station_onboarding";
       const firstStation = stationChoices[0];
       questStationPackId = firstStation?.packId ?? "neighborhood.ceres_freeport";
-      questRoomEntry = firstStation?.rooms[0]?.id ?? "room.c07_exchange";
+      questRoomEntry =
+        (firstStation?.rooms.find((r) => r.details.length > 0) ?? firstStation?.rooms[0])?.id ??
+        "room.c07_exchange";
+      questRoomDetail = "price board";
       const questGiver = npcChoices.find((n) => n.interfaces.includes("quest")) ?? npcChoices[0];
       questGiverNpc = questGiver?.entry_id ?? "npc.petrossian";
-      questGiverNpcPack = questGiver?.room_pack || questStationPackId;
       questDestination = "ceres";
     } else if (next === "arena") {
       slug = "dust_basin";
@@ -644,22 +610,6 @@
       arenaArchetype = "crossroads_skirmish";
       arenaUnitId = "tacsim.unit.line_tank";
       arenaHoldSeconds = 120;
-    } else if (next === "encounter") {
-      slug = "belt_raiders";
-      title = "Belt Raiders";
-      encounterArchetype = "frontier_skirmish";
-      encounterSitePortId = portChoices[0]?.id ?? "ahuna_port";
-      const firstShip = unitChoices.find((u) => u.is_ship);
-      encounterCarrierUnit = firstShip?.unit_id ?? unitChoices[0]?.unit_id ?? "tacsim.unit.dray";
-      const firstGround = unitChoices.find((u) => !u.is_ship);
-      encounterPrimaryHullUnit =
-        firstGround?.unit_id ?? unitChoices[0]?.unit_id ?? "tacsim.unit.line_tank";
-      const firstHeavy = unitChoices.find(
-        (u) => !u.is_ship && (u.unit_id.includes("heavy") || u.total_armor >= 1200),
-      );
-      encounterHeavyHullUnit =
-        firstHeavy?.unit_id ??
-        (unitChoices.length > 0 ? encounterPrimaryHullUnit : "tacsim.unit.heavy_mk1");
     } else if (next === "cast") {
       const staffedPacks = new Set(npcChoices.map((n) => n.room_pack));
       const targetStation =
@@ -670,7 +620,8 @@
       castArchetype = "station_operations";
       castStationPackId = targetStation?.packId ?? "neighborhood.ceres_freeport";
       castPrimaryRoom = targetStation?.rooms[0]?.id ?? "room.c04_concourse";
-      castSecondaryRoom = targetStation?.rooms[1]?.id ?? castPrimaryRoom;
+      castSecondaryRoom =
+        targetStation?.rooms[1]?.id ?? (targetStation ? castPrimaryRoom : "room.c07_exchange");
     } else if (next === "region") {
       slug = "vesta_basin";
       title = "Vesta Basin";
@@ -689,7 +640,9 @@
   }
 
   onMount(() => {
-    if (initialDomain !== "station") {
+    if (!isOffered(initialDomain)) {
+      unofferedReason = UNOFFERED_WIZARDS[initialDomain as UnofferedWizard];
+    } else if (initialDomain !== "station") {
       switchDomain(initialDomain);
     }
   });
@@ -702,7 +655,7 @@
   }
 
   function submitWizard(): void {
-    if (hasNonStorefrontCollision) return;
+    if (hasNonStorefrontCollision || questNeedsDetail) return;
     if (domain === "station") {
       onGenerate(
         buildNewStationDraft({
@@ -745,17 +698,6 @@
       } else {
         onGenerate(buildStorefrontBundleDraft(spec));
       }
-    } else if (domain === "corridor") {
-      onGenerate(
-        buildNewCorridorDraft({
-          slug,
-          label: title,
-          archetype: corridorArchetype,
-          originName: corridorOriginName,
-          terminusName: corridorTerminusName,
-          includeMiningSite: corridorIncludeMiningSite,
-        }),
-      );
     } else if (domain === "quest") {
       onGenerate(
         buildNewQuestPackDraft({
@@ -764,8 +706,9 @@
           archetype: questArchetype,
           stationPackId: questStationPackId,
           roomEntry: questRoomEntry,
+          roomDetail: questDetail,
           giverNpc: questGiverNpc,
-          giverNpcPack: questGiverNpcPack,
+          giverNpcPack: questGiverPack,
           destination: questDestination,
         }),
       );
@@ -777,18 +720,6 @@
           archetype: arenaArchetype,
           unitId: arenaUnitId,
           holdSeconds: arenaHoldSeconds,
-        }),
-      );
-    } else if (domain === "encounter") {
-      onGenerate(
-        buildNewEncounterDraft({
-          slug,
-          label: title,
-          archetype: encounterArchetype,
-          sitePortId: encounterSitePortId,
-          carrierUnit: encounterCarrierUnit,
-          primaryHullUnit: encounterPrimaryHullUnit,
-          heavyHullUnit: encounterHeavyHullUnit,
         }),
       );
     } else if (domain === "cast") {
@@ -839,6 +770,10 @@
     <button type="button" class="mini-btn" onclick={onClose}>Close</button>
   </div>
 
+  {#if unofferedReason}
+    <p class="bundle-err" role="status" data-testid="wizard-unoffered">{unofferedReason}</p>
+  {/if}
+
   <div class="wiz-tabs">
     <button
       type="button"
@@ -883,14 +818,6 @@
     <button
       type="button"
       class="pill"
-      class:active={domain === "corridor"}
-      onclick={() => switchDomain("corridor")}
-    >
-      New Solar Corridor
-    </button>
-    <button
-      type="button"
-      class="pill"
       class:active={domain === "quest"}
       onclick={() => switchDomain("quest")}
     >
@@ -903,14 +830,6 @@
       onclick={() => switchDomain("arena")}
     >
       New Tactical Arena
-    </button>
-    <button
-      type="button"
-      class="pill"
-      class:active={domain === "encounter"}
-      onclick={() => switchDomain("encounter")}
-    >
-      New Raider Encounters
     </button>
     <button
       type="button"
@@ -968,7 +887,7 @@
       </label>
       <label class="checkbox-row">
         <input type="checkbox" bind:checked={includeRegionPack} />
-        <span>Also generate companion Region Biome pack (atlas/region.&lt;slug&gt;.json)</span>
+        <span>Also generate companion Region Biome pack (atlas/region.&lt;slug&gt;.json). Without it the station stands on the Ceres Freeport's ground.</span>
       </label>
     {:else if domain === "unit"}
       <label class="field-label">
@@ -1110,10 +1029,10 @@
               />
             </label>
             <label class="field-label">
-              <span>Ask (cr)</span>
+              <span>Ask (0 = buy only)</span>
               <input
                 type="number"
-                min="1"
+                min="0"
                 aria-label={`Ask Price ${idx + 1}`}
                 bind:value={row.askPriceMajor}
               />
@@ -1122,7 +1041,7 @@
               <span>Stock Qty</span>
               <input
                 type="number"
-                min="1"
+                min="0"
                 aria-label={`Stock Qty ${idx + 1}`}
                 bind:value={row.stockQty}
               />
@@ -1176,27 +1095,6 @@
           {/if}
         </div>
       {/if}
-    {:else if domain === "corridor"}
-      <label class="field-label">
-        <span>Corridor Archetype</span>
-        <select bind:value={corridorArchetype}>
-          <option value="belt_trade_spur">Belt Trade Spur (2.36–2.77 AU)</option>
-          <option value="outer_mining_loop">Outer Mining Loop (5.15–5.45 AU)</option>
-          <option value="patrol_escort_lane">Patrol Escort Lane (1.52–2.15 AU)</option>
-        </select>
-      </label>
-      <label class="field-label">
-        <span>Origin Port Name</span>
-        <input type="text" bind:value={corridorOriginName} />
-      </label>
-      <label class="field-label">
-        <span>Terminus Port Name</span>
-        <input type="text" bind:value={corridorTerminusName} />
-      </label>
-      <label class="checkbox-row">
-        <input type="checkbox" bind:checked={corridorIncludeMiningSite} />
-        <span>Include 16-block orbital mining claims site (A–D commons, E–P open)</span>
-      </label>
     {:else if domain === "quest"}
       <label class="field-label">
         <span>Quest Arc Archetype</span>
@@ -1226,6 +1124,21 @@
           {/each}
         {/if}
       </datalist>
+      <label class="field-label">
+        <span>Room Detail To Look At</span>
+        {#if questRoomDetails !== null}
+          <select
+            value={questDetail}
+            onchange={(e) => (questRoomDetail = (e.currentTarget as HTMLSelectElement).value)}
+          >
+            {#each questRoomDetails as detail (detail)}
+              <option value={detail}>{detail}</option>
+            {/each}
+          </select>
+        {:else}
+          <input type="text" bind:value={questRoomDetail} />
+        {/if}
+      </label>
       <label class="field-label">
         <span>Giver NPC Entry ID</span>
         <input type="text" list="wiz-quest-npcs" bind:value={questGiverNpc} />
@@ -1261,41 +1174,6 @@
         <span>Hold Objective Duration (s)</span>
         <input type="number" min="10" max="3600" step="10" bind:value={arenaHoldSeconds} />
       </label>
-    {:else if domain === "encounter"}
-      <label class="field-label">
-        <span>Encounter Archetype</span>
-        <select bind:value={encounterArchetype}>
-          <option value="frontier_skirmish">Frontier Skirmish (2 waves, 5 hulls)</option>
-          <option value="convoy_interdiction">Convoy Interdiction (3 waves, 9 hulls)</option>
-          <option value="heavy_raider_gauntlet">Heavy Raider Gauntlet (3 waves, 13 hulls)</option>
-        </select>
-      </label>
-      <label class="field-label">
-        <span>Target Frontier Port ID</span>
-        <input type="text" list="wiz-encounter-ports" bind:value={encounterSitePortId} />
-      </label>
-      <datalist id="wiz-encounter-ports">
-        {#each portChoices as p (p.id)}
-          <option value={p.id}>{p.location || p.venue}</option>
-        {/each}
-      </datalist>
-      <label class="field-label">
-        <span>Carrier Hull Unit ID</span>
-        <input type="text" list="wiz-encounter-units" bind:value={encounterCarrierUnit} />
-      </label>
-      <label class="field-label">
-        <span>Primary Raider Hull Unit ID</span>
-        <input type="text" list="wiz-encounter-units" bind:value={encounterPrimaryHullUnit} />
-      </label>
-      <label class="field-label">
-        <span>Heavy Raider Hull Unit ID</span>
-        <input type="text" list="wiz-encounter-units" bind:value={encounterHeavyHullUnit} />
-      </label>
-      <datalist id="wiz-encounter-units">
-        {#each unitChoices as u (u.unit_id)}
-          <option value={u.unit_id}>{u.label}</option>
-        {/each}
-      </datalist>
     {:else if domain === "cast"}
       <label class="field-label">
         <span>Cast Pack Archetype</span>
@@ -1337,7 +1215,11 @@
       </label>
       <label class="field-label">
         <span>Ground Resolution (cm)</span>
-        <input type="number" min="50" max="10000" step="50" bind:value={regionResolutionCm} />
+        <select bind:value={regionResolutionCm}>
+          {#each GROUND_RESOLUTIONS_CM as cm (cm)}
+            <option value={cm}>{cm}</option>
+          {/each}
+        </select>
       </label>
     {:else if domain === "mind"}
       <label class="field-label">
@@ -1378,14 +1260,19 @@
         Target pack or path already exists in catalog or workspace — choose a unique slug.
       </strong>
     {/if}
+    {#if questNeedsDetail}
+      <strong class="bundle-err">
+        This arc asks the player to look at a detail, and the room has none. Choose another room.
+      </strong>
+    {/if}
     {#if wizardQualityPreview}
       <span class="file-chip" data-testid="wizard-quality-preview">
-        Pre-Stage Gate: Grade {wizardQualityPreview.rollup.overallGrade} ({wizardQualityPreview.rollup.overallScore}% · {wizardQualityPreview.rollup.auditedFiles}/{wizardQualityPreview.rollup.totalFiles} audited · {wizardQualityPreview.rollup.totalErrors}e/{wizardQualityPreview.rollup.totalWarnings}w · Refs {wizardQualityPreview.crossPack.grade})
+        Advice only, not checked by the server: Grade {wizardQualityPreview.rollup.overallGrade} ({wizardQualityPreview.rollup.overallScore}% · {wizardQualityPreview.rollup.auditedFiles}/{wizardQualityPreview.rollup.totalFiles} audited · {wizardQualityPreview.rollup.totalErrors}e/{wizardQualityPreview.rollup.totalWarnings}w · Refs {wizardQualityPreview.crossPack.grade})
       </span>
     {/if}
     {#if storefrontEconomics}
       <span class="file-chip" data-testid="storefront-bundle-economics-preview">
-        {storefrontEconomics.summary}
+        Advice only, not checked by the server: {storefrontEconomics.summary}
       </span>
       {#if storefrontEconomics.autoFixableCount > 0}
         <button
@@ -1404,7 +1291,9 @@
     <button
       type="button"
       class="primary"
-      disabled={hasNonStorefrontCollision || (storefrontValidation !== null && !storefrontValidation.ok)}
+      disabled={hasNonStorefrontCollision ||
+        questNeedsDetail ||
+        (storefrontValidation !== null && !storefrontValidation.ok)}
       onclick={submitWizard}
     >
       Generate &amp; Stage into Workspace

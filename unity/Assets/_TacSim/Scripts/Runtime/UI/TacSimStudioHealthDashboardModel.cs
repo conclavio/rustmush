@@ -1525,6 +1525,7 @@ namespace TacSim.UI
             for (int i = 0; i < DomainCoverageSpecs.Length; i++)
             {
                 var spec = DomainCoverageSpecs[i];
+                bool offered = !TacSimContentWizardModel.UnofferedWizards.ContainsKey(spec.domain);
                 int ex = existingCounts[spec.domain];
                 int st = stagedCounts[spec.domain];
                 int tot = ex + st;
@@ -1536,6 +1537,8 @@ namespace TacSim.UI
                         : 0;
                 string nextAction = status == "covered"
                     ? $"Covered ({tot}/{spec.targetMin})"
+                    : !offered
+                        ? $"Edit the shipped pack ({tot}/{spec.targetMin})"
                     : status == "thin"
                         ? $"Expand via {spec.domain} wizard ({tot}/{spec.targetMin})"
                         : $"Create via {spec.domain} wizard (0/{spec.targetMin})";
@@ -1544,12 +1547,12 @@ namespace TacSim.UI
                 else if (status == "thin")
                 {
                     thinCount++;
-                    if (string.IsNullOrEmpty(firstThin)) firstThin = spec.domain;
+                    if (offered && string.IsNullOrEmpty(firstThin)) firstThin = spec.domain;
                 }
                 else
                 {
                     missingCount++;
-                    if (string.IsNullOrEmpty(firstMissing)) firstMissing = spec.domain;
+                    if (offered && string.IsNullOrEmpty(firstMissing)) firstMissing = spec.domain;
                 }
                 scoreSum += dScore;
 

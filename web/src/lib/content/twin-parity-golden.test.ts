@@ -9929,7 +9929,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rbgWizPrev.rollup.rows.map((r) => r.domain)).toEqual(rbgSec.expectedWizardPreview.domains);
       expect(rbgWizPrev.crossPack.grade).toBe(rbgSec.expectedWizardPreview.crossPackGrade);
       expect(rbgWizPrev.crossPack.consistencyScore).toBe(rbgSec.expectedWizardPreview.crossPackScore);
-      expect(rbgWizPrev.readyToStage).toBe(rbgSec.expectedWizardPreview.readyToStage);
+      expect(rbgWizPrev.clientAuditsClean).toBe(rbgSec.expectedWizardPreview.clientAuditsClean);
       expect(rbgWizPrev.summary).toBe(rbgSec.expectedWizardPreview.summary);
 
       const rbgBatch = [
@@ -10511,7 +10511,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           repoPath: draft.primary.repoPath,
           summary: draft.summary,
           entryCount,
-          previewReadyToStage: preview.readyToStage,
+          previewClientAuditsClean: preview.clientAuditsClean,
           previewOverallScore: preview.rollup.overallScore,
           previewOverallGrade: preview.rollup.overallGrade,
           previewSummary: preview.summary,
@@ -10563,7 +10563,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           repoPath: draft.primary.repoPath,
           summary: draft.summary,
           questCount: quests.length,
-          previewReadyToStage: preview.readyToStage,
+          previewClientAuditsClean: preview.clientAuditsClean,
           previewOverallScore: preview.rollup.overallScore,
           previewOverallGrade: preview.rollup.overallGrade,
           previewSummary: preview.summary,
@@ -10673,7 +10673,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           id: draft.primary.id,
           repoPath: draft.primary.repoPath,
           summary: draft.summary,
-          previewReadyToStage: preview.readyToStage,
+          previewClientAuditsClean: preview.clientAuditsClean,
           previewOverallScore: preview.rollup.overallScore,
           previewOverallGrade: preview.rollup.overallGrade,
           previewSummary: preview.summary,
@@ -10747,7 +10747,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           id: draft.primary.id,
           repoPath: draft.primary.repoPath,
           summary: draft.summary,
-          previewReadyToStage: preview.readyToStage,
+          previewClientAuditsClean: preview.clientAuditsClean,
           previewOverallScore: preview.rollup.overallScore,
           previewOverallGrade: preview.rollup.overallGrade,
           previewSummary: preview.summary,
@@ -10937,7 +10937,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           warningCount: number;
           previewGrade: string;
           previewScore: number;
-          readyToStage: boolean;
+          clientAuditsClean: boolean;
         };
       }>) {
         const draft = buildNewCastPackDraft({
@@ -10969,7 +10969,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         const prev = previewWizardDraftQuality(draft, null);
         expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
         expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
-        expect(prev.readyToStage).toBe(tc.expected.readyToStage);
+        expect(prev.clientAuditsClean).toBe(tc.expected.clientAuditsClean);
       }
     }
 
@@ -11020,7 +11020,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           warningCount: number;
           previewGrade: string;
           previewScore: number;
-          readyToStage: boolean;
+          clientAuditsClean: boolean;
         };
       }>) {
         const draft = buildNewRegionBiomeDraft({
@@ -11049,7 +11049,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         const prev = previewWizardDraftQuality(draft, null);
         expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
         expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
-        expect(prev.readyToStage).toBe(tc.expected.readyToStage);
+        expect(prev.clientAuditsClean).toBe(tc.expected.clientAuditsClean);
       }
     }
 
@@ -11169,7 +11169,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           triadWarnings: number;
           previewGrade: string;
           previewScore: number;
-          readyToStage: boolean;
+          clientAuditsClean: boolean;
         };
       }>) {
         const draft = buildNewMindDoctrineDraft({
@@ -11220,7 +11220,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         const prev = previewWizardDraftQuality(draft, null);
         expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
         expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
-        expect(prev.readyToStage).toBe(tc.expected.readyToStage);
+        expect(prev.clientAuditsClean).toBe(tc.expected.clientAuditsClean);
 
         fleetBundles.push({
           id: tc.slug,
