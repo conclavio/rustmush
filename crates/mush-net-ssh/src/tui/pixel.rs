@@ -253,8 +253,8 @@ pub const ZOOM_25D_DEFAULT_PERMILLE: u16 = 500;
 /// How long the first press of a fire key on a friendly or neutral lock waits for the second.
 const FIRE_CONFIRM_WINDOW: Duration = Duration::from_secs(10);
 
-/// Where the terminal does not report held letters, fire keys closer together than this are one
-/// key held down. It is longer than the usual wait before a key starts to repeat.
+/// Where the terminal does not report held letters, presses of one fire key closer together than
+/// this are that key held down. It is longer than the usual wait before a key starts to repeat.
 const FIRE_HELD_GAP: Duration = Duration::from_millis(800);
 
 /// How many cameras the cockpit has: the zoom table's first slots.
@@ -603,9 +603,9 @@ pub struct PixelView {
     rock_chosen: Option<String>,
     /// The posture last ordered, by a key or a typed line (B-137).
     emcon_ordered: Option<&'static str>,
-    /// When a fire key asked about the friendly or neutral lock (Q-53-14), or was last held
-    /// down since.
-    fire_asked_at: Option<Instant>,
+    /// The fire key that asked about the friendly or neutral lock (Q-53-14), and when it asked
+    /// or was last held down since.
+    fire_asked: Option<(char, Instant)>,
     /// Lines for the scrollback, until the app takes them.
     notices: Vec<String>,
     /// Counters.
@@ -751,7 +751,7 @@ impl PixelView {
             space_salvo: 1,
             rock_chosen: None,
             emcon_ordered: None,
-            fire_asked_at: None,
+            fire_asked: None,
             notices: Vec::new(),
             stats: Stats::default(),
         }
@@ -909,7 +909,7 @@ impl PixelView {
 
     /// Whether a fire key fires now. At a wreck it says why not; at a friendly or a neutral
     /// the first press names the relation and the second fires (Q-53-14).
-    fn fire_confirmed(&mut self, held_down: bool, now: Instant) -> bool {
+    fn fire_confirmed(&mut self, key: char, held_down: bool, now: Instant) -> bool {
         use super::ground_tactics::NonThreatReason;
         let Some((name, reason)) = self.ground_lock_reason.clone() else {
             return true;
@@ -919,25 +919,30 @@ impl PixelView {
                 .push(format!("{name} is {}. Nothing was fired.", reason.words()));
             return false;
         }
-        let since = self
-            .fire_asked_at
-            .map(|at| now.saturating_duration_since(at))
-            .filter(|since| *since <= FIRE_CONFIRM_WINDOW);
-        if let Some(since) = since {
+        // `g` and `G` are one key: letting go of Shift turns a held `G` into `g`.
+        let key = key.to_ascii_lowercase();
+        let asked = self
+            .fire_asked
+            .map(|(by, at)| (by, now.saturating_duration_since(at)))
+            .filter(|(_, since)| *since <= FIRE_CONFIRM_WINDOW);
+        if let Some((by, since)) = asked {
             // A key held down is still its first press. A terminal that does not report held
             // letters sends the same key again and again.
-            if held_down || (!self.letters_held() && since < FIRE_HELD_GAP) {
-                self.fire_asked_at = Some(now);
+            if held_down || (!self.letters_held() && by == key && since < FIRE_HELD_GAP) {
+                self.fire_asked = Some((key, now));
                 return false;
             }
-            self.fire_asked_at = None;
+            self.fire_asked = None;
             return true;
         }
-        self.fire_asked_at = Some(now);
-        self.notices.push(format!(
-            "{name} is {}. Press a fire key again to fire on it.",
-            reason.words()
-        ));
+        self.fire_asked = Some((key, now));
+        let again = if self.letters_held() {
+            "Press a fire key again to fire on it."
+        } else {
+            "Let go, then press a fire key again after a second to fire on it."
+        };
+        self.notices
+            .push(format!("{name} is {}. {again}", reason.words()));
         false
     }
 
@@ -1510,7 +1515,7 @@ impl PixelView {
             .map(|reason| (self.frame_lock.clone().unwrap_or_default(), reason));
         if lock_reason != self.ground_lock_reason {
             // Another lock, or another relation: the question starts over.
-            self.fire_asked_at = None;
+            self.fire_asked = None;
             self.ground_lock_reason = lock_reason;
         }
         self.ground_weapon_loaded = cockpit
@@ -2350,8 +2355,8 @@ impl PixelView {
         let motion_blocked = steer_blocked || self.ground_immobile;
         let weapons_blocked = steer_blocked || !self.ground_armed || self.ground_all_dry;
         if !weapons_blocked
-            && matches!(key, Key::Char('g' | 'G' | '!' | '@' | '#' | '$'))
-            && !self.fire_confirmed(held_down, now)
+            && let Key::Char(c @ ('g' | 'G' | '!' | '@' | '#' | '$')) = key
+            && !self.fire_confirmed(c, held_down, now)
         {
             return KeyUse::Used;
         }
@@ -5324,14 +5329,32 @@ mod tests {
             now += Duration::from_millis(30);
         }
         assert!(v.take_orders().is_empty());
-        assert_eq!(v.take_notices().len(), 1);
+        // The question says to pause, because a quick second press looks like a held key.
+        assert_eq!(
+            v.take_notices(),
+            ["BA is neutral. Let go, then press a fire key again after a second to fire on it."]
+        );
+        // Letting go of Shift does not make a held key another key.
+        v.key(Key::Char('G'), now);
+        assert!(v.take_orders().is_empty());
         v.key(Key::Char('g'), now + FIRE_HELD_GAP);
         assert!(!v.take_orders().is_empty());
+
+        // Another fire key is no repeat of the first, so it is the second press at once.
+        let (mut v, _, now) = flying(neutral);
+        v.key(Key::Char('g'), now);
+        v.key(Key::Char('!'), now + Duration::from_millis(300));
+        assert_eq!(v.take_orders(), ["FIRE cannon"]);
+        assert_eq!(v.take_notices().len(), 1);
 
         let (mut v, _, now) = flying(neutral);
         v.keyboard_pushed = true;
         v.letters_held = true;
         v.key(Key::Char('G'), now);
+        assert_eq!(
+            v.take_notices(),
+            ["BA is neutral. Press a fire key again to fire on it."]
+        );
         v.key(Key::Char('G'), now);
         assert_eq!(v.take_orders(), ["FIRE ALL"]);
     }
@@ -5352,7 +5375,8 @@ mod tests {
             c["lock_designator"] = "BA".into();
             relation(c, "neutral");
         });
-        let ask = "BA is neutral. Press a fire key again to fire on it.";
+        let ask =
+            "BA is neutral. Let go, then press a fire key again after a second to fire on it.";
         v.key(Key::Char('G'), t0);
         assert!(v.take_orders().is_empty());
         assert_eq!(v.take_notices(), [ask]);
@@ -5382,7 +5406,7 @@ mod tests {
         assert!(v.take_orders().is_empty());
         assert_eq!(
             v.take_notices(),
-            ["BA is friendly. Press a fire key again to fire on it."]
+            ["BA is friendly. Let go, then press a fire key again after a second to fire on it."]
         );
         // A hostile fires at once; a wreck never does.
         relation(&mut cockpit, "hostile");
