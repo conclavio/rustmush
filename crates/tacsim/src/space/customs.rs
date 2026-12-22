@@ -37,6 +37,7 @@ use mush_inventory::record::{EndpointRef, LotId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::bubble::HullStatus;
 use super::picket::{PicketInspectionOutcome, PicketInspectionStatus};
 use super::tick::SpaceBubbleBook;
 use crate::arena::party::Mark;
@@ -704,6 +705,41 @@ pub(crate) fn ruling_pending(w: &mush_core::World, hull: ObjId) -> bool {
             .iter()
             .any(|ruling| ruling.hull == hull)
     })
+}
+
+/// **What `space.cockpit` says of the customs picket on `hull`** (review 53a B-116).
+///
+/// `hailed` is whether a picket holds her now: she is told to heave to, or lies hove to, and is
+/// neither cleared nor run. `pending` names the order of hers that customs has yet to record,
+/// `submit` or `run`, or is null. No time goes with it: a ruling waits on the store and has no
+/// deadline. A disabled hull is held by nobody, as in the picket's own rules.
+#[must_use]
+pub(crate) fn picket_feed(w: &mush_core::World, hull: ObjId) -> Value {
+    let book = w.module_state::<SpaceBubbleBook>();
+    let hailed = book
+        .and_then(|book| book.active_for_hull(hull))
+        .filter(|active| active.picket.is_some())
+        .is_some_and(|active| {
+            let ship_id = active.carrier_ship_id_for(hull);
+            active
+                .bubble
+                .ships
+                .get(ship_id)
+                .is_some_and(|ship| ship.status == HullStatus::Operational)
+                && active.situation(0).stop_of(ship_id).holds()
+        });
+    let pending = book
+        .filter(|_| hailed)
+        .and_then(|book| {
+            book.pending_customs_rulings
+                .iter()
+                .find(|ruling| ruling.hull == hull)
+        })
+        .map(|ruling| match ruling.finding {
+            CustomsFinding::Ran => "run",
+            _ => "submit",
+        });
+    json!({ "hailed": hailed, "pending": pending })
 }
 
 /// **File a ruling on `hull` and submit it as the acting officer**: the whole durable effect

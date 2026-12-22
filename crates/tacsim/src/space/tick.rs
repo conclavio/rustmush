@@ -4236,6 +4236,7 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         let line =
             "[SPACE] Interdiction contact cleared; local bubble closed and transit burn resumed.";
         crate::port::voyage::narrate_hull(ctx, ch, line);
+        super::commands::push_space_panels(ctx, ch);
     }
 
     let Some(book) = ctx.w.module_state::<SpaceBubbleBook>() else {
@@ -4352,6 +4353,8 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             }
             let line = "[SPACE] Interdiction contact cleared; local bubble closed and transit burn resumed.";
             crate::port::voyage::narrate_hull(ctx, *ch, line);
+            // The last frame of the bubble says that she is in one (review 53a B-116, B-215).
+            super::commands::push_space_panels(ctx, *ch);
         }
         let any_other_promoted = any_bubble_journey_promoted_in(ctx.w, domain);
         if !any_other_promoted {
@@ -4453,6 +4456,8 @@ fn settle_disabled_carrier_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         );
         let line = "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.";
         crate::port::voyage::narrate_hull(ctx, hull, line);
+        // Her crew's last frame is one of a fight that is over (review 53a B-215).
+        super::commands::push_space_panels(ctx, hull);
     }
 
     let Some(book) = ctx.w.module_state::<SpaceBubbleBook>() else {
@@ -4579,6 +4584,8 @@ fn settle_disabled_carrier_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             );
             let line = "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.";
             crate::port::voyage::narrate_hull(ctx, hull, line);
+            // Her crew's last frame is one of a fight that is over (review 53a B-215).
+            super::commands::push_space_panels(ctx, hull);
         }
         let any_other_promoted = any_bubble_journey_promoted_in(ctx.w, domain);
         if !any_other_promoted {

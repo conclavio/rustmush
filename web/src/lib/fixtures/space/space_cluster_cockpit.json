@@ -36,9 +36,11 @@
       "radius_px": 12
     }
   ],
+  "bubble_active": false,
   "callsign": "Salt Moth",
   "contacts": [],
   "crits": [],
+  "damaged_subsystems": [],
   "decoys_remaining": 4,
   "delta_v_mps": 662576,
   "disabled": false,
@@ -50,6 +52,7 @@
   "mining": {
     "active_drones": 0,
     "approaching_rock": null,
+    "bloom_permille": 0,
     "cluster": "pallas_inclined_belt",
     "cluster_label": "Pallas Inclined Belt",
     "drones": [],
@@ -62,7 +65,12 @@
     "max_drones": 4,
     "zone": "frontier"
   },
+  "patches": [],
   "pdc_mode": "AUTO",
+  "picket": {
+    "hailed": false,
+    "pending": null
+  },
   "pitch_deg": -13,
   "prograde_bearing_deg": 321.0,
   "prograde_pitch_deg": -13.0,
