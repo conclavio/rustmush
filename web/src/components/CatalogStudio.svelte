@@ -2826,22 +2826,14 @@
                       · Slipway Util {hullReadiness.stdSlipwayUtilizationPct}% std / {hullReadiness.heavySlipwayUtilizationPct}% hvy
                     </span>
                     {#if hullReadiness.autoFixableCount > 0}
-                      <button
-                        type="button"
-                        class="mini-btn"
+                      <HealButton
                         data-testid="hull-heal-fleet-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = healHullLayupFleetPack(
-                            documentJson,
-                            hullUnits,
-                            goodsCatalog,
-                          );
-                          if (res.changed) onChange(res.doc);
-                        }}
+                        doc={documentJson}
+                        heal={() => healHullLayupFleetPack(documentJson!, hullUnits, goodsCatalog).doc}
+                        onAccept={onChange}
                       >
                         Mend refused figures ({hullReadiness.autoFixableCount})
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                   <div class="calc-head">

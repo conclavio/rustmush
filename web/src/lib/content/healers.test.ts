@@ -268,6 +268,16 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       ["field/raiders.json", (d) => { d.raiders[0].units[0].unit = "tacsim.unit.line_tnak"; }],
       ["field/raiders.json", (d) => { d.raiders[1].director = null; }],
       ["proving/conduct.json", (d) => { d.escort = "tacsim.unit.line_tnak"; }],
+      ["industry/hulls-v2.json", (d) => { d.entries.dray.def.outputs[0].commodity = "tacsim.hull_kit.drya"; }],
+      ["industry/hulls-v2.json", (d) => { d.entries.dray.def.inputs[0].commodity = "structural_aloys"; }],
+      ["industry/hulls-v2.json", (d) => { d.entries.dray.def.requires = ["tacsim.yrad"]; }],
+      ["industry/hulls-v2.json", (d) => { d.entries.dray.def.work_units += 7; }],
+      ["space/picket_cast.json", (d) => { d.raider.doctrine = "belt_radier"; }],
+      ["space/picket_cast.json", (d) => { d.raider.unit = "tacsim.unit.raider_hevy"; }],
+      ["proving/scenarios.json", (d) => { d.chassis.I = "tacsim.unit.line_tnak"; }],
+      ["relays/service-v1.json", (d) => { d.billing.governments[0].port = "cers_port"; }],
+      ["relays/service-v1.json", (d) => { d.policy.burst_units = 9; }],
+      ["sky/outer_bodies.json", (d) => { d.entries.triton.def.parent = "neptuen"; }],
       ["market/workshop_tariff.json", (d) => { d.tariff.max_multiplier_permille = 2500; }],
       ["relays/service-v1.json", (d) => { d.billing.governments.pop(); }],
       ["sensors/thermal_mk1.json", (d) => { d.entries["tacsim.sensor.thermal_mk1"].def.max_attenuation = 0; }],
@@ -300,6 +310,7 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       ["plants/plants.json", "tacsim.plant.light_mk1"],
       ["cores/cores.json", "tacsim.core.line"],
       ["industry/hulls-v2.json", "dray"],
+      ["sky/outer_bodies.json", "ceres_halo"],
     ];
     for (const [repoPath, only] of packs) {
       const file = shipped(repoPath) as any;
@@ -327,6 +338,11 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       ["plants/plants.json", "entries.tacsim.plant.light_mk1.def.mass_kg", (d) => {
         Object.assign(d.entries["tacsim.plant.light_mk1"].def, { mass_kg: 0, states: ["off", "online"] });
       }],
+      ["industry/hulls-v2.json", "entries.dray.def.work_units", (d) => {
+        Object.assign(d.entries.dray.def, { work_units: 0 });
+      }],
+      ["relays/service-v1.json", "policy.burst_units", (d) => { d.policy.burst_units = 1; }],
+      ["proving/scenarios.json", "format", (d) => { d.format = 2; }],
       ["resolution.json", "entries.tacsim.resolution.stock.def.p_max", (d) => {
         d.entries["tacsim.resolution.stock"].def.p_max = 1200;
       }],

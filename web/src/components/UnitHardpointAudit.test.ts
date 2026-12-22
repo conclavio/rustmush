@@ -34,7 +34,7 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
   it("flags missing thermal sink & manifest requires and repairs both on click", async () => {
     const onChange = vi.fn();
     const onStatus = vi.fn();
-    const { getByRole, getByText } = render(ShipUnitStudio, {
+    const { getByRole, getByText, getByTestId } = render(ShipUnitStudio, {
       props: {
         documentJson: UNIT_WITH_ISSUES,
         catalog: null,
@@ -55,6 +55,8 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
     );
 
     await fireEvent.click(getByRole("button", { name: /Sync Manifest Requires/i }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(onStatus).toHaveBeenCalledWith(
       "Added 2 missing component pack(s) to manifest.requires.",
@@ -79,6 +81,8 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
     expect(bar.textContent).toContain("EW: unprotected");
 
     await fireEvent.click(getByTestId("unit-heal-loadout-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(
       expect.stringContaining("Healed unit hardpoint loadout"),

@@ -214,8 +214,9 @@ namespace TacSim.UI
         /// <summary>
         /// The domains that Heal All mends: those whose healer changes only what the loader refuses, or a pin
         /// that is out of date. "ballistics_power" holds the resolution tables, rounds, cores and plants.
-        /// The healers of guns, fits and mounts put a stock name or stock figures in place of an unknown one,
-        /// and those of sensors, units and hulls change legal values, so they stay out.
+        /// The healers of guns, fits and mounts put a stock name or stock figures in place of an unknown one.
+        /// That of units moves a part whose section it does not know, and that of sensors changes legal values.
+        /// So these kinds stay out.
         /// </summary>
         private static readonly HashSet<string> HealAllDomains =
             new HashSet<string>(StringComparer.Ordinal)
