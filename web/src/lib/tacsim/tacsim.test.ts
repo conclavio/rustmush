@@ -9855,11 +9855,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpAlert.textContent).toContain("12.0 km");
     expect(torpAlert.textContent).toContain("In PDC Range (1)");
 
-    // Wave BQ: Overshoot Risk intercept advisory with 1-click Match Velocity guidance
+    // Wave BQ: Overshoot Risk intercept advisory. B-007: it offers no button, because the
+    // server refuses every guidance mode inside a bubble
     const interceptAdv = screen.getByLabelText("space intercept maneuver advisory");
     expect(interceptAdv.textContent).toContain("Overshoot Risk (+150 m/s)");
-    await fireEvent.click(screen.getByRole("button", { name: "Match Velocity" }));
-    expect(sent).toContain("+helm/guidance match");
+    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
 
     // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
     app.tacsim.observeSpaceCockpit({
@@ -10295,22 +10295,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(feedEl.textContent).toContain("PDC auto-intercepted");
     expect(feedEl.textContent).not.toContain("Laser fired on raider_1");
 
-    // Wave ES: Space Guidance mode & Decoupled free-flight state highlights from live Sys confirmations
-    app.tacsim.observeSys("Helm guidance mode set: `intercept`.");
+    // Wave ES: Decoupled free-flight state highlights from live Sys confirmations
     app.tacsim.observeSys(
       "Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.",
     );
     await tick();
-    const interceptBtn = screen.getByRole("button", { name: "Intercept" });
     const decoupledBtn = screen.getByRole("button", { name: "Decoupled" });
-    expect(interceptBtn.classList.contains("active")).toBe(true);
-    expect(interceptBtn.getAttribute("aria-pressed")).toBe("true");
     expect(decoupledBtn.classList.contains("active")).toBe(true);
     expect(decoupledBtn.getAttribute("aria-pressed")).toBe("true");
     app.tacsim.observeSys("Phoenix docked at Ceres Freeport.");
     await tick();
     expect(screen.getByRole("button", { name: "Decouple" }).classList.contains("active")).toBe(false);
-    expect(interceptBtn.classList.contains("active")).toBe(false);
 
     // Wave ET: Space Vitals thermal margin % readout & 1-click Cool (0%) action when heat >= 75% while thrusting
     app.tacsim.observeSpaceCockpit({
@@ -10441,7 +10436,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(bandAdvice.textContent).toBe("Drive / Aft Exposed");
     expect(bandAdvice.classList.contains("exposed")).toBe(true);
 
-    // Wave FC: Guidance Intercept/Match disable without active lock & Release Tow disables without active tow
+    // Wave FC: Release Tow disables without active tow
     const relTowGuardBtn = screen.getByRole("button", { name: "Release Tow" }) as HTMLButtonElement;
     expect(relTowGuardBtn.disabled).toBe(true);
     app.tacsim.observeSpaceCockpit({
@@ -10452,9 +10447,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     });
     await tick();
-    expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Match" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Prograde" }) as HTMLButtonElement).disabled).toBe(false);
 
     // Wave FD: Combat Burn controls disable when ship delta-V reaches 0 m/s
     app.tacsim.observeSpaceCockpit({
@@ -11151,7 +11143,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_gi", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
       ],
     });
-    // Past reach + high closing overshoot + 0 m/s dV -> Close Intercept & Match Velocity both disabled
+    // Past reach + high closing overshoot: advice with no button (B-007), whatever the dV
     app.tacsim.observeSpaceCockpit({
       seated: true,
       hull_pct: 92,
@@ -11170,12 +11162,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
 
-    const closeBtn = screen.getByRole("button", { name: "Close Intercept" }) as HTMLButtonElement;
-    expect(closeBtn.disabled).toBe(true);
-    expect(closeBtn.getAttribute("data-dry-dv")).toBe("true");
-    const matchBtn = screen.getByRole("button", { name: "Match Velocity" }) as HTMLButtonElement;
-    expect(matchBtn.disabled).toBe(true);
-    expect(matchBtn.getAttribute("data-dry-dv")).toBe("true");
+    expect(screen.getByLabelText("space weapon firing solution").textContent).toBe("Past Reach · Close Range");
+    expect(screen.getByLabelText("space intercept maneuver advisory").textContent).toContain("Overshoot Risk");
+    expect(screen.queryByRole("button", { name: "Close Intercept" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
 
     // Defense-only laser advisory Switch Offense (+tac/pdc offense) stays enabled even at 0 m/s dV
     app.tacsim.observeSpaceCockpit({
@@ -11243,19 +11233,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const cutBtn = screen.getByRole("button", { name: "Cut Thrust (0%)" }) as HTMLButtonElement;
     expect(cutBtn.disabled).toBe(true);
 
-    // Direct naval impact sets impact pulse and displays hitmarker
-    app.tacsim.observeSys("Slug impact on Corsair — 180 hull damage.");
+    // B-117: an approach to a wreck is an order, not a hit, and flashes nothing
+    app.tacsim.observeSys(
+      "Braking approach ordered toward disabled derelict `Hulk` (#42) (burned 12 kg reaction mass; standing order `thrust` rev 3).",
+    );
     await tick();
-    expect(app.tacsim.lastSpaceCombatPulse?.kind).toBe("impact");
-    expect(app.tacsim.lastSpaceCombatPulse?.isKill).toBe(false);
+    expect(app.tacsim.lastSpaceCombatPulse).toBeNull();
+    expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
+
+    // An impact pulse displays the hitmarker
+    app.tacsim.lastSpaceCombatPulse = { seq: 101, kind: "impact", isKill: false };
+    await tick();
     const hitEl = screen.getByLabelText("space naval impact hitmarker");
     expect(hitEl.getAttribute("data-hitmarker")).toBe("hit");
 
     // Kill/disabled naval impact upgrades hitmarker to kill
-    app.tacsim.observeSys("Torpedo impact on Corsair — hull disabled and derelict.");
+    app.tacsim.lastSpaceCombatPulse = { seq: 102, kind: "impact", isKill: true };
     await tick();
-    expect(app.tacsim.lastSpaceCombatPulse?.kind).toBe("impact");
-    expect(app.tacsim.lastSpaceCombatPulse?.isKill).toBe(true);
     expect(screen.getByLabelText("space naval impact hitmarker").getAttribute("data-hitmarker")).toBe("kill");
 
     deck.unmount();
@@ -12035,7 +12029,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       expect(btn.getAttribute("data-dry-dv")).toBe("true");
     }
 
-    // Restoring dV and locking live hostile re-enables Guidance buttons and shows strike diagram
+    // Restoring dV and locking live hostile shows strike diagram
     app.picture.observeSpaceHolotank({
       range_km: 80,
       pdc_range_km: 15,
@@ -12062,9 +12056,123 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(screen.getByLabelText("five band strike diagram")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Prograde" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(false);
 
+    deck.unmount();
+  });
+
+  it("B-005 + B-007: h matches the rock the ship has reached, and the guidance modes are offered only in free flight", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 787,
+      name: "Dray — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: { tacsim: { mode: "interior", hull_id: "#77", hull_name: "Dray", room: "bridge", docked: false } },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    const you = { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0.0012, vy_kms: 0, vz_kms: 0 };
+    const feeds = (contacts: object[], cockpit: object): void => {
+      app.picture.observeSpaceHolotank({ range_km: 80, pdc_range_km: 15, contacts: [you, ...contacts] });
+      app.tacsim.observeSpaceCockpit({ seated: true, hull_pct: 90, delta_v_mps: 300, emcon: "STD", ...cockpit });
+    };
+    const guidance = (): HTMLButtonElement[] =>
+      ["Prograde", "Retrograde", "Intercept", "Match"].map(
+        (name) => screen.getByRole("button", { name }) as HTMLButtonElement,
+      );
+    const onCmd = vi.fn();
+    // The server names no approaching rock once she is 600 m off at 1.2 m/s.
+    feeds([{ id: "A", label: "ROCK A", kind: "rock", x_km: 0.6, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 }], {
+      mining: { cluster: "ceres_halo", matched_rock: null, approaching_rock: null, active_drones: 0, laser: null },
+    });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
+    await fireEvent.keyDown(window, { key: "h" });
+    expect(onCmd.mock.calls).toEqual([["+helm/match A"]]);
+    expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
+
+    // A bubble, with a lock held.
+    feeds([{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0 }], {
+      fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
+    });
+    await tick();
+    for (const btn of guidance()) {
+      expect(btn.disabled).toBe(true);
+      expect(btn.title).toBe("Guidance modes work only in free flight");
+    }
+
+    // Free flight, with no lock and no printed line to say so, as after a reload.
+    feeds([], {});
+    await tick();
+    expect(app.tacsim.spaceDecoupled).toBe(false);
+    expect(guidance().map((b) => b.disabled)).toEqual([false, false, false, false]);
+    onCmd.mockClear();
+    for (const btn of guidance()) await fireEvent.click(btn);
+    expect(onCmd.mock.calls).toEqual(
+      ["prograde", "retrograde", "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]),
+    );
+    app.tacsim.observeSys("Helm guidance mode set: `intercept`.");
+    await tick();
+    expect(guidance().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "true", "false"]);
+
+    deck.unmount();
+  });
+
+  it.each([
+    "The Dray's lock seals. Berth clamps release; the drive lights.",
+    "The Dray's lock seals. The pad drops away under the drive.",
+  ])("B-007: a launch the room is not sent again for gives the guidance modes back: %s", async (launch) => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 787,
+      name: "Dray — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: { tacsim: { mode: "interior", hull_id: "#77", hull_name: "Dray", room: "bridge", docked: true, port: "ceres" } },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    const cockpit = { seated: true, hull_pct: 90, delta_v_mps: 300, emcon: "STD" };
+    app.picture.observeSpaceHolotank({
+      range_km: 250,
+      contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 }],
+    });
+    app.tacsim.observeSpaceCockpit(cockpit);
+    const prograde = (): HTMLButtonElement => screen.getByRole("button", { name: "Prograde" }) as HTMLButtonElement;
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
+    expect(prograde().disabled).toBe(true);
+
+    app.tacsim.observeSys(launch);
+    app.tacsim.observeSpaceCockpit(cockpit);
+    // The launch shows the cruise view; the pilot goes back to the helm.
+    app.tacsim.setOrbitalCruiseView(false);
+    app.tacsim.sitAtBridgeHelm();
+    await tick();
+    expect(app.tacsim.ambient.docked).toBe(true);
+    expect(prograde().disabled).toBe(false);
+    // No feed tells a passage to a port from free flight, so the title names the condition.
+    expect(prograde().title).toBe(
+      "+helm/guidance prograde (only in free flight: on a passage to a port, press Decouple first)",
+    );
+
+    app.tacsim.observeSys("Decoupled from corridor leg `ceres -> luna` into 3D heliocentric free flight.");
+    await tick();
+    expect(prograde().title).toBe("+helm/guidance prograde");
     deck.unmount();
   });
 

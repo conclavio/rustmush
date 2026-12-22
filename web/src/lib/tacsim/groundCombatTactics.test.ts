@@ -428,6 +428,14 @@ describe("groundCombatTactics", () => {
     );
     expect(objOn?.onObjective).toBe(true);
     expect(objOn?.summary).toBe("Obj A: On Point");
+    // B-122: the server counts the square's corners, and nothing past its sides
+    const at = (x: number, y: number): boolean | undefined =>
+      evaluateObjectiveTelemetry(
+        makeFrame({ cell: [x, y], objective: { cell: [30, 30], letter: "K", radius_cells: 5 } }),
+        1000,
+      )?.onObjective;
+    expect(at(25, 25)).toBe(true);
+    expect(at(24, 30)).toBe(false);
 
     const tally = summarizeSensorForces([
       { ...base, designator: "R2", friendly: true, relation: "friend", reads_dead: false },
@@ -690,7 +698,7 @@ describe("groundCombatTactics", () => {
       designator: "X3",
       rangeM: 220,
       unclassified: true,
-      label: "Scan Unid: X3 (220m)",
+      label: "Unid X3 (220m): close to identify",
     });
     const unscannedHostile = evaluateUnscannedContactAdvisory([
       { ...base, designator: "B1", range_m: 150, relation: "hostile", class: "line_tank", condition: null },
@@ -700,7 +708,7 @@ describe("groundCombatTactics", () => {
       designator: "B1",
       rangeM: 150,
       unclassified: false,
-      label: "Scan: B1 (150m)",
+      label: "No reading on B1 (150m): close for a look",
     });
 
     // Wave BP: Crippled target finish-off opportunity (skips currently locked contact)
@@ -1088,9 +1096,7 @@ describe("groundCombatTactics", () => {
       id: "stale_lock",
       severity: "warn",
       label: "Stale Target Plot",
-      detail: "B1 (12s old)",
-      actionLabel: "Rescan Target",
-      actionCommands: ["SCAN B1"],
+      detail: "B1 (12s old): close the range for a fresh look",
     });
 
     // Wave CK: Post-combat ground wreck debrief plain-text copy summary

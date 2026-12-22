@@ -248,6 +248,15 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
     expect(repair1.afterReport.disconnectedDeckCount).toBe(0);
     expect(repair1.afterReport.misalignedShaftCount).toBe(0);
 
+    // B-016: the exit that joins an isolated deck has a portal mode that the server knows.
+    const { entries } = repair1.doc as {
+      entries: Record<string, { kind: string; def: { portal?: { mode?: string } } }>;
+    };
+    const added = Object.keys(entries).filter(
+      (id) => entries[id]!.kind === "exit" && !(id in brokenDoc.entries),
+    );
+    expect(added.map((id) => entries[id]!.def.portal?.mode)).toEqual(["ladder"]);
+
     const repair2 = autoPackAndRepairStationGeometry(repair1.doc);
     expect(repair2.changed).toBe(false);
     expect(repair2.fixesApplied).toBe(0);

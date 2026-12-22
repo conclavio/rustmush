@@ -956,24 +956,20 @@ namespace TacSim.Arena
             public string SummaryRich;
         }
 
-        public static OwnArmorAdvisoryResult EvaluateOwnArmorAdvisory(IReadOnlyList<ArenaSectionState> sections)
+        /// <summary>
+        /// The armor left on each facing, as a percentage of the plate of every section that faces that way.
+        /// `allCur` and `allMax` are the armor left and the whole armor over all facings.
+        /// </summary>
+        public static Dictionary<string, int> ArmorPctByFacet(IReadOnlyList<ArenaSectionState> sections, out int allCur, out int allMax)
         {
-            var res = new OwnArmorAdvisoryResult { WeakestFacet = string.Empty, AngleLabel = string.Empty, SummaryRich = string.Empty };
-            if (sections == null || sections.Count == 0) return res;
-
             var curByFacet = new Dictionary<string, int>(6, StringComparer.OrdinalIgnoreCase);
             var maxByFacet = new Dictionary<string, int>(6, StringComparer.OrdinalIgnoreCase);
-            int allCur = 0;
-            int allMax = 0;
-            bool internalDmg = false;
-
+            allCur = 0;
+            allMax = 0;
             for (int i = 0; i < sections.Count; i++)
             {
                 var sec = sections[i];
-                if (sec == null) continue;
-                if (sec.InternalsMax > 0 && sec.Internals < sec.InternalsMax)
-                    internalDmg = true;
-                if (sec.Facets == null) continue;
+                if (sec?.Facets == null) continue;
                 for (int f = 0; f < sec.Facets.Count; f++)
                 {
                     var fac = sec.Facets[f];
@@ -988,20 +984,36 @@ namespace TacSim.Arena
                     allMax += fac.ArmorMax;
                 }
             }
+            var pctByFacet = new Dictionary<string, int>(6, StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in maxByFacet)
+                pctByFacet[kv.Key] = Math.Max(0, Math.Min(100, (int)Math.Round((curByFacet[kv.Key] * 100.0) / kv.Value)));
+            return pctByFacet;
+        }
+
+        public static OwnArmorAdvisoryResult EvaluateOwnArmorAdvisory(IReadOnlyList<ArenaSectionState> sections)
+        {
+            var res = new OwnArmorAdvisoryResult { WeakestFacet = string.Empty, AngleLabel = string.Empty, SummaryRich = string.Empty };
+            if (sections == null || sections.Count == 0) return res;
+
+            var pctByFacet = ArmorPctByFacet(sections, out int allCur, out int allMax);
             if (allMax <= 0) return res;
+
+            bool internalDmg = false;
+            for (int i = 0; i < sections.Count; i++)
+            {
+                var sec = sections[i];
+                if (sec != null && sec.InternalsMax > 0 && sec.Internals < sec.InternalsMax)
+                    internalDmg = true;
+            }
 
             int overallPct = Math.Max(0, Math.Min(100, (int)Math.Round((allCur * 100.0) / allMax)));
             string weakestFacet = "front";
             int weakestPct = 101;
-            var pctByFacet = new Dictionary<string, int>(6, StringComparer.OrdinalIgnoreCase);
-            foreach (var kv in maxByFacet)
+            foreach (var kv in pctByFacet)
             {
-                curByFacet.TryGetValue(kv.Key, out int c);
-                int pct = Math.Max(0, Math.Min(100, (int)Math.Round((c * 100.0) / kv.Value)));
-                pctByFacet[kv.Key] = pct;
-                if (pct < weakestPct)
+                if (kv.Value < weakestPct)
                 {
-                    weakestPct = pct;
+                    weakestPct = kv.Value;
                     weakestFacet = kv.Key;
                 }
             }

@@ -123,7 +123,7 @@ describe("region-biome-audit", () => {
     expect(prev.rollup.rows.map((r) => r.domain).sort()).toEqual(["cast", "region", "station"]);
     expect(prev.rollup.overallGrade).toBe("A");
     expect(prev.crossPack.grade).toBe("A");
-    expect(prev.readyToStage).toBe(true);
+    expect(prev.clientAuditsClean).toBe(true);
 
     const brokenRegion: JsonValue = {
       manifest: { id: "region.broken_batch", kind: "atlas_region", version: 1, requires: [] },

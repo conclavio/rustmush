@@ -1539,6 +1539,16 @@
       orbitalHolotankSummary.contacts.some((c) => !c.isRock),
   );
   const inDecoupledFreeFlight = $derived(app.tacsim.spaceDecoupled && !inActiveSpaceBubble);
+  // B-007: the server takes a guidance mode only in free flight. The feeds show three places where it
+  // refuses one: a bubble, a cluster and a berth. The room is not sent again at a launch, so its
+  // berth counts only while the trade state agrees. A passage to a port refuses one too, but no feed
+  // tells it from free flight, and `spaceDecoupled` is read from a printed line and is false after a
+  // reload. So there the buttons stay live and their titles name the condition.
+  const guidanceRefused = $derived(
+    inActiveSpaceBubble ||
+      app.tacsim.spaceFire.mining !== null ||
+      (app.tacsim.ambient.docked && app.tacsim.trade.hullDocked),
+  );
   const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
   const lockedOrbitalKnownNonDerelict = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
@@ -2434,6 +2444,7 @@
         aimCmd,
         lockedOrbitalNonThreat,
         dockingActive,
+        orbitalCollar,
       );
       if (action && action.commands.length > 0) {
         ev.preventDefault();
@@ -3980,7 +3991,6 @@
                 >
                 {#if spaceFireSolution.actionLabel && spaceFireSolution.actionCommand}
                   {@const solNeedsDv =
-                    spaceFireSolution.actionCommand.startsWith("+helm/guidance") ||
                     spaceFireSolution.actionCommand.startsWith("+helm/approach") ||
                     spaceFireSolution.actionCommand.startsWith("+helm/match")}
                   {@const solCutIdle =
@@ -4012,27 +4022,6 @@
                   data-kind={spaceInterceptAdvisory.kind}
                   aria-label="space intercept maneuver advisory">{spaceInterceptAdvisory.label}</span
                 >
-                {#if spaceInterceptAdvisory.actionLabel && spaceInterceptAdvisory.actionCommand}
-                  {@const advNeedsDv =
-                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/guidance") ||
-                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/approach") ||
-                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/match")}
-                  <button
-                    type="button"
-                    class="qbtn"
-                    disabled={spaceHullWrecked || dockingActive || (advNeedsDv && spaceBurnDry)}
-                    data-dry-dv={advNeedsDv && spaceBurnDry ? "true" : undefined}
-                    title={spaceHullWrecked
-                      ? "Hull wrecked — systems offline"
-                      : dockingActive
-                        ? "6-DOF docking approach active — abort dock first"
-                        : advNeedsDv && spaceBurnDry
-                          ? "Out of propellant (0 m/s dV)"
-                          : spaceInterceptAdvisory.actionCommand}
-                    onclick={() => onCmd(spaceInterceptAdvisory.actionCommand!)}
-                    >{spaceInterceptAdvisory.actionLabel}</button
-                  >
-                {/if}
               {/if}
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
@@ -4543,11 +4532,7 @@
               <div class="bridge-group">
                 <span class="bridge-lbl">Guidance</span>
                 {#each ["prograde", "retrograde", "intercept", "match"] as gmode (gmode)}
-                  {@const needsLock =
-                    (gmode === "intercept" || gmode === "match") &&
-                    !app.tacsim.spaceFire.lock &&
-                    !app.tacsim.spaceFire.lockId}
-                  {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || needsLock || spaceBurnDry}
+                  {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || guidanceRefused || spaceBurnDry}
                   <button
                     type="button"
                     class="qbtn"
@@ -4561,11 +4546,13 @@
                         ? "6-DOF docking approach active — abort dock first"
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
-                          : spaceBurnDry
-                            ? "Out of propellant (0 m/s dV)"
-                            : needsLock
-                              ? "Requires an active target lock"
-                              : `+helm/guidance ${gmode}`}
+                          : guidanceRefused
+                            ? "Guidance modes work only in free flight"
+                            : spaceBurnDry
+                              ? "Out of propellant (0 m/s dV)"
+                              : app.tacsim.spaceDecoupled
+                                ? `+helm/guidance ${gmode}`
+                                : `+helm/guidance ${gmode} (only in free flight: on a passage to a port, press Decouple first)`}
                     onclick={() => onCmd(`+helm/guidance ${gmode}`)}
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >

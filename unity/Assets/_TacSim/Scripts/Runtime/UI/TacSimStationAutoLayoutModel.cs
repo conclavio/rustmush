@@ -211,7 +211,7 @@ namespace TacSim.UI
                 result.CreatedRoomIds.Add(r1);
                 result.CreatedRoomIds.Add(r2);
 
-                curV = TacSimStationLayoutModel.AddExit(curV, r0, r1, out _, mode: "lift", forwardName: "up", reverseName: "down");
+                curV = TacSimStationLayoutModel.AddExit(curV, r0, r1, out _, mode: "ladder", forwardName: "up", reverseName: "down");
                 curV = TacSimStationLayoutModel.AddExit(curV, r1, r2, out _, forwardName: "gallery", reverseName: "mezzanine");
                 result.CreatedExitCount = 2;
 
@@ -1021,12 +1021,12 @@ namespace TacSim.UI
                             anchorRm.Id,
                             targetRm.Id,
                             out _,
-                            mode: "lift",
+                            mode: "ladder",
                             forwardName: goingUp ? "up" : "down",
                             reverseName: goingUp ? "down" : "up");
                         connectedSet.Add(isoDeck);
                         res.AddedLiftExits++;
-                        res.Actions.Add($"Connected isolated Deck {isoDeck} via lift between '{anchorRm.Id}' (D{anchorDeck}) and '{targetRm.Id}' (D{isoDeck}).");
+                        res.Actions.Add($"Connected isolated Deck {isoDeck} via ladder between '{anchorRm.Id}' (D{anchorDeck}) and '{targetRm.Id}' (D{isoDeck}).");
                     }
                 }
             }

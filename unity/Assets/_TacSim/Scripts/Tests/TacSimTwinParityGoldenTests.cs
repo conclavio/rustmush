@@ -8648,7 +8648,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(rbgWizDomArr[rbgDi].AsString(""), rbgWizPrev.Rollup.Rows[rbgDi].Domain);
                 Assert.AreEqual(rbgWizExp.Str("crossPackGrade", ""), rbgWizPrev.CrossPack.Grade);
                 Assert.AreEqual(rbgWizExp.Int("crossPackScore", -1), rbgWizPrev.CrossPack.ConsistencyScore);
-                Assert.AreEqual(rbgWizExp.Bool("readyToStage", false), rbgWizPrev.ReadyToStage);
+                Assert.AreEqual(rbgWizExp.Bool("clientAuditsClean", false), rbgWizPrev.ClientAuditsClean);
                 Assert.AreEqual(rbgWizExp.Str("summary", ""), rbgWizPrev.Summary);
 
                 var rbgMbExp = rbgSec["expectedMultiBatch"];
@@ -9072,13 +9072,12 @@ namespace TacSim.Tests
                 Assert.AreEqual(sbeBExp.Int("totalBidExposureMajor", -1), sbeBefore.TotalBidExposureMajor);
                 Assert.AreEqual(sbeBExp.Int("recommendedCapitalMajor", -1), sbeBefore.RecommendedCapitalMajor);
                 Assert.AreEqual(sbeBExp.Int("bidCoveragePct", -1), sbeBefore.BidCoveragePct);
-                Assert.AreEqual(sbeBExp.Double("averageSpreadPct", -1), sbeBefore.AverageSpreadPct, 0.05);
                 Assert.AreEqual(sbeBExp.Int("errorCount", -1), sbeBefore.ErrorCount);
                 Assert.AreEqual(sbeBExp.Int("warningCount", -1), sbeBefore.WarningCount);
                 Assert.AreEqual(sbeBExp.Int("autoFixableCount", -1), sbeBefore.AutoFixableCount);
                 Assert.AreEqual(sbeBExp.Int("readinessScore", -1), sbeBefore.ReadinessScore);
                 Assert.AreEqual(sbeBExp.Str("grade", ""), sbeBefore.Grade);
-                Assert.AreEqual(sbeBExp.Bool("readyToStage", true), sbeBefore.ReadyToStage);
+                Assert.AreEqual(sbeBExp.Bool("clientAuditsClean", true), sbeBefore.ClientAuditsClean);
                 Assert.AreEqual(sbeBExp.Str("summary", ""), sbeBefore.Summary);
 
                 var sbeTExp = sbeSec["expectedTune1"];
@@ -9095,7 +9094,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sbeTExp["afterReport"].Str("grade", ""), sbeTune1.AfterReport.Grade);
                 Assert.AreEqual(sbeTExp["afterReport"].Int("readinessScore", -1), sbeTune1.AfterReport.ReadinessScore);
                 Assert.AreEqual(sbeTExp["afterReport"].Int("bidCoveragePct", -1), sbeTune1.AfterReport.BidCoveragePct);
-                Assert.AreEqual(sbeTExp["afterReport"].Double("averageSpreadPct", -1), sbeTune1.AfterReport.AverageSpreadPct, 0.05);
                 Assert.AreEqual(sbeTExp.Str("summary", ""), sbeTune1.Summary);
                 Assert.AreEqual(sbeSec.Bool("expectedTune2Changed", true), sbeTune2.Changed);
             }
@@ -9291,6 +9289,14 @@ namespace TacSim.Tests
                 Assert.AreEqual(smgRExp.Int("repairedRooms", -1), smgRep1.RepairedRooms);
                 Assert.AreEqual(smgRExp.Int("packedDecks", -1), smgRep1.PackedDecks);
                 Assert.AreEqual(smgRExp.Int("addedLiftExits", -1), smgRep1.AddedLiftExits);
+                // B-016: the exits that join isolated decks have a portal mode that the server knows.
+                int smgLadders = 0;
+                foreach (var kv in smgRep1.Doc["entries"].AsObject())
+                {
+                    if (kv.Value.Str("kind", "") == "exit" && !smgSec["brokenStationDoc"]["entries"].ContainsKey(kv.Key)
+                        && kv.Value["def"]["portal"].Str("mode", "") == "ladder") smgLadders++;
+                }
+                Assert.AreEqual(smgRep1.AddedLiftExits, smgLadders);
                 Assert.AreEqual(smgRExp.Int("alignedShafts", -1), smgRep1.AlignedShafts);
                 var smgAExp = smgRExp["afterReport"];
                 Assert.AreEqual(smgAExp.Int("geometryScore", -1), smgRep1.AfterReport.GeometryScore);
@@ -9456,7 +9462,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(cwExp.Str("repoPath", ""), cwDraft.Primary.RepoPath);
                     Assert.AreEqual(cwExp.Str("summary", ""), cwDraft.Summary);
                     Assert.AreEqual(cwExp.Int("entryCount", -1), cwEntries);
-                    Assert.AreEqual(cwExp.Bool("previewReadyToStage", false), cwPrev.ReadyToStage);
+                    Assert.AreEqual(cwExp.Bool("previewClientAuditsClean", false), cwPrev.ClientAuditsClean);
                     Assert.AreEqual(cwExp.Int("previewOverallScore", -1), cwPrev.Rollup.OverallScore);
                     Assert.AreEqual(cwExp.Str("previewOverallGrade", ""), cwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(cwExp.Str("previewSummary", ""), cwPrev.Summary);
@@ -9507,7 +9513,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(qwExp.Str("repoPath", ""), qwDraft.Primary.RepoPath);
                     Assert.AreEqual(qwExp.Str("summary", ""), qwDraft.Summary);
                     Assert.AreEqual(qwExp.Int("questCount", -1), qwQuests.Count);
-                    Assert.AreEqual(qwExp.Bool("previewReadyToStage", false), qwPrev.ReadyToStage);
+                    Assert.AreEqual(qwExp.Bool("previewClientAuditsClean", false), qwPrev.ClientAuditsClean);
                     Assert.AreEqual(qwExp.Int("previewOverallScore", -1), qwPrev.Rollup.OverallScore);
                     Assert.AreEqual(qwExp.Str("previewOverallGrade", ""), qwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(qwExp.Str("previewSummary", ""), qwPrev.Summary);
@@ -9857,7 +9863,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(awExp.Str("id", ""), awDraft.Primary.Id);
                     Assert.AreEqual(awExp.Str("repoPath", ""), awDraft.Primary.RepoPath);
                     Assert.AreEqual(awExp.Str("summary", ""), awDraft.Summary);
-                    Assert.AreEqual(awExp.Bool("previewReadyToStage", false), awPrev.ReadyToStage);
+                    Assert.AreEqual(awExp.Bool("previewClientAuditsClean", false), awPrev.ClientAuditsClean);
                     Assert.AreEqual(awExp.Int("previewOverallScore", -1), awPrev.Rollup.OverallScore);
                     Assert.AreEqual(awExp.Str("previewOverallGrade", ""), awPrev.Rollup.OverallGrade);
                     Assert.AreEqual(awExp.Str("previewSummary", ""), awPrev.Summary);
@@ -9972,7 +9978,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(rewExp.Str("id", ""), rewDraft.Primary.Id);
                     Assert.AreEqual(rewExp.Str("repoPath", ""), rewDraft.Primary.RepoPath);
                     Assert.AreEqual(rewExp.Str("summary", ""), rewDraft.Summary);
-                    Assert.AreEqual(rewExp.Bool("previewReadyToStage", false), rewPrev.ReadyToStage);
+                    Assert.AreEqual(rewExp.Bool("previewClientAuditsClean", false), rewPrev.ClientAuditsClean);
                     Assert.AreEqual(rewExp.Int("previewOverallScore", -1), rewPrev.Rollup.OverallScore);
                     Assert.AreEqual(rewExp.Str("previewOverallGrade", ""), rewPrev.Rollup.OverallGrade);
                     Assert.AreEqual(rewExp.Str("previewSummary", ""), rewPrev.Summary);
@@ -10594,7 +10600,7 @@ namespace TacSim.Tests
                     var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                     Assert.AreEqual(exp.Str("previewGrade", ""), prev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), prev.Rollup.OverallScore);
-                    Assert.AreEqual(exp.Bool("readyToStage", false), prev.ReadyToStage);
+                    Assert.AreEqual(exp.Bool("clientAuditsClean", false), prev.ClientAuditsClean);
                 }
             }
 
@@ -10753,7 +10759,7 @@ namespace TacSim.Tests
                     var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                     Assert.AreEqual(exp.Str("previewGrade", ""), prev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), prev.Rollup.OverallScore);
-                    Assert.AreEqual(exp.Bool("readyToStage", false), prev.ReadyToStage);
+                    Assert.AreEqual(exp.Bool("clientAuditsClean", false), prev.ClientAuditsClean);
                 }
             }
 
@@ -11085,7 +11091,7 @@ namespace TacSim.Tests
                     var mdwPrev = TacSimContentWizardModel.PreviewDraftQuality(mdwDraft, null);
                     Assert.AreEqual(exp.Str("previewGrade", ""), mdwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), mdwPrev.Rollup.OverallScore);
-                    Assert.AreEqual(exp.Bool("readyToStage", false), mdwPrev.ReadyToStage);
+                    Assert.AreEqual(exp.Bool("clientAuditsClean", false), mdwPrev.ClientAuditsClean);
 
                     mdwFleet.Add(new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
                     {

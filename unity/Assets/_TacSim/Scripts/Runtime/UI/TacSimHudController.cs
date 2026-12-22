@@ -1584,7 +1584,7 @@ namespace TacSim.UI
             RefreshQuestTopBadgeAndRoomBanner();
         }
 
-        private static void EnsureEventSystem()
+        private static EventSystem EnsureEventSystem()
         {
             var es = FindAnyObjectByType<EventSystem>();
             if (es == null)
@@ -1596,6 +1596,12 @@ namespace TacSim.UI
             {
                 es.gameObject.AddComponent<StandaloneInputModule>();
             }
+            // A clicked button stays selected, and Unity presses the selected button again on Space or Enter
+            // and moves the selection on W, A, S and D. Those keys fire and drive here. A focused text field reads
+            // its own keys. Enter does not focus a field again once it has sent its line, so a field that is
+            // written to line after line takes the focus back itself.
+            es.sendNavigationEvents = false;
+            return es;
         }
 
         private void BuildActiveGameplayHud(Transform root)
@@ -5241,15 +5247,12 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(cleanSpoken)) return;
 
             if (!string.IsNullOrEmpty(_modalCommandPrefix))
-            {
                 OnCommandSubmitted?.Invoke($"{_modalCommandPrefix} {cleanSpoken}");
-                return;
-            }
-
-            if (MushProtocol.TryValidateSafeKeywordOrName(_activeNpcTargetName, out string safeNpcTarget))
+            else if (MushProtocol.TryValidateSafeKeywordOrName(_activeNpcTargetName, out string safeNpcTarget))
                 OnCommandSubmitted?.Invoke($"say {safeNpcTarget}, {cleanSpoken}");
             else
                 OnCommandSubmitted?.Invoke($"say {cleanSpoken}");
+            _npcSayInput.ActivateInputField();
         }
 
         private void SubmitChatInput()
@@ -6210,6 +6213,8 @@ namespace TacSim.UI
         public bool TriggerContextActionSlot(int slotIndex)
         {
             if (slotIndex < 0) return false;
+            if (Overlays != null && Overlays.IsArenaLiveCombatActive && TacSim.Arena.OocArenaController.IsThrottleKey(KeyCode.Alpha1 + slotIndex))
+                return false;
             string stance = ActiveActionBarContext;
             bool fired = false;
             if (Overlays != null && Overlays.IsSurfaceActionBarActive)
@@ -6710,31 +6715,35 @@ namespace TacSim.UI
                 : string.Empty;
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
-            _helmStatusLabel.text = isWrecked
-                ? $"{etaPrefix}HULL WRECKED | SYSTEMS OFFLINE"
-                : $"{etaPrefix}TORCH {pct}% | EMCON {em}{drySuffix}";
-
-            bool hasTargetLock = sp != null &&
-                (!string.IsNullOrEmpty(sp.LockedContactId) ||
-                 (sp.ActiveLock != null && !string.IsNullOrEmpty(sp.ActiveLock.ShipId)));
-            bool hasMatchTarget = sp == null || hasTargetLock || !string.IsNullOrEmpty(sp.SelectedRockId);
-            bool isDocking = sp != null && sp.IsDockingActive;
-            _helmDockingActive = isDocking;
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
             bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
+            // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
+            // Free flight is known from the server's lines. After a reconnect, DECOUPLE brings such a line again.
+            string noGuidance = isInBubble ? "NO GUIDANCE IN BUBBLE"
+                : sp != null && sp.HasClusterMiningTelemetry ? "NO GUIDANCE AT CLUSTER"
+                : isDocked || (Overlays != null && Overlays.IsSpaceDecoupledSnapshot) ? string.Empty
+                : "DECOUPLE FOR GUIDANCE";
+            string guidanceSuffix = noGuidance.Length > 0 ? $" | {noGuidance}" : string.Empty;
+            _helmStatusLabel.text = isWrecked
+                ? $"{etaPrefix}HULL WRECKED | SYSTEMS OFFLINE"
+                : $"{etaPrefix}TORCH {pct}% | EMCON {em}{drySuffix}{guidanceSuffix}";
+
+            bool isDocking = sp != null && sp.IsDockingActive;
+            _helmDockingActive = isDocking;
             string seat = sp != null ? sp.ActiveBridgeSeat : string.Empty;
             bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "movement");
             bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "sensors");
             bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
+            bool canGuide = !helmMotionBlocked && !isDryDv && noGuidance.Length == 0;
 
             if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && pct > 0;
             if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust70Btn != null) _helmThrust70Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust100Btn != null) _helmThrust100Btn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmRetroBtn != null) _helmRetroBtn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || hasTargetLock);
-            if (_helmMatchBtn != null) _helmMatchBtn.interactable = !helmMotionBlocked && !isDryDv && hasMatchTarget;
+            if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = canGuide;
+            if (_helmRetroBtn != null) _helmRetroBtn.interactable = canGuide;
+            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = canGuide;
+            if (_helmMatchBtn != null) _helmMatchBtn.interactable = canGuide;
             if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
             if (_helmRunPicketBtn != null)
             {

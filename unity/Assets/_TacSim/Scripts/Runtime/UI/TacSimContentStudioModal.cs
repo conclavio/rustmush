@@ -839,7 +839,7 @@ namespace TacSim.UI
             return true;
         }
 
-        public void CreateNewStationFromWizard(string slug = "vesta_outpost", string name = "Vesta Outpost", string archetype = "orbital_hub", int decks = 2, bool includeRegionPack = false)
+        public void CreateNewStationFromWizard(string slug = "vesta_outpost", string name = "Vesta Outpost", string archetype = "orbital_hub", int decks = 2, bool includeRegionPack = true)
         {
             ApplyWizardResult(TacSimContentWizardModel.BuildNewStationDraft(slug, name, archetype, decks, true, includeRegionPack));
         }
@@ -2124,9 +2124,10 @@ namespace TacSim.UI
                 string stationSlug = "ceres_freeport";
                 string portId = "ceres_port";
                 string roomId = "room.c10_slack_line";
-                if (Catalog != null && Catalog.Ports.Count > 0)
+                // A mining site has no rooms, and the server refuses a vendor there.
+                var firstPort = Catalog?.Ports.Find(p => p.Rooms.ContainsKey("spine"));
+                if (firstPort != null)
                 {
-                    var firstPort = Catalog.Ports[0];
                     if (!string.IsNullOrEmpty(firstPort.Id)) portId = firstPort.Id;
                     if (!string.IsNullOrEmpty(firstPort.Area) && firstPort.Area.StartsWith("neighborhood.", StringComparison.Ordinal))
                         stationSlug = firstPort.Area.Substring("neighborhood.".Length);
