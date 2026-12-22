@@ -29,6 +29,7 @@ import {
   buildStarterSpriteSheet,
   syncSpriteMuzzlesToUnits,
 } from "./sprite-sheet-editor";
+import { sensorRole } from "./unit-ship-editor";
 
 export type StationArchetype =
   | "orbital_hub"
@@ -814,10 +815,7 @@ export function buildNewUnitDraft(opts: {
     {
       id: "main_sensor",
       section: weaponSection,
-      role: {
-        kind: "sensor",
-        sensor: sensorId,
-      },
+      role: sensorRole(sensorId),
     },
     {
       id: "core_unit",

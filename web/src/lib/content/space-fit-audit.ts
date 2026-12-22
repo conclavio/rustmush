@@ -1299,7 +1299,6 @@ export function auditCatalogSpaceOrdnanceSuite(
   const fitPackStatuses: PackStatus[] = [];
   const mountIdOwners = new Map<string, string[]>();
   const fitIdOwners = new Map<string, string[]>();
-  const mountDefById = new Map<string, { familyKind: SpaceMountBallisticsFamily; sustainedDpm: number }>();
   const mountUsageCount = new Map<string, number>();
   const mountRows: SpaceMountUsageRow[] = [];
   const fitRows: SpaceFitOrdnanceRow[] = [];
@@ -1365,10 +1364,6 @@ export function auditCatalogSpaceOrdnanceSuite(
       owners.push(vp.packId);
       mountIdOwners.set(mid, owners);
 
-      if (!mountDefById.has(mid)) {
-        mountDefById.set(mid, { familyKind: bal.familyKind, sustainedDpm: bal.sustainedDpm });
-      }
-
       mountRows.push({
         packId: vp.packId,
         mountId: mid,
@@ -1386,7 +1381,10 @@ export function auditCatalogSpaceOrdnanceSuite(
   }
 
   const suiteGuns = layGunCatalog(validPacks.map((vp) => vp.doc), guns);
-  const hasMountCatalog = mountRows.length > 0;
+  const mountFigures = (mountRef: string) => {
+    const row = suiteGuns.mounts.get(mountRef);
+    return row ? analyzeSpaceMountBallistics(row.def as JsonValue) : null;
+  };
 
   let totalSlotCount = 0;
   let resolvedSlotCount = 0;
@@ -1397,6 +1395,7 @@ export function auditCatalogSpaceOrdnanceSuite(
     const vp = validPacks[idx]!;
     if (!vp.hasFits) continue;
     const fPack = analyzeSpaceFitPackReadiness(vp.doc, [], suiteGuns);
+    const mayMiss = mayMissReferences(vp.doc, suiteGuns);
     fitPackStatuses.push({
       packId: vp.packId,
       kind: "fit",
@@ -1440,10 +1439,10 @@ export function auditCatalogSpaceOrdnanceSuite(
         const mountRef = typeof slot.mount === "string" ? slot.mount.trim() : "";
         totalSlotCount += 1;
 
-        if (!hasMountCatalog) continue;
-
-        const mInfo = mountDefById.get(mountRef);
+        const mInfo = mountFigures(mountRef);
         if (!mInfo) {
+          // A pack that nobody here has read may hold it, so it is not checked.
+          if (mountRef && mayMiss) continue;
           fitUnresolved += 1;
           unresolvedSlotCount += 1;
           slotFindings.push({
@@ -1641,14 +1640,7 @@ export function auditCatalogSpaceOrdnanceSuite(
       if (cf) findings.push(...cf);
     }
 
-    if (totalFits > 0 && totalMounts === 0) {
-      findings.push({
-        severity: "warning",
-        code: "MISSING_FIT_OR_MOUNT_HALF",
-        targetId: "mounts",
-        message: "Space fit packs were supplied without any space_mount catalog; stage mounts.json to cross-verify weapon slots.",
-      });
-    } else if (totalMounts > 0 && totalFits === 0) {
+    if (totalMounts > 0 && totalFits === 0) {
       findings.push({
         severity: "warning",
         code: "MISSING_FIT_OR_MOUNT_HALF",

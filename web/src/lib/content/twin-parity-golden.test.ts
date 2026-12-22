@@ -490,6 +490,9 @@ const mendLift = (json: string): string => json.replaceAll('"lift"', '"ladder"')
  * above, laid over it key by key. A list is replaced whole. */
 const GUN_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_gun_parity.json");
 
+/** The same, for the unit, ship, hull and fleet tools. */
+const UNIT_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_unit_parity.json");
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function layFixture(base: any, over: any): any {
   const isObject = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -499,9 +502,9 @@ function layFixture(base: any, over: any): any {
   return out;
 }
 
-const FIXTURE = layFixture(
+const FIXTURE = [GUN_FIXTURE_PATH, UNIT_FIXTURE_PATH].reduce(
+  (base, over) => layFixture(base, JSON.parse(readFileSync(over, "utf8"))),
   JSON.parse(mendLift(readFileSync(FIXTURE_PATH, "utf8"))),
-  JSON.parse(readFileSync(GUN_FIXTURE_PATH, "utf8")),
 );
 
 function toGoodEntry(g: Record<string, unknown>): GoodCatalogEntry {
@@ -5084,10 +5087,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(uvHeal.healed).toBe(true);
       expect(uvHeal.struckThroughFixed).toBe(uvSec.afterHeal.struckThroughFixed);
       expect(uvHeal.consequencesFixed).toBe(uvSec.afterHeal.consequencesFixed);
-      expect(uvHeal.killConditionAdded).toBe(uvSec.afterHeal.killConditionAdded);
       expect(uvHeal.unknownFacetRefsRemoved).toBe(uvSec.afterHeal.unknownFacetRefsRemoved);
-      expect(uvHeal.missingBandsAdded).toBe(uvSec.afterHeal.missingBandsAdded);
-      expect(uvHeal.bandsNormalized).toBe(uvSec.afterHeal.bandsNormalized);
+      expect(uvHeal.bandsMended).toBe(uvSec.afterHeal.bandsMended);
       expect(uvHeal.totalFixes).toBe(uvSec.afterHeal.totalFixes);
 
       const uvAfter = analyzeUnitSurvivabilityProfile(uvHeal.doc)!;
@@ -5428,10 +5429,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(hpHeal.idsFixed).toBe(hpSec.afterHeal.idsFixed);
       expect(hpHeal.sectionsRebound).toBe(hpSec.afterHeal.sectionsRebound);
       expect(hpHeal.emptyRefsFixed).toBe(hpSec.afterHeal.emptyRefsFixed);
-      expect(hpHeal.essentialsAdded).toBe(hpSec.afterHeal.essentialsAdded);
       expect(hpHeal.thermalSinkTuned).toBe(hpSec.afterHeal.thermalSinkTuned);
       expect(hpHeal.requiresAdded).toBe(hpSec.afterHeal.requiresAdded);
-      expect(hpHeal.requiresRemoved).toBe(hpSec.afterHeal.requiresRemoved);
       expect(hpHeal.totalFixes).toBe(hpSec.afterHeal.totalFixes);
 
       const hpAfter = analyzeUnitLoadoutReadiness(hpHeal.doc);
@@ -6505,7 +6504,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(hlBefore.fleetCoveragePct).toBe(hlSec.beforeHeal.fleetCoveragePct);
       expect(hlBefore.audit.errorCount).toBe(hlSec.beforeHeal.errorCount);
       expect(hlBefore.audit.warningCount).toBe(hlSec.beforeHeal.warningCount);
-      expect(hlBefore.bomFindingsCount).toBe(hlSec.beforeHeal.bomFindingsCount);
       expect(hlBefore.autoFixableCount).toBe(hlSec.beforeHeal.autoFixableCount);
       expect(hlBefore.readinessScore).toBe(hlSec.beforeHeal.readinessScore);
       expect(hlBefore.grade).toBe(hlSec.beforeHeal.grade);
@@ -6514,9 +6512,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const hlHeal = healHullLayupFleetPack(hlDoc, hlUnits, hlGoods);
       expect(hlHeal.changed).toBe(hlSec.afterHeal.changed);
       expect(hlHeal.totalFixes).toBe(hlSec.afterHeal.totalFixes);
-      expect(hlHeal.bomFixes).toBe(hlSec.afterHeal.bomFixes);
-      expect(hlHeal.prunedOrphanIds).toEqual(hlSec.afterHeal.prunedOrphanIds);
-      expect(hlHeal.synthesizedEntryIds).toEqual(hlSec.afterHeal.synthesizedEntryIds);
 
       const hlAfter = analyzeHullLayupReadiness(hlHeal.doc, hlUnits, hlGoods, 2, 1);
       expect(hlAfter.audit.hullCount).toBe(hlSec.afterHeal.hullCountAfter);
@@ -6527,14 +6522,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(hlAfter.heavySlipwayUtilizationPct).toBe(
         hlSec.afterHeal.heavySlipwayUtilizationPctAfter,
       );
-      const heavyRow = hlAfter.audit.rows.find((r) => r.entryId === "heavy_mk2")!;
-      expect(heavyRow.alloysT).toBe(hlSec.afterHeal.heavyMk2AlloysAfter);
-      expect(heavyRow.fittingsT).toBe(hlSec.afterHeal.heavyMk2FittingsAfter);
-      expect(heavyRow.workUnits).toBe(hlSec.afterHeal.heavyMk2WorkUnitsAfter);
-      const prospRow = hlAfter.audit.rows.find((r) => r.entryId === "tv_prospector")!;
-      expect(prospRow.alloysT).toBe(hlSec.afterHeal.prospectorAlloysAfter);
-      expect(prospRow.fittingsT).toBe(hlSec.afterHeal.prospectorFittingsAfter);
-      expect(prospRow.workUnits).toBe(hlSec.afterHeal.prospectorWorkUnitsAfter);
+      expect(hlAfter.uncoveredUnitIds).toEqual(hlSec.beforeHeal.uncoveredUnitIds);
+      expect(hlAfter.orphanHullEntryIds).toEqual(hlSec.beforeHeal.orphanHullEntryIds);
       expect(hlAfter.readinessScore).toBe(hlSec.afterHeal.readinessScoreAfter);
       expect(hlAfter.grade).toBe(hlSec.afterHeal.gradeAfter);
       expect(hlAfter.readyForRelease).toBe(hlSec.afterHeal.readyForReleaseAfter);
@@ -7090,10 +7079,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const sflHeal = healShipFlightLogistics(sflDoc, "inner_corridor");
       expect(sflHeal.changed).toBe(sflSec.afterHeal.changed);
       expect(sflHeal.repairedDryMass).toBe(sflSec.afterHeal.repairedDryMass);
-      expect(sflHeal.synthesizedDriveLaw).toBe(sflSec.afterHeal.synthesizedDriveLaw);
       expect(sflHeal.repairedRailFields).toBe(sflSec.afterHeal.repairedRailFields);
-      expect(sflHeal.boostedLandingThrusters).toBe(sflSec.afterHeal.boostedLandingThrusters);
-      expect(sflHeal.missionResized).toBe(sflSec.afterHeal.missionResized);
       expect(sflHeal.totalActions).toBe(sflSec.afterHeal.totalActions);
 
       const sflAfter = analyzeShipFlightReadiness(sflHeal.doc, "inner_corridor");

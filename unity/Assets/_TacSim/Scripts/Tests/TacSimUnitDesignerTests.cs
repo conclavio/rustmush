@@ -307,8 +307,13 @@ namespace TacSim.Tests
                 view.Refresh(latest);
 
                 // Auto-tune thermal sink & sync manifest.requires directly from Unity view
+                // The mounted laser brought a sink that suits it, so the tool only raises a smaller one.
+                Assert.IsFalse(view.TriggerAutoTuneThermalSink());
+                latest["entries"]["tacsim.unit.tank"]["def"]["heat_max"] = JsonNode.FromLong(20);
+                view.Refresh(latest);
                 Assert.IsTrue(view.TriggerAutoTuneThermalSink());
-                Assert.Greater(latest["entries"]["tacsim.unit.tank"]["def"].Long("heat_max", 0), 0);
+                Assert.AreEqual(60, latest["entries"]["tacsim.unit.tank"]["def"].Long("heat_max", 0));
+                Assert.AreEqual(10, latest["entries"]["tacsim.unit.tank"]["def"].Long("heat_dissipation_per_s", 0));
                 view.Refresh(latest);
 
                 int synced = view.TriggerSyncUnitRequires();
@@ -395,6 +400,40 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(go);
             }
+        }
+
+        [TestCase(@"{ ""mobility"": { ""legged"": {} } }", "walker")]
+        [TestCase(@"{ ""mobility"": { ""legged"": {}, ""tracked"": {} } }", "armour")]
+        [TestCase(@"{ ""class"": ""drone"", ""mobility"": { ""legged"": {} } }", "drone")]
+        [TestCase("{}", "armour")]
+        public void UnitClassOf_ReadsALeggedUnitWithNoClassAsAWalker(string def, string want)
+        {
+            Assert.AreEqual(want, TacSimUnitDesignerModel.UnitClassOf(JsonNode.Parse(def)));
+        }
+
+        [Test]
+        public void ArmorTools_NeverTakeAFacetBelowTheOnePointTheLoaderNeeds()
+        {
+            int Front(JsonNode doc) => TacSimUnitDesignerModel.Parse(doc).Sections[0].Facets[0].Armor;
+            Assert.AreEqual(1, Front(TacSimUnitDesignerModel.UpdateSectionArmor(SampleDrayDoc(), "hull", "front", 0)));
+            Assert.AreEqual(1, Front(TacSimUnitDesignerModel.AdjustSectionArmor(SampleDrayDoc(), "hull", -9999)));
+            var shrunk = TacSimUnitDesignerModel.Parse(TacSimUnitDesignerModel.ScaleUnitArmor(SampleDrayDoc(), 0.001));
+            foreach (var s in shrunk.Sections)
+                foreach (var f in s.Facets) Assert.AreEqual(1, f.Armor, s.Id + "." + f.Id);
+            foreach (string profile in new[] { "frontal_assault", "balanced_line", "flank_escort", "all_round_brawler" })
+            {
+                var thin = SampleDrayDoc();
+                var facets = thin["entries"]["tacsim.unit.dray"]["def"]["sections"][0]["facets"];
+                for (int i = 0; i < facets.Count; i++) facets[i]["armor"] = JsonNode.FromLong(1);
+                foreach (var f in TacSimUnitDesignerModel.Parse(TacSimUnitDesignerModel.ApplyArmorDistributionProfile(thin, profile)).Sections[0].Facets)
+                    Assert.AreEqual(1, f.Armor, profile + " " + f.Id);
+            }
+            var bare = SampleDrayDoc();
+            bare["entries"]["tacsim.unit.dray"]["def"]["sections"][0]["facets"][0]["armor"] = JsonNode.FromLong(0);
+            bare["entries"]["tacsim.unit.dray"]["def"]["sections"][1]["internals"] = JsonNode.FromLong(0);
+            var issues = TacSimUnitDesignerModel.Validate(TacSimUnitDesignerModel.Parse(bare));
+            Assert.IsTrue(issues.Exists(i => i.IsError && i.Code == "invalid_facet_armor"));
+            Assert.IsTrue(issues.Exists(i => i.IsError && i.Code == "invalid_internals"));
         }
     }
 }

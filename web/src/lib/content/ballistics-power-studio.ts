@@ -1,6 +1,12 @@
 // Direct-Fire Resolution Curve Plotter, Ammunition Breach Matrix, Compute Core
 // Class Capabilities, and Power Plant Mass/Lifecycle Studio (Content Studio PR 25).
 import type { JsonValue } from "../proto";
+import {
+  SHIPPED_GUNS,
+  layGunCatalog,
+  mayMissReferences,
+  type GunCatalog,
+} from "./shipped-guns";
 
 export interface ResolutionCurveKnot {
   x: number;
@@ -1526,14 +1532,15 @@ function hasWeaponEntriesBp(doc: JsonValue | null | undefined): boolean {
  * Cross-audits multi-pack ground combat support catalogs (`ammunition/*.json`,
  * `cores/cores.json`, `plants/plants.json`, `resolution` packs, plus optional
  * `weapons/*.json` packs for cross-pack ammunition & delivery verification).
+ * A gun's ammunition is looked up in the supplied packs, then in `guns`.
  */
 export function auditCatalogBallisticsPowerSuite(
   inputs: readonly BallisticsPowerCatalogPackInput[],
+  guns: GunCatalog = SHIPPED_GUNS,
 ): CatalogBallisticsPowerSuiteReport {
   const packRows: SupportPackSummaryRow[] = [];
   const entryIdOwners = new Map<string, string[]>();
-  const ammoById = new Map<string, { penetrationClass: string; damage: number }>();
-  const ammoConsumerCount = new Map<string, number>();
+  const suppliedAmmoIds = new Set<string>();
   const penSeen = new Set<string>();
   const coreSeen = new Set<string>();
   const plantTierSeen = new Set<string>();
@@ -1589,11 +1596,8 @@ export function auditCatalogBallisticsPowerSuite(
       } else if (k === "ammunition") {
         ammunitionCount += 1;
         const pen = typeof def.penetration_class === "string" ? def.penetration_class.trim() : "";
-        const dmg = typeof def.damage === "number" && Number.isFinite(def.damage) ? def.damage : 0;
         if (pen) penSeen.add(pen);
-        if (!ammoById.has(eid)) {
-          ammoById.set(eid, { penetrationClass: pen, damage: dmg });
-        }
+        suppliedAmmoIds.add(eid);
       } else if (k === "core") {
         coreCount += 1;
         const cls = typeof def.class === "string" ? def.class.trim() : "";
@@ -1632,12 +1636,14 @@ export function auditCatalogBallisticsPowerSuite(
   );
 
   // Cross-pack weapon -> ammunition linkage
+  const suiteGuns = layGunCatalog(inputs.map((input) => input?.doc), guns);
   let totalWeaponsChecked = 0;
   let linkedWeaponAmmoCount = 0;
   let unresolvedWeaponAmmoCount = 0;
   const weaponCrossFindings: BallisticsPowerSuiteFinding[] = [];
 
   for (const wp of weaponPacks) {
+    const mayMiss = mayMissReferences(wp.doc, suiteGuns);
     const entriesObj = ((wp.doc as Record<string, unknown>).entries ?? {}) as Record<string, unknown>;
     const wIds = Object.keys(entriesObj)
       .filter((k) => {
@@ -1651,11 +1657,12 @@ export function auditCatalogBallisticsPowerSuite(
       totalWeaponsChecked += 1;
       const delivery = typeof def.delivery === "string" && def.delivery.trim() ? def.delivery.trim() : "direct";
       const ammoRef = typeof def.ammunition === "string" ? def.ammunition.trim() : "";
-      if (ammunitionCount === 0) continue;
       if (!ammoRef || ammoRef === "none") continue;
 
-      const ammoInfo = ammoById.get(ammoRef);
-      if (!ammoInfo) {
+      const ammoDef = suiteGuns.ammunition.get(ammoRef)?.def;
+      if (!ammoDef) {
+        // A pack that nobody here has read may hold it, so it is not checked.
+        if (mayMiss) continue;
         unresolvedWeaponAmmoCount += 1;
         weaponCrossFindings.push({
           severity: "error",
@@ -1665,15 +1672,15 @@ export function auditCatalogBallisticsPowerSuite(
         });
       } else {
         linkedWeaponAmmoCount += 1;
-        ammoConsumerCount.set(ammoRef, (ammoConsumerCount.get(ammoRef) ?? 0) + 1);
+        const penetrationClass = String(ammoDef.penetration_class ?? "").trim();
         const weaponIsBeam = delivery === "beam";
-        const ammoIsBeam = ammoInfo.penetrationClass === "beam";
+        const ammoIsBeam = penetrationClass === "beam";
         if (weaponIsBeam !== ammoIsBeam) {
           weaponCrossFindings.push({
             severity: "error",
             code: "WEAPON_AMMO_DELIVERY_MISMATCH",
             targetId: wid,
-            message: `Weapon '${wid}' (${delivery} delivery) is paired with incompatible '${ammoInfo.penetrationClass}' ammunition '${ammoRef}'.`,
+            message: `Weapon '${wid}' (${delivery} delivery) is paired with incompatible '${penetrationClass}' ammunition '${ammoRef}'.`,
           });
         }
       }
@@ -1689,12 +1696,12 @@ export function auditCatalogBallisticsPowerSuite(
 
   const unusedAmmoIds: string[] = [];
   if (ammunitionCount > 0 && totalWeaponsChecked > 0) {
-    const sortedAmmoIds = Array.from(ammoById.keys()).sort(compareOrdinalBp);
-    for (const aid of sortedAmmoIds) {
-      if ((ammoConsumerCount.get(aid) ?? 0) === 0) {
-        unusedAmmoIds.push(aid);
-      }
-    }
+    const usedAmmoIds = new Set(
+      [...suiteGuns.guns.values()].map((gun) => String(gun.def.ammunition ?? "").trim()),
+    );
+    unusedAmmoIds.push(
+      ...Array.from(suppliedAmmoIds).sort(compareOrdinalBp).filter((aid) => !usedAmmoIds.has(aid)),
+    );
   }
 
   const totalSupportPacks = packRows.length;
@@ -1798,7 +1805,7 @@ export function auditCatalogBallisticsPowerSuite(
         severity: "warning",
         code: "UNUSED_AMMUNITION_ENTRY",
         targetId: uaid,
-        message: `Ammunition '${uaid}' is not referenced by any weapon pack in the suite.`,
+        message: `Ammunition '${uaid}' is not named by any known weapon.`,
       });
     }
   }

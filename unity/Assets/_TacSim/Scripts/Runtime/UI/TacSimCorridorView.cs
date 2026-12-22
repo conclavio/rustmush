@@ -552,7 +552,7 @@ namespace TacSim.UI
                 covReadinessSuffix +
                 (!string.IsNullOrEmpty(report.SinglePointOfFailureNode) ? $"  |  Hub SPOF: {report.SinglePointOfFailureNode}" : string.Empty) +
                 failoverSuffix +
-                $"\n{LastCatalogRelayHardwareEcosystem.Summary}";
+                $"\n{LastCatalogRelayHardwareEcosystem.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
 
             int count = Math.Min(report.Nodes.Count, MaxTiles);
             EnsureTiles(count);

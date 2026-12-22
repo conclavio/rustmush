@@ -46,6 +46,7 @@ namespace TacSim.UI
         private string _entryId = string.Empty;
         private ContentStudioCatalog _catalog;
         private GunCatalog _guns;
+        private IReadOnlyList<StudioUnitCatalogEntry> _hullUnits;
         private ComponentDocShape _shape = ComponentDocShape.Unknown;
 
         public GameObject Root => _root;
@@ -178,16 +179,23 @@ namespace TacSim.UI
         {
             CompareWeaponTargetId = string.IsNullOrWhiteSpace(targetId) ? "tacsim.weapon.cannon_105" : targetId.Trim();
             CompareWeaponTargetWidthM = targetWidthM > 0.1 ? targetWidthM : 3.5;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         /// <summary>`guns` holds the staged packs too. Without it, only the server's packs and `doc` are laid.</summary>
-        public void Refresh(JsonNode doc, string entryId, ContentStudioCatalog catalog, GunCatalog guns = null)
+        /// <param name="hullUnits">The server's units with the staged packs laid over them.</param>
+        public void Refresh(
+            JsonNode doc,
+            string entryId,
+            ContentStudioCatalog catalog,
+            GunCatalog guns = null,
+            IReadOnlyList<StudioUnitCatalogEntry> hullUnits = null)
         {
             _doc = doc;
             _entryId = entryId ?? string.Empty;
             _catalog = catalog ?? ContentStudioCatalog.Empty();
             _guns = guns ?? TacSimGunCatalogModel.ForStudio(_catalog, new[] { doc });
+            _hullUnits = hullUnits ?? _catalog.Units;
             _shape = TacSimContentStudioModel.DetectComponentDocShape(doc);
 
             var bars = new List<(string label, float pct, string value, Color color)>();
@@ -562,7 +570,7 @@ namespace TacSim.UI
                 _telemetryText.text =
                     $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m ({wAudit.ArenaDiagonalPct}% arena)  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
                     $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms ({wAudit.EngagedPulsesPerCycle:0.#} pulses){loadPart}  |  Health: {wAudit.HealthScore}%{arsenalPart}" +
-                    cmpPart + thermalPart + $"\n{LastCatalogWeaponArsenal.Summary}";
+                    cmpPart + thermalPart + $"\n{LastCatalogWeaponArsenal.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                 _chartTitleText.text = "WEAPON 1-SIGMA DISPERSION & HIT PROBABILITY BY RANGE BAND";
                 double maxDisp = 1.0;
                 for (int i = 0; i < bal.Bands.Count; i++)
@@ -600,7 +608,7 @@ namespace TacSim.UI
                 string envTag = $"  |  Envelope ({env.JamPodCount}x{(env.HasFilter ? "+Filter" : "")}): budget {env.AttenuationBudget}, {env.PiercedCoverCount}/6 cover  |  EW Readiness: Grade {ewPack.Grade} ({ewPack.ReadinessScore}%)";
                 if (prof.IsJammer)
                 {
-                    _telemetryText.text = $"Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%\nVs Mk1 Sight: {ew.ClearRangeM}m -> {ew.JammedOnePodRangeM}m jammed ({ew.BurnThroughOnePodRangeM}m filtered){envTag}\n{LastCatalogSensorEwSuite.Summary}";
+                    _telemetryText.text = $"Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%\nVs Mk1 Sight: {ew.ClearRangeM}m -> {ew.JammedOnePodRangeM}m jammed ({ew.BurnThroughOnePodRangeM}m filtered){envTag}\n{LastCatalogSensorEwSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                     _chartTitleText.text = "JAMMING ATTENUATION & SIGNATURE REDUCTION";
                     bars.Add(("Bubble Radius", Math.Min(1f, prof.JammingRadiusM / 120f), $"{prof.JammingRadiusM} m", new Color(0.84f, 0.44f, 0.24f)));
                     bars.Add(("Attenuation", Math.Min(1f, prof.JammingAttenuation / 60f), $"+{prof.JammingAttenuation}", new Color(0.86f, 0.64f, 0.22f)));
@@ -608,7 +616,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s\nCounter-Detection: {ew.ClearRangeM}m clear -> {ew.JammedOnePodRangeM}m jammed -> {ew.BurnThroughOnePodRangeM}m filtered{envTag}\n{LastCatalogSensorEwSuite.Summary}";
+                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s\nCounter-Detection: {ew.ClearRangeM}m clear -> {ew.JammedOnePodRangeM}m jammed -> {ew.BurnThroughOnePodRangeM}m filtered{envTag}\n{LastCatalogSensorEwSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                     _chartTitleText.text = "TERRAIN DETECTION RANGE PROFILE (MOVING / STOPPED)";
                     for (int i = 0; i < prof.TerrainPoints.Count && i < MaxBars; i++)
                     {
@@ -642,7 +650,7 @@ namespace TacSim.UI
                 }, _guns);
                 _telemetryText.text =
                     $"{ms.Headline}  |  Sustained: {mb.SustainedDpm} dmg/min  |  Max: {mb.MaxRangeKm:0.#} km  |  Ordnance Readiness: Grade {mp.Grade} ({mp.ReadinessScore}%) ({mp.FamilyCoveragePct}% fam)\n" +
-                    $"{ms.Secondary}\n{LastCatalogSpaceOrdnanceSuite.Summary}";
+                    $"{ms.Secondary}\n{LastCatalogSpaceOrdnanceSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                 _chartTitleText.text = $"SPACE MOUNT ENVELOPE: {ms.FamilyKind}";
                 for (int i = 0; i < mb.Envelope.Count && bars.Count < MaxBars; i++)
                 {
@@ -679,7 +687,7 @@ namespace TacSim.UI
                 LastSalvoInterception = salvoSim;
                 _telemetryText.text =
                     $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}  |  Fleet Readiness: Grade {packReadiness.Grade} ({packReadiness.ReadinessScore}%) ({packReadiness.FleetCoveragePct}% cov)\n" +
-                    $"Screen: {fitAudit.ScreenRating} ({fitAudit.ScreenCapacity:0.#} torp/salvo)  |  RCS Damp: {fitAudit.TransDampPct}%/{fitAudit.AttitudeDampPct}%/{fitAudit.RollDampPct}%  |  Readiness {fitAudit.ReadinessScore}%  |  Salvo ({salvoSim.IncomingTorpedoes}t): {salvoSim.Leakers} leaker(s) ({salvoSim.Verdict})\n{LastCatalogSpaceOrdnanceSuite.Summary}";
+                    $"Screen: {fitAudit.ScreenRating} ({fitAudit.ScreenCapacity:0.#} torp/salvo)  |  RCS Damp: {fitAudit.TransDampPct}%/{fitAudit.AttitudeDampPct}%/{fitAudit.RollDampPct}%  |  Readiness {fitAudit.ReadinessScore}%  |  Salvo ({salvoSim.IncomingTorpedoes}t): {salvoSim.Leakers} leaker(s) ({salvoSim.Verdict})\n{LastCatalogSpaceOrdnanceSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                 _chartTitleText.text = "SPACE FIT HARDPOINT LOADOUT";
                 if (mounts != null)
                 {
@@ -735,7 +743,7 @@ namespace TacSim.UI
                 var bottlenecks = indReadiness.Bottlenecks;
                 LastSupplyBottlenecks = bottlenecks;
                 var hullReadiness = TacSimHullLayupAuditModel.AnalyzeReadiness(
-                    _doc, _catalog.Units, _catalog.Goods, ShipyardStandardSlipways, ShipyardHeavySlipways);
+                    _doc, _hullUnits, _catalog.Goods, ShipyardStandardSlipways, ShipyardHeavySlipways);
                 var hullAudit = hullReadiness.Audit;
                 LastHullLayupReadiness = hullReadiness;
                 LastHullLayupAudit = hullAudit;
@@ -745,8 +753,8 @@ namespace TacSim.UI
                 if (hullAudit.IsHullPack && yardQueue != null)
                     supplyLine += $"\nShipyard Fleet Readiness: Grade {hullReadiness.Grade} ({hullReadiness.ReadinessScore}%) | Coverage: {hullReadiness.FleetCoveragePct}% | Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn) | Queue ({yardQueue.StandardSlipways}s/{yardQueue.HeavySlipways}h): {yardQueue.FleetMakespanDays:0.#}d ({yardQueue.BottleneckTier})";
                 _detailText.text = econ.UnknownCommodities.Count > 0
-                    ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities) + "\n" + LastCatalogEconomyNetwork.Summary
-                    : supplyLine + "\nAll inputs and outputs matched catalog reference prices.\n" + LastCatalogEconomyNetwork.Summary;
+                    ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities) + "\n" + LastCatalogEconomyNetwork.Summary + TacSimGunCatalogModel.SuiteScopeNote
+                    : supplyLine + "\nAll inputs and outputs matched catalog reference prices.\n" + LastCatalogEconomyNetwork.Summary + TacSimGunCatalogModel.SuiteScopeNote;
                 SetActionLabels("Add Input", "Add Output", "Work -1", "Work +1");
             }
             else if (kind == "hardware_catalogue")
@@ -765,7 +773,7 @@ namespace TacSim.UI
                 _telemetryText.text =
                     $"Tank: {hw.TankUnitId} ({hw.TankPriceCr:0} cr)  |  Fit: {hw.FittingFeeCr:0} cr  |  Ungovern: {hw.UngovernFeeCr:0} cr  |  Markup: {hw.IntegrationPermille} permille\n" +
                     $"Monthly Fab ({fab.UtilizationPct}%): {fab.TotalDiesProduced} dies ({fab.FullLancesOutfitted} lances)  |  Gross {fab.GrossRevenueCr:0} cr  |  Net {fab.NetFabProfitCr:0} cr ({fab.BlendedMarginPct:0.#}%)  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)\n" +
-                    LastCatalogRelayHardwareEcosystem.Summary;
+                    LastCatalogRelayHardwareEcosystem.Summary + TacSimGunCatalogModel.SuiteScopeNote;
                 _chartTitleText.text = "GOVERNED CORE CLASS ECONOMICS (CLASSES I-III)";
                 double maxPrice = 1.0;
                 for (int i = 0; i < hw.Tiers.Count; i++)
@@ -789,7 +797,7 @@ namespace TacSim.UI
                 {
                     new TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput { PackId = string.IsNullOrEmpty(hrPackId) ? "active_hardware" : hrPackId, Doc = _doc },
                 }, _catalog.Goods);
-                _telemetryText.text = $"Process: {hr.Process}  |  Work Units: {hr.WorkUnits[0]} / {hr.WorkUnits[1]} / {hr.WorkUnits[2]}  |  Scaling: 1x / {hr.ScaleClass2:0.##}x / {hr.ScaleClass3:0.##}x  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)\n{LastCatalogRelayHardwareEcosystem.Summary}";
+                _telemetryText.text = $"Process: {hr.Process}  |  Work Units: {hr.WorkUnits[0]} / {hr.WorkUnits[1]} / {hr.WorkUnits[2]}  |  Scaling: 1x / {hr.ScaleClass2:0.##}x / {hr.ScaleClass3:0.##}x  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)\n{LastCatalogRelayHardwareEcosystem.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                 _chartTitleText.text = "HARDWARE RECIPE WORK-UNIT SCHEDULE";
                 double maxW = Math.Max(1.0, Math.Max(hr.WorkUnits[0], Math.Max(hr.WorkUnits[1], hr.WorkUnits[2])));
                 for (int i = 0; i < 3; i++)
@@ -807,11 +815,11 @@ namespace TacSim.UI
                 LastCatalogBallisticsPowerSuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[]
                 {
                     new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = string.IsNullOrEmpty(bpPackId) ? "active_support" : bpPackId, Doc = _doc },
-                });
+                }, _guns);
                 var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(res);
                 var probe = refs[1];
                 var longShot = refs[2];
-                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank: {probe.HitChancePct:0.#}%  |  2 km Tank: {longShot.HitChancePct:0.#}%  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)\n{LastCatalogBallisticsPowerSuite.Summary}";
+                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank: {probe.HitChancePct:0.#}%  |  2 km Tank: {longShot.HitChancePct:0.#}%  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)\n{LastCatalogBallisticsPowerSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                 _chartTitleText.text = "DIRECT-FIRE HIT-PROBABILITY CURVE KNOTS";
                 for (int i = 0; i < res.Knots.Count && bars.Count < MaxBars; i++)
                 {
@@ -831,9 +839,9 @@ namespace TacSim.UI
                 LastCatalogBallisticsPowerSuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[]
                 {
                     new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = string.IsNullOrEmpty(bpPackId) ? "active_support" : bpPackId, Doc = _doc },
-                });
+                }, _guns);
                 string beamTag = am.IsBeam ? $"  |  Beam 1/5th Armor: {am.EffectiveArmorDamage} dmg" : string.Empty;
-                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass}){beamTag}  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)\n{LastCatalogBallisticsPowerSuite.Summary}";
+                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass}){beamTag}  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)\n{LastCatalogBallisticsPowerSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                 _chartTitleText.text = "KERNEL KILL-SHOT ARMOR PENETRATION MATRIX";
                 for (int i = 0; i < am.KillMatrix.Count && bars.Count < MaxBars; i++)
                 {
@@ -860,8 +868,8 @@ namespace TacSim.UI
                 LastCatalogBallisticsPowerSuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[]
                 {
                     new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = string.IsNullOrEmpty(bpPackId) ? "active_support" : bpPackId, Doc = _doc },
-                });
-                _telemetryText.text = $"Class {core.CoreClass} ({(core.Governed ? "Governed" : "Ungoverned")})  |  {core.OpsPerThink} ops / {core.ThinkIntervalS:0.##}s  |  {core.ContactRows} contacts ({core.OddsRows} odds)  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredCoreClasses.Count}/3 classes)\n{LastCatalogBallisticsPowerSuite.Summary}";
+                }, _guns);
+                _telemetryText.text = $"Class {core.CoreClass} ({(core.Governed ? "Governed" : "Ungoverned")})  |  {core.OpsPerThink} ops / {core.ThinkIntervalS:0.##}s  |  {core.ContactRows} contacts ({core.OddsRows} odds)  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredCoreClasses.Count}/3 classes)\n{LastCatalogBallisticsPowerSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                 _chartTitleText.text = "COMPUTE CORE CLASS CAPABILITIES";
                 bars.Add(("Ops/Think", core.OpsPerThink / 4500f, $"{core.OpsPerThink} ops", new Color(0.24f, 0.74f, 0.42f)));
                 bars.Add(("Rule Slots", core.ConditionSlots / 6f, $"{core.ConditionSlots} slots", new Color(0.28f, 0.62f, 0.94f)));
@@ -879,8 +887,8 @@ namespace TacSim.UI
                 LastCatalogBallisticsPowerSuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[]
                 {
                     new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = string.IsNullOrEmpty(bpPackId) ? "active_support" : bpPackId, Doc = _doc },
-                });
-                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  Fits: {pl.FittingHullCount}/{pl.HullFits.Count} hulls  |  States: {string.Join(" -> ", pl.States)}  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredPlantTiers.Count}/6 tiers)\n{LastCatalogBallisticsPowerSuite.Summary}";
+                }, _guns);
+                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  Fits: {pl.FittingHullCount}/{pl.HullFits.Count} hulls  |  States: {string.Join(" -> ", pl.States)}  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredPlantTiers.Count}/6 tiers)\n{LastCatalogBallisticsPowerSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
                 _chartTitleText.text = "POWER PLANT MASS & HULL BUDGET FIT";
                 bars.Add(("Dry Mass", (float)Math.Min(1.0, pl.MassKg / 60000.0), $"{pl.MassTons:0.##} t ({pl.SizeTier})", new Color(0.32f, 0.68f, 0.88f)));
                 for (int i = 0; i < pl.HullFits.Count && bars.Count < MaxBars; i++)
@@ -1055,7 +1063,7 @@ namespace TacSim.UI
         {
             PicketSimTargetKey = string.Equals(targetKey, "interdictor", StringComparison.Ordinal) ? "interdictor" : "raider";
             if (_doc != null && _shape == ComponentDocShape.PicketCast)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplyPicketEngagementPreset(string presetId)
@@ -1203,7 +1211,7 @@ namespace TacSim.UI
             RelaySimAvgBytes = Math.Max(1, Math.Min(65536, avgBytes));
             RelaySimPriorityPct = Math.Max(0, Math.Min(100, priorityPct));
             if (_doc != null && _shape == ComponentDocShape.RelayService)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplyRelayServicePreset(string presetId)
@@ -1247,7 +1255,7 @@ namespace TacSim.UI
         {
             HardwareFabUtilPct = Math.Max(10, Math.Min(100, utilPct));
             if (_doc != null && _shape == ComponentDocShape.RulesPack)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplyGovernedHardwarePreset(string presetId)
@@ -1393,7 +1401,7 @@ namespace TacSim.UI
         {
             SensorEnvelopeJamPods = Math.Max(0, Math.Min(3, jamPods));
             SensorEnvelopeHasFilter = hasFilter;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplySensorEwPreset(string presetId)
@@ -1427,7 +1435,7 @@ namespace TacSim.UI
         {
             SalvoSimIncomingCount = Math.Max(1, Math.Min(16, incomingTorpedoes));
             SalvoSimUseDecoy = useDecoy;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)
@@ -1636,7 +1644,7 @@ namespace TacSim.UI
             _detailText.text =
                 $"Full Dray cargo value: {calc.DrayMaxUnits * price:0} cr  |  Full Dray-P cargo value: {calc.DrayPMaxUnits * price:0} cr\n" +
                 $"Catalog Economy: {goodsAudit.EconomyScore}% ({goodsAudit.TotalGoods} goods, {goodsAudit.StowageClassCount} stowage classes, Top Dray: {goodsAudit.TopHoldGoodLabel} @ {goodsAudit.TopHoldValueCr} cr)" +
-                coLoadLine + vcLine + "\n" + densityBench.Summary + "\n" + LastCatalogEconomyNetwork.Summary;
+                coLoadLine + vcLine + "\n" + densityBench.Summary + "\n" + LastCatalogEconomyNetwork.Summary + TacSimGunCatalogModel.SuiteScopeNote;
             SetActionLabels("Price +10%", "Price -10%", "Mass +100kg", "Mass -100kg");
         }
 
@@ -1644,7 +1652,7 @@ namespace TacSim.UI
         {
             CargoPlannerHullId = string.Equals(hullId, "dray_p", StringComparison.Ordinal) ? "dray_p" : "dray";
             if (_doc != null && _shape == ComponentDocShape.GoodsTable)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public string TriggerStampGoodPreset(string presetId)
@@ -1846,7 +1854,7 @@ namespace TacSim.UI
             string shiftLine = shift.Reachable
                 ? $"\nShift ({shift.ShiftHours}h @ {shift.SiteDistanceKm:0.#}km {shift.Richness}): {shift.TotalTonnes}t ({shift.TonnesPerHour:0.#} t/hr, {shift.SortiesPerShift} sorties, limit {shift.LimitingFactor}, {shift.GrossRevenueCr} cr)"
                 : $"\nShift ({shift.SiteDistanceKm:0.#}km): Out of range ({shift.TransitCu} cu > {shift.UsableCu} cu usable)";
-            string benchLine = $"\nCompliance: Grade {toolReadiness.Grade} ({toolReadiness.ReadinessScore}%) | 9-Cell Benchmark: {bench.BenchmarkScore}% ({bench.EfficiencyGrade}, Rank #{bench.CurrentRank}) | Avg {bench.AvgShiftRevenueCr} cr ({bench.AvgTonnesPerHour:0.#} t/hr, {bench.ReachableCellCount}/9 reach, bottleneck {bench.DominantBottleneck})\n{LastCatalogFieldOpsSuite.Summary}";
+            string benchLine = $"\nCompliance: Grade {toolReadiness.Grade} ({toolReadiness.ReadinessScore}%) | 9-Cell Benchmark: {bench.BenchmarkScore}% ({bench.EfficiencyGrade}, Rank #{bench.CurrentRank}) | Avg {bench.AvgShiftRevenueCr} cr ({bench.AvgTonnesPerHour:0.#} t/hr, {bench.ReachableCellCount}/9 reach, bottleneck {bench.DominantBottleneck})\n{LastCatalogFieldOpsSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
             _telemetryText.text = string.Join("\n", summary.Highlights) + extra + shiftLine + benchLine;
             _chartTitleText.text = "MINING TOOL PERFORMANCE METRICS";
             for (int i = 0; i < summary.Highlights.Count && i < MaxBars - 1; i++)
@@ -1867,7 +1875,7 @@ namespace TacSim.UI
             MiningShiftDistanceKm = Math.Max(0.5, Math.Min(25.0, Math.Round(siteDistanceKm, 1, MidpointRounding.AwayFromZero)));
             MiningShiftRichness = richness == "lean" || richness == "rich" ? richness : "fair";
             if (_doc != null && _shape == ComponentDocShape.ToolDef)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public bool TriggerApplyMiningToolPreset(string presetId)
@@ -1902,7 +1910,7 @@ namespace TacSim.UI
             var list = _doc["resources"].AsArray();
             int count = list != null ? list.Count : 0;
             _headerText.text = $"Mineral Resource Table ({count} definitions · {resAudit.CoveredFamilyCount} linked to goods)";
-            _telemetryText.text = $"Resource Readiness: Grade {resReadiness.Grade} ({resReadiness.ReadinessScore}%)  |  Market Coverage: {resReadiness.GoodsFamilyCoveragePct}%  |  Audit: {resReadiness.TotalErrors} errors, {resReadiness.TotalWarnings} warnings  |  Orphan families: {resAudit.OrphanFamilyCount}\n{LastCatalogFieldOpsSuite.Summary}";
+            _telemetryText.text = $"Resource Readiness: Grade {resReadiness.Grade} ({resReadiness.ReadinessScore}%)  |  Market Coverage: {resReadiness.GoodsFamilyCoveragePct}%  |  Audit: {resReadiness.TotalErrors} errors, {resReadiness.TotalWarnings} warnings  |  Orphan families: {resAudit.OrphanFamilyCount}\n{LastCatalogFieldOpsSuite.Summary}{TacSimGunCatalogModel.SuiteScopeNote}";
             _chartTitleText.text = "RESOURCE DEFINITIONS";
             if (list != null)
             {
@@ -1966,17 +1974,10 @@ namespace TacSim.UI
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} sensor counter-detection bound(s) on {_entryId}.");
         }
 
-        public void TriggerRepairHullLayup()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return;
-            var next = TacSimHullLayupAuditModel.Repair(_doc, _catalog?.Units, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} shipyard hull layup invariant(s).");
-        }
-
         public TacSimHullLayupAuditModel.StudioHullLayupFleetHealResult TriggerHealHullLayupFleetPack()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimHullLayupAuditModel.HealFleetPack(_doc, _catalog?.Units, _catalog?.Goods);
+            var res = TacSimHullLayupAuditModel.HealFleetPack(_doc, _hullUnits, _catalog?.Goods);
             if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
@@ -1986,7 +1987,7 @@ namespace TacSim.UI
             ShipyardStandardSlipways = Math.Max(1, Math.Min(8, standardSlipways));
             ShipyardHeavySlipways = Math.Max(1, Math.Min(8, heavySlipways));
             if (_doc != null && _shape == ComponentDocShape.RulesPack)
-                Refresh(_doc, _entryId, _catalog, _guns);
+                Refresh(_doc, _entryId, _catalog, _guns, _hullUnits);
         }
 
         public string TriggerStampHullLayupPreset(string presetId)

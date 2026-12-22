@@ -85,5 +85,22 @@ namespace TacSim.Tests
             Assert.AreEqual("tacsim.unit.a_twin", tied.Rows[0].UnitId);
             Assert.AreEqual("tacsim.unit.z_twin", tied.Rows[1].UnitId);
         }
+
+        [Test]
+        public void RosterCoverage_WantsDryMassFromShipsAndVehiclesOnly_AndGunsFromNoneUnarmedByDesign()
+        {
+            StudioUnitCatalogEntry Row(string id, string unitClass, int guns = 0) => new StudioUnitCatalogEntry
+            {
+                UnitId = "tacsim.unit." + id, Label = id, UnitClass = unitClass, WeaponCount = guns, TotalArmor = 100, TotalInternals = 100,
+            };
+            string Errors(params StudioUnitCatalogEntry[] rows) => string.Join(", ", TacSimFleetBalanceModel
+                .AuditRosterCoverage(TacSimFleetBalanceModel.BuildReport(rows, null))
+                .Findings.FindAll(f => f.Severity == "error").ConvertAll(f => f.Code + " " + f.UnitId));
+
+            Assert.AreEqual(string.Empty,
+                Errors(Row("relay_station", "station"), Row("drone_mk1", "drone"), Row("conduct_carrier", "armour")));
+            Assert.AreEqual("UNARMED_COMBAT_UNIT tacsim.unit.bare_tank, ZERO_MASS_UNIT tacsim.unit.tv_empty",
+                Errors(Row("bare_tank", "armour"), Row("tv_empty", "vehicle", 1)));
+        }
     }
 }

@@ -89,6 +89,7 @@ import {
   analyzeIndustryPackReadiness,
   healIndustryPackFull,
 } from "./industry-facility-audit";
+import { hullUnitsCatalog } from "./staged-catalog-overlay";
 import {
   analyzeHullLayupReadiness,
   healHullLayupFleetPack,
@@ -202,6 +203,8 @@ export interface WorkspaceQualityFileInput {
   id: string;
   repoPath: string;
   currentDoc: JsonValue;
+  /** What the base branch holds. With it, a unit that this file no longer has leaves the hull audit. */
+  baselineDoc?: JsonValue | null;
 }
 
 export interface WorkspaceFileQualityRow {
@@ -452,10 +455,26 @@ export function detectWorkspacePackDomain(
   return "unsupported";
 }
 
+/** The hull audit's units, with `files` and the staged packs beside them laid over the server's. */
+function hullUnitsFor(
+  catalog: CatalogData | null,
+  files: ReadonlyArray<WorkspaceQualityFileInput>,
+  otherStagedDocs: ReadonlyArray<JsonValue> = [],
+): ReadonlyArray<UnitCatalogEntry> {
+  return hullUnitsCatalog(
+    [
+      ...otherStagedDocs.map((doc) => ({ id: "", repoPath: "", baselineDoc: null, currentDoc: doc })),
+      ...files.map((f) => ({ ...f, baselineDoc: f.baselineDoc ?? null })),
+    ],
+    catalog,
+  );
+}
+
 function evaluateSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   catalog: CatalogData | null,
   guns: GunCatalog,
+  hullUnits: ReadonlyArray<UnitCatalogEntry>,
 ): WorkspaceFileQualityRow {
   const domain = detectWorkspacePackDomain(file.currentDoc, file.repoPath);
   const goods = catalog?.goods ?? [];
@@ -701,7 +720,7 @@ function evaluateSingleWorkspaceFile(
       };
     }
     case "hull_layup": {
-      const r = analyzeHullLayupReadiness(file.currentDoc, units, goods);
+      const r = analyzeHullLayupReadiness(file.currentDoc, hullUnits, goods);
       return {
         id: file.id,
         repoPath: file.repoPath,
@@ -1006,6 +1025,7 @@ function healSingleWorkspaceFile(
   domain: WorkspaceQualityDomain,
   catalog: CatalogData | null,
   guns: GunCatalog,
+  hullUnits: ReadonlyArray<UnitCatalogEntry>,
 ): { doc: JsonValue; healed: boolean; actionsCount: number } {
   const goods = catalog?.goods ?? [];
   const units = catalog?.units ?? [];
@@ -1073,7 +1093,7 @@ function healSingleWorkspaceFile(
       return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
     case "hull_layup": {
-      const r = healHullLayupFleetPack(file.currentDoc, units, goods);
+      const r = healHullLayupFleetPack(file.currentDoc, hullUnits, goods);
       return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
     case "charter": {
@@ -1180,14 +1200,15 @@ function buildRollupMarkdown(
  * staged packs beside `stagedFiles`: a reference may lead to them, but they get no score.
  */
 export function analyzeWorkspaceQualityRollup(
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
   catalog: CatalogData | null = null,
   otherStagedDocs: ReadonlyArray<JsonValue> = [],
 ): WorkspaceQualityRollupReport {
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
   const guns = studioGunCatalog(catalog, [...otherStagedDocs, ...sortedInputs.map((f) => f.currentDoc)]);
+  const hullUnits = hullUnitsFor(catalog, sortedInputs, otherStagedDocs);
   const rows: WorkspaceFileQualityRow[] = sortedInputs.map((f) =>
-    evaluateSingleWorkspaceFile(f, catalog, guns),
+    evaluateSingleWorkspaceFile(f, catalog, guns, hullUnits),
   );
 
   let auditedFiles = 0;
@@ -1280,7 +1301,7 @@ export function analyzeWorkspaceQualityRollup(
  * staged packs beside `stagedFiles`: a reference may lead to them, but they are not healed.
  */
 export function healWorkspaceStagedPacks(
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
   catalog: CatalogData | null = null,
   otherStagedDocs: ReadonlyArray<JsonValue> = [],
 ): WorkspaceBatchHealResult {
@@ -1289,6 +1310,7 @@ export function healWorkspaceStagedPacks(
 
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
   const guns = studioGunCatalog(catalog, [...otherStagedDocs, ...sortedInputs.map((f) => f.currentDoc)]);
+  const hullUnits = hullUnitsFor(catalog, sortedInputs, otherStagedDocs);
   const nextInputs: WorkspaceQualityFileInput[] = [];
   const healedFiles: WorkspaceBatchHealFileSummary[] = [];
   let totalActions = 0;
@@ -1300,14 +1322,10 @@ export function healWorkspaceStagedPacks(
       continue;
     }
 
-    const res = healSingleWorkspaceFile(f, beforeRow.domain, catalog, guns);
+    const res = healSingleWorkspaceFile(f, beforeRow.domain, catalog, guns, hullUnits);
     if (res.healed && res.actionsCount > 0) {
-      const nextFile: WorkspaceQualityFileInput = {
-        id: f.id,
-        repoPath: f.repoPath,
-        currentDoc: res.doc,
-      };
-      const afterRow = evaluateSingleWorkspaceFile(nextFile, catalog, guns);
+      const nextFile: WorkspaceQualityFileInput = { ...f, currentDoc: res.doc };
+      const afterRow = evaluateSingleWorkspaceFile(nextFile, catalog, guns, hullUnits);
       healedFiles.push({
         id: f.id,
         repoPath: f.repoPath,
@@ -1514,6 +1532,11 @@ export function analyzeWorkspaceQualityDelta(
   const sorted = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
   const guns = studioGunCatalog(catalog, sorted.map((f) => f.currentDoc));
   const baselineGuns = studioGunCatalog(catalog, sorted.map((f) => f.baselineDoc));
+  const hullUnits = hullUnitsFor(catalog, sorted);
+  const baselineHullUnits = hullUnitsFor(
+    catalog,
+    sorted.map((f) => ({ id: f.id, repoPath: f.repoPath, currentDoc: f.baselineDoc })),
+  );
   const rows: WorkspaceFileQualityDeltaRow[] = [];
 
   let comparedFiles = 0;
@@ -1531,6 +1554,7 @@ export function analyzeWorkspaceQualityDelta(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.currentDoc },
       catalog,
       guns,
+      hullUnits,
     );
     if (!cur.supported) {
       rows.push({
@@ -1588,6 +1612,7 @@ export function analyzeWorkspaceQualityDelta(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.baselineDoc },
       catalog,
       baselineGuns,
+      baselineHullUnits,
     );
     const scoreDelta = cur.readinessScore - base.readinessScore;
     const errorDelta = cur.errorCount - base.errorCount;

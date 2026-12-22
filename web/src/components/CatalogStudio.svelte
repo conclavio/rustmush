@@ -62,9 +62,9 @@
     HULL_LAYUP_PRESETS,
     analyzeHullLayupReadiness,
     healHullLayupFleetPack,
-    repairHullLayupPack,
     stampHullLayupPreset,
   } from "$lib/content/hull-layup-audit";
+  import { hullUnitsCatalog } from "$lib/content/staged-catalog-overlay";
   import {
     SPACE_FIT_PRESETS,
     type SpaceOrdnanceCatalogPackInput,
@@ -159,7 +159,7 @@
     applyWeaponRolePreset,
     compareWeaponDefs,
   } from "$lib/content/weapon-compare";
-  import { spaceMountRow, studioGunCatalog } from "$lib/content/shipped-guns";
+  import { SUITE_SCOPE_NOTE, spaceMountRow, studioGunCatalog } from "$lib/content/shipped-guns";
   import {
     analyzeMindScript,
     auditMindCallGraph,
@@ -261,7 +261,7 @@
     if (!catalogWeaponArsenal) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogWeaponArsenal.markdownReport);
+        await navigator.clipboard.writeText(`${catalogWeaponArsenal.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         weaponArsenalCopyNote = "Copied Arsenal Matrix (.md)";
         return;
       } catch {
@@ -298,7 +298,7 @@
     if (!catalogSensorEwSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogSensorEwSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogSensorEwSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         sensorEwSuiteCopyNote = "Copied EW Suite Matrix (.md)";
         return;
       } catch {
@@ -335,7 +335,7 @@
     if (!catalogSpaceOrdnanceSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogSpaceOrdnanceSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogSpaceOrdnanceSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         spaceOrdnanceCopyNote = "Copied Space Ordnance Matrix (.md)";
         return;
       } catch {
@@ -374,6 +374,8 @@
   const shape = $derived(detectComponentDocShape(documentJson));
   const goodsCatalog = $derived(catalog?.goods ?? []);
   const unitsCatalog = $derived(catalog?.units ?? []);
+  // A hull recipe may name a unit that is staged beside it.
+  const hullUnits = $derived(hullUnitsCatalog(stagedFiles, catalog));
 
   const rulesEntries = $derived.by(() => {
     if (shape !== "rules_pack" || !documentJson || typeof documentJson !== "object") {
@@ -453,7 +455,7 @@
     if (!catalogEconomyNetwork) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogEconomyNetwork.markdownReport);
+        await navigator.clipboard.writeText(`${catalogEconomyNetwork.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         economyNetworkCopyNote = "Copied Economy Network (.md)";
         return;
       } catch {
@@ -491,7 +493,7 @@
     if (!catalogRelayHardwareEcosystem) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogRelayHardwareEcosystem.markdownReport);
+        await navigator.clipboard.writeText(`${catalogRelayHardwareEcosystem.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         relayHardwareEcoCopyNote = "Copied Ecosystem Matrix (.md)";
         return;
       } catch {
@@ -527,7 +529,7 @@
     if (!catalogFieldOpsSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogFieldOpsSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogFieldOpsSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         fieldOpsSuiteCopyNote = "Copied Field-Ops Suite (.md)";
         return;
       } catch {
@@ -1068,7 +1070,7 @@
                     <strong>
                       Multi-Pack Weapon Matrix: Grade {catalogWeaponArsenal.grade} ({catalogWeaponArsenal.arsenalScore}%)
                     </strong>
-                    · {catalogWeaponArsenal.totalWeapons} weapon(s) in {catalogWeaponArsenal.totalPacks} pack(s) · {catalogWeaponArsenal.directCount} direct / {catalogWeaponArsenal.beamCount} beam · Ranges {catalogWeaponArsenal.coveredRangeBrackets.length}/3 · {catalogWeaponArsenal.distinctAmmunitionIds.length} ammo
+                    · {catalogWeaponArsenal.totalWeapons} weapon(s) in {catalogWeaponArsenal.totalPacks} pack(s) · {catalogWeaponArsenal.directCount} direct / {catalogWeaponArsenal.beamCount} beam · Ranges {catalogWeaponArsenal.coveredRangeBrackets.length}/3 · {catalogWeaponArsenal.distinctAmmunitionIds.length} ammo · {SUITE_SCOPE_NOTE}
                   </span>
                   <button
                     type="button"
@@ -1284,6 +1286,7 @@
               {def}
               {documentJson}
               {stagedFiles}
+              guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -1539,7 +1542,7 @@
                     <strong>
                       Multi-Pack EW Suite: Grade {catalogSensorEwSuite.grade} ({catalogSensorEwSuite.suiteScore}%)
                     </strong>
-                    · {catalogSensorEwSuite.totalEntries} entry(s) in {catalogSensorEwSuite.totalPacks} pack(s) · {catalogSensorEwSuite.sightCount} sight / {catalogSensorEwSuite.jammerCount} jammer / {catalogSensorEwSuite.filterCount} filter · Triad {catalogSensorEwSuite.triadClearRangeM}m → {catalogSensorEwSuite.triadJammedOnePodRangeM}m → {catalogSensorEwSuite.triadBurnThroughOnePodRangeM}m (+{catalogSensorEwSuite.filterNetRecoveryPct}%)
+                    · {catalogSensorEwSuite.totalEntries} entry(s) in {catalogSensorEwSuite.totalPacks} pack(s) · {catalogSensorEwSuite.sightCount} sight / {catalogSensorEwSuite.jammerCount} jammer / {catalogSensorEwSuite.filterCount} filter · Triad {catalogSensorEwSuite.triadClearRangeM}m → {catalogSensorEwSuite.triadJammedOnePodRangeM}m → {catalogSensorEwSuite.triadBurnThroughOnePodRangeM}m (+{catalogSensorEwSuite.filterNetRecoveryPct}%) · {SUITE_SCOPE_NOTE}
                   </span>
                   <button
                     type="button"
@@ -1673,6 +1676,7 @@
               {def}
               {documentJson}
               {stagedFiles}
+              guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -1716,6 +1720,7 @@
               {def}
               {documentJson}
               {stagedFiles}
+              guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -1765,7 +1770,7 @@
                     <strong>
                       Space Ordnance Matrix: Grade {catalogSpaceOrdnanceSuite.grade} ({catalogSpaceOrdnanceSuite.suiteScore}%)
                     </strong>
-                    · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked
+                    · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked · {SUITE_SCOPE_NOTE}
                   </span>
                   <button
                     type="button"
@@ -2391,7 +2396,7 @@
                       <strong>
                         Space Ordnance Matrix: Grade {catalogSpaceOrdnanceSuite.grade} ({catalogSpaceOrdnanceSuite.suiteScore}%)
                       </strong>
-                      · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked
+                      · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked · {SUITE_SCOPE_NOTE}
                     </span>
                     <button
                       type="button"
@@ -2805,7 +2810,7 @@
             {#if documentJson}
               {@const hullReadiness = analyzeHullLayupReadiness(
                 documentJson,
-                unitsCatalog,
+                hullUnits,
                 goodsCatalog,
                 shipyardStdSlipways,
                 shipyardHeavySlipways,
@@ -2838,13 +2843,13 @@
                           if (!documentJson) return;
                           const res = healHullLayupFleetPack(
                             documentJson,
-                            unitsCatalog,
+                            hullUnits,
                             goodsCatalog,
                           );
                           if (res.changed) onChange(res.doc);
                         }}
                       >
-                        Heal Shipyard Fleet ({hullReadiness.autoFixableCount})
+                        Mend refused figures ({hullReadiness.autoFixableCount})
                       </button>
                     {/if}
                   </div>
@@ -2852,22 +2857,6 @@
                     <strong>
                       Shipyard Hull Layup Parity: {hullAudit.healthScore}% · {hullAudit.hullCount} hulls ({hullAudit.lightHullCount} light / {hullAudit.heavyHullCount} heavy) · {hullAudit.totalSlipwayHours}h slipway
                     </strong>
-                    {#if hullAudit.findings.length > 0}
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const { doc: fixed, fixedCount } = repairHullLayupPack(
-                            documentJson,
-                            unitsCatalog,
-                          );
-                          if (fixedCount > 0) onChange(fixed);
-                        }}
-                      >
-                        Sync Hull Layup BOM
-                      </button>
-                    {/if}
                   </div>
                   <div class="mind-chip-row" data-testid="hull-layup-presets" aria-label="Shipyard hull layup presets">
                     <span class="card-sub">Stamp Hull:</span>
@@ -2977,7 +2966,7 @@
                         <strong>
                           Multi-Pack Economy Network: Grade {catalogEconomyNetwork.grade} ({catalogEconomyNetwork.networkScore}%)
                         </strong>
-                        · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth} · {catalogEconomyNetwork.chokepointCount} chokepoint(s)
+                        · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth} · {catalogEconomyNetwork.chokepointCount} chokepoint(s) · {SUITE_SCOPE_NOTE}
                       </span>
                       <button
                         type="button"
@@ -3155,7 +3144,7 @@
                   <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
                   · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
                   · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
-                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
                 </span>
                 <button
                   type="button"
@@ -3475,7 +3464,7 @@
                   <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
                   · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
                   · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
-                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+                  · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
                 </span>
                 <button
                   type="button"
@@ -3590,6 +3579,7 @@
               {def}
               {documentJson}
               {stagedFiles}
+              guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
             />
@@ -3838,7 +3828,7 @@
                     <strong>
                       Multi-Pack Economy Network: Grade {catalogEconomyNetwork.grade} ({catalogEconomyNetwork.networkScore}%)
                     </strong>
-                    · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth}
+                    · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth} · {SUITE_SCOPE_NOTE}
                   </span>
                   <button
                     type="button"
@@ -4029,7 +4019,7 @@
             {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
               · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
             {/if}
-            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs · {SUITE_SCOPE_NOTE}
           </span>
           <button
             type="button"
@@ -4285,7 +4275,7 @@
           {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
             · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
           {/if}
-          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
@@ -4512,7 +4502,7 @@
           {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
             · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
           {/if}
-          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+          · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
@@ -4634,7 +4624,7 @@
             {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
               · Paired {catalogFieldOpsSuite.pairedDrillCycles} cycles / {catalogFieldOpsSuite.pairedRichOrePerSortieT}t ({catalogFieldOpsSuite.pairedSortieHours}h)
             {/if}
-            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs
+            · {catalogFieldOpsSuite.totalResourcesDefined} resources · {catalogFieldOpsSuite.templatedGroundUnits} cabs · {SUITE_SCOPE_NOTE}
           </span>
           <button
             type="button"
@@ -5174,7 +5164,7 @@
           <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
           · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
           · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
-          · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+          · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
