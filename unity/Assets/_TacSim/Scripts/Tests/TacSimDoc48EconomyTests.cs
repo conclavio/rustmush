@@ -15,6 +15,9 @@ namespace TacSim.Tests
 {
     public sealed class TacSimDoc48EconomyTests
     {
+        [TearDown]
+        public void TurnTradeLoopsOff() => TacSimFeatureSwitches.SetTradeLoopsForTests(false);
+
         private static Transform FindPath(Transform root, string slashPath)
         {
             var cur = root;
@@ -1497,6 +1500,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveI_StandingOrderLegBuilder_AndMultiLegArbitrageLoop()
         {
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new UnityEngine.GameObject("WaveIOrderBuilderTest");
             try
             {
@@ -3368,6 +3372,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveML_FiledSailingPlanPnlForecastAndLiveBulletinLoopQueuer()
         {
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new GameObject("WaveMLSailingPlanPnlTestRoot");
             try
             {
@@ -4323,6 +4328,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveMV_SailingDestinationMarketBriefAndGuardedBackhaulQueuer()
         {
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new GameObject("WaveMVRoot");
             try
             {

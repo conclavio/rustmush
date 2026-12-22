@@ -1375,13 +1375,13 @@ namespace TacSim.UI
                     ? CurrentFrame.Vantage.Port
                     : CurrentFrame?.Vantage?.Body;
                 bool hasPf = trackedQ != null
-                    ? _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfReady)
-                    : _questJournal.TryGetNextGuidedOfferPreflightSummary(vantagePort, out pfSummary, out pfReady);
+                    ? _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfStocked)
+                    : _questJournal.TryGetNextGuidedOfferPreflightSummary(vantagePort, out pfSummary, out pfStocked);
                 if (hasPf)
                 {
-                    string pfCol = pfReady ? "#55EE99" : "#FFD166";
+                    string pfCol = TacSimQuestJournal.PreflightColorHex(pfSummary);
                     questHeader += $"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n";
-                    if (!pfReady)
+                    if (!pfStocked)
                     {
                         bool aboardBlocked = IsAshoreBlocked();
                         bool isAboardDocked = !aboardBlocked && _boundTradeState != null &&
@@ -1447,11 +1447,10 @@ namespace TacSim.UI
                 {
                     int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
                     int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-                    bool pfOk = fuelT > 0 && provD > 0;
-                    string pfCol = pfOk ? "#55EE99" : "#FFD166";
-                    string pfTag = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
-                    questHeader += $"<color={pfCol}><b>{pfTag} Fuel {fuelT}t | Provisions {provD}d → {MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b></color>\n";
-                    if (!pfOk && trackedQ != null)
+                    bool pfStocked = fuelT > 0 && provD > 0;
+                    string pfTag = TacSimQuestJournal.PreflightTag(pfStocked);
+                    questHeader += $"<color=#FFD166><b>{pfTag} Fuel {fuelT}t | Provisions {provD}d → {MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b></color>\n";
+                    if (!pfStocked && trackedQ != null)
                     {
                         bool aboardBlocked = IsAshoreBlocked();
                         bool isAboardDocked = !aboardBlocked && !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);

@@ -1592,8 +1592,8 @@ namespace TacSim.Core
                     bool hasNpcRestock = activeForNpc != null &&
                                          !activeForNpc.CanFinishNow &&
                                          !activeForNpc.ReadyToFinish &&
-                                         Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out _, out bool npcPfOk) &&
-                                         !npcPfOk &&
+                                         Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out _, out bool npcPfStocked) &&
+                                         !npcPfStocked &&
                                          Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out npcRestockNeed);
                     if (hasNpcRestock)
                     {
@@ -3955,11 +3955,11 @@ namespace TacSim.Core
                         if (!activeForNpc.CanFinishNow &&
                             !activeForNpc.ReadyToFinish &&
                             !Hud.QuestJournal.IsQuestAtDestinationPort(activeForNpc) &&
-                            Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out string pfSum, out bool pfOk))
+                            Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out string pfSum, out bool pfStocked))
                         {
-                            string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                            string pfCol = TacSimQuestJournal.PreflightColorHex(pfSum);
                             qsb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>\n");
-                            if (!pfOk && Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out var restockNeed))
+                            if (!pfStocked && Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out var restockNeed))
                             {
                                 addedQuestActionTopic = true;
                                 topics.Add(($"[!] Open Exchange (Restock {restockNeed.CommoditySlug})", () =>

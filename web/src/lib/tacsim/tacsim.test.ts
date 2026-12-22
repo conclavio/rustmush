@@ -3642,7 +3642,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       cargoLines: [],
     };
 
-    // 1. Step 3 with 0/5t metals at Ceres -> [CHECK HOLD], then with 5/5t metals -> [PRE-FLIGHT OK]
+    // 1. Step 3 with 0/5t metals at Ceres -> [CHECK HOLD], then with 5/5t metals -> [RUN +SHIP/PLAN]
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3678,7 +3678,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     await tick();
     expect(
-      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 3\/7\] · \[PRE-FLIGHT OK\]/i }).length,
+      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 3\/7\] · \[RUN \+SHIP\/PLAN\]/i }).length,
     ).toBeGreaterThanOrEqual(2);
 
     // 2. Arrived & docked at Stickney Yards -> switches to [QUEST ARRIVED] + clicks +ship/leave
@@ -4371,10 +4371,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     chip1.click();
     expect(cmds[cmds.length - 1]).toBe("+ship/leave");
 
-    // 3. Step 3 metals + provisions + propellant ready -> chip shows [PRE-FLIGHT OK] and plans Stickney
+    // 3. Step 3 metals + provisions + propellant ready -> chip shows [RUN +SHIP/PLAN] and plans Stickney
     app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 10 };
     await tick();
-    expect(chip1.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(chip1.textContent).toContain("[RUN +SHIP/PLAN]");
     chip1.click();
     expect(cmds[cmds.length - 1]).toBe("+ship/plan stickney");
 
@@ -7871,7 +7871,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cardLow.textContent).toContain("Fuel 0/80t · Stores 0d · Hold 0/100t");
     expect(cardLow.textContent).toContain("Step Ashore (+ship/leave)");
 
-    // 3. Settled on a surface pad with fueled ship + 4t Carbon Ore & 2t Metal Ore stowed -> Surface Pad Ready + payout + 1-click Return
+    // 3. Settled on a surface pad with fueled ship + 4t Carbon Ore & 2t Metal Ore stowed -> [RUN +SHIP/PLAN] + payout + 1-click Return
     app.tacsim.ambient.settledPad = true;
     app.tacsim.observePortTrade({
       enabled: true,
@@ -7897,8 +7897,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     const cardPad = screen.getByLabelText("vehicle bay ship vitals and ore status");
-    expect(cardPad.classList.contains("ready")).toBe(true);
-    expect(cardPad.textContent).toContain("Surface Pad Ready");
+    expect(cardPad.classList.contains("ready")).toBe(false);
+    expect(cardPad.textContent).toContain("[RUN +SHIP/PLAN]");
     expect(cardPad.textContent).toContain("Fuel 45/80t · Stores 12d · Hold 6/100t");
     expect(cardPad.textContent).toContain("4t Carbon Ore + 2t Metal Ore · Est. ~340cr at Ceres Freeport");
     const retBtn = screen.getByRole("button", { name: /Return → Ceres Freeport/i });

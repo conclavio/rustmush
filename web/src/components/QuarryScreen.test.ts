@@ -429,7 +429,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     r1.unmount();
 
-    // 2. Mined ore recovered into ship hold (1t carbon_ore stowed) with fuel + stores OK -> emerald .stowed + [PRE-FLIGHT OK]
+    // 2. Mined ore recovered into ship hold (1t carbon_ore stowed) with fuel + stores OK -> emerald .stowed + [RUN +SHIP/PLAN]
     focusComposer.mockClear();
     const r2 = render(QuarryScreen, {
       props: {
@@ -455,7 +455,8 @@ describe("QuarryScreen's side pane", () => {
     expect(c2.textContent).toContain("[ORE HOLD READY] Step 6/7");
     expect(c2.classList.contains("stowed")).toBe(true);
     const pfOk = screen.getByLabelText("quarry return preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
     expect(pfOk.textContent).toContain("Fuel 5t");
     expect(screen.queryByRole("button", { name: /Recover Rig/i })).toBeNull();
     screen.getByRole("button", { name: /Return: Ceres Freeport/i }).click();
@@ -562,7 +563,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
     r2.unmount();
 
-    // 3. Stocked at Ceres -> [PRE-FLIGHT OK] & no restock button
+    // 3. Stocked at Ceres -> [RUN +SHIP/PLAN] & no restock button
     render(QuarryScreen, {
       props: {
         app: {
@@ -581,7 +582,8 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const pfOk = screen.getByLabelText("quarry expedition preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
     expect(screen.queryByRole("button", { name: /Restock Provisions/i })).toBeNull();
   });
 

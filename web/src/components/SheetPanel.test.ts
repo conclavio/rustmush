@@ -218,7 +218,7 @@ describe("SheetPanel guided corridor tour summary", () => {
 
     const pfEl = screen.getByLabelText("sheet quest sailing preflight");
     expect(pfEl.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfEl.textContent).toContain("✓ Propellant 12t");
+    expect(pfEl.textContent).toContain("Propellant 12t");
     expect(pfEl.textContent).toContain("✗ Provisions 0d");
     expect(pfEl.textContent).toContain("→ Stickney Yards");
     first.unmount();
@@ -297,13 +297,14 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+market/list");
     s3Empty.unmount();
 
-    // 2. Step 3 with 5t metals stowed -> [PRE-FLIGHT OK] + Plan Stickney Yards (+ship/plan stickney)
+    // 2. Step 3 with 5t metals stowed -> [RUN +SHIP/PLAN] + Plan Stickney Yards (+ship/plan stickney)
     focusComposer.mockClear();
     ownStowage.cargoKg = 5000;
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     const s3Loaded = render(SheetPanel, { props: { app } });
     const pfLoaded = screen.getByLabelText("sheet quest sailing preflight");
-    expect(pfLoaded.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfLoaded.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfLoaded.classList.contains("ready")).toBe(false);
     expect(pfLoaded.textContent).toContain("✓ metals 5/5");
     const sailBtn = screen.getByRole("button", { name: /Next: Plan Stickney Yards \(\+ship\/plan stickney\)/i });
     await fireEvent.click(sailBtn);
@@ -347,7 +348,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(holdSummary0.textContent).toContain("0.0t cargo");
     expect(holdSummary0.textContent).toContain("10t propellant");
     expect(holdSummary0.textContent).toContain("10d provisions");
-    // Premature [PRE-FLIGHT OK] and [?] Ready to turn in here must stay hidden until mined ore is recovered
+    // Premature [RUN +SHIP/PLAN] and [?] Ready to turn in here must stay hidden until mined ore is recovered
     expect(screen.queryByLabelText("sheet quest sailing preflight")).toBeNull();
     expect(screen.queryByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeNull();
     const recBtn = screen.getByRole("button", { name: /Next: Recover Rig \(\+tv\/1 recover go\)/i });
@@ -356,7 +357,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     s6Recover.unmount();
 
-    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [PRE-FLIGHT OK] + [?] Ready to turn in here
+    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [RUN +SHIP/PLAN] + [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
@@ -364,7 +365,8 @@ describe("SheetPanel guided corridor tour summary", () => {
     const holdReady = screen.getByLabelText("sheet quest hold readiness");
     expect(holdReady.textContent).toContain("[ORE HOLD READY]");
     const pfReady = screen.getByLabelText("sheet quest sailing preflight");
-    expect(pfReady.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfReady.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfReady.classList.contains("ready")).toBe(false);
     expect(pfReady.textContent).toContain("→ Ceres Freeport");
     expect(screen.getByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeTruthy();
     s6Ready.unmount();

@@ -1049,10 +1049,8 @@ namespace TacSim.UI
                         {
                             int tankT = Mathf.Max(0, _tradeState.TankTonnes);
                             int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
-                            bool pfOk = tankT > 0 && storesD > 0;
-                            string pfHex = pfOk ? "#55EE99" : "#FFD166";
-                            string pfBadge = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
-                            pfPart = $"  ·  <color={pfHex}><b>{pfBadge}</b> Fuel {tankT}t | Stores {storesD}d</color>";
+                            string pfBadge = TacSimQuestJournal.PreflightTag(tankT > 0 && storesD > 0);
+                            pfPart = $"  ·  <color=#FFD166><b>{pfBadge}</b> Fuel {tankT}t | Stores {storesD}d</color>";
                         }
                         if (planBlocked)
                         {
@@ -1089,7 +1087,7 @@ namespace TacSim.UI
                         }
                         else if (tankT > 0 && storesD > 0)
                         {
-                            extra = $"  ·  <color=#55EE99><b>[PRE-FLIGHT OK]</b> Fuel {tankT}t | Stores {storesD}d</color>";
+                            extra = $"  ·  <color=#FFD166><b>{TacSimQuestJournal.PreflightTag(true)}</b> Fuel {tankT}t | Stores {storesD}d</color>";
                         }
                     }
                     if (TryGetRecommendedQuestSite(out var recSite))

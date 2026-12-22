@@ -33,6 +33,7 @@
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
@@ -245,7 +246,7 @@
   );
   const chartOriginRestock = $derived(
     chartPreflight &&
-      !chartPreflight.ready &&
+      !chartPreflight.stocked &&
       !(app.tacsim?.isAboardShip && chartAshoreBlocked) &&
       app.quests
       ? resolveOriginPortRestockNeed(
@@ -582,8 +583,8 @@
           <span class="muted">— {questMining.questTitle}</span>
         {/if}
         {#if chartPreflight}
-          <span class="qpreflight" class:ok={chartPreflight.ready} aria-label="chart sailing preflight">
-            {#if chartPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if}
+          <span class="qpreflight" aria-label="chart sailing preflight">
+            {preflightTag(chartPreflight.stocked)}
             Fuel {chartPreflight.propellantTonnes}t · Stores {chartPreflight.provisionsDays}d{#if chartPreflight.cargoRequired} · {#if chartPreflight.cargoOk}✓{:else}✗{/if} {chartPreflight.cargoLabel} {chartPreflight.cargoQty}/{chartPreflight.cargoTarget}{/if}
           </span>
         {/if}
@@ -628,7 +629,7 @@
                 Ground Chart ({questMining.recommendedFamily.toUpperCase()})
               </button>
             {/if}
-            {#if chartPreflight && !chartPreflight.ready}
+            {#if chartPreflight && !chartPreflight.stocked}
               {#if !chartPreflight.cargoOk && !chartPreflight.cargoNeedsBuy}
                 <button
                   type="button"
@@ -1335,11 +1336,6 @@
     border: 1px solid rgba(251, 191, 36, 0.55);
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
-  }
-  .qpreflight.ok {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.45);
-    color: #6ee7b7;
   }
   .qarrived-btn {
     background: rgba(16, 94, 62, 0.85);

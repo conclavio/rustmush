@@ -146,8 +146,8 @@ namespace TacSim.UI
             if (q.CanFinishNow) return string.Empty;
             if (hasHold && holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal))
                 return "[ORE HOLD READY]";
-            if (_quests.TryGetQuestPreflightReadinessSummary(q, out _, out bool pfReady))
-                return pfReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
+            if (_quests.TryGetQuestPreflightReadinessSummary(q, out _, out bool pfStocked))
+                return TacSimQuestJournal.PreflightTag(pfStocked);
             if (hasHold && !string.IsNullOrEmpty(holdSummary))
             {
                 if (holdSummary.StartsWith("[HOLD READY]", StringComparison.Ordinal)) return "[HOLD READY]";
@@ -1822,7 +1822,6 @@ namespace TacSim.UI
                                                  e.Title.StartsWith("Complete Quest [?]:", StringComparison.Ordinal) ||
                                                  e.Title.IndexOf("[ORE HOLD READY]", StringComparison.Ordinal) >= 0)) ||
                             (e.Subtitle != null && (e.Subtitle.IndexOf("[ORE HOLD READY]", StringComparison.Ordinal) >= 0 ||
-                                                    e.Subtitle.IndexOf("[PRE-FLIGHT OK]", StringComparison.Ordinal) >= 0 ||
                                                     e.Subtitle.IndexOf("[READY]", StringComparison.Ordinal) >= 0 ||
                                                     e.Subtitle.IndexOf("[HOLD READY]", StringComparison.Ordinal) >= 0)));
                         catColor = isRecover ? "#FF7766" : (isReady ? "#66FFAA" : "#FFDD55");

@@ -60,6 +60,7 @@
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     extractSurfaceMiningPrepActions,
     inferStationPortFromRoomEntry,
     normalizeGoodSlug,
@@ -304,13 +305,13 @@
     if (q.mode !== "ground" && block !== null) return null;
     const propellantTonnes = Math.floor(Math.max(0, liveStowage.propellantKg) / 1000);
     const provisionsDays = Math.max(0, Math.floor(liveStowage.provisionsCrewDays));
-    const ready = propellantTonnes > 0 && provisionsDays > 0;
+    const stocked = propellantTonnes > 0 && provisionsDays > 0;
     const currentPort =
       app.tacsim?.trade?.venueId ||
       app.tacsim?.ambient?.port ||
       app.tacsim?.trade?.hullPort ||
       null;
-    const restockNeed = !ready && !quarryAshoreBlocked
+    const restockNeed = !stocked && !quarryAshoreBlocked
       ? resolveOriginPortRestockNeed(
           app.quests.active,
           app.quests.trackedKey,
@@ -324,7 +325,7 @@
     return {
       propellantTonnes,
       provisionsDays,
-      ready,
+      stocked,
       restockNeed,
       aboardDocked,
     };
@@ -1169,18 +1170,16 @@
           {#if questReturnPreflight}
             <span
               class="qm-preflight"
-              class:ok={questReturnPreflight.ready}
               aria-label="quarry return preflight"
             >
-              · {#if questReturnPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d{#if !questReturnPreflight.ready && app.tacsim?.ambient?.settledPad && questReturnDest}{" "}· Surface pad (no market) — restock at {questReturnDest.portLabel}{/if}
+              · {preflightTag(questReturnPreflight.stocked)} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d{#if !questReturnPreflight.stocked && app.tacsim?.ambient?.settledPad && questReturnDest}{" "}· Surface pad (no market) — restock at {questReturnDest.portLabel}{/if}
             </span>
           {:else if questExpeditionPreflight}
             <span
               class="qm-preflight"
-              class:ok={questExpeditionPreflight.ready}
               aria-label="quarry expedition preflight"
             >
-              · {#if questExpeditionPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questExpeditionPreflight.propellantTonnes}t · Stores {questExpeditionPreflight.provisionsDays}d{#if questExpeditionPreflight.restockNeed}{" "}· {#if questExpeditionPreflight.aboardDocked}Step ashore (+ship/leave) → {questExpeditionPreflight.restockNeed.roomName}{:else}Restock {questExpeditionPreflight.restockNeed.commoditySlug} at {questExpeditionPreflight.restockNeed.roomName}{/if}{:else if !questExpeditionPreflight.ready && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
+              · {preflightTag(questExpeditionPreflight.stocked)} Fuel {questExpeditionPreflight.propellantTonnes}t · Stores {questExpeditionPreflight.provisionsDays}d{#if questExpeditionPreflight.restockNeed}{" "}· {#if questExpeditionPreflight.aboardDocked}Step ashore (+ship/leave) → {questExpeditionPreflight.restockNeed.roomName}{:else}Restock {questExpeditionPreflight.restockNeed.commoditySlug} at {questExpeditionPreflight.restockNeed.roomName}{/if}{:else if !questExpeditionPreflight.stocked && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
             </span>
           {/if}
         </div>
@@ -2535,9 +2534,6 @@
   .qm-preflight {
     color: #fde68a;
     font-weight: 700;
-  }
-  .qm-preflight.ok {
-    color: #6ee7b7;
   }
   .qm-head {
     display: flex;

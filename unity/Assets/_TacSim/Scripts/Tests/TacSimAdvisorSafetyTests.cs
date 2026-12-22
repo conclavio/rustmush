@@ -133,6 +133,83 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TradeRuns_AreQueuedFromNoTab_AndTheSamePortDataQueuesThemWhenSwitchedOn()
+        {
+            foreach (bool on in new[] { false, true })
+            {
+                TacSimFeatureSwitches.SetTradeLoopsForTests(on);
+                var root = new GameObject("AdvisorSafetyRuns");
+                try
+                {
+                    var emitted = new List<string>();
+                    var hud = root.AddComponent<TacSimHudController>();
+                    hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+                    hud.BuildHud();
+                    var trade = BuildTrade();
+                    // Luna has no route to Ceres, and the brief prefers a sale back at Ceres.
+                    trade.SelectedDestinationPort = "luna";
+                    hud.BindTradeState(trade);
+
+                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);
+                    StringAssert.Contains("TOP BIDS", hud.SailingBackhaulSummarySnapshot);
+                    Assert.AreEqual(on, hud.SailingBackhaulSummarySnapshot.Contains("BACKHAUL"));
+                    Assert.AreEqual(on, hud.IsSailingBackhaulButtonVisible);
+                    Assert.AreEqual(on, hud.IsTopBulletinLoopInteractable);
+                    emitted.Clear();
+                    Assert.AreEqual(on, hud.TriggerQueueDestinationBackhaulForTests());
+                    Assert.AreEqual(on, hud.TriggerQueueTopBulletinLoopForTests());
+                    Assert.AreEqual(on, emitted.Exists(c => c.StartsWith("+ship/order")));
+
+                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                    Assert.AreEqual(on, ButtonIsShown(root, "QUEUE LOOP"));
+                    // The run can still be plotted, which lets the server answer about the route.
+                    Assert.IsTrue(hud.TriggerExchangeProfitLoadPlotForTests());
+                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                    emitted.Clear();
+                    Assert.AreEqual(on, hud.TriggerExchangeProfitLoadQueueLoopForTests());
+                    Assert.AreEqual(on, emitted.Exists(c => c.StartsWith("+ship/order ")));
+
+                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                    hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                    Assert.AreEqual(on, ButtonIsShown(root, "LOAD PLAN"));
+                    if (!on) Assert.IsFalse(hud.TriggerBulletinSpreadLoadPlanForTests(0));
+                }
+                finally
+                {
+                    Object.DestroyImmediate(root);
+                }
+            }
+        }
+
+        private static bool ButtonIsShown(GameObject root, string label)
+        {
+            foreach (var b in root.GetComponentsInChildren<Button>(true))
+            {
+                var text = b.GetComponentInChildren<Text>(true);
+                if (text != null && text.text == label && b.gameObject.activeSelf) return true;
+            }
+            return false;
+        }
+
+        [Test]
+        public void DepartureChecks_ClearNothingOnAnyScreen()
+        {
+            Assert.AreEqual("[RUN +SHIP/PLAN]", TacSimQuestJournal.PreflightTag(true));
+            Assert.AreEqual("[CHECK BEFORE UNDOCK]", TacSimQuestJournal.PreflightTag(false));
+            Assert.AreEqual("#FFD166", TacSimQuestJournal.PreflightColorHex("[RUN +SHIP/PLAN] Fuel 80t"));
+            Assert.AreEqual("#55EE99", TacSimQuestJournal.PreflightColorHex("[IN TRANSIT] → Stickney Yards"));
+
+            string runtime = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(ScriptPath("Runtime/UI/TacSimQuestJournal.cs")));
+            var files = System.IO.Directory.GetFiles(runtime, "*.cs", System.IO.SearchOption.AllDirectories);
+            Assert.Greater(files.Length, 50);
+            var clearing = new List<string>();
+            foreach (string file in files)
+                if (Regex.IsMatch(System.IO.File.ReadAllText(file), "PRE-FLIGHT OK|Cleared to Depart|Pad Return Ready", RegexOptions.IgnoreCase))
+                    clearing.Add(System.IO.Path.GetFileName(file));
+            CollectionAssert.IsEmpty(clearing);
+        }
+
+        [Test]
         public void Preflight_PointsAFullySuppliedShipAtShipPlanAndShowsNoGreenCard()
         {
             var root = new GameObject("AdvisorSafetyPreflight");
@@ -209,7 +286,9 @@ namespace TacSim.Tests
             Assert.Greater(seen, 2000);
         }
 
-        private static string ReadScript(string relative)
+        private static string ReadScript(string relative) => System.IO.File.ReadAllText(ScriptPath(relative));
+
+        private static string ScriptPath(string relative)
         {
             string dir = System.IO.Directory.GetCurrentDirectory();
             for (int depth = 0; depth < 6 && !string.IsNullOrEmpty(dir); depth++)
@@ -217,7 +296,7 @@ namespace TacSim.Tests
                 foreach (string assets in new[] { "Assets", System.IO.Path.Combine("unity", "Assets") })
                 {
                     string path = System.IO.Path.Combine(dir, assets, "_TacSim", "Scripts", relative);
-                    if (System.IO.File.Exists(path)) return System.IO.File.ReadAllText(path);
+                    if (System.IO.File.Exists(path)) return path;
                 }
                 dir = System.IO.Directory.GetParent(dir)?.FullName;
             }

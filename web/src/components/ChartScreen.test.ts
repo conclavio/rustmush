@@ -351,7 +351,8 @@ describe("ChartScreen quest destination guidance", () => {
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     const r2 = render(ChartScreen, { props: { app } });
     const pfOk = await screen.findByLabelText("chart sailing preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
     expect(pfOk.textContent).toContain("✓ metals 5/5");
     r2.unmount();
 

@@ -14,6 +14,7 @@
     evaluateQuestStowageReadiness,
     evaluateRefitHoldReadiness,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     extractActiveDestinationPort,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -2700,7 +2701,7 @@
       : null,
   );
   const sailingRestockNeed = $derived(
-    !portAshoreBlocked && sailingPreflight && !sailingPreflight.ready && !questArrivedAtDest
+    !portAshoreBlocked && sailingPreflight && !sailingPreflight.stocked && !questArrivedAtDest
       ? resolveOriginPortRestockNeed(
           app.quests.active,
           app.quests.trackedKey,
@@ -2718,9 +2719,9 @@
     const provisionsDays = Math.max(0, Math.floor(st.provisionsCrewDays));
     const propellantOk = propellantTonnes > 0;
     const provisionsOk = provisionsDays > 0;
-    const ready = propellantOk && provisionsOk;
+    const stocked = propellantOk && provisionsOk;
     const restockNeed =
-      !ready && !portAshoreBlocked
+      !stocked && !portAshoreBlocked
         ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
         : null;
     return {
@@ -2728,7 +2729,7 @@
       provisionsDays,
       propellantOk,
       provisionsOk,
-      ready,
+      stocked,
       restockNeed,
     };
   });
@@ -4972,6 +4973,7 @@
     ),
   );
   const topSailingBulletinLoop = $derived.by(() => {
+    if (!featureSwitches.tradeLoops) return null;
     const spreads = computeBulletinSpreadMatrix({
       marketBulletins: app.tacsim.trade.marketBulletins,
       goodsById: app.tacsim.goodsById,
@@ -5085,15 +5087,18 @@
         })
       : null,
   );
-  const selectedDestBackhaul = $derived(
-    evaluateDestinationBackhaulBrief(
+  const selectedDestBackhaul = $derived.by(() => {
+    const brief = evaluateDestinationBackhaulBrief(
       app.tacsim.selectedDestination,
       currentVenueId,
       trade,
       st,
       app.tacsim.goodsById,
-    ),
-  );
+    );
+    if (!brief || featureSwitches.tradeLoops) return brief;
+    // The bids stand on their own; the run back has no route behind it.
+    return brief.topBids.length > 0 ? { ...brief, bestBackhaul: null } : null;
+  });
   const selectedPlanCmd = $derived(
     formatCorridorPlanCommand(
       "plan",
@@ -5967,27 +5972,29 @@
                   >
                     Plot → {profitableCorridorLoad.destLabel}
                   </button>
-                  <button
-                    type="button"
-                    class="qbtn-gold"
-                    onclick={() => {
-                      const cmds = buildArbitrageLoopCommands({
-                        goodSlug: profitableCorridorLoad.ask.goodId,
-                        quantity: profitableCorridorLoad.qty,
-                        askUnitPriceMinor: profitableCorridorLoad.ask.unitPriceMinor,
-                        destPortId: profitableCorridorLoad.destPortId,
-                        remoteUnitBidMinor: profitableCorridorLoad.remoteUnitBidMinor,
-                      });
-                      // Review B-171: Guard against partial queueing when too few sailing slots remain.
-                      if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
-                      for (const cmd of cmds) onCmd(cmd);
-                      app.tacsim.selectedDestination = profitableCorridorLoad.destPortId;
-                      app.tacsim.activeModal = "sailing";
-                      runQuery("+ship/orders");
-                    }}
-                  >
-                    Queue Full Run
-                  </button>
+                  {#if featureSwitches.tradeLoops}
+                    <button
+                      type="button"
+                      class="qbtn-gold"
+                      onclick={() => {
+                        const cmds = buildArbitrageLoopCommands({
+                          goodSlug: profitableCorridorLoad.ask.goodId,
+                          quantity: profitableCorridorLoad.qty,
+                          askUnitPriceMinor: profitableCorridorLoad.ask.unitPriceMinor,
+                          destPortId: profitableCorridorLoad.destPortId,
+                          remoteUnitBidMinor: profitableCorridorLoad.remoteUnitBidMinor,
+                        });
+                        // Review B-171: Guard against partial queueing when too few sailing slots remain.
+                        if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
+                        for (const cmd of cmds) onCmd(cmd);
+                        app.tacsim.selectedDestination = profitableCorridorLoad.destPortId;
+                        app.tacsim.activeModal = "sailing";
+                        runQuery("+ship/orders");
+                      }}
+                    >
+                      Queue Full Run
+                    </button>
+                  {/if}
                 </div>
               </div>
               {#if bulletinArbitrageOpportunities.length > 1}
@@ -7069,7 +7076,7 @@
                           >
                             Filter Buy
                           </button>
-                          {#if sp.holdLoadQty > 0}
+                          {#if sp.holdLoadQty > 0 && featureSwitches.tradeLoops}
                             <button
                               type="button"
                               class="ghost sm"
@@ -29941,20 +29948,19 @@
               {#if sailingPreflight}
                 <div
                   class="refit-check-strip"
-                  class:ready={sailingPreflight.ready}
                   aria-label="sailing pre-flight readiness"
                 >
                   <span class="qtag">
-                    {sailingPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                    {preflightTag(sailingPreflight.stocked)}
                   </span>
-                  <span class:ok={sailingPreflight.propellantOk}>
+                  <span>
                     {sailingPreflight.propellantOk
-                      ? `✓ Propellant ${sailingPreflight.propellantTonnes} t`
+                      ? `Propellant ${sailingPreflight.propellantTonnes} t`
                       : "✗ Propellant 0 t"}
                   </span>
-                  <span class:ok={sailingPreflight.provisionsOk}>
+                  <span>
                     {sailingPreflight.provisionsOk
-                      ? `✓ Stores ${sailingPreflight.provisionsDays} d`
+                      ? `Stores ${sailingPreflight.provisionsDays} d`
                       : "✗ Stores 0 d"}
                   </span>
                   {#if sailingPreflight.cargoRequired}
@@ -29964,7 +29970,7 @@
                         : `✗ ${sailingPreflight.cargoLabel} ${sailingPreflight.cargoQty}/${sailingPreflight.cargoTarget}`}
                     </span>
                   {/if}
-                  {#if !sailingPreflight.ready}
+                  {#if !sailingPreflight.stocked}
                     {#if !sailingPreflight.cargoOk && !sailingPreflight.cargoNeedsBuy}
                       <span class="muted">
                         · Stow/mine {sailingPreflight.cargoLabel} (+tv/1 recover go or +chart/ground) before undocking
@@ -30044,23 +30050,22 @@
               {#if preExpeditionSailingPreflight}
                 <div
                   class="refit-check-strip"
-                  class:ready={preExpeditionSailingPreflight.ready}
                   aria-label="sailing pre-flight readiness"
                 >
                   <span class="qtag">
-                    {preExpeditionSailingPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                    {preflightTag(preExpeditionSailingPreflight.stocked)}
                   </span>
-                  <span class:ok={preExpeditionSailingPreflight.propellantOk}>
+                  <span>
                     {preExpeditionSailingPreflight.propellantOk
-                      ? `✓ Propellant ${preExpeditionSailingPreflight.propellantTonnes} t`
+                      ? `Propellant ${preExpeditionSailingPreflight.propellantTonnes} t`
                       : "✗ Propellant 0 t"}
                   </span>
-                  <span class:ok={preExpeditionSailingPreflight.provisionsOk}>
+                  <span>
                     {preExpeditionSailingPreflight.provisionsOk
-                      ? `✓ Stores ${preExpeditionSailingPreflight.provisionsDays} d`
+                      ? `Stores ${preExpeditionSailingPreflight.provisionsDays} d`
                       : "✗ Stores 0 d"}
                   </span>
-                  {#if !preExpeditionSailingPreflight.ready}
+                  {#if !preExpeditionSailingPreflight.stocked}
                     {#if preExpeditionSailingPreflight.restockNeed}
                       <span class="muted">
                         · Restock {preExpeditionSailingPreflight.restockNeed.commoditySlug} at {preExpeditionSailingPreflight.restockNeed.roomName}
@@ -31939,7 +31944,7 @@
               )
             : null}
         {@const npcActiveRestock =
-          npcActive && npcActivePreflight && !npcActivePreflight.ready
+          npcActive && npcActivePreflight && !npcActivePreflight.stocked
             ? resolveOriginPortRestockNeed([npcActive], npcActive.key, npcStowage, currentVenueId)
             : null}
         {@const npcNeedsExchangeBuy = Boolean(
@@ -31957,7 +31962,7 @@
         {@const npcReadyToSail = Boolean(
           npcActiveDest &&
             npcActiveDest.portId !== "commons" &&
-            npcActivePreflight?.ready &&
+            npcActivePreflight?.stocked &&
             !npcAtDestPort &&
             !app.tacsim.ambient?.settledPad,
         )}
@@ -32233,9 +32238,7 @@
               class="refit-check-strip"
               class:recover={npcRecoverRig}
               class:ready={!npcRecoverRig &&
-                (npcTurnInUrgent ||
-                  Boolean(npcActiveHold?.ready) ||
-                  Boolean(npcActivePreflight?.ready && !npcActiveHold))}
+                (npcTurnInUrgent || Boolean(npcActiveHold?.ready))}
               role="status"
               aria-label="npc quest status"
             >
@@ -32248,7 +32251,7 @@
               {/if}
               {#if npcActivePreflight && npcActiveDest}
                 <span class="qtag">
-                  {#if npcActivePreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if}
+                  {preflightTag(npcActivePreflight.stocked)}
                 </span>
                 <span>
                   Fuel {npcActivePreflight.propellantTonnes}t · Provisions {npcActivePreflight.provisionsDays}d → {npcActiveDest.portLabel}{#if npcActiveRestock}{" "}· Restock {npcActiveRestock.commoditySlug} at {npcActiveRestock.roomName}{/if}
@@ -32893,8 +32896,7 @@
           <div
             class="quest-banner"
             class:recover={questMiningHoldState === "recover"}
-            class:ready={questMiningHoldState === "stowed" ||
-              Boolean(questMiningHoldState === null && rigDockedPreflight?.ready)}
+            class:ready={questMiningHoldState === "stowed"}
             role="status"
             aria-label="active quest rig bay guidance"
           >
@@ -32904,10 +32906,8 @@
                   [ORE HOLD READY]
                 {:else if questMiningHoldState === "recover"}
                   [RECOVER RIG FIRST]
-                {:else if rigDockedPreflight && !rigDockedPreflight.ready}
-                  [CHECK BEFORE UNDOCK]
-                {:else if rigDockedPreflight?.ready}
-                  [PRE-FLIGHT OK]
+                {:else if rigDockedPreflight}
+                  {preflightTag(rigDockedPreflight.stocked)}
                 {:else}
                   [QUEST]
                 {/if}{questStepTag}
@@ -32972,7 +32972,7 @@
                 >
                   Recover Rig First (+tv/1 recover go)
                 </button>
-              {:else if rigDockedPreflight && !rigDockedPreflight.ready}
+              {:else if rigDockedPreflight && !rigDockedPreflight.stocked}
                 {#if app.tacsim.isAboardShip && !portAshoreBlocked}
                   <button
                     type="button"
@@ -32992,7 +32992,7 @@
                 >
                   Open Exchange
                 </button>
-              {:else if rigDockedPreflight?.ready}
+              {:else if rigDockedPreflight?.stocked}
                 {#if !portSailBlocked}
                   <button
                     type="button"
@@ -33034,27 +33034,26 @@
           {#if questMiningHoldState === null && rigDockedPreflight}
             <div
               class="refit-check-strip"
-              class:ready={rigDockedPreflight.ready}
               aria-label="rig bay pre-flight readiness"
             >
               <span class="qtag">
-                {rigDockedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                {preflightTag(rigDockedPreflight.stocked)}
               </span>
-              <span class:ok={rigDockedPreflight.propellantOk}>
+              <span>
                 {rigDockedPreflight.propellantOk
-                  ? `✓ Propellant ${rigDockedPreflight.propellantTonnes} t`
+                  ? `Propellant ${rigDockedPreflight.propellantTonnes} t`
                   : "✗ Propellant 0 t"}
               </span>
-              <span class:ok={rigDockedPreflight.provisionsOk}>
+              <span>
                 {rigDockedPreflight.provisionsOk
-                  ? `✓ Stores ${rigDockedPreflight.provisionsDays} d`
+                  ? `Stores ${rigDockedPreflight.provisionsDays} d`
                   : "✗ Stores 0 d"}
               </span>
-              {#if !rigDockedPreflight.ready && rigDockedPreflight.restockNeed && !portAshoreBlocked}
+              {#if !rigDockedPreflight.stocked && rigDockedPreflight.restockNeed && !portAshoreBlocked}
                 <span class="muted">
                   · Restock {rigDockedPreflight.restockNeed.commoditySlug} at {rigDockedPreflight.restockNeed.roomName}
                 </span>
-              {:else if rigDockedPreflight.ready}
+              {:else if rigDockedPreflight.stocked}
                 <span class="muted">· Sail to a Ceres landing site before launching rig</span>
               {/if}
             </div>
@@ -33071,7 +33070,7 @@
         {:else if rigVitals}
           <div
             class="coop-charter-card"
-            class:ready={rigVitals.ready}
+            class:ready={rigVitals.ready && !rigVitals.settledPad}
             class:warn={!rigVitals.ready}
             role="status"
             aria-label="vehicle bay ship vitals and ore status"
@@ -33081,7 +33080,7 @@
                 {#if !rigVitals.ready}
                   {rigVitals.settledPad ? "Check Return Supplies" : "Check Supplies"}
                 {:else}
-                  {rigVitals.settledPad ? "Surface Pad Ready" : "Bay Ready"}
+                  {rigVitals.settledPad ? preflightTag(true) : "Bay Ready"}
                 {/if}
               </span>
               <span class="cc-vitals">

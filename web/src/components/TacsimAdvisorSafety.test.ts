@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
-import { QuestsStore } from "$lib/stores/quests.svelte";
+import { QuestsStore, preflightTag } from "$lib/stores/quests.svelte";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
@@ -31,14 +31,14 @@ const quote = (
 });
 
 /** Ceres, Stickney and Luna with quotes that every loop finder turns into a paying loop. */
-function makeApp(): GameApp {
+function makeApp(destination = "stickney"): GameApp {
   return {
     quests: new QuestsStore(),
     tacsim: {
       activeModal: "trade",
       coopSuggestedHull: "Starling",
       activeHullRef: "#99",
-      selectedDestination: "stickney",
+      selectedDestination: destination,
       selectedQtyPreset: 1,
       goodsById: buildFallbackGoodsTable(),
       marketHistoryLines: [],
@@ -76,7 +76,7 @@ function makeApp(): GameApp {
           cargoLines: [],
         },
         asks: [
-          { listingId: 1, goodId: "metals", itemName: "Metals", quantity: 25, unitPriceMinor: 20_000, funded: true },
+          { listingId: 1, side: "ask", goodId: "metals", itemName: "Metals", quantity: 25, unitPriceMinor: 20_000, funded: true },
         ],
         bids: [],
         marketBulletins: {
@@ -159,6 +159,40 @@ describe("trade loops stay hidden until the server sends real routes (B-002)", (
     expect(screen.queryAllByRole("button", { name: LOOP_BUTTONS })).toHaveLength(0);
   });
 
+  it("queues no trade run to a port the lane may not clear, from any tab", async () => {
+    const app = makeApp("luna");
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const RUN_BUTTONS = /Queue Full Run|Load Plan|Queue Top Loop|Backhaul/;
+    // The same goods can still be bought, and the run plotted, which lets the server answer.
+    expect(screen.getByRole("button", { name: /^Plot →/ })).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: RUN_BUTTONS })).toHaveLength(0);
+    await fireEvent.click(screen.getByRole("button", { name: /^Spreads \(/ }));
+    expect(screen.queryAllByRole("button", { name: RUN_BUTTONS })).toHaveLength(0);
+    document.body.innerHTML = "";
+
+    // Luna has no route to Ceres, and the brief prefers a sale back at Ceres.
+    const sailing = makeApp("luna");
+    sailing.tacsim.activeModal = "sailing";
+    render(TacsimPortModals, { props: { app: sailing, onCmd: vi.fn() } });
+    const brief = screen.getByRole("status", { name: "destination market and backhaul brief" });
+    expect(brief.textContent).toContain("Top Bids");
+    expect(brief.textContent).not.toContain("Backhaul");
+    expect(screen.queryAllByRole("button", { name: RUN_BUTTONS })).toHaveLength(0);
+    document.body.innerHTML = "";
+
+    featureSwitches.tradeLoops = true;
+    render(TacsimPortModals, { props: { app: makeApp("luna"), onCmd: vi.fn() } });
+    expect(screen.getByRole("button", { name: "Queue Full Run" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: /^Spreads \(/ }));
+    expect(screen.getAllByRole("button", { name: "Load Plan" }).length).toBeGreaterThan(0);
+    document.body.innerHTML = "";
+    const sailingOn = makeApp("luna");
+    sailingOn.tacsim.activeModal = "sailing";
+    render(TacsimPortModals, { props: { app: sailingOn, onCmd: vi.fn() } });
+    expect(screen.getByRole("button", { name: /^Queue Backhaul/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Queue Top Loop/ })).toBeTruthy();
+  }, 60_000);
+
   it("does not advise a permanent refit against freight it did not price", async () => {
     await openAdvisor();
     const card = screen.getByLabelText("hull variant refit drydock economics");
@@ -175,6 +209,18 @@ describe("the voyage preflight clears nothing (B-027)", () => {
     expect(card.querySelector('[data-tone="ok"]')).toBeNull();
     await fireEvent.click(within(card).getByRole("button", { name: "Plot Departure" }));
     expect(onCmd.mock.calls).toEqual([["+ship/plan stickney"]]);
+  });
+
+  it("clears no departure on any other screen either", () => {
+    expect(preflightTag(true)).toBe("[RUN +SHIP/PLAN]");
+    expect(preflightTag(false)).toBe("[CHECK BEFORE UNDOCK]");
+    const src = resolve(process.cwd(), "src");
+    const files = (readdirSync(src, { recursive: true }) as string[]).filter(
+      (f) => /\.(?:ts|svelte)$/.test(f) && !/\.test\.ts$/.test(f),
+    );
+    expect(files.length).toBeGreaterThan(100);
+    const clearing = files.filter((f) => /PRE-FLIGHT OK|Cleared to Depart/i.test(readFileSync(resolve(src, f), "utf8")));
+    expect(clearing).toEqual([]);
   });
 });
 

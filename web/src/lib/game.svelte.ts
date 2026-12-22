@@ -154,6 +154,7 @@ import {
   QuestsStore,
   type QuestMilestone,
   evaluateSailingPreflightReadiness,
+  preflightTag,
   extractActiveDestinationPort,
   extractActiveSurfaceMiningStatus,
   extractActiveTradeNeed,
@@ -2334,7 +2335,7 @@ export class GameApp {
           extractActiveTradeNeed([aq], aq.key),
           liveStowage,
         );
-        if (pf) return pf.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
+        if (pf) return preflightTag(pf.stocked);
       }
       return hold ? hold.tag : "";
     };
@@ -2347,7 +2348,7 @@ export class GameApp {
       if (tag === "[CHECK BEFORE UNDOCK]" || tag === "[REFIT CHECK]" || tag === "[CLEAR HOLD FIRST]") {
         return "warn";
       }
-      if (ready || tag === "[ORE HOLD READY]" || tag === "[PRE-FLIGHT OK]" || tag === "[READY]" || tag === "[HOLD READY]") {
+      if (ready || tag === "[ORE HOLD READY]" || tag === "[READY]" || tag === "[HOLD READY]") {
         return "ready";
       }
       return "quest";
@@ -2658,7 +2659,7 @@ export class GameApp {
           ? evaluateSailingPreflightReadiness(nextDest, null, liveStowage)
           : null;
       const nextRestock =
-        nextPreflight && !nextPreflight.ready && !paletteAshoreBlocked
+        nextPreflight && !nextPreflight.stocked && !paletteAshoreBlocked
           ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided)
           : null;
       if (this.tacsim.isAboardShip) {
@@ -2709,8 +2710,8 @@ export class GameApp {
       }
       if (nextDest && !palettePlanBlocked) {
         const pfPrefix = nextPreflight
-          ? nextPreflight.ready
-            ? "[PRE-FLIGHT OK] "
+          ? nextPreflight.stocked
+            ? `${preflightTag(true)} `
             : nextRestock
               ? this.tacsim.isAboardShip && !settledPad
                 ? `[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) → ${nextRestock.roomName}] `
@@ -2723,7 +2724,7 @@ export class GameApp {
           command: `+ship/plan ${nextDest.portId}`,
           title: `Sail → ${nextDest.portLabel} [Step ${nextGuided.step}/7]`,
           detail: `${pfPrefix}+ship/plan ${nextDest.portId} — ${nextDest.questTitle}`,
-          tone: nextPreflight ? (nextPreflight.ready ? "ready" : "warn") : undefined,
+          tone: nextPreflight && !nextPreflight.stocked ? "warn" : undefined,
         });
       }
 

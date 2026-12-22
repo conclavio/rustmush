@@ -6,10 +6,11 @@ namespace TacSim.UI
     public static class TacSimFeatureSwitches
     {
         /// <summary>
-        /// The round-trip, triangle and bulletin loop finders and the Loop Autopilot. They pair any
-        /// two ports that have quotes and never see which departures the lane clears, so a queued
-        /// loop can hold partway with cargo aboard (53a B-002). Turn it on once the server sends
-        /// each port's cleared destinations and passage figures (unit CL.7).
+        /// The round-trip, triangle and bulletin loop finders, the Loop Autopilot, and every button
+        /// that queues a whole buy, depart and sell run. They pair any two ports that have quotes
+        /// and never see which departures the lane clears, so a queued run can hold partway with
+        /// cargo aboard (53a B-002). Turn it on once the server sends each port's cleared
+        /// destinations and passage figures (unit CL.7).
         /// </summary>
         public const bool TradeLoopsAsShipped = false;
 

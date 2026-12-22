@@ -7829,7 +7829,7 @@ namespace TacSim.UI
             SailingPreflightSummarySnapshot = hasPreflight ? preflight.FormatInlineSummary() : string.Empty;
 
             bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
-            bool preflightBlocked = !arrivedAtDest && !needsRigRecovery && hasPreflight && !preflight.Ready;
+            bool preflightBlocked = !arrivedAtDest && !needsRigRecovery && hasPreflight && !preflight.Stocked;
             bool missingMinedOreOnly = preflightBlocked &&
                 !preflight.CargoOk &&
                 !preflight.CargoNeedsBuy &&
@@ -8196,7 +8196,7 @@ namespace TacSim.UI
 
         private bool TriggerExchangeProfitLoadQueueLoop(bool includeConsumableFill)
         {
-            if (!_hasExchangeProfitLoadPlan || _boundTradeState == null || _exchangeProfitLoadPlan.Ask == null)
+            if (!TacSimFeatureSwitches.TradeLoops || !_hasExchangeProfitLoadPlan || _boundTradeState == null || _exchangeProfitLoadPlan.Ask == null)
                 return false;
             string destId = !string.IsNullOrEmpty(_exchangeProfitLoadPlan.DestinationPortId)
                 ? _exchangeProfitLoadPlan.DestinationPortId
@@ -9571,6 +9571,8 @@ namespace TacSim.UI
             }
             if (_exchangeProfitLoadBanner != null)
                 _exchangeProfitLoadBanner.SetActive(_hasExchangeProfitLoadPlan);
+            if (_exchangeProfitLoopBtn != null)
+                _exchangeProfitLoopBtn.gameObject.SetActive(TacSimFeatureSwitches.TradeLoops);
 
             if (_listingsViewportRect != null)
             {
@@ -9736,7 +9738,7 @@ namespace TacSim.UI
                         FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr | Net {(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100}cr/d";
 
                     var capturedSp = sp;
-                    bool showLoadPlan = sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0;
+                    bool showLoadPlan = TacSimFeatureSwitches.TradeLoops && sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0;
                     if (slot.LoadPlanButton != null)
                     {
                         slot.LoadPlanButton.gameObject.SetActive(showLoadPlan);
@@ -10567,7 +10569,8 @@ namespace TacSim.UI
             if (_boundTradeState.TryEvaluateDestinationBackhaulBrief(destCode, out var destBrief))
             {
                 _cachedDestBackhaul = destBrief;
-                _hasDestBackhaul = destBrief.HasBackhaul;
+                // The bids stand on their own; the run back has no route behind it.
+                _hasDestBackhaul = TacSimFeatureSwitches.TradeLoops && destBrief.HasBackhaul;
                 var bhSb = new System.Text.StringBuilder(192);
                 if (!string.IsNullOrEmpty(destBrief.TopBidsSummary))
                 {
@@ -10576,7 +10579,7 @@ namespace TacSim.UI
                         MushProtocol.EscapeUnityRichText(destBrief.TopBidsSummary));
                     bhSb.Append($"TOP BIDS ({destBrief.DestPortName}): {destBrief.TopBidsSummary}");
                 }
-                if (destBrief.HasBackhaul)
+                if (_hasDestBackhaul)
                 {
                     sb.AppendFormat("<color=#77FFBB><b>BACKHAUL FROM {0}:</b></color> {1}\n",
                         MushProtocol.EscapeUnityRichText(destBrief.DestPortName.ToUpperInvariant()),
@@ -10731,7 +10734,9 @@ namespace TacSim.UI
             _hasTopSailingLoop = false;
             if (_sailingTopLoopBtn != null)
             {
-                var spreads = _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true);
+                var spreads = TacSimFeatureSwitches.TradeLoops
+                    ? _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true)
+                    : new List<TacSimTradeAndShipState.BulletinCommoditySpreadRow>();
                 for (int i = 0; i < spreads.Count; i++)
                 {
                     if (spreads[i].HoldLoadQty > 0 && spreads[i].EstLoadProfitMinor > 0)
