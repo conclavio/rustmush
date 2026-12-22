@@ -105,7 +105,7 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 
 **What it lacks today.** The code for these exists in the `*Model.cs` files, but no control in the window
 reaches it:
-- Heal All, the full repair tools for one kind of pack, and the release reports;
+- Heal All, the mend for a quest pack, and the release reports;
 - the pack cloner and the global search;
 - the quest, cast, arena, region and mind wizards (the corridor and encounter wizards are off on both
   clients, because the server refuses what they make);

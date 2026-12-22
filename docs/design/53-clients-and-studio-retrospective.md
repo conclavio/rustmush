@@ -892,6 +892,13 @@ design: they add routes to the lane, raise payload ceilings on five terrain vehi
 spacecraft drives, drop shared lore tags from the casts, and invent speech styles. The corridor healer's
 new routes are ones the loader refuses.
 
+Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain and
+region packs were withdrawn on both clients. Heal All now changes only what the loader refuses, or a pin that is
+out of date. The web shows each change, asks, and can undo it. A test runs every healer that is left over
+every shipped file. It finds no change, except in `space/fits.json`, whose heal belongs to
+the ship tools and still drops five fits. The heals of the gun, ship and station tools are a separate change.
+The audits of these packs show no letter.
+
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.
 
