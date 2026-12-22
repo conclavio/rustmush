@@ -18,9 +18,11 @@
     figures,
     History,
     loadDraft,
+    loadSubmissions,
     models,
     rename,
     saveDraft,
+    saveSubmission,
     sections,
     sensorComponents,
     sensors,
@@ -40,6 +42,7 @@
     weaponComponents,
     weapons,
     type Json,
+    type Submission,
   } from "$lib/designer/unit-designer";
   import { UnitDesignRpc } from "$lib/designer/rpc";
   import {
@@ -271,20 +274,34 @@
     prBusy = true;
     prError = "";
     prStatus = "";
-    const payload = buildDesignPrRequest(draft, checkedPack, {
-      branchSlug: prBranchSlug,
-      title: prTitle,
-      body: prBody,
-      baseBranch: prBaseBranch,
-      dryRun,
-    });
-    const res = await submitPrFn(prToken, payload);
+    const [design, pack] = [draft, checkedPack];
+    const requestOver = (baseline?: Submission) =>
+      buildDesignPrRequest(design, pack, {
+        branchSlug: prBranchSlug,
+        title: prTitle,
+        body: prBody,
+        baseBranch: prBaseBranch,
+        dryRun,
+        baseline,
+      });
+    // Any earlier submission may be the merged one, so each is offered until the server takes it.
+    const [newest, ...older] = loadSubmissions(storage, buildDesignPrSummary(design, pack).rulesPath);
+    let payload = requestOver(newest);
+    let res = await submitPrFn(prToken, payload);
+    for (const baseline of older) {
+      if (res.ok || !res.conflict) break;
+      payload = requestOver(baseline);
+      res = await submitPrFn(prToken, payload);
+    }
     prBusy = false;
     if (!res.ok) {
-      prError = res.error;
+      prError = res.conflict
+        ? `${res.error} The designer cannot load the text on ${prBaseBranch || "main"}: revise this design in the Content Studio (Ships & Units, Looks & Dolls), or give it another name here.`
+        : res.error;
       prResponse = null;
       return;
     }
+    if (!dryRun) saveSubmission(storage, payload.files);
     prResponse = res.data;
     prStatus = dryRun
       ? `Dry-run validated ${res.data.files_changed.length} file(s) against ${res.data.base_branch}.`

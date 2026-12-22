@@ -433,6 +433,40 @@ export function loadDraft(storage: Pick<Storage, "getItem"> | null): Draft | nul
   }
 }
 
+/** The files of one pull request sent from here: each path and its text. */
+export type Submission = Record<string, string>;
+
+const SUBMISSIONS_KEY = "mush.unitDesigner.submissions";
+const MAX_SUBMISSIONS = 24;
+
+/**
+ * The pull requests sent from this browser that held `path`, newest first. A revision needs the text
+ * that the base branch has now, and the designer reads none from the server: these are the texts its
+ * author has seen there. Which of them is merged only the server can tell.
+ */
+export function loadSubmissions(storage: Pick<Storage, "getItem"> | null, path: string): Submission[] {
+  try {
+    const all = JSON.parse(storage?.getItem(SUBMISSIONS_KEY) ?? "[]") as Submission[];
+    return Array.isArray(all) ? all.filter((s) => typeof s?.[path] === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remember a pull request for {@link loadSubmissions}; storage that refuses is ignored. */
+export function saveSubmission(
+  storage: Pick<Storage, "getItem" | "setItem"> | null,
+  files: ReadonlyArray<{ path: string; content: string }>,
+): void {
+  try {
+    const all = JSON.parse(storage?.getItem(SUBMISSIONS_KEY) ?? "[]") as unknown;
+    const next = [Object.fromEntries(files.map((f) => [f.path, f.content])), ...(Array.isArray(all) ? all : [])];
+    storage?.setItem(SUBMISSIONS_KEY, JSON.stringify(next.slice(0, MAX_SUBMISSIONS)));
+  } catch {
+    // Without it a later revision is refused with a message, not written over the merged one.
+  }
+}
+
 /** One exported file. */
 export interface ExportFile {
   /** Where it goes in the tree. */
@@ -536,6 +570,8 @@ export function buildDesignPrRequest(
     body?: string;
     baseBranch?: string;
     dryRun: boolean;
+    /** What the base branch is expected to hold for each path, from {@link loadSubmissions}. */
+    baseline?: Submission;
   },
 ): SubmitContentPrRequest {
   const summary = buildDesignPrSummary(d, pack);
@@ -545,6 +581,9 @@ export function buildDesignPrRequest(
     body: opts.body?.trim() || summary.defaultBody,
     base_branch: opts.baseBranch?.trim() || "main",
     dry_run: opts.dryRun,
-    files: summary.files,
+    files: summary.files.map((f) => {
+      const baseline = opts.baseline?.[f.path];
+      return baseline === undefined ? f : { ...f, baseline_content: baseline };
+    }),
   };
 }

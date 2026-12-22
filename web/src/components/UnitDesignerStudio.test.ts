@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it } from "vitest";
+import type { SubmitContentPrRequest } from "$lib/content/workspace-pr";
 import type { GameApp } from "$lib/game.svelte";
 import UnitDesignerStudio from "./UnitDesignerStudio.svelte";
 
@@ -183,5 +184,57 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     expect(
       screen.getByRole("link", { name: "https://github.com/conclavio/rustmush/pull/9999" }),
     ).toBeTruthy();
+  });
+
+  it("53a B-044: revises a merged design from the text it submitted, and says when it cannot", async () => {
+    localStorage.clear();
+    const pack = { manifest: { id: "tacsim.pack.new_design" }, entries: { note: "first" } };
+    const { app } = fakeApp({ status: "checked", refusals: [], pack });
+    // A server that holds the submitted files to its base branch, as /api/content-studio/pr does.
+    const base = new Map<string, string>();
+    let pullRequest: Array<{ path: string; content: string }> = [];
+    const submitPrFn = async (_token: string, payload: SubmitContentPrRequest) => {
+      const stale = payload.files.find((f) => base.has(f.path) && base.get(f.path) !== f.baseline_content);
+      if (stale) return { ok: false as const, error: `Refused: ${stale.path} changed.`, conflict: true };
+      if (!payload.dry_run) pullRequest = payload.files;
+      return {
+        ok: true as const,
+        data: {
+          ok: true, dry_run: payload.dry_run, branch: "content-studio/x", base_branch: "main", base_sha: "abc",
+          commit_sha: null, files_changed: payload.files.map((f) => f.path), diff: "", diff_truncated: false,
+          pushed: false, pr_url: null, next_command: "",
+        },
+      };
+    };
+    const merge = (): void => pullRequest.forEach((f) => base.set(f.path, f.content));
+    const settle = async (): Promise<void> => {
+      await tick();
+      await new Promise((r) => setTimeout(r, 0));
+      await tick();
+    };
+    const submit = async (note: string): Promise<void> => {
+      pack.entries.note = note;
+      await fireEvent.click(screen.getByRole("button", { name: "Check on server" }));
+      await settle();
+      await fireEvent.click(screen.getByRole("button", { name: "Create Branch & Open PR" }));
+      await settle();
+    };
+    render(UnitDesignerStudio, { props: { app, submitPrFn } });
+    await fireEvent.click(screen.getByRole("button", { name: "Check on server" }));
+    await settle();
+    await fireEvent.click(screen.getByRole("button", { name: "Source-Tree PR" }));
+    await submit("first");
+    merge();
+    // The second is not merged when the third is sent, so the base still has the first.
+    await submit("second");
+    await submit("third");
+    expect(pullRequest[0]!.content).toContain("third");
+    expect(screen.queryByText(/Refused/)).toBeNull();
+
+    merge();
+    base.set(pullRequest[0]!.path, "edited in the Content Studio");
+    await submit("fourth");
+    expect(pullRequest[0]!.content).toContain("third");
+    expect(screen.getByText(/Refused.*revise this design in the Content Studio/)).toBeTruthy();
   });
 });
