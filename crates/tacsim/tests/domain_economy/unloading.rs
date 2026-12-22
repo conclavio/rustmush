@@ -1436,6 +1436,15 @@ fn sm8_recover_files_the_unload_and_the_hopper_empties() {
         .replace("{name}", HULL)
         .replace("{hopper}", "empty");
     assert_eq!(count(&heard, &unloaded), 1, "{heard}\nwanted: {unloaded}");
+    // Doc 53 Q-53-11: what the pilot mined cost nothing; the ten aboard before it are not theirs.
+    let _ = fire(&mut rig);
+    let cost_of = |held: u64| {
+        let store = crate::driving_rig::store(&rig.tw);
+        tacsim::port::bulletin::resolve_cost_basis(store, pilot, Some(hold.0), "metal_ore", held)
+    };
+    assert_eq!(cost_of(t).cost_source, "mined");
+    assert_eq!(cost_of(t).total_cost_minor, Some(0));
+    assert_eq!(cost_of(t + 10).cost_source, "unknown");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
     assert!(!plan.contains("hopper holds"), "{plan}");
     no_refused_writes(&rig.tw);

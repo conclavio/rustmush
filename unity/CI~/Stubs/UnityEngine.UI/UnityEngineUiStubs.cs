@@ -129,6 +129,7 @@ namespace UnityEngine
             public enum LineType { SingleLine, MultiLineSubmit, MultiLineNewline }
             private string _text = string.Empty;
             private bool _isFocused;
+            protected override void OnGone() => _text = string.Empty;
             public string text
             {
                 get => _text;
@@ -225,6 +226,7 @@ namespace UnityEngine
             public Scrollbar verticalScrollbar { get; set; }
             public ScrollbarVisibility verticalScrollbarVisibility { get; set; }
             public float verticalScrollbarSpacing { get; set; }
+            public UnityEvent<Vector2> onValueChanged { get; } = new UnityEvent<Vector2>();
         }
 
         public class Mask : EventSystems.UIBehaviour { public bool showMaskGraphic { get; set; } }

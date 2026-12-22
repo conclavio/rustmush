@@ -8,6 +8,8 @@ import type { CatalogData } from "./store";
 export const RAMP_REACH_CELLS = 4;
 // Matches `crates/tacsim/src/minds/bulk/scenarios.rs:273-280`: non-empty red/blue deployments must have 6 cells.
 export const PROVING_DEPLOYMENT_CELLS = 6;
+// The runtime takes exactly these three (`minds/bulk/scenarios.rs`, `validate_scenarios_json`).
+export const PROVING_SCENARIO_NAMES = ["duel", "muster", "hold"] as const;
 
 export interface RaiderUnitDraft {
   unit: string;
@@ -65,6 +67,12 @@ export interface ProvingScenariosReport {
   warnings: string[];
 }
 
+/** A pin against the doctrine's text: "unchecked" when the text is not here to hash. */
+export type PicketDigestState = "match" | "stale" | "unchecked" | "malformed";
+
+/** Doctrine texts by name: `minds/<name>.rhai` as the workspace holds it. */
+export type DoctrineSources = Readonly<Record<string, string>>;
+
 export interface PicketActorSummary {
   key: "corvette" | "raider" | "interdictor";
   commander: string;
@@ -74,7 +82,7 @@ export interface PicketActorSummary {
   overlay: string;
   doctrine: string;
   doctrineSha256: string;
-  digestValid: boolean;
+  digestState: PicketDigestState;
   posM: [number, number, number];
   velMmps: [number, number, number];
   speedMs: number;
@@ -91,7 +99,7 @@ export interface PicketCastReport {
   actors: PicketActorSummary[];
   droneDoctrine: string;
   droneSha256: string;
-  droneDigestValid: boolean;
+  droneDigestState: PicketDigestState;
   intercept: PicketInterceptMetrics | null;
   interdictorIntercept: PicketInterceptMetrics | null;
   warnings: string[];
@@ -275,7 +283,30 @@ function nextUniqueEncounterKey(existing: Iterable<string>, base: string): strin
   return `${first}_${n}`;
 }
 
-/** Duplicate a frontier raider party with a collision-free ID. */
+/** The server's limit on an organization's name, in UTF-8 bytes (`field/raiders.rs`). */
+const MAX_ORGANIZATION_BYTES = 40;
+
+function utf8Length(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/** The server takes an organization once in the table: the name as asked, or with a number. */
+function uniqueOrganization(existing: Iterable<string>, desired: string): string {
+  const seen = new Set(existing);
+  if (!seen.has(desired)) return desired;
+  const chars = Array.from(desired);
+  for (let n = 2; ; n += 1) {
+    while (utf8Length(`${chars.join("")} ${n}`) > MAX_ORGANIZATION_BYTES) chars.pop();
+    const name = `${chars.join("").trimEnd()} ${n}`;
+    if (!seen.has(name)) return name;
+  }
+}
+
+function organizationsOf(list: readonly unknown[]): string[] {
+  return list.flatMap((r) => (isRecord(r) && typeof r.organization === "string" ? [r.organization] : []));
+}
+
+/** Duplicate a frontier raider party with an ID and an organization of its own. */
 export function duplicateRaiderParty(
   doc: JsonValue,
   partyIndex: number,
@@ -296,6 +327,9 @@ export function duplicateRaiderParty(
   copy.id = newId;
   if (typeof copy.label === "string" && copy.label.trim().length > 0) {
     copy.label = `${copy.label.trim()} (Copy)`;
+  }
+  if (typeof copy.organization === "string") {
+    copy.organization = uniqueOrganization(organizationsOf(list), copy.organization);
   }
   list.splice(partyIndex + 1, 0, copy);
   return { doc: clone as JsonValue, partyIndex: partyIndex + 1, partyId: newId };
@@ -432,65 +466,43 @@ export function updateScenarioSpawnCell(
   return clone as JsonValue;
 }
 
-/** Update top-level metadata (`name`, `mode`) on a proving ground scenario. */
-export function updateProvingScenarioMeta(
+/**
+ * Set a proving scenario's mode. The server fixes the set and its names (`PROVING_SCENARIO_NAMES`),
+ * so nothing here adds, renames or removes one.
+ */
+export function updateProvingScenarioMode(
   doc: JsonValue,
   scenarioIndex: number,
-  patch: { name?: string; mode?: "skirmish" | "hold" },
+  mode: "skirmish" | "hold",
 ): JsonValue {
   if (!isRecord(doc) || !Array.isArray(doc.scenarios)) return doc;
-  if (scenarioIndex < 0 || scenarioIndex >= doc.scenarios.length) return doc;
+  if (!isRecord(doc.scenarios[scenarioIndex])) return doc;
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const sc = (clone.scenarios as Array<Record<string, unknown>>)[scenarioIndex];
-  if (!isRecord(sc)) return doc;
-  if (patch.name !== undefined) sc.name = patch.name;
-  if (patch.mode === "skirmish" || patch.mode === "hold") sc.mode = patch.mode;
+  (clone.scenarios as Array<Record<string, unknown>>)[scenarioIndex]!.mode = mode;
   return clone as JsonValue;
 }
 
-/** Duplicate a proving ground scenario with a collision-free name. */
-export function duplicateProvingScenario(
-  doc: JsonValue,
-  scenarioIndex: number,
-): { doc: JsonValue; scenarioIndex: number; scenarioName: string } {
-  if (!isRecord(doc) || !Array.isArray(doc.scenarios)) {
-    return { doc, scenarioIndex: -1, scenarioName: "" };
-  }
-  const rawList = doc.scenarios as Array<Record<string, unknown>>;
-  if (scenarioIndex < 0 || scenarioIndex >= rawList.length) {
-    return { doc, scenarioIndex: -1, scenarioName: "" };
-  }
-  const existingNames = rawList.map((s, i) => String(isRecord(s) ? (s.name ?? `scenario_${i}`) : `scenario_${i}`));
-  const src = isRecord(rawList[scenarioIndex]) ? rawList[scenarioIndex] : {};
-  const newName = nextUniqueEncounterKey(existingNames, String(src.name ?? `scenario_${scenarioIndex}`));
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const list = clone.scenarios as Array<Record<string, unknown>>;
-  const copy = JSON.parse(JSON.stringify(list[scenarioIndex])) as Record<string, unknown>;
-  copy.name = newName;
-  list.splice(scenarioIndex + 1, 0, copy);
-  return { doc: clone as JsonValue, scenarioIndex: scenarioIndex + 1, scenarioName: newName };
+/** What a pin says about the doctrine's text: the server compares the two at Check. */
+export function picketDigestState(
+  doctrine: string,
+  sha256: string,
+  doctrineSources?: DoctrineSources,
+): PicketDigestState {
+  if (!HEX64_RE.test(sha256)) return "malformed";
+  const source = doctrineSources?.[doctrine];
+  if (typeof source !== "string") return "unchecked";
+  return sha256HexUtf8(source) === sha256 ? "match" : "stale";
 }
 
-/** Remove a proving ground scenario (preserves at least 1 scenario). */
-export function removeProvingScenario(
-  doc: JsonValue,
-  scenarioIndex: number,
-): { doc: JsonValue; removed: boolean; nextIndex: number } {
-  if (!isRecord(doc) || !Array.isArray(doc.scenarios)) {
-    return { doc, removed: false, nextIndex: 0 };
+/** The doctrine texts among a workspace's documents, by doctrine name. */
+export function doctrineSourcesOf(docs: Iterable<JsonValue | null>): Record<string, string> {
+  const sources: Record<string, string> = {};
+  for (const doc of docs) {
+    if (!isRecord(doc) || doc.kind !== "mind_script" || typeof doc.source !== "string") continue;
+    const name = /^minds\/(.+)\.rhai$/.exec(String(doc.repo_path ?? ""))?.[1];
+    if (name) sources[name] = doc.source;
   }
-  const rawList = doc.scenarios;
-  if (rawList.length <= 1 || scenarioIndex < 0 || scenarioIndex >= rawList.length) {
-    return { doc, removed: false, nextIndex: Math.max(0, Math.min(scenarioIndex, rawList.length - 1)) };
-  }
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const list = clone.scenarios as unknown[];
-  list.splice(scenarioIndex, 1);
-  return {
-    doc: clone as JsonValue,
-    removed: true,
-    nextIndex: Math.min(scenarioIndex, list.length - 1),
-  };
+  return sources;
 }
 
 function computePairIntercept(
@@ -520,14 +532,17 @@ function computePairIntercept(
   };
 }
 
-/** Analyze `space/picket_cast.json`, validating 64-hex doctrine digests and computing orbital closest approach. */
-export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
+/** Analyze `space/picket_cast.json`: each doctrine pin's state and the orbital closest approach. */
+export function analyzePicketCast(
+  doc: JsonValue | null,
+  doctrineSources?: DoctrineSources,
+): PicketCastReport {
   if (!isRecord(doc)) {
     return {
       actors: [],
       droneDoctrine: "",
       droneSha256: "",
-      droneDigestValid: false,
+      droneDigestState: "malformed",
       intercept: null,
       interdictorIntercept: null,
       warnings: ["Document is not a JSON object."],
@@ -541,8 +556,8 @@ export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
     const posM = readTriple(raw.pos_m);
     const velMmps = readTriple(raw.vel_mmps);
     const sha = String(raw.doctrine_sha256 ?? "");
-    const digestValid = HEX64_RE.test(sha);
-    if (!digestValid) {
+    const digestState = picketDigestState(String(raw.doctrine ?? ""), sha, doctrineSources);
+    if (digestState === "malformed") {
       warnings.push(`${key}: doctrine_sha256 is not 64 lowercase hex characters.`);
     }
     const speedMs = Math.round(
@@ -557,7 +572,7 @@ export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
       overlay: String(raw.overlay ?? ""),
       doctrine: String(raw.doctrine ?? ""),
       doctrineSha256: sha,
-      digestValid,
+      digestState,
       posM,
       velMmps,
       speedMs,
@@ -567,8 +582,8 @@ export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
   const drone = isRecord(doc.drone) ? doc.drone : {};
   const droneDoctrine = String(drone.doctrine ?? "");
   const droneSha256 = String(drone.doctrine_sha256 ?? "");
-  const droneDigestValid = HEX64_RE.test(droneSha256);
-  if (!droneDigestValid) {
+  const droneDigestState = picketDigestState(droneDoctrine, droneSha256, doctrineSources);
+  if (droneDigestState === "malformed") {
     warnings.push("drone: doctrine_sha256 is not 64 lowercase hex characters.");
   }
 
@@ -583,14 +598,17 @@ export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
     actors,
     droneDoctrine,
     droneSha256,
-    droneDigestValid,
+    droneDigestState,
     intercept,
     interdictorIntercept,
     warnings,
   };
 }
 
-/** Update fields on a space picket actor inside `space/picket_cast.json`. */
+/**
+ * Update fields on a space picket actor inside `space/picket_cast.json`. A new doctrine takes the
+ * digest of its text when `doctrineSources` has it.
+ */
 export function updatePicketActor(
   doc: JsonValue,
   actorKey: "corvette" | "raider" | "interdictor",
@@ -604,22 +622,30 @@ export function updatePicketActor(
     pos_m: [number, number, number];
     vel_mmps: [number, number, number];
   }>,
+  doctrineSources?: DoctrineSources,
 ): JsonValue {
   if (!isRecord(doc) || !isRecord(doc[actorKey])) return doc;
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const actor = clone[actorKey] as Record<string, unknown>;
   Object.assign(actor, patch);
+  const source = patch.doctrine === undefined ? undefined : doctrineSources?.[patch.doctrine];
+  if (typeof source === "string") actor.doctrine_sha256 = sha256HexUtf8(source);
   return clone as JsonValue;
 }
 
 export type EncounterAuditFindingCode =
   | "INVALID_RAIDER_SCHEMA"
   | "DUPLICATE_RAIDER_ID"
+  | "MISSING_RAIDER_NAME"
+  | "LONG_RAIDER_ORGANIZATION"
+  | "DUPLICATE_RAIDER_ORGANIZATION"
+  | "INVALID_HEADING"
   | "UNKNOWN_RAIDER_SITE"
   | "UNKNOWN_CARRIER_UNIT"
   | "UNKNOWN_RAIDER_UNIT"
   | "RAMP_OUT_OF_REACH"
   | "INVALID_RESOLVE"
+  | "INVALID_THREAT"
   | "THREAT_EXCEEDS_HULLS"
   | "INVALID_COOLDOWN"
   | "INVALID_DIRECTOR_THRESHOLD"
@@ -627,9 +653,7 @@ export type EncounterAuditFindingCode =
   | "INVALID_SCENARIOS_FORMAT"
   | "MISSING_GROUND_ARENA"
   | "MISSING_CHASSIS_TIER"
-  | "NO_SCENARIOS"
-  | "EMPTY_SCENARIO_NAME"
-  | "DUPLICATE_SCENARIO_NAME"
+  | "INVALID_SCENARIO_SET"
   | "INVALID_SCENARIO_MODE"
   | "UNKNOWN_CHASSIS_UNIT"
   | "ASYMMETRIC_SPAWN_COUNT"
@@ -682,8 +706,35 @@ export function auditRaidersEncounter(
     });
   }
 
+  const rawParties = isRecord(doc) && Array.isArray(doc.raiders) ? doc.raiders : [];
   const seenIds = new Set<string>();
+  const seenOrganizations = new Set<string>();
   for (const p of report.parties) {
+    if (![p.leader, p.label, p.organization].every((name) => name.trim())) {
+      findings.push({
+        severity: "error",
+        code: "MISSING_RAIDER_NAME",
+        subject: p.id,
+        message: `Raider "${p.id}" must name its leader, itself and its organization.`,
+      });
+    }
+    if (utf8Length(p.organization) > MAX_ORGANIZATION_BYTES) {
+      findings.push({
+        severity: "error",
+        code: "LONG_RAIDER_ORGANIZATION",
+        subject: p.id,
+        message: `Raider "${p.id}" organization is longer than ${MAX_ORGANIZATION_BYTES} bytes.`,
+      });
+    }
+    if (p.organization.trim() && seenOrganizations.has(p.organization)) {
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_RAIDER_ORGANIZATION",
+        subject: p.id,
+        message: `Raider "${p.id}" has the organization of another raider, "${p.organization}".`,
+      });
+    }
+    seenOrganizations.add(p.organization);
     if (seenIds.has(p.id)) {
       findings.push({
         severity: "error",
@@ -730,6 +781,14 @@ export function auditRaidersEncounter(
         message: `Raider "${p.label}" ramp is ${p.rampChebyshevDist} cells from carrier (must be 1..=${RAMP_REACH_CELLS}).`,
       });
     }
+    if ([p.carrierHeadingMdeg, ...p.units.map((u) => u.headingMdeg)].some((h) => !headingOnTurn(h))) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_HEADING",
+        subject: p.id,
+        message: `Raider "${p.id}" has a heading outside 0..=359999 millidegrees.`,
+      });
+    }
     if (p.resolvePermille < 0 || p.resolvePermille > 1000) {
       findings.push({
         severity: "error",
@@ -759,36 +818,57 @@ export function auditRaidersEncounter(
         message: `Raider "${p.label}" fields ${p.units.length} hulls (must be 1..=22).`,
       });
     }
-    if (p.director.threat > Math.max(1, p.units.length) || p.director.threat <= 0) {
+    // A raider with no director is run by staff only, so it has no schedule to check.
+    const raw = rawParties[p.index];
+    if (!isRecord(raw) || !isRecord(raw.director)) continue;
+    if (p.director.threat < 1) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_THREAT",
+        subject: p.id,
+        message: `Raider "${p.id}" director must send at least one hull (threat ${p.director.threat}).`,
+      });
+    } else if (p.director.threat > Math.max(1, p.units.length)) {
       findings.push({
         severity: "warning",
         code: "THREAT_EXCEEDS_HULLS",
         subject: p.id,
-        message: `Raider "${p.label}" director threat (${p.director.threat}) must lie within 1..=${Math.max(1, p.units.length)}.`,
+        message: `Raider "${p.id}" director threat (${p.director.threat}) is more than its ${p.units.length} hull(s).`,
       });
     }
-    if (p.director.cooldownIcS <= 0) {
+    if (p.director.cooldownIcS < 0) {
       findings.push({
-        severity: "warning",
+        severity: "error",
         code: "INVALID_COOLDOWN",
         subject: p.id,
-        message: `Raider "${p.label}" director cooldown_ic_s (${p.director.cooldownIcS}) must be positive.`,
+        message: `Raider "${p.id}" director cooldown_ic_s (${p.director.cooldownIcS}) must not be negative.`,
       });
     }
-    if (p.director.presenceFlights <= 0 || p.director.oreKg < 0) {
+    if (p.director.presenceFlights < 0 || p.director.oreKg < 0) {
       findings.push({
-        severity: "warning",
+        severity: "error",
         code: "INVALID_DIRECTOR_THRESHOLD",
         subject: p.id,
-        message: `Raider "${p.label}" director thresholds (presence_flights=${p.director.presenceFlights}, ore_kg=${p.director.oreKg}) are out of range.`,
+        message: `Raider "${p.id}" director thresholds (presence_flights=${p.director.presenceFlights}, ore_kg=${p.director.oreKg}) must not be negative.`,
       });
     }
   }
   return finalizeEncounterAudit(findings);
 }
 
-/** 1-click normalizer snapping out-of-reach raider ramps, Schema 5 resolve bounds, carrier/unit headings, threat caps, and cooldowns. */
-export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
+function headingOnTurn(mdeg: number): boolean {
+  return mdeg >= 0 && mdeg < 360000;
+}
+
+function wrapHeading(mdeg: number): number {
+  return ((Math.round(mdeg || 0) % 360000) + 360000) % 360000;
+}
+
+/**
+ * Repair the raider fields that the server refuses and that have one plain answer. What it takes, and
+ * what only the author can decide (names, hulls, units, sites), stays as it is.
+ */
+export function repairRaidersEncounter(doc: JsonValue | null): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc) || !Array.isArray(doc.raiders)) return { doc, fixedCount: 0 };
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const raiders = next.raiders as Array<Record<string, unknown>>;
@@ -800,6 +880,7 @@ export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedC
   }
 
   const seenIds = new Set<string>();
+  const seenOrganizations = new Set<string>();
   for (let i = 0; i < raiders.length; i++) {
     const r = raiders[i];
     if (!isRecord(r)) continue;
@@ -815,59 +896,54 @@ export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedC
     }
     seenIds.add(uniqueId);
 
-    const carrier = isRecord(r.carrier) ? r.carrier : {};
-    r.carrier = carrier;
-    const cCell = readPair(carrier.cell, [20, 0]);
-    const rCell = readPair(carrier.ramp, [cCell[0] + 3, cCell[1]]);
-    const dist = Math.max(Math.abs(rCell[0] - cCell[0]), Math.abs(rCell[1] - cCell[1]));
-    if (dist < 1 || dist > RAMP_REACH_CELLS) {
-      carrier.ramp = [cCell[0] + 3, cCell[1]];
-      fixedCount++;
-    }
-    const cHdg = Number(carrier.heading_mdeg ?? 0);
-    if (!Number.isFinite(cHdg) || cHdg < 0 || cHdg >= 360000) {
-      carrier.heading_mdeg = ((Math.round(cHdg || 0) % 360000) + 360000) % 360000;
-      fixedCount++;
-    }
-    const rawRes = Number(r.resolve_permille ?? 500);
-    if (!Number.isFinite(rawRes) || rawRes < 0 || rawRes > 1000) {
-      r.resolve_permille = Math.max(0, Math.min(1000, Math.round(rawRes || 500)));
-      fixedCount++;
-    }
-    const units = Array.isArray(r.units) ? (r.units as Array<Record<string, unknown>>) : [];
-    const hullCount = Math.max(1, units.length);
-    const dir = isRecord(r.director) ? r.director : {};
-    r.director = dir;
-    const threat = Number(dir.threat ?? hullCount);
-    if (!Number.isFinite(threat) || threat <= 0 || threat > hullCount) {
-      dir.threat = hullCount;
-      fixedCount++;
-    }
-    const cd = Number(dir.cooldown_ic_s ?? 43200);
-    if (!Number.isFinite(cd) || cd <= 0) {
-      dir.cooldown_ic_s = 43200;
-      fixedCount++;
-    }
-    const pf = Number(dir.presence_flights ?? 3);
-    if (!Number.isFinite(pf) || pf <= 0) {
-      dir.presence_flights = 3;
-      fixedCount++;
-    }
-    const oreKg = Number(dir.ore_kg ?? 1000);
-    if (!Number.isFinite(oreKg) || oreKg < 0) {
-      dir.ore_kg = 1000;
-      fixedCount++;
-    }
-    for (const u of units) {
-      if (!isRecord(u)) continue;
-      const hdg = Number(u.heading_mdeg ?? 0);
-      if (!Number.isFinite(hdg) || hdg < 0 || hdg >= 360000) {
-        u.heading_mdeg = ((Math.round(hdg || 0) % 360000) + 360000) % 360000;
+    if (typeof r.organization === "string" && r.organization.trim()) {
+      if (seenOrganizations.has(r.organization)) {
+        r.organization = uniqueOrganization(organizationsOf(raiders), r.organization);
         fixedCount++;
       }
-      if (typeof u.resolve_permille === "number" && (u.resolve_permille < 0 || u.resolve_permille > 1000)) {
-        u.resolve_permille = Math.max(0, Math.min(1000, Math.round(u.resolve_permille)));
+      seenOrganizations.add(r.organization as string);
+    }
+
+    if (isRecord(r.carrier)) {
+      const carrier = r.carrier;
+      const cCell = readPair(carrier.cell, [20, 0]);
+      const rCell = readPair(carrier.ramp, [22, 0]);
+      const dist = Math.max(Math.abs(rCell[0] - cCell[0]), Math.abs(rCell[1] - cCell[1]));
+      if (dist < 1 || dist > RAMP_REACH_CELLS) {
+        carrier.ramp = [cCell[0] + 3, cCell[1]];
         fixedCount++;
+      }
+      if (!headingOnTurn(Number(carrier.heading_mdeg ?? 0))) {
+        carrier.heading_mdeg = wrapHeading(Number(carrier.heading_mdeg));
+        fixedCount++;
+      }
+    }
+    const units = Array.isArray(r.units) ? (r.units as unknown[]).filter(isRecord) : [];
+    for (const u of units) {
+      if (!headingOnTurn(Number(u.heading_mdeg ?? 0))) {
+        u.heading_mdeg = wrapHeading(Number(u.heading_mdeg));
+        fixedCount++;
+      }
+    }
+    for (const crew of [r, ...units]) {
+      const resolve = crew.resolve_permille;
+      if (typeof resolve === "number" && (resolve < 0 || resolve > 1000)) {
+        crew.resolve_permille = Math.max(0, Math.min(1000, Math.round(resolve)));
+        fixedCount++;
+      }
+    }
+    if (isRecord(r.director)) {
+      for (const [key, least] of [
+        ["threat", 1],
+        ["cooldown_ic_s", 0],
+        ["presence_flights", 0],
+        ["ore_kg", 0],
+      ] as const) {
+        const value = r.director[key];
+        if (typeof value === "number" && value < least) {
+          r.director[key] = least;
+          fixedCount++;
+        }
       }
     }
   }
@@ -930,37 +1006,22 @@ export function auditProvingScenarios(
   }
 
   const rawScenarios = isRecord(doc) && Array.isArray(doc.scenarios) ? doc.scenarios : [];
-  if (rawScenarios.length === 0) {
+  const names = rawScenarios.map((s) => (isRecord(s) ? String(s.name ?? "") : ""));
+  if (
+    names.length !== PROVING_SCENARIO_NAMES.length ||
+    PROVING_SCENARIO_NAMES.some((name) => !names.includes(name))
+  ) {
     findings.push({
       severity: "error",
-      code: "NO_SCENARIOS",
+      code: "INVALID_SCENARIO_SET",
       subject: "scenarios",
-      message: "Proving scenarios table must author at least one scenario.",
+      message: `The server takes exactly three scenarios, named ${PROVING_SCENARIO_NAMES.join(", ")} (found ${names.join(", ") || "none"}).`,
     });
   }
-  const seenScenarioNames = new Set<string>();
   for (let i = 0; i < rawScenarios.length; i++) {
     const raw = rawScenarios[i];
     if (!isRecord(raw)) continue;
-    const rawName = String(raw.name ?? "").trim();
-    const label = rawName || `scenario_${i}`;
-    if (!rawName) {
-      findings.push({
-        severity: "error",
-        code: "EMPTY_SCENARIO_NAME",
-        subject: label,
-        message: `Scenario #${i} requires a non-empty name.`,
-      });
-    } else if (seenScenarioNames.has(rawName)) {
-      findings.push({
-        severity: "error",
-        code: "DUPLICATE_SCENARIO_NAME",
-        subject: rawName,
-        message: `Duplicate proving scenario name "${rawName}".`,
-      });
-    } else {
-      seenScenarioNames.add(rawName);
-    }
+    const label = names[i]!.trim() || `scenario_${i}`;
     const mode = String(raw.mode ?? "").trim();
     if (mode !== "skirmish" && mode !== "hold") {
       findings.push({
@@ -1044,11 +1105,13 @@ function pickFreeCell(
   return [x0, y0];
 }
 
-/** 1-click normalizer fixing format, missing chassis tiers, blank/duplicate scenario names, modes, spawn bounds, collisions, and Red/Blue symmetry. */
-export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
-  if (!isRecord(doc) || !Array.isArray(doc.scenarios)) return { doc, fixedCount: 0 };
+/**
+ * Repair the scenario fields that the server refuses: format, ground, chassis tiers, mode, and a side
+ * that has cells but not six. It never adds, renames or removes a scenario, and never moves a cell.
+ */
+export function repairProvingScenarios(doc: JsonValue | null): { doc: JsonValue; fixedCount: number } {
+  if (!isRecord(doc)) return { doc, fixedCount: 0 };
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const scenarios = next.scenarios as Array<Record<string, unknown>>;
   let fixedCount = 0;
 
   if (Number(next.format ?? 0) !== 1) {
@@ -1059,111 +1122,38 @@ export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedC
     next.ground = "tacsim.arena.proving_ground";
     fixedCount++;
   }
-  if (isRecord(next.chassis)) {
-    const defaults: Record<string, string> = {
-      I: "tacsim.unit.line_tank",
-      II: "tacsim.unit.line_tank",
-      III: "tacsim.unit.heavy_mk1",
-    };
-    for (const tier of ["I", "II", "III"] as const) {
-      if (!String(next.chassis[tier] ?? "").trim()) {
-        next.chassis[tier] = defaults[tier];
-        fixedCount++;
-      }
+  if (!isRecord(next.chassis)) next.chassis = {};
+  const chassis = next.chassis as Record<string, unknown>;
+  for (const [tier, unit] of [
+    ["I", "tacsim.unit.line_tank"],
+    ["II", "tacsim.unit.line_tank"],
+    ["III", "tacsim.unit.heavy_mk1"],
+  ] as const) {
+    if (!String(chassis[tier] ?? "").trim()) {
+      chassis[tier] = unit;
+      fixedCount++;
     }
   }
 
-  const seenNames = new Set<string>();
-  for (let i = 0; i < scenarios.length; i++) {
-    const sc = scenarios[i];
+  for (const sc of Array.isArray(next.scenarios) ? (next.scenarios as unknown[]) : []) {
     if (!isRecord(sc)) continue;
-    const baseName = String(sc.name ?? "").trim() || `scenario_${i + 1}`;
-    let uniqueName = baseName;
-    let suffix = 2;
-    while (seenNames.has(uniqueName)) {
-      uniqueName = `${baseName}_${suffix++}`;
-    }
-    if (uniqueName !== sc.name) {
-      sc.name = uniqueName;
+    if (sc.mode !== "skirmish" && sc.mode !== "hold") {
+      sc.mode = String(sc.mode ?? "").trim() === "hold" ? "hold" : "skirmish";
       fixedCount++;
     }
-    seenNames.add(uniqueName);
-
-    const mode = String(sc.mode ?? "").trim();
-    const normalizedMode = mode === "skirmish" || mode === "hold" ? mode : "skirmish";
-    if (sc.mode !== normalizedMode) {
-      sc.mode = normalizedMode;
+    const cellsOf = (side: unknown): Array<[number, number]> =>
+      Array.isArray(side) ? side.map((p) => readPair(p)) : [];
+    const occupied = new Set([...cellsOf(sc.red), ...cellsOf(sc.blue)].map(([x, y]) => `${x},${y}`));
+    for (const side of ["red", "blue"] as const) {
+      const cells = cellsOf(sc[side]);
+      if (cells.length === 0 || cells.length === PROVING_DEPLOYMENT_CELLS) continue;
+      const [x, y] = cells[cells.length - 1]!;
+      for (let step = 1; cells.length < PROVING_DEPLOYMENT_CELLS; step++) {
+        cells.push(pickFreeCell(x, y + step, occupied));
+      }
+      sc[side] = cells.slice(0, PROVING_DEPLOYMENT_CELLS);
       fixedCount++;
     }
-
-    const rawRed = Array.isArray(sc.red) ? sc.red.map((p) => readPair(p)) : [];
-    const rawBlue = Array.isArray(sc.blue) ? sc.blue.map((p) => readPair(p)) : [];
-
-    const dedupClamp = (list: Array<[number, number]>): Array<[number, number]> => {
-      const out: Array<[number, number]> = [];
-      const seen = new Set<string>();
-      for (const [rx, ry] of list) {
-        const cx = Math.max(0, Math.min(255, rx));
-        const cy = Math.max(0, Math.min(255, ry));
-        if (cx !== rx || cy !== ry) fixedCount++;
-        const k = `${cx},${cy}`;
-        if (seen.has(k)) {
-          fixedCount++;
-          continue;
-        }
-        seen.add(k);
-        out.push([cx, cy]);
-      }
-      return out;
-    };
-
-    let red = dedupClamp(rawRed);
-    let blue = dedupClamp(rawBlue);
-    if (red.length === 0 && blue.length > 0) {
-      const occupied = new Set(blue.map(([x, y]) => `${x},${y}`));
-      red = blue.map(([bx, by]) => pickFreeCell(256 - bx, by, occupied));
-      fixedCount++;
-    }
-    if (red.length > 0) {
-      if (red.length > PROVING_DEPLOYMENT_CELLS) {
-        red = red.slice(0, PROVING_DEPLOYMENT_CELLS);
-        fixedCount++;
-      } else if (red.length < PROVING_DEPLOYMENT_CELLS) {
-        const occupied = new Set(red.map(([x, y]) => `${x},${y}`));
-        const anchor = red[red.length - 1] ?? [100, 97];
-        let step = 1;
-        while (red.length < PROVING_DEPLOYMENT_CELLS) {
-          red.push(pickFreeCell(anchor[0], anchor[1] + step, occupied));
-          step++;
-        }
-        fixedCount++;
-      }
-      const occupied = new Set(red.map(([x, y]) => `${x},${y}`));
-      if (blue.length !== PROVING_DEPLOYMENT_CELLS) {
-        blue = red.map(([rx, ry]) => pickFreeCell(256 - rx, ry, occupied));
-        fixedCount++;
-      } else {
-        let collided = false;
-        const resolvedBlue: Array<[number, number]> = [];
-        for (const [bx, by] of blue) {
-          if (occupied.has(`${bx},${by}`)) {
-            collided = true;
-            resolvedBlue.push(pickFreeCell(256 - bx, by, occupied));
-          } else {
-            occupied.add(`${bx},${by}`);
-            resolvedBlue.push([bx, by]);
-          }
-        }
-        if (collided) {
-          blue = resolvedBlue;
-          fixedCount++;
-        }
-      }
-    } else {
-      blue = [];
-    }
-    sc.red = red;
-    sc.blue = blue;
   }
   return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }
@@ -1172,9 +1162,9 @@ export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedC
 export function auditPicketCast(
   doc: JsonValue | null,
   catalog: CatalogData | null = null,
-  doctrineSources?: Readonly<Record<string, string>>,
+  doctrineSources?: DoctrineSources,
 ): EncounterAuditReport {
-  const report = analyzePicketCast(doc);
+  const report = analyzePicketCast(doc, doctrineSources);
   const findings: EncounterAuditFinding[] = [];
   const knownUnits = new Set((catalog?.units ?? []).map((u) => u.unit_id));
 
@@ -1187,42 +1177,36 @@ export function auditPicketCast(
         message: `Picket actor "${a.key}" references unknown unit "${a.unit}".`,
       });
     }
-    if (!a.digestValid) {
+    if (a.digestState === "malformed") {
       findings.push({
         severity: "error",
         code: "INVALID_DOCTRINE_SHA256",
         subject: a.key,
         message: `Picket actor "${a.key}" doctrine_sha256 must be 64 lowercase hex characters.`,
       });
-    } else if (doctrineSources && a.doctrine && a.doctrine in doctrineSources) {
-      const expected = sha256HexUtf8(doctrineSources[a.doctrine]!);
-      if (a.doctrineSha256 !== expected) {
-        findings.push({
-          severity: "error",
-          code: "STALE_DOCTRINE_SHA256",
-          subject: a.key,
-          message: `Picket actor "${a.key}" pins stale doctrine_sha256 for "${a.doctrine}" (expected ${expected.slice(0, 12)}…).`,
-        });
-      }
+    } else if (a.digestState === "stale") {
+      findings.push({
+        severity: "error",
+        code: "STALE_DOCTRINE_SHA256",
+        subject: a.key,
+        message: `Picket actor "${a.key}" pins a digest that is not that of "${a.doctrine}".`,
+      });
     }
   }
-  if (!report.droneDigestValid) {
+  if (report.droneDigestState === "malformed") {
     findings.push({
       severity: "error",
       code: "INVALID_DOCTRINE_SHA256",
       subject: "drone",
       message: "Drone doctrine_sha256 must be 64 lowercase hex characters.",
     });
-  } else if (doctrineSources && report.droneDoctrine && report.droneDoctrine in doctrineSources) {
-    const expected = sha256HexUtf8(doctrineSources[report.droneDoctrine]!);
-    if (report.droneSha256 !== expected) {
-      findings.push({
-        severity: "error",
-        code: "STALE_DOCTRINE_SHA256",
-        subject: "drone",
-        message: `Drone pins stale doctrine_sha256 for "${report.droneDoctrine}" (expected ${expected.slice(0, 12)}…).`,
-      });
-    }
+  } else if (report.droneDigestState === "stale") {
+    findings.push({
+      severity: "error",
+      code: "STALE_DOCTRINE_SHA256",
+      subject: "drone",
+      message: `Drone pins a digest that is not that of "${report.droneDoctrine}".`,
+    });
   }
   if (report.intercept) {
     if (report.intercept.closingSpeedMs <= 0) {
@@ -1261,86 +1245,32 @@ export function auditPicketCast(
   return finalizeEncounterAudit(findings);
 }
 
-function alignTargetToCorvette(
-  corv: Record<string, unknown>,
-  target: Record<string, unknown>,
-): boolean {
-  const cPos = readTriple(corv.pos_m);
-  const cVel = readTriple(corv.vel_mmps);
-  const tPos = readTriple(target.pos_m);
-  const tVel = readTriple(target.vel_mmps);
-
-  const dx = cPos[0] - tPos[0];
-  const dy = cPos[1] - tPos[1];
-  const dz = cPos[2] - tPos[2];
-  const dist = Math.hypot(dx, dy, dz);
-  if (dist < 1) return false;
-
-  const curSpeedMmps = Math.hypot(tVel[0], tVel[1], tVel[2]);
-  const closingSpeedMmps = Math.max(10000, curSpeedMmps >= 5000 ? curSpeedMmps : 20000);
-  const newVel: [number, number, number] = [
-    Math.round(cVel[0] + (dx / dist) * closingSpeedMmps),
-    Math.round(cVel[1] + (dy / dist) * closingSpeedMmps),
-    Math.round(cVel[2] + (dz / dist) * closingSpeedMmps),
-  ];
-  if (newVel[0] !== tVel[0] || newVel[1] !== tVel[1] || newVel[2] !== tVel[2]) {
-    target.vel_mmps = newVel;
-    return true;
-  }
-  return false;
-}
-
 /**
- * 1-click orbital intercept aligner setting the raider (and any diverging or
- * wide-miss interdictor) onto a true relative-velocity collision course against
- * the moving corvette (guaranteed CPA = 0 km) and normalizing any uppercase
- * 64-hex doctrine_sha256 digests to lowercase.
+ * Bring the doctrine pins up to date: the digest of the text where `doctrineSources` has it, else
+ * lower case for a digest in capitals. Positions and velocities are the author's.
  */
-export function alignPicketInterceptVector(
-  doc: JsonValue,
-  doctrineSources?: Readonly<Record<string, string>>,
+export function repairPicketDigests(
+  doc: JsonValue | null,
+  doctrineSources?: DoctrineSources,
 ): { doc: JsonValue; fixedCount: number } {
-  if (!isRecord(doc)) {
-    return { doc, fixedCount: 0 };
-  }
+  if (!isRecord(doc)) return { doc, fixedCount: 0 };
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   let fixedCount = 0;
-
   for (const key of ["corvette", "raider", "interdictor", "drone"] as const) {
     const node = next[key];
     if (!isRecord(node)) continue;
-    const doctrineName = typeof node.doctrine === "string" ? node.doctrine.trim() : "";
-    if (doctrineSources && doctrineName && doctrineName in doctrineSources) {
-      const expected = sha256HexUtf8(doctrineSources[doctrineName]!);
-      if (node.doctrine_sha256 !== expected) {
-        node.doctrine_sha256 = expected;
-        fixedCount++;
-        continue;
-      }
-    }
-    if (typeof node.doctrine_sha256 !== "string") continue;
-    const trimmed = node.doctrine_sha256.trim();
-    if (HEX64_ANYCASE_RE.test(trimmed) && trimmed !== trimmed.toLowerCase()) {
-      node.doctrine_sha256 = trimmed.toLowerCase();
+    const source = doctrineSources?.[String(node.doctrine ?? "")];
+    const pinned = String(node.doctrine_sha256 ?? "");
+    const trimmed = pinned.trim();
+    const right =
+      typeof source === "string"
+        ? sha256HexUtf8(source)
+        : HEX64_ANYCASE_RE.test(trimmed)
+          ? trimmed.toLowerCase()
+          : pinned;
+    if (right !== pinned) {
+      node.doctrine_sha256 = right;
       fixedCount++;
-    }
-  }
-
-  if (isRecord(next.corvette) && isRecord(next.raider)) {
-    if (alignTargetToCorvette(next.corvette, next.raider)) {
-      fixedCount++;
-    }
-  }
-  if (isRecord(next.corvette) && isRecord(next.interdictor)) {
-    const current = analyzePicketCast(next as JsonValue);
-    if (
-      current.interdictorIntercept &&
-      (current.interdictorIntercept.closingSpeedMs <= 0 ||
-        current.interdictorIntercept.closestApproachKm > 50)
-    ) {
-      if (alignTargetToCorvette(next.corvette, next.interdictor)) {
-        fixedCount++;
-      }
     }
   }
   return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
@@ -1455,7 +1385,7 @@ function nextUniquePresetKey(existing: Iterable<string>, desired: string): strin
   return `${desired}_${n}`;
 }
 
-/** Append a canonical Schema-5 frontier raider wave preset with 100% audit health. */
+/** Append a Schema-5 frontier raider wave preset, with an ID and an organization of its own. */
 export function addRaiderWaveFromPreset(
   doc: JsonValue,
   presetId: RaiderWavePresetId,
@@ -1572,7 +1502,7 @@ export function addRaiderWaveFromPreset(
     id: partyId,
     label: t.label,
     leader: t.leader,
-    organization: t.organization,
+    organization: uniqueOrganization(organizationsOf(list), t.organization),
     resolve_permille: t.resolve,
     site,
     carrier: {
@@ -1595,78 +1525,6 @@ export function addRaiderWaveFromPreset(
     },
   });
   return { doc: clone as JsonValue, partyIndex: list.length - 1, partyId };
-}
-
-export type ProvingFormationPresetId =
-  | "line_abreast"
-  | "echelon_flank"
-  | "ridge_hold"
-  | "close_brawl";
-
-export interface ProvingFormationPresetInfo {
-  id: ProvingFormationPresetId;
-  label: string;
-  mode: "skirmish" | "hold";
-}
-
-export const PROVING_FORMATION_PRESETS: readonly ProvingFormationPresetInfo[] = [
-  { id: "line_abreast", label: "Line Abreast (6v6 Skirmish · 490 m)", mode: "skirmish" },
-  { id: "echelon_flank", label: "Echelon Flank (6v6 Skirmish · 580 m)", mode: "skirmish" },
-  { id: "ridge_hold", label: "Central Ridge Hold (6v6 Hold · 560 m)", mode: "hold" },
-  { id: "close_brawl", label: "Close Quarters Brawl (6v6 Skirmish · 260 m)", mode: "skirmish" },
-];
-
-/** Append a symmetric 6v6 proving ground formation scenario with 100% audit health. */
-export function addProvingScenarioFromPreset(
-  doc: JsonValue,
-  presetId: ProvingFormationPresetId,
-): { doc: JsonValue; scenarioIndex: number; scenarioName: string } {
-  if (!isRecord(doc)) return { doc, scenarioIndex: -1, scenarioName: "" };
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  if (!Array.isArray(clone.scenarios)) clone.scenarios = [];
-  if (Number(clone.format ?? 0) !== 1) clone.format = 1;
-  if (typeof clone.ground !== "string" || !clone.ground.trim()) {
-    clone.ground = "tacsim.arena.proving_ground";
-  }
-
-  const list = clone.scenarios as Array<Record<string, unknown>>;
-  const existingNames = list.map((s, i) => String(isRecord(s) ? (s.name ?? `scenario_${i}`) : `scenario_${i}`));
-
-  const templates: Record<
-    ProvingFormationPresetId,
-    { mode: "skirmish" | "hold"; red: Array<[number, number]>; blue: Array<[number, number]> }
-  > = {
-    line_abreast: {
-      mode: "skirmish",
-      red: [[104, 96], [104, 97], [104, 98], [103, 96], [103, 97], [103, 98]],
-      blue: [[152, 96], [152, 97], [152, 98], [153, 96], [153, 97], [153, 98]],
-    },
-    echelon_flank: {
-      mode: "skirmish",
-      red: [[94, 90], [96, 94], [98, 98], [100, 102], [102, 106], [104, 110]],
-      blue: [[162, 110], [160, 106], [158, 102], [156, 98], [154, 94], [152, 90]],
-    },
-    ridge_hold: {
-      mode: "hold",
-      red: [[98, 122], [100, 125], [102, 127], [102, 129], [100, 131], [98, 134]],
-      blue: [[158, 122], [156, 125], [154, 127], [154, 129], [156, 131], [158, 134]],
-    },
-    close_brawl: {
-      mode: "skirmish",
-      red: [[116, 124], [116, 128], [116, 132], [114, 125], [114, 128], [114, 131]],
-      blue: [[140, 124], [140, 128], [140, 132], [142, 125], [142, 128], [142, 131]],
-    },
-  };
-
-  const t = templates[presetId] ?? templates.line_abreast;
-  const scenarioName = nextUniquePresetKey(existingNames, presetId);
-  list.push({
-    name: scenarioName,
-    mode: t.mode,
-    red: t.red.map(([x, y]) => [x, y]),
-    blue: t.blue.map(([x, y]) => [x, y]),
-  });
-  return { doc: clone as JsonValue, scenarioIndex: list.length - 1, scenarioName };
 }
 
 export type PicketEngagementPresetId =
@@ -1722,7 +1580,7 @@ export const PICKET_ENGAGEMENT_PRESETS: readonly PicketEngagementPreset[] = [
   },
 ];
 
-/** Apply a canonical zero-warning orbital engagement vector preset to `space/picket_cast.json`. */
+/** Apply an orbital engagement vector preset to `space/picket_cast.json`. */
 export function applyPicketEngagementPreset(
   doc: JsonValue,
   presetId: PicketEngagementPresetId | string,
@@ -1912,11 +1770,15 @@ export interface RaiderCampaignCurveReport {
 
 const HEAVY_WAVE_MIN_COOLDOWN_S = 28800;
 
+function siteKey(site: string): string {
+  return site.trim().toLowerCase();
+}
+
 /**
- * Analyze multi-wave Frontier Raider progression in director unlock order
- * (`presence_flights`, `ore_kg`, `threat`), flagging inverted power gates,
- * >2.2x difficulty spikes, cooldown starvation on heavy waves, and same-site
- * duplicate director trigger gates.
+ * Analyze Frontier Raider progression in director unlock order (`presence_flights`, `ore_kg`,
+ * `threat`), flagging inverted power gates, >2.2x difficulty spikes, cooldown starvation on heavy
+ * waves, and duplicate director trigger gates. The director keeps one schedule a site, so only
+ * raiders at the same site are compared. All of it is advice on design: the server takes any order.
  */
 export function analyzeRaiderCampaignCurve(
   doc: JsonValue | null,
@@ -1960,6 +1822,7 @@ export function analyzeRaiderCampaignCurve(
 
   orderedWaves.sort(
     (a, b) =>
+      cmpOrdinalEncounter(siteKey(a.site), siteKey(b.site)) ||
       a.presenceFlights - b.presenceFlights ||
       a.oreKg - b.oreKg ||
       a.directorThreat - b.directorThreat ||
@@ -1968,7 +1831,7 @@ export function analyzeRaiderCampaignCurve(
 
   let minBudgetScore = orderedWaves[0]!.threatBudgetScore;
   let maxBudgetScore = orderedWaves[0]!.threatBudgetScore;
-  let maxStepRatio = orderedWaves.length === 1 ? 1 : 0;
+  let maxStepRatio = 1;
   let invertedGateCount = 0;
   let spikeCount = 0;
   let cooldownWarningCount = 0;
@@ -1981,7 +1844,7 @@ export function analyzeRaiderCampaignCurve(
     if (w.threatBudgetScore < minBudgetScore) minBudgetScore = w.threatBudgetScore;
     if (w.threatBudgetScore > maxBudgetScore) maxBudgetScore = w.threatBudgetScore;
 
-    const gateKey = `${w.site.trim().toLowerCase()}|${w.presenceFlights}|${w.oreKg}`;
+    const gateKey = `${siteKey(w.site)}|${w.presenceFlights}|${w.oreKg}`;
     const existingWaveId = seenSiteGates.get(gateKey);
     if (existingWaveId !== undefined) {
       duplicateGateCount += 1;
@@ -2008,8 +1871,8 @@ export function analyzeRaiderCampaignCurve(
       });
     }
 
-    if (i > 0) {
-      const prev = orderedWaves[i - 1]!;
+    const prev = orderedWaves[i - 1];
+    if (prev && siteKey(prev.site) === siteKey(w.site)) {
       const ratio =
         prev.threatBudgetScore > 0
           ? roundAwayFromZeroPicket((w.threatBudgetScore / prev.threatBudgetScore) * 100) / 100
@@ -2068,75 +1931,8 @@ export function analyzeRaiderCampaignCurve(
   };
 }
 
-/**
- * 1-click director pacing auto-tuner: ranks all raider parties from weakest to
- * strongest by combat threat budget and assigns monotonically escalating
- * `presence_flights`, `ore_kg`, `cooldown_ic_s`, and hull-bounded `threat`.
- */
-export function autoTuneRaiderEscalation(
-  doc: JsonValue,
-  catalog: CatalogData | null = null,
-): { doc: JsonValue; tunedPartyCount: number } {
-  if (!isRecord(doc) || !Array.isArray(doc.raiders) || doc.raiders.length === 0) {
-    return { doc, tunedPartyCount: 0 };
-  }
-  const parsed = analyzeRaidersDoc(doc);
-  if (parsed.parties.length === 0) return { doc, tunedPartyCount: 0 };
-
-  const ranked = parsed.parties
-    .map((p) => {
-      const b = evaluateRaiderPartyBudget(p, catalog);
-      return {
-        partyIndex: p.index,
-        budgetScore: b.threatBudgetScore,
-        recommendedThreat: b.recommendedDirectorThreat,
-      };
-    })
-    .sort((a, b) => a.budgetScore - b.budgetScore || a.partyIndex - b.partyIndex);
-
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const rawList = clone.raiders as Array<Record<string, unknown>>;
-  let tunedPartyCount = 0;
-
-  for (let rank = 0; rank < ranked.length; rank++) {
-    const item = ranked[rank]!;
-    const rawParty = rawList[item.partyIndex];
-    if (!isRecord(rawParty)) continue;
-
-    const dir = isRecord(rawParty.director) ? rawParty.director : {};
-    const targetPresence = 2 + rank;
-    const targetOreKg = 600 + rank * 600;
-    const targetCooldownIcS = HEAVY_WAVE_MIN_COOLDOWN_S + rank * 7200;
-    const targetThreat = item.recommendedThreat;
-
-    const curPresence = Number(dir.presence_flights ?? -1);
-    const curOreKg = Number(dir.ore_kg ?? -1);
-    const curCooldownIcS = Number(dir.cooldown_ic_s ?? -1);
-    const curThreat = Number(dir.threat ?? -1);
-
-    if (
-      curPresence !== targetPresence ||
-      curOreKg !== targetOreKg ||
-      curCooldownIcS !== targetCooldownIcS ||
-      curThreat !== targetThreat
-    ) {
-      dir.presence_flights = targetPresence;
-      dir.ore_kg = targetOreKg;
-      dir.cooldown_ic_s = targetCooldownIcS;
-      dir.threat = targetThreat;
-      rawParty.director = dir;
-      tunedPartyCount += 1;
-    }
-  }
-
-  return {
-    doc: tunedPartyCount > 0 ? (clone as JsonValue) : doc,
-    tunedPartyCount,
-  };
-}
-
 // =========================================================================
-// Unified Encounter Suite Readiness Scorecard & 1-Click 3-Mode Healer
+// Encounter Suite Advice Score, and the healer
 // (`field/raiders.json`, `proving/scenarios.json`, `space/picket_cast.json`)
 // (PR 209 / Engine #91)
 // =========================================================================
@@ -2183,10 +1979,6 @@ export interface EncounterSuiteReadinessReport {
 export interface EncounterSuiteHealResult {
   doc: JsonValue;
   changed: boolean;
-  repairedSchemaFields: number;
-  tunedCampaignParties: number;
-  synthesizedItems: number;
-  alignedVectorsAndDigests: number;
   totalActions: number;
   beforeReadiness: EncounterSuiteReadinessReport;
   afterReadiness: EncounterSuiteReadinessReport;
@@ -2202,22 +1994,8 @@ function encounterSuiteGrade(score: number): EncounterSuiteReadinessGrade {
   return "F";
 }
 
-function isPicketDigestAutoFixable(
-  doc: JsonValue | null,
-  subject: string,
-  doctrineSources?: Readonly<Record<string, string>>,
-): boolean {
-  if (!isRecord(doc)) return false;
-  const node = doc[subject];
-  if (!isRecord(node)) return true;
-  const docName = typeof node.doctrine === "string" ? node.doctrine.trim() : "";
-  if (doctrineSources && docName && docName in doctrineSources) return true;
-  const rawSha = typeof node.doctrine_sha256 === "string" ? node.doctrine_sha256.trim() : "";
-  return HEX64_ANYCASE_RE.test(rawSha);
-}
-
 /**
- * Unified release-readiness scorecard spanning all 3 TacSim encounter formats:
+ * Advice score spanning all 3 TacSim encounter formats; only the server says that a file is ready:
  * - `raiders_table`: cross-pack audit + multi-wave campaign escalation curve
  * - `proving_scenarios`: schema/symmetry audit + chassis table + skirmish/hold mode coverage
  * - `picket_cast`: actor presence + doctrine SHA-256 + orbital intercept kinematic envelope
@@ -2226,7 +2004,7 @@ export function analyzeEncounterSuiteReadiness(
   doc: JsonValue | null,
   suiteKind: EncounterSuiteKind,
   catalog: CatalogData | null = null,
-  doctrineSources?: Readonly<Record<string, string>>,
+  doctrineSources?: DoctrineSources,
 ): EncounterSuiteReadinessReport {
   const findings: EncounterSuiteReadinessFinding[] = [];
   let itemCount = 0;
@@ -2237,7 +2015,6 @@ export function analyzeEncounterSuiteReadiness(
   const coveredModes: string[] = [];
   const missingModes: string[] = [];
   let penalty = 0;
-  let autoFixableCount = 0;
 
   if (suiteKind === "raiders_table") {
     const rep = analyzeRaidersDoc(doc);
@@ -2251,7 +2028,6 @@ export function analyzeEncounterSuiteReadiness(
     for (const f of audit.findings) {
       findings.push(f);
       penalty += f.severity === "error" ? 16 : 7;
-      autoFixableCount++;
     }
     if (rep.parties.length === 0) {
       findings.push({
@@ -2261,7 +2037,6 @@ export function analyzeEncounterSuiteReadiness(
         message: "Raiders table has no frontier raider parties authored.",
       });
       penalty += 40;
-      autoFixableCount++;
     }
     for (const cf of curve.findings) {
       findings.push({
@@ -2271,9 +2046,6 @@ export function analyzeEncounterSuiteReadiness(
         message: cf.message,
       });
       penalty += cf.severity === "error" ? 18 : 8;
-      if (cf.code !== "DIFFICULTY_SPIKE") {
-        autoFixableCount++;
-      }
     }
   } else if (suiteKind === "proving_scenarios") {
     const rep = analyzeProvingScenarios(doc);
@@ -2285,7 +2057,6 @@ export function analyzeEncounterSuiteReadiness(
     for (const f of audit.findings) {
       findings.push(f);
       penalty += f.severity === "error" ? 16 : 7;
-      autoFixableCount++;
     }
     if (!isRecord(doc) || !isRecord(doc.chassis)) {
       findings.push({
@@ -2295,7 +2066,6 @@ export function analyzeEncounterSuiteReadiness(
         message: "Proving scenarios pack is missing the I/II/III chassis table.",
       });
       penalty += 20;
-      autoFixableCount++;
     }
     const modeSeen = new Set<string>();
     for (const sc of rep.scenarios) {
@@ -2313,7 +2083,6 @@ export function analyzeEncounterSuiteReadiness(
           message: `Proving scenarios pack has no "${m}" mode scenario authored.`,
         });
         penalty += 8;
-        autoFixableCount++;
       }
     }
   } else if (suiteKind === "picket_cast") {
@@ -2333,7 +2102,6 @@ export function analyzeEncounterSuiteReadiness(
         message: "Picket cast is missing the required corvette defender actor.",
       });
       penalty += 25;
-      autoFixableCount++;
     }
     if (!isRecord(doc) || !isRecord(doc.raider)) {
       findings.push({
@@ -2343,7 +2111,6 @@ export function analyzeEncounterSuiteReadiness(
         message: "Picket cast is missing the required raider attacker actor.",
       });
       penalty += 25;
-      autoFixableCount++;
     }
     if (!isRecord(doc) || !isRecord(doc.drone)) {
       findings.push({
@@ -2353,18 +2120,10 @@ export function analyzeEncounterSuiteReadiness(
         message: "Picket cast is missing the drone doctrine anchor.",
       });
       penalty += 10;
-      autoFixableCount++;
     }
     for (const f of audit.findings) {
       findings.push(f);
       penalty += f.severity === "error" ? 16 : 8;
-      if (f.code === "INVALID_DOCTRINE_SHA256") {
-        if (isPicketDigestAutoFixable(doc, f.subject, doctrineSources)) {
-          autoFixableCount++;
-        }
-      } else {
-        autoFixableCount++;
-      }
     }
   }
 
@@ -2385,7 +2144,7 @@ export function analyzeEncounterSuiteReadiness(
     missingModes,
     totalErrors,
     totalWarnings,
-    autoFixableCount,
+    autoFixableCount: repairEncounterSuite(doc, suiteKind, doctrineSources).fixedCount,
     readinessScore,
     grade,
     readyForRelease,
@@ -2393,251 +2152,34 @@ export function analyzeEncounterSuiteReadiness(
   };
 }
 
+function repairEncounterSuite(
+  doc: JsonValue | null,
+  suiteKind: EncounterSuiteKind,
+  doctrineSources?: DoctrineSources,
+): { doc: JsonValue; fixedCount: number } {
+  if (suiteKind === "raiders_table") return repairRaidersEncounter(doc);
+  if (suiteKind === "proving_scenarios") return repairProvingScenarios(doc);
+  if (suiteKind === "picket_cast") return repairPicketDigests(doc, doctrineSources);
+  return { doc, fixedCount: 0 };
+}
+
 /**
- * 1-Click 3-Mode Encounter Suite Healer across `raiders_table`, `proving_scenarios`,
- * and `picket_cast`: repairs schema/cross-pack issues, synthesizes missing waves/modes/actors,
- * auto-tunes raider campaign escalation gates, and aligns picket intercept vectors & digests.
+ * Heal an encounter file: only what the server refuses, and doctrine pins that are out of date
+ * (53a B-196 to B-198). A file that the server takes comes back as it is.
  */
 export function healEncounterSuite(
   doc: JsonValue,
   suiteKind: EncounterSuiteKind,
   catalog: CatalogData | null = null,
-  doctrineSources?: Readonly<Record<string, string>>,
+  doctrineSources?: DoctrineSources,
 ): EncounterSuiteHealResult {
-  const beforeReadiness = analyzeEncounterSuiteReadiness(doc, suiteKind, catalog, doctrineSources);
-  if (beforeReadiness.autoFixableCount === 0 || suiteKind === "unknown") {
-    return {
-      doc: JSON.parse(JSON.stringify(doc)) as JsonValue,
-      changed: false,
-      repairedSchemaFields: 0,
-      tunedCampaignParties: 0,
-      synthesizedItems: 0,
-      alignedVectorsAndDigests: 0,
-      totalActions: 0,
-      beforeReadiness,
-      afterReadiness: beforeReadiness,
-    };
-  }
-
-  let workingDoc: JsonValue = isRecord(doc)
-    ? (JSON.parse(JSON.stringify(doc)) as JsonValue)
-    : ({} as JsonValue);
-  let repairedSchemaFields = 0;
-  let tunedCampaignParties = 0;
-  let synthesizedItems = 0;
-  let alignedVectorsAndDigests = 0;
-
-  const knownPortIds = new Set((catalog?.ports ?? []).map((p) => p.id));
-  const knownUnits = catalog?.units ?? [];
-  const knownUnitIds = new Set(knownUnits.map((u) => u.unit_id));
-  const defaultPortId = catalog?.ports?.[0]?.id || "ahuna_port";
-  const defaultGroundUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.line_tank")
-      ? "tacsim.unit.line_tank"
-      : (knownUnits.find((u) => !u.is_ship)?.unit_id ?? knownUnits[0]!.unit_id);
-  const defaultHeavyUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.heavy_mk1")
-      ? "tacsim.unit.heavy_mk1"
-      : defaultGroundUnit;
-  const defaultCarrierUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.dray")
-      ? "tacsim.unit.dray"
-      : (knownUnits.find((u) => u.is_ship)?.unit_id ?? knownUnits[0]!.unit_id);
-  const defaultCorvetteUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.corvette")
-      ? "tacsim.unit.corvette"
-      : defaultCarrierUnit;
-  const defaultRaiderShipUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.raider_heavy")
-      ? "tacsim.unit.raider_heavy"
-      : defaultCorvetteUnit;
-
-  if (suiteKind === "raiders_table") {
-    const root = workingDoc as Record<string, unknown>;
-    if (!Array.isArray(root.raiders)) root.raiders = [];
-    if ((root.raiders as unknown[]).length === 0) {
-      const added = addRaiderWaveFromPreset(workingDoc, "scout_probe", catalog);
-      workingDoc = added.doc;
-      synthesizedItems++;
-    }
-
-    const rRoot = workingDoc as Record<string, unknown>;
-    const raiders = rRoot.raiders as Array<Record<string, unknown>>;
-    for (let i = 0; i < raiders.length; i++) {
-      const party = raiders[i];
-      if (!isRecord(party)) continue;
-      const site = typeof party.site === "string" ? party.site.trim() : "";
-      if (!site || (knownPortIds.size > 0 && !knownPortIds.has(site))) {
-        party.site = defaultPortId;
-        repairedSchemaFields++;
-      }
-      const carrier = isRecord(party.carrier) ? party.carrier : {};
-      party.carrier = carrier;
-      const cUnit = typeof carrier.unit === "string" ? carrier.unit.trim() : "";
-      if (!cUnit || (knownUnitIds.size > 0 && !knownUnitIds.has(cUnit))) {
-        carrier.unit = defaultCarrierUnit;
-        repairedSchemaFields++;
-      }
-      if (!Array.isArray(party.units)) party.units = [];
-      const units = party.units as Array<Record<string, unknown>>;
-      if (units.length === 0) {
-        units.push({ unit: defaultGroundUnit, name: "Raider One", heading_mdeg: 90000 });
-        repairedSchemaFields++;
-      } else if (units.length > 22) {
-        party.units = units.slice(0, 22);
-        repairedSchemaFields++;
-      }
-      for (const u of party.units as Array<Record<string, unknown>>) {
-        if (!isRecord(u)) continue;
-        const uid = typeof u.unit === "string" ? u.unit.trim() : "";
-        if (!uid || (knownUnitIds.size > 0 && !knownUnitIds.has(uid))) {
-          u.unit = defaultGroundUnit;
-          repairedSchemaFields++;
-        }
-      }
-    }
-
-    const repRes = repairRaidersEncounter(workingDoc);
-    if (repRes.fixedCount > 0) {
-      workingDoc = repRes.doc;
-      repairedSchemaFields += repRes.fixedCount;
-    }
-
-    const curve = analyzeRaiderCampaignCurve(workingDoc, catalog);
-    if (curve.invertedGateCount > 0 || curve.cooldownWarningCount > 0 || curve.duplicateGateCount > 0) {
-      const tuned = autoTuneRaiderEscalation(workingDoc, catalog);
-      if (tuned.tunedPartyCount > 0) {
-        workingDoc = tuned.doc;
-        tunedCampaignParties += tuned.tunedPartyCount;
-      }
-    }
-  } else if (suiteKind === "proving_scenarios") {
-    const root = workingDoc as Record<string, unknown>;
-    if (!Array.isArray(root.scenarios)) root.scenarios = [];
-    if (!isRecord(root.chassis)) {
-      root.chassis = {
-        I: defaultGroundUnit,
-        II: defaultGroundUnit,
-        III: defaultHeavyUnit,
-      };
-      repairedSchemaFields++;
-    } else if (knownUnitIds.size > 0) {
-      const ch = root.chassis as Record<string, unknown>;
-      for (const tier of ["I", "II", "III"] as const) {
-        const uid = typeof ch[tier] === "string" ? ch[tier].trim() : "";
-        if (uid && !knownUnitIds.has(uid)) {
-          ch[tier] = tier === "III" ? defaultHeavyUnit : defaultGroundUnit;
-          repairedSchemaFields++;
-        }
-      }
-    }
-
-    const repRes = repairProvingScenarios(workingDoc);
-    if (repRes.fixedCount > 0) {
-      workingDoc = repRes.doc;
-      repairedSchemaFields += repRes.fixedCount;
-    }
-
-    const midRep = analyzeProvingScenarios(workingDoc);
-    if (midRep.scenarios.length === 0) {
-      workingDoc = addProvingScenarioFromPreset(workingDoc, "line_abreast").doc;
-      workingDoc = addProvingScenarioFromPreset(workingDoc, "ridge_hold").doc;
-      synthesizedItems += 2;
-    } else {
-      const hasSkirmish = midRep.scenarios.some((s) => s.mode === "skirmish");
-      const hasHold = midRep.scenarios.some((s) => s.mode === "hold");
-      if (!hasSkirmish) {
-        workingDoc = addProvingScenarioFromPreset(workingDoc, "line_abreast").doc;
-        synthesizedItems++;
-      }
-      if (!hasHold) {
-        workingDoc = addProvingScenarioFromPreset(workingDoc, "ridge_hold").doc;
-        synthesizedItems++;
-      }
-    }
-  } else if (suiteKind === "picket_cast") {
-    const root = workingDoc as Record<string, unknown>;
-    if (!isRecord(root.corvette)) {
-      root.corvette = {
-        commander: "Customs Picket Commander",
-        organization: "Republic Customs",
-        hull_name: "Republic Customs Corvette",
-        unit: defaultCorvetteUnit,
-        overlay: defaultCorvetteUnit,
-        doctrine: "kirkwood_picket",
-        doctrine_sha256: "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e",
-        pos_m: [-6000, 400, 0],
-        vel_mmps: [13800, 0, 0],
-      };
-      synthesizedItems++;
-    }
-    if (!isRecord(root.raider)) {
-      root.raider = {
-        commander: "Kaelen Vane",
-        organization: "Kirkwood Corsairs",
-        hull_name: "Belt Raider",
-        unit: defaultRaiderShipUnit,
-        overlay: defaultRaiderShipUnit,
-        doctrine: "belt_raider",
-        doctrine_sha256: "47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4",
-        pos_m: [120000, 0, 0],
-        vel_mmps: [-20000, 0, 0],
-      };
-      synthesizedItems++;
-    }
-    if (!isRecord(root.drone)) {
-      root.drone = {
-        doctrine: "drone_mining",
-        doctrine_sha256: "f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04",
-      };
-      synthesizedItems++;
-    }
-
-    if (knownUnitIds.size > 0) {
-      for (const key of ["corvette", "raider", "interdictor"] as const) {
-        const actor = root[key];
-        if (!isRecord(actor)) continue;
-        const uid = typeof actor.unit === "string" ? actor.unit.trim() : "";
-        if (!uid || !knownUnitIds.has(uid)) {
-          actor.unit = key === "raider" ? defaultRaiderShipUnit : defaultCorvetteUnit;
-          repairedSchemaFields++;
-        }
-      }
-    }
-
-    // Only align vectors/digests if an intercept or digest issue actually exists
-    const midAudit = auditPicketCast(workingDoc, catalog, doctrineSources);
-    const needsAlign = midAudit.findings.some(
-      (f) =>
-        f.code === "DIVERGING_INTERCEPT_VECTOR" ||
-        f.code === "WIDE_MISS_CPA" ||
-        f.code === "STALE_DOCTRINE_SHA256" ||
-        (f.code === "INVALID_DOCTRINE_SHA256" &&
-          isPicketDigestAutoFixable(workingDoc, f.subject, doctrineSources)),
-    );
-    if (needsAlign) {
-      const aligned = alignPicketInterceptVector(workingDoc, doctrineSources);
-      if (aligned.fixedCount > 0) {
-        workingDoc = aligned.doc;
-        alignedVectorsAndDigests += aligned.fixedCount;
-      }
-    }
-  }
-
-  const afterReadiness = analyzeEncounterSuiteReadiness(workingDoc, suiteKind, catalog, doctrineSources);
-  const totalActions =
-    repairedSchemaFields + tunedCampaignParties + synthesizedItems + alignedVectorsAndDigests;
-
+  const healed = repairEncounterSuite(doc, suiteKind, doctrineSources);
   return {
-    doc: workingDoc,
-    changed: totalActions > 0,
-    repairedSchemaFields,
-    tunedCampaignParties,
-    synthesizedItems,
-    alignedVectorsAndDigests,
-    totalActions,
-    beforeReadiness,
-    afterReadiness,
+    doc: healed.doc,
+    changed: healed.fixedCount > 0,
+    totalActions: healed.fixedCount,
+    beforeReadiness: analyzeEncounterSuiteReadiness(doc, suiteKind, catalog, doctrineSources),
+    afterReadiness: analyzeEncounterSuiteReadiness(healed.doc, suiteKind, catalog, doctrineSources),
   };
 }
 
@@ -2757,6 +2299,7 @@ function pillarDisplayLabel(kind: EncounterCatalogPillar): string {
 export function auditEncounterCatalogMatrix(
   inputs: readonly EncounterCatalogPackInput[],
   catalog?: CatalogData | null,
+  doctrineSources?: DoctrineSources,
 ): EncounterCatalogMatrixReport {
   const packs: EncounterCatalogPackEntry[] = [];
   const kindCounts: Record<EncounterCatalogPillar, number> = {
@@ -2792,7 +2335,7 @@ export function auditEncounterCatalogMatrix(
     const suiteKind: EncounterCatalogPillar = rawKind;
     const trimmedPackId = (input.packId ?? "").trim();
     const packId = trimmedPackId || `${suiteKind}_${i + 1}`;
-    const readiness = analyzeEncounterSuiteReadiness(input.doc, suiteKind, catalog);
+    const readiness = analyzeEncounterSuiteReadiness(input.doc, suiteKind, catalog, doctrineSources);
     const packHulls = new Set<string>();
 
     let itemCount = readiness.itemCount;
@@ -2923,7 +2466,7 @@ export function auditEncounterCatalogMatrix(
           severity: "error",
           code: "ENCOUNTER_PACK_NOT_READY",
           targetId: p.packId,
-          message: `Encounter pack '${p.packId}' (${p.suiteKind}) is not release-ready (Grade ${p.grade} ${p.readinessScore}%, ${p.errorCount}e/${p.warningCount}w).`,
+          message: `Encounter pack '${p.packId}' (${p.suiteKind}) needs work (advice score ${p.readinessScore}%, ${p.errorCount}e/${p.warningCount}w).`,
         });
       }
     }
@@ -3005,13 +2548,13 @@ export function auditEncounterCatalogMatrix(
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
   const grade = encounterSuiteGrade(portfolioScore);
 
-  const summary = `Encounter Portfolio Grade ${grade} (${portfolioScore}%) · ${totalPacks} pack(s) · ${readyPackCount}/${totalPacks} ready · ${coveredKinds.length}/3 pillars · ${totalRaiderParties} raider(s) · ${totalProvingScenarios} scenario(s) · ${totalPicketActors} picket(s) · ${distinctUnitHulls.length} hull(s) · ${errorCount}e/${warningCount}w`;
+  const summary = `Encounter portfolio advice score ${portfolioScore}% · ${totalPacks} pack(s) · ${readyPackCount}/${totalPacks} with no fault found · ${coveredKinds.length}/3 pillars · ${totalRaiderParties} raider(s) · ${totalProvingScenarios} scenario(s) · ${totalPicketActors} picket(s) · ${distinctUnitHulls.length} hull(s) · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Frontier Encounter Portfolio & Escalation Diversity Matrix",
     "",
-    `- **Score:** Grade ${grade} (${portfolioScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Portfolio:** ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready) · avg readiness ${averageReadinessScore}%`,
+    `- **Advice score:** ${portfolioScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Portfolio:** ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} with no fault found) · average advice score ${averageReadinessScore}%`,
     `- **Pillar Coverage:** ${coveredKinds.length}/3 (${coveredKinds.length > 0 ? coveredKinds.join(", ") : "none"})`,
     `- **Force Footprint:** ${totalRaiderParties} raider party(ies) · ${totalProvingScenarios} proving scenario(s) · ${totalPicketActors} picket actor(s) · ${distinctUnitHulls.length} distinct hull(s)`,
     `- **Escalation & Modes:** difficulty tiers [${distinctDifficultyTiers.length > 0 ? distinctDifficultyTiers.join(", ") : "none"}] · proving modes [${distinctProvingModes.length > 0 ? distinctProvingModes.join(", ") : "none"}] · sites [${distinctSites.length > 0 ? distinctSites.join(", ") : "none"}]`,
@@ -3034,12 +2577,12 @@ export function auditEncounterCatalogMatrix(
       "",
       "### Encounter Packs (Weakest First)",
       "",
-      "| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |",
+      "| Pack | Pillar | Items | Hulls | Errors | Warnings | Advice score |",
       "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     );
     for (const p of packs) {
       mdLines.push(
-        `| \`${p.packId}\` | ${p.suiteKind} | ${p.itemCount} | ${p.distinctHullCount} | ${p.errorCount} | ${p.warningCount} | ${p.grade} (${p.readinessScore}%) |`,
+        `| \`${p.packId}\` | ${p.suiteKind} | ${p.itemCount} | ${p.distinctHullCount} | ${p.errorCount} | ${p.warningCount} | ${p.readinessScore}% |`,
       );
     }
   }

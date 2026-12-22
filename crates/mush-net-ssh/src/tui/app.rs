@@ -3788,10 +3788,6 @@ impl TuiApp {
             self.pixel_moved = true;
         }
         r.extend_submits(self.pixel.take_orders());
-        // Typed, keyed or picked, every order of this key is in the burst now.
-        for order in r.submit.get(said..).unwrap_or(&[]) {
-            self.pixel.note_order(order);
-        }
         for notice in self.pixel.take_notices() {
             self.push_local_line(&notice);
         }
@@ -7395,7 +7391,7 @@ impl TuiApp {
                         pdc_cmd.to_string(),
                     ])),
                 });
-                let next_emcon = self.pixel.next_emcon(&snap);
+                let next_emcon = super::space_tactics::next_space_emcon(&snap.emcon);
                 let emcon_cmd = format!("+helm/emcon {next_emcon}");
                 consider("space cycle emcon posture", &|| PaletteEntry {
                     insert: emcon_cmd.clone(),
@@ -17430,7 +17426,11 @@ mod tests {
         assert_eq!(app.line.text(), "+helm/emcon ghost ; +helm/thrust 0");
         let sent = app.feed_input(b"\r");
         assert_eq!(sent.submit, ["+helm/emcon ghost", "+helm/thrust 0"]);
-        // B-137: the palette's next posture follows the order just sent, not the feed's word.
+        // B-137: the palette's next posture follows the feed's word.
+        app.apply_event(&panel(
+            mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+            serde_json::json!({ "hull_pct": 100, "emcon": "GHOST", "contacts": [] }),
+        ));
         app.feed_input(b"\x0bcycle emcon\r");
         assert_eq!(app.line.text(), "+helm/emcon passive");
         app.feed_input(b"\x15");

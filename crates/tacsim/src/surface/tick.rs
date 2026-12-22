@@ -2788,6 +2788,15 @@ fn tell(
     if written && let Some(fact) = mined_fact(record.tv, last, scheme) {
         push_mined(ctx, &last.site, fact);
     }
+    // Doc 53 Q-53-11: what an unload put in the hold is its operator's own ore, at no cost.
+    if written
+        && last.kind == ActKind::Unload
+        && let Some(hold) = hull
+            .and_then(|hull| crate::port::ship::hull_view(ctx.w, hull))
+            .and_then(|view| crate::port::ship::hold_vault(ctx.w, &view))
+    {
+        crate::port::bulletin::record_mined(ctx, last.operator, hold, &last.moved);
+    }
     // The SM.7 lead's pre-commit round, item 3: a run the registry's dark read ended is paged
     // once — with the told cycle, only once the projection's write landed (as the ring's fact),
     // so a retold cycle never pages twice.

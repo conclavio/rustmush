@@ -567,41 +567,76 @@ namespace TacSim.UI
 
             if (string.Equals(preset.Role, "crew", StringComparison.Ordinal))
             {
-                model.CrewTerms = new StudioCrewTerms
-                {
-                    Schema = 1,
-                    Npc = entryId,
-                    Port = "ceres",
-                    FeeMinor = 45000,
-                    DailyWageMinor = 2200,
-                    EntryKey = "crew." + slug,
-                    EntryKind = "crew_offer",
-                    MissionScope = "subordinate_operator",
-                };
-                model.CrewTerms.Duties.Clear();
-                model.CrewTerms.Duties.Add("recovery");
-                model.CrewTerms.Duties.Add("mining");
+                model.CrewTerms = StarterCrewTerms(entryId, slug);
             }
             else if (string.Equals(preset.Role, "passenger", StringComparison.Ordinal))
             {
-                model.PassengerTerms = new StudioPassengerTerms
-                {
-                    Npc = entryId,
-                    Origin = "ceres",
-                    Destination = "stickney",
-                    FareMinor = 48000,
-                    OpeningFareMinor = 48000,
-                    MaxFareMinor = 62000,
-                    FundingMinor = 75000,
-                    DeadlineDays = 14,
-                    Opening = "Need a clean cabin to Stickney Yards before the settlement window closes.",
-                    Settled = "Prompt arrival and fair ledger, Captain.",
-                    EntryKey = "passenger." + slug,
-                };
+                model.PassengerTerms = StarterPassengerTerms(entryId, slug);
             }
 
             createdModel = model;
             return TacSimContentStudioModel.ApplyNpcModelToDoc(doc, model);
+        }
+
+        private static StudioCrewTerms StarterCrewTerms(string entryId, string slug)
+        {
+            var terms = new StudioCrewTerms
+            {
+                Schema = 1,
+                Npc = entryId,
+                Port = "ceres",
+                EntryKey = "crew." + slug,
+                EntryKind = "crew_offer",
+                MissionScope = "subordinate_operator",
+            };
+            terms.Duties.Clear();
+            terms.Duties.Add("recovery");
+            terms.Duties.Add("mining");
+            return terms;
+        }
+
+        private static StudioPassengerTerms StarterPassengerTerms(string entryId, string slug)
+        {
+            return new StudioPassengerTerms
+            {
+                Npc = entryId,
+                Origin = "ceres",
+                Destination = "stickney",
+                OpeningFareMinor = 48000,
+                MaxFareMinor = 62000,
+                FundingMinor = 75000,
+                EntryKey = "passenger." + slug,
+            };
+        }
+
+        /// <summary>
+        /// Give an NPC another role. Crew and passengers get a contract entry with starter terms when they
+        /// have none. `removed` names the contract entries that the new role takes out of the pack.
+        /// </summary>
+        public static JsonNode ChangeNpcRole(JsonNode doc, StudioNpcModel npc, string role, out List<string> removed)
+        {
+            npc.Role = role;
+            npc.Interfaces.Remove("hire");
+            npc.Interfaces.Remove("passenger");
+            if (role == "crew")
+            {
+                npc.CrewTerms = npc.CrewTerms ?? StarterCrewTerms(npc.EntryId, npc.Slug);
+                npc.Interfaces.Add("hire");
+                if (!npc.CommandRefs.Contains("+crew")) npc.CommandRefs.Add("+crew");
+            }
+            else if (role == "passenger")
+            {
+                npc.PassengerTerms = npc.PassengerTerms ?? StarterPassengerTerms(npc.EntryId, npc.Slug);
+                npc.Interfaces.Add("passenger");
+                if (!npc.CommandRefs.Contains("+passage")) npc.CommandRefs.Add("+passage");
+            }
+
+            var next = TacSimContentStudioModel.ApplyNpcModelToDoc(doc, npc);
+            removed = new List<string>();
+            foreach (string key in doc["entries"].AsObject().Keys)
+                if (!next["entries"].ContainsKey(key)) removed.Add(key);
+            removed.Sort(StringComparer.Ordinal);
+            return next;
         }
 
         private static string FirstNonEmpty(IReadOnlyList<string> items, string fallback)

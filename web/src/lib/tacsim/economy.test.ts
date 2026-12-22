@@ -850,6 +850,7 @@ import {
   foldActiveContractsLines,
   foldActiveRosterLines,
   foldBayLines,
+  buildBayBulkOrder,
   foldCoopStatementLines,
   foldCoreLines,
   foldInventoryLotsLines,
@@ -2441,6 +2442,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       isCustodian: true,
       holdsEvidence: true,
     });
+    // A custodian with no other role may file too: the row's full stop is not part of the role.
+    const only = parseSalvageDeskLines(["#31 the Wren — recovered at Occator Rim, in the Starling's bay; a claim owed; custodian."]);
+    expect(only.claims[0]?.isCustodian).toBe(true);
     expect(desk.claims[1]).toMatchObject({
       hullId: "802",
       claimStage: "filed",
@@ -3526,7 +3530,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "unjam autocannon  150.00cr  0h30",
       "rearm pdc  200.00cr  1h00",
       "replace sight  500.00cr  2h00",
-      "No sight in the workshop's stores.",
+      "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
     ]);
     const triage = buildBayTriagePlan(bayReport, 100_000, ["hull", "reactor"]);
     expect(triage.flightReady.jobCount).toBe(2);
@@ -3534,11 +3538,69 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(triage.flightReady.affordable).toBe(false);
     expect(triage.flightReady.shortfallMinor).toBe(5_000);
     expect(triage.flightReady.estimatedTimeText).toBe("5h30");
-    expect(triage.combatReady.jobCount).toBe(3);
+    expect(triage.combatReady.jobCount).toBe(2);
+    expect(triage.combatReady.estimatedCostMinor).toBe(35_000);
+    expect(triage.combatReady.leftOut).toBe("1 without a part in the stores");
+    expect(triage.combatReady.tokens).toEqual(["autocannon", "pdc"]);
     expect(triage.combatReady.missingStorePartsCount).toBe(1);
-    expect(triage.fullOverhaul.jobCount).toBe(5);
+    expect(triage.fullOverhaul.jobCount).toBe(4);
+    expect(buildBayStripVsRepairPlan(bayReport, null).totalRepairCostMinor).toBe(190_000);
     expect(triage.selected.jobCount).toBe(2);
     expect(triage.selected.orderCommand).toBe("+bay/order #77=hull,reactor");
+  });
+
+  it("reads the server's own words for a part the stores lack, and orders one store part at a time (B-091)", () => {
+    const source = readFileSync(resolve(process.cwd(), "../crates/tacsim/src/port/bay_work/mod.rs"), "utf8");
+    const noPart = /NO_PART: &str =\s*"([^"]+)"/.exec(source)?.[1]?.replace("{part}", "visual sight, mark 1") ?? "";
+    const noStores = /stores_of\(ctx\.w, facility\)\.ok_or\("([^"]+)"\)/.exec(source)?.[1] ?? "";
+    expect(noPart).toContain("The workshop has no visual sight");
+    expect(noStores).toContain("keeps no stores");
+
+    // As `show` in `bay_work/command.rs` prints a job and the line of its part.
+    const quote = (sightLine: string): ReturnType<typeof parseBayLines> =>
+      parseBayLines([
+        "Phoenix (#77) stands in a workshop.",
+        "  replace sight                          400.00cr  4h00",
+        `    ${sightLine}`,
+        "  replace radar                          400.00cr  4h00",
+        "    the part                         9,000.00cr  from the workshop's stores",
+        "  replace pdc                            400.00cr  4h00",
+        "    the part                         7,000.00cr  from the workshop's stores",
+        "  unjam autocannon                       150.00cr  0h30",
+      ]);
+    for (const sentence of [noPart, noStores]) {
+      const bay = quote(sentence);
+      expect(bay.quotedJobs.map((j) => j.storePartUnavailable)).toEqual([sentence, null, null, null]);
+      expect(foldBayLines(["Phoenix (#77) stands in a workshop."], `    ${sentence}`)).toHaveLength(2);
+
+      // The server refuses an order with the missing part, and one with two parts from its stores.
+      const plan = buildBayTriagePlan(bay, 5_000_000, ["sight", "radar", "pdc"]);
+      expect(plan.fullOverhaul.orderCommand).toBe("+bay/order #77=radar,autocannon");
+      expect(plan.fullOverhaul.jobCount).toBe(2);
+      expect(plan.fullOverhaul.estimatedCostMinor).toBe(40_000 + 900_000 + 15_000);
+      expect(plan.fullOverhaul.leftOut).toBe("1 without a part in the stores, 1 for a later order");
+      expect(buildBayBulkOrder(bay, "phoenix").command).toBe("+bay/order phoenix=radar,autocannon");
+      expect(buildBayBulkOrder(bay, "#77", ["rebuild", "replace"]).command).toBe("+bay/order #77=radar");
+      expect(buildBayBulkOrder(bay, "#78")).toEqual({ command: "+bay/order #78=all", leftOut: "" });
+      expect(plan.selected.missingStorePartsCount).toBe(1);
+      expect(plan.selected.laterStorePartsCount).toBe(1);
+
+      const steps = buildRefitCashflowSequencer(bay, 5_000_000, "#77");
+      expect(steps.maxAffordableOrderCommand).toBe("+bay/order #77=autocannon,pdc");
+      expect(steps.blockedByPartCount).toBe(2);
+
+      // The refusal of an order is the same sentence, with no job above it and no indent.
+      const lines = [
+        "Phoenix (#77) stands in a workshop.",
+        "  replace sight                          400.00cr  4h00",
+        `    ${sentence}`,
+        "  rearm pdc                              150.00cr  0h30",
+      ];
+      expect(foldBayLines(lines, sentence)).toBeNull();
+      const refused = parseBayLines([...lines, sentence]);
+      expect(refused.quotedJobs.map((j) => j.storePartUnavailable)).toEqual([sentence, null]);
+      expect(buildBayTriagePlan(refused, 0).fullOverhaul.orderCommand).toBe("+bay/order #77=pdc");
+    }
   });
 
   it("Wave OR: computes multi-stage ore haul compression pipelines and shipyard/refit BOM procurement plans", () => {
@@ -3749,7 +3811,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "      ecm_pod  destroyed",
       "rebuild hull  45,000.00cr  18h00",
       "replace thermal_sight  15,000.00cr  4h00",
-      "No thermal_sight in the workshop's stores.",
+      "The workshop has no thermal sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
       "Her bale after it: 2000 kg of alloys and 1000 kg of fittings left.",
     ]);
 
@@ -5068,7 +5130,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "mend drive  300.00cr  1h30",
       "rearm autocannon  250.00cr  0h30",
       "replace radar  500.00cr  1h00",
-      "No radar in the workshop's stores.",
+      "The workshop has no radar, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
       "mend paint  150.00cr  0h30",
     ]);
     // Cash 800.00cr (80,000 minor):

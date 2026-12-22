@@ -1863,6 +1863,9 @@ export function planWorkspacePrWaves(
     }
   }
 
+  // The wave that each wave's branch grows from, by 1-based index; 0 is the base branch.
+  const baseWaveOf: number[] = [0];
+
   const waves: PrWaveBundle[] = [];
   let totalBytes = 0;
   for (let wi = 0; wi < draftWaves.length; wi++) {
@@ -1899,10 +1902,17 @@ export function planWorkspacePrWaves(
     const reqWaveIndices = Array.from(reqWaveIdxSet).sort((a, b) => a - b);
     const requiresWaveIds = reqWaveIndices.map((idx) => `wave_${idx}`);
     const suggestedBranch = `content/wave-${waveIndex}-${primaryDomain}`;
-    const waveBaseBranch =
-      reqWaveIndices.length === 0
-        ? baseBranch
-        : waves[reqWaveIndices[reqWaveIndices.length - 1]! - 1]!.suggestedBranch;
+    // A branch has one base, so the waves that this one needs, and theirs, form one line in order.
+    const line = new Set<number>();
+    for (let idx of reqWaveIndices) {
+      for (; idx > 0; idx = baseWaveOf[idx]!) line.add(idx);
+    }
+    let baseWave = 0;
+    for (const idx of Array.from(line).sort((a, b) => a - b)) {
+      baseWaveOf[idx] = baseWave;
+      baseWave = idx;
+    }
+    baseWaveOf[waveIndex] = baseWave;
     const suggestedTitle =
       fileIds.length === 1
         ? `feat(content): wave ${waveIndex} — ${primaryDomain} (${fileIds[0]})`
@@ -1916,7 +1926,7 @@ export function planWorkspacePrWaves(
       waveId,
       tier: dw.tier,
       suggestedBranch,
-      baseBranch: waveBaseBranch,
+      baseBranch,
       suggestedTitle,
       domains,
       fileIds,
@@ -1930,6 +1940,11 @@ export function planWorkspacePrWaves(
       refusedFileIds,
       readyToOpen,
     });
+  }
+
+  for (const w of waves) {
+    const baseWave = baseWaveOf[w.waveIndex]!;
+    if (baseWave > 0) w.baseBranch = waves[baseWave - 1]!.suggestedBranch;
   }
 
   // Emit deterministic findings
@@ -1968,7 +1983,7 @@ export function planWorkspacePrWaves(
   let independentWaveCount = 0;
   let readyWaveCount = 0;
   for (const w of waves) {
-    if (w.requiresWaveIds.length === 0) independentWaveCount++;
+    if (w.baseBranch === baseBranch) independentWaveCount++;
     if (w.readyToOpen) readyWaveCount++;
   }
 
@@ -2064,7 +2079,6 @@ export interface WorkspacePrWaveStackExportOptions {
   maxBytesPerWave?: number;
   baseBranch?: string;
   splitByDomain?: boolean;
-  contentPrefix?: string;
   remoteName?: string;
   draftPr?: boolean;
 }
@@ -2133,14 +2147,19 @@ function escapePowerShellSingleQuote(val: string): string {
   return val.replace(/'/g, "''");
 }
 
-function resolveWaveSourcePath(repoPath: string, contentPrefix: string): string {
-  const norm = repoPath.replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!norm) return contentPrefix;
-  if (norm.startsWith("crates/") || norm.startsWith(`${contentPrefix}/`)) {
-    return norm;
-  }
-  return `${contentPrefix}/${norm}`;
+function base64Utf8(text: string): string {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
+
+function blockedWaveNote(s: WorkspacePrWaveExportStep): string {
+  return s.readyToOpen && s.unsignedFileCount === 0
+    ? `# [blocked] This wave builds on ${s.baseBranch}, which is blocked.`
+    : `# [blocked] Resolve ${s.refusedFileCount} refusal(s) and ${s.unsignedFileCount} unsigned file(s) before running this wave.`;
+}
+
+const CONTENT_PREFIX = "crates/tacsim/content";
 
 /**
  * Compiles a multi-file Content Studio staged workspace into a dependency-safe,
@@ -2153,9 +2172,6 @@ export function buildWorkspacePrWaveStackExport(
 ): WorkspacePrWaveStackExportReport {
   const baseBranch = (options.baseBranch ?? "main").trim() || "main";
   const remoteName = (options.remoteName ?? "origin").trim() || "origin";
-  const contentPrefix =
-    (options.contentPrefix ?? "crates/tacsim/content").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") ||
-    "crates/tacsim/content";
   const draftPr = Boolean(options.draftPr);
 
   const plan = planWorkspacePrWaves(files, {
@@ -2167,11 +2183,13 @@ export function buildWorkspacePrWaveStackExport(
 
   const fileById = new Map<string, StagedWorkspaceFile>();
   for (const f of files) {
-    if (!f || !f.id) continue;
-    fileById.set(f.id, f);
+    const id = (f?.id ?? "").trim();
+    if (id && !fileById.has(id)) fileById.set(id, f);
   }
 
   const steps: WorkspacePrWaveExportStep[] = [];
+  const filesOfWave = new Map<string, Array<{ path: string; content: string }>>();
+  const executableBranches = new Set([baseBranch]);
   const findings: WorkspacePrWaveStackFinding[] = [];
   let executableWaveCount = 0;
   let unsignedTotalCount = 0;
@@ -2195,15 +2213,22 @@ export function buildWorkspacePrWaveStackExport(
       unsignedTotalCount += unsignedInWave;
       refusedTotalCount += refusedInWave;
 
-      const executable = w.readyToOpen && unsignedInWave === 0;
-      if (executable) executableWaveCount += 1;
+      const executable =
+        w.readyToOpen && unsignedInWave === 0 && executableBranches.has(w.baseBranch);
+      if (executable) {
+        executableWaveCount += 1;
+        executableBranches.add(w.suggestedBranch);
+      }
 
-      const sourcePaths = w.repoPaths.map((rp) => resolveWaveSourcePath(rp, contentPrefix));
+      const prFiles = buildStagedPrFiles(w.fileIds.map((fid) => fileById.get(fid)!));
+      filesOfWave.set(w.waveId, prFiles);
+      const sourcePaths = prFiles.map((p) => p.path);
       const commitMessage = `content(studio): ${w.suggestedTitle}`;
+      const after = w.requiresWaveIds.length > 0 ? ` (after ${w.requiresWaveIds.join(", ")})` : "";
       const stackChainLabel =
-        w.requiresWaveIds.length === 0
+        w.baseBranch === baseBranch
           ? `independent -> ${w.baseBranch}`
-          : `stacked on ${w.baseBranch} (after ${w.requiresWaveIds.join(", ")})`;
+          : `stacked on ${w.baseBranch}${after}`;
 
       const bodyLines: string[] = [
         `## Content Studio Wave ${w.waveIndex}/${plan.totalWaves}: ${w.suggestedTitle}`,
@@ -2288,14 +2313,17 @@ export function buildWorkspacePrWaveStackExport(
     bashLines.push("");
     bashLines.push(`# Wave ${s.waveIndex}/${totalWaves}: ${s.suggestedBranch} (${s.stackChainLabel})`);
     if (!s.executable) {
-      bashLines.push(
-        `# [blocked] Resolve ${s.refusedFileCount} refusal(s) and ${s.unsignedFileCount} unsigned file(s) before running this wave.`,
-      );
+      bashLines.push(blockedWaveNote(s));
       continue;
     }
     bashLines.push(
       `git checkout -B '${escapeShellSingleQuote(s.suggestedBranch)}' '${escapeShellSingleQuote(s.baseBranch)}'`,
     );
+    for (const { path, content } of filesOfWave.get(s.waveId)!) {
+      const target = escapeShellSingleQuote(path);
+      bashLines.push(`mkdir -p '${target.slice(0, target.lastIndexOf("/"))}'`);
+      bashLines.push(`printf '%s' '${escapeShellSingleQuote(content)}' > '${target}'`);
+    }
     bashLines.push(`git add -- ${addArgs}`);
     bashLines.push(`git commit -m '${escapeShellSingleQuote(s.commitMessage)}'`);
     bashLines.push(
@@ -2320,14 +2348,22 @@ export function buildWorkspacePrWaveStackExport(
     psLines.push("");
     psLines.push(`# Wave ${s.waveIndex}/${totalWaves}: ${s.suggestedBranch} (${s.stackChainLabel})`);
     if (!s.executable) {
-      psLines.push(
-        `# [blocked] Resolve ${s.refusedFileCount} refusal(s) and ${s.unsignedFileCount} unsigned file(s) before running this wave.`,
-      );
+      psLines.push(blockedWaveNote(s));
       continue;
     }
     psLines.push(
       `git checkout -B '${escapePowerShellSingleQuote(s.suggestedBranch)}' '${escapePowerShellSingleQuote(s.baseBranch)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
+    for (const { path, content } of filesOfWave.get(s.waveId)!) {
+      const target = escapePowerShellSingleQuote(path);
+      psLines.push(
+        `[void](New-Item -ItemType Directory -Force -Path '${target.slice(0, target.lastIndexOf("/"))}')`,
+      );
+      // Base64, since Windows PowerShell reads a script without a byte order mark as ANSI text.
+      psLines.push(
+        `[IO.File]::WriteAllBytes((Join-Path $PWD '${target}'), [Convert]::FromBase64String('${base64Utf8(content)}'))`,
+      );
+    }
     psLines.push(
       `git add -- ${addArgs}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
@@ -2348,7 +2384,7 @@ export function buildWorkspacePrWaveStackExport(
     schema: "tacsim.studio.pr_wave_stack.v1",
     base_branch: baseBranch,
     remote_name: remoteName,
-    content_prefix: contentPrefix,
+    content_prefix: CONTENT_PREFIX,
     draft_pr: draftPr,
     ready_to_execute: readyToExecute,
     total_waves: totalWaves,
@@ -2376,7 +2412,7 @@ export function buildWorkspacePrWaveStackExport(
   return {
     baseBranch,
     remoteName,
-    contentPrefix,
+    contentPrefix: CONTENT_PREFIX,
     draftPr,
     totalFiles: plan.totalFiles,
     totalBytes: plan.totalBytes,

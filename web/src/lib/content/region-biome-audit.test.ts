@@ -111,7 +111,8 @@ describe("region-biome-audit", () => {
       slug: "vesta_outpost",
       name: "Vesta Outpost",
       archetype: "orbital_hub",
-      decks: 2,
+      // One deck: the wizard joins two with the `lift` mode, which the atlas refuses (53a, B-016).
+      decks: 1,
       includeStarterCast: true,
       includeRegionPack: true,
     });

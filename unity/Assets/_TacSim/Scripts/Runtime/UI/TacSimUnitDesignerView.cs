@@ -775,11 +775,11 @@ namespace TacSim.UI
                 MissionProfileId);
             if (LastReleaseGateReport != null && LastReleaseGateReport.HasUnit)
             {
-                sb.AppendLine($"Unit Release Gate: Grade {LastReleaseGateReport.Grade} ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  Loadout {LastReleaseGateReport.LoadoutScore}%  |  Surv {LastReleaseGateReport.SurvivabilityScore}%{(LastReleaseGateReport.HasInterior ? $"  |  Interior {LastReleaseGateReport.InteriorScore}%" : string.Empty)}{(LastReleaseGateReport.HasLogistics ? $"  |  Flight {LastReleaseGateReport.FlightScore}%" : string.Empty)}");
+                sb.AppendLine($"Unit advice ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  Loadout {LastReleaseGateReport.LoadoutScore}%  |  Surv {LastReleaseGateReport.SurvivabilityScore}%{(LastReleaseGateReport.HasInterior ? $"  |  Interior {LastReleaseGateReport.InteriorScore}%" : string.Empty)}{(LastReleaseGateReport.HasLogistics ? $"  |  Flight {LastReleaseGateReport.FlightScore}%" : string.Empty)}");
             }
             if (LastCatalogUnitFleetMatrix != null && LastCatalogUnitFleetMatrix.TotalPacks > 0)
             {
-                sb.AppendLine(LastCatalogUnitFleetMatrix.Summary);
+                sb.AppendLine(LastCatalogUnitFleetMatrix.Summary + TacSimGunCatalogModel.SuiteScopeNote);
             }
             if (LastLogisticsRailAudit.HasLogistics)
             {

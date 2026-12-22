@@ -2240,6 +2240,8 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     }
     // Daily public port market bulletin publication (after stock/order clerks run for this fire).
     crate::port::bulletin::tick(ctx);
+    // What each person paid for what they hold, in step with the vaults (Q-53-11).
+    crate::port::bulletin::settle_costs(ctx);
 }
 
 /// Collect, order and walk the agents; returns the fire's stats and leaves the

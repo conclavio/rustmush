@@ -35,6 +35,7 @@
       "radius_px": 12
     }
   ],
+  "bubble_active": true,
   "callsign": "Salt Moth",
   "contacts": [
     {
@@ -74,6 +75,10 @@
     }
   ],
   "crits": [
+    "radiator",
+    "drive"
+  ],
+  "damaged_subsystems": [
     "radiator",
     "drive"
   ],
@@ -125,7 +130,12 @@
   "heat_permille": 0,
   "hull_pct": 91,
   "hull_status": "operational",
+  "patches": [],
   "pdc_mode": "MAN",
+  "picket": {
+    "hailed": false,
+    "pending": null
+  },
   "pitch_deg": 0,
   "prograde_bearing_deg": 0.0,
   "prograde_pitch_deg": 0.0,

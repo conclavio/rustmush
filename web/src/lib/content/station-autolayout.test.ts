@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   auditStationFloorplanGeometry,
   autoArrangeStationDeck,
@@ -13,6 +14,50 @@ import { auditStationDetails } from "./station-detail-audit";
 import { extractStationBlueprint, rectsShareEdge, validateStationBlueprint } from "./station-layout-editor";
 import { lintStationProse } from "./station-prose-linter";
 import { analyzeStationWalkability } from "./station-walkability";
+
+/** One room on one deck of a 200 by 100 m hull that the atlas accepts. */
+function hullDoc(details: Record<string, string>): JsonValue {
+  const footprint = [[0, 0], [200, 0], [200, 100], [0, 100]];
+  return {
+    manifest: {
+      id: "neighborhood.test",
+      version: 1,
+      kind: "neighborhood",
+      requires: [{ id: "region.test", version: 1 }],
+    },
+    entries: {
+      neighborhood: {
+        kind: "neighborhood",
+        def: {
+          name: "Test Station",
+          region: "region.test",
+          locality: "locality.test",
+          setting: "station",
+          footprint,
+          room_budget: { target: 4, maximum: 8 },
+        },
+      },
+      "site.main": { kind: "site", def: { name: "Test Station", site_kind: "site.transit", footprint } },
+      "struct.main": {
+        kind: "structure",
+        def: { site: "site.main", footprint, floors: [{ index: 0, name: "Main", z_offset_m: 0 }] },
+      },
+      "room.entry": {
+        kind: "room",
+        def: {
+          name: "Entry Hub",
+          kind: "indoor",
+          short_desc: "Central docking concourse.",
+          desc: "Bolted alloy deck plates meet clean bulkhead panels.",
+          surface: { floor: ["struct.main", 0] },
+          footprint: { rect: [[0, 0], [20, 15]] },
+          details,
+        },
+      },
+      "exit.limbo": { kind: "exit", def: { from: "limbo", to: "room.entry", names: ["in", "out"] } },
+    },
+  };
+}
 
 describe("station-autolayout, wing templates, and SVG blueprint export", () => {
   it("eliminates overlapping rooms on a deck while preserving room dimensions", () => {
@@ -60,26 +105,7 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
   });
 
   it("stamps connected market wing with manifold and exports valid standalone SVG floorplan", () => {
-    const baseDoc = {
-      manifest: { id: "neighborhood.test", version: 1, kind: "neighborhood" },
-      entries: {
-        "struct.main": {
-          kind: "structure",
-          def: { name: "Test Station", floors: [{ index: 0, name: "Main", z_offset_m: 0 }] },
-        },
-        "room.entry": {
-          kind: "room",
-          def: {
-            name: "Entry Hub",
-            kind: "indoor",
-            short_desc: "Hub",
-            desc: "Central station hub.",
-            surface: { floor: ["struct.main", 0] },
-            footprint: { rect: [[0, 0], [20, 15]] },
-          },
-        },
-      },
-    };
+    const baseDoc = hullDoc({});
 
     const stamped = stampStationWingTemplate(baseDoc, 0, "market_wing", "room.entry");
     expect(stamped.createdRoomIds.length).toBe(3);
@@ -99,30 +125,10 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
   });
 
   it("stamps all 4 wing templates including hab_quarters with audit-clean examine details and prose", () => {
-    const baseDoc = {
-      manifest: { id: "neighborhood.test", version: 1, kind: "neighborhood" },
-      entries: {
-        "struct.main": {
-          kind: "structure",
-          def: { name: "Test Station", floors: [{ index: 0, name: "Main", z_offset_m: 0 }] },
-        },
-        "room.entry": {
-          kind: "room",
-          def: {
-            name: "Entry Hub",
-            kind: "indoor",
-            short_desc: "Central docking concourse.",
-            desc: "Bolted alloy deck plates meet clean bulkhead panels.",
-            surface: { floor: ["struct.main", 0] },
-            footprint: { rect: [[0, 0], [20, 15]] },
-            details: {
-              plates: "Worn traction plates bolted to the frame.",
-              panels: "Stenciled aluminum inspection hatches.",
-            },
-          },
-        },
-      },
-    };
+    const baseDoc = hullDoc({
+      plates: "Worn traction plates bolted to the frame.",
+      panels: "Stenciled aluminum inspection hatches.",
+    });
 
     for (const kind of ["market_wing", "dock_airlock", "repair_bay", "hab_quarters"] as StationWingKind[]) {
       const stamped = stampStationWingTemplate(baseDoc, 0, kind, "room.entry");

@@ -140,11 +140,10 @@ namespace TacSim.UI
             if (rep.PayloadCeilingKg > 0 && rep.PayloadMarginKg < 0)
                 AddFinding(rep, true, "PAYLOAD_OVER_CEILING", "Allocated stowage + crew mass exceeds payload_ceiling_kg.");
 
-            // Shipped market/goods.json provisions ration: 4 kg and 10 L per crew-day.
             if (rep.Berths > 0 && rep.ProvisionsMassKg > 0)
             {
-                double massDays = rep.ProvisionsMassKg / (rep.Berths * 4.0);
-                double days = provisionsVolL > 0.0 ? Math.Min(massDays, provisionsVolL / (rep.Berths * 10.0)) : massDays;
+                double massDays = rep.ProvisionsMassKg / (rep.Berths * TacSimShipLogisticsRailAuditModel.ProvisionsKgPerCrewDay);
+                double days = provisionsVolL > 0.0 ? Math.Min(massDays, provisionsVolL / (rep.Berths * TacSimShipLogisticsRailAuditModel.ProvisionsLPerCrewDay)) : massDays;
                 rep.CrewEnduranceDays = Math.Round(days, 1, MidpointRounding.AwayFromZero);
             }
 
@@ -164,7 +163,7 @@ namespace TacSim.UI
                 rep.BerthsSlotMax = bSlot.Int("maximum_items", 0);
             rep.BerthsInSync = !rep.BerthsSlotMax.HasValue || rep.BerthsSlotMax.Value == rep.Berths;
             if (!rep.BerthsInSync)
-                AddFinding(rep, false, "BERTH_SLOT_MISMATCH", $"logistics.berths ({rep.Berths}) != berths_slot.maximum_items ({rep.BerthsSlotMax}).");
+                AddFinding(rep, true, "BERTH_SLOT_MISMATCH", $"logistics.berths ({rep.Berths}) != berths_slot.maximum_items ({rep.BerthsSlotMax}).");
 
             var roomKindById = new Dictionary<string, string>(StringComparer.Ordinal);
             var walkableIds = new List<string>();
@@ -197,7 +196,7 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(rep.StoreRoomId))
             {
                 if (!roomKindById.TryGetValue(rep.StoreRoomId, out string sk))
-                    AddFinding(rep, false, "MISSING_STORE_ROOM", $"Stowage room '{rep.StoreRoomId}' is missing.");
+                    AddFinding(rep, true, "MISSING_STORE_ROOM", $"Stowage room '{rep.StoreRoomId}' is missing.");
                 else if (sk != "store")
                     AddFinding(rep, true, "INVALID_STORE_ROOM", $"Stowage room '{rep.StoreRoomId}' must have kind 'store'.");
             }
@@ -320,7 +319,7 @@ namespace TacSim.UI
                     !directed.Contains(edges[i].to + "->" + edges[i].from))
                 {
                     rep.AsymmetricHatches.Add(new StudioShipAsymmetricHatch { FromRoomId = edges[i].from, ToRoomId = edges[i].to });
-                    AddFinding(rep, false, "ONE_WAY_HATCH", $"Hatch {edges[i].from} -> {edges[i].to} lacks a return exit name.");
+                    AddFinding(rep, true, "ONE_WAY_HATCH", $"Hatch {edges[i].from} -> {edges[i].to} lacks a return exit name.");
                 }
             }
 

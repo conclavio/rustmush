@@ -9831,6 +9831,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       emcon: "combat",
       hull_pct: 24,
       heat_permille: 920,
@@ -9882,6 +9883,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       emcon: "ghost",
       hull_pct: 80,
       heat_permille: 200,
@@ -9903,6 +9905,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sent).toContain("+helm/emcon combat");
     // Restore original snapshot for remaining assertions
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       emcon: "combat",
       hull_pct: 22,
       heat_permille: 910,
@@ -9994,6 +9997,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EE: Torpedo salvo controls display live magazine count and disable when dry
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10011,6 +10015,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(launchTorpBtn.getAttribute("data-dry")).toBe("false");
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10028,6 +10033,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EF: Dual-mode laser split badge and active mode button highlights
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10048,6 +10054,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByRole("button", { name: "Laser Defense" }).classList.contains("active")).toBe(false);
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "MAN",
@@ -10066,6 +10073,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EG: Spinal railgun slug badge and dry disable
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10083,6 +10091,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(railBtn.getAttribute("data-dry")).toBe("false");
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10100,6 +10109,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EH: Point-defense rotary drum ammo badge
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10115,6 +10125,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("point defense ammo").textContent).toBe("400/800");
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10131,6 +10142,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EI: Beam laser live offense readiness badge beside Fire Beam
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10148,6 +10160,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(beamBadge.getAttribute("data-tone")).toBe("ready");
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10164,6 +10177,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EJ: Space thrust preset buttons highlight active live throttle notch
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       thrust_permille: 750,
@@ -10178,6 +10192,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EK: Cycling spinal railgun & torpedo tubes append countdown suffix onto ammo badges
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10195,6 +10210,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EL: Space Fire Control header surfaces live asteroid-belt mining laser & drone sortie telemetry
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       mining: { matched_rock: "R1", active_drones: 2, laser: { rock: "R1" } },
@@ -10205,6 +10221,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EM: Space 5-Band Armor Roll buttons highlight live ship bank angle
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       roll_deg: -88,
@@ -10219,6 +10236,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EN: Space Spinal Slew Zero button highlights when attitude is aligned to (0°, 0°)
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 358,
@@ -10232,6 +10250,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EO: Space Align Pro and Flip Retro buttons highlight active flight vector alignment
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 270,
@@ -10258,6 +10277,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 2,
@@ -10271,6 +10291,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EQ: Space Doctrine presets highlight when live EMCON + PDC/thrust match Battle Stations or Silent Running
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10285,6 +10306,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(silentBtn.classList.contains("active")).toBe(false);
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "ghost",
       pdc_mode: "OFF",
@@ -10328,6 +10350,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave ET: Space Vitals thermal margin % readout & 1-click Cool (0%) action when heat >= 75% while thrusting
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       hull_pct: 90,
@@ -10406,6 +10429,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EY: Fire Beam button disables when all lasers are locked to Defense mode
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10422,6 +10446,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Wave EZ: Locked target inside PDC ring surfaces In PDC pill beside strike band diagram
     expect(screen.getByLabelText("locked target in pdc range").textContent).toBe("In PDC");
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10459,6 +10484,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const relTowGuardBtn = screen.getByRole("button", { name: "Release Tow" }) as HTMLButtonElement;
     expect(relTowGuardBtn.disabled).toBe(true);
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10469,6 +10495,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FD: Combat Burn controls disable when ship delta-V reaches 0 m/s
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       delta_v_mps: 0,
@@ -10484,6 +10511,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "50%" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "0%" }) as HTMLButtonElement).disabled).toBe(false);
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       delta_v_mps: 450,
@@ -10497,6 +10525,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FF: Salvo multiplier buttons disable when exceeding remaining torpedoes, and Claim Seat disables for active seat
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10518,6 +10547,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Laser Offense" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Laser Defense" }) as HTMLButtonElement).disabled).toBe(true);
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10536,6 +10566,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Wave FH: Space center reticle appends [In PDC] when locked target lies within PDC range
     app.tacsim.orbitalCruiseView = true;
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 90,
@@ -10572,6 +10603,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FK: Offensive mount rows disable when cycling/too_hot/past_reach and laser mode toggle disables when down
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10600,8 +10632,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(downModeBtn.disabled).toBe(true);
 
     // Wave FL: Customs Picket Heave To (0%) disables when throttle is already 0% and Copy Log exposes aria-pressed
-    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       thrust_permille: 0,
@@ -10614,6 +10646,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(heaveToBtn.disabled).toBe(true);
     expect(heaveToBtn.classList.contains("active")).toBe(true);
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       thrust_permille: 500,
@@ -10637,6 +10670,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       torpedoes: [{ id: "t_fm", x_km: 10, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0 }],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10666,6 +10700,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       fire: {
@@ -10684,6 +10719,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FP: Space vitals PDC toggle & EMCON posture row expose aria-pressed
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10710,6 +10746,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       mining: { matched_rock: "ROCK_FQ", approaching_rock: null, active_drones: 1, laser_rock: null },
@@ -10735,6 +10772,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     };
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 0,
@@ -10809,6 +10847,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     };
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       hull_pct: 90,
@@ -11061,6 +11100,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -11074,15 +11114,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         ],
       },
     });
-    app.tacsim.spacePicketAlert = {
-      seq: 1,
-      kind: "picket",
-      tone: "warn",
-      tag: "Picket",
-      summary: "Customs picket orders heave to",
-      targetId: null,
-      picketActive: true,
-    };
     app.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
@@ -11109,6 +11140,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Matched rock switches CTA to Extract Ore which stays enabled even at 0 dV
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -13499,6 +13531,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 95,
       delta_v_mps: 350,
@@ -13509,7 +13542,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
     });
-    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -13912,15 +13944,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       torpedoes: [{ id: "torp_jr", hostile: true, x_km: 8, y_km: 0, z_km: 0, tti_s: 14 }],
     };
     app.tacsim.spaceTowTarget = "hulk_jr";
-    app.tacsim.spacePicketAlert = {
-      seq: 1,
-      kind: "picket",
-      tone: "warn",
-      tag: "Picket",
-      summary: "Customs picket orders heave to",
-      targetId: null,
-      picketActive: true,
-    };
     app.tacsim.spaceCombatEvents = [
       {
         seq: 2,
@@ -13929,10 +13952,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         tag: "Beam",
         summary: "Laser hit raider_jr2 for 45",
         targetId: "raider_jr2",
-        picketActive: false,
       },
     ];
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 0,
       delta_v_mps: 300,
@@ -13996,6 +14019,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Restored hull + active 6-DOF docking disables attitude roll/slew, contact lock pills, derelict lock/tow, and engagement log lock
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       delta_v_mps: 300,
@@ -15357,13 +15381,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
       pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
     });
-    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
@@ -15378,6 +15402,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Switching to PDC AUTO clears PDC Manual!
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
@@ -15403,6 +15428,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 4. Undocked & wrecked hull disables Submit Inspection
     app.picture.observeSpaceDocking({ active: false, closed: true });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 0,
       delta_v_mps: 0,
@@ -15542,6 +15568,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       heat_permille: 920,
@@ -15549,7 +15576,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       thrust_permille: 600,
       fire: { mounts: [{ id: "beam_lr", family: "laser", mode: "offense", state: "ready" }] },
     });
-    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });

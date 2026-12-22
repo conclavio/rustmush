@@ -61,7 +61,7 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
     );
   });
 
-  it("renders loadout readiness scorecard and repairs everything in one click via Optimize & Heal Loadout", async () => {
+  it("renders loadout readiness scorecard and mends the heat pair and the pins, and mounts nothing", async () => {
     const onChange = vi.fn();
     const onStatus = vi.fn();
     const { getByRole, getByTestId } = render(ShipUnitStudio, {
@@ -94,7 +94,7 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
     const healedDef = healedDoc.entries["tacsim.unit.test_laser"].def;
     expect(healedDef.heat_max).toBe(60);
     expect(healedDef.heat_dissipation_per_s).toBe(4);
-    expect(healedDef.components).toHaveLength(3);
-    expect(healedDoc.manifest.requires.map((r) => r.id)).toContain("tacsim.pack.plants");
+    expect(healedDef.components).toHaveLength(2);
+    expect(healedDoc.manifest.requires.map((r) => r.id)).toContain("tacsim.pack.laser_mk1");
   });
 });

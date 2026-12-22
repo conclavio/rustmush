@@ -134,6 +134,8 @@ const UNIT_DOC: JsonValue = {
   },
 };
 
+const FRIGATE_DOC = JSON.parse(JSON.stringify(UNIT_DOC).replaceAll("corvette", "frigate")) as JsonValue;
+
 describe("ContentStudio.svelte", () => {
   beforeEach(() => {
     globalThis.localStorage?.clear();
@@ -392,6 +394,146 @@ describe("ContentStudio.svelte", () => {
       expect(stagedInStorage()[0], op).toMatchObject({ checked: false, currentDoc: JSON.parse(crewNamed("Second")) });
       cleanup();
     }
+  });
+
+  const undo = () => screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+  const texts = () => stagedInStorage().map((f) => JSON.stringify(f.currentDoc));
+
+  /** Open the studio with the crew and a unit staged, both of which name Kessler. */
+  async function openTwoStaged(alsoFrigate = false): Promise<FakeStudioClient> {
+    const unit = JSON.parse(JSON.stringify(UNIT_DOC).replace('"label":"', '"label":"Kessler ')) as JsonValue;
+    const file = (id: string, repoPath: string, doc: JsonValue) => ({
+      id, repoPath, baselineDoc: null, currentDoc: doc, checked: false, digest: null, refusals: [],
+      cascade: false, latchedVersion: null, preserveHistorical: false,
+    });
+    globalThis.localStorage.setItem(
+      AUTOSAVE_KEY,
+      JSON.stringify({
+        schema: 1,
+        kind: "rustmush_content_workspace_snapshot",
+        files: [
+          file("tacsim.crew.ceres", "crew/ceres.json", CREW_DOC),
+          file("tacsim.pack.corvette", "units/corvette.json", unit),
+          ...(alsoFrigate ? [file("tacsim.pack.frigate", "units/frigate.json", FRIGATE_DOC)] : []),
+        ],
+      }),
+    );
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    return client;
+  }
+
+  async function renameKessler(fileFilter = ""): Promise<void> {
+    await fireEvent.click(screen.getByRole("button", { name: "Global Search (Ctrl+K)" }));
+    await fireEvent.click(screen.getByTestId("toggle-refactor-mode-btn"));
+    await fireEvent.input(screen.getByLabelText("Refactor find text"), { target: { value: "Kessler" } });
+    await fireEvent.input(screen.getByLabelText("Refactor replace text"), { target: { value: "Varga" } });
+    await fireEvent.input(screen.getByLabelText("Refactor file filter"), { target: { value: fileFilter } });
+    await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+  }
+
+  it("B-159: Undo takes a batch edit back in every pack, also in those that are not open", async () => {
+    await openTwoStaged();
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Kessler Two") } });
+    const before = texts();
+    expect(before).toHaveLength(2);
+
+    await renameKessler();
+    expect(texts().every((t) => t.includes("Varga") && !t.includes("Kessler"))).toBe(true);
+
+    // An edit after the batch goes first, then the batch as a whole, then the edit before it.
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toContain("Varga Two");
+    await fireEvent.click(undo());
+    expect(texts()).toEqual(before);
+    expect(rawEditor().value).toBe(crewNamed("Kessler Two"));
+    expect((screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toBe(crewNamed("Kessler"));
+
+    // A batch over other packs only: an edit made after it in the open pack still goes first.
+    await fireEvent.input(screen.getByLabelText("Refactor file filter"), { target: { value: "units" } });
+    await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toBe(crewNamed("Kessler"));
+    expect(texts()[1]).toContain("Varga");
+    await fireEvent.click(undo());
+    expect(texts()[1]).toBe(before[1]);
+  });
+
+  it("B-159: a check does not split a batch edit, and Undo refuses to take half of it back", async () => {
+    const client = await openTwoStaged();
+    const before = texts();
+    /** The server's answer: signed, under a new version, with the keys in its own order. */
+    const sign = async (id: string, change: (doc: Record<string, unknown>) => void = () => {}) => {
+      const sent = lastInvoke(client, "check");
+      const { manifest, ...rest } = stagedInStorage().find((f) => f.id === id)!.currentDoc as Record<string, unknown>;
+      const pack = { ...rest, manifest: { ...(manifest as object), version: 9, digest: "1".repeat(64) } };
+      change(pack);
+      client.reply(sent.id, {
+        status: "checked", id, repo_path: "crew/ceres.json", refusals: [], pack, digest: "1".repeat(64), cascade: [],
+      } as unknown as ContentStudioResponse);
+      await waitFor(() => expect(stagedInStorage().find((f) => f.id === id)!.checked).toBe(true));
+    };
+    await renameKessler();
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    await sign("tacsim.crew.ceres");
+    await fireEvent.click(undo());
+    expect(texts()).toEqual(before);
+
+    // Something else changed the crew since: neither pack goes back, and the message names the crew.
+    await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    await sign("tacsim.crew.ceres", (doc) => (doc.note = "changed"));
+    const now = texts();
+    await fireEvent.click(undo());
+    expect(texts()).toEqual(now);
+    expect(screen.getByText(/cannot take the batch edit back: tacsim\.crew\.ceres changed/)).toBeTruthy();
+  });
+
+  it("B-159: Undo passes a batch that changed since, and takes the batch before it back whole", async () => {
+    for (const editBetween of [false, true]) {
+      await openTwoStaged(true);
+      const before = texts();
+      await renameKessler();
+      const renamed = texts();
+      if (editBetween) await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+      // The second batch is in the frigate only, which then goes back to its old text.
+      await fireEvent.input(screen.getByLabelText("Refactor find text"), { target: { value: "Corvette" } });
+      await fireEvent.input(screen.getByLabelText("Refactor replace text"), { target: { value: "Frigate" } });
+      await fireEvent.input(screen.getByLabelText("Refactor file filter"), { target: { value: "frigate" } });
+      await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+      expect(texts()[1]).toBe(renamed[1]);
+      expect(texts()[2]).not.toBe(before[2]);
+      await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+      await fireEvent.click(screen.getAllByRole("button", { name: "Revert" })[2]!);
+      expect(texts()).toHaveLength(2);
+
+      await fireEvent.click(undo());
+      if (editBetween) {
+        expect(texts()).toEqual(renamed.slice(0, 2));
+        expect(screen.getByText(/Left the last batch edit in place: tacsim\.pack\.frigate changed/)).toBeTruthy();
+        await fireEvent.click(undo());
+      }
+      expect(texts()).toEqual(before.slice(0, 2));
+      expect(undo().disabled).toBe(true);
+      cleanup();
+    }
+  });
+
+  it("B-159: a batch edit can still be undone after an edit elsewhere and another pack opened", async () => {
+    await openTwoStaged();
+    const before = texts();
+    await renameKessler("units");
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Units/ }));
+    await waitFor(() => expect(rawEditor().value).toContain("Varga"));
+    await fireEvent.click(undo());
+    expect(texts()[1]).toBe(before[1]);
+    expect(texts()[0]).toContain("Later");
   });
 
   it("B-048: does not sign, publish or write over raw text that does not parse yet", async () => {
@@ -858,14 +1000,14 @@ describe("ContentStudio.svelte", () => {
     const cards = [...document.querySelectorAll<HTMLElement>(".npc-card")];
     await fireEvent.click(cards.find((c) => c.textContent?.includes("Okafor"))!);
     expect(document.querySelector(".npc-card.selected")?.textContent).toContain("Okafor");
-    answer({ npc: { name: "Kessler Drafted" } });
+    answer({ name: "Kessler Drafted" });
     await waitFor(() => expect(names()).toEqual({ "npc.kessler": "Kessler Drafted", "npc.okafor": "Okafor" }));
 
     // Another pack: the draft is dropped, and the author is told.
     await fireEvent.click(screen.getByRole("button", { name: "LLM Draft New NPC" }));
     await fireEvent.click(screen.getByRole("tab", { name: /Ships & Units/ }));
     await waitFor(() => expect(rawEditor().value).toContain("tacsim.pack.corvette"));
-    answer({ slug: "late", npc: { name: "Late" } });
+    answer({ slug: "late", name: "Late" });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("it was dropped"));
     expect(stagedInStorage().map((f) => f.id)).toEqual(["tacsim.crew.ceres"]);
     expect(rawEditor().value).toBe(JSON.stringify(UNIT_DOC, null, 2));

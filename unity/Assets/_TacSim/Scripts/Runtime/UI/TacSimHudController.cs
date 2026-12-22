@@ -6770,7 +6770,7 @@ namespace TacSim.UI
             if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
             if (_helmRunPicketBtn != null)
             {
-                _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv;
+                _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || sp.PicketOrdersOpen);
             }
             if (_helmTransitSimBtn != null) _helmTransitSimBtn.interactable = !isWrecked && !isDocking;
 
@@ -11343,7 +11343,7 @@ namespace TacSim.UI
                 if (!playerText || tabLine != null)
                 {
                     var tabLines = _tabEchoLines[ActiveTradeTab];
-                    if (resetPreviousResponses)
+                    if (resetPreviousResponses && !(EconomyPanels != null && EconomyPanels.IsAskingForPreview))
                     {
                         tabLines.Clear();
                         if (ActiveTradeTab == TradeTerminalTab.History)
@@ -11361,7 +11361,8 @@ namespace TacSim.UI
                             // A history reply runs past a small shared log; it keeps its own copy.
                             EconomyPanels?.HistoryReply.Ingest(clean);
                         }
-                        while (tabLines.Count > MaxTabEchoLines)
+                        // The card of a first press stays: its line is not dropped while the press waits.
+                        while (tabLines.Count > MaxTabEchoLines && !(EconomyPanels != null && EconomyPanels.WaitsForSecondPress))
                             tabLines.RemoveAt(0);
                     }
                     if (ActiveTradeTab == TradeTerminalTab.Sailing)

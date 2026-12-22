@@ -4564,7 +4564,8 @@ const BAY_FLOOR_QUOTE_RE = /^floor\s{2,}(.+?)\s{2,}the\s+berth's\s+cost/i;
 const BAY_JOB_QUOTE_RE =
   /^(armor|rebuild|mend|unjam|replace|rearm|recharge|fit)\s+(.+?)\s{2,}(no\s+fee|[0-9,.]+\s*cr)\s{2,}(\d+h\d{2})$/i;
 const BAY_STORE_PART_PRICE_RE = /^the\s+part\s{2,}(.+?)\s{2,}from\s+the\s+workshop's\s+stores$/i;
-const BAY_STORE_PART_NONE_RE = /^No\s+.+in\s+the\s+workshop's\s+stores\.?$/i;
+/** `NO_PART` in `port/bay_work/mod.rs`, and the same line for a workshop that keeps no stores. */
+const BAY_STORE_PART_NONE_RE = /^(?:The\s+workshop\s+has\s+no\s+.+\s+in\s+its\s+stores;|That\s+workshop\s+keeps\s+no\s+stores\.)/i;
 const BAY_HOLD_DRAW_RE = /^From\s+the\s+carrier's\s+hold,\s+all\s+of\s+it:\s*(.+?)\.?$/i;
 const BAY_MAG_SPLIT_RE = /^Rounds\s+(?:from\s+her\s+hold|bought\s+from\s+the\s+workshop's\s+stores):.+$/i;
 const BAY_BALE_AFTER_RE = /^Her\s+bale\s+after\s+it:\s*(\d+)\s+kg\s+of\s+alloys\s+and\s+(\d+)\s+kg\s+of\s+fittings\s+left\.?$/i;
@@ -4721,7 +4722,8 @@ export function foldBayLines(current: readonly string[], rawLine: string): strin
         BAY_FLOOR_QUOTE_RE.test(t) ||
         BAY_JOB_QUOTE_RE.test(t) ||
         BAY_STORE_PART_PRICE_RE.test(t) ||
-        BAY_STORE_PART_NONE_RE.test(t) ||
+        // Without the quote's indent it is the refusal of an order, and no part of the quote.
+        (BAY_STORE_PART_NONE_RE.test(t) && /^\s/.test(l)) ||
         BAY_HOLD_DRAW_RE.test(t) ||
         BAY_MAG_SPLIT_RE.test(t) ||
         BAY_BALE_AFTER_RE.test(t) ||
@@ -4794,11 +4796,15 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
     hasShortAmmo: false,
   };
   let lastSection: string | null = null;
+  // The replace job of the line above: `show` prints its part's line directly under it.
+  let partLineOf: ParsedBayQuotedJob | null = null;
 
   for (const rawBlock of lines) {
     for (const raw of rawBlock.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) continue;
+      const lineAbove: ParsedBayQuotedJob | null = partLineOf;
+      partLineOf = null;
 
       if (BAY_AT_RISK_RE.test(line)) {
         rep.hasReport = true;
@@ -4889,6 +4895,7 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
           storePartCostText: null,
           storePartUnavailable: null,
         });
+        if (kind === "replace") partLineOf = rep.quotedJobs[rep.quotedJobs.length - 1]!;
         continue;
       }
 
@@ -4897,8 +4904,9 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
         rep.quotedJobs[rep.quotedJobs.length - 1]!.storePartCostText = spm[1].trim();
         continue;
       }
-      if (BAY_STORE_PART_NONE_RE.test(line) && rep.quotedJobs.length > 0) {
-        rep.quotedJobs[rep.quotedJobs.length - 1]!.storePartUnavailable = line;
+      // An order that is refused for the same part says the same sentence.
+      if (BAY_STORE_PART_NONE_RE.test(line)) {
+        if (lineAbove) lineAbove.storePartUnavailable = line;
         continue;
       }
 
@@ -7152,7 +7160,7 @@ export function formatSalvageBuyCommand(hullRef: string, confirm: boolean): stri
 
 const SALVAGE_NO_CLAIMS_RE = /^You\s+stand\s+in\s+no\s+salvage\s+claim\.?$/i;
 const SALVAGE_CLAIM_ROW_RE =
-  /^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+)\.?$/i;
+  /^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+?)\.?$/i;
 const SALVAGE_FILED_STAGE_RE =
   /^filed\s+as\s+contract\s+#(\d+),\s*(.+?),\s*(\d+)\s+contest\(s\)$/i;
 const SALVAGE_FORSALE_HEAD_RE = /^Hulls\s+for\s+sale\s+by\s+the\s+recovery\s+houses:?$/i;
@@ -13749,6 +13757,10 @@ export interface BayTriageBucketSummary {
   estimatedMinutes: number;
   estimatedTimeText: string;
   missingStorePartsCount: number;
+  /** Parts in the stores that wait for a later order: an order fits one. */
+  laterStorePartsCount: number;
+  /** What a preset does not order, in words. Empty for the player's own selection. */
+  leftOut: string;
   affordable: boolean;
   shortfallMinor: number;
   orderCommand: string | null;
@@ -13795,6 +13807,20 @@ function formatBayMinutes(mins: number): string {
   return `${h}h${String(rem).padStart(2, "0")}`;
 }
 
+/**
+ * The jobs that one order can take: not a part that the stores lack, and one part from them an order
+ * (`ONE_STORE_PART` in `port/bay_work/mod.rs`).
+ */
+function jobsOneOrderTakes(jobs: readonly ParsedBayQuotedJob[]): ParsedBayQuotedJob[] {
+  const firstPart = jobs.find((job) => job.storePartCostText);
+  return jobs.filter((job) => !job.storePartUnavailable && (!job.storePartCostText || job === firstPart));
+}
+
+/** The labor of a job, and its part from the stores. */
+function bayJobCostMinor(job: ParsedBayQuotedJob): number {
+  return parseBayQuoteCreditsMinor(job.costText) + parseBayQuoteCreditsMinor(job.storePartCostText);
+}
+
 function summarizeBayBucket(
   kind: BayTriagePresetKind | "selected",
   label: string,
@@ -13805,12 +13831,17 @@ function summarizeBayBucket(
   const tokens: string[] = [];
   let costMinor = 0;
   let minutes = 0;
-  let missingParts = 0;
-  for (const job of jobs) {
+  const missingParts = jobs.filter((job) => job.storePartUnavailable).length;
+  const laterParts = Math.max(0, jobs.filter((job) => job.storePartCostText).length - 1);
+  // A preset picks, counts and prices what one order can take. The player's own selection stays as it is,
+  // with a warning.
+  const inOrder = kind === "selected" ? jobs : jobsOneOrderTakes(jobs);
+  const leftOut: string[] = [];
+  if (kind !== "selected" && missingParts > 0) leftOut.push(`${missingParts} without a part in the stores`);
+  if (kind !== "selected" && laterParts > 0) leftOut.push(`${laterParts} for a later order`);
+  for (const job of inOrder) {
     if (!tokens.includes(job.orderToken)) tokens.push(job.orderToken);
-    costMinor += parseBayQuoteCreditsMinor(job.costText);
-    if (job.storePartCostText) costMinor += parseBayQuoteCreditsMinor(job.storePartCostText);
-    if (job.storePartUnavailable) missingParts += 1;
+    costMinor += bayJobCostMinor(job);
     minutes += parseBayQuoteMinutes(job.hoursText);
   }
   const safeCredits = Math.max(0, Math.trunc(creditsMinor || 0));
@@ -13819,12 +13850,14 @@ function summarizeBayBucket(
     kind,
     label,
     tokens,
-    jobCount: jobs.length,
+    jobCount: inOrder.length,
     estimatedCostMinor: costMinor,
     estimatedCostText: formatMinorCreditsCompact(costMinor),
     estimatedMinutes: minutes,
     estimatedTimeText: formatBayMinutes(minutes),
     missingStorePartsCount: missingParts,
+    laterStorePartsCount: laterParts,
+    leftOut: leftOut.join(", "),
     affordable: shortfall === 0,
     shortfallMinor: shortfall,
     orderCommand: hullRef && tokens.length > 0 ? buildBaySelectiveOrderCommand(hullRef, tokens) : null,
@@ -13865,6 +13898,28 @@ export function buildBayTriagePlan(
     fullOverhaul: summarizeBayBucket("full_overhaul", "All Work", jobs, hullRef, creditsMinor),
     selected: summarizeBayBucket("selected", "Selected", selectedJobs, hullRef, creditsMinor),
   };
+}
+
+export interface BayBulkOrder {
+  /** Null when the stores lack the part of every job, or the quote has no job of the kinds asked for. */
+  command: string | null;
+  /** What waits, in words. Empty when the order takes everything. */
+  leftOut: string;
+}
+
+/**
+ * The order for all the work on `target`, or for the job kinds in `kinds`. The server refuses a word that
+ * covers a missing part or a second store part, so when the quote shows one the order names its jobs. It also
+ * refuses an order with a word that picks no job, so the order holds only the kinds that the quote has.
+ */
+export function buildBayBulkOrder(bay: ParsedBayReport, target: string, kinds?: readonly string[]): BayBulkOrder {
+  const named = target.trim().toLowerCase();
+  const quoted = [bay.hullRef, bay.hullName].some((word) => word?.toLowerCase() === named);
+  const jobs = quoted ? bay.quotedJobs.filter((job) => !kinds || kinds.includes(job.kind)) : [];
+  const { leftOut, orderCommand } = summarizeBayBucket("full_overhaul", "All Work", jobs, target, 0);
+  if (leftOut) return { command: orderCommand, leftOut };
+  const words = kinds ? kinds.filter((kind) => !quoted || jobs.some((job) => job.kind === kind)) : ["all"];
+  return { command: words.length > 0 ? `+bay/order ${target}=${words.join(",")}` : null, leftOut };
 }
 
 export type CorridorRiskTier = "low" | "moderate" | "high";
@@ -15247,8 +15302,7 @@ export function buildBayStripVsRepairPlan(
   fallbackHullRef?: string | null,
 ): BayStripVsRepairPlan {
   const hullRef = bay.hullRef || fallbackHullRef || null;
-  const triage = buildBayTriagePlan(bay, trade?.creditsMinor ?? 0, [], hullRef);
-  const totalRepairCostMinor = triage.fullOverhaul.estimatedCostMinor;
+  const totalRepairCostMinor = bay.quotedJobs.reduce((sum, job) => sum + bayJobCostMinor(job), 0);
 
   const parts: BayStrippablePartRow[] = [];
   let totalIntactPartsValueMinor = 0;
@@ -20385,12 +20439,14 @@ export function buildRefitCashflowSequencer(
   let unaffordableJobCount = 0;
   let firstLiquidityBreakJob: string | null = null;
 
+  let storePartOrdered = false;
   for (const d of decorated) {
+    const waitsForPart = d.blocked || (storePartOrdered && Boolean(d.job.storePartCostText));
     totalSequenceCostMinor += d.cost;
     let fundedByCash = false;
     let cumulativeForRow = runningAffordableSpend + d.cost;
 
-    if (d.blocked) {
+    if (waitsForPart) {
       blockedByPartCount += 1;
       fundedByCash = runningAffordableSpend + d.cost <= cashMinor;
     } else if (runningAffordableSpend + d.cost <= cashMinor) {
@@ -20398,6 +20454,7 @@ export function buildRefitCashflowSequencer(
       cumulativeForRow = runningAffordableSpend;
       fundedByCash = true;
       affordableJobCount += 1;
+      if (d.job.storePartCostText) storePartOrdered = true;
       if (d.job.orderToken && !affordableTokens.includes(d.job.orderToken)) {
         affordableTokens.push(d.job.orderToken);
       }
@@ -20417,8 +20474,8 @@ export function buildRefitCashflowSequencer(
       cumulativeCostMinor: cumulativeForRow,
       cashAfterMinor: cashMinor - cumulativeForRow,
       fundedByCash,
-      blockedByPart: d.blocked,
-      missingPartNotice: d.job.storePartUnavailable ?? null,
+      blockedByPart: waitsForPart,
+      missingPartNotice: d.job.storePartUnavailable ?? (waitsForPart ? "An order fits one part from the stores." : null),
       singleOrderCommand:
         !d.blocked && d.job.orderToken
           ? buildBaySelectiveOrderCommand(hullRef, [d.job.orderToken])
@@ -20445,7 +20502,7 @@ export function buildRefitCashflowSequencer(
     } else if (affordableJobCount > 0) {
       status = "partial_funded";
       statusLabel = `Fund ${affordableJobCount}/${totalJobCount} Now`;
-      advisoryNote = `Execute top ${affordableJobCount} priority repair(s) now (${formatMinorCreditsCompact(affordableBatchCostMinor)})${blockedByPartCount > 0 ? `; ${blockedByPartCount} blocked by missing workshop part` : ""}${firstLiquidityBreakJob ? `; cash breaks at "${firstLiquidityBreakJob}"` : ""}.`;
+      advisoryNote = `Execute top ${affordableJobCount} priority repair(s) now (${formatMinorCreditsCompact(affordableBatchCostMinor)})${blockedByPartCount > 0 ? `; ${blockedByPartCount} waiting for a workshop part` : ""}${firstLiquidityBreakJob ? `; cash breaks at "${firstLiquidityBreakJob}"` : ""}.`;
     } else if (blockedByPartCount === totalJobCount) {
       status = "parts_blocked";
       statusLabel = "Missing Parts";

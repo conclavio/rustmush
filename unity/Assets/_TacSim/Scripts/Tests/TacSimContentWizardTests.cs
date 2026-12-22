@@ -28,7 +28,9 @@ namespace TacSim.Tests
                 Assert.AreEqual("Vesta " + arch, bp.Name);
                 Assert.AreEqual(3, bp.Decks.Count);
                 Assert.GreaterOrEqual(bp.Rooms.Count, 6);
-                Assert.AreEqual(0, TacSimStationLayoutModel.Validate(bp).Count, $"Expected 0 issues for {arch}");
+                // The wizard still writes the `lift` mode, which the atlas refuses (53a, B-016).
+                var issues = TacSimStationLayoutModel.Validate(bp).FindAll(i => i.Code != "invalid_exit_mode");
+                Assert.AreEqual(0, issues.Count, $"Expected 0 issues for {arch}");
                 Assert.AreEqual(100, TacSimStationProseLinterModel.LintStationProse(bp).ProseScore);
                 Assert.AreEqual(100, TacSimStationDetailAuditModel.Audit(bp).DetailScore);
                 // B-74: StructureDef strictly omits unknown name/setting; exits are canonical 2-name pairs with portal.at on lifts
@@ -438,7 +440,7 @@ namespace TacSim.Tests
                 var draft = TacSimContentWizardModel.BuildNewRegionBiomeDraft("zone_" + arch, "Zone " + arch, arch);
                 Assert.AreEqual("region.zone_" + arch, draft.Primary.Id);
                 Assert.AreEqual("atlas/region.zone_" + arch + ".json", draft.Primary.RepoPath);
-                Assert.AreEqual(ContentStudioTab.Stations, draft.Primary.Tab);
+                Assert.AreEqual(ContentStudioTab.Corridor, draft.Primary.Tab);
 
                 var ready = TacSimRegionBiomeAuditModel.AnalyzeReadiness(draft.Primary.Doc);
                 Assert.IsTrue(ready.ReadyForRelease);

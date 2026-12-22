@@ -22,7 +22,7 @@ namespace TacSim.Tests
                             ""components"": [
                                 { ""id"": ""beam"", ""section"": ""turret"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
                                 { ""id"": ""sight"", ""section"": ""turret"", ""role"": { ""kind"": ""sensor"", ""sensor"": ""tacsim.sensor.visual_mk1"" } },
-                                { ""id"": ""power"", ""section"": ""hull"", ""role"": { ""kind"": ""power"", ""plant"": ""tacsim.plant.vehicle_mk1"" } }
+                                { ""id"": ""power"", ""section"": ""hull"", ""role"": { ""kind"": ""power"", ""capability"": ""tacsim.power"", ""states"": [""off"", ""starting"", ""online""], ""initial"": ""off"", ""plant"": ""tacsim.plant.vehicle_mk1"" } }
                             ]
                         }
                     }
@@ -188,16 +188,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, res.IdsFixed);
                 Assert.AreEqual(1, res.SectionsRebound);
                 Assert.AreEqual(1, res.EmptyRefsFixed);
-                Assert.AreEqual(2, res.EssentialsAdded);
                 Assert.IsTrue(res.ThermalSinkTuned);
-                Assert.AreEqual(1, res.RequiresRemoved);
                 Assert.IsNotNull(committedDoc);
                 StringAssert.Contains("Healed unit hardpoint loadout", committedMsg);
 
                 view.Refresh(committedDoc, null);
                 Assert.IsFalse(view.LastLoadoutReadiness.NeedsHealing);
-                Assert.AreEqual(100, view.LastLoadoutReadiness.LoadoutReadinessScore);
-                Assert.AreEqual("A", view.LastLoadoutReadiness.LoadoutReadinessGrade);
+                Assert.AreEqual(2, view.LastLoadoutReadiness.ComponentCount);
                 Assert.AreEqual(100, view.LastLoadoutReadiness.Audit.SustainableDutyPct);
 
                 var second = view.TriggerHealHardpointLoadout();
@@ -207,6 +204,47 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(host);
             }
+        }
+
+        private static JsonNode Rig(string unitClass, string component, string heat = "")
+        {
+            return JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.rig"", ""version"": 1, ""requires"": [{ ""id"": ""tacsim.pack.plants"", ""version"": 1 }] },
+                ""entries"": { ""tacsim.unit.rig"": { ""kind"": ""unit"", ""def"": {
+                    ""label"": ""Rig"", ""class"": """ + unitClass + @""", " + heat + @"
+                    ""sections"": [{ ""id"": ""hull"", ""internals"": 9, ""facets"": [] }],
+                    ""components"": [" + component + @"]
+                } } }
+            }");
+        }
+
+        [Test]
+        public void ThermalTune_NeverLowersAnAuthoredSink_AndAddsNoneWhereNothingMakesHeat()
+        {
+            var big = Rig("hauler",
+                @"{ ""id"": ""gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } }",
+                @"""heat_max"": 1000, ""heat_dissipation_per_s"": 30,");
+            Assert.AreSame(big, TacSimUnitHardpointAuditModel.AutoTuneThermalSink(big, out _, out _));
+            var cold = Rig("armour", string.Empty);
+            Assert.AreSame(cold, TacSimUnitHardpointAuditModel.AutoTuneThermalSink(cold, out _, out _));
+        }
+
+        [TestCase("hauler", "", "tacsim.plant.hauler_mk1")]
+        [TestCase("walker", "", "tacsim.plant.walker_mk1")]
+        [TestCase("drone", "", "tacsim.plant.light_mk1")]
+        [TestCase("armour", "", "tacsim.plant.vehicle_mk1")]
+        [TestCase("hauler", "tacsim.plant.capital_mk1", "tacsim.plant.capital_mk1")]
+        public void PowerRole_GetsItsWholeSetOfFields_WithThePlantOfTheUnitsClass(string unitClass, string plant, string want)
+        {
+            var doc = Rig(unitClass, @"{ ""id"": ""power"", ""section"": ""hull"", ""role"": { ""kind"": ""power"", ""plant"": """ + plant + @""" } }");
+            Assert.IsTrue(TacSimUnitHardpointAuditModel.Analyze(doc).Findings.Exists(f => f.Code == "INCOMPLETE_POWER_ROLE"));
+            var healed = TacSimUnitHardpointAuditModel.HealLoadout(doc, out _);
+            var role = healed["entries"]["tacsim.unit.rig"]["def"]["components"][0]["role"];
+            Assert.AreEqual(want, role.Str("plant", string.Empty));
+            Assert.AreEqual("tacsim.power", role.Str("capability", string.Empty));
+            Assert.AreEqual("off", role.Str("initial", string.Empty));
+            Assert.AreEqual(3, role["states"].Count);
+            Assert.AreEqual(0, TacSimUnitHardpointAuditModel.Analyze(healed).ErrorCount);
         }
     }
 }

@@ -1149,7 +1149,6 @@ namespace TacSim.UI
             var fitPackStatuses = new List<SpacePackStatusMeta>();
             var mountIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var fitIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var mountDefById = new Dictionary<string, (string familyKind, int sustainedDpm)>(StringComparer.Ordinal);
             var mountUsageCount = new Dictionary<string, int>(StringComparer.Ordinal);
             var crossFitFindingsByFit = new Dictionary<string, List<StudioSpaceOrdnanceSuiteFinding>>(StringComparer.Ordinal);
             var distinctPackKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -1225,9 +1224,6 @@ namespace TacSim.UI
                     }
                     owners.Add(vp.PackId);
 
-                    if (!mountDefById.ContainsKey(mid))
-                        mountDefById[mid] = (bal.FamilyKind, bal.SustainedDpm);
-
                     rep.Mounts.Add(new StudioSpaceMountUsageRow
                     {
                         PackId = vp.PackId,
@@ -1246,7 +1242,6 @@ namespace TacSim.UI
             }
 
             guns = TacSimGunCatalogModel.Lay(validPacks.ConvertAll(vp => vp.Doc), guns);
-            bool hasMountCatalog = rep.Mounts.Count > 0;
 
             int totalSlotCount = 0;
             int resolvedSlotCount = 0;
@@ -1258,6 +1253,7 @@ namespace TacSim.UI
                 var vp = validPacks[idx];
                 if (!vp.HasFits) continue;
                 var fPack = AnalyzePackReadiness(vp.Doc, null, guns);
+                bool mayMiss = TacSimGunCatalogModel.MayMissReferences(vp.Doc, guns);
                 fitPackStatuses.Add(new SpacePackStatusMeta
                 {
                     PackId = vp.PackId,
@@ -1318,10 +1314,10 @@ namespace TacSim.UI
                             string mountRef = slot != null && slot.IsObject ? slot.Str("mount", string.Empty).Trim() : string.Empty;
                             totalSlotCount++;
 
-                            if (!hasMountCatalog) continue;
-
-                            if (!mountDefById.TryGetValue(mountRef, out var mInfo))
+                            if (!guns.Mounts.TryGetValue(mountRef, out var mount))
                             {
+                                // A pack that nobody here has read may hold it, so it is not checked.
+                                if (mountRef.Length > 0 && mayMiss) continue;
                                 fitUnresolved++;
                                 unresolvedSlotCount++;
                                 slotFindings.Add(new StudioSpaceOrdnanceSuiteFinding
@@ -1334,10 +1330,11 @@ namespace TacSim.UI
                                 continue;
                             }
 
+                            var mInfo = TacSimSpaceMountBallisticsModel.Analyze(mount.Def);
                             fitResolved++;
                             resolvedSlotCount++;
                             mountUsageCount[mountRef] = (mountUsageCount.TryGetValue(mountRef, out int uc) ? uc : 0) + 1;
-                            combinedSustainedDpm += mInfo.sustainedDpm;
+                            combinedSustainedDpm += mInfo.SustainedDpm;
 
                             bool hasMag = slot != null && slot.IsObject && slot.ContainsKey("magazine") &&
                                           slot["magazine"].IsNumber &&
@@ -1346,7 +1343,7 @@ namespace TacSim.UI
                             string modeStr = slot != null && slot.IsObject ? slot.Str("mode", string.Empty).Trim() : string.Empty;
                             bool hasModes = (modesArr != null && modesArr.Count > 0) || !string.IsNullOrEmpty(modeStr);
 
-                            if (string.Equals(mInfo.familyKind, "laser", StringComparison.Ordinal))
+                            if (string.Equals(mInfo.FamilyKind, "laser", StringComparison.Ordinal))
                             {
                                 if (hasMag)
                                 {
@@ -1359,9 +1356,9 @@ namespace TacSim.UI
                                     });
                                 }
                             }
-                            else if (string.Equals(mInfo.familyKind, "tubes", StringComparison.Ordinal) ||
-                                     string.Equals(mInfo.familyKind, "spinal", StringComparison.Ordinal) ||
-                                     string.Equals(mInfo.familyKind, "point_defence", StringComparison.Ordinal))
+                            else if (string.Equals(mInfo.FamilyKind, "tubes", StringComparison.Ordinal) ||
+                                     string.Equals(mInfo.FamilyKind, "spinal", StringComparison.Ordinal) ||
+                                     string.Equals(mInfo.FamilyKind, "point_defence", StringComparison.Ordinal))
                             {
                                 if (hasModes)
                                 {
@@ -1370,7 +1367,7 @@ namespace TacSim.UI
                                         Severity = "error",
                                         Code = "MOUNT_MODE_FAMILY_MISMATCH",
                                         TargetId = fid,
-                                        Message = $"Fit '{fid}' slot '{slotId}' declares laser posture modes on '{mInfo.familyKind}' mount '{mountRef}'.",
+                                        Message = $"Fit '{fid}' slot '{slotId}' declares laser posture modes on '{mInfo.FamilyKind}' mount '{mountRef}'.",
                                     });
                                 }
                                 else if (!hasMag)
@@ -1380,7 +1377,7 @@ namespace TacSim.UI
                                         Severity = "error",
                                         Code = "MOUNT_MODE_FAMILY_MISMATCH",
                                         TargetId = fid,
-                                        Message = $"Fit '{fid}' slot '{slotId}' omits a positive magazine for '{mInfo.familyKind}' mount '{mountRef}'.",
+                                        Message = $"Fit '{fid}' slot '{slotId}' omits a positive magazine for '{mInfo.FamilyKind}' mount '{mountRef}'.",
                                     });
                                 }
                             }
@@ -1587,17 +1584,7 @@ namespace TacSim.UI
                         rep.Findings.AddRange(cf);
                 }
 
-                if (totalFits > 0 && totalMounts == 0)
-                {
-                    rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
-                    {
-                        Severity = "warning",
-                        Code = "MISSING_FIT_OR_MOUNT_HALF",
-                        TargetId = "mounts",
-                        Message = "Space fit packs were supplied without any space_mount catalog; stage mounts.json to cross-verify weapon slots.",
-                    });
-                }
-                else if (totalMounts > 0 && totalFits == 0)
+                if (totalMounts > 0 && totalFits == 0)
                 {
                     rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
                     {

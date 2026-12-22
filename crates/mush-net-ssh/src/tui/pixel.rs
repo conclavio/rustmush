@@ -601,8 +601,6 @@ pub struct PixelView {
     space_salvo: u8,
     /// The cluster rock `Tab` chose for `h` and `y`.
     rock_chosen: Option<String>,
-    /// The posture last ordered, by a key or a typed line (B-137).
-    emcon_ordered: Option<&'static str>,
     /// The fire key that asked about the friendly or neutral lock (Q-53-14), and when it asked
     /// or was last held down since.
     fire_asked: Option<(char, Instant)>,
@@ -750,7 +748,6 @@ impl PixelView {
             space_locked_non_threat: false,
             space_salvo: 1,
             rock_chosen: None,
-            emcon_ordered: None,
             fire_asked: None,
             notices: Vec::new(),
             stats: Stats::default(),
@@ -805,10 +802,6 @@ impl PixelView {
     /// latest `space.cockpit` and `space.holotank` keyframes (Waves Z–LR).
     pub fn observe_space(&mut self, space: Option<&Value>, holotank: Option<&Value>) {
         self.space_observed = space.is_some();
-        if space.is_none() {
-            // No ship: the next one's posture is not this one's.
-            self.emcon_ordered = None;
-        }
         self.space_snap = space
             .map(super::space_tactics::SpaceFireSnapshot::decode)
             .unwrap_or_default();
@@ -863,24 +856,6 @@ impl PixelView {
         } % rocks.len();
         self.rock_chosen = Some(rocks[next].to_string());
         self.last_sent = None;
-    }
-
-    /// The posture the EMCON key orders next. Outside a combat bubble the feed's word is a
-    /// constant (B-137), so the cycle goes on from the posture last ordered.
-    #[must_use]
-    pub fn next_emcon(&self, snap: &super::space_tactics::SpaceFireSnapshot) -> &'static str {
-        let held = self
-            .emcon_ordered
-            .filter(|_| !snap.in_bubble)
-            .unwrap_or(&snap.emcon);
-        super::space_tactics::next_space_emcon(held)
-    }
-
-    /// Read an order on its way to the server, typed or keyed, for the posture it asks for.
-    pub fn note_order(&mut self, line: &str) {
-        if let Some(posture) = super::space_tactics::ordered_space_emcon(line) {
-            self.emcon_ordered = Some(posture);
-        }
     }
 
     /// Why a fire key does nothing at a lock on a contact that is not hostile: the ship's
@@ -2102,9 +2077,8 @@ impl PixelView {
                     self.orders.push(cmd.to_string());
                 }
                 Key::Char('k' | 'K') if !wrecked && !docking => {
-                    let order = format!("+helm/emcon {}", self.next_emcon(&self.space_snap));
-                    self.note_order(&order);
-                    self.orders.push(order);
+                    let next = super::space_tactics::next_space_emcon(&self.space_snap.emcon);
+                    self.orders.push(format!("+helm/emcon {next}"));
                 }
                 Key::Char('X') if !wrecked && !docking => {
                     self.orders.push("+helm/thrust 0".to_string());
@@ -5267,31 +5241,27 @@ mod tests {
         assert_eq!(v.take_orders(), ["+helm/approach A"]);
     }
 
-    /// B-137: outside a bubble the feed's posture is a constant, so the cycle goes on from
-    /// what was last ordered, by the key or by a typed line; in one the feed is right.
+    /// B-137: the feed carries the ordered posture in a bubble and out of one, so the key
+    /// always goes on from it.
     #[test]
-    fn b137_the_emcon_key_cycles_outside_a_bubble() {
+    fn b137_the_emcon_key_cycles_from_the_feeds_posture() {
         let t0 = Instant::now();
         let mut v = PixelView::new();
         v.probe_sent(t0);
         v.graphics_reply(true);
         assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
-        let outside = serde_json::json!({ "hull_pct": 100, "emcon": "STD", "contacts": [] });
-        let press = |v: &mut PixelView, feed: &Value| {
-            v.observe_space(Some(feed), None);
+        for (held, next) in [
+            ("STD", "combat"),
+            ("COMBAT", "ghost"),
+            ("GHOST", "passive"),
+            ("GHOST", "passive"),
+            ("PASSIVE", "standard"),
+        ] {
+            let feed = serde_json::json!({ "hull_pct": 100, "emcon": held, "contacts": [] });
+            v.observe_space(Some(&feed), None);
             let _ = v.key(Key::Char('k'), t0);
-            v.take_orders()
-        };
-        assert_eq!(press(&mut v, &outside), ["+helm/emcon combat"]);
-        assert_eq!(press(&mut v, &outside), ["+helm/emcon ghost"]);
-        assert_eq!(press(&mut v, &outside), ["+helm/emcon passive"]);
-        v.note_order("+helm/emcon silent");
-        assert_eq!(press(&mut v, &outside), ["+helm/emcon passive"]);
-        let bubble = serde_json::json!({
-            "hull_pct": 100, "emcon": "COMBAT", "contacts": [],
-            "fire": { "lock_id": null, "mounts": [] }
-        });
-        assert_eq!(press(&mut v, &bubble), ["+helm/emcon ghost"]);
+            assert_eq!(v.take_orders(), [format!("+helm/emcon {next}")], "{held}");
+        }
     }
 
     /// B-146: the holo-tank and the replay have zooms of their own.
