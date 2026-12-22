@@ -6589,6 +6589,15 @@ namespace TacSim.Core
                 return;
             }
 
+            // No desk reads a help page. The open trade terminal shows it in a view of its own.
+            if (serverLine && Hud.TryShowTradeHelp(plainLine))
+            {
+                Hud.AppendLogLine(!string.IsNullOrEmpty(richMarkup)
+                    ? $"<color=#BBD8EE>{richMarkup}</color>"
+                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
+                return;
+            }
+
             bool allowSquad = TryGetPendingParser("squadAndLog", out bool silentSquad);
             bool allowQuarters = TryGetPendingParser("quartersAndRelay", out bool silentQuarters);
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);

@@ -80,22 +80,81 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void HelpPage_ShownInTheIndustryTab_MakesNoOrderCard()
+        public void HelpPage_IsShownWhole_AndTheTabKeepsItsLines()
         {
-            var root = new GameObject("TradeHelpText");
+            var root = new GameObject("TradeHelpPage");
             try
             {
-                var hud = OpenIndustry(root, new List<string>(), new TacSimTradeAndShipState());
-                string page = TacSimEconomyPanels.HelpPageFor(TradeTerminalTab.Industry);
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, File.ReadAllLines(Path.Combine(HelpFolder(), page + ".md")));
-                Assert.AreEqual(0, hud.EconomyPanels.ParsedIndustryOrderCount);
-                Assert.IsNull(hud.EconomyPanels.LatestIndustryQuote);
-                Assert.IsFalse(hud.EconomyPanels.LatestBayReport.HasReport);
+                var coord = root.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                var hud = coord.Hud.gameObject;
+                var panels = coord.Hud.EconomyPanels;
+                string asked = null;
+                coord.OnCommandDispatched += cmd => asked = cmd;
+                foreach (TradeTerminalTab tab in Enum.GetValues(typeof(TradeTerminalTab)))
+                {
+                    coord.Hud.SwitchTradeTerminalTab(tab, autoQuery: false);
+                    Assert.IsFalse(FindPart(hud, "TradeHelpView").activeSelf, $"{tab}: another tab closes the page");
+                    if (tab == TradeTerminalTab.Jobs)
+                        coord.SimulateServerSystemLineForTests("  #12  Salt Moth, restored by Tycho Recovery at Stickney: 9,000.00cr.");
+                    if (tab == TradeTerminalTab.Industry)
+                    {
+                        foreach (string line in BayReport) coord.SimulateServerSystemLineForTests(line);
+                        Assert.IsTrue(panels.ToggleBayQuotedJobForTests(0));
+                    }
+                    int drawn = panels.IndustryDrawCount;
+
+                    FindButton(hud, "TradeHelpBtn").onClick.Invoke();
+                    // As `help_cmd` answers: the title is one line, and the rest of the file is one more.
+                    string[] file = File.ReadAllText(Path.Combine(HelpFolder(), asked.Substring("help ".Length) + ".md"))
+                        .Replace("\r", string.Empty).Split(new[] { '\n' }, 2);
+                    string title = file[0].Substring("# ".Length), body = file[1].Trim();
+                    coord.SimulateServerSystemLineForTests(title);
+                    coord.SimulateServerSystemLineForTests(body);
+
+                    GameObject view = FindPart(hud, "TradeHelpView");
+                    Assert.IsTrue(view.activeSelf, $"{tab}");
+                    Assert.AreEqual(title, view.GetComponentInChildren<Text>().text);
+                    var shown = new List<string>();
+                    foreach (var text in FindPart(hud, "TradeHelpContent").GetComponentsInChildren<Text>())
+                    {
+                        Assert.Less(text.text.Length, 16000, "Unity cuts a longer text");
+                        shown.Add(text.text);
+                    }
+                    Assert.AreEqual(NoBlankLines(body), NoBlankLines(string.Join("\n", shown)), $"{tab}");
+
+                    if (tab == TradeTerminalTab.Jobs)
+                    {
+                        Assert.IsNotNull(FindPart(hud, "SalvageForSale_12"), "the job card stays");
+                        StringAssert.DoesNotContain(title, FindPart(hud, "JobsViewport").GetComponentInChildren<Text>().text);
+                    }
+                    if (tab == TradeTerminalTab.Industry)
+                    {
+                        Assert.AreEqual(drawn, panels.IndustryDrawCount);
+                        Assert.IsTrue(panels.LatestBayReport.HasReport);
+                        Assert.IsTrue(panels.TriggerBayOrderSelectedForTests(), "the ticked bay work stays");
+                        Assert.AreEqual("+bay/order #99=hull", asked);
+                    }
+                }
+                FindButton(hud, "Btn_CLOSE HELP").onClick.Invoke();
+                Assert.IsFalse(FindPart(hud, "TradeHelpView").activeSelf);
             }
             finally
             {
                 Object.DestroyImmediate(root);
             }
+        }
+
+        private static string NoBlankLines(string text) =>
+            string.Join("\n", text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
+
+        private static GameObject FindPart(GameObject root, string name)
+        {
+            foreach (var part in root.GetComponentsInChildren<Transform>(true))
+                if (part.gameObject.name == name) return part.gameObject;
+            return null;
         }
 
         [Test]
