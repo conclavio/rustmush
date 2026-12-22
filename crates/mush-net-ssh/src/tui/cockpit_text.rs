@@ -600,28 +600,24 @@ pub fn draw_space_panel_full(
         let mut mid_lines: Vec<Line<'static>> = Vec::new();
         // B-145: torpedoes are summarized in the dedicated torpedo threat strip and should
         // not crowd the Orbital Contacts table.
-        for c in contacts.iter().filter(|c| !c.is_torpedo()).take(6) {
+        let listed: Vec<_> = contacts.iter().filter(|c| !c.is_torpedo()).collect();
+        for c in listed.iter().take(6) {
             let col = if c.is_derelict() {
                 Color::Green
             } else if c.is_rock() {
                 Color::Yellow
             } else if c.is_friendly() {
                 Color::LightBlue
-            } else if c.is_torpedo() {
-                Color::LightRed
-            } else {
+            } else if c.is_hostile() {
                 Color::Red
+            } else {
+                Color::White
             };
             let tag = if c.locked {
-                " [LOCK]"
-            } else if c.is_derelict() {
-                " [Hulk]"
-            } else if c.is_friendly() {
-                " [Ally]"
-            } else if c.is_rock() {
-                " [Rock]"
+                " [LOCK]".to_string()
             } else {
-                ""
+                c.non_threat_word()
+                    .map_or_else(String::new, |word| format!(" [{word}]"))
             };
             let burn = if c.burn_g >= 0.05 {
                 format!(" {:.1}G", c.burn_g)
@@ -673,7 +669,7 @@ pub fn draw_space_panel_full(
         column(
             frame,
             mid,
-            &format!("Orbital Contacts ({})", contacts.len()),
+            &format!("Orbital Contacts ({})", listed.len()),
             mid_lines,
             false,
         );
@@ -1836,5 +1832,62 @@ mod tests {
         assert!(!text.contains('%'), "no odds: {text}");
         let text = draw(None).join("\n");
         assert!(text.contains(NO_SPACE_FIRE), "{text}");
+    }
+
+    /// B-374: a neutral ship is not painted as a hostile, its row and the lock line say what it
+    /// is, and the title counts the rows and no torpedo.
+    #[test]
+    fn a_neutral_ship_reads_neutral_in_the_space_panel() {
+        use crate::tui::space_tactics as st;
+        let mut space = serde_json::json!({ "callsign": "Lark" });
+        let holo = serde_json::json!({ "contacts": [
+            { "id": "you", "you": true },
+            { "id": "m1", "label": "Tally Ho", "kind": "ship", "relation": "neutral", "x_km": 4.0 },
+            { "id": "t1", "label": "Torp", "kind": "torpedo", "relation": "neutral", "x_km": 9.0 }
+        ] });
+        let backend = ratatui::backend::TestBackend::new(120, 14);
+        let mut term = ratatui::Terminal::new(backend).expect("terminal");
+        term.draw(|f| {
+            draw_space_panel_full(
+                f,
+                f.area(),
+                crate::tui::pixel::PictureKind::SpaceCockpit,
+                Some(&space),
+                Some(&holo),
+                None,
+                None,
+                None,
+                &|_| Vec::new(),
+            );
+        })
+        .expect("draw");
+        let buffer = term.backend().buffer();
+        let rows: Vec<String> = (0..14)
+            .map(|y| (0..120).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect();
+        assert!(
+            rows.iter().any(|r| r.contains("Orbital Contacts (1)")),
+            "{rows:?}"
+        );
+        let y = rows
+            .iter()
+            .position(|r| r.contains("Tally Ho"))
+            .expect("the ship's row");
+        assert!(rows[y].contains("[Neutral]"), "{}", rows[y]);
+        let x = rows[y][..rows[y].find("Tally Ho").expect("the name")]
+            .chars()
+            .count();
+        let at = |n: usize| u16::try_from(n).expect("a cell");
+        assert_eq!(buffer[(at(x), at(y))].fg, Color::White);
+
+        space["fire"] = serde_json::json!({ "lock_id": "m1",
+            "lock": { "id": "m1", "label": "Tally Ho", "range_m": 4_000.0 } });
+        let line = st::evaluate_space_reticle_line(
+            &st::SpaceFireSnapshot::decode(&space),
+            &st::extract_orbital_contacts(Some(&space), Some(&holo)),
+            &st::TorpedoThreatSummary::default(),
+            false,
+        );
+        assert!(line.starts_with("Lock Tally Ho [Neutral]"), "{line}");
     }
 }

@@ -475,6 +475,15 @@ impl Helm {
         self.order(target, now);
     }
 
+    /// Break off any turn in hand and order `heading`, which the picture then swings to.
+    pub fn steer_to(&mut self, heading: i64, now: Instant) {
+        self.shown = self.predicted(now).map(|p| (p, now));
+        self.turning = 0;
+        self.turn_from = None;
+        self.prior = None;
+        self.order(heading, now);
+    }
+
     /// While a turn is held, order on ahead of the picture every
     /// [`ORDER_GAP`]. A turn or a released order no frame has spoken to for
     /// a second past its pulse was not taken: it is dropped, and the picture
@@ -648,7 +657,12 @@ impl Throttle {
 
     /// `x`: all stop, ordered at once whatever the gap.
     pub fn stop(&mut self, now: Instant) {
-        self.pending = Some(0);
+        self.set(0, now);
+    }
+
+    /// Order `kph`, inside the ceilings, at once whatever the gap.
+    pub fn set(&mut self, kph: i64, now: Instant) {
+        self.pending = Some(kph.clamp(-self.reverse, self.max));
         self.flush(now);
     }
 
