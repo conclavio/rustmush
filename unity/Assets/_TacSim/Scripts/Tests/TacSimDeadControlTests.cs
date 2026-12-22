@@ -352,23 +352,31 @@ namespace TacSim.Tests
                 StringAssert.Contains("leaves out 1 without a part in the stores", coord.Hud.EconomyPanels.BayTriageBudgetSnapshot);
                 sent.Clear();
                 Click(hud, "Full Repair");
-                StringAssert.Contains("It leaves out 1 without a part in the stores.", Part(hud, "IndustryViewport").GetComponentInChildren<Text>().text);
+                StringAssert.Contains("Price: est. 630cr (4h30). It leaves out 1 without a part in the stores.", Part(hud, "IndustryViewport").GetComponentInChildren<Text>().text);
                 Click(hud, "CONFIRM REPAIR");
                 CollectionAssert.AreEqual(new[] { "+bay/order #77=radar,hull.cannon" }, sent, "B-104");
 
                 coord.Hud.AppendModalResponseLine(head + rest);
+                StringAssert.Contains("Full service est. 630cr (4h30), leaves out 1 without a part in the stores", Part(hud, "BaySummaryCard").GetComponentInChildren<Text>().text);
                 sent.Clear();
                 Click(hud, "FULL SVC");
                 CollectionAssert.AreEqual(new[] { "+bay/order #77=radar,hull.cannon" }, sent, "B-104");
 
                 // Every part is missing: there is nothing to order.
                 coord.Hud.AppendModalResponseLine(head);
+                StringAssert.Contains("Full service leaves out 1 without a part in the stores", Part(hud, "BaySummaryCard").GetComponentInChildren<Text>().text);
                 foreach (string label in new[] { "FULL SVC", "FLIGHT (0)", "COMBAT (0)", "ALL (0)" })
                     Assert.IsFalse(Part(hud, "IndustryOrderCardsPanel").GetComponentsInChildren<Button>(true).Single(b => Label(b) == label).interactable, label);
                 sent.Clear();
                 Click(hud, "Full Repair");
                 StringAssert.Contains("No repair to order", Part(hud, "IndustryViewport").GetComponentInChildren<Text>().text);
                 CollectionAssert.IsEmpty(sent);
+
+                // Nothing is left out: the price is the server's own total.
+                Click(hud, "Bay Status");
+                coord.Hud.AppendModalResponseLine("Phoenix (#77) stands in a workshop.\n  mend reactor                           650.00cr  3h30\n  all                                    650.00cr  3h30");
+                Click(hud, "Full Repair");
+                StringAssert.Contains("Price: 650.00cr (3h30).", Part(hud, "IndustryViewport").GetComponentInChildren<Text>().text);
             }
             finally
             {

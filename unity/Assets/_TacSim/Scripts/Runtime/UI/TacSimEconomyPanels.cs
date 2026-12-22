@@ -12056,14 +12056,15 @@ namespace TacSim.UI
                 new Color(0.16f, 0.48f, 0.36f),
                 onFirstClickPreview: () =>
                 {
-                    string order = TacSimEconomyParsers.BuildBayFullOrder(LatestBayReport, ResolveBayTarget(), out string leftOut);
-                    string note = leftOut.Length > 0 ? $" It leaves out {leftOut}." : string.Empty;
+                    string order = TacSimEconomyParsers.BuildBayFullOrder(LatestBayReport, ResolveBayTarget(), out string leftOut, out string price);
+                    string note = (price.Length > 0 ? $" Price: {price}." : string.Empty) +
+                        (leftOut.Length > 0 ? $" It leaves out {leftOut}." : string.Empty);
                     if (_industryOutputText != null)
                         _industryOutputText.text = string.IsNullOrEmpty(order)
                             ? $"<color=#FFAA55>No repair to order for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}.{note}</color>"
                             : $"<color=#FFCC66>Confirm full repair order for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}: click CONFIRM REPAIR to commit.{note}</color>";
                 },
-                sends: () => TacSimEconomyParsers.BuildBayFullOrder(LatestBayReport, ResolveBayTarget(), out _));
+                sends: () => TacSimEconomyParsers.BuildBayFullOrder(LatestBayReport, ResolveBayTarget(), out _, out _));
             CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => _emitCommand?.Invoke("+core"));
             CreateButton(topRow, "Core Offers", new Color(0.28f, 0.24f, 0.44f), () => _emitCommand?.Invoke("+core/offers"));
             CreateButton(topRow, "End-User", new Color(0.34f, 0.22f, 0.46f), () => _emitCommand?.Invoke("+enduser/show"));
@@ -17297,10 +17298,10 @@ namespace TacSim.UI
                     ? new Color(0.30f, 0.20f, 0.08f, 0.94f)
                     : new Color(0.08f, 0.26f, 0.20f, 0.94f);
                 var bayCard = CreateCardRow(_industryOrderCardsRoot, "BaySummaryCard", bayBg, 48f);
-                string fullOrder = TacSimEconomyParsers.BuildBayFullOrder(bay, bayTarget, out string fullLeavesOut);
+                string fullOrder = TacSimEconomyParsers.BuildBayFullOrder(bay, bayTarget, out string fullLeavesOut, out string fullPrice);
                 string quoteInfo = bay.NothingNeedsDoing
                     ? "Nothing needs doing"
-                    : fullLeavesOut.Length > 0 ? $"Full service leaves out {fullLeavesOut}"
+                    : fullLeavesOut.Length > 0 ? $"Full service {(fullPrice.Length > 0 ? fullPrice + ", " : string.Empty)}leaves out {fullLeavesOut}"
                     : (!string.IsNullOrEmpty(bay.AllQuoteCost) ? $"Full service {bay.AllQuoteCost} ({bay.AllQuoteHours})" : bay.FacilitySummary);
                 var bayLbl = CreateText(bayCard.transform,
                     $"[BAY {condTag}] {bay.HullName} ({bayTarget}) · {bay.Sections.Count} sec · {bay.Components.Count} comp\n{quoteInfo}",

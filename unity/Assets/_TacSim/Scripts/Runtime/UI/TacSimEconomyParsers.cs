@@ -12019,17 +12019,24 @@ namespace TacSim.UI
         /// <summary>
         /// The order for all the work on <paramref name="target"/>. The server refuses `all` when it covers a
         /// missing part or a second store part, so when the quote shows one the order names its jobs. Empty when
-        /// the stores lack the part of every job.
+        /// the stores lack the part of every job. <paramref name="price"/> is the price and the time of this
+        /// order, and is empty when the quote is not for this hull.
         /// </summary>
-        public static string BuildBayFullOrder(ParsedBayReport bay, string target, out string leftOut)
+        public static string BuildBayFullOrder(ParsedBayReport bay, string target, out string leftOut, out string price)
         {
             leftOut = string.Empty;
+            price = string.Empty;
             if (bay != null && (string.Equals(bay.HullRef, target, StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(bay.HullName, target, StringComparison.OrdinalIgnoreCase)))
             {
                 var all = SummarizeBayBucket("full_overhaul", "All Work", bay.QuotedJobs, target, 0L);
                 leftOut = all.LeftOut;
-                if (leftOut.Length > 0) return all.OrderCommand;
+                if (leftOut.Length > 0)
+                {
+                    if (all.OrderCommand.Length > 0) price = $"est. {all.EstimatedCostText} ({all.EstimatedTimeText})";
+                    return all.OrderCommand;
+                }
+                if (!string.IsNullOrEmpty(bay.AllQuoteCost)) price = $"{bay.AllQuoteCost} ({bay.AllQuoteHours})";
             }
             return $"+bay/order {target}=all";
         }
