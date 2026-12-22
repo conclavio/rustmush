@@ -68,7 +68,7 @@ namespace TacSim.Tests
             Object.DestroyImmediate(host);
         }
 
-        private static JsonNode Shipped(params string[] under)
+        internal static JsonNode Shipped(params string[] under)
         {
             var path = new List<string> { "content" };
             path.AddRange(under);
@@ -76,7 +76,7 @@ namespace TacSim.Tests
         }
 
         /// <summary><paramref name="doc"/> with a value put at a path of keys ("a.0.b").</summary>
-        private static JsonNode Put(JsonNode doc, string at, string json)
+        internal static JsonNode Put(JsonNode doc, string at, string json)
         {
             var next = doc.Clone();
             var node = next;
@@ -89,7 +89,7 @@ namespace TacSim.Tests
             return next;
         }
 
-        private static string Shown(GameObject host) =>
+        internal static string Shown(GameObject host) =>
             string.Join("\n", System.Array.ConvertAll(host.GetComponentsInChildren<UnityEngine.UI.Text>(false), t => t.text));
 
         private static string Codes(StudioEncounterAuditReport rep) =>

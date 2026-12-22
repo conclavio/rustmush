@@ -31,6 +31,12 @@ import {
   stampOuterBodyPreset,
   updateOuterBodyMetadata,
 } from "./outer-bodies-studio";
+import {
+  RELAY_SERVICE_PRESETS,
+  applyRelayServicePreset,
+  applyStandardConvoy,
+  healRelayConductSuite,
+} from "./relay-conduct-studio";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
 const CONTENT_DIR = path.join(REPO_ROOT, "crates/tacsim/content");
@@ -172,6 +178,35 @@ describe("the golden files of the studio's tools, which the server's Check reads
         applyPicketEngagementPreset(cast, p.id),
       ]),
       ["doctrine", updatePicketActor(cast, "raider", { doctrine: "interdictor_patrol" }, sources)],
+    ]);
+  });
+
+  it("proving_conduct", () => {
+    const conduct = shipped("proving/conduct.json") as Record<string, JsonValue>;
+    const heavy = {
+      ...conduct,
+      escort: "tacsim.unit.heavy_mk1",
+      maximum_ms: 180000,
+      seeds: [2350],
+      escort_cases: conduct.cases!,
+      cargo: { ...(conduct.cargo as Record<string, JsonValue>), commodity: "structural_alloys", quantity: 2 },
+    };
+    pin("proving_conduct", "proving/conduct.json", "proving/conduct.json", [
+      ["standard_convoy", applyStandardConvoy(heavy)],
+      ["healed", healRelayConductSuite(heavy, "proving_conduct").doc],
+    ]);
+  });
+
+  it("relay_service", () => {
+    const relay = shipped("relays/service-v1.json") as Record<string, Record<string, JsonValue>>;
+    const broken = {
+      ...relay,
+      policy: { ...relay.policy, burst_units: 4, window_start_s: 86000, deferred_min_s: -1 },
+      retail: { ...relay.retail, priority_minor: 100 },
+    } as JsonValue;
+    pin("relay_service", "relays/service-v1.json", "relays/service-v1.json", [
+      ...RELAY_SERVICE_PRESETS.map((p): [string, JsonValue] => [`preset ${p.id}`, applyRelayServicePreset(relay, p.id)]),
+      ["healed", healRelayConductSuite(broken, "relay_service").doc],
     ]);
   });
 });

@@ -1427,12 +1427,14 @@ namespace TacSim.Tests
                 committed = null;
                 var conductDoc = JsonNode.Parse(@"{ ""format"": 1, ""name"": ""safe_conduct.ground.v1"", ""ground"": ""tacsim.arena.proving_ground"", ""cases"": [""convoy""], ""escort_cases"": [""convoy""], ""transit_cases"": [""convoy""] }");
                 view.Refresh(conductDoc, string.Empty, cat);
-                view.TriggerAction(4); // contested_corridor
+                view.TriggerAction(4); // no such button
+                Assert.IsNull(committed);
+                view.TriggerAction(2); // standard convoy
                 Assert.IsNotNull(committed);
                 view.Refresh(committed, string.Empty, cat);
-                Assert.AreEqual(8, view.LastProvingConductReport.EscortCount);
-                Assert.AreEqual(7, view.LastProvingConductReport.SeedCount);
-                Assert.AreEqual(240, view.LastProvingConductReport.MaximumS);
+                Assert.AreEqual(6, view.LastProvingConductReport.EscortCount);
+                Assert.AreEqual(5, view.LastProvingConductReport.SeedCount);
+                Assert.AreEqual(120, view.LastProvingConductReport.MaximumS);
             }
             finally
             {

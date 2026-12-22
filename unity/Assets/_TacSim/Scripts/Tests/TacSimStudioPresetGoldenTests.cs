@@ -88,6 +88,33 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void ProvingConduct() => Holds("proving_conduct", (name, conduct) =>
+        {
+            var heavy = conduct.Clone();
+            heavy["escort"] = JsonNode.FromString("tacsim.unit.heavy_mk1");
+            heavy["maximum_ms"] = JsonNode.FromLong(180000);
+            heavy["seeds"] = JsonNode.Parse("[2350]");
+            heavy["escort_cases"] = conduct["cases"].Clone();
+            heavy["cargo"]["commodity"] = JsonNode.FromString("structural_alloys");
+            heavy["cargo"]["quantity"] = JsonNode.FromLong(2);
+            return name == "healed"
+                ? TacSimRelayConductModel.HealSuite(heavy, "proving_conduct").Doc
+                : TacSimRelayConductModel.ApplyStandardConvoy(heavy);
+        });
+
+        [Test]
+        public void RelayService() => Holds("relay_service", (name, relay) =>
+        {
+            if (name != "healed") return TacSimRelayConductModel.ApplyRelayServicePreset(relay, name.Substring(7));
+            var broken = relay.Clone();
+            broken["policy"]["burst_units"] = JsonNode.FromLong(4);
+            broken["policy"]["window_start_s"] = JsonNode.FromLong(86000);
+            broken["policy"]["deferred_min_s"] = JsonNode.FromLong(-1);
+            broken["retail"]["priority_minor"] = JsonNode.FromLong(100);
+            return TacSimRelayConductModel.HealSuite(broken, "relay_service").Doc;
+        });
+
+        [Test]
         public void StarterMinds()
         {
             foreach (var mind in TacSimContentWizardGoldenTests.Read("tests", "support", "studio_presets", "starter_minds.json")["minds"].AsArray())

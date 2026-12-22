@@ -284,9 +284,9 @@ namespace TacSim.Tests
                 view.Refresh(lastDoc, string.Empty, catalog);
                 view.TriggerRemoveRelayGovernment(1);
                 view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.Greater(view.TriggerRepairRelayServiceSla(), 0);
+                Assert.Greater(view.TriggerHealRelayConductSuite().TotalActions, 0);
 
-                // 10. Proving conduct + cases + repair
+                // 10. Proving conduct + repair
                 var conductDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""cases"": [""live_fire""],
@@ -295,12 +295,7 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(conductDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastProvingConductReport);
-                view.TriggerAddConductCase("evasion");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerToggleConductRoleCase("escort_cases", "evasion");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerRemoveConductCase("evasion");
-                view.TriggerRepairProvingConduct();
+                Assert.IsTrue(view.TriggerHealRelayConductSuite().Changed);
 
                 // 11. Mind Envelope and Doctrine Manifest
                 var envDoc = JsonNode.Parse(@"{

@@ -1,0 +1,38 @@
+{
+  "tool": "proving_conduct",
+  "cases": [
+    {
+      "name": "standard_convoy",
+      "files": [
+        {
+          "id": "proving/conduct.json",
+          "repo_path": "proving/conduct.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "healed",
+      "files": [
+        {
+          "id": "proving/conduct.json",
+          "repo_path": "proving/conduct.json",
+          "adds": [
+            {
+              "at": "/escort",
+              "value": "tacsim.unit.heavy_mk1"
+            },
+            {
+              "at": "/cargo/commodity",
+              "value": "structural_alloys"
+            },
+            {
+              "at": "/cargo/quantity",
+              "value": 2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -78,6 +78,16 @@ fn a_picket_course_or_doctrine_passes_check_and_publish() {
 }
 
 #[test]
+fn a_healed_or_standard_conduct_passes_check_and_publish() {
+    assert_eq!(refusals("proving_conduct"), Vec::<String>::new());
+}
+
+#[test]
+fn a_relay_schedule_passes_check_and_publish() {
+    assert_eq!(refusals("relay_service"), Vec::<String>::new());
+}
+
+#[test]
 fn an_added_stamped_copied_or_edited_outer_body_passes_check_and_publish() {
     assert_eq!(refusals("outer_bodies"), Vec::<String>::new());
 }

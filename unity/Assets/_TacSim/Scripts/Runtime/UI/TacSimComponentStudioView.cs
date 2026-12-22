@@ -293,17 +293,16 @@ namespace TacSim.UI
             }
             if (_shape == ComponentDocShape.RelayService)
             {
-                if (slot == 1) { TriggerRepairRelayServiceSla(); return; }
+                if (slot == 1) { TriggerHealRelayConductSuite(); return; }
                 if (slot == 2) { TriggerApplyRelayServicePreset("exchange_standard"); return; }
                 if (slot == 3) { TriggerApplyRelayServicePreset("priority_express"); return; }
                 if (slot == 4) { TriggerApplyRelayServicePreset("high_traffic_clearing"); return; }
             }
             if (_shape == ComponentDocShape.ProvingConduct)
             {
-                if (slot == 1) { TriggerRepairProvingConduct(); return; }
-                if (slot == 2) { TriggerApplyProvingConductPreset("standard_convoy"); return; }
-                if (slot == 3) { TriggerApplyProvingConductPreset("heavy_escort"); return; }
-                if (slot == 4) { TriggerApplyProvingConductPreset("contested_corridor"); return; }
+                if (slot == 1) TriggerHealRelayConductSuite();
+                else if (slot == 2) TriggerApplyStandardConvoy();
+                return;
             }
             if (_shape == ComponentDocShape.ToolDef)
             {
@@ -1006,15 +1005,17 @@ namespace TacSim.UI
         /// The heal button's label, or null when there is nothing to heal. The detail line then says what
         /// the heal would change, before anyone presses it.
         /// </summary>
-        private string EncounterHealLabel(TacSimEncounterStudioModel.StudioEncounterSuiteReadinessReport suite)
+        private string HealLabel(int fixableCount, Func<JsonNode> heal)
         {
-            if (suite.AutoFixableCount == 0) return null;
-            var healed = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suite.SuiteKind, _catalog);
+            if (fixableCount == 0) return null;
             var changes = new List<string>();
-            foreach (var change in TacSimSemanticDiffModel.Compute(_doc, healed.Doc).Changes) changes.Add(change.Summary);
+            foreach (var change in TacSimSemanticDiffModel.Compute(_doc, heal()).Changes) changes.Add(change.Summary);
             _detailText.text += $"\nHeal would change: {string.Join("; ", changes)}";
-            return $"Heal ({suite.AutoFixableCount})";
+            return $"Heal ({fixableCount})";
         }
+
+        private string EncounterHealLabel(TacSimEncounterStudioModel.StudioEncounterSuiteReadinessReport suite) =>
+            HealLabel(suite.AutoFixableCount, () => TacSimEncounterStudioModel.HealEncounterSuite(_doc, suite.SuiteKind).Doc);
 
         /// <summary>What a doctrine pin's state means, in the words of the web studio.</summary>
         private static string DigestLabel(string state)
@@ -1136,7 +1137,7 @@ namespace TacSim.UI
             LastRelayServiceAudit = audit;
             LastRelayConductReadiness = readiness;
             LastRelayThroughput = throughput;
-            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}% · Readiness {readiness.Grade} {readiness.ReadinessScore}%)";
+            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}% · Advice score {readiness.ReadinessScore}%)";
             string queueState = throughput.Congested ? $"Congested (+{throughput.BacklogUnits}u)" : "Clear";
             _telemetryText.text =
                 $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u ({audit.BurstBytesCap} B)  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr\n" +
@@ -1150,7 +1151,7 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All relay SLA, window, tariff, and port concession invariants passed.";
-            SetActionLabels("Normalize SLA", "Exchange Std", "Priority Exp", "High-Traffic");
+            SetActionLabels(HealLabel(readiness.AutoFixableCount, () => TacSimRelayConductModel.HealSuite(_doc, "relay_service").Doc), "Exchange Std", "Priority Exp", "High-Traffic");
         }
 
         public void SetRelaySimParams(int dailyMessages, int avgBytes = 1024, int priorityPct = 25)
@@ -1171,14 +1172,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public int TriggerRepairRelayServiceSla()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RelayService) return 0;
-            var next = TacSimRelayConductModel.RepairRelayServiceSla(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} relay SLA / tariff field(s).");
-            return fixedCount;
-        }
-
         private void RenderProvingConduct(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimRelayConductModel.AnalyzeProvingConduct(_doc);
@@ -1187,7 +1180,7 @@ namespace TacSim.UI
             LastProvingConductReport = rep;
             LastProvingConductAudit = audit;
             LastRelayConductReadiness = readiness;
-            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name} · Health {audit.ConductScore}% · Readiness {readiness.Grade} {readiness.ReadinessScore}%)";
+            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name} · Health {audit.ConductScore}% · Advice score {readiness.ReadinessScore}%)";
             _telemetryText.text = $"Escort: {rep.EscortUnit}  |  Carrier: {rep.CarrierUnit}  |  Seeds: {rep.SeedCount} ({rep.MaximumS}s cap)  |  Lot: {audit.CargoLotMassKg:0.#}/{audit.CargoLimitMassKg:0.#} kg";
             _chartTitleText.text = "ROLE COVERAGE ACROSS PROVING CASES";
             float denom = Math.Max(1, rep.TotalCases);
@@ -1196,7 +1189,7 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All safe-conduct units, cargo stowage/limits, and role cases verified.";
-            SetActionLabels("Repair Conduct", "Std Convoy", "Heavy Escort", "Contested Run");
+            SetActionLabels(HealLabel(readiness.AutoFixableCount, () => TacSimRelayConductModel.HealSuite(_doc, "proving_conduct").Doc), "Std Convoy", null, null);
         }
 
         public void SetHardwareFabUtilization(int utilPct)
@@ -1226,21 +1219,10 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool TriggerApplyProvingConductPreset(string presetId)
+        public void TriggerApplyStandardConvoy()
         {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct || string.IsNullOrWhiteSpace(presetId)) return false;
-            var next = TacSimRelayConductModel.ApplyProvingConductPreset(_doc, presetId);
-            if (ReferenceEquals(next, _doc)) return false;
-            _onCommitDoc?.Invoke(next, $"Applied proving conduct preset '{presetId}'.");
-            return true;
-        }
-
-        public int TriggerRepairProvingConduct()
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return 0;
-            var next = TacSimRelayConductModel.RepairProvingConduct(_doc, _catalog, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} safe-conduct matrix / cargo field(s).");
-            return fixedCount;
+            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
+            _onCommitDoc?.Invoke(TacSimRelayConductModel.ApplyStandardConvoy(_doc), "Put back the standard convoy.");
         }
 
         public TacSimRelayConductModel.StudioRelayConductSuiteHealResult TriggerHealRelayConductSuite()
@@ -1257,7 +1239,7 @@ namespace TacSim.UI
             {
                 _onCommitDoc?.Invoke(
                     res.Doc,
-                    $"Healed {mode} suite ({res.TotalActions} action(s): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
+                    $"Healed {mode} ({res.TotalActions} change(s)).");
             }
             return res;
         }
@@ -1276,30 +1258,6 @@ namespace TacSim.UI
             var next = TacSimRelayConductModel.RemoveRelayGovernment(_doc, index);
             if (!ReferenceEquals(next, _doc))
                 _onCommitDoc?.Invoke(next, $"Removed relay concession government #{index + 1}.");
-        }
-
-        public void TriggerAddConductCase(string caseName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
-            var next = TacSimRelayConductModel.AddProvingConductCase(_doc, caseName);
-            if (!ReferenceEquals(next, _doc))
-                _onCommitDoc?.Invoke(next, $"Added proving conduct case '{caseName}'.");
-        }
-
-        public void TriggerRemoveConductCase(string caseName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
-            var next = TacSimRelayConductModel.RemoveProvingConductCase(_doc, caseName);
-            if (!ReferenceEquals(next, _doc))
-                _onCommitDoc?.Invoke(next, $"Removed proving conduct case '{caseName}'.");
-        }
-
-        public void TriggerToggleConductRoleCase(string roleKey, string caseName)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
-            var next = TacSimRelayConductModel.ToggleConductRoleCase(_doc, roleKey, caseName);
-            if (!ReferenceEquals(next, _doc))
-                _onCommitDoc?.Invoke(next, $"Toggled '{caseName}' on {roleKey}.");
         }
 
         public int TriggerNormalizeResolutionCurve()

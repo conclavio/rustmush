@@ -85,11 +85,11 @@ namespace TacSim.Tests
                             ""burst_units"": 1, ""standard_delay_s"": 600, ""deferred_min_s"": 300,
                             ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 3600, ""aging_s"": 0
                         },
-                        ""scandal_title"": """", ""scandal_summary"": """",
+                        ""scandal_title"": ""Delays"", ""scandal_summary"": ""Traffic waits."",
                         ""retail"": { ""version"": 1, ""standard_minor"": 500, ""priority_minor"": 100, ""quote_secs"": 0, ""reservation_secs"": 60 },
                         ""billing"": {
                             ""tariff"": { ""version"": 1, ""period_secs"": 86400, ""standard_minor"": 5000, ""priority_minor"": 2000, ""sovereign_minor"": 1000, ""quote_secs"": 0 },
-                            ""governments"": []
+                            ""governments"": [{ ""port"": ""ceres_port"", ""institution"": ""registry"", ""government"": ""Freeport"" }]
                         }
                     }"),
                 },

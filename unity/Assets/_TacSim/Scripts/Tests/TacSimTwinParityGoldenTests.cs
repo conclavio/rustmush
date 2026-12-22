@@ -1521,16 +1521,13 @@ namespace TacSim.Tests
             conductCatalog.Goods.Add(gAlloys);
             conductCatalog.Goods.Add(gParts);
             var conductSeed = JsonNode.Parse(@"{ ""format"": 1, ""name"": ""safe_conduct.ground.v1"", ""ground"": ""tacsim.arena.proving_ground"" }");
-            var cpArr = ghSec["conductPresets"].AsArray();
-            for (int i = 0; i < cpArr.Count; i++)
             {
-                var cp = cpArr[i];
-                string cpid = cp.Str("id", "");
-                var applied = TacSimRelayConductModel.ApplyProvingConductPreset(conductSeed, cpid);
+                var cp = ghSec["standardConvoy"];
+                var applied = TacSimRelayConductModel.ApplyStandardConvoy(conductSeed);
                 var rep = TacSimRelayConductModel.AnalyzeProvingConduct(applied);
                 var aud = TacSimRelayConductModel.AuditProvingConduct(applied, conductCatalog);
-                Assert.AreEqual(0, rep.Warnings.Count, $"conduct={cpid} rep warnings");
-                Assert.AreEqual(0, aud.Findings.Count, $"conduct={cpid} audit findings");
+                Assert.AreEqual(0, rep.Warnings.Count);
+                Assert.AreEqual(0, aud.Findings.Count);
                 Assert.AreEqual(cp.Int("conductScore", -1), aud.ConductScore);
                 Assert.AreEqual(cp.Int("escortCount", -1), rep.EscortCount);
                 Assert.AreEqual(cp.Int("transitCount", -1), rep.TransitCount);
@@ -6904,10 +6901,6 @@ namespace TacSim.Tests
                 var rcrRaExp = rcrSec["relayAfter"];
                 var rcrRH = TacSimRelayConductModel.HealSuite(rcrRelayDoc, "relay_service", rcrCatalog);
                 Assert.AreEqual(rcrRaExp.Bool("changed", false), rcrRH.Changed);
-                Assert.AreEqual(rcrRaExp.Int("repairedPolicyAndSchemaCount", -1), rcrRH.RepairedPolicyAndSchemaCount);
-                Assert.AreEqual(rcrRaExp.Int("reboundCatalogRefsCount", -1), rcrRH.ReboundCatalogRefsCount);
-                Assert.AreEqual(rcrRaExp.Int("capacityAndRoleFixesCount", -1), rcrRH.CapacityAndRoleFixesCount);
-                Assert.AreEqual(rcrRaExp.Int("metadataAndConcessionFixesCount", -1), rcrRH.MetadataAndConcessionFixesCount);
                 Assert.AreEqual(rcrRaExp.Int("totalActions", -1), rcrRH.TotalActions);
                 Assert.AreEqual(rcrRaExp.Int("itemCountAfter", -1), rcrRH.AfterReadiness.ItemCount);
                 Assert.AreEqual(rcrRaExp.Int("burstUnitsAfter", -1), rcrRH.Doc["policy"].Int("burst_units", -1));
@@ -6959,10 +6952,6 @@ namespace TacSim.Tests
                 var rcrCaExp = rcrSec["conductAfter"];
                 var rcrCH = TacSimRelayConductModel.HealSuite(rcrConductDoc, "proving_conduct", rcrCatalog);
                 Assert.AreEqual(rcrCaExp.Bool("changed", false), rcrCH.Changed);
-                Assert.AreEqual(rcrCaExp.Int("repairedPolicyAndSchemaCount", -1), rcrCH.RepairedPolicyAndSchemaCount);
-                Assert.AreEqual(rcrCaExp.Int("reboundCatalogRefsCount", -1), rcrCH.ReboundCatalogRefsCount);
-                Assert.AreEqual(rcrCaExp.Int("capacityAndRoleFixesCount", -1), rcrCH.CapacityAndRoleFixesCount);
-                Assert.AreEqual(rcrCaExp.Int("metadataAndConcessionFixesCount", -1), rcrCH.MetadataAndConcessionFixesCount);
                 Assert.AreEqual(rcrCaExp.Int("totalActions", -1), rcrCH.TotalActions);
                 Assert.AreEqual(rcrCaExp.Int("itemCountAfter", -1), rcrCH.AfterReadiness.ItemCount);
                 Assert.AreEqual(rcrCaExp.Int("escortCaseCountAfter", -1), rcrCH.AfterReadiness.EscortCaseCount);

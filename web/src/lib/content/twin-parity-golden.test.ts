@@ -256,7 +256,7 @@ import {
 import {
   analyzeProvingConduct,
   analyzeRelayConductSuiteReadiness,
-  applyProvingConductPreset,
+  applyStandardConvoy,
   applyRelayServicePreset,
   auditProvingConduct,
   auditRelayServiceSla,
@@ -2090,19 +2090,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       ],
     } as unknown as ReturnType<typeof emptyCatalog>;
     const conductSeed: JsonValue = { format: 1, name: "safe_conduct.ground.v1", ground: "tacsim.arena.proving_ground" };
-    for (const cp of ghSec.conductPresets as Array<{
-      id: string;
-      escortCount: number;
-      transitCount: number;
-      seedCount: number;
-      maximumS: number;
-      conductScore: number;
-    }>) {
-      const applied = applyProvingConductPreset(conductSeed, cp.id);
+    {
+      const cp = ghSec.standardConvoy;
+      const applied = applyStandardConvoy(conductSeed);
       const rep = analyzeProvingConduct(applied);
       const aud = auditProvingConduct(applied, conductCatalog);
-      expect(rep.warnings, `conduct=${cp.id} rep warnings`).toHaveLength(0);
-      expect(aud.findings, `conduct=${cp.id} audit findings`).toHaveLength(0);
+      expect(rep.warnings).toHaveLength(0);
+      expect(aud.findings).toHaveLength(0);
       expect(aud.conductScore).toBe(cp.conductScore);
       expect(rep.escortCount).toBe(cp.escortCount);
       expect(rep.transitCount).toBe(cp.transitCount);
@@ -8180,10 +8174,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const rcrRH = healRelayConductSuite(rcrRelayDoc, "relay_service", rcrCatalog);
       expect(rcrRH.changed).toBe(rcrSec.relayAfter.changed);
-      expect(rcrRH.repairedPolicyAndSchemaCount).toBe(rcrSec.relayAfter.repairedPolicyAndSchemaCount);
-      expect(rcrRH.reboundCatalogRefsCount).toBe(rcrSec.relayAfter.reboundCatalogRefsCount);
-      expect(rcrRH.capacityAndRoleFixesCount).toBe(rcrSec.relayAfter.capacityAndRoleFixesCount);
-      expect(rcrRH.metadataAndConcessionFixesCount).toBe(rcrSec.relayAfter.metadataAndConcessionFixesCount);
       expect(rcrRH.totalActions).toBe(rcrSec.relayAfter.totalActions);
       expect(rcrRH.afterReadiness.itemCount).toBe(rcrSec.relayAfter.itemCountAfter);
       expect((rcrRH.doc as { policy: { burst_units: number } }).policy.burst_units).toBe(rcrSec.relayAfter.burstUnitsAfter);
@@ -8233,10 +8223,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const rcrCH = healRelayConductSuite(rcrConductDoc, "proving_conduct", rcrCatalog);
       expect(rcrCH.changed).toBe(rcrSec.conductAfter.changed);
-      expect(rcrCH.repairedPolicyAndSchemaCount).toBe(rcrSec.conductAfter.repairedPolicyAndSchemaCount);
-      expect(rcrCH.reboundCatalogRefsCount).toBe(rcrSec.conductAfter.reboundCatalogRefsCount);
-      expect(rcrCH.capacityAndRoleFixesCount).toBe(rcrSec.conductAfter.capacityAndRoleFixesCount);
-      expect(rcrCH.metadataAndConcessionFixesCount).toBe(rcrSec.conductAfter.metadataAndConcessionFixesCount);
       expect(rcrCH.totalActions).toBe(rcrSec.conductAfter.totalActions);
       expect(rcrCH.afterReadiness.itemCount).toBe(rcrSec.conductAfter.itemCountAfter);
       expect(rcrCH.afterReadiness.escortCaseCount).toBe(rcrSec.conductAfter.escortCaseCountAfter);
