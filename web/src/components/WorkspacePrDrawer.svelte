@@ -89,6 +89,7 @@
     onCheckAll,
     onSelectFile,
     onRevertFile,
+    refusePrune,
     onRevertAll,
     onToggleHistorical,
     onApplyBatchEdits,
@@ -109,6 +110,8 @@
     onCheckAll: () => Promise<void>;
     onSelectFile: (packId: string) => void;
     onRevertFile: (packId: string) => void;
+    /** Whether one of these packs holds typed text that a prune would lose. It tells the author so. */
+    refusePrune?: (packIds: readonly string[]) => boolean;
     onRevertAll?: () => void;
     onToggleHistorical: (packId: string, preserve: boolean) => void;
     onApplyBatchEdits?: (
@@ -214,6 +217,7 @@
       codeBoundIds,
       preflightResult,
     );
+    if (refusePrune?.(res.prunedIds)) return;
     for (const id of res.prunedIds) {
       onRevertFile(id);
     }
@@ -501,7 +505,7 @@
 
   function pruneUnchangedFiles(): void {
     const ids = [...readinessReport.unchangedFileIds];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || refusePrune?.(ids)) return;
     for (const id of ids) {
       onRevertFile(id);
     }
@@ -514,6 +518,7 @@
       localNotice = res.summary;
       return;
     }
+    if (refusePrune?.(res.prunedIds)) return;
     for (const id of res.prunedIds) {
       onRevertFile(id);
     }
@@ -531,6 +536,7 @@
   }
 
   function autoFixReadyIssues(): void {
+    if (refusePrune?.(readinessReport.unchangedFileIds)) return;
     const parts: string[] = [];
     if (releaseImpact.latchedMissingSnapshotIds.length > 0) {
       for (const id of releaseImpact.latchedMissingSnapshotIds) {

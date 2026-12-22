@@ -24,6 +24,8 @@ namespace TacSim.UI
         private const int MaxPooledListButtons = 48;
         public const int MaxPendingRequests = 64;
         public const float PendingRequestTimeoutSec = 30f;
+        // The server's model call may take 60 s, and one repair call as long again.
+        public const float PendingAssistTimeoutSec = 150f;
 
         public static TacSimContentStudioModal ActiveInstance { get; private set; }
         private static readonly List<TacSimContentStudioModal> LiveModals = new List<TacSimContentStudioModal>();
@@ -232,7 +234,7 @@ namespace TacSim.UI
             public string Purpose;
             public int Waiting;
             public bool Failed;
-            public readonly Dictionary<string, LoadedPack> Packs = new Dictionary<string, LoadedPack>(StringComparer.Ordinal);
+            public Dictionary<string, LoadedPack> Packs;
             public Action<Dictionary<string, LoadedPack>> Then;
         }
 
@@ -1054,6 +1056,13 @@ namespace TacSim.UI
             IReadOnlyList<StorefrontGoodSpec> goods,
             Dictionary<string, LoadedPack> loaded)
         {
+            // Two at once would both patch the lane, and could add the same vendor twice.
+            if (loaded == null && IsSideLoading())
+            {
+                ErrorMessage = "The packs of the last storefront bundle are still being read. Try again when it is staged.";
+                RefreshBanner();
+                return false;
+            }
             var validation = TacSimStorefrontBundleModel.Validate(
                 stationSlug,
                 roomId,
@@ -1080,18 +1089,17 @@ namespace TacSim.UI
 
             // B-68, B-050: only the server can say that a pack does not exist, so that a new one may be
             // started. The catalog lists none that was published live and never merged.
-            if (loaded == null)
+            // This runs again after the reads: a pack that was open or staged before them may not be now.
+            bool mustRead(string packId, JsonNode doc) => doc == null && (loaded == null || !loaded.ContainsKey(packId));
+            var unread = new List<string>();
+            if (mustRead(stationPackId, existingStation)) unread.Add(stationPackId);
+            if (mustRead(castPackId, existingCast)) unread.Add(castPackId);
+            if (mustRead(lanePackId, existingLane)) unread.Add(lanePackId);
+            if (unread.Count > 0)
             {
-                var unread = new List<string>();
-                if (existingStation == null) unread.Add(stationPackId);
-                if (existingCast == null) unread.Add(castPackId);
-                if (existingLane == null) unread.Add(lanePackId);
-                if (unread.Count > 0)
-                {
-                    LoadPacks("The storefront bundle", unread, packs => CreateStorefrontBundle(
-                        stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, packs));
-                    return false;
-                }
+                LoadPacks("The storefront bundle", unread, loaded, packs => CreateStorefrontBundle(
+                    stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, packs));
+                return false;
             }
 
             return ApplyWizardResult(TacSimStorefrontBundleModel.BuildBundle(
@@ -1109,12 +1117,26 @@ namespace TacSim.UI
                 existingLane), true, loaded);
         }
 
-        // Read packs that a tool needs without opening them, then go on with `then`. If one cannot be
-        // read, the author is told and nothing is changed.
-        private void LoadPacks(string purpose, List<string> packIds, Action<Dictionary<string, LoadedPack>> then)
+        private bool IsSideLoading()
         {
             PruneExpiredPending(Time.realtimeSinceStartup);
-            var load = new SideLoad { Purpose = purpose, Waiting = packIds.Count * 2, Then = then };
+            foreach (var waiting in _pending.Values)
+                if (waiting.Side != null && !waiting.Side.Failed) return true;
+            return false;
+        }
+
+        // Read packs that a tool needs without opening them, then go on with `then`, which also gets
+        // those read before. If one cannot be read, the author is told and nothing is changed.
+        private void LoadPacks(string purpose, List<string> packIds, Dictionary<string, LoadedPack> before, Action<Dictionary<string, LoadedPack>> then)
+        {
+            PruneExpiredPending(Time.realtimeSinceStartup);
+            var load = new SideLoad
+            {
+                Purpose = purpose,
+                Waiting = packIds.Count * 2,
+                Packs = before ?? new Dictionary<string, LoadedPack>(StringComparer.Ordinal),
+                Then = then,
+            };
             ErrorMessage = string.Empty;
             StatusMessage = $"{purpose} reads {string.Join(", ", packIds)} first...";
             for (int i = 0; i < packIds.Count && !load.Failed; i++)
@@ -2639,7 +2661,8 @@ namespace TacSim.UI
             List<ulong> stale = null;
             foreach (var kv in _pending)
             {
-                if (nowRealtime - kv.Value.SentAtRealtime >= PendingRequestTimeoutSec)
+                float limit = kv.Value.Op == PendingOp.Assist ? PendingAssistTimeoutSec : PendingRequestTimeoutSec;
+                if (nowRealtime - kv.Value.SentAtRealtime >= limit)
                 {
                     if (stale == null) stale = new List<ulong>();
                     stale.Add(kv.Key);

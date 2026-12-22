@@ -85,6 +85,7 @@ use mush_core::module::{
 use mush_core::{Ctx, Flags, ObjId};
 use smol_str::SmolStr;
 
+pub use commands::is_admin;
 pub use control::{
     ControlChange, ControlWrite, contest_control, ensure_faction, ensure_region, write_control,
 };
@@ -102,6 +103,7 @@ pub use reputation::{
     standing_causes, standing_receipt, void_standing, voidable_causes,
 };
 pub use sim::{Clock, ClockId, Front, FrontId, MAX_CLOCK_CAUSES, SimState};
+pub use stance_commands::{side_listed, side_name};
 pub use standing::FactionStandingProvider;
 
 use data::{persist_control, persist_del, persist_faction, persist_region};

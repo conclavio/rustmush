@@ -42,8 +42,10 @@ fn state_ref<'a>(ctx: &'a Ctx<'_>) -> &'a FactionState {
 }
 
 /// Whether `who` may administer the registry: the `FACTION_ADMIN` power
-/// (Wizard+ implicitly) or Royalty+.
-pub(crate) fn is_admin(w: &World, who: ObjId) -> bool {
+/// (Wizard+ implicitly) or Royalty+. Public so that a panel feed asks this test and
+/// keeps no second copy.
+#[must_use]
+pub fn is_admin(w: &World, who: ObjId) -> bool {
     perm::has_power(w, who, Powers::FACTION_ADMIN) || perm::has_role(w, who, Role::Royalty)
 }
 

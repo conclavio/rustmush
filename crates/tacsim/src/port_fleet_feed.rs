@@ -8,6 +8,10 @@
 //! actor's own crew/medical/custody status without regex-scraping `+ship`,
 //! `+ship/orders`, `+passage`, `+berth`, or `+crew`.
 //!
+//! A reader who may see a hull does not thereby see her captain's business. A sailing plan goes
+//! only to its author and a passenger booking only to its captain, as `+ship/orders` and
+//! `+passage` have it.
+//!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.fleet`.
@@ -165,7 +169,7 @@ fn condition_label(cond: CrewCondition) -> &'static str {
     }
 }
 
-fn build_voyage_json(w: &World, store: &TacsimStore, hull: ObjId) -> Value {
+fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) -> Value {
     let passage = voyage::passage_summary_json(w, hull);
     let (record_unreadable, voyage_doc) = match store.voyage_state(hull) {
         VoyageState::Absent => (false, None),
@@ -175,6 +179,9 @@ fn build_voyage_json(w: &World, store: &TacsimStore, hull: ObjId) -> Value {
 
     let pending_json = voyage_doc.and_then(|v| {
         v.pending.as_ref().map(|p| {
+            // The step and its attempt are the sailing plan's, so its author's alone (B-503). The
+            // pilot of a planned departure is that author.
+            let own = p.pilot == actor;
             json!({
                 "seq": p.seq,
                 "pilot_id": p.pilot.to_string(),
@@ -184,8 +191,8 @@ fn build_voyage_json(w: &World, store: &TacsimStore, hull: ObjId) -> Value {
                 "payload_kg": p.payload_kg,
                 "filed_ic": p.filed_ic,
                 "filed_at": p.filed_at,
-                "order_id": p.order,
-                "attempt": p.attempt,
+                "order_id": p.order.filter(|_| own),
+                "attempt": own.then_some(p.attempt),
                 "carried_rig_count": p.carried.len(),
                 "left_behind_count": p.left_behind.len(),
                 "plan": {
@@ -204,7 +211,8 @@ fn build_voyage_json(w: &World, store: &TacsimStore, hull: ObjId) -> Value {
     });
 
     let departed_json = voyage_doc.and_then(|v| {
-        v.departed.as_ref().map(|d| {
+        // Only while she is out: the record outlives her arrival (B-543).
+        voyage::departed_now(w, v).map(|d| {
             json!({
                 "seq": d.seq,
                 "pilot_id": d.pilot.to_string(),
@@ -227,13 +235,16 @@ fn build_voyage_json(w: &World, store: &TacsimStore, hull: ObjId) -> Value {
     })
 }
 
+/// The hull's sailing plan as `+ship/orders` reads it to `actor`: only its author may read it, so
+/// the next captain, a crew member and staff get null (B-503).
 fn build_orders_plan_json(
     w: &World,
     store: &TacsimStore,
+    actor: ObjId,
     hull: ObjId,
     include_completed: bool,
 ) -> Option<Value> {
-    let doc = match store.orders_state(hull) {
+    let doc = match store.orders_state(hull).read_by(actor) {
         OrdersState::Absent => return None,
         OrdersState::Unreadable => {
             return Some(json!({
@@ -576,15 +587,16 @@ fn build_port_fleet_frame(
             "berth_arrears_text": money(w, Amount::from_minor(berth_arrears_minor)),
             "status_line": status_line(w, &view),
             "damage_summary": damage_line(w, hull),
-            "voyage": build_voyage_json(w, store, hull),
-            "orders_plan": build_orders_plan_json(w, store, hull, include_completed_orders),
+            "voyage": build_voyage_json(w, store, actor, hull),
+            "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
         }));
     }
 
-    let authorized_set: BTreeSet<ObjId> = authorized_hulls.iter().copied().collect();
     let mut passengers_json: Vec<Value> = read_passenger_bookings(ctx, w)
         .into_iter()
-        .filter(|b| b.captain == actor || authorized_set.contains(&b.hull))
+        // The captain's own agreements, as `+passage` lists them: crew aboard and her next captain
+        // do not read the fares (B-507).
+        .filter(|b| b.captain == actor)
         .filter(|b| {
             include_completed_passengers
                 || matches!(b.phase, PassengerPhase::Booked | PassengerPhase::Aboard)
@@ -805,8 +817,8 @@ mod tests {
             return crate::test_checks::failed("missing TacsimStore");
         };
 
-        let active_only =
-            build_orders_plan_json(w, store, hull, false).ok_or("missing active orders plan")?;
+        let active_only = build_orders_plan_json(w, store, alice, hull, false)
+            .ok_or("missing active orders plan")?;
         check_eq!(active_only["state"], json!("held"));
         check_eq!(active_only["total_step_count"], json!(2));
         check_eq!(active_only["unfinished_step_count"], json!(1));
@@ -817,8 +829,8 @@ mod tests {
         );
         check_eq!(active_only["hold"]["reason"], json!("Hold full."));
 
-        let with_done =
-            build_orders_plan_json(w, store, hull, true).ok_or("missing full orders plan")?;
+        let with_done = build_orders_plan_json(w, store, alice, hull, true)
+            .ok_or("missing full orders plan")?;
         check_eq!(with_done["steps"].as_array().map(Vec::len), Some(2));
         Ok(())
     }

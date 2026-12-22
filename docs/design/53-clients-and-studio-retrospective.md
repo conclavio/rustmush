@@ -1,6 +1,14 @@
 # 53. The clients and Content Studio, as they now stand — two weeks of merges, surveyed
 
-Draft 0.1, 2026-12-21, docs only. Surveyed against `origin/main` at `2f8cec7a2` (#2364). The code was
+**Draft 0.2, 2026-12-21, records the owner's rulings.** All 29 questions are ruled. Twenty-four stand at their
+defaults. Four are amended and one carries a note:
+- **Q-53-7** (note): the server marks the act, and each client runs its own second press.
+- **Q-53-18:** the server writes a line of description from the look, above a section the player edits.
+- **Q-53-26:** Unity keeps the full studio, beside the web. The terminal gets none.
+- **Q-53-27:** the size budget is 5 MB.
+- **Q-53-28:** a stack needs no run on main for each pull request in it. How a stack should land is still open.
+
+Draft 0.1, the same day, docs only. Surveyed against `origin/main` at `2f8cec7a2` (#2364). The code was
 first read by 49 review lanes, each covering one area, and every finding was checked by a second
 reader. Then 13 survey lanes wrote up what exists and compared it with docs 01 to 52. **Nothing was
 run live**: no server, browser or Unity editor. Some client functions were run by themselves in node.
@@ -11,15 +19,18 @@ down, in the form [doc 48](48-economy-and-production.md) used: what exists, then
 owner (§6), each with a proposed default, an alternative and a reason. **Provisional** marks a number
 to be tuned later. **(expensive to reverse)** marks an answer that would take a significant refactor to
 undo. Stored data and live boxes do not count, since every step may wipe and redeploy (Q-38-9,
-Q-38-10). §7 sketches the units of work. They are cut only after the rulings.
+Q-38-10). §7 sketches the units of work. The rulings are in, so they can now be cut.
 
 Its companion, [doc 53a](53a-review-findings-2026-12-21.md), is the prioritized list of the 478
-bugs the review found. Numbers such as B-002 point into it.
+bugs the review found. Its §10 lists 81 more
+from the feeds below. Numbers such as B-002 point into it.
 
 **Since the survey, the same day.** The first typed feeds that Q-53-2 proposes have merged: `port.industry`
-([#2365](https://github.com/conclavio/rustmush/pull/2365)), `port.finance` ([#2366](https://github.com/conclavio/rustmush/pull/2366)) and
-`port.fleet` ([#2367](https://github.com/conclavio/rustmush/pull/2367)). `port.operations` is open as
-[#2368](https://github.com/conclavio/rustmush/pull/2368). No client reads any of them yet. The text below
+([#2365](https://github.com/conclavio/rustmush/pull/2365)), `port.finance` ([#2366](https://github.com/conclavio/rustmush/pull/2366)),
+`port.fleet` ([#2367](https://github.com/conclavio/rustmush/pull/2367)) and `port.operations`
+([#2368](https://github.com/conclavio/rustmush/pull/2368)). `port.network` is open as
+[#2370](https://github.com/conclavio/rustmush/pull/2370). No client reads any of them yet. Doc 53a §10 lists their
+bugs, which should be mended before a desk moves onto them. The text below
 describes the code at `2f8cec7a2`, before them.
 
 ## 0. In brief
@@ -58,7 +69,7 @@ describes the code at `2f8cec7a2`, before them.
    lane-wide prices, free and instant ship repair in a fight, decoys that refill, and clients that
    refuse a shot at a neutral.
 8. **How it landed matters too.** The work came as long stacks merged seconds apart. 469 of the last
-   490 merges have no finished run on main. The web's main script grew from 1.6 MB to 7.2 MB, and no
+   490 merges have no finished run on main. For stacked pull requests that is now accepted (Q-53-28). The web's main script grew from 1.6 MB to 7.2 MB, and no
    check noticed.
 
    **The proposal (§5) is one rule with seven parts:** the server says, the clients draw. It is
@@ -1305,7 +1316,7 @@ Three things let the copies multiply:
 | Doc 20, lead ruling 8 | Provisions aboard refuse a refit | **Reversed** by #2364. It edited doc 20's text but recorded no ruling |
 | Q-40-17 (doc 40) | A void offer lasts until the leader's next command | **Defeated.** A client's own background query counts as that command |
 | `D-35-10` (doc 35) | An undetected contact is never leaked | **Strained.** A torpedo shows its hidden shooter's side |
-| `D-43-14` as amended | Runs on main share one group | **Holds**, at a scale nobody ruled on |
+| `D-43-14` as amended | Runs on main share one group | **Holds.** Q-53-28 now accepts it for a stack of pull requests |
 | Q-51-5 (doc 51) | A flaky test is listed with a class and fixed in 14 days | **Not followed** since 2026-12-16 |
 
 **Checked and still holding:** Q-48-6 (delivery is local), doc 48 §5.6 (no global book), Q-48-18 (the
@@ -1315,7 +1326,8 @@ D-18-14 (capital is never re-issued), D-35-9 (a seat is needed to act), D-21-13 
 
 ### 4.3 The decisions the code took
 
-None of these has a ruling. "Undo" says how hard it would be to take back.
+None of these had a ruling when the code was written. The question in the last column has since been
+ruled (§6). "Undo" says how hard it would be to take back.
 
 | # | The decision | Where | Undo | Asked in |
 |---|---|---|---|---|
@@ -1375,7 +1387,7 @@ has 25 of them. They can be mended without a ruling.
 6. **An act says what it did** (Q-53-7, Q-53-8, Q-53-22). Publish names its outcome, a plan files whole or
    not at all, and an ending act asks first.
 7. **Each client has a stated job** (Q-53-26). A feature is written twice only when someone decided it
-   should be.
+   should be. The studio is one: the web and Unity both keep it.
 
 **The first step is subtraction.** Hiding the autopilot, the preflight verdict, the heal buttons and the
 broken wizards takes 11 of the 23 new P1s out of reach in a day. Deleting the rule cards removes about
@@ -1393,7 +1405,8 @@ web source, its C# twin, and the 33 findings of false card text (§3.4). Neither
 
 ## 6. Owner survey
 
-Each default is what the lead would build if nothing were said. Numbers are provisional.
+**Every question here was ruled on 2026-12-21.** The ruling is the last line of each. Each default is what the
+lead would have built if nothing were said. Numbers are provisional.
 
 ### Where the truth lives
 
@@ -1406,16 +1419,19 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** several new P1s on player screens are a client guessing. A frame also serves the terminal,
   the bot and
   the minds. The price is a larger frame and three clients to change.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-2 — How do the desks get their data?**
-- **Proposed default:** typed queries, one desk at a time: sailing plan, bay, works and yard, jobs, party and
-  field, then treasury. No new text parser from today. Until a desk moves, a Rust test writes the real lines
-  its parser reads. **(expensive to reverse)**
+- **Proposed default:** typed queries, one desk at a time: sailing plan, bay, works and yard, jobs,
+  party and field, then treasury. No new text parser from today. Until a desk moves, a Rust test
+  writes the real lines its parser reads. **(expensive to reverse)**
 - **Alternative:** accept text as the protocol, and pin every sentence a client reads.
-- **Why:** the faults cluster where text is parsed. Pinning fixes the wording risk only. Queries also end the
-  6-second windows, the hidden commands and the forged cards.
-- **Since the survey:** the server half of the default has begun (see the note above §0). What is left to rule is
-  the order in which the clients move, and when each text parser is deleted.
+- **Why:** the faults cluster where text is parsed. Pinning fixes the wording risk only. Queries
+  also end the 6-second windows, the hidden commands and the forged cards.
+- **Since the survey:** the server half of the default has begun (see the note above §0). The ruling
+  also settles the order in which the clients move. Each text parser is deleted when its desk moves
+  (CL.9).
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-3 — Who owns rules text?**
 - **Proposed default:** the help pages. The 510 cards are sorted once: already in the help, missing and wanted,
@@ -1425,6 +1441,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Alternative:** one shared card file for both clients, with its numbers generated from Rust and the packs.
 - **Why:** in each of the three cases compared the help was right and the card was wrong. The help reaches
   every client, and the cards do not.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-4 — What may players be told?**
 - **Proposed default:** any rule they can act on or be hurt by. Not storage, recovery, digests or staff
@@ -1433,6 +1450,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Alternative:** an open rulebook, odds included, with a separate topic for engine notes.
 - **Why:** doc 17 makes contraband something found through evidence, and doc 17h leaves its market to a lore
   design. Exact odds turn a risk into a sum.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-5 — What must a client's copy of anything be checked against?**
 - **Proposed default:** the server. Goods, recipes, hull bills and named constants come from one JSON file that
@@ -1442,6 +1460,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** about 5,900 of the 8,029 checks in `economy.test.ts` repeat a constant the function just
   returned. Tests on
   both clients assert the same three wrong counts.
+- **Ruled 2026-12-21: at the default.**
 
 ### Acts
 
@@ -1454,17 +1473,23 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** the server knows who wrote a line, and a client can only guess. The span tag and the server
   request of
   the interface plan's I10 are both built already.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-7 — What needs a second press, and which keys may send?**
-- **Proposed default:** the server marks each act as plain, spending or ending. Spending shows the total
-  and asks
-  again. Ending asks again and names what is lost. The confirm holds the exact command. `D-I-18` is amended: a
-  seat's picture may send that seat's orders on one key, from a table the owner approves. Everywhere else a key
-  only prepares a line.
+- **Proposed default:** the server marks each act as plain, spending or ending. Spending shows the
+  total and asks again. Ending asks again and names what is lost. The confirm holds the exact
+  command. `D-I-18` is amended: a seat's picture may send that seat's orders on one key, from a
+  table the owner approves. Everywhere else a key only prepares a line.
 - **Alternative:** each client decides, and `D-I-18` is dropped.
-- **Why:** the same buyout takes one click in one window and two in the next. "Release Charter" gives up
-  a ship on
-  one (B-025).
+- **Why:** the same buyout takes one click in one window and two in the next. "Release Charter"
+  gives up a ship on one (B-025).
+- **Ruled 2026-12-21: at the default, with a note.** The server only marks the act as plain,
+  spending or ending. The owner accepts this as long as each client can run the second press by its
+  own process without breaking the rule. A plain act on a button goes through on one press. Outside
+  a seat's picture, a key still only prepares a line. `D-I-18` is worded for keys: a bare key never
+  sends a command that changes something, except an exit walk. The interface plan also applies it to
+  form submits, row actions and notice buttons, which there only prepare a line. This ruling
+  replaces that for buttons: only a spending or ending act asks again.
 
 **Q-53-8 — How is a sailing plan filed?**
 - **Proposed default:** whole. One verb takes up to 16 orders, checks every route, good and slot first,
@@ -1472,12 +1497,14 @@ Each default is what the lead would build if nothing were said. Numbers are prov
   all or none. The autopilot stays hidden until that exists. The player sees and may change its price limits.
 - **Alternative:** one order at a time, with the client striking what it filed when a later order is refused.
 - **Why:** a half-filed plan sails.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-9 — Is a background query the player's act?**
 - **Proposed default:** no. It does not reset idle time and does not close a window that lasts until the next
   command. Q-53-2 brings this about. Until then no client sends one while a void offer is open.
 - **Alternative:** such windows end by time only, which amends Q-40-17.
 - **Why:** the void window is about 25 real seconds, and opening the Squad desk can spend it (B-037).
+- **Ruled 2026-12-21: at the default.**
 
 ### Rules of play the code chose
 
@@ -1489,6 +1516,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
   then have something to sell.
 - **Why:** today the text client sees live prices everywhere and the graphical planners see hourly ones, so the
   plainest client is the best informed.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-11 — What does a cost belong to?**
 - **Proposed default:** a person. It is a display estimate, keyed by owner, vault and good, and never
@@ -1497,6 +1525,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Alternative:** a fact on each lot, carried through every move and build. **(expensive to reverse)**
 - **Why:** the clients turn it into profit and loss. Today burned fuel, deliveries and locker moves leave it
   wrong (B-040), and a hull's next captain inherits it.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-12 — What is a repair during a space fight?**
 - **Proposed default:** a patch. It takes 30 real seconds for one subsystem, stops if that subsystem is
@@ -1508,6 +1537,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
   of propellant.
 - **Why:** critical hits exist to make damage change a fight. Today one free keypress removes them, and two of
   the four kinds then never reach the bay (B-219).
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-13 — Are decoys stock?**
 - **Proposed default:** yes, like magazines under Q-49-12. Spent ones stay spent, and a rearm order
@@ -1516,6 +1546,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
   are goods.
 - **Alternative:** they come with the hull and refill free, and the help says so.
 - **Why:** each decoy defeats one torpedo. A free refill means the first four to eight never count.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-14 — May a player fire on a neutral?**
 - **Proposed default:** yes, in both kinds of fight, as Q-CF-9 says. The first press answers with one line that
@@ -1525,6 +1556,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** today the ground server allows it, the clients block it, a typed order gets through, and
   space refuses.
   The terminal's fire keys do nothing and say nothing, which looks like a fault.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-15 — How is a ship flown in a bubble?**
 - **Proposed default:** by words relative to the ship: ahead, astern, port, starboard, up, down. `intercept` and
@@ -1532,6 +1564,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Alternative:** relative words only. Closing and matching stay the pilot's work, and their buttons go.
 - **Why:** the clients already draw buttons for maneuvers the server does not have (B-007, B-006). The choice is
   whether piloting is a skill or an order.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-16 — What is a crew told about its shots?**
 - **Proposed default:** typed rows for launch, hit, section, intercept and disabled, each filtered by what the
@@ -1540,6 +1573,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** Q-49-13 ruled that a player waits for the good shot by reading facts. The result of the last
   shot is the
   fact they lack, and the clients now make it up from sentences (B-117).
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-17 — What does a mark over a person mean?**
 - **Proposed default:** "this person has something for you now". It comes from the same check as the command it
@@ -1547,14 +1581,20 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Alternative:** marks are for quests only.
 - **Why:** each new mark so far copied a rule and got it slightly wrong (B-222), and all of them share a
   2,048-byte room budget with the quest marks.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-18 — What is a player's look in the fiction?**
-- **Proposed default:** cosmetic, and never evidence. It changes nothing that `look` says or an NPC notices. No
-  uniform, rank or faction colors are offered. **(expensive to reverse once looks carry meaning)**
+- **Proposed default:** cosmetic, and never evidence. It changes nothing that `look` says or an NPC
+  notices. No uniform, rank or faction colors are offered. **(expensive to reverse once looks carry
+  meaning)**
 - **Alternative:** the look is the character's real appearance, and the server writes a line of
   description from it.
-- **Why:** text and picture can now disagree about one person. Any later disguise system must know which
-  is true.
+- **Why:** text and picture can now disagree about one person. Any later disguise system must know
+  which is true.
+- **Ruled 2026-12-21, amended.** The server writes a line of description from the look, and `look`
+  shows it at the top of the character's description. Below it is a section the player edits. The
+  owner did not speak to the rest of the default, so it is taken to stand: no uniform, rank or
+  faction colors are offered, and no NPC takes a look as evidence.
 
 **Q-53-19 — Who keeps score in a match?**
 - **Proposed default:** the server. The replay document carries shots, hits and kills for each unit, and every
@@ -1564,6 +1604,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Alternative:** each client counts from the rows, and one shared fixture holds all three to the same answer.
 - **Why:** the document now names the killer. The web and Unity use that, and the terminal still guesses, so it
   credits one wreck to several units (B-144). The browser's own tally starts again at zero on a reload.
+- **Ruled 2026-12-21: at the default.**
 
 ### Content Studio
 
@@ -1575,6 +1616,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** the grades are wrong in both directions. Four of six shipped casts fail them, and wizards
   that are always
   refused score 99 or 100.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-21 — What may a healer change?**
 - **Proposed default:** only what the loader refuses, or a pin that is out of date. Each change is
@@ -1586,6 +1628,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** authored gaps are often deliberate, as doc 19's missing routes are. A tool that fills them in
   bulk hides
   design changes inside a whole-file diff.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-22 — What does Publish promise?**
 - **Proposed default:** a trial on a running world. The repository is the only lasting copy. The server
@@ -1596,6 +1639,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Alternative:** build `D-34-2` as ruled, with stored rows read at boot. **(expensive to reverse: stored rows
   become a second source of truth beside git)**
 - **Why:** 42 documents now answer "Hot-reloaded" and change nothing (B-218).
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-23 — How does studio work reach the repository?**
 - **Proposed default:** not through the game's public listener. The studio exports a signed set. A CI
@@ -1612,6 +1656,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
   process that faces the internet. Until files keep their shape, no studio-written lane or station file
   should be
   merged: 120 of 142 shipped files would be rewritten whole (B-045).
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-24 — Is there one editor for each kind of content?**
 - **Proposed default:** yes. The new unit editor and the Unit Designer merge around the server's check.
@@ -1620,6 +1665,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
   reverse: the losing editor is deleted)**
 - **Alternative:** keep both, with a stated job for each: one creates, the other tunes numbers.
 - **Why:** two editors of one file already accept different things.
+- **Ruled 2026-12-21: at the default.**
 
 **Q-53-25 — Must a studio change be complete by itself?**
 - **Proposed default:** yes. Digest pins and the list of shipped packs move from Rust into one data file
@@ -1629,6 +1675,7 @@ Each default is what the lead would build if nothing were said. Numbers are prov
   existing pack unless the author chooses otherwise.
 - **Alternative:** keep both in Rust, and accept that a developer finishes each studio pull request by hand.
 - **Why:** today a studio change to a pinned pack arrives failing.
+- **Ruled 2026-12-21: at the default.**
 
 ### The clients and the work
 
@@ -1646,6 +1693,9 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** 1,004 of 1,022 client commits touched both trees, and no ruling asked for that. At least
   39,000 lines of
   Unity's studio code run only in tests.
+- **Ruled 2026-12-21, amended.** Unity keeps the full studio as well. The owner finds it more usable than the web
+  in general and expects the same of the studio. The terminal gets no planners and no studio. So the studio is
+  the stated exception to "written twice only when a unit says so". The rest of the default stands.
 
 **Q-53-27 — Do the clients get a size budget?**
 - **Proposed default:** yes. What a player loads before login stays under 2 MB minified, and CI fails
@@ -1657,6 +1707,8 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** the script grew 4.5 times in six days and nothing reported it. Hundreds of stacked branches
   all touched
   the same few files.
+- **Ruled 2026-12-21, amended: the budget is 5 MB,** not 2 MB. That leaves room to move and still stops an
+  explosion. The rest of the default stands. The script is 7.2 MB today, so the split is still needed.
 
 **Q-53-28 — How does a large batch land?**
 - **Proposed default:**
@@ -1669,6 +1721,12 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Why:** 1,004 of the 1,013 were green on their own runs, and the 23 P1s still got in. Tests did not
   miss them by
   accident: nobody compared the work with the server or the docs.
+- **Ruled 2026-12-21, amended.** Pull requests stacked on one another are one line of work, so main needs no run
+  for each of them as they land. A newer push to main takes the place of the one that waits, on purpose. `ci.yml`
+  has done this since `b8fb63947`, because every push running its own jobs filled the queue. A canceled run in
+  the middle of a stack is therefore not a gap. The finished green run at the end of the batch is what counts.
+  The right way to land a stack is still open, and the owner is working on it. The other lines of the default
+  stand.
 
 **Q-53-29 — What does "the Unity client passes" mean?**
 - **Proposed default:** two levels. CI compiles the three real assemblies against its stubs on every
@@ -1679,12 +1737,12 @@ Each default is what the lead would build if nothing were said. Numbers are prov
 - **Alternative:** a Unity editor job in CI, which needs a license and a runner.
 - **Why:** the runtime grew from 4.1 MB to 17.5 MB of source, and the only record is that it compiles
   against stubs.
+- **Ruled 2026-12-21: at the default.**
 
-## 7. Units of work (a sketch, not cut)
+## 7. Units of work (a sketch, ready to cut)
 
-These are cut only after the rulings. `CL` is for the clients, and `CS` continues doc 34's numbering. A
-unit with
-nothing in "Waits on" needs no ruling and can start now.
+The rulings these waited for are in. "Waits on" now names the ruling a unit follows, and any unit that must land
+first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 
 ### 7.1 The units
 
@@ -1699,7 +1757,7 @@ nothing in "Waits on" needs no ruling and can start now.
 | **CS.7** | The workspace stops losing work (53a §2, batch 4) | `StationLayoutStudio.svelte`; `station-layout-editor.ts`; `workspace-pr.ts`; `ContentStudio.svelte` | — | An edit in one tab survives every other tab, a reload and a slow reply |
 | **CS.8** | Check judges the set; Publish says what it did | `content_studio.rs`, split into registry, audit, check and publish; `crates/tacsim/src/field/raiders.rs`; the studio types in `invoke.rs` | Q-53-20, Q-53-21, Q-53-22; CS.6 | A station the atlas command would refuse is refused at Check. An edited mind passes with its manifest. Each document's Publish names one of four outcomes, and a test reads the running game back. Healers change only what Q-53-21 allows, and show it first. No input panics |
 | **CS.9** | The way to the repository | `content_pr.rs` or its successor; `workspace-pr.ts`; `docs/ops.md` | Q-53-23, Q-53-25; CS.7 | A one-price edit gives a one-line diff. A stale base is refused. The change names its author. A studio pull request passes the tests with no Rust edit |
-| **CS.10** | One editor for each kind, and Unity's studio cut to size | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor. No Unity studio method is called only by tests |
+| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1) |
 | **CL.5** | Rules text goes home | `docs/help/`; then `economy.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs` | Q-53-3, Q-53-4; CL.2 | Every card has a row in the sorting list. No builder ignores all its arguments. A help link opens the right page on both clients |
 | **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again |
 | **CL.7** | Server figures for passages, and a plan filed whole | `client_sync.rs`; `port/chart_panel.rs`; `port/orders.rs`; the planners | Q-53-1, Q-53-8; CL.5 | The clients hold no route table. The preflight agrees with the departure check for every destination. The autopilot returns |
@@ -1709,17 +1767,17 @@ nothing in "Waits on" needs no ruling and can start now.
 | **CL.11** | One confirm rule and one key table | the act list on the server; one helper for each client; `docs/help/tui.md`, `cockpit.md`, `space.md` | Q-53-7, Q-53-14; CL.2 | Every spending or ending act goes through the helper. A bound key missing from the help fails a test |
 | **CL.12** | Market facts | `port/bulletin.rs`; `port/proceeds.rs`; `mush-market/src/commands.rs` | Q-53-10, Q-53-11 | One cheap unit no longer prices a port. A story each for burn, delivery, locker move and a new captain shows the right cost |
 | **CL.13** | Damage control and decoys | `space/bubble.rs`, `custody.rs`, `applier.rs`; `port/bay_work/`; `docs/help/space.md` | Q-53-12, Q-53-13; CL.8 | A patch is undone at check-in and quoted by the bay. Spent decoys survive a restart |
-| **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests |
-| **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above the budget |
+| **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section |
+| **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
 
 ### 7.2 Waves and chains
 
-- **Wave 0, no ruling needed:** CL.0 then CL.1 then CL.2; and beside them CL.3, CL.4, CS.6 and CS.7.
+- **Wave 0:** CL.0 then CL.1 then CL.2; and beside them CL.3, CL.4, CS.6 and CS.7.
 - **Wave 1:** CL.5, CS.8, CL.12, CL.14, CL.16.
 - **Wave 2:** CL.6, CL.7, CL.8, CS.9, CL.11, CL.15.
 - **Wave 3:** CL.9, CL.10, CL.13, CS.10.
-- **Not units:** Q-53-28 is a working rule. CL.4 does the CI half of Q-53-29.
+- **Not units:** Q-53-28 is a working rule, and the owner is still settling how a stack lands. CL.4 does the CI half of Q-53-29.
 - **The trade chain:** CL.0, CL.1, CL.2, CL.5, CL.6, CL.7 and CL.9 write `economy.ts`,
   `TacsimPortModals.svelte` and Unity's economy files. They run one at a time, in that order. CL.5
   comes early because it deletes most of what the others would have to step around. CL.10, CL.11 and

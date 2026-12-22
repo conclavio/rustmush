@@ -139,6 +139,11 @@ pub fn discoverable(w: &World, actor: ObjId, id: &CanonicalId) -> bool {
             .ok()
             .is_some_and(|r| permitted(w, id, actor, r, Right::Discover))
 }
+/// Whether `actor` may inspect the link's hardware and load: the capability
+/// `+relay/load` and `+relay/audit` ask for. Discovery and use do not imply it.
+pub fn may_inspect(w: &World, actor: ObjId, id: &CanonicalId) -> bool {
+    service::integration(w).is_some_and(|api| api.authorized(w, actor, id, "relay.inspect"))
+}
 pub fn can_use(
     w: &World,
     id: &CanonicalId,

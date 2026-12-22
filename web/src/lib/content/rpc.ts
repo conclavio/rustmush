@@ -6,6 +6,8 @@ import type { WsClient } from "../ws";
 
 /** How long a studio invoke may take before reporting a timeout. */
 export const STUDIO_TIMEOUT_MS = 30_000;
+/** The same for `assist`: the server's model call may take 60 s, and one repair call as long again. */
+export const STUDIO_ASSIST_TIMEOUT_MS = 150_000;
 
 /** In front of an id, it asks for the repository's text (`REPOSITORY_ID_PREFIX` in mush-proto). */
 const REPOSITORY_ID_PREFIX = "repository/";
@@ -70,7 +72,7 @@ export class ContentStudioRpc {
           code: "timeout",
           message: "The server did not answer the Content Studio request.",
         });
-      }, STUDIO_TIMEOUT_MS);
+      }, request.op === "assist" ? STUDIO_ASSIST_TIMEOUT_MS : STUDIO_TIMEOUT_MS);
       this.#pending.set(id, { resolve, timer });
     });
   }

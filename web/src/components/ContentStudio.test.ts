@@ -696,6 +696,29 @@ describe("ContentStudio.svelte", () => {
     expect(stagedInStorage()).toEqual(before);
   });
 
+  it("B-048: no prune of unchanged files drops half-typed raw JSON", async () => {
+    // The healer changes no document of this kind, so that "Heal & Prepare PR" prunes it too.
+    const doc: JsonValue = { ...(CREW_DOC as Record<string, JsonValue>), kind: "mind_script" };
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads({ ...SAMPLE_DOCS, "tacsim.crew.ceres": ["crew/ceres.json", doc] });
+    await openRawCrew(client);
+    // A new line stages the pack with the text that it was loaded with.
+    const same = `${JSON.stringify(doc, null, 2)}\n`;
+    const half = `${same}"new_entry": {`;
+    await fireEvent.input(rawEditor(), { target: { value: same } });
+    await fireEvent.input(rawEditor(), { target: { value: half } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    const before = globalThis.localStorage.getItem(AUTOSAVE_KEY);
+    expect(before).toContain("new_entry");
+    for (const name of [/^Prune Unchanged/, /^Auto-Fix Ready Issues/, /^Prepare PR Workspace/, /^Heal & Prepare PR/]) {
+      await fireEvent.click(screen.getAllByRole("button", { name })[0]!);
+      expect(globalThis.localStorage.getItem(AUTOSAVE_KEY), String(name)).toBe(before);
+      expect(screen.getByRole("alert").textContent).toContain("raw JSON that does not parse yet");
+    }
+    await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
+    await waitFor(() => expect(rawEditor().value).toBe(half));
+  });
+
   it("B-047: a publish from the map brings its cascade, and one without a check does not sign", async () => {
     const client = new FakeStudioClient();
     client.autoRespond = STATION_READS;

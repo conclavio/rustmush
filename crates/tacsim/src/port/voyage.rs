@@ -4013,6 +4013,17 @@ pub(crate) fn launched(w: &World, hull: ObjId, route: &CanonicalId, depart_ic: i
         .is_some_and(|journey| journey.route().id() == route && journey.departed().at == depart_ic)
 }
 
+/// **The passage `voyage`'s hull is out on**: the one she last left under, while she is not docked.
+/// Arrival does not clear the record (only a lapse, a stand-down or the next launch does), so a
+/// reader that asks who is flying her, or where to, asks this and not [`Voyage::departed`].
+pub(crate) fn departed_now<'a>(w: &World, voyage: &'a Voyage) -> Option<&'a Departed> {
+    let docked = matches!(
+        crate::port::ship::berth_of(w, voyage.hull),
+        crate::port::ship::Berth::Docked { .. }
+    );
+    voyage.departed.as_ref().filter(|_| !docked)
+}
+
 /// Clear a hull's pending passage, keeping its sequence (never reused) and what the
 /// pilot was told (doc 18 cut IC14 row 21). A lapse or a stand-down: nothing departed, so
 /// the document's `departed` is cleared (doc 23 cut S.2, V5).
