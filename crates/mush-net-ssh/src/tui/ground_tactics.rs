@@ -1253,6 +1253,16 @@ pub struct SimHistoryReplayEntry {
     pub badge: &'static str,
 }
 
+/// Whether `line` opens a fresh `SIM HISTORY` answer: the header over its rows, or the
+/// sentence that there are none (`tacsim::match_::record::history_lines`).
+#[must_use]
+pub fn is_sim_history_header(line: &str) -> bool {
+    let line = line.trim();
+    line == "The center's last match:"
+        || (line.starts_with("The center's last ") && line.ends_with(" matches, newest first:"))
+        || line == "The center has no finished match on record."
+}
+
 /// Parse `SIM HISTORY` lines (`#42  red wins [hold]  3m12s  4 v 4`) into replay entries.
 #[must_use]
 pub fn parse_sim_history_lines(text: &str) -> Vec<SimHistoryReplayEntry> {
@@ -1284,12 +1294,13 @@ pub fn parse_sim_history_lines(text: &str) -> Vec<SimHistoryReplayEntry> {
         }
         let badge = if low.contains("[hold]") {
             "Hold"
-        } else if low.contains("red") {
-            "Red"
-        } else if low.contains("blue") {
-            "Blue"
         } else {
-            "Match"
+            // The winner leads the row; the reason in brackets names the other side too.
+            match parts.next().map(str::to_ascii_lowercase).as_deref() {
+                Some("red") => "Red",
+                Some("blue") => "Blue",
+                _ => "Match",
+            }
         };
         out.push(SimHistoryReplayEntry { match_id, badge });
     }
@@ -1395,6 +1406,8 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].match_id, 42);
         assert_eq!(rows[0].badge, "Hold");
+        let blue = parse_sim_history_lines("  #12  blue won (red eliminated)  4 m 32 s  2 v 2");
+        assert_eq!(blue[0].badge, "Blue");
 
         let frame = json!({
             "ship_sim": {
