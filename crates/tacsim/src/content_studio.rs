@@ -22,7 +22,7 @@
 //! - `Assist` — `BUILDER_LLM`-gated co-authoring (`LlmFeature::ContentAssist`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use mush_core::module::{InvokeHandler, ModError, Registrar};
 use mush_core::{AttrFlags, CanonicalId, ConnId, Ctx, Flags, GOD, ObjKind, Powers, perm};
@@ -1424,7 +1424,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
             "repo_path": spec.repo_path,
             "family": spec.family,
             "kind": kind,
-            "version": version,
+            "version": repository_version(content_state, &spec.id).map_or(version, u64::from),
             "entry_count": entry_count,
             "latched_version": latch.map(mush_content::Applied::version),
             "retired": latch.is_some_and(mush_content::Applied::is_retired),
@@ -3557,6 +3557,7 @@ fn validate_document(
         )
         && let Some(content_state) = ctx.w.module_state::<mush_content::ContentState>()
     {
+        let live = live_form(ctx, &pack).map_err(|err| vec![err.to_string()])?;
         if let Some(atlas) = ctx.w.module_state::<mush_atlas::AtlasState>() {
             let faults = |pack: &mush_content::Pack| -> Vec<String> {
                 let cx = mush_atlas::validate::ValidateContext::for_pack(
@@ -3578,12 +3579,12 @@ fn validate_document(
                 .get(pack.manifest().id())
                 .map_or_else(Vec::new, faults);
             refusals.extend(
-                faults(&pack)
+                faults(&live)
                     .into_iter()
                     .filter(|line| !held.contains(line)),
             );
         }
-        if let Err(err) = mush_content::check_pack(ctx, &pack) {
+        if let Err(err) = mush_content::check_pack(ctx, &live) {
             refusals.push(err.to_string());
         }
     }
@@ -3602,9 +3603,8 @@ fn validate_document(
 }
 
 /// Automatically ensure `manifest.requires` includes any `room_pack` or `npc_pack`
-/// referenced by `entries`, and that no pin is older than what this world holds (the live latch, or
-/// else the shipped pack). A newer pin is the author's own: it may name a pack that is staged and
-/// not published yet.
+/// referenced by `entries`, and that no pin is older than what the repository holds. A newer pin is
+/// the author's own: it may name a pack that is staged and not published yet.
 fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
     let mut needed: BTreeSet<String> = BTreeSet::new();
     let self_id = content
@@ -3694,14 +3694,14 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
             continue;
         };
         needed.remove(id);
-        let held = resolve_pack_version(content_state, id);
+        let held = repository_version(content_state, id).unwrap_or(1);
         if version < u64::from(held) {
             pin.insert("version".to_owned(), json!(held));
         }
     }
 
     for dep_id in needed {
-        let version = resolve_pack_version(content_state, &dep_id);
+        let version = repository_version(content_state, &dep_id).unwrap_or(1);
         reqs.push(json!({
             "id": dep_id,
             "version": version,
@@ -3709,27 +3709,29 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
     }
 }
 
-fn resolve_pack_version(content_state: Option<&mush_content::ContentState>, pack_id: &str) -> u32 {
-    if let Some(cs) = content_state
-        && let Ok(cid) = CanonicalId::new(pack_id)
-        && let Some(latch) = cs.latches.applied(&cid)
-        && !latch.is_retired()
-    {
-        return latch.version();
-    }
-    for spec in shipped_docs() {
-        if spec.id == pack_id
-            && let Ok(val) = serde_json::from_str::<Value>(spec.bytes)
-            && let Some(v) = val
-                .get("manifest")
-                .and_then(|m| m.get("version"))
-                .and_then(Value::as_u64)
-                .and_then(|v| u32::try_from(v).ok())
-        {
-            return v;
-        }
-    }
-    1
+/// The version that the repository holds of a pack, or else the version of a pack that only this
+/// world has. A trial of a shipped pack does not count: its version is in no file.
+fn repository_version(
+    content_state: Option<&mush_content::ContentState>,
+    pack_id: &str,
+) -> Option<u32> {
+    static SHIPPED: LazyLock<BTreeMap<&'static str, u32>> = LazyLock::new(|| {
+        shipped_docs()
+            .into_iter()
+            .filter_map(|spec| {
+                let doc: Value = serde_json::from_str(spec.bytes).ok()?;
+                let version = doc.get("manifest")?.get("version")?.as_u64()?;
+                Some((spec.id, u32::try_from(version).ok()?))
+            })
+            .collect()
+    });
+    SHIPPED.get(pack_id).copied().or_else(|| {
+        content_state?
+            .latches
+            .applied(&CanonicalId::new(pack_id).ok()?)
+            .filter(|latch| !latch.is_retired())
+            .map(mush_content::Applied::version)
+    })
 }
 
 /// Every shipped pack that must change with `pack`'s new version: those that pin it at another
@@ -3896,32 +3898,55 @@ fn publish_document(
     if pack.manifest().kind() == PackKind::RulesDefinition {
         return publish_rules_pack(ctx, checked);
     }
-    let Some(version) = raised_version(ctx, pack) else {
-        return publish_world_pack(ctx, checked, relocate_npcs);
+    let live = match live_form(ctx, pack) {
+        Ok(live) => live,
+        Err(err) => return publish_refused(id, vec![err.to_string()]),
     };
+    let version = live.manifest().version();
+    if version == pack.manifest().version() {
+        return publish_world_pack(ctx, checked, &live, "", relocate_npcs);
+    }
     let mut raised = checked.signed_doc;
     if let Some(manifest) = raised.get_mut("manifest").and_then(Value::as_object_mut) {
         manifest.insert("version".to_owned(), json!(version));
     }
     match validate_and_sign(ctx, id, raised, true) {
-        Ok(checked) => publish_world_pack(ctx, checked, relocate_npcs),
+        Ok(checked) => publish_world_pack(
+            ctx,
+            checked,
+            &live,
+            " The version was raised, so check the document again before you commit it.",
+            relocate_npcs,
+        ),
         Err(refusals) => publish_refused(id, refusals),
     }
 }
 
-/// The version that a changed world pack is published at when its author left it at the version this
-/// world has applied: one more, so that one version never names two texts.
-fn raised_version(ctx: &Ctx<'_>, pack: &mush_content::Pack) -> Option<u32> {
-    let latch = ctx
-        .w
-        .module_state::<mush_content::ContentState>()?
-        .latches
-        .applied(pack.manifest().id())?;
-    (!latch.is_retired()
-        && latch.version() == pack.manifest().version()
-        && latch.digest() != pack.manifest().digest())
-    .then(|| latch.version().checked_add(1))
-    .flatten()
+/// `pack` as this world can apply it. Its pins name the versions that are live, because somebody may
+/// be trying a required pack out. Its own version is one more than the live one when the world holds
+/// another text at that version or a newer one, so that one version never names two texts. Only the
+/// apply uses this form: a pull request must pin what the repository holds.
+fn live_form(
+    ctx: &Ctx<'_>,
+    pack: &mush_content::Pack,
+) -> Result<mush_content::Pack, mush_content::PackError> {
+    let Some(content) = ctx.w.module_state::<mush_content::ContentState>() else {
+        return Ok(pack.clone());
+    };
+    let (id, version) = (pack.manifest().id(), pack.manifest().version());
+    let live = pack.raised(version, |pin| {
+        content.latches.newer_than(&pin.id, pin.version)
+    })?;
+    match content.latches.applied(id) {
+        Some(latch)
+            if !latch.is_retired()
+                && latch.version() >= version
+                && (latch.version(), latch.digest()) != (version, live.manifest().digest()) =>
+        {
+            live.raised(latch.version().saturating_add(1), |_| None)
+        }
+        _ => Ok(live),
+    }
 }
 
 /// Keep a standalone table. The running game reads one of them again, the goods table; it holds the
@@ -4016,6 +4041,8 @@ fn publish_rules_pack(ctx: &mut Ctx<'_>, checked: CheckedDocument) -> InvokeResu
 fn publish_world_pack(
     ctx: &mut Ctx<'_>,
     checked: CheckedDocument,
+    live: &mush_content::Pack,
+    note: &str,
     relocate_npcs: &[String],
 ) -> InvokeResult {
     let CheckedDocument {
@@ -4043,7 +4070,7 @@ fn publish_world_pack(
     };
     // P2-TSW-44: apply first and mutate AtlasState / TacsimStore ONLY after `apply_pack`
     // succeeds with no anomaly.
-    let (applied, report) = match mush_content::apply_pack(ctx, &pack) {
+    let (applied, report) = match mush_content::apply_pack(ctx, live) {
         Ok(done) => done,
         Err(err) => return publish_refused(id.as_str(), vec![err.to_string()]),
     };
@@ -4078,6 +4105,7 @@ fn publish_world_pack(
         summary.push_str(&format!(", {relocated} relocated"));
     }
     summary.push('.');
+    summary.push_str(note);
     if has_owned_kind {
         summary.push_str(
             " After a restart the game reads these definitions from its own build, so commit this \

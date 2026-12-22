@@ -1443,7 +1443,7 @@ impl TacsimStore {
         if let Some(applied) = w
             .module_state::<mush_content::ContentState>()
             .and_then(|c| c.latches.applied(pack))
-            .filter(|a| a.version() == version && !a.is_retired())
+            .filter(|a| !a.is_retired() && self.read_version(a) == version)
         {
             return Some(applied.placed());
         }
@@ -1452,14 +1452,29 @@ impl TacsimStore {
             .map(|seed| seed.placed().clone())
     }
 
-    /// S9.1: the version of `pack` this world has applied, through either latch.
+    /// S9.1: the version of `pack` this world has applied, through either latch, as this
+    /// game reads it: when the text at the latch's version is not loaded, the newest one below it.
     #[must_use]
     pub fn applied_in(&self, w: &World, pack: &CanonicalId) -> Option<u32> {
         w.module_state::<mush_content::ContentState>()
             .and_then(|c| c.latches.applied(pack))
             .filter(|a| !a.is_retired())
-            .map(|a| a.version())
+            .map(|a| self.read_version(a))
             .or_else(|| self.applied_version(pack))
+    }
+
+    /// The loaded version that answers for a latch. A studio publish raises the latch for good and
+    /// keeps the text in memory only, so after a restart no loaded text has the latch's version.
+    /// The game then reads the newest text below it, which is the build's own.
+    fn read_version(&self, latch: &mush_content::Applied) -> u32 {
+        let version = latch.version();
+        if self.pack(latch.pack(), version).is_some() {
+            return version;
+        }
+        self.versions_of(latch.pack())
+            .filter(|loaded| *loaded < version)
+            .max()
+            .unwrap_or(version)
     }
 
     /// S9.1: a route by id, materialized against whichever latch placed its

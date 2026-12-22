@@ -510,7 +510,9 @@ async fn content_studio_publish_and_npc_relocation_survive_restart() {
 struct Studio {
     tw: TestWorld,
     asked: u64,
-    data_dir: PathBuf,
+    cfg: Config,
+    store: Arc<dyn ObjectStore>,
+    saves: u64,
 }
 
 impl Studio {
@@ -518,10 +520,30 @@ impl Studio {
 
     async fn boot(tag: &str) -> Studio {
         let cfg = test_config(tag);
-        let data_dir = cfg.server.data_dir.clone();
         let store: Arc<dyn ObjectStore> = Arc::new(InMemoryStore::new());
-        let spool = QuarantineSpool::open(data_dir.join("quarantine")).unwrap();
-        let booted = boot::build_engine(&cfg, &store, &spool).await.unwrap();
+        let tw = Studio::load(&cfg, &store).await;
+        Studio {
+            tw,
+            asked: 0,
+            cfg,
+            store,
+            saves: 0,
+        }
+    }
+
+    /// Save the world, and start the same build on what was saved.
+    async fn restart(&mut self) {
+        self.saves += 1;
+        let dirty = self.tw.world_mut().take_dirty();
+        let mut batch = persist::batch_from_dirty(self.tw.world(), dirty, self.saves, true);
+        batch.module_ops = self.tw.take_module_ops();
+        self.store.write(batch).await.unwrap();
+        self.tw = Studio::load(&self.cfg, &self.store).await;
+    }
+
+    async fn load(cfg: &Config, store: &Arc<dyn ObjectStore>) -> TestWorld {
+        let spool = QuarantineSpool::open(cfg.server.data_dir.join("quarantine")).unwrap();
+        let booted = boot::build_engine(cfg, store, &spool).await.unwrap();
         let mut tw = TestWorld::from_engine(booted.engine);
         let _ = step_inbound(
             &mut tw,
@@ -532,11 +554,7 @@ impl Studio {
                 from_linkdead: false,
             },
         );
-        Studio {
-            tw,
-            asked: 0,
-            data_dir,
-        }
+        tw
     }
 
     fn ask(&mut self, request: ContentStudioRequest) -> ContentStudioResponse {
@@ -616,6 +634,47 @@ impl Studio {
         self.tw.world().module_state().expect("the tacsim store")
     }
 
+    /// Check every document as it reads, and name each one that is refused or rewritten.
+    fn check_every_document(&mut self) {
+        // Two arenas ship with ground that this world has not applied, and say so until it has.
+        for (arena, ground) in [
+            ("tacsim.pack.mars_canyon", "tacsim.mars_canyon"),
+            ("tacsim.pack.winter_valley", "tacsim.winter_valley"),
+        ] {
+            let shipped = self.read(arena);
+            let (refusals, _) = self.check(arena, shipped);
+            assert!(
+                refusals
+                    .iter()
+                    .any(|line| line.contains(&format!("publish `{ground}` first"))),
+                "{refusals:?}"
+            );
+            let shipped = self.read(ground);
+            let (_, refusals, summary) = self.publish(ground, shipped);
+            assert!(refusals.is_empty(), "{refusals:?}");
+            assert!(summary.starts_with("Applied to the world: "), "{summary}");
+        }
+        let catalog = self.catalog();
+        let ids: Vec<String> = catalog["packs"]
+            .as_array()
+            .expect("the packs")
+            .iter()
+            .map(|pack| pack["id"].as_str().expect("a pack id").to_owned())
+            .collect();
+        assert!(ids.len() > 140, "only {} documents", ids.len());
+        let mut wrong = Vec::new();
+        for id in &ids {
+            let held = self.read(id);
+            let (refusals, signed) = self.check(id, held.clone());
+            if !refusals.is_empty() {
+                wrong.push(format!("{id}: {refusals:?}"));
+            } else if signed.map(unsigned) != Some(unsigned(held)) {
+                wrong.push(format!("{id}: Check rewrote it"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     fn latched(&self, id: &str) -> Option<u32> {
         self.content()
             .latches
@@ -637,7 +696,7 @@ impl Studio {
 
 impl Drop for Studio {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.data_dir);
+        let _ = std::fs::remove_dir_all(&self.cfg.server.data_dir);
     }
 }
 
@@ -653,43 +712,116 @@ fn unsigned(mut doc: Value) -> Value {
 #[tokio::test]
 async fn every_document_of_a_live_world_passes_check_unchanged() {
     let mut studio = Studio::boot("check-everything").await;
-    // Two arenas ship with ground that this world has not applied, and say so until it has.
-    for (arena, ground) in [
-        ("tacsim.pack.mars_canyon", "tacsim.mars_canyon"),
-        ("tacsim.pack.winter_valley", "tacsim.winter_valley"),
-    ] {
-        let shipped = studio.read(arena);
-        let (refusals, _) = studio.check(arena, shipped);
-        assert!(
-            refusals
-                .iter()
-                .any(|line| line.contains(&format!("publish `{ground}` first"))),
-            "{refusals:?}"
-        );
-        let shipped = studio.read(ground);
-        let (_, refusals, summary) = studio.publish(ground, shipped);
-        assert!(refusals.is_empty(), "{refusals:?}");
-        assert!(summary.starts_with("Applied to the world: "), "{summary}");
-    }
+    studio.check_every_document();
+}
+
+/// Q-53-22: a publish is a trial. After a restart only the build's text is loaded, and the world is
+/// still at the raised version. The game reads the build's text, and the studio works on.
+#[tokio::test]
+async fn a_restart_after_a_trial_leaves_a_game_and_a_studio_that_work() {
+    let mut studio = Studio::boot("trial-restart").await;
+    let lane = "tacsim.lane.ceres_phobos";
+    let station = "neighborhood.ceres_freeport";
+    let shipped = studio.read(lane);
+    let mut doc = shipped.clone();
+    doc["entries"]["ceres_stickney"]["def"]["legs"][0]["hazard"] = json!(5);
+    let (raised, refusals, _) = studio.publish(lane, doc);
+    assert!(refusals.is_empty(), "{refusals:?}");
+    let mut doc = studio.read(station);
+    doc["entries"]["neighborhood"]["def"]["name"] = json!("A trial name");
+    let (_, refusals, _) = studio.publish(station, doc);
+    assert!(refusals.is_empty(), "{refusals:?}");
+
+    studio.restart().await;
+    assert_eq!(studio.latched(lane), Some(raised));
+    assert_eq!(studio.read(lane), shipped);
+    let pack = CanonicalId::new(lane).unwrap();
+    let route = CanonicalId::new("ceres_stickney").unwrap();
+    let read = studio.tacsim().applied_in(studio.tw.world(), &pack);
+    assert_eq!(read, Some(raised - 1));
+    assert!(
+        studio
+            .tacsim()
+            .route_in_world(studio.tw.world(), &route)
+            .is_some(),
+        "no route is left"
+    );
+    studio.check_every_document();
+    // The shipped text goes back into the world at a version of its own.
+    let (version, refusals, summary) = studio.publish(lane, shipped);
+    assert!(refusals.is_empty(), "{refusals:?}");
+    assert!(summary.starts_with("Applied to the world: "), "{summary}");
+    assert_eq!(version, raised + 1);
+}
+
+/// A trial that one person publishes stays out of the files of another: a pin names what the
+/// repository holds, and only the live world reads it as the trial's version.
+#[tokio::test]
+async fn a_trial_does_not_move_a_pin_in_another_file() {
+    let mut studio = Studio::boot("trial-pin").await;
+    let station = "neighborhood.ceres_freeport";
+    let shipped = studio.latched(station).unwrap();
+    let mut doc = studio.read(station);
+    doc["entries"]["neighborhood"]["def"]["name"] = json!("A trial name");
+    let (version, refusals, _) = studio.publish(station, doc);
+    assert!(refusals.is_empty(), "{refusals:?}");
+    assert_eq!(version, shipped + 1);
     let catalog = studio.catalog();
-    let ids: Vec<String> = catalog["packs"]
+    let listed = catalog["packs"]
         .as_array()
-        .expect("the packs")
+        .unwrap()
         .iter()
-        .map(|pack| pack["id"].as_str().expect("a pack id").to_owned())
-        .collect();
-    assert!(ids.len() > 140, "only {} documents", ids.len());
-    let mut wrong = Vec::new();
-    for id in &ids {
-        let shipped = studio.read(id);
-        let (refusals, signed) = studio.check(id, shipped.clone());
-        if !refusals.is_empty() {
-            wrong.push(format!("{id}: {refusals:?}"));
-        } else if signed.map(unsigned) != Some(unsigned(shipped)) {
-            wrong.push(format!("{id}: Check rewrote it"));
-        }
+        .find(|pack| pack["id"] == station)
+        .unwrap();
+    assert_eq!(
+        (&listed["version"], &listed["latched_version"]),
+        (&json!(shipped), &json!(version))
+    );
+
+    let id = "tacsim.quests.survey_work";
+    let mut doc = studio.read(id);
+    let pins = doc["manifest"]["requires"].clone();
+    assert!(
+        pins.as_array()
+            .unwrap()
+            .contains(&json!({"id": station, "version": shipped})),
+        "{pins}"
+    );
+    let quest = doc["entries"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .find(|entry| entry["kind"] == "quest")
+        .unwrap();
+    quest["def"]["title"] = json!("Another person's quest");
+    let (refusals, signed) = studio.check(id, doc.clone());
+    assert!(refusals.is_empty(), "{refusals:?}");
+    assert_eq!(signed.expect("signed")["manifest"]["requires"], pins);
+    let (_, refusals, summary) = studio.publish(id, doc);
+    assert!(refusals.is_empty(), "{refusals:?}");
+    assert!(summary.starts_with("Applied to the world: "), "{summary}");
+    assert!(studio.the_game_says("Another person's quest"));
+    assert_eq!(studio.read(id)["manifest"]["requires"], pins);
+}
+
+/// An author who typed on while a publish was under way still has the older version in the text.
+#[tokio::test]
+async fn text_at_an_older_version_is_published_above_the_live_one() {
+    let mut studio = Studio::boot("older-text").await;
+    let id = "tacsim.crew.ceres";
+    let shipped = studio.latched(id).unwrap();
+    let mut doc = studio.read(id);
+    for (n, text) in ["The first text.", "The later text."]
+        .into_iter()
+        .enumerate()
+    {
+        doc["entries"]["npc.ilya_mendes"]["def"]["profile"]["persona"] = json!(text);
+        let (version, refusals, summary) = studio.publish(id, doc.clone());
+        assert!(refusals.is_empty(), "{refusals:?}");
+        assert_eq!(version, shipped + 1 + u32::try_from(n).unwrap());
+        assert!(summary.contains("check the document again"), "{summary}");
+        assert!(studio.the_game_says(text));
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Q-53-22: a world pack is applied to the world, and the running game then has it. The author left

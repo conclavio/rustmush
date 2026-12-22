@@ -22,6 +22,8 @@
 //! - A composition may explicitly defer a new pack until staff upgrade its active
 //!   dependencies. Earlier explicitly deferred boot packs may also wait; all other dependency
 //!   failures still refuse boot. This never upgrades a dependency implicitly.
+//! - A latch that is **newer** than the shipped pack is a trial that staff published in the studio.
+//!   It stays, and a new pack that pins the shipped version is applied over it.
 //! - A first-boot pack that will not apply, or stops with an entry anomaly,
 //!   **fails boot** with the pack and cause (16c cut L, T-85). The host does not
 //!   persist boot output or open listeners after that failure. This supersedes
@@ -36,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::apply::{Appliers, ApplyError, ApplyReport, apply};
 use crate::latch::{Applied, Latches, NS};
-use crate::pack::Pack;
+use crate::pack::{Pack, PackRequirement};
 
 /// The content module's state slot: the latches this world holds and the appliers the
 /// composition root registered.
@@ -126,11 +128,35 @@ impl GameModule for ContentModule {
             slot.latches = latches;
         }
         let mut deferred = BTreeMap::new();
+        let shipped: BTreeMap<&CanonicalId, u32> = self
+            .boot_packs
+            .iter()
+            .map(|pack| (pack.manifest().id(), pack.manifest().version()))
+            .collect();
         for pack in &self.boot_packs {
             let id = pack.manifest().id().clone();
             let already = ctx
                 .state::<ContentState>()
                 .and_then(|s| s.latches.applied(&id).cloned());
+            // A new pack goes in over a trial of a pack that it requires.
+            let over_trials = match (&already, ctx.state::<ContentState>()) {
+                (None, Some(s)) => {
+                    let trial = |pin: &PackRequirement| {
+                        (shipped.get(&pin.id) == Some(&pin.version))
+                            .then(|| s.latches.newer_than(&pin.id, pin.version))
+                            .flatten()
+                    };
+                    pack.manifest()
+                        .requires()
+                        .iter()
+                        .any(|pin| trial(pin).is_some())
+                        .then(|| pack.raised(pack.manifest().version(), trial))
+                        .transpose()
+                        .map_err(|error| ModError::msg(format!("content: {id}: {error}")))?
+                }
+                _ => None,
+            };
+            let pack = over_trials.as_ref().unwrap_or(pack);
             if already.is_none()
                 && self.wait_for_upgrades.contains(&id)
                 && ctx.state::<ContentState>().is_some_and(|s| {

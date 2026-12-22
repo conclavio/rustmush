@@ -94,7 +94,8 @@ export function utf8ByteLength(text: string): number {
 /**
  * Write the pins of every pack in `needed` over the pins `keep` holds on to. A pin that the document
  * has already stands; a new one takes the catalog's version, which is the repository's. The live world
- * may be ahead of it with somebody's trial, which is in no file. The server raises a pin that is too old when it checks the pack, so an unknown pack starts at 1.
+ * may be ahead of it with a trial, which is in no file. The server raises a pin that is too old when it
+ * checks the pack, so an unknown pack starts at 1.
  */
 export function writeRequiredPins(
   manifest: Record<string, unknown>,

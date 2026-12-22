@@ -2241,6 +2241,30 @@ fn journey_arrives_at_its_frozen_instant_across_a_reboot_with_a_new_sky() {
     ));
 }
 
+/// **A lane that staff tried out in the studio still sails after a restart.** The world's latch
+/// keeps the raised version, and the server has only the lane that it was built with.
+#[test]
+fn a_hull_sails_after_a_restart_over_a_trial_of_the_lane() {
+    let (rig, pilot, row) = aboard_with_load(1, 53, 19);
+    let mut rig = reboot_editing(rig, Roster::default(), |store| {
+        let latch = store
+            .get_mut(mush_content::NS)
+            .and_then(|content| {
+                content
+                    .kv
+                    .iter_mut()
+                    .find(|(key, _)| *key == mush_content::applied_key(&lane_id()))
+            })
+            .map(|(_, latch)| latch)
+            .expect("the lane's latch");
+        latch["version"] = serde_json::json!(LANE_VERSION + 1);
+    });
+    let pending = undock_and_burn(&mut rig, pilot, ObjId(row.hull));
+    assert_eq!(pending.plan.burn_t, 52);
+    let _ = fire_quietly(&mut rig);
+    assert!(journey(&rig.tw, ObjId(row.hull)).is_some(), "not launched");
+}
+
 /// **A restart between the burn and the launch yields exactly one journey** (and
 /// one burn).
 #[test]

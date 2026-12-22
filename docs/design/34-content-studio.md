@@ -23,8 +23,12 @@
 >   summary starts with one of four outcomes:
 >   - **Applied to the world.** A world pack (a station, a region, a cast, a crew, passengers, quests,
 >     the lane, the relay star, an arena) is applied to the running world and stays there. When the
->     document is changed but still has the version that the world holds, Publish raises the version
->     by one.
+>     document is changed but its version is not above the one that the world holds, Publish raises it
+>     to one more than the world's. The studio then drops the signature, because the packs that pin
+>     this one must follow. Check it again before a pull request.
+>   - **After a restart** the world still has the raised version, but only the build's text is loaded.
+>     The studio opens that text. The game reads routes, ports and arenas from it, so nothing stops.
+>     A new pack in the next build is applied over the trial.
 >   - **Live until restart.** `market/goods.json` takes effect at once and is lost at the next
 >     restart. Hold and locker limits still follow the build.
 >   - **Stored for the next build.** A rules pack or any other table is kept in memory, where only the
@@ -33,7 +37,9 @@
 > - **Check refuses what Publish cannot apply (Q-53-20).** It runs the same loaders and the station
 >   checks of `@atlas/pack` before anything is written.
 >   - A fault that the world's own copy already has does not count against the new text.
->   - A pin that is older than the version the world holds is raised.
+>   - A pin that is older than the version in the repository is raised. A trial in the world does not
+>     move a pin, because its version is in no file. Publish applies such a pack against the trial, and
+>     leaves the pin in the document as it is.
 >   - A `terms.port`, `origin` or `destination` is a port's venue word (`ceres`), never its entry id
 >     (`ceres_port`).
 >   - An NPC's name must be free in the world.
