@@ -744,10 +744,8 @@ pub struct TuiApp {
     /// Wave A: suppress non-urgent `Sys` scrollback echoes while a read-only
     /// background UI hydration query is in flight.
     silent_ui_query_until: Option<Instant>,
-    /// PR #1347: up to 3 live 1-click chat offer chips extracted from NPC speech / Sys.
+    /// PR #1347: up to 3 live chat offer chips extracted from NPC speech / Sys.
     chat_offers: Vec<ChatOfferAction>,
-    /// Key of a paid or decline chat offer armed for 2-step confirm (B-60).
-    armed_offer_key: Option<String>,
     /// Actor `#id -> full name` cache used to label short chat offer chips.
     known_offer_actors: HashMap<String, String>,
     /// Opt-in SGR 1006 mouse tracking state toggled by `/mouse` (default false, B-145).
@@ -1155,7 +1153,6 @@ impl TuiApp {
             pixel_suspended_kind: None,
             silent_ui_query_until: None,
             chat_offers: Vec::new(),
-            armed_offer_key: None,
             known_offer_actors: HashMap::new(),
             mouse_enabled: false,
             osc52_bytes: Vec::new(),
@@ -1193,7 +1190,6 @@ impl TuiApp {
             self.avatar_modal.reset();
             self.port_walk.observe_avatar_tints(None, HashMap::new());
             self.chat_offers.clear();
-            self.armed_offer_key = None;
             self.known_offer_actors.clear();
         }
         if self.room.is_none()
@@ -2630,7 +2626,6 @@ impl TuiApp {
                 {
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
-                    self.armed_offer_key = None;
                     self.known_offer_actors.clear();
                     let tracked_q = self
                         .quests_snap
@@ -3287,7 +3282,6 @@ impl TuiApp {
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
                 self.chat_offers.clear();
-                self.armed_offer_key = None;
                 self.known_offer_actors.clear();
                 self.manifest.character = Some(sanitize(&character.name));
             }
@@ -3297,7 +3291,6 @@ impl TuiApp {
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
                 self.chat_offers.clear();
-                self.armed_offer_key = None;
                 self.known_offer_actors.clear();
                 // The mode resets on a resume (D-I-17). A pending request is
                 // gone server-side after a full re-attach (I10 is RAM-only),
@@ -3737,7 +3730,11 @@ impl TuiApp {
     fn handle_key_with_budget(&mut self, key: Key, r: &mut InputResult, budget: &mut BurstBudget) {
         let flying = self.mode == Mode::Nav;
         let asked = r.queries.len();
+        let sent = r.submit.len();
         self.handle_key_inner(key, r, budget);
+        for line in r.submit.get(sent..).unwrap_or(&[]) {
+            self.chat_offer_sent(line);
+        }
         // The market's page asks a key raised (entering the screen, `r`, a
         // page key): out until their keyframes answer.
         let now = self.now();
@@ -3781,20 +3778,6 @@ impl TuiApp {
         // while one is open it has the first say over every key but the
         // detach (the text cockpit's chat line among them, `Self::pixel_key`),
         // and screen 0's own picture passes the global keys on (G.12b).
-        if !matches!(
-            key,
-            Key::Ctrl('y')
-                | Key::Mouse(_)
-                | Key::GraphicsOk
-                | Key::GraphicsErr
-                | Key::GraphicsImageErr(_)
-                | Key::CellSize(_)
-                | Key::DeviceAttributes(_)
-                | Key::KeyboardFlags(_)
-                | Key::TermVersion(_)
-        ) {
-            self.armed_offer_key = None;
-        }
         match key {
             Key::GraphicsOk | Key::GraphicsErr => {
                 self.pixel.graphics_reply(key == Key::GraphicsOk);
@@ -3839,7 +3822,7 @@ impl TuiApp {
             {
                 // B-60: Ctrl+Y never binds to a secondary/decline chip (e.g. +quest/decline).
                 if let Some(idx) = self.chat_offers.iter().position(|o| !o.is_secondary) {
-                    self.activate_chat_offer(idx, r);
+                    self.fill_from_chat_offer(idx);
                 }
                 return;
             }
@@ -5763,34 +5746,36 @@ impl TuiApp {
             }
             return;
         }
-        let first = line.split_whitespace().next().unwrap_or("");
-        let explicit = line.starts_with(['"', ':', ';', '\\'])
-            || self
-                .channel_aliases
-                .iter()
-                .any(|a| a.eq_ignore_ascii_case(first));
-        let out_len = match self.sticky {
-            StickyMode::None => line.len(),
-            _ if explicit => line.len(),
-            StickyMode::Say => "say ".len().saturating_add(line.len()),
-            StickyMode::Pose => "pose ".len().saturating_add(line.len()),
-            StickyMode::Emit => "@emit ".len().saturating_add(line.len()),
-            StickyMode::Ooc => "ooc ".len().saturating_add(line.len()),
-        };
-        if !budget.can_submit(r, out_len) {
+        let prefix = self.sticky_prefix(&line);
+        if !budget.can_submit(r, prefix.len().saturating_add(line.len())) {
             return;
         }
-        let out = match self.sticky {
-            StickyMode::None => line,
-            _ if explicit => line,
-            StickyMode::Say => format!("say {line}"),
-            StickyMode::Pose => format!("pose {line}"),
-            StickyMode::Emit => format!("@emit {line}"),
-            StickyMode::Ooc => format!("ooc {line}"),
+        let out = if prefix.is_empty() {
+            line
+        } else {
+            format!("{prefix}{line}")
         };
         self.silent_ui_query_until = None;
         self.port_walk.observe_player_command(&out, Instant::now());
         r.push_submit(out);
+    }
+
+    /// What the sticky mode puts before `line` when it is sent.
+    fn sticky_prefix(&self, line: &str) -> &'static str {
+        let first = line.split_whitespace().next().unwrap_or("");
+        let explicit = line.starts_with(['"', ':', ';', '\\', '/'])
+            || self
+                .channel_aliases
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(first));
+        match self.sticky {
+            StickyMode::None => "",
+            _ if explicit => "",
+            StickyMode::Say => "say ",
+            StickyMode::Pose => "pose ",
+            StickyMode::Emit => "@emit ",
+            StickyMode::Ooc => "ooc ",
+        }
     }
 
     /// Cancel the ask the box is capturing a free-text answer for, if any.
@@ -9483,35 +9468,58 @@ impl TuiApp {
             .is_some_and(|npcs| npcs.iter().any(|npc| npc.as_str() == Some(id)))
     }
 
-    /// Active 1-click chat offers extracted from recent NPC speech / `Sys` lines.
+    /// Active chat offers extracted from recent NPC speech / `Sys` lines.
     #[must_use]
     pub fn chat_offers(&self) -> &[ChatOfferAction] {
         &self.chat_offers
     }
 
-    /// Activate offer chip `idx`, arming first if it requires confirmation (B-60),
-    /// otherwise consuming it (and its quest accept/decline sibling) and submitting.
-    pub fn activate_chat_offer(&mut self, idx: usize, r: &mut InputResult) {
-        let Some(offer) = self.chat_offers.get(idx).cloned() else {
+    /// Put the command of offer chip `idx` in the box and send nothing (Q-53-6). What was typed,
+    /// and a kept draft, go to the history as they would have been sent, so Up brings them back.
+    /// The sticky mode goes off, or the command would be spoken aloud.
+    fn fill_from_chat_offer(&mut self, idx: usize) {
+        let Some(command) = self.chat_offers.get(idx).map(|o| o.command.clone()) else {
             return;
         };
-        if offer.requires_confirm && self.armed_offer_key.as_deref() != Some(offer.key.as_str()) {
-            self.armed_offer_key = Some(offer.key.clone());
-            self.push_local_line(&format!(
-                "[Confirm] Press Ctrl+Y (or click chip) again to run: {} ({})",
-                offer.label, offer.command
-            ));
+        if self.answering.is_some() || self.input_mode != InputMode::Normal {
+            // The box holds an answer, perhaps a password: it must not reach the history.
+            self.push_local_line("Answer the prompt first. The offer stays.");
             return;
         }
-        self.armed_offer_key = None;
-        consume_chat_offer_key(&mut self.chat_offers, &offer.key);
-        r.push_submit(offer.command);
+        // An unedited history entry is in the history already.
+        let typed = (!self.line.is_history_unedited()).then(|| self.line.text());
+        for text in [self.draft.take(), self.line.set_aside(), typed]
+            .into_iter()
+            .flatten()
+        {
+            if !text.trim().is_empty() && text != command {
+                let prefix = self.sticky_prefix(&text);
+                self.line.set(&format!("{prefix}{text}"));
+                self.line.submit(true);
+            }
+        }
+        self.sticky = StickyMode::None;
+        self.order_prefill = false;
+        self.palette = None;
+        self.port_walk.stop_motion();
+        self.enter_input(Some(command));
+    }
+
+    /// A chip leaves the bar when its own command is sent.
+    fn chat_offer_sent(&mut self, line: &str) {
+        if let Some(key) = self
+            .chat_offers
+            .iter()
+            .find(|o| o.command == line.trim())
+            .map(|o| o.key.clone())
+        {
+            consume_chat_offer_key(&mut self.chat_offers, &key);
+        }
     }
 
     /// Dismiss all pending chat offer chips.
     pub fn dismiss_chat_offers(&mut self) {
         self.chat_offers.clear();
-        self.armed_offer_key = None;
     }
 
     /// Render the 1-row PR #1347 Chat Offer Bar and record clickable column ranges.
@@ -9532,10 +9540,7 @@ impl TuiApp {
 
         let primary_idx = self.chat_offers.iter().position(|o| !o.is_secondary);
         for (i, offer) in self.chat_offers.iter().enumerate() {
-            let is_armed = self.armed_offer_key.as_deref() == Some(offer.key.as_str());
-            let tag = if is_armed {
-                format!("[Confirm: {}]", offer.label)
-            } else if Some(i) == primary_idx {
+            let tag = if Some(i) == primary_idx {
                 format!("[Ctrl+Y: {}]", offer.label)
             } else {
                 format!("[{}]", offer.label)
@@ -9544,12 +9549,7 @@ impl TuiApp {
             if x.saturating_add(w).saturating_add(2) >= max_x {
                 break;
             }
-            let style = if is_armed {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
-            } else if offer.is_secondary {
+            let style = if offer.is_secondary {
                 Style::default().fg(Color::Gray)
             } else {
                 Style::default()
@@ -9727,7 +9727,6 @@ impl TuiApp {
                     && let Some((_, _, sid)) =
                         hits.iter().find(|(s, e, _)| ev.col >= *s && ev.col < *e)
                 {
-                    self.armed_offer_key = None;
                     let digit = sid.0;
                     self.switch_screen(digit, r);
                     return;
@@ -9743,14 +9742,13 @@ impl TuiApp {
                     match key_opt.clone() {
                         Some(key) => {
                             if let Some(idx) = self.chat_offers.iter().position(|o| o.key == key) {
-                                self.activate_chat_offer(idx, r);
+                                self.fill_from_chat_offer(idx);
                             }
                         }
                         None => self.dismiss_chat_offers(),
                     }
                     return;
                 }
-                self.armed_offer_key = None;
                 // 3. Context Action Bar slot click (exact drawn slot hit ranges, B-105)
                 if let Some((rect, ref hits)) = self.last_action_bar_hits
                     && ev.row == rect.y
@@ -21410,7 +21408,7 @@ mod tests {
         );
         assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
 
-        // PR #1347 + Wave A + B-60: extract signed chat offer, sanitize prose, 2-step Ctrl+Y confirm
+        // PR #1347 + Wave A + Q-53-6: extract the signed chat offer; Ctrl+Y fills the box, Enter sends
         app.apply_event(&OutputEvent::Sys(RichText::with_offers(
             "system",
             "Mara Vance (#801): If those exact terms suit you, confirm:\n+passage/accept #801=30000.1730000000.abcdef1234567890",
@@ -21418,18 +21416,15 @@ mod tests {
         )));
         assert_eq!(app.chat_offers().len(), 1);
         assert!(app.chat_offers()[0].has_signed_token);
-        assert!(app.chat_offers()[0].requires_confirm);
         let mut r2 = InputResult::default();
         app.handle_key(Key::Ctrl('y'), &mut r2);
-        assert!(
-            r2.submit.is_empty(),
-            "1st Ctrl+Y must arm paid passage chip"
-        );
-        app.handle_key(Key::Ctrl('y'), &mut r2);
-        assert!(
-            r2.submit
-                .iter()
-                .any(|c| c.starts_with("+passage/accept #801=30000."))
+        assert!(r2.submit.is_empty(), "a chip never sends");
+        assert_eq!(app.mode(), Mode::Input);
+        assert_eq!(app.chat_offers().len(), 1);
+        app.handle_key(Key::Enter, &mut r2);
+        assert_eq!(
+            r2.submit,
+            vec!["+passage/accept #801=30000.1730000000.abcdef1234567890".to_string()]
         );
         assert!(app.chat_offers().is_empty());
 
@@ -21845,6 +21840,88 @@ mod tests {
             actor: Some(ObjRef::new("#18", "Ilse Oduya")),
             text: RichText::plain(forged[9]),
         });
+        assert_eq!(app.chat_offers().len(), 1);
+    }
+
+    /// Q-53-6: a chat chip puts its command in the box, on a click and on Ctrl+Y, and sends nothing.
+    /// The chip stays until its command is sent, and the line that was there is one Up away.
+    #[test]
+    fn a_chat_chip_only_fills_the_box() {
+        for (marked, command) in [
+            ("+market/accept #42", "+market/accept 42"),
+            ("+sortie/hire #802", "+sortie/hire #802"),
+            ("+passage/board #801", "+passage/board #801"),
+            ("+core/accept #99", "+core/accept #99"),
+        ] {
+            for by_click in [false, true] {
+                let mut app = app();
+                let offer = RichText::tag(mush_proto::OFFER_TAG, marked);
+                app.apply_event(&OutputEvent::Sys(offer));
+                let _ = super::super::frame_text(&mut app, 120, 34);
+                let press = |app: &mut TuiApp| {
+                    let mut r = InputResult::default();
+                    if by_click {
+                        let (row, hits) =
+                            app.last_offer_bar_hits.clone().expect("the bar is drawn");
+                        app.handle_key(
+                            Key::Mouse(MouseEvent {
+                                kind: MouseKind::Down(MouseButton::Left),
+                                col: hits[0].0,
+                                row: row.y,
+                                shift: false,
+                                alt: false,
+                                ctrl: false,
+                            }),
+                            &mut r,
+                        );
+                    } else {
+                        app.handle_key(Key::Ctrl('y'), &mut r);
+                    }
+                    assert!(r.submit.is_empty(), "{command}: a chip never sends");
+                    assert_eq!(app.mode(), Mode::Input);
+                    assert_eq!(app.input_text(), command);
+                    assert_eq!(app.chat_offers().len(), 1, "{command}: the chip stays");
+                };
+
+                // A line typed in Say mode and left as a draft; the click also finds one in the box.
+                app.feed_input(&[0x10]);
+                app.feed_input(b"\rhold on");
+                if !by_click {
+                    app.feed_input(&[0x1b]);
+                    assert_eq!(app.draft(), Some("hold on"));
+                }
+                press(&mut app);
+                app.feed_input(b"\x1b[A");
+                assert_eq!(app.input_text(), "say hold on");
+                app.feed_input(b"\x1b[B");
+                assert_eq!(app.input_text(), command);
+                let r = app.feed_input(b"\r");
+                assert_eq!(r.submit, vec![command.to_string()], "not spoken aloud");
+                assert!(app.chat_offers().is_empty(), "{command}: sent, so gone");
+            }
+        }
+    }
+
+    /// A line set aside by Up is kept too, and a password never reaches the history.
+    #[test]
+    fn a_chat_chip_loses_no_line_and_keeps_out_of_a_hidden_prompt() {
+        let mut app = app();
+        app.feed_input(b"\rlook\rhold on\x1b[A");
+        assert_eq!(app.input_text(), "look");
+        let offer = RichText::tag(mush_proto::OFFER_TAG, "+market/accept #42");
+        app.apply_event(&OutputEvent::Sys(offer));
+        app.fill_from_chat_offer(0);
+        assert_eq!(app.input_text(), "+market/accept 42");
+        app.feed_input(b"\x1b[A");
+        assert_eq!(app.input_text(), "hold on");
+
+        app.apply_event(&OutputEvent::Prompt(PromptSpec {
+            mode: InputMode::Masked,
+            text: Some(RichText::plain("Password:")),
+        }));
+        app.feed_input(b"hunter2");
+        app.fill_from_chat_offer(0);
+        assert_eq!(app.input_text(), "hunter2");
         assert_eq!(app.chat_offers().len(), 1);
     }
 

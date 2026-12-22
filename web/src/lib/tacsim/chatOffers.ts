@@ -1,7 +1,8 @@
 /**
- * Pure parser and state-folder for 1-click actionable offers spoken or printed
- * in chat (`+passage/accept`, `+passage/board`, `+sortie/hire`, `+sortie/board`,
- * `+quest/accept`, `+quest/decline`, `+survey/accept`, `+core/accept`, `+market/accept`).
+ * Pure parser and state-folder for the offers spoken or printed in chat (`+passage/accept`,
+ * `+passage/board`, `+sortie/hire`, `+sortie/board`, `+quest/accept`, `+quest/decline`,
+ * `+survey/accept`, `+core/accept`, `+market/accept`). A chip only fills the input line; the
+ * player sends it (Q-53-6).
  */
 import type { RichText } from "../proto/RichText";
 
@@ -511,7 +512,7 @@ export function shouldAlwaysShowSysInScrollback(plainLine: string): boolean {
 /**
  * Wave A (P1): Strips raw signed HMAC offer tokens (`+passage/accept #801=30000...`,
  * `+quest/accept #18=...`) from graphical chat prose & 3D speech bubbles AFTER
- * `foldChatOffersFromLine` has extracted the 1-click offer chip.
+ * `foldChatOffersFromLine` has extracted the offer chip.
  */
 export function sanitizeChatOfferProse(rawText: string): string {
   if (!rawText) return rawText;

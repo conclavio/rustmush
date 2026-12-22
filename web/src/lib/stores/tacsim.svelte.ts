@@ -649,7 +649,7 @@ export class TacsimPortStore {
   fieldAndRigs = $state<FieldAndRigsState>(emptyFieldAndRigsState());
   /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
   worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
-  /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
+  /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
   coopSuggestedHull = $state<string>(suggestUniqueHullName());
@@ -2438,6 +2438,14 @@ export class TacsimPortStore {
 
   consumeChatOffer(key: string): void {
     this.chatOffers = consumeChatOfferKey(this.chatOffers, key);
+  }
+
+  /** A chip leaves the bar when its own command is sent. */
+  chatOfferSent(line: string): void {
+    const sent = this.chatOffers.find((o) => o.command === line);
+    if (sent) {
+      this.consumeChatOffer(sent.key);
+    }
   }
 
   clearChatOffers(): void {

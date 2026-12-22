@@ -413,7 +413,8 @@ namespace TacSim.UI
         private readonly List<string> _roomAllActorNames = new List<string>();
         private readonly HashSet<string> _thinkingNpcNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 1-Click Chat Offer Bar (passage quotes, crew hiring, quest offers, survey/core/market confirms)
+        // Chat Offer Bar (passage quotes, crew hiring, quest offers, survey/core/market confirms). A chip only
+        // fills the input line; the player sends it (Q-53-6).
         private const int MaxChatOfferChips = 2;
         private struct ChatOfferChip
         {
@@ -1884,7 +1885,7 @@ namespace TacSim.UI
             }
             _roomNpcAddressRow.SetActive(false);
 
-            // 1-Click Chat Offer Bar (auto-hidden when no actionable offer is present)
+            // Chat Offer Bar (auto-hidden when no actionable offer is present)
             _chatOfferRow = CreatePanel(commsPanel.transform, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 82f), new Vector2(-10f, 106f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
             _chatOfferRowRect = _chatOfferRow.GetComponent<RectTransform>();
             var offerHlg = _chatOfferRow.AddComponent<HorizontalLayoutGroup>();
@@ -3890,7 +3891,7 @@ namespace TacSim.UI
                         _knownOfferActorNames[actorId] = actorName;
                 }
 
-                // Keep/re-surface pending passage/crew board button if clicked before contract activation
+                // Keep/re-surface pending passage/crew board button if sent before contract activation
                 if (!signedOnly && _hasPendingBoardOffer)
                 {
                     if (line.IndexOf("must be booked and its fare reserved before boarding", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -4184,10 +4185,28 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>
+        /// Puts the chip's command in the input line and sends nothing. The line that was there goes to the
+        /// history, so Up brings it back.
+        /// </summary>
         private void HandleChatOfferClicked(int slotIdx)
         {
-            if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count) return;
-            var chosen = _activeChatOffers[slotIdx];
+            if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count || _chatInput == null) return;
+            string command = _activeChatOffers[slotIdx].Command;
+            string typed = _chatInput.text.Trim();
+            if (!string.Equals(typed, command, StringComparison.Ordinal))
+                RecordCommandHistory(typed);
+            // The cinematic view hides the input line, but not the offers in an open talk window.
+            if (_isCinematicHudActive) DisplayOptions?.ToggleCinematicHudMode();
+            PrefillChatInput(command);
+        }
+
+        /// <summary>A chip leaves the bar when its own command is sent.</summary>
+        public void ChatOfferSent(string line)
+        {
+            int sentIdx = _activeChatOffers.FindIndex(o => string.Equals(o.Command, line?.Trim(), StringComparison.Ordinal));
+            if (sentIdx < 0) return;
+            var chosen = _activeChatOffers[sentIdx];
             if (!string.IsNullOrEmpty(chosen.Command) &&
                 (chosen.Command.StartsWith("+passage/board", StringComparison.OrdinalIgnoreCase) ||
                  chosen.Command.StartsWith("+sortie/board", StringComparison.OrdinalIgnoreCase)))
@@ -4203,10 +4222,9 @@ namespace TacSim.UI
             }
             else
             {
-                _activeChatOffers.RemoveAt(slotIdx);
+                _activeChatOffers.RemoveAt(sentIdx);
             }
             RefreshChatOfferBarVisuals();
-            OnCommandSubmitted?.Invoke(chosen.Command);
         }
 
         private void HandleModalOfferClicked(int modalSlotIdx)

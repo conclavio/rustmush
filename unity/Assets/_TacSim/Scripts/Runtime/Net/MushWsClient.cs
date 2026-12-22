@@ -185,6 +185,7 @@ namespace TacSim.Net
         public event Action<string> OnSystemLineReceived;
         public event Action<string, JsonNode> OnPanelUpdated;
         public event Action<string> OnCommandRejected;
+        public event Action<string> OnLineSent;
         public event Action<ulong, string, JsonNode> OnInvokeResultReceived; // (requestId, service, resultPayload)
         public event Action<MushServerRequest> OnServerRequestReceived;
         public event Action<string> OnConnectionStatusChanged;
@@ -490,7 +491,8 @@ namespace TacSim.Net
                 OnCommandRejected?.Invoke("Command rejected: control characters are not allowed.");
                 return;
             }
-            EnqueueRaw(MushProtocol.BuildLineCommand(commandLine.Trim()));
+            if (EnqueueRaw(MushProtocol.BuildLineCommand(commandLine.Trim())))
+                OnLineSent?.Invoke(commandLine.Trim());
         }
 
         public void SendComposing(bool active)

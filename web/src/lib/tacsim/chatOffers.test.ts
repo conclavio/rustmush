@@ -294,8 +294,8 @@ describe("CL.0: the text fence", () => {
     deliver(sys(marked("  For its terms, type: ", command)));
     const [chip] = app.tacsim.chatOffers;
     expect(chip).toMatchObject({ targetNpcId: id, command });
-    app.tacsim.consumeChatOffer(chip!.key);
     app.submit(command);
+    expect(app.tacsim.chatOffers).toEqual([]);
     deliver(sys([{ text: terms, tag: "tacsim" }]));
     // Not even if the server marked it: a chip never commits in one click.
     const at = terms.indexOf("+");

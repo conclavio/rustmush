@@ -1151,6 +1151,7 @@ namespace TacSim.Core
                     Hud.AppendLogLine($"<color=#88CCFF>[NET]</color> {MushProtocol.EscapeUnityRichText(MushAuthClient.RedactSensitiveTokens(status))}");
             };
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
+            _ws.OnLineSent += line => Hud?.ChatOfferSent(line);
             _ws.OnCommandRejected += reason =>
             {
                 // Review B-150: Transport/command rejection aborts any in-flight batch queue.

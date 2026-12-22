@@ -246,8 +246,8 @@ const HELP_LINES = [
 
 /** What the composer offers the shell (registered by `Game.svelte`). */
 export interface ComposerHandle {
-  /** Focus the box, optionally replacing its text. */
-  focus(prefill?: string): void;
+  /** Focus the box, optionally replacing its text; `keep` puts the old text in the history. */
+  focus(prefill?: string, keep?: boolean): void;
   blur(): void;
   cycleMode(): void;
   text(): string;
@@ -736,7 +736,7 @@ export class GameApp {
       this.tacsim.observeComposing(env.d);
     });
     c.on("narrative", (env) => {
-      // Capture 1-click offers on the raw payload first, then strip raw HMAC tokens from prose.
+      // Capture chat offers on the raw payload first, then strip raw HMAC tokens from prose.
       this.tacsim.observeNarrative(env.d);
       const actor = env.d.actor ?? null;
       const rawPlain = plainText(env.d.text);
@@ -1869,6 +1869,17 @@ export class GameApp {
       this.screens.switchTo("scene", this.gate);
     }
     queueMicrotask(() => this.composer?.focus(prefill));
+  }
+
+  /** Put a chat chip's command in the box and send nothing (Q-53-6). What was typed there goes
+   * to the history. A hidden prompt keeps its box: its text must not reach the history. */
+  fillComposer(command: string): void {
+    if (this.session.masked) {
+      this.#localNotice("Answer the prompt first. The offer stays.");
+      this.focusComposer();
+      return;
+    }
+    queueMicrotask(() => this.composer?.focus(command, true));
   }
 
   /** **Switch to the screen `id`** (a tab's click), pulling what it reads where it pulls on
@@ -3772,7 +3783,9 @@ export class GameApp {
     }
     if (!this.client.sendLine(line)) {
       this.#localNotice("Not connected — command dropped.");
+      return;
     }
+    this.tacsim.chatOfferSent(trimmed);
   }
 
   /**

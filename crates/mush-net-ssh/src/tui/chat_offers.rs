@@ -1,4 +1,4 @@
-//! Wave A & PR #1347 parity: actionable 1-click chat offer extraction,
+//! Wave A & PR #1347 parity: chat offer extraction,
 //! HMAC token prose sanitization, silent background UI hydration query
 //! classification, and OSC 52 terminal clipboard encoding.
 
@@ -25,15 +25,12 @@ pub struct ChatOfferAction {
     pub target_npc_id: String,
     /// Short human-readable label for the offer chip.
     pub label: String,
-    /// Exact MUSH command submitted when the player activates the offer.
+    /// The MUSH command the chip puts in the input line. The player sends it (Q-53-6).
     pub command: String,
     /// Secondary (e.g. decline) styling hint.
     pub is_secondary: bool,
     /// Whether the offer carries a full server-signed HMAC token.
     pub has_signed_token: bool,
-    /// Whether activating this chip spends credits or takes an irreversible action
-    /// and therefore requires a two-step confirm arm before submitting.
-    pub requires_confirm: bool,
 }
 
 /// Where an event's offers may come from (B-60, B-026).
@@ -311,7 +308,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+passage/accept {npc_id}={fare}.{until}.{hash}"),
                         is_secondary: false,
                         has_signed_token: true,
-                        requires_confirm: fare_minor.is_none_or(|m| m > 0),
                     },
                 );
                 changed = true;
@@ -335,7 +331,6 @@ pub fn fold_chat_offers_from_source(
                             command: format!("+passage/accept {npc_id}"),
                             is_secondary: false,
                             has_signed_token: false,
-                            requires_confirm: true,
                         },
                     );
                     changed = true;
@@ -362,7 +357,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+passage/board {npc_id}"),
                         is_secondary: false,
                         has_signed_token: false,
-                        requires_confirm: false,
                     },
                 );
                 changed = true;
@@ -395,7 +389,6 @@ pub fn fold_chat_offers_from_source(
                             command,
                             is_secondary: false,
                             has_signed_token: hash.is_some(),
-                            requires_confirm: true,
                         },
                     );
                     changed = true;
@@ -419,7 +412,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+sortie/board {npc_id}"),
                         is_secondary: false,
                         has_signed_token: false,
-                        requires_confirm: false,
                     },
                 );
                 changed = true;
@@ -445,7 +437,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+quest/accept {npc_id}={epoch}.{hash}"),
                         is_secondary: false,
                         has_signed_token: true,
-                        requires_confirm: false,
                     },
                 );
                 changed = true;
@@ -471,7 +462,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+quest/decline {npc_id}={epoch}.{hash}"),
                         is_secondary: true,
                         has_signed_token: true,
-                        requires_confirm: true,
                     },
                 );
                 changed = true;
@@ -494,7 +484,6 @@ pub fn fold_chat_offers_from_source(
                     command: format!("+survey/accept {sid}"),
                     is_secondary: false,
                     has_signed_token: false,
-                    requires_confirm: false,
                 },
             );
             changed = true;
@@ -518,7 +507,6 @@ pub fn fold_chat_offers_from_source(
                     command: format!("+core/accept {cid}"),
                     is_secondary: false,
                     has_signed_token: false,
-                    requires_confirm: false,
                 },
             );
             changed = true;
@@ -543,7 +531,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+market/accept {qid}"),
                         is_secondary: false,
                         has_signed_token: false,
-                        requires_confirm: true,
                     },
                 );
                 changed = true;
@@ -1005,7 +992,6 @@ mod tests {
             },
         ));
         assert_eq!(offers.len(), 1);
-        assert!(offers[0].requires_confirm);
         assert_eq!(offers[0].label, "Accept Quote #42 (500.00 cr)");
 
         // Speaker name escapes are stripped from chip label
