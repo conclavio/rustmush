@@ -168,6 +168,10 @@ namespace TacSim.Tests
                 ("proving/conduct.json", d => d["escort"] = noUnit),
                 ("market/workshop_tariff.json", d => d["tariff"]["max_multiplier_permille"] = JsonNode.FromLong(2500)),
                 ("relays/service-v1.json", d => d["billing"]["governments"] = JsonNode.NewArray()),
+                ("sensors/thermal_mk1.json", d => d["entries"]["tacsim.sensor.thermal_mk1"]["def"]["max_attenuation"] = JsonNode.FromLong(0)),
+                ("plants/plants.json", d => d["entries"]["tacsim.plant.light_mk1"]["def"]["mass_kg"] = JsonNode.FromLong(900)),
+                // No such section. The escort also has no drive, which is legal.
+                ("units/tv_escort.json", d => d["entries"]["tacsim.unit.tv_escort"]["def"]["components"][0]["section"] = JsonNode.FromString("nose")),
             };
             foreach (var (repoPath, change) in edits)
             {
@@ -179,20 +183,38 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void HealAll_AddsNoStockEntryToANewPackThatHoldsOne()
+        {
+            var live = Live(ReadContent("tacsim", "content"));
+            var packs = new List<(string repoPath, string only)>
+            {
+                ("space/mounts.json", "tacsim.space_mount.twin_tubes"),
+                ("plants/plants.json", "tacsim.plant.light_mk1"),
+                ("cores/cores.json", "tacsim.core.line"),
+                ("industry/hulls-v2.json", "dray"),
+            };
+            foreach (var (repoPath, only) in packs)
+            {
+                var file = Find(ReadContent("tacsim", "content"), repoPath);
+                Assert.IsTrue(file.CurrentDoc["entries"].ContainsKey(only), repoPath);
+                var entry = file.CurrentDoc["entries"][only];
+                file.CurrentDoc["entries"] = JsonNode.NewObject();
+                file.CurrentDoc["entries"][only] = entry;
+                CollectionAssert.IsEmpty(TacSimWorkspaceQualityRollupModel.HealStagedPacks(new[] { file }, live).HealedFiles, repoPath);
+            }
+        }
+
+        [Test]
         public void HealAll_WritesOnlyTheFieldThatTheServerRefuses()
         {
             var live = Live(ReadContent("tacsim", "content"));
-            var none = JsonNode.FromLong(0);
             var blank = JsonNode.FromString(string.Empty);
-            // One field of each kind of pack that Heal All mends here. The unit and hull tools have their own tests.
+            // A quest is the one kind of pack that Heal All mends today.
             var breaks = new List<(string repoPath, Func<JsonNode, JsonNode> holder, string key, JsonNode bad)>
             {
                 // The givers of these two are in the quest's own pack, so npc_pack is not written.
                 ("quests/guided_onboarding.json", d => d["entries"]["quest.guide_01_coop_enroll"]["def"]["checkpoints"][0], "id", blank),
                 ("passengers/stickney.json", d => d["entries"]["quest.leila_second_reading"]["def"]["checkpoints"][0], "id", blank),
-                ("space/mounts.json", d => d["entries"]["tacsim.space_mount.twin_tubes"]["def"]["family"]["tubes"], "salvo", none),
-                ("sensors/thermal_mk1.json", d => d["entries"]["tacsim.sensor.thermal_mk1"]["def"], "max_range_cells", none),
-                ("ammunition/ap_30.json", d => d["entries"]["tacsim.ammunition.ap_30"]["def"], "label", blank),
             };
             foreach (var (repoPath, holder, key, bad) in breaks)
             {

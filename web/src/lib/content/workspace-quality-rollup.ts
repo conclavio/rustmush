@@ -30,7 +30,6 @@ import {
 import {
   analyzeUnitReleaseGate,
   auditCatalogUnitFleetMatrix,
-  healUnitReleaseGateFull,
   isUnitPackDoc,
 } from "./unit-release-gate";
 import { extractQuestModels } from "./quest-editor";
@@ -81,7 +80,6 @@ import {
 } from "./industry-facility-audit";
 import {
   analyzeHullLayupReadiness,
-  healHullLayupFleetPack,
 } from "./hull-layup-audit";
 import {
   analyzeCharterPackReadiness,
@@ -105,18 +103,15 @@ import {
 } from "./ground-weapon-audit";
 import {
   analyzeSpaceMountPackReadiness,
-  healSpaceMountPack,
 } from "./space-mount-ballistics";
 import {
   analyzeSensorEwPackReadiness,
   auditCatalogSensorEwSuite,
-  healSensorEwPack,
   isSensorEwPackDoc,
 } from "./sensor-ew-matrix";
 import {
   analyzeBallisticsPowerPackReadiness,
   auditCatalogBallisticsPowerSuite,
-  healBallisticsPowerPack,
   isBallisticsPowerPackDoc,
 } from "./ballistics-power-studio";
 import {
@@ -461,18 +456,11 @@ function stagedCatalog(
 }
 
 /**
- * The domains that Heal All mends: those whose own healer changes only what the loader refuses, or a
- * pin that is out of date. The healers of `ground_weapon` and `space_fit` stay out while they swap a
- * round or a mount that only a staged pack defines.
+ * The domains that Heal All mends: those whose healer changes only what the loader refuses, or a pin
+ * that is out of date. The healers of guns, fits, mounts, sensors, rounds, cores, plants, units and
+ * hulls also change legal values or add stock content, so they stay out until they keep to that rule.
  */
-const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQualityDomain>([
-  "unit",
-  "quest",
-  "space_mount",
-  "sensor_ew",
-  "ballistics_power",
-  "hull_layup",
-]);
+const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQualityDomain>(["quest"]);
 
 function evaluateSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
@@ -480,8 +468,6 @@ function evaluateSingleWorkspaceFile(
 ): WorkspaceFileQualityRow {
   const row = auditSingleWorkspaceFile(file, catalog);
   if (!HEAL_ALL_DOMAINS.has(row.domain)) row.autoFixableCount = 0;
-  // The unit healer also mends matters of taste, so Heal All runs it only on a pack with an error.
-  if (row.domain === "unit" && row.errorCount === 0) row.autoFixableCount = 0;
   return row;
 }
 
@@ -1038,33 +1024,10 @@ function healSingleWorkspaceFile(
   domain: WorkspaceQualityDomain,
   catalog: CatalogData | null,
 ): { doc: JsonValue; healed: boolean; actionsCount: number } {
-  const goods = catalog?.goods ?? [];
-  const units = catalog?.units ?? [];
-
   switch (domain) {
-    case "unit": {
-      const r = healUnitReleaseGateFull(file.currentDoc);
-      return { doc: r.doc, healed: r.healed, actionsCount: r.totalActions };
-    }
     case "quest": {
       const r = healQuestPackIntegrity(file.currentDoc, catalog, file.id);
       return { doc: r.doc, healed: r.healed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "hull_layup": {
-      const r = healHullLayupFleetPack(file.currentDoc, units, goods);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "space_mount": {
-      const r = healSpaceMountPack(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "sensor_ew": {
-      const r = healSensorEwPack(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "ballistics_power": {
-      const r = healBallisticsPowerPack(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
     }
     default:
       return { doc: file.currentDoc, healed: false, actionsCount: 0 };
@@ -1221,7 +1184,7 @@ export function healWorkspaceStagedPacks(
       !beforeRow ||
       !beforeRow.supported ||
       !HEAL_ALL_DOMAINS.has(beforeRow.domain) ||
-      (beforeRow.autoFixableCount === 0 && (beforeRow.readyForRelease || beforeRow.domain === "unit"))
+      (beforeRow.autoFixableCount === 0 && beforeRow.readyForRelease)
     ) {
       nextInputs.push(f);
       continue;

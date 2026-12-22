@@ -212,14 +212,11 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// The domains that Heal All mends: those whose own healer changes only what the loader refuses, or a
-        /// pin that is out of date. The healers of "ground_weapon" and "space_fit" stay out while they swap a
-        /// round or a mount that only a staged pack defines.
+        /// The domains that Heal All mends: those whose healer changes only what the loader refuses, or a pin
+        /// that is out of date. The healers of guns, fits, mounts, sensors, rounds, cores, plants, units and
+        /// hulls also change legal values or add stock content, so they stay out until they keep to that rule.
         /// </summary>
-        private static readonly HashSet<string> HealAllDomains = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "unit", "quest", "space_mount", "sensor_ew", "ballistics_power", "hull_layup",
-        };
+        private static readonly HashSet<string> HealAllDomains = new HashSet<string>(StringComparer.Ordinal) { "quest" };
 
         private static StudioWorkspaceFileQualityRow EvaluateSingleFile(
             string id,
@@ -229,8 +226,6 @@ namespace TacSim.UI
         {
             var row = AuditSingleFile(id, repoPath, doc, catalog);
             if (!HealAllDomains.Contains(row.Domain)) row.AutoFixableCount = 0;
-            // The unit healer also mends matters of taste, so Heal All runs it only on a pack with an error.
-            if (row.Domain == "unit" && row.ErrorCount == 0) row.AutoFixableCount = 0;
             return row;
         }
 
@@ -726,51 +721,14 @@ namespace TacSim.UI
         {
             healed = false;
             actionsCount = 0;
-            IReadOnlyList<StudioGoodEntry> goods = catalog != null ? catalog.Goods : null;
-            IReadOnlyList<StudioUnitCatalogEntry> units = catalog != null ? catalog.Units : null;
             switch (domain)
             {
-                case "unit":
-                {
-                    var r = TacSimUnitReleaseGateModel.HealUnitFull(doc);
-                    healed = r.Healed;
-                    actionsCount = r.TotalActions;
-                    return r.Doc;
-                }
                 case "quest":
                 {
                     var next = TacSimQuestIntegrityModel.HealPackIntegrity(doc, catalog, id, out var r);
                     actionsCount = r.TotalFixes;
                     healed = r.Healed && actionsCount > 0;
                     return next;
-                }
-                case "hull_layup":
-                {
-                    var r = TacSimHullLayupAuditModel.HealFleetPack(doc, units, goods);
-                    actionsCount = r.TotalFixes;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "space_mount":
-                {
-                    var r = TacSimSpaceMountBallisticsModel.HealPack(doc);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "sensor_ew":
-                {
-                    var r = TacSimSensorEwMatrixModel.HealPack(doc);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "ballistics_power":
-                {
-                    var r = TacSimBallisticsPowerModel.HealPack(doc);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
                 }
                 default:
                     return doc;
@@ -911,7 +869,7 @@ namespace TacSim.UI
                 if (!beforeRowById.TryGetValue(id, out var beforeRow) ||
                     !beforeRow.Supported ||
                     !HealAllDomains.Contains(beforeRow.Domain) ||
-                    (beforeRow.AutoFixableCount == 0 && (beforeRow.ReadyForRelease || beforeRow.Domain == "unit")))
+                    (beforeRow.AutoFixableCount == 0 && beforeRow.ReadyForRelease))
                 {
                     nextFiles.Add(f);
                     continue;

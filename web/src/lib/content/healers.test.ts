@@ -270,6 +270,10 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       ["proving/conduct.json", (d) => { d.escort = "tacsim.unit.line_tnak"; }],
       ["market/workshop_tariff.json", (d) => { d.tariff.max_multiplier_permille = 2500; }],
       ["relays/service-v1.json", (d) => { d.billing.governments.pop(); }],
+      ["sensors/thermal_mk1.json", (d) => { d.entries["tacsim.sensor.thermal_mk1"].def.max_attenuation = 0; }],
+      ["plants/plants.json", (d) => { d.entries["tacsim.plant.light_mk1"].def.mass_kg = 900; }],
+      // No such section. The escort also has no drive, which is legal.
+      ["units/tv_escort.json", (d) => { d.entries["tacsim.unit.tv_escort"].def.components[0].section = "nose"; }],
     ];
     for (const [repoPath, change] of edits) {
       const file = shipped(repoPath) as any;
@@ -279,8 +283,23 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     }
   });
 
+  it("Heal All adds no stock entry to a new pack that holds one", () => {
+    const packs: Array<[string, string]> = [
+      ["space/mounts.json", "tacsim.space_mount.twin_tubes"],
+      ["plants/plants.json", "tacsim.plant.light_mk1"],
+      ["cores/cores.json", "tacsim.core.line"],
+      ["industry/hulls-v2.json", "dray"],
+    ];
+    for (const [repoPath, only] of packs) {
+      const file = shipped(repoPath) as any;
+      expect(file.currentDoc.entries[only], `${repoPath} ${only}`).toBeDefined();
+      file.currentDoc.entries = { [only]: file.currentDoc.entries[only] };
+      expect(healWorkspaceStagedPacks([file], LIVE).healedFiles, repoPath).toEqual([]);
+    }
+  });
+
   it("Heal All writes only the field that the server refuses", () => {
-    // One field of each kind of pack that Heal All mends here. The unit and hull tools have their own tests.
+    // A quest is the one kind of pack that Heal All mends today.
     const breaks: Array<[string, string, (doc: any) => void]> = [
       // The givers of these two are in the quest's own pack, so `npc_pack` is not written.
       ["quests/guided_onboarding.json", "entries.quest.guide_01_coop_enroll.def.checkpoints[0].id", (d) => {
@@ -288,15 +307,6 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       }],
       ["passengers/stickney.json", "entries.quest.leila_second_reading.def.checkpoints[0].id", (d) => {
         d.entries["quest.leila_second_reading"].def.checkpoints[0].id = "";
-      }],
-      ["space/mounts.json", "entries.tacsim.space_mount.twin_tubes.def.family.tubes.salvo", (d) => {
-        d.entries["tacsim.space_mount.twin_tubes"].def.family.tubes.salvo = 0;
-      }],
-      ["sensors/thermal_mk1.json", "entries.tacsim.sensor.thermal_mk1.def.max_range_cells", (d) => {
-        d.entries["tacsim.sensor.thermal_mk1"].def.max_range_cells = 0;
-      }],
-      ["ammunition/ap_30.json", "entries.tacsim.ammunition.ap_30.def.label", (d) => {
-        d.entries["tacsim.ammunition.ap_30"].def.label = "";
       }],
     ];
     for (const [repoPath, where, change] of breaks) {

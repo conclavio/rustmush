@@ -1211,25 +1211,22 @@
   },
   "workspaceFull28DomainBatchHealer": {
     "before": {
-      "healableFiles": 1,
-      "totalAutoFixable": 3
+      "healableFiles": 0,
+      "totalAutoFixable": 0
     },
     "after": {
-      "healedFilesCount": 1,
-      "totalActions": 14,
-      "scoreAfter": 35,
+      "healed": false,
+      "healedFilesCount": 0,
+      "totalActions": 0,
+      "scoreAfter": 27,
       "gradeAfter": "F",
-      "healedIds": [
-        "tacsim.unit.broken_tank"
-      ],
-      "perFileActions": [
-        14
-      ],
-      "blockedFilesAfter": 4,
-      "passingFilesAfter": 1,
-      "totalErrorsAfter": 10,
-      "totalWarningsAfter": 4,
-      "overallScoreAfter": 35,
+      "healedIds": [],
+      "perFileActions": [],
+      "blockedFilesAfter": 5,
+      "passingFilesAfter": 0,
+      "totalErrorsAfter": 11,
+      "totalWarningsAfter": 6,
+      "overallScoreAfter": 27,
       "overallGradeAfter": "F",
       "readyForReleaseAfter": false
     }
