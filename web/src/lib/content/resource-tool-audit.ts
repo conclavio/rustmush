@@ -87,6 +87,9 @@ export interface ToolSortieAnalysis {
 
 const REF_USABLE_BATTERY_CU = 95_000; // Mk1 battery 100k cu minus 5% reserve
 const REF_DRILL_CYCLE_CU = 2_000;
+/** The loader's bounds: definitions/tools.rs and definitions/resources.rs. */
+const MAX_TOOL_CU = 1_000_000;
+const MAX_RESOURCE_CODE_BYTES = 8;
 
 function asRecord(val: unknown): Record<string, unknown> {
   return val && typeof val === "object" && !Array.isArray(val)
@@ -203,44 +206,25 @@ export function auditResourceTable(
 }
 
 /**
- * 1-click repair: uppercase and deduplicate resource ticker codes in `resources.json`.
+ * Mend the resource codes that `ResourceTable::load` refuses: an empty one takes the first letters of its
+ * family, and one over eight bytes is cut. The server takes any other code, two the same among them.
  */
 export function normalizeResourceCodes(doc: JsonValue): {
   doc: JsonValue;
   fixedCount: number;
 } {
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const list = Array.isArray(clone.resources) ? clone.resources : [];
-  const used = new Set<string>();
   let fixedCount = 0;
-
-  for (const raw of list) {
+  for (const raw of Array.isArray(clone.resources) ? clone.resources : []) {
     const r = asRecord(raw);
-    const orig = String(r.code ?? "");
-    let clean = orig.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (clean.length < 2) {
-      const seed = String(r.family ?? r.id ?? "RES")
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, "");
-      clean = (seed.slice(0, 3) || "RES").padEnd(3, "X");
-    } else if (clean.length > 4) {
-      clean = clean.slice(0, 4);
-    }
-    let candidate = clean;
-    let suffix = 2;
-    while (used.has(candidate)) {
-      const sfx = String(suffix++);
-      const prefixLen = Math.max(1, 4 - sfx.length);
-      candidate = `${clean.slice(0, prefixLen)}${sfx}`;
-    }
-    used.add(candidate);
-    if (candidate !== orig) {
-      r.code = candidate;
+    let code = String(r.code ?? "");
+    if (!code) code = String(r.family ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "RES";
+    while (new TextEncoder().encode(code).length > MAX_RESOURCE_CODE_BYTES) code = [...code].slice(0, -1).join("");
+    if (code !== r.code) {
+      r.code = code;
       fixedCount++;
     }
   }
-
-  clone.resources = list;
   return { doc: clone as unknown as JsonValue, fixedCount };
 }
 
@@ -418,8 +402,9 @@ export function analyzeToolSortie(doc: JsonValue | null): ToolSortieAnalysis {
 }
 
 /**
- * 1-click repair: normalize monotonic drill yields, clamp battery reserve into
- * `[50, 250]` permille, or order scanner radii (`quiet <= sound <= scan`).
+ * Mend the figures of a tool that `ToolDef::check` refuses (crates/tacsim/src/definitions/tools.rs): the order of
+ * the drill's yields and of the scanner's radii, and a figure out of its bounds. A high reserve or a slow
+ * recharge is legal.
  */
 export function normalizeToolSortieParams(doc: JsonValue): {
   doc: JsonValue;
@@ -464,13 +449,13 @@ export function normalizeToolSortieParams(doc: JsonValue): {
       fixedCount++;
     }
     const rawRecharge = Number(b.bay_recharge_cu_per_ic_hour ?? 0);
-    if (rawRecharge <= 0 || cap / rawRecharge > 8) {
-      b.bay_recharge_cu_per_ic_hour = Math.ceil(cap / 8);
+    if (rawRecharge <= 0 || rawRecharge > MAX_TOOL_CU) {
+      b.bay_recharge_cu_per_ic_hour = rawRecharge > 0 ? MAX_TOOL_CU : Math.ceil(cap / 8);
       fixedCount++;
     }
     const pm = Number(b.reserve_permille ?? 50);
-    if (pm < 50 || pm > 250) {
-      b.reserve_permille = Math.max(50, Math.min(250, Math.round(pm || 50)));
+    if (pm < 1 || pm > 999) {
+      b.reserve_permille = pm < 1 ? 50 : 999;
       fixedCount++;
     }
     role.battery = b;
@@ -479,12 +464,12 @@ export function normalizeToolSortieParams(doc: JsonValue): {
     const rawScanR = Number(s.scan_radius_cells ?? 48);
     const rawSoundR = Number(s.sound_radius_cells ?? 16);
     const rawQuietR = Number(s.quiet_radius_cells ?? 8);
-    const scanR = Math.max(4, rawScanR);
+    const scanR = Math.max(1, rawScanR);
     if (scanR !== rawScanR) {
       s.scan_radius_cells = scanR;
       fixedCount++;
     }
-    let soundR = Math.max(2, rawSoundR);
+    let soundR = Math.max(1, rawSoundR);
     if (soundR > scanR) {
       soundR = scanR;
     }

@@ -7,7 +7,6 @@ import {
   analyzeGoodsValueChain,
   auditGoodsCatalog,
   benchmarkGoodsEconomyDensity,
-  normalizeGoodsPriceTiers,
   repairInvalidGoodMeasures,
 } from "./goods-catalog-audit";
 
@@ -93,7 +92,7 @@ describe("goods-catalog-audit", () => {
     expect(auditGoodsCatalog(ultraLight).findings.some((f) => f.code === "EXTREME_BULK_DENSITY")).toBe(true);
   });
 
-  it("audits shipped market/goods.json value-chain at 100% Grade A with zero adjustments", () => {
+  it("audits shipped market/goods.json value-chain at 100% Grade A", () => {
     const goodsPath = path.resolve(process.cwd(), "../crates/tacsim/content/market/goods.json");
     const shipped = JSON.parse(fs.readFileSync(goodsPath, "utf-8")) as JsonValue;
     const rep = analyzeGoodsValueChain(shipped);
@@ -103,7 +102,6 @@ describe("goods-catalog-audit", () => {
     expect(rep.holdOutlierCount).toBe(0);
     expect(rep.valueChainScore).toBe(100);
     expect(rep.valueChainGrade).toBe("A");
-    expect(normalizeGoodsPriceTiers(shipped).adjustedCount).toBe(0);
 
     const ready = analyzeGoodsCatalogReadiness(shipped);
     expect(ready.isGoodsTable).toBe(true);

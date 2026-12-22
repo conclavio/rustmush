@@ -202,7 +202,7 @@
       >
         Mirror Red to Blue Spawns
       </button>
-      {#if routeAudit && (routeAudit.danglingEdgeCount > 0 || routeAudit.componentCount > 1 || routeAudit.outOfZoneSpawnCount > 0 || routeAudit.duplicateSpawnCellCount > 0 || routeAudit.invalidModeCount > 0 || routeAudit.errorCount > 0)}
+      {#if healArenaGraphAndSpawns(doc).fixedCount > 0}
         <HealButton
           doc={doc}
           heal={() => healArenaGraphAndSpawns(doc).doc}

@@ -350,15 +350,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool TriggerAutoTuneThermalSink()
-        {
-            if (_doc == null) return false;
-            var updated = TacSimUnitHardpointAuditModel.AutoTuneThermalSink(_doc, out long heatMax, out long dissipation);
-            if (ReferenceEquals(updated, _doc)) return false;
-            _onCommitDoc?.Invoke(updated, $"Auto-tuned thermal sink to {heatMax} max / {dissipation}/s dissipation.");
-            return true;
-        }
-
         public bool TriggerApplyLoadoutPreset(string presetId)
         {
             if (_doc == null || string.IsNullOrWhiteSpace(presetId)) return false;
@@ -544,21 +535,6 @@ namespace TacSim.UI
             var updated = TacSimUnitDesignerModel.AddInteriorRoom(_doc, "Compartment " + (_model.InteriorRooms.Count + 1), connectFrom, out string roomId);
             if (!ReferenceEquals(updated, _doc) && !string.IsNullOrEmpty(roomId))
                 _onCommitDoc?.Invoke(updated, $"Added ship interior compartment {roomId}.");
-        }
-
-        public void TriggerNormalizeBandWeights(string band)
-        {
-            if (_doc == null || string.IsNullOrEmpty(band)) return;
-            var updated = TacSimUnitVulnerabilityModel.NormalizeFacetBandWeights(_doc, band);
-            _onCommitDoc?.Invoke(updated, $"Normalized {band} hit-attribution weights to 100%.");
-        }
-
-        public int TriggerNormalizeAllBandWeights()
-        {
-            if (_doc == null) return 0;
-            var updated = TacSimUnitVulnerabilityModel.NormalizeAllFacetBands(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(updated, $"Normalized {fixedCount} facet band(s) to 100%.");
-            return fixedCount;
         }
 
         public TacSimUnitVulnerabilityModel.UnitVulnerabilityHealResult TriggerHealVulnerabilityIntegrity()

@@ -144,28 +144,27 @@
       "hasGovernedCore": true,
       "totalErrors": 7,
       "totalWarnings": 7,
-      "autoFixableCount": 10
+      "autoFixableCount": 9
     },
     "afterHeal": {
       "repairedResolutions": 3,
       "repairedAmmunition": 2,
-      "repairedCores": 2,
+      "repairedCores": 1,
       "repairedPlants": 3,
-      "totalActions": 10,
+      "totalActions": 9,
       "coreCountAfter": 1,
       "plantCountAfter": 1,
       "totalEntriesAfter": 4,
-      "coveredCoreClassesAfter": [
-        "I"
-      ],
+      "coveredCoreClassesAfter": [],
+      "coreClassAfter": "IV",
       "hasUngovernedCoreAfter": false,
       "coveredPlantTiersAfter": [
         "Light / Drone"
       ],
-      "totalErrorsAfter": 1,
+      "totalErrorsAfter": 2,
       "totalWarningsAfter": 3,
-      "readinessScoreAfter": 60,
-      "gradeAfter": "C",
+      "readinessScoreAfter": 46,
+      "gradeAfter": "D",
       "readyForReleaseAfter": false,
       "beamDamageAfter": 3
     }

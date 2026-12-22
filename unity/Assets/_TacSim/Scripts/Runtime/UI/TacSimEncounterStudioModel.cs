@@ -714,9 +714,9 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Repair the scenario fields that the server refuses: format, ground, chassis tiers, mode, and a
-        /// side that has cells but not six. It never adds, renames or removes a scenario, and never moves
-        /// a cell.
+        /// Repair the scenario fields that the server refuses: format, ground, chassis tiers, spaces round a
+        /// mode, and a side that has cells but not six. It never adds, renames or removes a scenario, and never
+        /// moves a cell. A mode that is not a known word stays as the author wrote it.
         /// </summary>
         public static JsonNode RepairProvingScenarios(JsonNode doc, out int fixedCount)
         {
@@ -750,9 +750,10 @@ namespace TacSim.UI
                 var sc = arr[i];
                 if (!sc.IsObject) continue;
                 string mode = sc.Str("mode", string.Empty);
-                if (mode != "skirmish" && mode != "hold")
+                string word = mode.Trim();
+                if (word != mode && (word == "skirmish" || word == "hold"))
                 {
-                    sc["mode"] = JsonNode.FromString(mode.Trim() == "hold" ? "hold" : "skirmish");
+                    sc["mode"] = JsonNode.FromString(word);
                     fixes++;
                 }
                 var occupied = new HashSet<string>(StringComparer.Ordinal);

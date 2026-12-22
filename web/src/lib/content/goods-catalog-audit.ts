@@ -658,15 +658,6 @@ export interface GoodsValueChainReport {
   holdOutlierCount: number;
   valueChainScore: number;
   valueChainGrade: GoodsValueChainGrade;
-  needsNormalization: boolean;
-}
-
-export interface GoodsPriceNormalizeResult {
-  doc: JsonValue;
-  adjustedCount: number;
-  adjustedGoodIds: string[];
-  scoreBefore: number;
-  scoreAfter: number;
 }
 
 function round1Goods(val: number): number {
@@ -706,7 +697,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
     holdOutlierCount: 0,
     valueChainScore: 100,
     valueChainGrade: "A",
-    needsNormalization: false,
   };
   const root = asRecord(doc);
   const rawGoods = Array.isArray(root.goods) ? root.goods : [];
@@ -868,8 +858,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
           : valueChainScore >= 40
             ? "D"
             : "F";
-  const needsNormalization =
-    invertedLinkCount > 0 || underBreakEvenCount > 0 || holdOutlierCount > 0;
 
   return {
     totalAnalyzedGoods: parsed.length,
@@ -886,92 +874,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
     holdOutlierCount,
     valueChainScore,
     valueChainGrade,
-    needsNormalization,
-  };
-}
-
-/**
- * 1-click reference price tier normalizer: fixes inverted or sub-break-even ore->refined
- * milling spreads to a healthy 2.85x (5:2 mill + ~14% margin) and clamps Dray hold-value
- * outliers within the 250,000 cr trade ceiling without re-inverting upstream ore tiers.
- */
-export function normalizeGoodsPriceTiers(doc: JsonValue): GoodsPriceNormalizeResult {
-  const before = analyzeGoodsValueChain(doc);
-  if (!before.needsNormalization) {
-    return {
-      doc,
-      adjustedCount: 0,
-      adjustedGoodIds: [],
-      scoreBefore: before.valueChainScore,
-      scoreAfter: before.valueChainScore,
-    };
-  }
-
-  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const rawGoods = Array.isArray(next.goods) ? next.goods : [];
-  const goodById = new Map<string, Record<string, unknown>>();
-  for (const item of rawGoods) {
-    const g = asRecord(item);
-    const id = typeof g.id === "string" ? g.id.trim() : "";
-    if (id && !goodById.has(id)) goodById.set(id, g);
-  }
-
-  const adjustedSet = new Set<string>();
-
-  // Phase 1: Raise inverted / sub-break-even refined goods to recommended 2.85x tier
-  const targetRefFloor = new Map<string, number>();
-  for (const link of before.links) {
-    if (link.status === "healthy") continue;
-    const prev = targetRefFloor.get(link.refinedId) ?? 0;
-    if (link.recommendedRefMajor > prev) {
-      targetRefFloor.set(link.refinedId, link.recommendedRefMajor);
-    }
-  }
-  for (const [refId, floorCr] of targetRefFloor.entries()) {
-    const g = goodById.get(refId);
-    if (!g) continue;
-    const cur = typeof g.reference_major === "number" ? g.reference_major : 0;
-    if (cur < floorCr) {
-      g.reference_major = floorCr;
-      adjustedSet.add(refId);
-    }
-  }
-
-  // Phase 2: Clamp any Dray hold-value outlier <= 250,000 cr
-  const afterP1 = analyzeGoodsValueChain(next as JsonValue);
-  for (const outlier of afterP1.holdOutliers) {
-    const g = goodById.get(outlier.goodId);
-    if (!g) continue;
-    if (Number(g.reference_major) > outlier.maxSafeRefMajor) {
-      g.reference_major = outlier.maxSafeRefMajor;
-      adjustedSet.add(outlier.goodId);
-    }
-  }
-
-  // Phase 3: If clamping a refined outlier re-compressed its family ore spread, step ore down cleanly
-  const afterP2 = analyzeGoodsValueChain(next as JsonValue);
-  for (const link of afterP2.links) {
-    if (link.status === "healthy") continue;
-    const ore = goodById.get(link.oreId);
-    if (!ore) continue;
-    const oreMeasures = asRecord(ore.measures);
-    const oreMassKg = typeof oreMeasures["si.mass_kg"] === "number" ? oreMeasures["si.mass_kg"] : 1000;
-    const maxOreCr = floorTick5((link.refinedCrPerTonne / TARGET_REFINED_MARGIN_MULT) * (oreMassKg / 1000));
-    if (Number(ore.reference_major) > maxOreCr) {
-      ore.reference_major = maxOreCr;
-      adjustedSet.add(link.oreId);
-    }
-  }
-
-  const adjustedGoodIds = [...adjustedSet].sort(compareOrdinal);
-  const nextDoc = adjustedGoodIds.length > 0 ? (next as JsonValue) : doc;
-  const after = analyzeGoodsValueChain(nextDoc);
-  return {
-    doc: nextDoc,
-    adjustedCount: adjustedGoodIds.length,
-    adjustedGoodIds,
-    scoreBefore: before.valueChainScore,
-    scoreAfter: after.valueChainScore,
   };
 }
 
@@ -1119,7 +1021,7 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
         "error",
         "INVERTED_VALUE_CHAIN",
         link.refinedId,
-        true,
+        false,
         `${link.family}: refined '${link.refinedId}' (${link.refinedCrPerTonne} cr/t) is priced at or below raw ore '${link.oreId}' (${link.oreCrPerTonne} cr/t).`,
         18,
       );
@@ -1128,7 +1030,7 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
         "warning",
         "UNDER_BREAK_EVEN_VALUE_CHAIN",
         link.refinedId,
-        true,
+        false,
         `${link.family}: '${link.oreId}' -> '${link.refinedId}' spread (${link.millRatio}x) is below 2.5x milling break-even.`,
         10,
       );
@@ -1139,7 +1041,7 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
       "warning",
       "HOLD_VALUE_OUTLIER",
       outlier.goodId,
-      true,
+      false,
       `${outlier.label} fills a Dray hold to ${outlier.drayHoldValueCr} cr (> 250,000 cr trade ceiling).`,
       10,
     );

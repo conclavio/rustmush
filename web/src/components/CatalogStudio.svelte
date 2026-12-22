@@ -81,7 +81,6 @@
     analyzeGoodsValueChain,
     auditGoodsCatalog,
     benchmarkGoodsEconomyDensity,
-    normalizeGoodsPriceTiers,
     planMixedHoldCargo,
     repairInvalidGoodMeasures,
     stampGoodPreset,
@@ -3131,13 +3130,15 @@
                   {#each hw.warnings as w, idx (idx)}
                     <span class="hw-warn">Warning: {w}</span>
                   {/each}
-                  <HealButton
-                    doc={documentJson}
-                    heal={() => repairGovernedHardware(documentJson, activeRuleEntry.id, goodsCatalog).doc}
-                    onAccept={onChange}
-                  >
-                    Normalize Hardware
-                  </HealButton>
+                  {#if repairGovernedHardware(documentJson, activeRuleEntry.id).fixedCount > 0}
+                    <HealButton
+                      doc={documentJson}
+                      heal={() => repairGovernedHardware(documentJson, activeRuleEntry.id).doc}
+                      onAccept={onChange}
+                    >
+                      Normalize Hardware
+                    </HealButton>
+                  {/if}
                 </div>
               {/if}
               <div class="calc-box" data-testid="governed-fab-sim">
@@ -3413,13 +3414,15 @@
                   {#each hr.warnings as w, idx (idx)}
                     <span class="hw-warn">Warning: {w}</span>
                   {/each}
-                  <HealButton
-                    doc={documentJson}
-                    heal={() => repairGovernedHardware(documentJson, activeRuleEntry.id, goodsCatalog).doc}
-                    onAccept={onChange}
-                  >
-                    Normalize Hardware
-                  </HealButton>
+                  {#if repairGovernedHardware(documentJson, activeRuleEntry.id).fixedCount > 0}
+                    <HealButton
+                      doc={documentJson}
+                      heal={() => repairGovernedHardware(documentJson, activeRuleEntry.id).doc}
+                      onAccept={onChange}
+                    >
+                      Normalize Hardware
+                    </HealButton>
+                  {/if}
                 </div>
               {/if}
             </div>
@@ -3743,15 +3746,6 @@
                 <strong>
                   Value-Chain Price Tiers: Grade {valueChain.valueChainGrade} ({valueChain.valueChainScore}%) · Ore avg {valueChain.oreAvgCrPerTonne} cr/t -&gt; Refined avg {valueChain.refinedAvgCrPerTonne} cr/t ({valueChain.overallRefinedToOreRatio}x)
                 </strong>
-                {#if valueChain.needsNormalization}
-                  <HealButton
-                    doc={documentJson}
-                    heal={() => normalizeGoodsPriceTiers(documentJson).doc}
-                    onAccept={onChange}
-                  >
-                    Normalize Price Tiers
-                  </HealButton>
-                {/if}
               </div>
               <div class="band-list">
                 <span class="band-pill">
@@ -4324,7 +4318,7 @@
         <strong>
           Mineral Resource Cross-Reference ({resAudit.resourceCount} resources · {resAudit.coveredFamilyCount} linked to goods · {resAudit.errorCount} errors, {resAudit.warnCount} warnings)
         </strong>
-        {#if documentJson && resAudit.findings.some((f) => f.code === "DUPLICATE_RESOURCE_CODE" || f.code === "INVALID_RESOURCE_CODE")}
+        {#if documentJson && normalizeResourceCodes(documentJson).fixedCount > 0}
           <HealButton
             doc={documentJson}
             heal={() => normalizeResourceCodes(documentJson).doc}
@@ -4440,7 +4434,7 @@
           <strong>
             Doc 20 Sortie Endurance &amp; Coverage ({sortie.errorCount} errors, {sortie.warnCount} warnings)
           </strong>
-          {#if sortie.findings.length > 0}
+          {#if documentJson && normalizeToolSortieParams(documentJson).fixedCount > 0}
             <HealButton
               doc={documentJson}
               heal={() => normalizeToolSortieParams(documentJson).doc}

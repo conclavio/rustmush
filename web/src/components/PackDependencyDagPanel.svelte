@@ -7,12 +7,12 @@
     analyzeWorkspaceBlastRadius,
     formatPackDagSummary,
     formatReleaseWaveChecklist,
-    healPackReleaseGraph,
     inspectPackNodeImpact,
     planPackReleaseWaves,
     syncStagedRequiresVersions,
     type DependencyEdgeStatus,
   } from "../lib/content/pack-dependency-dag";
+  import HealPreview from "./HealPreview.svelte";
 
   let {
     stagedFiles,
@@ -72,20 +72,14 @@
     selectedNodeId = selectedNodeId === packId ? null : packId;
   }
 
-  function handleSyncPins() {
-    if (!onApplyUpdates) return;
-    const res = syncStagedRequiresVersions(stagedFiles, catalogPacks);
-    if (res.updates.length > 0) {
-      onApplyUpdates(res.updates, res.summary);
-    }
-  }
+  let pinSyncOpen = $state(false);
+  const pinSync = $derived(pinSyncOpen ? syncStagedRequiresVersions(stagedFiles, catalogPacks) : null);
 
-  function handleHealReleaseGraph() {
-    if (!onApplyUpdates) return;
-    const res = healPackReleaseGraph(stagedFiles, catalogPacks, true);
-    if (res.healed && res.updates.length > 0) {
-      onApplyUpdates(res.updates, res.summary);
-    }
+  function acceptPinSync(): void {
+    if (!pinSync) return;
+    const { updates, summary } = pinSync;
+    pinSyncOpen = false;
+    onApplyUpdates?.(updates, summary);
   }
 
   async function handleCopySummary() {
@@ -120,7 +114,7 @@
         <span class="chip ok">Pins Synced</span>
       {/if}
       {#if onApplyUpdates && (dag.driftCount > 0 || dag.selfCycleCount > 0 || dag.duplicateRequiresCount > 0)}
-        <button type="button" class="sync-btn" onclick={handleSyncPins}>
+        <button type="button" class="sync-btn" onclick={() => (pinSyncOpen = true)}>
           {dag.driftCount > 0 ? "Sync Drifted Requires Pins" : "Repair Requires Pins"}
         </button>
       {/if}
@@ -129,6 +123,17 @@
       </button>
     </div>
   </div>
+  {#if pinSync && pinSync.updates.length > 0}
+    <HealPreview
+      files={pinSync.updates.map((u) => ({
+        id: u.id,
+        before: stagedFiles.find((f) => f.id === u.id)!.currentDoc,
+        after: u.nextDoc,
+      }))}
+      onAccept={acceptPinSync}
+      onCancel={() => (pinSyncOpen = false)}
+    />
+  {/if}
   {#if copyFeedback}
     <div class="copy-status">{copyFeedback}</div>
   {/if}
@@ -160,16 +165,6 @@
         <span class="muted">
           Critical Path: {releasePlan.criticalPath.map((id) => id.replace(/^tacsim\.pack\./, "")).join(" -> ")}
         </span>
-      {/if}
-      {#if onApplyUpdates && releasePlan.needsHealing}
-        <button
-          type="button"
-          class="sync-btn"
-          data-testid="pack-heal-release-btn"
-          onclick={handleHealReleaseGraph}
-        >
-          Heal Release Graph
-        </button>
       {/if}
     </div>
     <div class="wave-bar" data-testid="pack-blast-radius-bar">

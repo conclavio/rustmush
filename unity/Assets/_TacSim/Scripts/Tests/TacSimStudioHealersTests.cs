@@ -192,6 +192,17 @@ namespace TacSim.Tests
                     def["p_min"] = JsonNode.FromLong(500);
                     def["p_max"] = JsonNode.FromLong(500);
                 }),
+                ("proving/scenarios.json", d => d["scenarios"][2]["mode"] = JsonNode.FromString("hodl")),
+                ("sky/outer_bodies.json", d => d["entries"]["ceres_halo"]["def"]["outer_kind"] = JsonNode.FromString("asteroid_clutser")),
+                ("sky/outer_bodies.json", d =>
+                {
+                    d["entries"]["ceres_halo"]["def"]["outer_kind"] = JsonNode.FromString("asteroid_clutser");
+                    d["entries"]["ceres_halo"]["def"]["radius_km"] = JsonNode.FromLong(0);
+                }),
+                ("cores/cores.json", d => d["entries"]["tacsim.core.command"]["def"]["class"] = JsonNode.FromString("iii")),
+                ("industry/hulls-v2.json", d => d["entries"]["dray"]["def"]["inputs"][0]["commodity"] = JsonNode.FromString(string.Empty)),
+                ("sensors/eccm_mk1.json", d => d["entries"]["tacsim.sensor.eccm_mk1"]["def"]["emission"] = JsonNode.Parse(@"{ ""attenuation_recvery"": 40 }")),
+                ("sensors/eccm_mk1.json", d => d["entries"]["tacsim.sensor.eccm_mk1"]["def"]["emission"] = JsonNode.Parse(@"{ ""band"": ""radar"" }")),
                 // The heals of guns, fits and mounts put stock content here, so Heal All leaves these kinds out.
                 ("weapons/cannon_105.json", d => d["entries"]["tacsim.weapon.cannon_105"]["def"]["ammunition"] = JsonNode.FromString("tacsim.ammunition.he_501")),
                 ("space/fits.json", d => d["entries"]["tacsim.space_fit.dray"]["def"]["mounts"][0]["mount"] = JsonNode.FromString("tacsim.space_mount.turret_lazer")),
@@ -212,6 +223,82 @@ namespace TacSim.Tests
                 change(file.CurrentDoc);
                 Assert.AreNotEqual(file.BaselinePrettyJson, file.CurrentDoc.ToPrettyJson(), repoPath);
                 CollectionAssert.IsEmpty(TacSimWorkspaceQualityRollupModel.HealStagedPacks(new[] { file }, live).HealedFiles, repoPath);
+            }
+        }
+
+        // The packs that only a button of their own panel repairs.
+        [Test]
+        public void ARepairButton_LeavesALegalButUnusualValueAndAnUnknownNameAsWritten()
+        {
+            JsonNode Unit(JsonNode d) => d["entries"][FirstKey(d, "tacsim.unit.")]["def"];
+            JsonNode Front(JsonNode d)
+            {
+                var facets = Unit(d)["facets"];
+                for (int i = 0; i < facets.Count; i++)
+                    if (facets[i].Str("band") == "front") return facets[i]["sections"];
+                Assert.Fail("No front band.");
+                return null;
+            }
+            JsonNode Consequence(JsonNode d, string kind)
+            {
+                foreach (var section in Unit(d)["sections"].AsArray())
+                    foreach (var c in section["consequences"].AsArray() ?? new List<JsonNode>())
+                        if (c.Str("kind") == kind) return c;
+                Assert.Fail("No consequence " + kind);
+                return null;
+            }
+            JsonNode Roads(JsonNode d) => d["entries"][FirstKey(d, "tacsim.arena.")]["def"]["waypoints"];
+            JsonNode Catalogue(JsonNode d) => d["entries"]["tacsim.hardware.catalogue"]["def"];
+            JsonNode S(string text) => JsonNode.FromString(text);
+            JsonNode N(long value) => JsonNode.FromLong(value);
+
+            JsonNode Vulnerability(JsonNode d) => TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(d, out _);
+            JsonNode Loadout(JsonNode d) => TacSimUnitHardpointAuditModel.HealLoadout(d, out _);
+            JsonNode Interior(JsonNode d) => TacSimShipInteriorAuditModel.HealInteriorFull(d, out _);
+            JsonNode Graph(JsonNode d) => TacSimArenaRouteAuditModel.HealGraphAndSpawns(d, out _);
+            JsonNode Hardware(JsonNode d) => TacSimHardwareRelayModel.RepairGovernedHardware(d, "tacsim.hardware.catalogue", out _);
+            JsonNode Tool(JsonNode d) => TacSimResourceToolAuditModel.NormalizeToolSortieParams(d, out _);
+            JsonNode Codes(JsonNode d) => TacSimResourceToolAuditModel.NormalizeResourceCodes(d, out _);
+
+            var edits = new List<(string repoPath, Func<JsonNode, JsonNode> heal, Action<JsonNode> change)>
+            {
+                ("units/conduct_carrier.json", Vulnerability, d => { }),
+                ("units/line_tank.json", Vulnerability, d => Front(d)[0]["section"] = S("huull")),
+                ("units/line_tank.json", Vulnerability, d =>
+                {
+                    Front(d)[0]["section"] = S("huull");
+                    for (int i = 0; i < Front(d).Count; i++) Front(d)[i]["weight"] = N(0);
+                }),
+                ("units/biped_mk1.json", Vulnerability, d => Consequence(d, "disable_motion_when_all_of")["sections"].AsArray()[0] = S("left_lge")),
+                ("units/biped_mk1.json", Vulnerability, d => Consequence(d, "remove_weapons")["section"] = S("toros")),
+                ("units/line_tank_laser.json", Loadout, d => Unit(d)["heat_max"] = N(8)),
+                ("units/dray.json", Interior, d => Unit(d)["interior"]["exits"][1]["to"] = S("brdige")),
+                ("units/dray.json", Interior, d => Unit(d)["interior"]["gauges"]["cargo"].AsArray()[0] = S("hodl")),
+                ("units/dray.json", Interior, d => Unit(d)["interior"]["space"] = S("arilock")),
+                ("units/dray.json", Interior, d => Unit(d)["interior"]["store"] = S("stowgae")),
+                ("units/dray_p.json", Interior, d => Unit(d)["interior"]["bays"][0]["room"] = S("bya")),
+                ("arenas/mars_canyon.json", Graph, d =>
+                {
+                    string last = Roads(d)["nodes"][Roads(d)["nodes"].Count - 1].Str("id");
+                    Roads(d)["edges"].AsArray().RemoveAll(e => e[0].AsString() == last || e[1].AsString() == last);
+                }),
+                ("arenas/mars_canyon.json", Graph, d => Roads(d)["edges"][0].AsArray()[1] = S("ew_2480")),
+                ("arenas/mars_canyon.json", Graph, d => Roads(d)["edges"].Add(Roads(d)["edges"][0].Clone())),
+                ("hardware/governed_hardware.json", Hardware, d => Catalogue(d)["core_minor"] = JsonNode.Parse("[300000, 800000, 800000]")),
+                ("hardware/governed_hardware.json", Hardware, d => Catalogue(d)["core_minor"].AsArray()[0] = N(2000)),
+                ("hardware/governed_hardware.json", Hardware, d => Catalogue(d)["monthly_dies"] = JsonNode.Parse("[4, 16, 64]")),
+                ("hardware/governed_hardware.json", Hardware, d => Catalogue(d)["die_chain"][0][0]["good"] = S(string.Empty)),
+                ("tools/battery_mk1.json", Tool, d => d["role"]["battery"]["reserve_permille"] = N(300)),
+                ("tools/battery_mk1.json", Tool, d => d["role"]["battery"]["bay_recharge_cu_per_ic_hour"] = N(10000)),
+                ("resources.json", Codes, d => d["resources"][0]["code"] = S("ALLOYS")),
+                ("resources.json", Codes, d => d["resources"][0]["code"] = d["resources"][1]["code"].Clone()),
+            };
+            for (int i = 0; i < edits.Count; i++)
+            {
+                var (repoPath, heal, change) = edits[i];
+                var doc = Find(ReadContent("tacsim", "content"), repoPath).CurrentDoc;
+                change(doc);
+                Assert.AreEqual(doc.ToPrettyJson(), heal(doc).ToPrettyJson(), $"{repoPath}, edit {i}");
             }
         }
 
@@ -249,12 +336,13 @@ namespace TacSim.Tests
                 ("quests/guided_onboarding.json", d => d["entries"]["quest.guide_01_coop_enroll"]["def"]["checkpoints"][0], "id", blank),
                 ("passengers/stickney.json", d => d["entries"]["quest.leila_second_reading"]["def"]["checkpoints"][0], "id", blank),
                 ("ammunition/ap_30.json", d => d["entries"]["tacsim.ammunition.ap_30"]["def"], "damage", JsonNode.FromLong(0)),
-                ("cores/cores.json", d => d["entries"]["tacsim.core.line"]["def"], "class", JsonNode.FromString("IV")),
+                ("cores/cores.json", d => d["entries"]["tacsim.core.line"]["def"], "governed", JsonNode.FromString("yes")),
                 ("plants/plants.json", d => d["entries"]["tacsim.plant.light_mk1"]["def"], "mass_kg", JsonNode.FromLong(0)),
                 ("industry/hulls-v2.json", d => d["entries"]["dray"]["def"], "work_units", JsonNode.FromLong(0)),
                 ("sensors/visual_mk1.json", d => d["entries"]["tacsim.sensor.visual_mk1"]["def"], "max_attenuation", JsonNode.FromLong(101)),
                 ("relays/service-v1.json", d => d["policy"], "burst_units", JsonNode.FromLong(1)),
                 ("proving/scenarios.json", d => d, "format", JsonNode.FromLong(2)),
+                ("proving/scenarios.json", d => d["scenarios"][2], "mode", JsonNode.FromString(" hold ")),
                 ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "p_max", JsonNode.FromLong(1200)),
                 ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "p_min", JsonNode.FromLong(1200)),
                 ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "hit_curve", JsonNode.Parse("[[0, -5], [1000, 350]]")),

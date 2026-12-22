@@ -1789,7 +1789,10 @@ export function analyzeOuterBodiesReadiness(doc: JsonValue): OuterBodiesReadines
   const totalWarningCount = findings.filter((f) => f.severity === "warning").length;
   const defs = bodyDefs(doc);
   const autoFixableCount = audit.findings.filter(
-    (f) => HEALED_CODES.includes(f.code) && (f.code !== "NESTED_MOON_PARENT" || planetAbove(defs, f.bodyId) !== ""),
+    (f) =>
+      HEALED_CODES.includes(f.code) &&
+      hasKnownKind(defs.get(f.bodyId)) &&
+      (f.code !== "NESTED_MOON_PARENT" || planetAbove(defs, f.bodyId) !== ""),
   ).length;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
   const readinessGrade = outerBodiesGrade(readinessScore);
@@ -1845,9 +1848,11 @@ export function analyzeOuterBodiesReadiness(doc: JsonValue): OuterBodiesReadines
   };
 }
 
-/** The findings that the heal mends. A row out of range has no value to put in its place, and nor has an unknown parent. */
+/**
+ * The findings that the heal mends, on a body whose kind is known. A row out of range has no value to put in
+ * its place, and nor has an unknown parent.
+ */
 const HEALED_CODES = [
-  "INVALID_OUTER_KIND",
   "NON_POSITIVE_ORBIT",
   "NON_POSITIVE_PERIOD",
   "NESTED_MOON_PARENT",
@@ -1870,6 +1875,10 @@ function bodyDefs(doc: JsonValue): Map<string, JsonObject> {
   return defs;
 }
 
+function hasKnownKind(def: JsonObject | undefined): boolean {
+  return (KNOWN_OUTER_KINDS as readonly string[]).includes(asString(def?.outer_kind));
+}
+
 /** The known planet that a moon's moon goes round in the end, or "" when there is none. */
 function planetAbove(defs: Map<string, JsonObject>, id: string): string {
   const top = asString(defs.get(asString(defs.get(id)?.parent))?.parent);
@@ -1880,7 +1889,8 @@ function planetAbove(defs: Map<string, JsonObject>, id: string): string {
 /**
  * Changes only what the server's loader refuses (Q-53-21). A summary that disagrees with its
  * elements table takes the table's numbers, and an empty table becomes one circular orbit. A moon of a
- * moon goes to that moon's own planet. A parent that nobody knows stays as the author wrote it.
+ * moon goes to that moon's own planet. A parent that nobody knows stays as the author wrote it. So does a
+ * whole body of an unknown kind, because the figures that fit it depend on the kind.
  */
 export function healOuterBodiesPack(doc: JsonValue): OuterBodiesHealResult {
   const beforeReadiness = analyzeOuterBodiesReadiness(doc);
@@ -1890,14 +1900,9 @@ export function healOuterBodiesPack(doc: JsonValue): OuterBodiesHealResult {
   let repairedElements = 0;
   let repairedMetadata = 0;
 
-  const knownKinds = new Set<string>(KNOWN_OUTER_KINDS);
   const defs = bodyDefs(next);
   for (const [id, def] of defs) {
-    if (!knownKinds.has(asString(def.outer_kind))) {
-      def.outer_kind = asString(def.parent) ? "moon" : "planet";
-      repairedMetadata++;
-    }
-
+    if (!hasKnownKind(def)) continue;
     const planet = planetAbove(defs, id);
     if (planet) {
       def.parent = planet;
@@ -1906,6 +1911,7 @@ export function healOuterBodiesPack(doc: JsonValue): OuterBodiesHealResult {
   }
 
   for (const def of defs.values()) {
+    if (!hasKnownKind(def)) continue;
     const kind = asString(def.outer_kind);
     const radiusKm = asNumber(def.radius_km, 0);
     if (radiusKm < 1 || radiusKm > MAX_OUTER_RADIUS_KM) {

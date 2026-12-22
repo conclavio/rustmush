@@ -3445,54 +3445,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("valueChainScore", -1), gvBefore.ValueChainScore);
                 Assert.AreEqual(expB.Str("valueChainGrade", ""), gvBefore.ValueChainGrade);
 
-                var gvNormDoc = TacSimGoodsAuditModel.NormalizePriceTiers(dirtyGoodsDoc, out var gvNormRes);
-                var expA = gvSec["afterNormalize"];
-                Assert.AreEqual(expA.Int("adjustedCount", -1), gvNormRes.AdjustedCount);
-                var expIds = expA["adjustedGoodIds"].AsArray();
-                Assert.AreEqual(expIds.Count, gvNormRes.AdjustedGoodIds.Count);
-                for (int i = 0; i < expIds.Count; i++)
-                    Assert.AreEqual(expIds[i].AsString(""), gvNormRes.AdjustedGoodIds[i]);
-                var nGoods = gvNormDoc["goods"].AsArray();
-                long FindPrice(List<JsonNode> list, string gid)
-                {
-                    for (int i = 0; i < list.Count; i++)
-                        if (list[i].Str("id", "") == gid) return list[i].Long("reference_major", -1L);
-                    return -1L;
-                }
-                Assert.AreEqual(expA.Long("metalsPriceAfter", -1L), FindPrice(nGoods, "metals"));
-                Assert.AreEqual(expA.Long("volatilesPriceAfter", -1L), FindPrice(nGoods, "volatiles"));
-                Assert.AreEqual(expA.Long("rareIngotPriceAfter", -1L), FindPrice(nGoods, "rare_ingot"));
-
-                var gvAfter = TacSimGoodsAuditModel.AnalyzeValueChain(gvNormDoc);
-                Assert.AreEqual(expA.Int("healthyLinkCount", -1), gvAfter.HealthyLinkCount);
-                Assert.AreEqual(expA.Int("underBreakEvenCount", -1), gvAfter.UnderBreakEvenCount);
-                Assert.AreEqual(expA.Int("invertedLinkCount", -1), gvAfter.InvertedLinkCount);
-                Assert.AreEqual(expA.Int("holdOutlierCount", -1), gvAfter.HoldOutlierCount);
-                Assert.AreEqual(expA.Int("oreAvgCrPerTonne", -1), gvAfter.OreAvgCrPerTonne);
-                Assert.AreEqual(expA.Int("refinedAvgCrPerTonne", -1), gvAfter.RefinedAvgCrPerTonne);
-                Assert.AreEqual(expA.Double("overallRefinedToOreRatio", -1), gvAfter.OverallRefinedToOreRatio, 0.01);
-                Assert.AreEqual(expA.Int("valueChainScore", -1), gvAfter.ValueChainScore);
-                Assert.AreEqual(expA.Str("valueChainGrade", ""), gvAfter.ValueChainGrade);
-                TacSimGoodsAuditModel.NormalizePriceTiers(gvNormDoc, out var gvNormRes2);
-                Assert.AreEqual(expA.Int("secondRunAdjustedCount", -1), gvNormRes2.AdjustedCount);
-
-                var luxDoc = JsonNode.Parse(@"{
-                    ""version"": 10,
-                    ""goods"": [
-                        { ""id"": ""lux_ore"", ""label"": ""Luxury Ore"", ""family"": ""lux"", ""class"": ""trade"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 500 }, ""reference_major"": 1200 },
-                        { ""id"": ""lux_bar"", ""label"": ""Luxury Bar"", ""family"": ""lux"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 1500 }
-                    ]
-                }");
-                var luxNormDoc = TacSimGoodsAuditModel.NormalizePriceTiers(luxDoc, out var luxRes);
-                var expLux = gvSec["highOreOutlierCase"];
-                Assert.AreEqual(expLux.Int("adjustedCount", -1), luxRes.AdjustedCount);
-                var lGoods = luxNormDoc["goods"].AsArray();
-                Assert.AreEqual(expLux.Long("luxBarPriceAfter", -1L), FindPrice(lGoods, "lux_bar"));
-                Assert.AreEqual(expLux.Long("luxOrePriceAfter", -1L), FindPrice(lGoods, "lux_ore"));
-                var luxAfter = TacSimGoodsAuditModel.AnalyzeValueChain(luxNormDoc);
-                Assert.AreEqual(expLux.Double("millRatioAfter", -1), luxAfter.Links[0].MillRatio, 0.01);
-                Assert.AreEqual(expLux.Int("holdOutlierCountAfter", -1), luxAfter.HoldOutlierCount);
-                Assert.AreEqual(expLux.Int("valueChainScoreAfter", -1), luxAfter.ValueChainScore);
             }
 
             // Corridor Network Service Readiness Auditor & 1-Click Return/Services Healer (engine #68)
@@ -3694,33 +3646,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("releaseReadinessScore", -1), beforePlan.ReleaseReadinessScore);
                 Assert.AreEqual(expB.Str("releaseReadinessGrade", ""), beforePlan.ReleaseReadinessGrade);
 
-                int touched = TacSimPackDependencyDagModel.HealReleaseGraph(ws, catPacks, out var healRes, true);
-                var expA = prwSec["afterHeal"];
-                Assert.IsTrue(healRes.Healed);
-                Assert.AreEqual(expA.Int("filesTouched", -1), touched);
-                Assert.AreEqual(expA.Int("selfCyclesRemoved", -1), healRes.SelfCyclesRemoved);
-                Assert.AreEqual(expA.Int("cyclesBroken", -1), healRes.CyclesBroken);
-                Assert.AreEqual(expA.Int("duplicatesRemoved", -1), healRes.DuplicatesRemoved);
-                Assert.AreEqual(expA.Int("missingPruned", -1), healRes.MissingPruned);
-                Assert.AreEqual(expA.Int("pinsSynced", -1), healRes.PinsSynced);
-                Assert.AreEqual(expA.Int("reorderedPacks", -1), healRes.ReorderedPacks);
-
-                var afterPlan = TacSimPackDependencyDagModel.PlanReleaseWaves(ws.GetAllFiles(), catPacks);
-                Assert.AreEqual(expA.Int("waveCount", -1), afterPlan.WaveCount);
-                Assert.AreEqual(expA.Int("maxParallelism", -1), afterPlan.MaxParallelism);
-                AssertStrList(expA["wave0"], afterPlan.Waves[0].PackIds);
-                AssertStrList(expA["wave1"], afterPlan.Waves[1].PackIds);
-                AssertStrList(expA["wave2"], afterPlan.Waves[2].PackIds);
-                AssertStrList(expA["criticalPath"], afterPlan.CriticalPath);
-                Assert.AreEqual(expA.Int("blockedPackCount", -1), afterPlan.BlockedPackIds.Count);
-                Assert.AreEqual(expA.Int("diamondConflictCount", -1), afterPlan.DiamondConflicts.Count);
-                Assert.AreEqual(expA.Int("cycleBackEdgeCount", -1), afterPlan.CycleBackEdges.Count);
-                Assert.AreEqual(expA.Int("unsortedRequiresCount", -1), afterPlan.UnsortedRequiresPackIds.Count);
-                Assert.AreEqual(expA.Int("releaseReadinessScore", -1), afterPlan.ReleaseReadinessScore);
-                Assert.AreEqual(expA.Str("releaseReadinessGrade", ""), afterPlan.ReleaseReadinessGrade);
-
-                TacSimPackDependencyDagModel.HealReleaseGraph(ws, catPacks, out var healRes2, true);
-                Assert.AreEqual(expA.Bool("secondRunHealed", true), healRes2.Healed);
             }
 
             // Unit Directional Survivability Profile & 1-Click Vulnerability Integrity Healer (engine #71)
@@ -3778,31 +3703,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("survivabilityScore", -1), uvBefore.SurvivabilityScore);
                 Assert.AreEqual(expB.Str("survivabilityGrade", ""), uvBefore.SurvivabilityGrade);
 
-                var uvHealedDoc = TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(brokenIfvDoc, out var uvHeal);
-                var expA = uvSec["afterHeal"];
-                Assert.IsTrue(uvHeal.Healed);
-                Assert.AreEqual(expA.Int("struckThroughFixed", -1), uvHeal.StruckThroughFixed);
-                Assert.AreEqual(expA.Int("consequencesFixed", -1), uvHeal.ConsequencesFixed);
-                Assert.AreEqual(expA.Int("unknownFacetRefsRemoved", -1), uvHeal.UnknownFacetRefsRemoved);
-                Assert.AreEqual(expA.Int("bandsMended", -1), uvHeal.BandsMended);
-                Assert.AreEqual(expA.Int("totalFixes", -1), uvHeal.TotalFixes);
-
-                var uvAfter = TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(uvHealedDoc);
-                Assert.AreEqual(expA.Int("presentStandardBandCount", -1), uvAfter.PresentStandardBandCount);
-                Assert.AreEqual(expA.Int("brokenRefCount", -1), uvAfter.BrokenRefCount);
-                Assert.AreEqual(expA.Int("unnormalizedBandCount", -1), uvAfter.UnnormalizedBandCount);
-                Assert.AreEqual(expA.Int("zeroArmorExposureCount", -1), uvAfter.ZeroArmorExposureCount);
-                Assert.AreEqual(expA.Bool("hasKillCondition", false), uvAfter.HasKillCondition);
-                Assert.AreEqual(expA.Double("bilateralLeftRightDeltaArmor", -1), uvAfter.BilateralLeftRightDeltaArmor, 0.01);
-                Assert.AreEqual(expA.Double("avgWeightedEffectiveArmor", -1), uvAfter.AvgWeightedEffectiveArmor, 0.01);
-                Assert.AreEqual(expA.Double("avgWeightedEffectiveHp", -1), uvAfter.AvgWeightedEffectiveHp, 0.01);
-                Assert.AreEqual(expA.Double("maxCatastrophicExposurePct", -1), uvAfter.MaxCatastrophicExposurePct, 0.01);
-                Assert.AreEqual(expA.Str("highestRiskBand", ""), uvAfter.HighestRiskBand);
-                Assert.AreEqual(expA.Int("survivabilityScore", -1), uvAfter.SurvivabilityScore);
-                Assert.AreEqual(expA.Str("survivabilityGrade", ""), uvAfter.SurvivabilityGrade);
-
-                TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(uvHealedDoc, out var uvHeal2);
-                Assert.AreEqual(expA.Bool("secondRunHealed", true), uvHeal2.Healed);
+                // Each error is a name that only the author can mend.
+                Assert.IsFalse(uvBefore.NeedsHealing);
+                Assert.AreSame(brokenIfvDoc, TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(brokenIfvDoc, out _));
             }
 
             // Quest Pack Campaign Readiness Auditor & 1-Click Prerequisite Cycle/Ref Healer (engine #72)
@@ -4296,7 +4199,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(siHeal.Healed);
                 Assert.AreEqual(siExpA.Int("baseFixes", -1), siHeal.BaseFixes);
                 Assert.AreEqual(siExpA.Bool("payloadCeilingRaised", false), siHeal.PayloadCeilingRaised);
-                Assert.AreEqual(siExpA.Int("storeRoomFixed", -1), siHeal.StoreRoomFixed);
                 Assert.AreEqual(siExpA.Int("aliasesFixed", -1), siHeal.AliasesFixed);
                 Assert.AreEqual(siExpA.Int("baysFixed", -1), siHeal.BaysFixed);
                 Assert.AreEqual(siExpA.Int("totalFixes", -1), siHeal.TotalFixes);

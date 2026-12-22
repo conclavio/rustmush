@@ -59,7 +59,7 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(healArenaGraphAndSpawns(doc).fixedCount).toBe(0);
   });
 
-  it("flags dangling edges, disconnected components, and out-of-zone spawns, then heals them", () => {
+  it("flags dangling edges, disconnected components, and out-of-zone spawns, and heals only the spawn", () => {
     const broken: JsonValue = {
       manifest: { id: "tacsim.pack.broken_arena", version: 1 },
       entries: {
@@ -103,14 +103,13 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(codes.has("SPAWN_OUTSIDE_ENTRY_ZONE")).toBe(true);
 
     const { doc: healed, fixedCount } = healArenaGraphAndSpawns(broken);
-    expect(fixedCount).toBe(3);
+    expect(fixedCount).toBe(1);
 
+    // The lost end of the edge is for the author, and a graph in two parts loads.
     const after = auditArenaRoutes(healed);
-    expect(after?.errorCount).toBe(0);
     expect(after?.outOfZoneSpawnCount).toBe(0);
-    expect(after?.componentCount).toBe(1);
-    expect(after?.objectives[0]?.redReachable).toBe(true);
-    expect(after?.objectives[0]?.blueReachable).toBe(true);
+    expect(after?.danglingEdgeCount).toBe(1);
+    expect(after?.componentCount).toBe(2);
   });
 
   it("heals colliding out-of-zone spawns without cell stacking and normalizes headings, self-loops, and hold_ms", () => {
@@ -168,7 +167,7 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(after.invalidModeCount).toBe(0);
   });
 
-  it("flags DUPLICATE_WAYPOINT_EDGE and shrinks hold radius_cells to heal HOLD_OVERLAPS_ENTRY_ZONE idempotently", () => {
+  it("leaves a DUPLICATE_WAYPOINT_EDGE, which loads, and shrinks hold radius_cells to heal HOLD_OVERLAPS_ENTRY_ZONE idempotently", () => {
     const overlapping: JsonValue = {
       manifest: { id: "tacsim.pack.overlap", version: 1 },
       entries: {
@@ -211,14 +210,14 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(before.findings.some((f) => f.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(true);
 
     const { doc: healed, fixedCount } = healArenaGraphAndSpawns(overlapping);
-    expect(fixedCount).toBe(2); // 1 duplicate edge pruned + 1 overlapping hold radius shrunk to 2
+    expect(fixedCount).toBe(1); // the overlapping hold radius shrunk to 2
     const modes = (healed as { entries: Record<string, { def: { modes: Array<{ radius_cells: number }> } }> })
       .entries["tacsim.arena.overlap"]!.def.modes;
     expect(modes[0]!.radius_cells).toBe(2);
 
     const after = auditArenaRoutes(healed)!;
     expect(after.errorCount).toBe(0);
-    expect(after.findings.some((f) => f.code === "DUPLICATE_WAYPOINT_EDGE")).toBe(false);
+    expect(after.findings.some((f) => f.code === "DUPLICATE_WAYPOINT_EDGE")).toBe(true);
     expect(after.findings.some((f) => f.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(false);
     expect(healArenaGraphAndSpawns(healed).fixedCount).toBe(0);
   });

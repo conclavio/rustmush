@@ -230,7 +230,9 @@ namespace TacSim.Tests
             Assert.AreEqual(
                 "INVALID_SCENARIOS_FORMAT MISSING_GROUND_ARENA MISSING_CHASSIS_TIER MISSING_CHASSIS_TIER INVALID_SCENARIO_MODE",
                 Codes(TacSimEncounterStudioModel.AuditProvingScenarios(broken)));
-            TacSimContentWizardGoldenTests.AssertSame(scenarios, TacSimEncounterStudioModel.HealEncounterSuite(broken, "proving_scenarios").Doc, "healed fields");
+            // Nothing says which mode "bogus" was.
+            TacSimContentWizardGoldenTests.AssertSame(
+                Put(scenarios, "scenarios.0.mode", "\"bogus\""), TacSimEncounterStudioModel.HealEncounterSuite(broken, "proving_scenarios").Doc, "healed fields");
 
             var shortSide = Put(scenarios, "scenarios.1.red", "[[100,97],[101,97]]");
             var healed = TacSimEncounterStudioModel.HealEncounterSuite(shortSide, "proving_scenarios");

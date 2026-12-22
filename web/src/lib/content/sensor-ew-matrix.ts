@@ -417,7 +417,8 @@ export function analyzeSensorEwMatrix(
 /**
  * Put back in bounds the figures of one sensor that the server's loader refuses, and drop a second row for
  * the same ground (Q-53-21). What it takes stays as written: a sight that no cover blocks, a share radius
- * past the sight's own range, a weak jammer, a filter that undoes a whole bubble.
+ * past the sight's own range, a weak jammer, a filter that undoes a whole bubble. So does an `emission` block
+ * with a key that the server does not know, because the misspelled key may hold the figure.
  */
 export function normalizeSensorCounterBounds(
   doc: JsonValue,
@@ -449,8 +450,8 @@ export function normalizeSensorCounterBounds(
     bound(jam, "attenuation_cost", 0, MAX_SENSOR_ATTENUATION);
     bound(jam, "signature_permille", 0, MAX_SENSOR_SIGNATURE_PERMILLE);
   }
-  if (hasEmission) {
-    const em = asRecord(def.emission);
+  const em = asRecord(def.emission);
+  if (hasEmission && Object.keys(em).every((k) => k === "attenuation_recovery" || k === "signature_recovery_permille")) {
     bound(em, "attenuation_recovery", 0, MAX_SENSOR_ATTENUATION);
     bound(em, "signature_recovery_permille", 0, MAX_SENSOR_SIGNATURE_PERMILLE);
     if (Number(em.attenuation_recovery ?? 0) === 0 && Number(em.signature_recovery_permille ?? 0) === 0) {

@@ -985,22 +985,6 @@
                         Optimize &amp; Heal Loadout
                       </HealButton>
                     {/if}
-                    {#if hardpointAudit.findings.some((f) => f.code === "MISSING_THERMAL_SINK" || f.code === "THERMAL_LOCKOUT_RISK") && documentJson}
-                      <button
-                        type="button"
-                        class="hp-fix-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = autoTuneUnitThermalSink(documentJson);
-                          onChange(res.updated);
-                          onStatus?.(
-                            `Tuned thermal sink to heat_max=${res.heatMax}, dissipation=${res.dissipationPerS}/s.`,
-                          );
-                        }}
-                      >
-                        Auto-Tune Thermal Sink
-                      </button>
-                    {/if}
                     {#if (hardpointAudit.missingRequires.length > 0 || hardpointAudit.unusedRequires.length > 0) && documentJson}
                       <HealButton
                         doc={documentJson}
@@ -1604,7 +1588,7 @@
                     Full Heal Interior &amp; Bays
                   </HealButton>
                 {/if}
-                {#if interiorAudit.findings.length > 0 && documentJson}
+                {#if documentJson && healShipInterior(documentJson).fixedCount > 0}
                   <HealButton
                     doc={documentJson}
                     heal={() => healShipInterior(documentJson!).doc}

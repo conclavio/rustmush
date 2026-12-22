@@ -1,4 +1,17 @@
 {
+  "goodsValueChainAndPriceNormalizer": {
+    "afterNormalize": "(removed)",
+    "highOreOutlierCase": "(removed)"
+  },
+  "packReleaseWavePlannerAndCycleBreaker": {
+    "afterHeal": "(removed)"
+  },
+  "goodsCatalogReadinessAndHealer": {
+    "beforeHeal": {
+      "autoFixableCount": 8,
+      "manualActionCount": 2
+    }
+  },
   "questPackCampaignReadinessAndHealer": {
     "afterHeal": {
       "questsTouched": 1,

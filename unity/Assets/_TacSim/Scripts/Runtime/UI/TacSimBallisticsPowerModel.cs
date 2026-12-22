@@ -882,7 +882,6 @@ namespace TacSim.UI
             "AMMO_NON_POSITIVE_DAMAGE",
             "AMMO_NON_POSITIVE_LOAD",
             "CORE_MISSING_LABEL",
-            "CORE_INVALID_CLASS",
             "CORE_INVALID_GOVERNED_FLAG",
             "PLANT_MISSING_LABEL",
             "PLANT_NON_POSITIVE_MASS",
@@ -1280,8 +1279,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// Mend what the loader refuses in a pack of resolution, ammunition, core and plant entries, and nothing
-        /// else (Q-53-21). It adds no entry: a stock id belongs to the shipped pack that declares it, and the
-        /// server refuses one id in two packs.
+        /// else (Q-53-21). A core class that is not I, II or III stays as written. It adds no entry: a stock id
+        /// belongs to the shipped pack that declares it, and the server refuses one id in two packs.
         /// </summary>
         public static StudioBallisticsPowerPackHealResult HealPack(JsonNode doc)
         {
@@ -1359,12 +1358,6 @@ namespace TacSim.UI
                 else if (kind == "core")
                 {
                     string cls = def.Str("class", string.Empty).Trim();
-                    if (cls != "I" && cls != "II" && cls != "III")
-                    {
-                        def["class"] = JsonNode.FromString("I");
-                        cls = "I";
-                        repairedCores++;
-                    }
                     if (def.ContainsKey("governed") && def["governed"].Kind != JsonKind.Bool)
                     {
                         def["governed"] = JsonNode.FromBool(true);

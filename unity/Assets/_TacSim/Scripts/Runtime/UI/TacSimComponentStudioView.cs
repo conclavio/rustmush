@@ -1551,20 +1551,6 @@ namespace TacSim.UI
             return createdId;
         }
 
-        public TacSimGoodsAuditModel.StudioGoodsPriceNormalizeResult TriggerNormalizeGoodsPriceTiers()
-        {
-            if (_doc == null || _shape != ComponentDocShape.GoodsTable)
-                return new TacSimGoodsAuditModel.StudioGoodsPriceNormalizeResult();
-            var next = TacSimGoodsAuditModel.NormalizePriceTiers(_doc, out var res);
-            if (res.AdjustedCount > 0)
-            {
-                _onCommitDoc?.Invoke(
-                    next,
-                    $"Normalized {res.AdjustedCount} commodity price tier(s) (score {res.ScoreBefore}% -> {res.ScoreAfter}%).");
-            }
-            return res;
-        }
-
         private void RenderWorkshopTariff(List<(string label, float pct, string value, Color color)> bars)
         {
             var prev = TacSimComponentStudioModel.ComputeWorkshopTariffPreview(_doc);
@@ -1867,7 +1853,7 @@ namespace TacSim.UI
         public int TriggerRepairGovernedHardware()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
-            var next = TacSimHardwareRelayModel.RepairGovernedHardware(_doc, _entryId, _catalog?.Goods, out int fixedCount);
+            var next = TacSimHardwareRelayModel.RepairGovernedHardware(_doc, _entryId, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} governed hardware field(s) on {_entryId}.");
             return fixedCount;
         }

@@ -479,6 +479,11 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// Mend what ArenaDef::check refuses and has one answer (Q-53-21): an edge from a waypoint to itself, a unit
+        /// off its own entry zone or on a taken cell, a heading, and the figures of a hold. It adds no edge: a graph
+        /// in parts is legal, and so is an edge written twice. An edge to an unknown waypoint stays as written.
+        /// </summary>
         public static JsonNode HealGraphAndSpawns(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
@@ -490,101 +495,15 @@ namespace TacSim.UI
 
             int cols = Math.Max(1, def.Int("cols", 256));
             int rows = Math.Max(1, def.Int("rows", 256));
-            int cellCm = Math.Max(1, def.Int("cell_cm", 1000));
             int changes = 0;
 
-            var nodes = new List<NodePt>();
-            var nodeById = new Dictionary<string, NodePt>(StringComparer.Ordinal);
-            var adj = new Dictionary<string, List<(string to, double w)>>(StringComparer.Ordinal);
-
-            var wp = def["waypoints"];
-            var rawNodes = wp.IsObject ? wp["nodes"].AsArray() : null;
-            if (rawNodes != null)
-            {
-                for (int i = 0; i < rawNodes.Count; i++)
-                {
-                    var n = rawNodes[i];
-                    if (!n.IsObject) continue;
-                    string id = n.Str("id", string.Empty);
-                    if (string.IsNullOrEmpty(id) || nodeById.ContainsKey(id)) continue;
-                    var pt = new NodePt { Id = id, X = n.Int("x", 0), Y = n.Int("y", 0) };
-                    nodes.Add(pt);
-                    nodeById[id] = pt;
-                    adj[id] = new List<(string to, double w)>();
-                }
-            }
-
-            var validEdges = new List<(string a, string b)>();
-            var seenEdges = new HashSet<string>(StringComparer.Ordinal);
-            var rawEdges = wp.IsObject ? wp["edges"].AsArray() : null;
+            var nodeIds = new HashSet<string>(StringComparer.Ordinal);
+            var rawNodes = def["waypoints"]["nodes"].AsArray();
+            for (int i = 0; rawNodes != null && i < rawNodes.Count; i++) nodeIds.Add(rawNodes[i].Str("id", string.Empty));
+            var rawEdges = def["waypoints"]["edges"].AsArray();
             if (rawEdges != null)
-            {
-                for (int i = 0; i < rawEdges.Count; i++)
-                {
-                    var e = rawEdges[i].AsArray();
-                    if (e == null || e.Count < 2) { changes++; continue; }
-                    string a = e[0].AsString(string.Empty);
-                    string b = e[1].AsString(string.Empty);
-                    if (!nodeById.TryGetValue(a, out var na) || !nodeById.TryGetValue(b, out var nb) || a == b)
-                    {
-                        changes++;
-                        continue;
-                    }
-                    string key = string.CompareOrdinal(a, b) < 0 ? (a + "::" + b) : (b + "::" + a);
-                    if (!seenEdges.Add(key)) { changes++; continue; }
-                    validEdges.Add((a, b));
-                    double w = DistM(na.X, na.Y, nb.X, nb.Y, cellCm);
-                    adj[a].Add((b, w));
-                    adj[b].Add((a, w));
-                }
-            }
-
-            var comps = FindComponents(nodes, adj);
-            while (comps.Count > 1)
-            {
-                var mainComp = comps[0];
-                string bestA = null;
-                string bestB = null;
-                double bestD = double.PositiveInfinity;
-                for (int c = 1; c < comps.Count; c++)
-                {
-                    var other = comps[c];
-                    for (int i = 0; i < mainComp.Count; i++)
-                    {
-                        var na = nodeById[mainComp[i]];
-                        for (int j = 0; j < other.Count; j++)
-                        {
-                            var nb = nodeById[other[j]];
-                            double d = DistM(na.X, na.Y, nb.X, nb.Y, cellCm);
-                            if (d < bestD)
-                            {
-                                bestD = d;
-                                bestA = na.Id;
-                                bestB = nb.Id;
-                            }
-                        }
-                    }
-                }
-                if (bestA == null || bestB == null) break;
-                validEdges.Add((bestA, bestB));
-                adj[bestA].Add((bestB, bestD));
-                adj[bestB].Add((bestA, bestD));
-                changes++;
-                comps = FindComponents(nodes, adj);
-            }
-
-            if (changes > 0 && wp.IsObject)
-            {
-                var nextEdges = JsonNode.NewArray();
-                for (int i = 0; i < validEdges.Count; i++)
-                {
-                    var pair = JsonNode.NewArray();
-                    pair.AsArray().Add(JsonNode.FromString(validEdges[i].a));
-                    pair.AsArray().Add(JsonNode.FromString(validEdges[i].b));
-                    nextEdges.AsArray().Add(pair);
-                }
-                wp.AsObject()["edges"] = nextEdges;
-            }
+                changes += rawEdges.RemoveAll(e => e.IsArray && e.Count >= 2 && nodeIds.Contains(e[0].AsString(string.Empty)) &&
+                    e[0].AsString(string.Empty) == e[1].AsString(string.Empty));
 
             var zonesList = new List<(string team, int x0, int y0, int x1, int y1)>();
             var zoneByTeam = new Dictionary<string, (int x0, int y0, int x1, int y1)>(StringComparer.Ordinal);

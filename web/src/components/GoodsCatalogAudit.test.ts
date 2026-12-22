@@ -59,7 +59,7 @@ describe("CatalogStudio Goods Catalog Density & Economy Audit", () => {
     expect(repaired?.measures["si.mass_kg"]).toBe(1000);
   });
 
-  it("flags inverted ore-to-refined value-chain tiers and normalizes them in one click", async () => {
+  it("reports inverted ore-to-refined value-chain tiers and offers no repair, for the server takes them", () => {
     const doc: JsonValue = {
       version: 10,
       measures: [
@@ -72,7 +72,7 @@ describe("CatalogStudio Goods Catalog Density & Economy Audit", () => {
       ],
     };
     const onChange = vi.fn();
-    const { getByRole, getByTestId, queryByRole, rerender } = render(CatalogStudio, {
+    const { getByTestId } = render(CatalogStudio, {
       props: { documentJson: doc, catalog: null, onChange },
     });
 
@@ -80,13 +80,7 @@ describe("CatalogStudio Goods Catalog Density & Economy Audit", () => {
     expect(panel.textContent).toContain("Grade B (75%)");
     expect(panel.textContent).toContain("1 inverted");
 
-    await fireEvent.click(getByRole("button", { name: "Normalize Price Tiers" }));
-    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const fixed = onChange.mock.calls[0]?.[0] as JsonValue;
-    await rerender({ documentJson: fixed, catalog: null, onChange });
-    expect(getByTestId("goods-value-chain-panel").textContent).toContain("Grade A (100%)");
-    expect(queryByRole("button", { name: "Normalize Price Tiers" })).toBeNull();
+    expect(panel.querySelector("button")).toBeNull();
   });
 
   it("renders the Goods Catalog Readiness bar and offers no full heal", async () => {

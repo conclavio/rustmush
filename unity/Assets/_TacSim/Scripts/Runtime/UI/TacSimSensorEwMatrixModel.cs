@@ -238,7 +238,12 @@ namespace TacSim.UI
                 Bound(jam, "attenuation_cost", 0, MaxSensorAttenuation, 0);
                 Bound(jam, "signature_permille", 0, MaxSensorSignaturePermille, 0);
             }
-            if (em.IsObject)
+            // A key that the server does not know may hold the figure, so the block stays as written.
+            bool emKnown = em.IsObject;
+            if (emKnown)
+                foreach (string key in em.AsObject().Keys)
+                    emKnown &= key == "attenuation_recovery" || key == "signature_recovery_permille";
+            if (emKnown)
             {
                 Bound(em, "attenuation_recovery", 0, MaxSensorAttenuation, 0);
                 Bound(em, "signature_recovery_permille", 0, MaxSensorSignaturePermille, 0);

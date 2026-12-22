@@ -9,7 +9,7 @@ import { healArenaGraphAndSpawns } from "./arena-route-audit";
 import { analyzeBallisticsPowerPackReadiness, healBallisticsPowerPack } from "./ballistics-power-studio";
 import { syncAllPackCommands } from "./cast-pack-audit";
 import { detectEncounterSuiteKind, doctrineSourcesOf, healEncounterSuite } from "./encounter-studio";
-import { normalizeGoodsPriceTiers, repairInvalidGoodMeasures } from "./goods-catalog-audit";
+import { repairInvalidGoodMeasures } from "./goods-catalog-audit";
 import { healGroundWeaponPack } from "./ground-weapon-audit";
 import { repairGovernedHardware } from "./hardware-relay-studio";
 import { healHullLayupFleetPack } from "./hull-layup-audit";
@@ -17,6 +17,7 @@ import { autoCenterLookFrames, syncLookSizeToModel } from "./look-silhouette-aud
 import { healMindSuite, type MindSuiteKind } from "./mind-envelope-studio";
 import { extractNpcModels } from "./npc-editor";
 import { healOuterBodiesPack } from "./outer-bodies-studio";
+import { syncStagedRequiresVersions } from "./pack-dependency-dag";
 import { healQuestPackIntegrity } from "./quest-integrity-audit";
 import { healRelayConductSuite, type RelayConductSuiteKind } from "./relay-conduct-studio";
 import { syncRelayStationCoverage } from "./relay-coverage-audit";
@@ -71,6 +72,12 @@ const SCRIPTS: ContentFile[] = (readdirSync(MINDS, { recursive: true }) as strin
     return { id: repoPath, repoPath, baselineDoc: doc, currentDoc: doc };
   });
 const DOCTRINES = doctrineSourcesOf(SCRIPTS.map((f) => f.currentDoc));
+/** The newest version of each shipped pack. Two old versions are kept as files that the studio does not list. */
+const PACKS = SHIPPED.map((f) => ({
+  id: f.id,
+  repo_path: f.repoPath,
+  version: (f.currentDoc as { manifest?: { version?: number } }).manifest?.version ?? 1,
+})).sort((a, b) => a.version - b.version);
 /** What the server's catalog holds when it runs the shipped content. */
 const LIVE: CatalogData = buildEffectiveWorkspaceCatalog(SHIPPED, emptyCatalog()).catalog;
 
@@ -125,12 +132,11 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
     run: (doc, f) => healMindSuite(doc, domainOf(f) as MindSuiteKind).doc,
   },
   repairInvalidGoodMeasures: { domains: ["goods"], run: (doc) => repairInvalidGoodMeasures(doc).updated },
-  normalizeGoodsPriceTiers: { domains: ["goods"], run: (doc) => normalizeGoodsPriceTiers(doc).doc },
   repairGovernedHardware: {
     domains: ["governed_hardware"],
     run: (doc) =>
       [...entryIds(doc, "hardware_catalogue"), ...entryIds(doc, "hardware_recipe")].reduce(
-        (now, id) => repairGovernedHardware(now, id, LIVE.goods).doc,
+        (now, id) => repairGovernedHardware(now, id).doc,
         doc,
       ),
   },
@@ -157,6 +163,10 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
     run: (doc) => syncAllPackCommands(doc, extractNpcModels(doc)).updated,
   },
   autoCenterLookFrames: { domains: ["look"], run: (doc) => autoCenterLookFrames(doc).doc },
+  syncStagedRequiresVersions: {
+    domains: [...new Set(SHIPPED.map(domainOf))],
+    run: (doc, f) => syncStagedRequiresVersions([{ ...f, currentDoc: doc }], PACKS).updates[0]?.nextDoc ?? doc,
+  },
   syncLookSizeToModel: { domains: ["look"], run: (doc) => syncLookSizeToModel(doc, LIVE.models).doc },
 };
 
@@ -168,9 +178,124 @@ const STATIONS_IN_HOUSE_STYLE = [
 ];
 /**
  * The healer that still changes shipped files: it writes prose. Take it out of this list when it is
- * mended or withdrawn.
+ * mended or withdrawn. The pin sync moves a pin of one old version, which the studio does not list.
  */
-const STILL_CHANGED: Record<string, string[]> = { healStationDetails: STATIONS_IN_HOUSE_STYLE };
+const STILL_CHANGED: Record<string, string[]> = {
+  healStationDetails: STATIONS_IN_HOUSE_STYLE,
+  syncStagedRequiresVersions: ["relays/luna_ceres-v1.json"],
+};
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** What the server takes, or a name that only the author can mend. No healer may write it. */
+const LEFT_ALONE: Array<[string, (doc: any) => void]> = [
+  ["market/goods.json", (d) => { d.goods.find((g: any) => g.id === "metals").reference_major = 60; }],
+  ["field/raiders.json", (d) => { d.raiders[0].units[0].ore_kg = 900; }],
+  ["field/raiders.json", (d) => { d.raiders[0].units[0].unit = "tacsim.unit.line_tnak"; }],
+  ["field/raiders.json", (d) => { d.raiders[1].director = null; }],
+  ["proving/conduct.json", (d) => { d.escort = "tacsim.unit.line_tnak"; }],
+  ["industry/hulls-v2.json", (d) => { d.entries.dray.def.outputs[0].commodity = "tacsim.hull_kit.drya"; }],
+  ["industry/hulls-v2.json", (d) => { d.entries.dray.def.inputs[0].commodity = "structural_aloys"; }],
+  ["industry/hulls-v2.json", (d) => { d.entries.dray.def.requires = ["tacsim.yrad"]; }],
+  ["industry/hulls-v2.json", (d) => { d.entries.dray.def.work_units += 7; }],
+  ["space/picket_cast.json", (d) => { d.raider.doctrine = "belt_radier"; }],
+  ["space/picket_cast.json", (d) => { d.raider.unit = "tacsim.unit.raider_hevy"; }],
+  ["proving/scenarios.json", (d) => { d.chassis.I = "tacsim.unit.line_tnak"; }],
+  ["relays/service-v1.json", (d) => { d.billing.governments[0].port = "cers_port"; }],
+  ["relays/service-v1.json", (d) => { d.policy.burst_units = 9; }],
+  ["sky/outer_bodies.json", (d) => { d.entries.triton.def.parent = "neptuen"; }],
+  ["market/workshop_tariff.json", (d) => { d.tariff.max_multiplier_permille = 2500; }],
+  ["relays/service-v1.json", (d) => { d.billing.governments.pop(); }],
+  ["sensors/thermal_mk1.json", (d) => { d.entries["tacsim.sensor.thermal_mk1"].def.max_attenuation = 0; }],
+  ["sensors/visual_mk1.json", (d) => { d.entries["tacsim.sensor.visual_mk1"].def.share_range_cells = 200; }],
+  ["sensors/visual_mk1.json", (d) => {
+    Object.assign(d.entries["tacsim.sensor.visual_mk1"].def.signature[0], { class: "gruond", moving_permille: 10 });
+  }],
+  ["sensors/ecm_mk1.json", (d) => { d.entries["tacsim.sensor.ecm_mk1"].def.jamming.signature_permille = 990; }],
+  ["sensors/eccm_mk1.json", (d) => {
+    d.entries["tacsim.sensor.eccm_mk1"].def.emission.signature_recovery_permille = 1000;
+  }],
+  ["plants/plants.json", (d) => { d.entries["tacsim.plant.light_mk1"].def.mass_kg = 900; }],
+  ["plants/plants.json", (d) => { d.entries["tacsim.plant.light_mk1"].def.states = ["off", "online"]; }],
+  ["cores/cores.json", (d) => { d.entries["tacsim.core.line"].def.governed = false; }],
+  ["ammunition/ap_30.json", (d) => { d.entries["tacsim.ammunition.ap_30"].def.penetration_class = "frangible"; }],
+  ["resolution.json", (d) => { Object.assign(d.entries["tacsim.resolution.stock"].def, { p_min: 500, p_max: 500 }); }],
+  // The heals of guns, fits and mounts put stock content here, so Heal All leaves these kinds out.
+  ["weapons/cannon_105.json", (d) => { d.entries["tacsim.weapon.cannon_105"].def.ammunition = "tacsim.ammunition.he_501"; }],
+  ["space/fits.json", (d) => { d.entries["tacsim.space_fit.dray"].def.mounts[0].mount = "tacsim.space_mount.turret_lazer"; }],
+  ["space/mounts.json", (d) => {
+    const { laser } = d.entries["tacsim.space_mount.turret_laser"].def.family;
+    d.entries["tacsim.space_mount.turret_laser"].def.family = { lazer: { ...laser, base_damage: 41 } };
+  }],
+  // No such section. The escort also has no drive, which is legal.
+  ["units/tv_escort.json", (d) => { d.entries["tacsim.unit.tv_escort"].def.components[0].section = "nose"; }],
+  ["proving/scenarios.json", (d) => { d.scenarios[2].mode = "hodl"; }],
+  ["sky/outer_bodies.json", (d) => { d.entries.ceres_halo.def.outer_kind = "asteroid_clutser"; }],
+  ["sky/outer_bodies.json", (d) => {
+    Object.assign(d.entries.ceres_halo.def, { outer_kind: "asteroid_clutser", radius_km: 0 });
+  }],
+  ["cores/cores.json", (d) => { d.entries["tacsim.core.command"].def.class = "iii"; }],
+  ["industry/hulls-v2.json", (d) => { d.entries.dray.def.inputs[0].commodity = ""; }],
+  ["sensors/eccm_mk1.json", (d) => { d.entries["tacsim.sensor.eccm_mk1"].def.emission = { attenuation_recvery: 40 }; }],
+  ["sensors/eccm_mk1.json", (d) => { d.entries["tacsim.sensor.eccm_mk1"].def.emission = { band: "radar" }; }],
+];
+const front = (d: any) => d.entries["tacsim.unit.line_tank"].def.facets.find((f: any) => f.band === "front");
+const consequences = (d: any, kind: string): any[] =>
+  Object.values<any>(d.entries)[0].def.sections.flatMap((s: any) => s.consequences ?? []).filter((c: any) => c.kind === kind);
+const interior = (d: any) => d.entries["tacsim.unit.dray"].def.interior;
+const roads = (d: any) => Object.values<any>(d.entries).find((e: any) => e.kind === "arena").def.waypoints;
+/** The same, in packs that Heal All leaves out and that only a button of their own panel repairs. */
+const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
+  ["units/line_tank.json", (d) => { front(d).sections[0].section = "huull"; }],
+  ["units/line_tank.json", (d) => {
+    front(d).sections[0].section = "huull";
+    for (const row of front(d).sections) row.weight = 0;
+  }],
+  ["units/line_tank.json", (d) => {
+    const engine = d.entries["tacsim.unit.line_tank"].def.sections.find((s: any) => s.struck_through);
+    engine.struck_through.facet = "raer";
+  }],
+  ["units/biped_mk1.json", (d) => { consequences(d, "disable_motion_when_all_of")[0].sections[0] = "left_lge"; }],
+  ["units/biped_mk1.json", (d) => { consequences(d, "remove_weapons")[0].section = "toros"; }],
+  ["units/line_tank_laser.json", (d) => { d.entries["tacsim.unit.line_tank_laser"].def.heat_max = 8; }],
+  ["units/dray.json", (d) => { interior(d).exits[1].to = "brdige"; }],
+  ["units/dray.json", (d) => { interior(d).gauges.cargo[0] = "hodl"; }],
+  ["units/dray.json", (d) => { interior(d).space = "arilock"; }],
+  ["units/dray.json", (d) => { interior(d).store = "stowgae"; }],
+  ["units/dray_p.json", (d) => { d.entries["tacsim.unit.dray_p"].def.interior.bays[0].room = "bya"; }],
+  ["arenas/mars_canyon.json", (d) => {
+    const last = roads(d).nodes.at(-1).id;
+    roads(d).edges = roads(d).edges.filter((e: string[]) => !e.includes(last));
+  }],
+  ["arenas/mars_canyon.json", (d) => { roads(d).edges[0][1] = "ew_2480"; }],
+  ["arenas/mars_canyon.json", (d) => { roads(d).edges.push([...roads(d).edges[0]]); }],
+  ["hardware/governed_hardware.json", (d) => {
+    Object.assign(d.entries["tacsim.hardware.catalogue"].def, {
+      core_minor: [300_000, 800_000, 800_000],
+      monthly_dies: [4, 16, 64],
+    });
+  }],
+  ["hardware/governed_hardware.json", (d) => { d.entries["tacsim.hardware.catalogue"].def.core_minor[0] = 2_000; }],
+  ["hardware/governed_hardware.json", (d) => { d.entries["tacsim.hardware.catalogue"].def.die_chain[0][0].good = ""; }],
+  ["hardware/governed_hardware.json", (d) => {
+    d.entries[entryIds(d, "hardware_recipe")[0]!].def.work_units = [4, 2, 1];
+  }],
+  ["tools/battery_mk1.json", (d) => { d.role.battery.reserve_permille = 300; }],
+  ["tools/battery_mk1.json", (d) => { d.role.battery.bay_recharge_cu_per_ic_hour = 10_000; }],
+  ["tools/scanner_mk1.json", (d) => {
+    Object.assign(d.role.scanner, { scan_radius_cells: 3, sound_radius_cells: 1, quiet_radius_cells: 1 });
+  }],
+  ["resources.json", (d) => { d.resources[0].code = "ALLOYS"; }],
+  ["resources.json", (d) => { d.resources[0].code = d.resources[1].code; }],
+];
+/** The heals that put stock content or a mounted section in place of an unknown name. Heal All leaves them out. */
+const NAMES_STILL_REPLACED: Record<string, string[]> = {
+  healUnitReleaseGateFull: ["units/tv_escort.json"],
+  healUnitHardpointLoadout: ["units/tv_escort.json"],
+  healGroundWeaponPack: ["weapons/cannon_105.json"],
+  healSpaceMountPack: ["space/mounts.json"],
+  healSpaceFitPack: ["space/fits.json"],
+};
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 describe("the healers of the Content Studio (Q-53-21)", () => {
   it("find nothing to change in any shipped file, pressed one by one or as Heal All", () => {
@@ -194,8 +319,19 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     const modules = import.meta.glob("./*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     const names = Object.entries(modules)
       .filter(([file]) => !file.endsWith(".test.ts"))
-      .flatMap(([, source]) => [...source.matchAll(/^export function (heal\w+)\(/gm)].map((m) => m[1]!));
-    const elsewhere = ["healWorkspaceStagedPacks", "healPackReleaseGraph"];
+      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize)\w+)\(/gm)].map((m) => m[1]!));
+    const elsewhere = [
+      "healWorkspaceStagedPacks",
+      // One entry of a pack that a healer above mends whole.
+      "normalizeGroundWeaponBounds",
+      "normalizePowerPlant",
+      "normalizeResolutionCurve",
+      "normalizeSensorCounterBounds",
+      "normalizeSpaceMountBounds",
+      // Authoring aids that say so: a unit scaled to its class, and a biome with no button.
+      "normalizeUnitToClassBudget",
+      "normalizeRegionBiomeBounds",
+    ];
     expect(names.filter((n) => !(n in HEALERS) && !elsewhere.includes(n))).toEqual([]);
   });
 
@@ -262,54 +398,42 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
 
   /* eslint-disable @typescript-eslint/no-explicit-any */
   it("Heal All leaves a legal but unusual value and an unknown name as the author wrote them", () => {
-    const edits: Array<[string, (doc: any) => void]> = [
-      ["market/goods.json", (d) => { d.goods.find((g: any) => g.id === "metals").reference_major = 60; }],
-      ["field/raiders.json", (d) => { d.raiders[0].units[0].ore_kg = 900; }],
-      ["field/raiders.json", (d) => { d.raiders[0].units[0].unit = "tacsim.unit.line_tnak"; }],
-      ["field/raiders.json", (d) => { d.raiders[1].director = null; }],
-      ["proving/conduct.json", (d) => { d.escort = "tacsim.unit.line_tnak"; }],
-      ["industry/hulls-v2.json", (d) => { d.entries.dray.def.outputs[0].commodity = "tacsim.hull_kit.drya"; }],
-      ["industry/hulls-v2.json", (d) => { d.entries.dray.def.inputs[0].commodity = "structural_aloys"; }],
-      ["industry/hulls-v2.json", (d) => { d.entries.dray.def.requires = ["tacsim.yrad"]; }],
-      ["industry/hulls-v2.json", (d) => { d.entries.dray.def.work_units += 7; }],
-      ["space/picket_cast.json", (d) => { d.raider.doctrine = "belt_radier"; }],
-      ["space/picket_cast.json", (d) => { d.raider.unit = "tacsim.unit.raider_hevy"; }],
-      ["proving/scenarios.json", (d) => { d.chassis.I = "tacsim.unit.line_tnak"; }],
-      ["relays/service-v1.json", (d) => { d.billing.governments[0].port = "cers_port"; }],
-      ["relays/service-v1.json", (d) => { d.policy.burst_units = 9; }],
-      ["sky/outer_bodies.json", (d) => { d.entries.triton.def.parent = "neptuen"; }],
-      ["market/workshop_tariff.json", (d) => { d.tariff.max_multiplier_permille = 2500; }],
-      ["relays/service-v1.json", (d) => { d.billing.governments.pop(); }],
-      ["sensors/thermal_mk1.json", (d) => { d.entries["tacsim.sensor.thermal_mk1"].def.max_attenuation = 0; }],
-      ["sensors/visual_mk1.json", (d) => { d.entries["tacsim.sensor.visual_mk1"].def.share_range_cells = 200; }],
-      ["sensors/visual_mk1.json", (d) => {
-        Object.assign(d.entries["tacsim.sensor.visual_mk1"].def.signature[0], { class: "gruond", moving_permille: 10 });
-      }],
-      ["sensors/ecm_mk1.json", (d) => { d.entries["tacsim.sensor.ecm_mk1"].def.jamming.signature_permille = 990; }],
-      ["sensors/eccm_mk1.json", (d) => {
-        d.entries["tacsim.sensor.eccm_mk1"].def.emission.signature_recovery_permille = 1000;
-      }],
-      ["plants/plants.json", (d) => { d.entries["tacsim.plant.light_mk1"].def.mass_kg = 900; }],
-      ["plants/plants.json", (d) => { d.entries["tacsim.plant.light_mk1"].def.states = ["off", "online"]; }],
-      ["cores/cores.json", (d) => { d.entries["tacsim.core.line"].def.governed = false; }],
-      ["ammunition/ap_30.json", (d) => { d.entries["tacsim.ammunition.ap_30"].def.penetration_class = "frangible"; }],
-      ["resolution.json", (d) => { Object.assign(d.entries["tacsim.resolution.stock"].def, { p_min: 500, p_max: 500 }); }],
-      // The heals of guns, fits and mounts put stock content here, so Heal All leaves these kinds out.
-      ["weapons/cannon_105.json", (d) => { d.entries["tacsim.weapon.cannon_105"].def.ammunition = "tacsim.ammunition.he_501"; }],
-      ["space/fits.json", (d) => { d.entries["tacsim.space_fit.dray"].def.mounts[0].mount = "tacsim.space_mount.turret_lazer"; }],
-      ["space/mounts.json", (d) => {
-        const { laser } = d.entries["tacsim.space_mount.turret_laser"].def.family;
-        d.entries["tacsim.space_mount.turret_laser"].def.family = { lazer: { ...laser, base_damage: 41 } };
-      }],
-      // No such section. The escort also has no drive, which is legal.
-      ["units/tv_escort.json", (d) => { d.entries["tacsim.unit.tv_escort"].def.components[0].section = "nose"; }],
-    ];
-    for (const [repoPath, change] of edits) {
+    for (const [repoPath, change] of [...LEFT_ALONE, ...LEFT_ALONE_BY_A_BUTTON]) {
       const file = shipped(repoPath) as any;
       change(file.currentDoc);
       expect(file.currentDoc, repoPath).not.toEqual(file.baselineDoc);
       expect(healWorkspaceStagedPacks([file], LIVE).healedFiles, repoPath).toEqual([]);
     }
+  });
+
+  it("each repair button leaves them too, but for the heals that Heal All leaves out", () => {
+    const changed: Record<string, string[]> = {};
+    for (const [repoPath, change] of [...LEFT_ALONE, ...LEFT_ALONE_BY_A_BUTTON]) {
+      const file = shipped(repoPath);
+      change(file.currentDoc);
+      for (const [name, healer] of Object.entries(HEALERS)) {
+        if (!healer.domains.includes(domainOf(file))) continue;
+        if (!isDeepStrictEqual(healer.run(file.currentDoc, file), file.currentDoc)) {
+          changed[name] = [...(changed[name] ?? []), `${repoPath} ${change}`];
+        }
+      }
+    }
+    const paths = Object.entries(changed).map(([name, hits]) => [name, hits.map((hit) => hit.split(" ")[0]!)]);
+    expect(Object.fromEntries(paths), JSON.stringify(changed, null, 1)).toEqual(NAMES_STILL_REPLACED);
+  });
+
+  it("the pin sync leaves an unknown pack and the order of the pins as written", () => {
+    const file = shipped("units/line_tank.json") as any;
+    const { requires } = file.currentDoc.manifest;
+    requires.reverse();
+    requires[0].id = "tacsim.pack.canon_105";
+    expect(syncStagedRequiresVersions([file], PACKS).updates).toEqual([]);
+    expect(syncStagedRequiresVersions([file], []).updates).toEqual([]);
+    const { version } = requires[1];
+    requires[1].version = version + 7;
+    const synced = syncStagedRequiresVersions([file], PACKS).updates[0]!.nextDoc as any;
+    requires[1].version = version;
+    expect(synced).toEqual(file.currentDoc);
   });
 
   it("Heal All adds no stock entry to a new pack that holds one", () => {
@@ -340,8 +464,8 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       ["ammunition/ap_30.json", "entries.tacsim.ammunition.ap_30.def.damage", (d) => {
         Object.assign(d.entries["tacsim.ammunition.ap_30"].def, { damage: 0, penetration_class: "frangible" });
       }],
-      ["cores/cores.json", "entries.tacsim.core.line.def.class", (d) => {
-        d.entries["tacsim.core.line"].def.class = "IV";
+      ["cores/cores.json", "entries.tacsim.core.line.def.governed", (d) => {
+        d.entries["tacsim.core.line"].def.governed = "yes";
       }],
       ["plants/plants.json", "entries.tacsim.plant.light_mk1.def.mass_kg", (d) => {
         Object.assign(d.entries["tacsim.plant.light_mk1"].def, { mass_kg: 0, states: ["off", "online"] });
@@ -354,6 +478,7 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       }],
       ["relays/service-v1.json", "policy.burst_units", (d) => { d.policy.burst_units = 1; }],
       ["proving/scenarios.json", "format", (d) => { d.format = 2; }],
+      ["proving/scenarios.json", "scenarios[2].mode", (d) => { d.scenarios[2].mode = " hold "; }],
       ["resolution.json", "entries.tacsim.resolution.stock.def.p_max", (d) => {
         d.entries["tacsim.resolution.stock"].def.p_max = 1200;
       }],

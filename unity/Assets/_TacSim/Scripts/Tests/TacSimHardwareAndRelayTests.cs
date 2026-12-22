@@ -151,15 +151,17 @@ namespace TacSim.Tests
             var badRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(brokenHw["entries"]["tacsim.hardware.catalogue"]["def"], goods);
             Assert.GreaterOrEqual(badRep.Warnings.Count, 4);
 
-            var fixedCat = TacSimHardwareRelayModel.RepairGovernedHardware(brokenHw, "tacsim.hardware.catalogue", goods, out int c1);
-            Assert.GreaterOrEqual(c1, 4);
+            var fixedCat = TacSimHardwareRelayModel.RepairGovernedHardware(brokenHw, "tacsim.hardware.catalogue", out int c1);
+            Assert.AreEqual(3, c1); // the permille, the zero quota and the good named twice
             var postCat = TacSimHardwareRelayModel.AnalyzeGovernedHardware(fixedCat["entries"]["tacsim.hardware.catalogue"]["def"], goods);
-            Assert.AreEqual(0, postCat.Warnings.Count);
+            Assert.AreEqual("[50000,40000,30000]", fixedCat["entries"]["tacsim.hardware.catalogue"]["def"]["core_minor"].ToJson());
+            Assert.AreEqual("[1,8,16]", fixedCat["entries"]["tacsim.hardware.catalogue"]["def"]["monthly_dies"].ToJson());
+            Assert.AreEqual(1, postCat.Tiers[0].DieChain.Count);
+            Assert.AreEqual(2, postCat.Tiers[0].DieChain[0].Units);
 
-            var fixedRec = TacSimHardwareRelayModel.RepairGovernedHardware(fixedCat, "core_refit", goods, out int c2);
+            var fixedRec = TacSimHardwareRelayModel.RepairGovernedHardware(fixedCat, "core_refit", out int c2);
             Assert.AreEqual(1, c2);
-            var postRec = TacSimHardwareRelayModel.AnalyzeHardwareRecipe(fixedRec["entries"]["core_refit"]["def"]);
-            Assert.AreEqual(0, postRec.Warnings.Count);
+            Assert.AreEqual("[4,2,1]", fixedRec["entries"]["core_refit"]["def"]["work_units"].ToJson());
 
             var chainDef = JsonNode.Parse(@"{
                 ""operator_name"": ""Chain Net"",
@@ -189,7 +191,7 @@ namespace TacSim.Tests
                             ""core_minor"": [300000, 800000, 2500000],
                             ""integration_permille"": 100,
                             ""monthly_dies"": [64, 16, 4],
-                            ""die_chain"": [[{ ""good"": ""instrument_boards"", ""units"": 0 }, { ""good"": """", ""units"": 2 }]]
+                            ""die_chain"": [[{ ""good"": ""instrument_boards"", ""units"": 0 }]]
                         }
                     }
                 }
@@ -199,7 +201,7 @@ namespace TacSim.Tests
             Assert.IsTrue(feeBadRep.Warnings.Exists(w => w.Contains("negative")));
             Assert.IsTrue(feeBadRep.Warnings.Exists(w => w.Contains("non-positive units")));
 
-            var feeFixed = TacSimHardwareRelayModel.RepairGovernedHardware(badFeesHw, "tacsim.hardware.catalogue", goods, out int feeFixes);
+            var feeFixed = TacSimHardwareRelayModel.RepairGovernedHardware(badFeesHw, "tacsim.hardware.catalogue", out int feeFixes);
             Assert.GreaterOrEqual(feeFixes, 4);
             var feePostRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(feeFixed["entries"]["tacsim.hardware.catalogue"]["def"], goods);
             Assert.AreEqual(0, feePostRep.Warnings.Count);

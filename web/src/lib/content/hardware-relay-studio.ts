@@ -417,16 +417,13 @@ export function mutateDieChainLine(
 }
 
 /**
- * 1-click deterministic repair for `hardware_catalogue` and `hardware_recipe`
- * entries: clamps integration permille, merges duplicate die-chain goods,
- * restores positive descending monthly_dies, enforces positive-margin strictly
- * increasing core_minor across Classes I -> II -> III, and fixes hardware_recipe
- * non-decreasing work_units.
+ * Put back in bounds what the loader refuses in a `hardware_catalogue` or `hardware_recipe` entry
+ * (`HardwareCatalogueDef::validate`, `HardwareRecipeDef::validate` and `CorePrices::validate`). Prices, die
+ * quotas and work need not go up or down with the class, and no price has to cover its materials.
  */
 export function repairGovernedHardware(
   doc: JsonValue,
   entryId: string,
-  goods: GoodCatalogEntry[] = [],
 ): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc) || !isRecord(doc.entries)) return { doc, fixedCount: 0 };
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
@@ -445,8 +442,6 @@ export function repairGovernedHardware(
       Math.max(1, Math.min(MAX_HARDWARE_RECIPE_WORK_UNITS, Math.round(wu[1]))),
       Math.max(1, Math.min(MAX_HARDWARE_RECIPE_WORK_UNITS, Math.round(wu[2]))),
     ];
-    if (nextWu[1] < nextWu[0]) nextWu[1] = nextWu[0];
-    if (nextWu[2] < nextWu[1]) nextWu[2] = nextWu[1];
     if (nextWu[0] !== wu[0] || nextWu[1] !== wu[1] || nextWu[2] !== wu[2]) {
       def.work_units = nextWu;
       fixedCount++;
@@ -455,10 +450,6 @@ export function repairGovernedHardware(
   }
 
   if (kind !== "hardware_catalogue") return { doc, fixedCount: 0 };
-
-  const scale = typeof def.scale === "number" && def.scale >= 0 ? def.scale : 2;
-  const divisor = Math.pow(10, scale);
-  const prices = priceLookup(goods);
 
   // 1. Clamp integration_permille and loader-valid fees / tank reference
   const rawTankMinor = Number(def.tank_minor ?? REQUIRED_TANK_MINOR);
@@ -486,85 +477,43 @@ export function repairGovernedHardware(
     fixedCount++;
   }
 
-  // 2. Merge duplicates, drop forbidden good, clamp units 1..1000, sort ascending, cap <= 4 lines
+  // 2. Merge duplicates, clamp units 1..1000 and sort ascending. A class with a line that only the author can
+  // mend (no good named, the die's own good, over four goods) stays as written.
   const rawChain = Array.isArray(def.die_chain) ? def.die_chain : [];
-  const nextChain: Array<Array<{ good: string; units: number }>> = [[], [], []];
-  const matCostsCr = [0, 0, 0];
-  let chainChanged = !Array.isArray(def.die_chain) || rawChain.length !== 3;
-  for (let i = 0; i < 3; i++) {
+  const nextChain = [0, 1, 2].map((i): unknown[] => {
     const rawLines = Array.isArray(rawChain[i]) ? (rawChain[i] as unknown[]) : [];
     const byGood = new Map<string, number>();
-    const inputOrder: string[] = [];
     for (const item of rawLines) {
-      if (!isRecord(item)) {
-        chainChanged = true;
-        continue;
-      }
-      const g = String(item.good ?? "").trim();
-      const rawU = Number(item.units ?? 1);
-      const u = Number.isFinite(rawU)
-        ? Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(rawU)))
-        : 1;
-      if (!g || g === FORBIDDEN_DIE_CHAIN_GOOD) {
-        chainChanged = true;
-        continue;
-      }
-      if (byGood.has(g) || !Number.isFinite(rawU) || rawU !== u) chainChanged = true;
-      else inputOrder.push(g);
-      byGood.set(g, Math.min(MAX_DIE_CHAIN_UNITS, (byGood.get(g) ?? 0) + u));
+      const good = isRecord(item) ? String(item.good ?? "").trim() : "";
+      if (!isRecord(item) || !good || good === FORBIDDEN_DIE_CHAIN_GOOD) return rawLines;
+      const units = Number(item.units ?? 1);
+      const bounded = Number.isFinite(units) ? Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(units))) : 1;
+      byGood.set(good, Math.min(MAX_DIE_CHAIN_UNITS, (byGood.get(good) ?? 0) + bounded));
     }
-    const sortedEntries = [...byGood.entries()].sort(([a], [b]) => compareOrdinal(a, b));
-    if (
-      sortedEntries.length > MAX_DIE_CHAIN_LINES ||
-      sortedEntries.some(([g], idx) => inputOrder[idx] !== g)
-    ) {
-      chainChanged = true;
-    }
-    const merged = sortedEntries
-      .slice(0, MAX_DIE_CHAIN_LINES)
-      .map(([good, units]) => ({ good, units }));
-    nextChain[i] = merged;
-    let cost = 0;
-    for (const line of merged) {
-      cost += (prices.get(line.good) ?? 0) * line.units;
-    }
-    matCostsCr[i] = cost;
-  }
-  if (chainChanged) {
+    if (byGood.size > MAX_DIE_CHAIN_LINES) return rawLines;
+    return [...byGood].sort(([a], [b]) => compareOrdinal(a, b)).map(([good, units]) => ({ good, units }));
+  });
+  if (JSON.stringify(nextChain) !== JSON.stringify(def.die_chain)) {
     def.die_chain = nextChain;
     fixedCount++;
   }
 
-  // 3. Enforce bounded, non-increasing monthly_dies (1024 >= Class I >= II >= III >= 1)
+  // 3. Bound monthly_dies to 1..1024
   const rawDies = readThreeNumbers(def.monthly_dies, [64, 16, 4]);
   const nextDies: [number, number, number] = [
     Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[0]))),
     Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[1]))),
     Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[2]))),
   ];
-  if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
-  if (nextDies[2] > nextDies[1]) nextDies[1] = nextDies[2];
-  if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
   if (nextDies[0] !== rawDies[0] || nextDies[1] !== rawDies[1] || nextDies[2] !== rawDies[2]) {
     def.monthly_dies = nextDies;
     fixedCount++;
   }
 
-  // 4. Enforce positive margin (>= 1.2x material cost) & strictly increasing core_minor
+  // 4. Bound core_minor, and keep each half of a price at one minor unit or more
   const rawCores = readThreeNumbers(def.core_minor, [300_000, 800_000, 2_500_000]);
-  const nextCores: [number, number, number] = [
-    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[0]))),
-    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[1]))),
-    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[2]))),
-  ];
-  for (let i = 0; i < 3; i++) {
-    const minForMargin = Math.ceil(matCostsCr[i]! * 1.2 * divisor);
-    if (nextCores[i]! < minForMargin) nextCores[i] = Math.min(MAX_FINISHED_MINOR, minForMargin);
-    const minForSplit = Math.ceil(1000 / Math.max(1, clampedPerm));
-    if (nextCores[i]! < minForSplit) nextCores[i] = Math.min(MAX_FINISHED_MINOR, minForSplit);
-  }
-  if (nextCores[1] <= nextCores[0]) nextCores[1] = Math.min(MAX_FINISHED_MINOR, nextCores[0] + Math.max(10_000, Math.round(nextCores[0] * 0.5)));
-  if (nextCores[2] <= nextCores[1]) nextCores[2] = Math.min(MAX_FINISHED_MINOR, nextCores[1] + Math.max(10_000, Math.round(nextCores[1] * 0.5)));
+  const leastCore = Math.ceil(1000 / clampedPerm);
+  const nextCores = rawCores.map((n) => Math.max(leastCore, Math.min(MAX_FINISHED_MINOR, Math.round(n))));
   if (nextCores[0] !== rawCores[0] || nextCores[1] !== rawCores[1] || nextCores[2] !== rawCores[2]) {
     def.core_minor = nextCores;
     fixedCount++;

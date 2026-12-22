@@ -76,6 +76,9 @@ namespace TacSim.UI
     {
         private const double RefUsableBatteryCu = 95000.0;
         private const double RefDrillCycleCu = 2000.0;
+        // The loader's bounds: definitions/tools.rs and definitions/resources.rs.
+        private const long MaxToolCu = 1_000_000L;
+        private const int MaxResourceCodeBytes = 8;
 
         public static StudioResourceTableAuditReport AuditResourceTable(JsonNode doc, IReadOnlyList<StudioGoodEntry> goods = null)
         {
@@ -147,46 +150,31 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// Mend the resource codes that ResourceTable::load refuses: an empty one takes the first letters of its
+        /// family, and one over eight bytes is cut. The server takes any other code, two the same among them.
+        /// </summary>
         public static JsonNode NormalizeResourceCodes(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
             if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
             var list = next["resources"].AsArray();
-            if (list == null) return next;
-
-            var used = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < list.Count; i++)
+            for (int i = 0; list != null && i < list.Count; i++)
             {
-                var r = list[i];
-                if (!r.IsObject) continue;
-                string orig = r.Str("code", string.Empty);
-                string clean = SanitizeAlphaNum(orig.ToUpperInvariant());
-                if (clean.Length < 2)
+                if (!list[i].IsObject) continue;
+                string orig = list[i].Str("code", string.Empty);
+                string code = orig;
+                if (code.Length == 0)
                 {
-                    string seed = SanitizeAlphaNum(r.Str("family", r.Str("id", "RES")).ToUpperInvariant());
-                    clean = (seed.Length >= 3 ? seed.Substring(0, 3) : seed).PadRight(3, 'X');
+                    code = SanitizeAlphaNum(list[i].Str("family", string.Empty).ToUpperInvariant());
+                    code = code.Length == 0 ? "RES" : code.Substring(0, Math.Min(3, code.Length));
                 }
-                else if (clean.Length > 4)
-                {
-                    clean = clean.Substring(0, 4);
-                }
-                string candidate = clean;
-                int suffix = 2;
-                while (used.Contains(candidate))
-                {
-                    string sfx = suffix.ToString();
-                    suffix++;
-                    int prefixLen = Math.Max(1, 4 - sfx.Length);
-                    string prefix = clean.Length > prefixLen ? clean.Substring(0, prefixLen) : clean;
-                    candidate = prefix + sfx;
-                }
-                used.Add(candidate);
-                if (!string.Equals(candidate, orig, StringComparison.Ordinal))
-                {
-                    r["code"] = JsonNode.FromString(candidate);
-                    fixedCount++;
-                }
+                while (Encoding.UTF8.GetByteCount(code) > MaxResourceCodeBytes)
+                    code = code.Substring(0, code.Length - (char.IsLowSurrogate(code[code.Length - 1]) ? 2 : 1));
+                if (code == orig) continue;
+                list[i]["code"] = JsonNode.FromString(code);
+                fixedCount++;
             }
             return fixedCount > 0 ? next : doc;
         }
@@ -277,6 +265,11 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// Mend the figures of a tool that ToolDef::check refuses (crates/tacsim/src/definitions/tools.rs): the order
+        /// of the drill's yields and of the scanner's radii, and a figure out of its bounds. A high reserve or a
+        /// slow recharge is legal.
+        /// </summary>
         public static JsonNode NormalizeToolSortieParams(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
@@ -317,15 +310,15 @@ namespace TacSim.UI
                     fixedCount++;
                 }
                 double rawRecharge = b.Double("bay_recharge_cu_per_ic_hour", 0.0);
-                if (rawRecharge <= 0.0 || cap / rawRecharge > 8.0)
+                if (rawRecharge <= 0.0 || rawRecharge > MaxToolCu)
                 {
-                    b["bay_recharge_cu_per_ic_hour"] = JsonNode.FromLong((long)Math.Ceiling(cap / 8.0));
+                    b["bay_recharge_cu_per_ic_hour"] = JsonNode.FromLong(rawRecharge > 0.0 ? MaxToolCu : (long)Math.Ceiling(cap / 8.0));
                     fixedCount++;
                 }
                 int pm = b.Int("reserve_permille", 50);
-                if (pm < 50 || pm > 250)
+                if (pm < 1 || pm > 999)
                 {
-                    b["reserve_permille"] = JsonNode.FromLong(Math.Max(50, Math.Min(250, pm == 0 ? 50 : pm)));
+                    b["reserve_permille"] = JsonNode.FromLong(pm < 1 ? 50 : 999);
                     fixedCount++;
                 }
             }
@@ -335,13 +328,13 @@ namespace TacSim.UI
                 int rawScanR = s.Int("scan_radius_cells", 48);
                 int rawSoundR = s.Int("sound_radius_cells", 16);
                 int rawQuietR = s.Int("quiet_radius_cells", 8);
-                int scanR = Math.Max(4, rawScanR);
+                int scanR = Math.Max(1, rawScanR);
                 if (scanR != rawScanR)
                 {
                     s["scan_radius_cells"] = JsonNode.FromLong(scanR);
                     fixedCount++;
                 }
-                int soundR = Math.Max(2, rawSoundR);
+                int soundR = Math.Max(1, rawSoundR);
                 if (soundR > scanR)
                 {
                     soundR = scanR;

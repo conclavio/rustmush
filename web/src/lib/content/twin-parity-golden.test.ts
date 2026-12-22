@@ -92,7 +92,6 @@ import {
   analyzeGoodsValueChain,
   auditGoodsCatalog,
   benchmarkGoodsEconomyDensity,
-  normalizeGoodsPriceTiers,
   planMixedHoldCargo,
   stampGoodPreset,
 } from "./goods-catalog-audit";
@@ -228,7 +227,6 @@ import {
 } from "./pack-cloner";
 import {
   analyzeWorkspaceBlastRadius,
-  healPackReleaseGraph,
   planPackReleaseWaves,
 } from "./pack-dependency-dag";
 import { emptyCatalog, type CatalogData, type GoodCatalogEntry, type UnitCatalogEntry } from "./store";
@@ -4232,42 +4230,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gvBefore.valueChainScore).toBe(gvSec.beforeNormalize.valueChainScore);
       expect(gvBefore.valueChainGrade).toBe(gvSec.beforeNormalize.valueChainGrade);
 
-      const gvNorm = normalizeGoodsPriceTiers(dirtyGoodsDoc);
-      expect(gvNorm.adjustedCount).toBe(gvSec.afterNormalize.adjustedCount);
-      expect(gvNorm.adjustedGoodIds).toEqual(gvSec.afterNormalize.adjustedGoodIds);
-      const normGoods = (gvNorm.doc as { goods: Array<{ id: string; reference_major: number }> }).goods;
-      expect(normGoods.find((g) => g.id === "metals")?.reference_major).toBe(gvSec.afterNormalize.metalsPriceAfter);
-      expect(normGoods.find((g) => g.id === "volatiles")?.reference_major).toBe(gvSec.afterNormalize.volatilesPriceAfter);
-      expect(normGoods.find((g) => g.id === "rare_ingot")?.reference_major).toBe(gvSec.afterNormalize.rareIngotPriceAfter);
-
-      const gvAfter = analyzeGoodsValueChain(gvNorm.doc);
-      expect(gvAfter.healthyLinkCount).toBe(gvSec.afterNormalize.healthyLinkCount);
-      expect(gvAfter.underBreakEvenCount).toBe(gvSec.afterNormalize.underBreakEvenCount);
-      expect(gvAfter.invertedLinkCount).toBe(gvSec.afterNormalize.invertedLinkCount);
-      expect(gvAfter.holdOutlierCount).toBe(gvSec.afterNormalize.holdOutlierCount);
-      expect(gvAfter.oreAvgCrPerTonne).toBe(gvSec.afterNormalize.oreAvgCrPerTonne);
-      expect(gvAfter.refinedAvgCrPerTonne).toBe(gvSec.afterNormalize.refinedAvgCrPerTonne);
-      expect(gvAfter.overallRefinedToOreRatio).toBe(gvSec.afterNormalize.overallRefinedToOreRatio);
-      expect(gvAfter.valueChainScore).toBe(gvSec.afterNormalize.valueChainScore);
-      expect(gvAfter.valueChainGrade).toBe(gvSec.afterNormalize.valueChainGrade);
-      expect(normalizeGoodsPriceTiers(gvNorm.doc).adjustedCount).toBe(gvSec.afterNormalize.secondRunAdjustedCount);
-
-      const luxDoc: JsonValue = {
-        version: 10,
-        goods: [
-          { id: "lux_ore", label: "Luxury Ore", family: "lux", class: "trade", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 500 }, reference_major: 1200 },
-          { id: "lux_bar", label: "Luxury Bar", family: "lux", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 400 }, reference_major: 1500 },
-        ],
-      };
-      const luxNorm = normalizeGoodsPriceTiers(luxDoc);
-      expect(luxNorm.adjustedCount).toBe(gvSec.highOreOutlierCase.adjustedCount);
-      const luxGoods = (luxNorm.doc as { goods: Array<{ id: string; reference_major: number }> }).goods;
-      expect(luxGoods.find((g) => g.id === "lux_bar")?.reference_major).toBe(gvSec.highOreOutlierCase.luxBarPriceAfter);
-      expect(luxGoods.find((g) => g.id === "lux_ore")?.reference_major).toBe(gvSec.highOreOutlierCase.luxOrePriceAfter);
-      const luxAfter = analyzeGoodsValueChain(luxNorm.doc);
-      expect(luxAfter.links[0]?.millRatio).toBe(gvSec.highOreOutlierCase.millRatioAfter);
-      expect(luxAfter.holdOutlierCount).toBe(gvSec.highOreOutlierCase.holdOutlierCountAfter);
-      expect(luxAfter.valueChainScore).toBe(gvSec.highOreOutlierCase.valueChainScoreAfter);
     }
 
     // Corridor Network Service Readiness Auditor & 1-Click Return/Services Healer (engine #68)
@@ -4532,36 +4494,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(beforePlan.releaseReadinessScore).toBe(prwSec.beforeHeal.releaseReadinessScore);
       expect(beforePlan.releaseReadinessGrade).toBe(prwSec.beforeHeal.releaseReadinessGrade);
 
-      const healRes = healPackReleaseGraph(dirtyStaged, catPacks, true);
-      expect(healRes.healed).toBe(true);
-      expect(healRes.updates).toHaveLength(prwSec.afterHeal.filesTouched);
-      expect(healRes.selfCyclesRemoved).toBe(prwSec.afterHeal.selfCyclesRemoved);
-      expect(healRes.cyclesBroken).toBe(prwSec.afterHeal.cyclesBroken);
-      expect(healRes.duplicatesRemoved).toBe(prwSec.afterHeal.duplicatesRemoved);
-      expect(healRes.missingPruned).toBe(prwSec.afterHeal.missingPruned);
-      expect(healRes.pinsSynced).toBe(prwSec.afterHeal.pinsSynced);
-      expect(healRes.reorderedPacks).toBe(prwSec.afterHeal.reorderedPacks);
-
-      const healedStaged = dirtyStaged.map((f) => {
-        const upd = healRes.updates.find((u) => u.id === f.id);
-        return upd ? { ...f, currentDoc: upd.nextDoc } : f;
-      });
-      const afterPlan = planPackReleaseWaves(healedStaged, catPacks);
-      expect(afterPlan.waveCount).toBe(prwSec.afterHeal.waveCount);
-      expect(afterPlan.maxParallelism).toBe(prwSec.afterHeal.maxParallelism);
-      expect(afterPlan.waves[0]?.packIds).toEqual(prwSec.afterHeal.wave0);
-      expect(afterPlan.waves[1]?.packIds).toEqual(prwSec.afterHeal.wave1);
-      expect(afterPlan.waves[2]?.packIds).toEqual(prwSec.afterHeal.wave2);
-      expect(afterPlan.criticalPath).toEqual(prwSec.afterHeal.criticalPath);
-      expect(afterPlan.blockedPackIds).toHaveLength(prwSec.afterHeal.blockedPackCount);
-      expect(afterPlan.diamondConflicts).toHaveLength(prwSec.afterHeal.diamondConflictCount);
-      expect(afterPlan.cycleBackEdges).toHaveLength(prwSec.afterHeal.cycleBackEdgeCount);
-      expect(afterPlan.unsortedRequiresPackIds).toHaveLength(prwSec.afterHeal.unsortedRequiresCount);
-      expect(afterPlan.releaseReadinessScore).toBe(prwSec.afterHeal.releaseReadinessScore);
-      expect(afterPlan.releaseReadinessGrade).toBe(prwSec.afterHeal.releaseReadinessGrade);
-      expect(healPackReleaseGraph(healedStaged, catPacks, true).healed).toBe(
-        prwSec.afterHeal.secondRunHealed,
-      );
     }
 
     // Unit Directional Survivability Profile & 1-Click Vulnerability Integrity Healer (engine #71)
@@ -4683,28 +4615,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(uvBefore.survivabilityScore).toBe(uvSec.beforeHeal.survivabilityScore);
       expect(uvBefore.survivabilityGrade).toBe(uvSec.beforeHeal.survivabilityGrade);
 
-      const uvHeal = healUnitVulnerabilityIntegrity(brokenIfvDoc);
-      expect(uvHeal.healed).toBe(true);
-      expect(uvHeal.struckThroughFixed).toBe(uvSec.afterHeal.struckThroughFixed);
-      expect(uvHeal.consequencesFixed).toBe(uvSec.afterHeal.consequencesFixed);
-      expect(uvHeal.unknownFacetRefsRemoved).toBe(uvSec.afterHeal.unknownFacetRefsRemoved);
-      expect(uvHeal.bandsMended).toBe(uvSec.afterHeal.bandsMended);
-      expect(uvHeal.totalFixes).toBe(uvSec.afterHeal.totalFixes);
-
-      const uvAfter = analyzeUnitSurvivabilityProfile(uvHeal.doc)!;
-      expect(uvAfter.presentStandardBandCount).toBe(uvSec.afterHeal.presentStandardBandCount);
-      expect(uvAfter.brokenRefCount).toBe(uvSec.afterHeal.brokenRefCount);
-      expect(uvAfter.unnormalizedBandCount).toBe(uvSec.afterHeal.unnormalizedBandCount);
-      expect(uvAfter.zeroArmorExposureCount).toBe(uvSec.afterHeal.zeroArmorExposureCount);
-      expect(uvAfter.hasKillCondition).toBe(uvSec.afterHeal.hasKillCondition);
-      expect(uvAfter.bilateralLeftRightDeltaArmor).toBe(uvSec.afterHeal.bilateralLeftRightDeltaArmor);
-      expect(uvAfter.avgWeightedEffectiveArmor).toBe(uvSec.afterHeal.avgWeightedEffectiveArmor);
-      expect(uvAfter.avgWeightedEffectiveHp).toBe(uvSec.afterHeal.avgWeightedEffectiveHp);
-      expect(uvAfter.maxCatastrophicExposurePct).toBe(uvSec.afterHeal.maxCatastrophicExposurePct);
-      expect(uvAfter.highestRiskBand).toBe(uvSec.afterHeal.highestRiskBand);
-      expect(uvAfter.survivabilityScore).toBe(uvSec.afterHeal.survivabilityScore);
-      expect(uvAfter.survivabilityGrade).toBe(uvSec.afterHeal.survivabilityGrade);
-      expect(healUnitVulnerabilityIntegrity(uvHeal.doc).healed).toBe(uvSec.afterHeal.secondRunHealed);
+      // Each error is a name that only the author can mend.
+      expect(uvBefore.needsHealing).toBe(false);
+      expect(healUnitVulnerabilityIntegrity(brokenIfvDoc).doc).toBe(brokenIfvDoc);
     }
 
     // Quest Pack Campaign Readiness Auditor & 1-Click Prerequisite Cycle/Ref Healer (engine #72)
@@ -5349,7 +5262,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(siHeal.healed).toBe(true);
       expect(siHeal.baseFixes).toBe(siSec.afterHeal.baseFixes);
       expect(siHeal.payloadCeilingRaised).toBe(siSec.afterHeal.payloadCeilingRaised);
-      expect(siHeal.storeRoomFixed).toBe(siSec.afterHeal.storeRoomFixed);
       expect(siHeal.aliasesFixed).toBe(siSec.afterHeal.aliasesFixed);
       expect(siHeal.baysFixed).toBe(siSec.afterHeal.baysFixed);
       expect(siHeal.totalFixes).toBe(siSec.afterHeal.totalFixes);

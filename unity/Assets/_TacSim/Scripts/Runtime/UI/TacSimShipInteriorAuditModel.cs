@@ -454,6 +454,12 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>
+        /// Mend the exits and the berths slot where the loader refuses them and there is one answer (Q-53-21): the
+        /// berth count, an exit name that is missing, and two exits that join the same rooms and give no name twice
+        /// in different words. A name that is no room of the ship stays as the author wrote it, and no hatch is
+        /// added for a room that cannot be reached.
+        /// </summary>
         public static JsonNode HealShipInterior(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
@@ -474,174 +480,54 @@ namespace TacSim.UI
                 }
             }
 
-            var walkableSet = new HashSet<string>(StringComparer.Ordinal);
-            var walkableList = new List<string>();
+            var walkable = new HashSet<string>(StringComparer.Ordinal);
             var rooms = interior["rooms"].AsArray();
-            if (rooms != null)
-            {
-                for (int i = 0; i < rooms.Count; i++)
-                {
-                    if (!rooms[i].IsObject) continue;
-                    string id = rooms[i].Str("id", string.Empty);
-                    if (!string.IsNullOrEmpty(id) && rooms[i].Str("kind", "walkable") == "walkable")
-                    {
-                        walkableSet.Add(id);
-                        walkableList.Add(id);
-                    }
-                }
-            }
+            for (int i = 0; rooms != null && i < rooms.Count; i++)
+                if (rooms[i].IsObject && rooms[i].Str("kind", "walkable") == "walkable") walkable.Add(rooms[i].Str("id", string.Empty));
 
-            string airlock = interior.Str("space", string.Empty);
-            string anchor = walkableSet.Contains(airlock) ? airlock : (walkableList.Count > 0 ? walkableList[0] : string.Empty);
-            if (!string.IsNullOrEmpty(anchor) && (string.IsNullOrEmpty(airlock) || !walkableSet.Contains(airlock)))
+            var pairs = new List<(JsonNode exit, string from, string to, string[] names)>();
+            var exits = interior["exits"].AsArray();
+            for (int i = 0; exits != null && i < exits.Count; i++)
             {
-                interior["space"] = JsonNode.FromString(anchor);
+                var exit = exits[i];
+                if (!exit.IsObject) continue;
+                string from = exit.Str("from", string.Empty);
+                string to = exit.Str("to", string.Empty);
+                var authored = exit["names"].AsArray();
+                if (from.Length == 0 || to.Length == 0 || from == to || !walkable.Contains(from) || !walkable.Contains(to) ||
+                    (authored != null && authored.Count > 2)) continue;
+                string[] names = { string.Empty, string.Empty };
+                for (int n = 0; authored != null && n < authored.Count; n++)
+                    if (!string.IsNullOrEmpty(ExitDisplayName(authored[n].AsString(string.Empty)))) names[n] = authored[n].AsString(string.Empty);
+
+                bool merged = false;
+                for (int p = 0; p < pairs.Count && !merged; p++)
+                {
+                    var other = pairs[p];
+                    bool same = other.from == from && other.to == to;
+                    if (!same && !(other.from == to && other.to == from)) continue;
+                    string[] mine = same ? names : new[] { names[1], names[0] };
+                    merged = true;
+                    for (int n = 0; n < 2; n++)
+                        merged &= mine[n].Length == 0 || other.names[n].Length == 0 || mine[n] == other.names[n];
+                    for (int n = 0; merged && n < 2; n++)
+                        if (other.names[n].Length == 0) other.names[n] = mine[n];
+                }
+                if (merged)
+                {
+                    exits.RemoveAt(i--);
+                    changes++;
+                }
+                else pairs.Add((exit, from, to, names));
+            }
+            foreach (var (exit, from, to, names) in pairs)
+            {
+                var whole = JsonNode.NewArray();
+                whole.Add(JsonNode.FromString(names[0].Length > 0 ? names[0] : to));
+                whole.Add(JsonNode.FromString(names[1].Length > 0 ? names[1] : from));
+                if (whole.ToJson() == exit["names"].ToJson()) continue;
+                exit["names"] = whole;
                 changes++;
-            }
-
-            var pairOrder = new List<string>();
-            var merged = new Dictionary<string, (string from, string to, string fwd, string rev)>(StringComparer.Ordinal);
-            var rawExits = interior["exits"].AsArray();
-            bool exitsChanged = false;
-            if (rawExits != null)
-            {
-                for (int i = 0; i < rawExits.Count; i++)
-                {
-                    var ex = rawExits[i];
-                    if (!ex.IsObject) { changes++; exitsChanged = true; continue; }
-                    string f = ex.Str("from", string.Empty);
-                    string t = ex.Str("to", string.Empty);
-                    if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t || !walkableSet.Contains(f) || !walkableSet.Contains(t))
-                    {
-                        changes++;
-                        exitsChanged = true;
-                        continue;
-                    }
-                    var nArr = ex["names"].AsArray();
-                    string raw0 = nArr != null && nArr.Count > 0 && nArr[0].Kind == JsonKind.String ? nArr[0].AsString() : string.Empty;
-                    string raw1 = nArr != null && nArr.Count > 1 && nArr[1].Kind == JsonKind.String ? nArr[1].AsString() : string.Empty;
-                    string fwd = !string.IsNullOrEmpty(ExitDisplayName(raw0)) ? raw0 : string.Empty;
-                    string rev = !string.IsNullOrEmpty(ExitDisplayName(raw1)) ? raw1 : string.Empty;
-
-                    string key = CanonicalPairKey(f, t);
-                    if (merged.TryGetValue(key, out var existing))
-                    {
-                        changes++;
-                        exitsChanged = true;
-                        if (existing.from == t && existing.to == f && string.IsNullOrEmpty(existing.rev) && !string.IsNullOrEmpty(fwd))
-                            merged[key] = (existing.from, existing.to, existing.fwd, fwd);
-                        else if (existing.from == f && existing.to == t && string.IsNullOrEmpty(existing.rev) && !string.IsNullOrEmpty(rev))
-                            merged[key] = (existing.from, existing.to, existing.fwd, rev);
-                        continue;
-                    }
-                    if (nArr == null || nArr.Count != 2 || string.IsNullOrEmpty(fwd) || string.IsNullOrEmpty(rev))
-                    {
-                        changes++;
-                        exitsChanged = true;
-                    }
-                    pairOrder.Add(key);
-                    merged[key] = (f, t, fwd, rev);
-                }
-            }
-
-            var rebuilt = JsonNode.NewArray();
-            var adj = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            void LinkUndirected(string u, string v)
-            {
-                if (!adj.TryGetValue(u, out var a)) { a = new List<string>(); adj[u] = a; }
-                a.Add(v);
-                if (!adj.TryGetValue(v, out var b)) { b = new List<string>(); adj[v] = b; }
-                b.Add(u);
-            }
-            for (int i = 0; i < pairOrder.Count; i++)
-            {
-                var item = merged[pairOrder[i]];
-                var obj = JsonNode.NewObject();
-                obj["from"] = JsonNode.FromString(item.from);
-                obj["to"] = JsonNode.FromString(item.to);
-                var names = JsonNode.NewArray();
-                names.Add(JsonNode.FromString(string.IsNullOrEmpty(item.fwd) ? item.to : item.fwd));
-                names.Add(JsonNode.FromString(string.IsNullOrEmpty(item.rev) ? item.from : item.rev));
-                obj["names"] = names;
-                rebuilt.Add(obj);
-                LinkUndirected(item.from, item.to);
-            }
-
-            if (!string.IsNullOrEmpty(anchor))
-            {
-                var visited = new HashSet<string>(StringComparer.Ordinal);
-                void ExploreFrom(string start)
-                {
-                    visited.Add(start);
-                    var q = new Queue<string>();
-                    q.Enqueue(start);
-                    while (q.Count > 0)
-                    {
-                        string cur = q.Dequeue();
-                        if (!adj.TryGetValue(cur, out var nexts)) continue;
-                        for (int idx = 0; idx < nexts.Count; idx++)
-                            if (visited.Add(nexts[idx])) q.Enqueue(nexts[idx]);
-                    }
-                }
-                ExploreFrom(anchor);
-                for (int i = 0; i < walkableList.Count; i++)
-                {
-                    string rId = walkableList[i];
-                    if (!visited.Contains(rId))
-                    {
-                        var obj = JsonNode.NewObject();
-                        obj["from"] = JsonNode.FromString(anchor);
-                        obj["to"] = JsonNode.FromString(rId);
-                        var names = JsonNode.NewArray();
-                        names.Add(JsonNode.FromString(rId));
-                        names.Add(JsonNode.FromString(anchor));
-                        obj["names"] = names;
-                        rebuilt.Add(obj);
-                        LinkUndirected(anchor, rId);
-                        ExploreFrom(rId);
-                        changes++;
-                        exitsChanged = true;
-                    }
-                }
-            }
-            if (exitsChanged)
-                interior["exits"] = rebuilt;
-
-            var gauges = interior["gauges"].AsObject();
-            var stowage = logistics.IsObject ? logistics["stowage"].AsObject() : null;
-            if (gauges != null)
-            {
-                var gaugeKeys = new List<string>(gauges.Keys);
-                for (int k = 0; k < gaugeKeys.Count; k++)
-                {
-                    string gKey = gaugeKeys[k];
-                    if (stowage == null || !stowage.ContainsKey(gKey))
-                    {
-                        gauges.Remove(gKey);
-                        changes++;
-                        continue;
-                    }
-                    var arr = gauges[gKey].AsArray();
-                    if (arr != null)
-                    {
-                        var kept = JsonNode.NewArray();
-                        int keptCount = 0;
-                        for (int i = 0; i < arr.Count; i++)
-                        {
-                            string rId = arr[i].Kind == JsonKind.String ? arr[i].AsString() : string.Empty;
-                            if (walkableSet.Contains(rId))
-                            {
-                                kept.Add(JsonNode.FromString(rId));
-                                keptCount++;
-                            }
-                        }
-                        if (keptCount != arr.Count)
-                        {
-                            gauges[gKey] = kept;
-                            changes++;
-                        }
-                    }
-                }
             }
 
             fixedCount = changes;
@@ -672,7 +558,6 @@ namespace TacSim.UI
             public bool Healed;
             public int BaseFixes;
             public bool PayloadCeilingRaised;
-            public int StoreRoomFixed;
             public int AliasesFixed;
             public int BaysFixed;
             public int TotalFixes;
@@ -877,25 +762,43 @@ namespace TacSim.UI
             int penalty = Math.Min(72, audit.ErrorCount * 16) + Math.Min(28, audit.WarningCount * 7);
             rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - penalty));
             rep.ResilienceGrade = GradeForResilience(rep.ResilienceScore);
-            rep.NeedsHealing = audit.ErrorCount > 0 || audit.WarningCount > 0;
+            MendInterior(doc, out var mend);
+            rep.NeedsHealing = mend.TotalFixes > 0;
             return rep;
         }
 
+        /// <summary>Mend a ship's interior and its payload ceiling. A name that is no room of the ship stays as written.</summary>
         public static JsonNode HealInteriorFull(JsonNode doc, out StudioShipInteriorFullHealResult result)
         {
             var before = AnalyzeResilience(doc);
-            result = new StudioShipInteriorFullHealResult
-            {
-                ScoreBefore = before.ResilienceScore,
-                ScoreAfter = before.ResilienceScore,
-                Summary = "Ship interior topology, bays, gauges, and payload ceiling are already optimal.",
-            };
-            if (!before.NeedsHealing || doc == null || !doc.IsObject) return doc;
+            var next = MendInterior(doc, out result);
+            result.ScoreBefore = before.ResilienceScore;
+            result.ScoreAfter = before.ResilienceScore;
+            result.Summary = "Nothing in the ship's interior has a mend here.";
+            if (result.TotalFixes == 0) return doc;
 
-            // Stage 1: canonical base interior healer.
-            var afterBase = HealShipInterior(doc, out int baseFixes);
+            var after = AnalyzeResilience(next);
+            var summaryParts = new List<string>();
+            if (result.BaseFixes > 0) summaryParts.Add($"{result.BaseFixes} hatch/berth fix(es)");
+            if (result.PayloadCeilingRaised) summaryParts.Add("payload ceiling raised");
+            if (result.AliasesFixed > 0) summaryParts.Add($"{result.AliasesFixed} duplicate alias(es) removed");
+            if (result.BaysFixed > 0) summaryParts.Add($"{result.BaysFixed} vehicle bay config(s) repaired");
+
+            result.Healed = true;
+            result.ScoreAfter = after.ResilienceScore;
+            result.Summary = $"Healed ship interior ({result.TotalFixes} fix(es): {string.Join(", ", summaryParts)}) — resilience {before.ResilienceScore}% -> {after.ResilienceScore}%.";
+            return next;
+        }
+
+        /// <summary>What the full heal changes, without the reports before and after.</summary>
+        private static JsonNode MendInterior(JsonNode doc, out StudioShipInteriorFullHealResult result)
+        {
+            result = new StudioShipInteriorFullHealResult();
+            if (doc == null || !doc.IsObject) return doc;
+
+            // Stage 1: the berths slot and the exits.
+            var next = HealShipInterior(doc, out int baseFixes).Clone();
             result.BaseFixes = baseFixes;
-            var next = baseFixes > 0 ? afterBase.Clone() : doc.Clone();
             if (!TryLocateUnitDef(next, out JsonNode def)) return doc;
 
             // Stage 2: raise payload_ceiling_kg when allocated stowage + crew exceeds ceiling.
@@ -913,71 +816,12 @@ namespace TacSim.UI
             var interior = def["interior"];
             if (interior.IsObject)
             {
-                if (!interior["rooms"].IsArray) interior["rooms"] = JsonNode.NewArray();
                 var rooms = interior["rooms"].AsArray();
-                var roomKindById = new Dictionary<string, string>(StringComparer.Ordinal);
-                var bayRoomIds = new List<string>();
-                string firstStoreRoomId = string.Empty;
+                var bayRooms = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; rooms != null && i < rooms.Count; i++)
+                    if (rooms[i].Str("kind", string.Empty) == "bay") bayRooms.Add(rooms[i].Str("id", string.Empty));
 
-                for (int i = 0; i < rooms.Count; i++)
-                {
-                    if (!rooms[i].IsObject) continue;
-                    string id = rooms[i].Str("id", string.Empty);
-                    if (string.IsNullOrEmpty(id)) continue;
-                    string kind = rooms[i].Str("kind", "walkable");
-                    roomKindById[id] = kind;
-                    if (kind == "store" && string.IsNullOrEmpty(firstStoreRoomId)) firstStoreRoomId = id;
-                    if (kind == "bay") bayRoomIds.Add(id);
-                }
-
-                // Stage 3: repair MISSING_STORE_ROOM / INVALID_STORE_ROOM.
-                string storeId = interior.Str("store", string.Empty);
-                if (!string.IsNullOrEmpty(storeId))
-                {
-                    if (!roomKindById.TryGetValue(storeId, out string existingKind))
-                    {
-                        if (!string.IsNullOrEmpty(firstStoreRoomId))
-                        {
-                            interior["store"] = JsonNode.FromString(firstStoreRoomId);
-                        }
-                        else
-                        {
-                            var stRoom = JsonNode.NewObject();
-                            stRoom["id"] = JsonNode.FromString(storeId);
-                            stRoom["name"] = JsonNode.FromString("Cargo Hold");
-                            stRoom["kind"] = JsonNode.FromString("store");
-                            rooms.Add(stRoom);
-                            roomKindById[storeId] = "store";
-                            firstStoreRoomId = storeId;
-                        }
-                        result.StoreRoomFixed++;
-                    }
-                    else if (existingKind != "store")
-                    {
-                        if (!string.IsNullOrEmpty(firstStoreRoomId))
-                        {
-                            interior["store"] = JsonNode.FromString(firstStoreRoomId);
-                        }
-                        else
-                        {
-                            string newStoreId = "stowage";
-                            int suffix = 2;
-                            while (roomKindById.ContainsKey(newStoreId))
-                                newStoreId = $"cargo_hold_{suffix++}";
-                            var stRoom = JsonNode.NewObject();
-                            stRoom["id"] = JsonNode.FromString(newStoreId);
-                            stRoom["name"] = JsonNode.FromString("Cargo Hold");
-                            stRoom["kind"] = JsonNode.FromString("store");
-                            rooms.Add(stRoom);
-                            roomKindById[newStoreId] = "store";
-                            firstStoreRoomId = newStoreId;
-                            interior["store"] = JsonNode.FromString(newStoreId);
-                        }
-                        result.StoreRoomFixed++;
-                    }
-                }
-
-                // Stage 4: deduplicate colliding exit aliases leaving the same room.
+                // Stage 3: deduplicate colliding exit aliases leaving the same room.
                 var exits = interior["exits"].AsArray();
                 if (exits != null)
                 {
@@ -1032,12 +876,10 @@ namespace TacSim.UI
                     }
                 }
 
-                // Stage 5: repair BAY_INVALID_CONFIG.
+                // Stage 4: the slot (1..4 rigs, its own id) and the egress bounds of each bay that names a bay room.
                 var berthsSlot = interior["berths_slot"];
                 string berthsSlotId = berthsSlot.IsObject ? berthsSlot.Str("id", "berths") : "berths";
                 var rawBays = interior["bays"].AsArray();
-                var nextBays = JsonNode.NewArray();
-                var usedBayRooms = new HashSet<string>(StringComparer.Ordinal);
                 var usedSlotIds = new HashSet<string>(StringComparer.Ordinal) { berthsSlotId };
 
                 string AllocSlotId(string bayRoomId)
@@ -1054,20 +896,8 @@ namespace TacSim.UI
                     for (int i = 0; i < rawBays.Count; i++)
                     {
                         var bay = rawBays[i];
-                        if (!bay.IsObject || nextBays.Count >= 2)
-                        {
-                            result.BaysFixed++;
-                            continue;
-                        }
                         string bayRoomId = bay.Str("room", string.Empty);
-                        if (string.IsNullOrEmpty(bayRoomId) ||
-                            !roomKindById.TryGetValue(bayRoomId, out string bKind) ||
-                            bKind != "bay" ||
-                            !usedBayRooms.Add(bayRoomId))
-                        {
-                            result.BaysFixed++;
-                            continue;
-                        }
+                        if (!bayRooms.Contains(bayRoomId)) continue;
 
                         var slot = bay["slot"];
                         if (!slot.IsObject)
@@ -1126,62 +956,17 @@ namespace TacSim.UI
                                 result.BaysFixed++;
                             }
                         }
-                        nextBays.Add(bay);
                     }
                 }
-
-                for (int i = 0; i < bayRoomIds.Count; i++)
-                {
-                    string bayRoomId = bayRoomIds[i];
-                    if (usedBayRooms.Contains(bayRoomId)) continue;
-                    if (nextBays.Count < 2)
-                    {
-                        var bayObj = JsonNode.NewObject();
-                        bayObj["room"] = JsonNode.FromString(bayRoomId);
-                        var slotObj = JsonNode.NewObject();
-                        slotObj["id"] = JsonNode.FromString(AllocSlotId(bayRoomId));
-                        slotObj["maximum_items"] = JsonNode.FromLong(1L);
-                        bayObj["slot"] = slotObj;
-                        var egObj = JsonNode.NewObject();
-                        egObj["x_cm"] = JsonNode.FromLong(0L);
-                        egObj["y_cm"] = JsonNode.FromLong(0L);
-                        egObj["heading_mdeg"] = JsonNode.FromLong(0L);
-                        bayObj["egress"] = egObj;
-                        nextBays.Add(bayObj);
-                        usedBayRooms.Add(bayRoomId);
-                        result.BaysFixed++;
-                    }
-                }
-
-                if (result.BaysFixed > 0)
-                    interior["bays"] = nextBays;
             }
 
             result.TotalFixes =
                 result.BaseFixes +
                 (result.PayloadCeilingRaised ? 1 : 0) +
-                result.StoreRoomFixed +
                 result.AliasesFixed +
                 result.BaysFixed;
 
-            if (result.TotalFixes == 0)
-            {
-                result.Summary = "No automated ship interior repairs were applicable.";
-                return doc;
-            }
-
-            var after = AnalyzeResilience(next);
-            var summaryParts = new List<string>();
-            if (result.BaseFixes > 0) summaryParts.Add($"{result.BaseFixes} hatch/gauge/berth fix(es)");
-            if (result.PayloadCeilingRaised) summaryParts.Add("payload ceiling raised");
-            if (result.StoreRoomFixed > 0) summaryParts.Add($"{result.StoreRoomFixed} store room(s) fixed");
-            if (result.AliasesFixed > 0) summaryParts.Add($"{result.AliasesFixed} duplicate alias(es) removed");
-            if (result.BaysFixed > 0) summaryParts.Add($"{result.BaysFixed} vehicle bay config(s) repaired");
-
-            result.Healed = true;
-            result.ScoreAfter = after.ResilienceScore;
-            result.Summary = $"Healed ship interior ({result.TotalFixes} fix(es): {string.Join(", ", summaryParts)}) — resilience {before.ResilienceScore}% -> {after.ResilienceScore}%.";
-            return next;
+            return result.TotalFixes > 0 ? next : doc;
         }
     }
 }

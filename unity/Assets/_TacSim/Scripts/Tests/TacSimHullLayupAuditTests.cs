@@ -193,9 +193,11 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_INPUT_UNITS"));
 
             var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods());
-            Assert.AreEqual(2, healed.TotalFixes);
+            Assert.AreEqual(1, healed.TotalFixes);
+            var lines = healed.Doc["entries"]["dray"]["def"]["inputs"];
+            Assert.AreEqual((4, 1, 5), (lines.Count, lines[2].Int("units", 0), lines[3].Int("units", 0)));
             var after = TacSimHullLayupAuditModel.Audit(healed.Doc, SampleUnits(), SampleGoods());
-            Assert.AreEqual("KIT_OUTPUT_ID_MISMATCH", string.Join(",", after.Findings.ConvertAll(f => f.Code)));
+            Assert.AreEqual("KIT_OUTPUT_ID_MISMATCH,NON_POSITIVE_INPUT_UNITS", string.Join(",", after.Findings.ConvertAll(f => f.Code)));
         }
 
         [Test]

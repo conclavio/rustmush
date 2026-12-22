@@ -877,7 +877,6 @@ const HEALABLE_FINDINGS: ReadonlySet<string> = new Set([
   "AMMO_NON_POSITIVE_DAMAGE",
   "AMMO_NON_POSITIVE_LOAD",
   "CORE_MISSING_LABEL",
-  "CORE_INVALID_CLASS",
   "CORE_INVALID_GOVERNED_FLAG",
   "PLANT_MISSING_LABEL",
   "PLANT_NON_POSITIVE_MASS",
@@ -1263,7 +1262,7 @@ export function analyzeBallisticsPowerPackReadiness(
 
 /**
  * Mend what the loader refuses in a pack of resolution, ammunition, core and plant entries, and
- * nothing else (Q-53-21). It adds no entry: a stock id belongs to the shipped pack that declares
+ * nothing else (Q-53-21). A core class that is not I, II or III stays as written. It adds no entry: a stock id belongs to the shipped pack that declares
  * it, and the server refuses one id in two packs.
  */
 export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHealResult {
@@ -1289,8 +1288,6 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
   let repairedAmmunition = 0;
   let repairedCores = 0;
   let repairedPlants = 0;
-
-  const knownCore = new Set<string>(CANONICAL_CORE_CLASSES);
 
   const entryIds = Object.keys(entries).sort(compareOrdinalBp);
 
@@ -1337,12 +1334,7 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
         repairedAmmunition++;
       }
     } else if (kind === "core") {
-      let cls = typeof def.class === "string" ? def.class.trim() : "";
-      if (!knownCore.has(cls)) {
-        def.class = "I";
-        cls = "I";
-        repairedCores++;
-      }
+      const cls = typeof def.class === "string" ? def.class.trim() : "";
       if (def.governed !== undefined && typeof def.governed !== "boolean") {
         def.governed = true;
         repairedCores++;

@@ -476,15 +476,6 @@ namespace TacSim.UI
             public int HoldOutlierCount;
             public int ValueChainScore = 100;
             public string ValueChainGrade = "A";
-            public bool NeedsNormalization;
-        }
-
-        public sealed class StudioGoodsPriceNormalizeResult
-        {
-            public int AdjustedCount;
-            public readonly List<string> AdjustedGoodIds = new List<string>();
-            public int ScoreBefore = 100;
-            public int ScoreAfter = 100;
         }
 
         private sealed class ParsedValueGood
@@ -678,92 +669,7 @@ namespace TacSim.UI
             int penalty = rep.InvertedLinkCount * 25 + rep.UnderBreakEvenCount * 15 + rep.HoldOutlierCount * 12;
             rep.ValueChainScore = Math.Max(0, Math.Min(100, 100 - penalty));
             rep.ValueChainGrade = rep.ValueChainScore >= 90 ? "A" : rep.ValueChainScore >= 75 ? "B" : rep.ValueChainScore >= 60 ? "C" : rep.ValueChainScore >= 40 ? "D" : "F";
-            rep.NeedsNormalization = rep.InvertedLinkCount > 0 || rep.UnderBreakEvenCount > 0 || rep.HoldOutlierCount > 0;
             return rep;
-        }
-
-        public static JsonNode NormalizePriceTiers(JsonNode doc, out StudioGoodsPriceNormalizeResult result)
-        {
-            var before = AnalyzeValueChain(doc);
-            result = new StudioGoodsPriceNormalizeResult
-            {
-                ScoreBefore = before.ValueChainScore,
-                ScoreAfter = before.ValueChainScore,
-            };
-            if (!before.NeedsNormalization || doc == null || !doc.IsObject) return doc;
-
-            var cloned = doc.Clone();
-            var goods = cloned["goods"].AsArray();
-            if (goods == null) return doc;
-
-            var goodById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-            for (int i = 0; i < goods.Count; i++)
-            {
-                var g = goods[i];
-                if (!g.IsObject) continue;
-                string id = g.Str("id", string.Empty).Trim();
-                if (!string.IsNullOrEmpty(id) && !goodById.ContainsKey(id)) goodById[id] = g;
-            }
-
-            var adjusted = new HashSet<string>(StringComparer.Ordinal);
-
-            // Phase 1: Raise inverted / sub-break-even refined goods to recommended 2.85x tier
-            var targetRefFloor = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = 0; i < before.Links.Count; i++)
-            {
-                var link = before.Links[i];
-                if (link.Status == "healthy") continue;
-                if (!targetRefFloor.TryGetValue(link.RefinedId, out int prev) || link.RecommendedRefMajor > prev)
-                    targetRefFloor[link.RefinedId] = link.RecommendedRefMajor;
-            }
-            foreach (var kv in targetRefFloor)
-            {
-                if (!goodById.TryGetValue(kv.Key, out var g)) continue;
-                double cur = g.StrictDouble("reference_major", 0.0);
-                if (cur < kv.Value)
-                {
-                    g.AsObject()["reference_major"] = JsonNode.FromLong(kv.Value);
-                    adjusted.Add(kv.Key);
-                }
-            }
-
-            // Phase 2: Clamp any Dray hold-value outlier <= 250,000 cr
-            var afterP1 = AnalyzeValueChain(cloned);
-            for (int i = 0; i < afterP1.HoldOutliers.Count; i++)
-            {
-                var o = afterP1.HoldOutliers[i];
-                if (!goodById.TryGetValue(o.GoodId, out var g)) continue;
-                if (g.StrictDouble("reference_major", 0.0) > o.MaxSafeRefMajor)
-                {
-                    g.AsObject()["reference_major"] = JsonNode.FromLong(o.MaxSafeRefMajor);
-                    adjusted.Add(o.GoodId);
-                }
-            }
-
-            // Phase 3: If clamping a refined outlier re-compressed its family ore spread, step ore down cleanly
-            var afterP2 = AnalyzeValueChain(cloned);
-            for (int i = 0; i < afterP2.Links.Count; i++)
-            {
-                var link = afterP2.Links[i];
-                if (link.Status == "healthy") continue;
-                if (!goodById.TryGetValue(link.OreId, out var ore)) continue;
-                double oreMassKg = ore["measures"].IsObject ? ore["measures"].StrictDouble("si.mass_kg", 1000.0) : 1000.0;
-                int maxOreCr = FloorTick5((link.RefinedCrPerTonne / TargetRefinedMarginMult) * (oreMassKg / 1000.0));
-                if (ore.StrictDouble("reference_major", 0.0) > maxOreCr)
-                {
-                    ore.AsObject()["reference_major"] = JsonNode.FromLong(maxOreCr);
-                    adjusted.Add(link.OreId);
-                }
-            }
-
-            result.AdjustedGoodIds.AddRange(adjusted);
-            result.AdjustedGoodIds.Sort(StringComparer.Ordinal);
-            result.AdjustedCount = result.AdjustedGoodIds.Count;
-            if (result.AdjustedCount == 0) return doc;
-
-            var after = AnalyzeValueChain(cloned);
-            result.ScoreAfter = after.ValueChainScore;
-            return cloned;
         }
 
         // =========================================================================
@@ -898,14 +804,14 @@ namespace TacSim.UI
             {
                 var link = valueChain.Links[i];
                 if (link.Status == "inverted")
-                    Push(true, "INVERTED_VALUE_CHAIN", link.RefinedId, true, $"{link.Family}: refined '{link.RefinedId}' is priced at or below raw ore '{link.OreId}'.", 18);
+                    Push(true, "INVERTED_VALUE_CHAIN", link.RefinedId, false, $"{link.Family}: refined '{link.RefinedId}' is priced at or below raw ore '{link.OreId}'.", 18);
                 else if (link.Status == "under_break_even")
-                    Push(false, "UNDER_BREAK_EVEN_VALUE_CHAIN", link.RefinedId, true, $"{link.Family}: '{link.OreId}' -> '{link.RefinedId}' spread ({link.MillRatio}x) is below 2.5x milling break-even.", 10);
+                    Push(false, "UNDER_BREAK_EVEN_VALUE_CHAIN", link.RefinedId, false, $"{link.Family}: '{link.OreId}' -> '{link.RefinedId}' spread ({link.MillRatio}x) is below 2.5x milling break-even.", 10);
             }
             for (int i = 0; i < valueChain.HoldOutliers.Count; i++)
             {
                 var outlier = valueChain.HoldOutliers[i];
-                Push(false, "HOLD_VALUE_OUTLIER", outlier.GoodId, true, $"{outlier.Label} fills a Dray hold to {outlier.DrayHoldValueCr} cr (> 250,000 cr trade ceiling).", 10);
+                Push(false, "HOLD_VALUE_OUTLIER", outlier.GoodId, false, $"{outlier.Label} fills a Dray hold to {outlier.DrayHoldValueCr} cr (> 250,000 cr trade ceiling).", 10);
             }
 
             int errs = 0;

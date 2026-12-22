@@ -412,11 +412,12 @@ namespace TacSim.UI
             return clone;
         }
 
-        public static JsonNode RepairGovernedHardware(
-            JsonNode doc,
-            string entryId,
-            IReadOnlyList<StudioGoodEntry> goodsCatalog,
-            out int fixedCount)
+        /// <summary>
+        /// Put back in bounds what the loader refuses in a hardware_catalogue or hardware_recipe entry
+        /// (HardwareCatalogueDef::validate, HardwareRecipeDef::validate and CorePrices::validate). Prices, die
+        /// quotas and work need not go up or down with the class, and no price has to cover its materials.
+        /// </summary>
+        public static JsonNode RepairGovernedHardware(JsonNode doc, string entryId, out int fixedCount)
         {
             fixedCount = 0;
             if (doc == null || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId)) return doc;
@@ -436,8 +437,6 @@ namespace TacSim.UI
                     Math.Max(1L, Math.Min(MaxHardwareRecipeWorkUnits, rawWu[1])),
                     Math.Max(1L, Math.Min(MaxHardwareRecipeWorkUnits, rawWu[2])),
                 };
-                if (nextWu[1] < nextWu[0]) nextWu[1] = nextWu[0];
-                if (nextWu[2] < nextWu[1]) nextWu[2] = nextWu[1];
                 if (nextWu[0] != rawWu[0] || nextWu[1] != rawWu[1] || nextWu[2] != rawWu[2])
                 {
                     var arr = JsonNode.NewArray();
@@ -449,15 +448,6 @@ namespace TacSim.UI
             }
 
             if (kind != "hardware_catalogue") return doc;
-
-            int scale = Math.Max(0, def.Int("scale", 2));
-            double divisor = Math.Pow(10.0, scale);
-            var prices = new Dictionary<string, double>(StringComparer.Ordinal);
-            if (goodsCatalog != null)
-            {
-                for (int i = 0; i < goodsCatalog.Count; i++)
-                    prices[goodsCatalog[i].Id] = goodsCatalog[i].ReferenceMajor;
-            }
 
             long rawTankMinor = def.Long("tank_minor", RequiredTankMinor);
             if (rawTankMinor <= 0L)
@@ -488,56 +478,39 @@ namespace TacSim.UI
                 fixedCount++;
             }
 
+            // Merge a good named twice, clamp units 1..1000 and sort ascending. A class with a line that only the
+            // author can mend (no good named, the die's own good, over four goods) stays as written.
             var rawChain = def["die_chain"].AsArray();
             var nextChain = JsonNode.NewArray();
-            double[] matCostsCr = new double[3];
-            bool chainChanged = rawChain == null || rawChain.Count != 3;
             for (int i = 0; i < 3; i++)
             {
-                var inputOrder = new List<string>();
-                var sums = new Dictionary<string, int>(StringComparer.Ordinal);
-                var lines = (rawChain != null && i < rawChain.Count) ? rawChain[i].AsArray() : null;
-                if (lines != null)
+                var lines = rawChain != null && i < rawChain.Count && rawChain[i].IsArray ? rawChain[i] : JsonNode.NewArray();
+                var sums = new SortedDictionary<string, int>(StringComparer.Ordinal);
+                bool byHand = false;
+                for (int j = 0; j < lines.Count; j++)
                 {
-                    for (int j = 0; j < lines.Count; j++)
-                    {
-                        if (!lines[j].IsObject) { chainChanged = true; continue; }
-                        string g = lines[j].Str("good", string.Empty).Trim();
-                        int rawU = lines[j].Int("units", 1);
-                        int u = Math.Max(1, Math.Min(MaxDieChainUnits, rawU));
-                        if (string.IsNullOrEmpty(g) || string.Equals(g, ForbiddenDieChainGood, StringComparison.Ordinal)) { chainChanged = true; continue; }
-                        if (u != rawU) chainChanged = true;
-                        if (sums.ContainsKey(g)) { chainChanged = true; sums[g] = Math.Min(MaxDieChainUnits, sums[g] + u); }
-                        else { inputOrder.Add(g); sums[g] = u; }
-                    }
+                    string good = lines[j].Str("good", string.Empty).Trim();
+                    byHand |= good.Length == 0 || good == ForbiddenDieChainGood;
+                    int units = Math.Max(1, Math.Min(MaxDieChainUnits, lines[j].Int("units", 1)));
+                    sums.TryGetValue(good, out int sum);
+                    sums[good] = Math.Min(MaxDieChainUnits, sum + units);
                 }
-                var sortedOrder = new List<string>(inputOrder);
-                sortedOrder.Sort(StringComparer.Ordinal);
-                if (sortedOrder.Count > MaxDieChainLines) chainChanged = true;
-                for (int j = 0; j < sortedOrder.Count && j < inputOrder.Count; j++)
+                if (byHand || sums.Count > MaxDieChainLines)
                 {
-                    if (!string.Equals(sortedOrder[j], inputOrder[j], StringComparison.Ordinal))
-                    {
-                        chainChanged = true;
-                        break;
-                    }
+                    nextChain.Add(lines.Clone());
+                    continue;
                 }
-                var tierArr = JsonNode.NewArray();
-                double cost = 0.0;
-                for (int j = 0; j < sortedOrder.Count && j < MaxDieChainLines; j++)
+                var mended = JsonNode.NewArray();
+                foreach (var kv in sums)
                 {
-                    string g = sortedOrder[j];
-                    int u = sums[g];
-                    if (prices.TryGetValue(g, out double p)) cost += p * u;
-                    var obj = JsonNode.NewObject();
-                    obj.AsObject()["good"] = JsonNode.FromString(g);
-                    obj.AsObject()["units"] = JsonNode.FromLong(u);
-                    tierArr.AsArray().Add(obj);
+                    var line = JsonNode.NewObject();
+                    line["good"] = JsonNode.FromString(kv.Key);
+                    line["units"] = JsonNode.FromLong(kv.Value);
+                    mended.Add(line);
                 }
-                matCostsCr[i] = cost;
-                nextChain.AsArray().Add(tierArr);
+                nextChain.Add(mended);
             }
-            if (chainChanged)
+            if (nextChain.ToJson() != def["die_chain"].ToJson())
             {
                 defObj["die_chain"] = nextChain;
                 fixedCount++;
@@ -550,9 +523,6 @@ namespace TacSim.UI
                 Math.Max(1L, Math.Min(MaxMonthlyDies, rawDies[1])),
                 Math.Max(1L, Math.Min(MaxMonthlyDies, rawDies[2])),
             };
-            if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
-            if (nextDies[2] > nextDies[1]) nextDies[1] = nextDies[2];
-            if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
             if (nextDies[0] != rawDies[0] || nextDies[1] != rawDies[1] || nextDies[2] != rawDies[2])
             {
                 var arr = JsonNode.NewArray();
@@ -562,21 +532,8 @@ namespace TacSim.UI
             }
 
             long[] rawCores = ReadThreeLongs(def["core_minor"], 300000L, 800000L, 2500000L);
-            long[] nextCores =
-            {
-                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[0])),
-                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[1])),
-                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[2])),
-            };
-            long minForSplit = (1000L + clampedPerm - 1L) / Math.Max(1, clampedPerm);
-            for (int i = 0; i < 3; i++)
-            {
-                long minForMargin = (long)Math.Ceiling(matCostsCr[i] * 1.2 * divisor);
-                if (nextCores[i] < minForMargin) nextCores[i] = Math.Min(MaxFinishedMinor, minForMargin);
-                if (nextCores[i] < minForSplit) nextCores[i] = Math.Min(MaxFinishedMinor, minForSplit);
-            }
-            if (nextCores[1] <= nextCores[0]) nextCores[1] = Math.Min(MaxFinishedMinor, nextCores[0] + Math.Max(10000L, (long)Math.Round(nextCores[0] * 0.5, MidpointRounding.AwayFromZero)));
-            if (nextCores[2] <= nextCores[1]) nextCores[2] = Math.Min(MaxFinishedMinor, nextCores[1] + Math.Max(10000L, (long)Math.Round(nextCores[1] * 0.5, MidpointRounding.AwayFromZero)));
+            long leastCore = (1000L + clampedPerm - 1L) / clampedPerm;
+            long[] nextCores = Array.ConvertAll(rawCores, n => Math.Max(leastCore, Math.Min(MaxFinishedMinor, n)));
             if (nextCores[0] != rawCores[0] || nextCores[1] != rawCores[1] || nextCores[2] != rawCores[2])
             {
                 var arr = JsonNode.NewArray();

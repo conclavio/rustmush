@@ -418,6 +418,11 @@ export function auditArenaRoutes(doc: JsonValue | null): ArenaRouteAuditReport |
   };
 }
 
+/**
+ * Mend what `ArenaDef::check` refuses and has one answer (Q-53-21): an edge from a waypoint to itself, a unit
+ * off its own entry zone or on a taken cell, a heading, and the figures of a hold. It adds no edge: a graph in
+ * parts is legal, and so is an edge written twice. An edge to an unknown waypoint stays as written.
+ */
 export function healArenaGraphAndSpawns(
   doc: JsonValue,
 ): { doc: JsonValue; fixedCount: number } {
@@ -431,79 +436,16 @@ export function healArenaGraphAndSpawns(
 
   let fixedCount = 0;
 
-  // 1. Prune dangling, self-loop & duplicate waypoint edges
-  const nodeById = new Map(arena.waypointNodes.map((n) => [n.id, n]));
-  const waypoints = (def.waypoints ?? {}) as Record<string, unknown>;
-  const rawEdges = Array.isArray(waypoints.edges) ? waypoints.edges : [];
-  const validEdges: Array<[string, string]> = [];
-  const seenEdge = new Set<string>();
-  const adj = new Map<string, Array<{ to: string; weightM: number }>>();
-  for (const n of arena.waypointNodes) adj.set(n.id, []);
-
-  for (const raw of rawEdges) {
-    if (!Array.isArray(raw) || raw.length < 2) {
-      fixedCount++;
-      continue;
-    }
-    const a = String(raw[0] ?? "");
-    const b = String(raw[1] ?? "");
-    const na = nodeById.get(a);
-    const nb = nodeById.get(b);
-    if (!na || !nb || a === b) {
-      fixedCount++;
-      continue;
-    }
-    const key = a < b ? `${a}::${b}` : `${b}::${a}`;
-    if (seenEdge.has(key)) {
-      fixedCount++;
-      continue;
-    }
-    seenEdge.add(key);
-    validEdges.push([a, b]);
-    const w = distM(na, nb, arena.cellCm);
-    adj.get(a)?.push({ to: b, weightM: w });
-    adj.get(b)?.push({ to: a, weightM: w });
+  // 1. Drop the edges from a waypoint to itself
+  const waypoints = def.waypoints as Record<string, unknown> | undefined;
+  if (Array.isArray(waypoints?.edges)) {
+    const nodeIds = new Set(arena.waypointNodes.map((n) => n.id));
+    const kept = waypoints.edges.filter((e) => !(Array.isArray(e) && e[0] === e[1] && nodeIds.has(String(e[0]))));
+    fixedCount += waypoints.edges.length - kept.length;
+    waypoints.edges = kept;
   }
 
-  // 2. Bridge disconnected waypoint components via minimum-distance pairs
-  let comps = findConnectedComponents(
-    arena.waypointNodes.map((n) => n.id),
-    adj,
-  );
-  while (comps.length > 1) {
-    const mainComp = comps[0]!;
-    let bestPair: [string, string] | null = null;
-    let bestD = Infinity;
-    for (let c = 1; c < comps.length; c++) {
-      for (const aId of mainComp) {
-        const na = nodeById.get(aId)!;
-        for (const bId of comps[c]!) {
-          const nb = nodeById.get(bId)!;
-          const d = distM(na, nb, arena.cellCm);
-          if (d < bestD) {
-            bestD = d;
-            bestPair = [aId, bId];
-          }
-        }
-      }
-    }
-    if (!bestPair) break;
-    validEdges.push(bestPair);
-    adj.get(bestPair[0])?.push({ to: bestPair[1], weightM: bestD });
-    adj.get(bestPair[1])?.push({ to: bestPair[0], weightM: bestD });
-    fixedCount++;
-    comps = findConnectedComponents(
-      arena.waypointNodes.map((n) => n.id),
-      adj,
-    );
-  }
-
-  if (fixedCount > 0) {
-    waypoints.edges = validEdges;
-    def.waypoints = waypoints;
-  }
-
-  // 3. Collision-free snap of out-of-zone / colliding spawns + heading normalization
+  // 2. Collision-free snap of out-of-zone / colliding spawns + heading normalization
   const zoneByTeam = new Map(arena.entryZones.map((z) => [z.team, z]));
   const rawTanks = Array.isArray(def.tanks) ? (def.tanks as Array<Record<string, unknown>>) : [];
   const occupied = new Set<string>();
@@ -535,7 +477,7 @@ export function healArenaGraphAndSpawns(
     }
   }
 
-  // 4. Normalize Hold mode canonical radius_cells (including entry-zone clearance) & hold_ms bounds
+  // 3. Normalize Hold mode canonical radius_cells (including entry-zone clearance) & hold_ms bounds
   const spotByName = new Map(arena.keySpots.map((sp) => [sp.name, sp]));
   const rawModes = Array.isArray(def.modes) ? (def.modes as Array<Record<string, unknown>>) : [];
   for (const m of rawModes) {

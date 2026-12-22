@@ -6,12 +6,13 @@ import type { JsonValue } from "$lib/proto";
 import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
 
 describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR 48)", () => {
-  it("flags duplicate resource codes and normalizes them in one click", async () => {
+  it("flags duplicate resource codes, and mends only a code that the server refuses", async () => {
     const resDoc: JsonValue = {
       version: 1,
       resources: [
         { id: "tacsim.metals", family: "metals", code: "met", label: "Metals", scale: 0, note: "" },
         { id: "tacsim.volatiles", family: "volatiles", code: "MET", label: "Volatiles", scale: 0, note: "" },
+        { id: "tacsim.rare", family: "rare_elements", code: "", label: "Rare elements", scale: 0, note: "" },
       ],
     };
     const onChange = vi.fn();
@@ -29,8 +30,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
       string,
       Array<{ code: string }>
     >;
-    expect(updated.resources?.[0]?.code).toBe("MET");
-    expect(updated.resources?.[1]?.code).toBe("MET2");
+    expect(updated.resources?.map((r) => r.code)).toEqual(["met", "MET", "RAR"]);
   });
 
   it("renders Mining Tool Sortie Endurance & Coverage and repairs scanner quiet > sound radius", async () => {

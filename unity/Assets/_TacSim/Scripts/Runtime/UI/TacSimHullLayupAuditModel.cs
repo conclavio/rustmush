@@ -378,8 +378,9 @@ namespace TacSim.UI
 
         /// <summary>
         /// Put back in bounds the recipe figures that PinnedRecipe::new and RecipeLine::new refuse
-        /// (crates/mush-industry/src/workorder.rs): a line of no units, a line that names no good, and a recipe
-        /// of no work. Bills, build times and yard tiers stay as authored.
+        /// (crates/mush-industry/src/workorder.rs): a line of no units, and a recipe of no work. Bills, build
+        /// times and yard tiers stay as authored, and so does a line that names no good: only the author knows
+        /// which it was.
         /// </summary>
         private static JsonNode MendHullRecipes(
             JsonNode doc,
@@ -398,10 +399,6 @@ namespace TacSim.UI
                 {
                     var lines = def[side].AsArray();
                     if (lines == null) continue;
-                    int all = lines.Count;
-                    if (lines.Exists(line => !string.IsNullOrWhiteSpace(line.Str("commodity", string.Empty))))
-                        lines.RemoveAll(line => string.IsNullOrWhiteSpace(line.Str("commodity", string.Empty)));
-                    fixedCount += all - lines.Count;
                     for (int i = 0; i < lines.Count; i++)
                     {
                         if (string.IsNullOrWhiteSpace(lines[i].Str("commodity", string.Empty)) || lines[i].Double("units", 0.0) > 0.0) continue;

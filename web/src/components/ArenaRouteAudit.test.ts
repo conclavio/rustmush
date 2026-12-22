@@ -61,7 +61,7 @@ describe("ArenaStudio Dijkstra Road Timing & Graph Healer", () => {
     expect(tanks[0]?.x).toBe(15);
     const wp = def?.waypoints as Record<string, unknown>;
     const edges = wp?.edges as Array<[string, string]>;
-    expect(edges.length).toBe(2);
-    expect(edges.some(([a, b]) => (a === "xroads" && b === "muster_blue") || (a === "muster_blue" && b === "xroads"))).toBe(true);
+    // No road is invented, and the edge to an unknown waypoint is for the author.
+    expect(edges).toEqual([["muster_red", "xroads"], ["xroads", "ghost"]]);
   });
 });

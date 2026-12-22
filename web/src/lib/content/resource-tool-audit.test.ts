@@ -19,7 +19,7 @@ import {
 } from "./resource-tool-audit";
 
 describe("auditResourceTable & normalizeResourceCodes", () => {
-  it("flags duplicate codes, invalid ticker formatting, and orphan resource families, then normalizes", () => {
+  it("flags duplicate codes, invalid ticker formatting, and orphan resource families, and leaves codes that load", () => {
     const doc: JsonValue = {
       version: 1,
       resources: [
@@ -50,16 +50,29 @@ describe("auditResourceTable & normalizeResourceCodes", () => {
     expect(report.findings.some((f) => f.code === "INVALID_RESOURCE_CODE")).toBe(true);
     expect(report.findings.some((f) => f.code === "ORPHAN_RESOURCE_FAMILY")).toBe(true);
 
-    const { doc: fixed, fixedCount } = normalizeResourceCodes(doc);
-    expect(fixedCount).toBe(2);
-    const after = auditResourceTable(fixed);
-    expect(after.errorCount).toBe(0);
-    expect(after.findings.some((f) => f.code === "INVALID_RESOURCE_CODE")).toBe(false);
+    expect(normalizeResourceCodes(doc)).toEqual({ doc, fixedCount: 0 });
+    const refused = {
+      resources: [
+        { family: "metals", code: "" },
+        { family: "volatiles", code: "VOLATILES" },
+        { family: "composites", code: "\u00e9\u00e9\u00e9\u00e9\u00e9" },
+      ],
+    };
+    expect(normalizeResourceCodes(refused)).toEqual({
+      doc: {
+        resources: [
+          { family: "metals", code: "MET" },
+          { family: "volatiles", code: "VOLATILE" },
+          { family: "composites", code: "\u00e9\u00e9\u00e9\u00e9" },
+        ],
+      },
+      fixedCount: 3,
+    });
   });
 });
 
 describe("analyzeToolSortie & normalizeToolSortieParams", () => {
-  it("computes Doc 20 battery sortie range and drill cycles, and clamps excessive reserve floor", () => {
+  it("computes Doc 20 battery sortie range and drill cycles, and mends only a reserve the server refuses", () => {
     const batDoc: JsonValue = {
       version: 1,
       id: "tacsim.tool.battery_mk1",
@@ -79,11 +92,15 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(rep.fullRechargeHours).toBe(2);
     expect(rep.findings.some((f) => f.code === "RESERVE_TOO_HIGH")).toBe(true);
 
-    const { doc: fixed, fixedCount } = normalizeToolSortieParams(batDoc);
-    expect(fixedCount).toBe(1);
-    const after = analyzeToolSortie(fixed);
-    expect(after.findings).toHaveLength(0);
-    expect(after.usableCapacityCu).toBe(75000);
+    expect(normalizeToolSortieParams(batDoc).fixedCount).toBe(0);
+    const battery = (batDoc as { role: { battery: Record<string, number> } }).role.battery;
+    for (const [reserve, mended] of [[0, 50], [1, 1], [999, 999], [1000, 999]]) {
+      battery.reserve_permille = reserve!;
+      expect((normalizeToolSortieParams(batDoc).doc as typeof batDoc & { role: { battery: object } }).role.battery).toEqual({
+        ...battery,
+        reserve_permille: mended,
+      });
+    }
   });
 
   it("computes scanner square footprint in km² and repairs quiet > sound radius", () => {
@@ -116,23 +133,7 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(after.quietSideM).toBe(170);
   });
 
-  it("keeps >=10 colliding resource codes within 4 chars and repairs negative drill yields, slow recharge, and negative scanner radii", () => {
-    const manyDupDoc: JsonValue = {
-      version: 1,
-      resources: Array.from({ length: 12 }, (_, i) => ({
-        id: `res_${i}`,
-        family: "metals",
-        code: "MET",
-        label: `Metal ${i}`,
-        scale: 0,
-      })),
-    };
-    const { doc: normRes } = normalizeResourceCodes(manyDupDoc);
-    const resAudit = auditResourceTable(normRes);
-    expect(resAudit.errorCount).toBe(0);
-    expect(resAudit.findings).toHaveLength(0);
-    expect(resAudit.rows.every((r) => r.code.length >= 2 && r.code.length <= 4)).toBe(true);
-
+  it("repairs negative drill yields, a battery that never recharges, and negative scanner radii", () => {
     const negDrill: JsonValue = {
       version: 1,
       id: "tacsim.tool.drill_bad",
@@ -144,13 +145,13 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect((fixedDrill as { role: { drill: { yield_t: { lean: number; fair: number } } } }).role.drill.yield_t.lean).toBe(1);
     expect((fixedDrill as { role: { drill: { yield_t: { lean: number; fair: number } } } }).role.drill.yield_t.fair).toBe(1);
 
-    const slowBat: JsonValue = {
+    const deadBat: JsonValue = {
       version: 1,
       id: "tacsim.tool.bat_slow",
       label: "Slow Battery",
-      role: { battery: { capacity_cu: 100000, bay_recharge_cu_per_ic_hour: 5000, reserve_permille: 50 } },
+      role: { battery: { capacity_cu: 100000, bay_recharge_cu_per_ic_hour: 0, reserve_permille: 50 } },
     };
-    const { doc: fixedBat, fixedCount: bFix } = normalizeToolSortieParams(slowBat);
+    const { doc: fixedBat, fixedCount: bFix } = normalizeToolSortieParams(deadBat);
     expect(bFix).toBe(1);
     expect(analyzeToolSortie(fixedBat).findings).toHaveLength(0);
 
@@ -162,7 +163,7 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     };
     const { doc: fixedScan, fixedCount: sFix } = normalizeToolSortieParams(badScan);
     expect(sFix).toBe(3);
-    expect(analyzeToolSortie(fixedScan).scanSideM).toBe(90);
+    expect(analyzeToolSortie(fixedScan).scanSideM).toBe(30);
   });
 
   it("benchmarks mining tools across the 9-cell field envelope and applies optimal same-role preset", () => {
