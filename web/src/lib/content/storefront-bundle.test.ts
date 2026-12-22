@@ -170,5 +170,13 @@ describe("storefront-bundle", () => {
     expect(over(first, spec("one", 720))).toEqual(first);
     const second = over(over(first, spec("two", 300)), spec("one", 800));
     expect(vendors(second)).toEqual([["one", 800], ["two", 300]]);
+
+    // What the author added to the vendor by hand stays.
+    const byHand = { mill: { later: 1 }, bids: [{ good: "water", price_major: 60 }] };
+    const lane = second.companions[1]!.doc as { entries: Record<string, { def: { vendors: object[] } }> };
+    Object.assign(lane.entries.ceres_port!.def.vendors[0]!, byHand);
+    const third = over(second, spec("one", 900));
+    expect(vendors(third)).toEqual([["one", 900], ["two", 300]]);
+    expect((third.companions[1]!.doc as typeof lane).entries.ceres_port!.def.vendors[0]).toMatchObject(byHand);
   });
 });

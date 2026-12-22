@@ -107,7 +107,15 @@ namespace TacSim.Tests
                 "ceres_freeport", "ceres_port", "room.c10_slack_line", vendor, "Belt Alloys Factor", "Tamsin Sato", 75000, "company",
                 new List<StorefrontGoodSpec> { new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = ask, StockQty = 240 } },
                 last.Primary.Doc, last.Companions[0].Doc, last.Companions[1].Doc);
-            var twice = Over(Over(bundle1, "other", 300), "belt_alloys", 800).Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"];
+            // What the author added to the vendor by hand stays, and so do bids that the form does not have.
+            var second = Over(bundle1, "other", 300);
+            var stored = second.Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"][0];
+            stored["mill"] = JsonNode.Parse(@"{""later"":1}");
+            string bids = stored["bids"].ToJson();
+            var twice = Over(second, "belt_alloys", 800).Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"];
+            Assert.AreEqual(@"{""later"":1}", twice[0]["mill"].ToJson());
+            StringAssert.StartsWith("[{", bids);
+            Assert.AreEqual(bids, twice[0]["bids"].ToJson());
             Assert.AreEqual(2, twice.Count);
             Assert.AreEqual("belt_alloys", twice[0].Str("org"));
             Assert.AreEqual(800, twice[0]["asks"][0].Int("price_major"));

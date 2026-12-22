@@ -315,11 +315,11 @@ namespace TacSim.UI
             vendorObj["stock"] = stockArr;
             vendorObj["asks"] = asksArr;
             if (bidsArr.Count > 0) vendorObj["bids"] = bidsArr;
-            // The wizard run again over its own packs edits its vendor.
+            // The wizard run again over its own packs edits its vendor, and keeps what it does not set.
             var vendorList = portDef["vendors"].AsArray();
             int mine = vendorList.FindIndex(v => v.Str("org") == vs && v.Str("storefront") == storefrontRef);
             if (mine < 0) vendorList.Add(vendorObj);
-            else vendorList[mine] = vendorObj;
+            else foreach (var kv in vendorObj.AsObject()) vendorList[mine][kv.Key] = kv.Value;
 
             portEntry["def"] = portDef;
             laneDoc["entries"][pid] = portEntry;
