@@ -153,8 +153,13 @@ What ties the client to the server:
   runtime scripts is one the server has. It checks the verb and its switches, not the arguments.
 
 What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
-`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. No Rust
-code reads them, so both clients can be wrong together.
+`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. Both tests lay
+`web/src/lib/fixtures/studio_gun_parity.json` over the first file: its answers for the gun tools
+replace the older ones. No Rust code reads them, so both clients can be wrong together.
+
+The studio's gun tools read their figures from a copy of the shipped gun, ammunition and unit packs,
+in `TacSimShippedGunPacks.cs`. After a change to those packs, run `node scripts/unity-gun-packs.mjs`.
+`TacSimGunCatalogTests` fails until then.
 
 ## What is not checked
 

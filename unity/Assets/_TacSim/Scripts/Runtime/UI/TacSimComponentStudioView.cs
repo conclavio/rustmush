@@ -173,20 +173,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public TacSimWeaponCompareModel.StudioWeaponThermalTuneResult TriggerAutoTuneWeaponThermal(string mode = "preserve_cadence")
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId))
-                return new TacSimWeaponCompareModel.StudioWeaponThermalTuneResult { Mode = mode ?? "preserve_cadence" };
-            var updated = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(_doc, _entryId, out var res, mode);
-            if (res.Tuned)
-            {
-                _onCommitDoc?.Invoke(
-                    updated,
-                    $"Auto-tuned thermal envelope for {_entryId} ({res.Mode}: heat {res.PreviousHeatPerShot}->{res.NextHeatPerShot}, cycle {res.PreviousCycleMs}->{res.NextCycleMs} ms).");
-            }
-            return res;
-        }
-
         public void SetCompareWeaponTarget(string targetId, double targetWidthM = 3.5)
         {
             CompareWeaponTargetId = string.IsNullOrWhiteSpace(targetId) ? "tacsim.weapon.cannon_105" : targetId.Trim();
@@ -536,9 +522,10 @@ namespace TacSim.UI
             {
                 var bal = TacSimContentStudioModel.ComputeWeaponBallistics(def);
                 double heatMin = TacSimComponentStudioModel.ComputeWeaponHeatPerMinute(def);
-                var wAudit = TacSimGroundWeaponAuditModel.Analyze(def);
+                var guns = TacSimGunCatalogModel.Lay(new[] { _doc });
+                var wAudit = TacSimGroundWeaponAuditModel.Analyze(def, _entryId, guns);
                 LastGroundWeaponAudit = wAudit;
-                LastGroundWeaponPackReadiness = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(_doc);
+                LastGroundWeaponPackReadiness = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(_doc, null, guns);
                 string activeWeaponPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_weapons") : "active_weapons";
                 LastCatalogWeaponArsenal = TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(new[]
                 {
@@ -547,7 +534,7 @@ namespace TacSim.UI
                         PackId = string.IsNullOrEmpty(activeWeaponPackId) ? "active_weapons" : activeWeaponPackId,
                         Doc = _doc,
                     },
-                });
+                }, null, guns);
                 LastWeaponComparison = TacSimWeaponCompareModel.CompareWeaponDefs(
                     def,
                     def.Str("label", _entryId),
@@ -556,7 +543,9 @@ namespace TacSim.UI
                     CompareWeaponTargetWidthM);
                 LastWeaponThermalEnvelope = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(
                     def,
-                    CompareWeaponTargetWidthM);
+                    CompareWeaponTargetWidthM,
+                    _entryId,
+                    guns);
                 string loadPart = wAudit.SustainedFireMin.HasValue ? $"  |  Load: {wAudit.SustainedFireMin.Value:0.#} min" : string.Empty;
                 string arsenalPart = LastGroundWeaponPackReadiness != null && LastGroundWeaponPackReadiness.IsWeaponPack
                     ? $"  |  Arsenal: Grade {LastGroundWeaponPackReadiness.Grade} ({LastGroundWeaponPackReadiness.ReadinessScore}%, {LastGroundWeaponPackReadiness.WeaponCount} wpn)"
@@ -565,7 +554,7 @@ namespace TacSim.UI
                     ? $"\nCompare vs {LastWeaponComparison.RightLabel}: Hit@1km {LastWeaponComparison.LeftHit1000}% vs {LastWeaponComparison.RightHit1000}%  |  Range {LastWeaponComparison.LeftMaxRangeM}m vs {LastWeaponComparison.RightMaxRangeM}m"
                     : string.Empty;
                 string thermalPart = LastWeaponThermalEnvelope != null
-                    ? $"\nThermal Duty: {LastWeaponThermalEnvelope.ThermalDutyCyclePct.ToString("0.#", CultureInfo.InvariantCulture)}% ({LastWeaponThermalEnvelope.SustainedRoundsPerMin}/{LastWeaponThermalEnvelope.TheoreticalRoundsPerMin} rds/min, {LastWeaponThermalEnvelope.OverheatLockoutsPerMin} lockouts)  |  Eff: {LastWeaponThermalEnvelope.CompositeEffectiveHitsPerMin.ToString("0.#", CultureInfo.InvariantCulture)} hits/min  |  Peer: {LastWeaponThermalEnvelope.ClosestBenchmarkId} ({LastWeaponThermalEnvelope.ThroughputRatioVsPeerPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Grade {LastWeaponThermalEnvelope.BalanceGrade} ({LastWeaponThermalEnvelope.BalanceScore}%)"
+                    ? $"\nFirst Minute From Cold: {LastWeaponThermalEnvelope.ThermalDutyCyclePct.ToString("0.#", CultureInfo.InvariantCulture)}% ({LastWeaponThermalEnvelope.SustainedRoundsPerMin}/{LastWeaponThermalEnvelope.TheoreticalRoundsPerMin} rds/min, {LastWeaponThermalEnvelope.OverheatLockoutsPerMin} lockouts, ceiling {LastWeaponThermalEnvelope.HeatCeiling:0.#} cooling {LastWeaponThermalEnvelope.HeatDissipationPerS:0.#}/s on {LastWeaponThermalEnvelope.HeatBudgetUnitId})  |  Eff: {LastWeaponThermalEnvelope.CompositeEffectiveHitsPerMin.ToString("0.#", CultureInfo.InvariantCulture)} hits/min  |  Peer: {LastWeaponThermalEnvelope.ClosestBenchmarkId} ({LastWeaponThermalEnvelope.ThroughputRatioVsPeerPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Grade {LastWeaponThermalEnvelope.BalanceGrade} ({LastWeaponThermalEnvelope.BalanceScore}%)"
                     : string.Empty;
                 _telemetryText.text =
                     $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m ({wAudit.ArenaDiagonalPct}% arena)  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
@@ -2153,7 +2142,7 @@ namespace TacSim.UI
         public TacSimGroundWeaponAuditModel.StudioGroundWeaponPackHealResult TriggerHealGroundWeaponArsenal()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimGroundWeaponAuditModel.HealPack(_doc);
+            var res = TacSimGroundWeaponAuditModel.HealPack(_doc, null, TacSimGunCatalogModel.Lay(new[] { _doc }));
             if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
