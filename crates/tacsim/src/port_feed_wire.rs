@@ -408,8 +408,44 @@ pub(crate) mod test_rig {
         name: &str,
         owner: PrincipalId,
     ) -> Result<ObjId, Box<dyn std::error::Error>> {
-        use crate::port::map::HullRow;
-        use crate::port::owned::{Held, OwnedBody, OwnedHull};
+        yard_built(tw, n, name, owner, "tacsim.unit.dray", |hull, mark| {
+            crate::port::owned::OwnedBody::Ship(crate::port::map::HullRow {
+                n: 1,
+                mark,
+                hull: hull.0,
+                rooms: std::collections::BTreeMap::new(),
+                exits: Vec::new(),
+            })
+        })
+    }
+
+    /// The `n`th craft a yard built, a rig titled to `owner`.
+    pub(crate) fn yard_rig(
+        tw: &mut TestWorld,
+        n: u32,
+        name: &str,
+        owner: PrincipalId,
+    ) -> Result<ObjId, Box<dyn std::error::Error>> {
+        yard_built(tw, n, name, owner, "tacsim.unit.tv_escort", |tv, mark| {
+            crate::port::owned::OwnedBody::Rig(crate::port::map::RigRow {
+                n: 1,
+                mark,
+                tv: tv.0,
+                rooms: std::collections::BTreeMap::new(),
+                vault: None,
+            })
+        })
+    }
+
+    fn yard_built(
+        tw: &mut TestWorld,
+        n: u32,
+        name: &str,
+        owner: PrincipalId,
+        design: &str,
+        body: impl FnOnce(ObjId, String) -> crate::port::owned::OwnedBody,
+    ) -> Result<ObjId, Box<dyn std::error::Error>> {
+        use crate::port::owned::{Held, OwnedHull};
         let staff = ObjId(1);
         let hull = tw
             .world_mut()
@@ -438,20 +474,14 @@ pub(crate) mod test_rig {
         };
         mush_economy::issue_title(&mut ctx, hull, owner, scope, issuer, None)
             .map_err(|e| format!("the title: {e}"))?;
-        let row = HullRow {
-            n: 1,
-            mark: format!("SYN-{n:02}"),
-            hull: hull.0,
-            rooms: std::collections::BTreeMap::new(),
-            exits: Vec::new(),
-        };
+        let mark = format!("SYN-{n:02}");
         let owned = OwnedHull {
             hull,
-            design: CanonicalId::new("tacsim.unit.dray")?,
-            mark: row.mark.clone(),
+            design: CanonicalId::new(design)?,
+            mark: mark.clone(),
             home: CanonicalId::new("ceres_port")?,
             provenance: 1,
-            body: OwnedBody::Ship(row),
+            body: body(hull, mark),
         };
         tw.world_mut()
             .module_state_mut::<TacsimStore>()

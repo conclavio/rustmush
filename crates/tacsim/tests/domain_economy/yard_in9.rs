@@ -610,6 +610,33 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
         tacsim::port::owned::title_views_for(rig.tw.world(), crewmate).is_empty(),
         "a crewmate without office reaches neither"
     );
+    // B-512: `port.operations` lists both as theirs, with no word of a lease, and none for the
+    // crewmate.
+    let mut feed_rigs = |who| {
+        let frame = crate::support::pull_feed(
+            &mut rig.tw,
+            who,
+            tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+            serde_json::json!({ "sections": ["rigs"] }),
+        );
+        frame["rigs"]["rows"].as_array().expect("the rigs").clone()
+    };
+    let theirs = feed_rigs(captain);
+    assert_eq!(theirs.len(), 2, "{theirs:?}");
+    for tv in [escort, second] {
+        let mut rows = theirs.iter();
+        let row = rows.find(|row| row["tv_id"] == tv.to_string());
+        let row = row.expect("the rig has a row");
+        assert_eq!(row["standing"], "title", "{row}");
+        assert_eq!(row["hull_id"], dray.to_string(), "{row}");
+        assert!(row["lease_id"].is_null(), "{row}");
+        assert!(row["fee_minor"].is_null(), "{row}");
+        assert!(row["term_ends_ic"].is_null(), "{row}");
+    }
+    assert!(feed_rigs(crewmate).is_empty(), "a crewmate has none");
+    let said = run(&mut rig.tw, captain, "+tv");
+    let mark = theirs[0]["mark"].as_str().expect("a mark");
+    assert!(said.contains(mark), "`+tv` prints {mark}: {said}");
     let _ = ic_now(&rig.tw);
 }
 

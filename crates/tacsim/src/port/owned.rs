@@ -651,6 +651,26 @@ pub fn title_views_for(w: &World, actor: ObjId) -> Vec<crate::port::tv::TvLease>
         .collect()
 }
 
+/// **Whether a rig of `pilot`'s may be missing from [`title_views_for`]** because a record does not
+/// read: the register row of a craft titled to them, or the projection that says which ship a rig
+/// out on the ground belongs to.
+pub(crate) fn title_views_dark(w: &World, pilot: ObjId) -> bool {
+    let lost = |tv: ObjId| {
+        use crate::surface::excursion::TvRecState;
+        carrier_bay_of(w, tv).is_none()
+            && w.module_state::<TacsimStore>()
+                .is_some_and(|store| matches!(store.tv_rec(tv), Some(TvRecState::Unreadable)))
+    };
+    book(w)
+        .into_iter()
+        .flat_map(|book| &book.owned)
+        .filter(|(craft, held)| {
+            held.present()
+                .is_none_or(|row| row.rig().is_some() && lost(**craft))
+        })
+        .any(|(craft, _)| titled_for(w, *craft, pilot))
+}
+
 /// **A carrier `obj`'s title holder holds docked at port `entry`** (doc 39 cut IN.9): the
 /// lowest-id hull — commissioned or programme — titled to the same principal and docked there.
 /// The hold a yard-built rig's first rearm draws from (Q-39-36).

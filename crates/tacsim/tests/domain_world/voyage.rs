@@ -9755,6 +9755,16 @@ fn fly_on_to_stickney(rig: &mut Rig, hull: ObjId, total_secs: i64) {
     sweep(&mut rig.tw, 60);
 }
 
+/// What `port.operations` tells `who` of salvage.
+fn feed_salvage(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+        serde_json::json!({ "sections": ["salvage"] }),
+    )
+}
+
 /// **Doc 41 cut RS.8 (Q-36-46, Q-36-47; doc 35c §12), rewriting doc 35c cut SF.R19's story** —
 /// a derelict clamped, towed and docked under the one window, contested on the one path:
 /// 1. Disablement alone opens no custody; the clamp pins the Belt Raider's real title (her NPC
@@ -9935,6 +9945,32 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
         )
     };
 
+    // B-513 and B-514: the salvor's feed has the hull, in space and at no site, with the end of the
+    // contest window on the real clock. The other tug saw the tow, so her pilot has a part in it too,
+    // and somebody with none reads nothing, staff or not.
+    let held = feed_salvage(&mut rig, pilot_a);
+    let row = &held["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["hull_id"], raider_hull.to_string(), "{held}");
+    assert_eq!(row["roles"], serde_json::json!(["custodian"]), "{row}");
+    assert_eq!(row["in_space"], true, "{row}");
+    assert!(row["site"].is_null(), "{row}");
+    assert_eq!(row["claim_contract_id"], contract, "{row}");
+    assert_eq!(row["claim_window_ends_utc"], deadline_real_s, "{row}");
+    assert_eq!(row["claim_window_paused"], false, "{row}");
+    assert_eq!(row["claim_contest_count"], 0, "{row}");
+    let saw = feed_salvage(&mut rig, pilot_b);
+    let row = &saw["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["roles"], serde_json::json!(["evidence"]), "{saw}");
+    assert_eq!(row["in_space"], true, "{row}");
+    let others = feed_salvage(&mut rig, GOD);
+    assert_eq!(others["salvage"]["custody"]["total"], 0, "{others}");
+    let sample = crate::knowing::port_feed_samples::port_sample::hold_sample(
+        "port_operations_salvage.json",
+        &held,
+        &["/salvage/custody/rows/0/claim_window_ends_utc"],
+    );
+    sample.expect("the sample");
+
     // The custody is its domain's document: a full engine restart reads it back.
     rig = reboot_with(rig, Roster::default());
     {
@@ -10036,6 +10072,20 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
         contest_out.contains("You file your contest of the claim on the Belt Raider."),
         "expected +salvage/contest output, got: {contest_out}"
     );
+    // She is at the port now. Who holds only evidence reads of the claim what `+salvage` prints.
+    let brought_in = feed_salvage(&mut rig, pilot_a);
+    let row = &brought_in["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["in_space"], false, "{row}");
+    assert_eq!(row["site"], "stickney_port", "{row}");
+    assert_eq!(row["recovered_by_id"], hull_a.to_string(), "{row}");
+    let told = feed_salvage(&mut rig, pilot_b);
+    let row = &told["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["roles"], serde_json::json!(["evidence"]), "{told}");
+    assert_eq!(row["claim_contest_count"], 1, "{row}");
+    assert_eq!(row["claim_window_ends_utc"], deadline_real_s, "{row}");
+    for withheld in ["carrier_id", "recovered_by_id", "recovered_ic", "left_ic"] {
+        assert!(row[withheld].is_null(), "{withheld}: {row}");
+    }
 
     // 5. A lawful open-space recovery: past the one window the claim tick awards the title.
     let after_deadline = deadline_real_s + 10;
