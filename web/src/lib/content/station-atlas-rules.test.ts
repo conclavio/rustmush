@@ -93,6 +93,32 @@ describe("the release gate refuses what the atlas validator refuses (53a, B-154)
       }),
     ],
   ];
+  // The walkability tool sees rectangles only, so no pair of its own names this lap.
+  cases.push(
+    [
+      "room_overlap",
+      edited((e) => {
+        e["room.c03_arrivals"]!.def.footprint = { polygon: [[110, 140], [145, 140], [145, 165], [110, 165]] };
+      }),
+    ],
+    ["unknown_kind", edited((e) => (e["feature.counter_c07"]!.kind = "chamber"))],
+    [
+      "lore_budget",
+      edited((e) => (e["lore.long"] = { kind: "lore", def: { tag: "long", entries: ["x".repeat(16 * 1024)] } })),
+    ],
+  );
+  it("knows every entry kind that the shipped content uses", () => {
+    const kinds = new Set<string>();
+    for (const file of fs.readdirSync(CONTENT, { recursive: true, encoding: "utf8" })) {
+      if (!file.endsWith(".json")) continue;
+      for (const e of Object.values((read(file) as unknown as Partial<Pack>).entries ?? {})) kinds.add(e.kind);
+    }
+    expect(kinds.size).toBeGreaterThan(20);
+    const doc = edited((e) => kinds.forEach((kind) => (e[`x.${kind}`] = { kind, def: {} })));
+    const refused = errorsOf(doc).filter((i) => i.code === "unknown_kind").map((i) => i.focusId);
+    // No applier owns these two: the flight code reads their packs from the build.
+    expect(refused.sort()).toEqual(["x.space_fit", "x.space_mount"]);
+  });
   it.each(cases)("%s", (code, doc) => {
     expect(errorsOf(doc).map((i) => i.code)).toContain(code);
     expect(analyzeStationReleaseGate(doc, null).readyForRelease).toBe(false);

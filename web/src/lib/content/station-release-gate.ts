@@ -354,7 +354,8 @@ export function analyzeStationReleaseGate(
     layoutIssues,
     new Set([...walkability.unreachableRoomIds, ...evacuation.trappedRoomIds]),
   );
-  const overlapRefused = layoutIssues.some((i) => i.code === "room_overlap" && i.severity === "error");
+  // The atlas compares every shape by its cells; the walkability pairs are rectangles only.
+  const refusedOverlaps = layoutIssues.filter((i) => i.code === "room_overlap" && i.severity === "error");
   if (layoutSchemaErrors.length > 0) {
     const first = layoutSchemaErrors[0]!;
     findings.push({
@@ -403,15 +404,17 @@ export function analyzeStationReleaseGate(
       message: `${walkability.asymmetricExits.length} one-way exit(s) lack a matching return passage.`,
     });
   }
-  if (walkability.overlappingPairs.length > 0) {
+  const overlapCount = Math.max(walkability.overlappingPairs.length, refusedOverlaps.length);
+  if (overlapCount > 0) {
     findings.push({
-      severity: overlapRefused ? "error" : "warning",
+      severity: refusedOverlaps.length > 0 ? "error" : "warning",
       pillar: "topology",
       code: "OVERLAPPING_ROOMS",
-      focusId: walkability.overlappingPairs[0]!.roomAId,
-      count: walkability.overlappingPairs.length,
-      autoFixable: true,
-      message: `${walkability.overlappingPairs.length} same-deck room pair(s) have overlapping footprints.`,
+      focusId: walkability.overlappingPairs[0]?.roomAId ?? refusedOverlaps[0]!.focusId ?? "",
+      count: overlapCount,
+      // The tidy tool moves rectangles only.
+      autoFixable: walkability.overlappingPairs.length > 0,
+      message: `${overlapCount} same-deck room pair(s) have overlapping footprints.`,
     });
   }
   if (evacuation.maxEvacuationS > 90) {

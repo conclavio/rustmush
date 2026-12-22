@@ -38,11 +38,24 @@ const FEATURE_KINDS = [
 const ROOM_FLAGS = ["outdoors", "sheltered", "dark", "safe", "jump_ok"];
 const ITEM_FLAGS = ["enter_ok", "opaque", "sticky", "safe"];
 
+/** The kinds that an applier owns: `apply.rs` `KINDS`, and `mush-npc/src/content.rs`. */
+export const ATLAS_ENTRY_KINDS: readonly string[] = [
+  "region", "heightfield", "locality", "checkpoint", "connection", "neighborhood", "site",
+  "structure", "room", "feature", "item", "exit", "hook", "secret", "npc", "lore",
+];
+/** The kinds of the game's own appliers, `tacsim/src/content.rs` `register_appliers`. */
+const GAME_ENTRY_KINDS = [
+  "location", "route", "arena", "port", "regions", "relay_network", "passenger", "crew_offer",
+  "quest", "commodity", "recipe", "hardware_recipe", "hardware_catalogue", "deposit", "facility",
+  "formation", "body", "unit", "weapon", "ammunition", "sensor", "core", "plant", "resolution",
+];
+
 const MAX_COORD_M = 1_000_000; // geom.rs
 const MAX_POLYGON_POINTS = 64; // geom.rs
 const MAX_FLOORS = 64; // record.rs
 const MAX_FEATURES_PER_ROOM = 64; // validate.rs
 const MAX_NPCS_PER_PACK = 32; // validate.rs
+const MAX_LORE_BYTES = 16 * 1024; // validate.rs
 const MAX_TEXT_BYTES = 8 * 1024; // record.rs
 const MAX_SECRET_BYTES = 4 * 1024; // record.rs
 const MAX_AMBIENCE_LINES = 24; // def.rs
@@ -404,6 +417,13 @@ export function stationAtlasFacts(doc: JsonValue | null): StationAtlasFacts {
   const all = (kind: string): Array<[string, Obj]> => byKind.get(kind) ?? [];
   const defs = (kind: string): Map<string, Obj> => new Map(all(kind));
 
+  // schema.kind
+  for (const [id, kind] of kindOf) {
+    if (!ATLAS_ENTRY_KINDS.includes(kind) && !GAME_ENTRY_KINDS.includes(kind)) {
+      refuse("unknown_kind", `Entry ${id} has kind "${kind}", which nothing on the server owns.`, id);
+    }
+  }
+
   // schema.decode
   for (const [kind, s] of Object.entries(DEFS)) {
     for (const [id, def] of all(kind)) {
@@ -678,6 +698,12 @@ export function stationAtlasFacts(doc: JsonValue | null): StationAtlasFacts {
   }
   if (all("npc").length > MAX_NPCS_PER_PACK) {
     refuse("npc_budget", `The pack has ${all("npc").length} NPCs; at most ${MAX_NPCS_PER_PACK}.`);
+  }
+  for (const [id, def] of all("lore")) {
+    const size = bytes(JSON.stringify(def));
+    if (size > MAX_LORE_BYTES) {
+      refuse("lore_budget", `Lore ${id} has ${size} bytes; at most ${MAX_LORE_BYTES}.`, id);
+    }
   }
   for (const [kind, field, most] of [
     ["item", "desc", MAX_TEXT_BYTES],
