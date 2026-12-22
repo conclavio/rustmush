@@ -652,6 +652,19 @@ impl FactionState {
         viewer == m.character || self.visibility_passes(viewer, staff, m.faction, m.visibility)
     }
 
+    /// Whether `viewer` may see that hold `rec` exists: its holder is listed to
+    /// them, and the visibility policy passes or they are an officer of the
+    /// holder, who knows of its covert holds too. `+territory`, `+faction` and the
+    /// `port.network` feed all ask this.
+    #[must_use]
+    pub fn control_visible(&self, viewer: ObjId, staff: bool, rec: &ControlRecord) -> bool {
+        self.factions
+            .get(&rec.faction)
+            .is_some_and(|holder| self.faction_listed(viewer, staff, holder))
+            && (self.visibility_passes(viewer, staff, rec.faction, rec.visibility)
+                || self.is_officer(viewer, rec.faction))
+    }
+
     /// Whether `viewer` may see faction `f` in listings: hidden factions
     /// exist only for members and staff.
     #[must_use]
