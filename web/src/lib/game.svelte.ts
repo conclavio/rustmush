@@ -3759,7 +3759,8 @@ export class GameApp {
   /** Submit a read-only background UI hydration query without echoing CLI spam to scrollback. */
   submitUiQuery(line: string): void {
     const trimmed = line.trim();
-    if (trimmed.length === 0) return;
+    // Q-53-9: a query closes an open void offer like any other command, so none is sent until then.
+    if (trimmed.length === 0 || this.tacsim.fieldAndRigs.friendlyFireVoidPending) return;
     if (!isBackgroundUiQuery(trimmed)) {
       this.submit(trimmed);
       return;
@@ -3788,6 +3789,7 @@ export class GameApp {
       this.#localNotice("Not connected — command dropped.");
       return;
     }
+    this.tacsim.closeVoidOffer();
     this.tacsim.chatOfferSent(trimmed);
   }
 

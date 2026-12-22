@@ -92,6 +92,8 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(sent, "+jobs");
 
                 hud.SceneIntelModal.IngestServerOutput(
+                    "Your record:\nProven offenses:\n" +
+                    "  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, past its grace: it holds your hull at its ports until paid (+debts/pay 44).\n" +
                     "Restrictions in force:\n  Martian Republic: trade refused. It lifts on paying fine #44.\n" +
                     "The Registry holds the core fitted on the Phoenix impounded.\n" +
                     "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once.\n" +

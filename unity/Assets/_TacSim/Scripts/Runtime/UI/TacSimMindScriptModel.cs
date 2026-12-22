@@ -48,27 +48,25 @@ namespace TacSim.UI
         public const int MaxSandboxMemoryKeyChars = 24;
         public const int MaxSandboxMemoryKeysClassIII = 128;
 
-        // Exact free-function host API registered in crates/tacsim/src/minds/mod.rs:1309-1377.
-        public static readonly string[] KnownApis =
+        // The free-function host API registered in crates/tacsim/src/minds/, each with the number of arguments
+        // it takes. The engine looks a function up by its name and its argument count together.
+        public static readonly IReadOnlyDictionary<string, int> ApiArity = new Dictionary<string, int>(StringComparer.Ordinal)
         {
-            "space", "space_contact", "space_mount", "course", "course_of",
-            "arm", "disarm", "startup", "lock", "fire", "emcon", "hold",
-            "goto", "goto_off", "helm", "speed", "slots",
-            "t_ms", "lands_ms", "decide_ms", "repath_ms", "cell_cm",
-            "leash_cells", "station_cells", "screen_half_arc_mdeg", "stand_ticks",
-            "exposure_front", "exposure_flank", "exposure_rear", "arrive_cells",
-            "blocked", "cover",
-            "ranges", "health_permille", "is_dry", "holds_a_hostile", "fight_limit_cm",
-            "contact", "best_hostile", "line_to", "terrain_at", "spot_cell",
-            "entry_cell", "entry_interior_cell", "far_entry_cell", "stand_off_cell",
-            "patrol_step", "hold_arrived", "hold_contains", "hold_advance_arrived",
-            "fall_back_to_waypoint", "would_overheat",
-            "sin_m", "cos_m", "bearing_to", "range_to", "arc", "stand_off_want",
-            "rand", "clamp", "isqrt",
-            "trace"
+            ["space"] = 1, ["space_contact"] = 2, ["space_mount"] = 2, ["course"] = 2, ["course_of"] = 3,
+            ["arm"] = 7, ["disarm"] = 1, ["startup"] = 0, ["lock"] = 1, ["fire"] = 2, ["emcon"] = 1,
+            ["hold"] = 0, ["goto"] = 1, ["goto_off"] = 0, ["helm"] = 1, ["speed"] = 1, ["slots"] = 0,
+            ["t_ms"] = 0, ["lands_ms"] = 0, ["decide_ms"] = 0, ["repath_ms"] = 0, ["cell_cm"] = 0,
+            ["leash_cells"] = 0, ["station_cells"] = 0, ["screen_half_arc_mdeg"] = 0, ["stand_ticks"] = 0,
+            ["exposure_front"] = 0, ["exposure_flank"] = 0, ["exposure_rear"] = 0, ["arrive_cells"] = 0,
+            ["blocked"] = 0, ["cover"] = 0, ["ranges"] = 3, ["health_permille"] = 1, ["is_dry"] = 1,
+            ["holds_a_hostile"] = 1, ["fight_limit_cm"] = 1, ["contact"] = 2, ["best_hostile"] = 9,
+            ["line_to"] = 2, ["terrain_at"] = 1, ["spot_cell"] = 1, ["entry_cell"] = 1,
+            ["entry_interior_cell"] = 1, ["far_entry_cell"] = 1, ["stand_off_cell"] = 3,
+            ["patrol_step"] = 5, ["hold_arrived"] = 1, ["hold_contains"] = 2, ["hold_advance_arrived"] = 2,
+            ["fall_back_to_waypoint"] = 4, ["would_overheat"] = 2, ["sin_m"] = 1, ["cos_m"] = 1,
+            ["bearing_to"] = 2, ["range_to"] = 2, ["arc"] = 2, ["stand_off_want"] = 3, ["rand"] = 1,
+            ["clamp"] = 3, ["isqrt"] = 1, ["trace"] = 1,
         };
-
-        private static readonly HashSet<string> KnownApiSet = new HashSet<string>(KnownApis, StringComparer.Ordinal);
 
         private static readonly HashSet<string> RhaiBuiltinsAndKeywords = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -185,6 +183,30 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
+        // The number of arguments of the call whose `(` is at `open`, or -1 when it never closes.
+        private static int CountCallArguments(string code, int open)
+        {
+            int depth = 0, commas = 0;
+            bool empty = true;
+            for (int i = open; i < code.Length; i++)
+            {
+                char ch = code[i];
+                if (ch == '(' || ch == '[' || ch == '{')
+                {
+                    if (depth > 0) empty = false;
+                    depth++;
+                }
+                else if (ch == ')' || ch == ']' || ch == '}')
+                {
+                    depth--;
+                    if (depth == 0) return empty ? 0 : commas + 1;
+                }
+                else if (ch == ',' && depth == 1) commas++;
+                else if (!char.IsWhiteSpace(ch)) empty = false;
+            }
+            return -1;
+        }
+
         public static StudioMindScriptAnalysis Analyze(string source)
         {
             string text = source ?? string.Empty;
@@ -262,10 +284,10 @@ namespace TacSim.UI
             if (Regex.IsMatch(codeNoStrings, @"^\s*export\b", RegexOptions.Multiline) && !analysis.ForbiddenSymbols.Contains("export"))
                 analysis.ForbiddenSymbols.Add("export");
 
-            for (int i = 0; i < KnownApis.Length; i++)
+            foreach (string api in ApiArity.Keys)
             {
-                if (Regex.IsMatch(codeNoStrings, @"\b" + KnownApis[i] + @"\s*\("))
-                    analysis.ApiCalls.Add(KnownApis[i]);
+                if (Regex.IsMatch(codeNoStrings, @"\b" + api + @"\s*\("))
+                    analysis.ApiCalls.Add(api);
             }
 
             var localFnSet = new HashSet<string>(analysis.Functions, StringComparer.Ordinal);
@@ -282,11 +304,18 @@ namespace TacSim.UI
                 bool isFnDecl = !isMethodOrModule && p >= 1 &&
                     codeNoStrings[p - 1] == 'f' && codeNoStrings[p] == 'n' &&
                     (p - 2 < 0 || !(char.IsLetterOrDigit(codeNoStrings[p - 2]) || codeNoStrings[p - 2] == '_'));
+                if (!isMethodOrModule && !isFnDecl && !localFnSet.Contains(name) && ApiArity.TryGetValue(name, out int takes))
+                {
+                    int given = CountCallArguments(codeNoStrings, cm.Index + cm.Length - 1);
+                    string callLabel = $"{name} with {given} argument(s), it takes {takes}";
+                    if (given >= 0 && given != takes && !analysis.UnknownCalls.Contains(callLabel))
+                        analysis.UnknownCalls.Add(callLabel);
+                }
                 if (!string.IsNullOrEmpty(name) &&
                     !isMethodOrModule &&
                     !isFnDecl &&
                     !localFnSet.Contains(name) &&
-                    !KnownApiSet.Contains(name) &&
+                    !ApiArity.ContainsKey(name) &&
                     !RhaiBuiltinsAndKeywords.Contains(name) &&
                     !forbiddenSet.Contains(name) &&
                     !analysis.UnknownCalls.Contains(name))
@@ -370,28 +399,36 @@ namespace TacSim.UI
             {
                 return string.Join("\n", new[]
                 {
-                    "// Ground flanker & screen skirmisher doctrine (Class I)",
-                    "fn think(v, c) {",
-                    "    let stand_off = c.get(\"stand_off_m\");",
-                    "    let retreat_hp = c.get(\"retreat_hp\");",
-                    "    if health_permille(v) < retreat_hp {",
-                    "        this.phase = \"retreat\";",
-                    "        fall_back_to_waypoint();",
+                    "// Ground flanker & screen skirmisher doctrine (Class I), on the stock card",
+                    "fn think(v, card) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
+                    "    let health = health_permille(v);",
+                    "    if health < card.withdraw_permille {",
+                    "        let home = entry_cell(v);",
+                    "        if home != () { goto(home); }",
                     "        trace(\"flanker_fall_back\");",
                     "        return;",
                     "    }",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () {",
-                    "        this.phase = \"flank\";",
-                    "        lock(foe.id);",
-                    "        let goal = stand_off_cell(v, foe.id, stand_off);",
-                    "        if goal != () { goto(goal); }",
-                    "        if !would_overheat(v) { fire(0, 1); }",
-                    "        trace(\"flanker_engage\");",
+                    "    let range = ranges(v, card.band_permille, true);",
+                    "    let foe = best_hostile(v, card.weight_range, card.weight_facet, card.weight_health, health, (), range.release_cm, (), ());",
+                    "    if foe == () {",
+                    "        hold();",
                     "        return;",
                     "    }",
-                    "    this.phase = \"screen\";",
-                    "    hold();",
+                    "    if v.lock != foe { lock(foe); }",
+                    "    let goal = stand_off_cell(v, foe, range.stand_cm);",
+                    "    if goal != () { goto(goal); }",
+                    "    let guns = 0;",
+                    "    for weapon in v.weapons {",
+                    "        if guns < slots() && weapon.rounds > 0 {",
+                    "            arm(weapon.id, foe, max(card.min_odds_permille, v.odds_floor_permille), 15, 0, 0, range.release_cm / 100);",
+                    "            guns += 1;",
+                    "        }",
+                    "    }",
+                    "    trace(\"flanker_engage\");",
                     "}",
                 });
             }
@@ -399,25 +436,30 @@ namespace TacSim.UI
             {
                 return string.Join("\n", new[]
                 {
-                    "// Armored objective hold anchor doctrine (Class I)",
-                    "fn think(v, c) {",
-                    "    let hold_rad = c.get(\"hold_radius\");",
-                    "    let engage_m = c.get(\"engage_m\");",
-                    "    let spot = spot_cell(0);",
-                    "    if spot != () && !hold_contains(v, spot, hold_rad) {",
-                    "        this.anchored = false;",
-                    "        goto(spot);",
+                    "// Armored objective hold anchor doctrine (Class I), on the stock card",
+                    "fn think(v, card) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
+                    "    if v.objective != () && !hold_arrived(v) {",
+                    "        goto(v.objective.cell);",
                     "        trace(\"anchor_advance\");",
                     "    } else {",
-                    "        this.anchored = true;",
                     "        hold();",
                     "    }",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () && range_to(v, foe.id) <= engage_m {",
-                    "        lock(foe.id);",
-                    "        if !would_overheat(v) { fire(0, 1); }",
-                    "        trace(\"anchor_fire\");",
+                    "    let range = ranges(v, card.band_permille, true);",
+                    "    let foe = best_hostile(v, card.weight_range, card.weight_facet, card.weight_health, health_permille(v), (), range.engage_cm, (), ());",
+                    "    if foe == () { return; }",
+                    "    if v.lock != foe { lock(foe); }",
+                    "    let guns = 0;",
+                    "    for weapon in v.weapons {",
+                    "        if guns < slots() && weapon.rounds > 0 {",
+                    "            arm(weapon.id, foe, max(card.min_odds_permille, v.odds_floor_permille), 15, 0, 0, range.engage_cm / 100);",
+                    "            guns += 1;",
+                    "        }",
                     "    }",
+                    "    trace(\"anchor_fire\");",
                     "}",
                 });
             }
@@ -425,31 +467,35 @@ namespace TacSim.UI
             {
                 return string.Join("\n", new[]
                 {
-                    "// Standoff kiter with ammo & emission control doctrine (Class I)",
-                    "fn think(v, c) {",
-                    "    let stand_off = c.get(\"stand_off_m\");",
-                    "    let burst_cap = c.get(\"burst_cap\");",
-                    "    if is_dry(v) {",
-                    "        this.salvos = 0;",
-                    "        fall_back_to_waypoint();",
+                    "// Standoff kiter with ammo and heat discipline doctrine (Class I), on the stock card",
+                    "fn think(v, card) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
+                    "    if v.weapons.len() > 0 && is_dry(v) {",
+                    "        let home = entry_cell(v);",
+                    "        if home != () { goto(home); }",
                     "        trace(\"kiter_winchester\");",
                     "        return;",
                     "    }",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () {",
-                    "        emcon(true);",
-                    "        lock(foe.id);",
-                    "        let goal = stand_off_cell(v, foe.id, stand_off);",
-                    "        if goal != () { goto(goal); }",
-                    "        if range_to(v, foe.id) <= stand_off + 200 {",
-                    "            this.salvos = burst_cap;",
-                    "            fire(0, burst_cap);",
-                    "            trace(\"kiter_salvo\");",
-                    "        }",
+                    "    let range = ranges(v, card.band_permille, true);",
+                    "    let foe = best_hostile(v, card.weight_range, card.weight_facet, card.weight_health, health_permille(v), (), range.release_cm, (), ());",
+                    "    if foe == () {",
+                    "        hold();",
                     "        return;",
                     "    }",
-                    "    emcon(false);",
-                    "    hold();",
+                    "    if v.lock != foe { lock(foe); }",
+                    "    let goal = stand_off_cell(v, foe, range.engage_cm);",
+                    "    if goal != () { goto(goal); }",
+                    "    let guns = 0;",
+                    "    for weapon in v.weapons {",
+                    "        if guns < slots() && weapon.rounds > 0 && !would_overheat(v, weapon.id) {",
+                    "            arm(weapon.id, foe, max(card.min_odds_permille, v.odds_floor_permille), 15, 0, 0, range.release_cm / 100);",
+                    "            guns += 1;",
+                    "        }",
+                    "    }",
+                    "    trace(\"kiter_salvo\");",
                     "}",
                 });
             }

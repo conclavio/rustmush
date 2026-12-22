@@ -916,6 +916,8 @@ namespace TacSim.Tests
                 var payDebtCardBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "PAY NOW");
                 Assert.IsNotNull(payDebtCardBtn);
                 payDebtCardBtn.onClick.Invoke();
+                CollectionAssert.DoesNotContain(emitted, "+debts/pay 14");
+                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "CONFIRM PAY").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+debts/pay 14");
 
                 // 2. Jobs Board interactive cards with 1-click ACCEPT HAUL & HIRE CREW
@@ -1254,6 +1256,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("running", hud.SailingPlanStateSnapshot);
 
                 Assert.IsTrue(hud.TriggerStrikeSailingOrderForTests(2));
+                CollectionAssert.DoesNotContain(emitted, "+ship/order del 2");
+                Assert.IsTrue(hud.TriggerStrikeSailingOrderForTests(2));
                 CollectionAssert.Contains(emitted, "+ship/order del 2");
 
                 Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
@@ -1313,10 +1317,24 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, hud.CharacterSheet.CoopProgressPct);
                 Assert.IsTrue(hud.CharacterSheet.CoopCanBuyout);
                 StringAssert.Contains("READY TO BUY OUT", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
+                // B-025: each asks again. The buyout shows what it pays, and the release names what it gives up.
+                emitted.Clear();
                 Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-                CollectionAssert.Contains(emitted, "+coop/buyout");
+                Assert.AreEqual("CONFIRM: PAY 25,000.00cr", hud.CharacterSheet.CoopBuyoutLabelSnapshot);
                 Assert.IsTrue(hud.CharacterSheet.TriggerCoopReleaseForTests());
-                CollectionAssert.Contains(emitted, "+coop/release");
+                Assert.AreEqual("BUY OUT HULL", hud.CharacterSheet.CoopBuyoutLabelSnapshot);
+                hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("gives up Salt Moth, with the fuel and stores aboard", hud.CharacterSheet.CoopHeaderSnapshot);
+                Assert.AreEqual(0, emitted.Count);
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopReleaseForTests());
+                CollectionAssert.AreEqual(new[] { "+coop/release" }, emitted);
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
+                hud.CharacterSheet.SetOpen(false);
+                hud.CharacterSheet.SetOpen(true);
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
+                Assert.AreEqual(1, emitted.Count, "a press does not outlive the sheet");
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
+                CollectionAssert.AreEqual(new[] { "+coop/release", "+coop/buyout" }, emitted);
 
                 // 3. Active Crew Contracts & Booked Passengers render interactive Roster Cards inside Jobs & Crew tab
                 emitted.Clear();
@@ -1400,6 +1418,8 @@ namespace TacSim.Tests
                 CollectionAssert.DoesNotContain(emitted, "+market/withdraw 301");
                 withdrawBtn.onClick.Invoke();
                 FindButton(hud.EconomyPanels.HistoryTabBody.transform, "ACCEPT QUOTE").onClick.Invoke();
+                CollectionAssert.DoesNotContain(emitted, "+market/accept #88");
+                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "CONFIRM ACCEPT").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+market/withdraw 301");
                 CollectionAssert.Contains(emitted, "+market/accept #88");
 
@@ -1548,8 +1568,10 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
+                TacSimSecondPressTests.ReadEmptyPlan(trade);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
+                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                 // Review B-171: Buy leg uses `short=hold` so 0-fill buys pause instead of sailing empty.
                 CollectionAssert.Contains(emitted, "+ship/order buy volatiles 20 max=95 short=hold");
                 CollectionAssert.Contains(emitted, "+ship/order buy propellant fill short=partial");
@@ -1632,9 +1654,14 @@ namespace TacSim.Tests
                 StringAssert.Contains("CREDIT LINE:", sheet.PilotSummarySnapshot);
                 StringAssert.Contains("PROSPECTING LICENSE:", sheet.PilotSummarySnapshot);
                 Assert.IsTrue(sheet.TriggerCheckLicenseForTests());
+                // The first press asks the server for its price, and the answer leaves the button waiting.
                 Assert.IsTrue(sheet.TriggerBuyOrExtendLicenseForTests());
-                CollectionAssert.Contains(sheetCmds, "+license");
-                CollectionAssert.Contains(sheetCmds, "+license/buy go");
+                CollectionAssert.AreEqual(new[] { "+license", "+license/buy" }, sheetCmds);
+                sheet.RefreshContents();
+                Assert.IsNotNull(FindButton(sheet.transform, "CONFIRM LICENSE"));
+                Assert.IsTrue(sheet.TriggerBuyOrExtendLicenseForTests());
+                CollectionAssert.AreEqual(new[] { "+license", "+license/buy", "+license/buy go" }, sheetCmds);
+                Assert.IsNotNull(FindButton(sheet.transform, "EXTEND LIC"));
             }
             finally
             {
@@ -1659,6 +1686,7 @@ namespace TacSim.Tests
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
                 {
                     "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
+                    "Discard: +sortie/discard 4:2",
                     "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
                     "Accepted unit/person reservations intact: yes.",
                     "Carrier surface berth: Freeport Commons; Pad Ramp A.",
@@ -1668,7 +1696,8 @@ namespace TacSim.Tests
                     "  Operator OperateCrew authority: allowed now.",
                     "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
                     "Slot 2: unit #202 — NPC #802.",
-                    "Arrange NPC station: +sortie/seat 4:3=2"
+                    "Arrange NPC station: +sortie/seat 4:3=2",
+                    "Release: +sortie/deactivate 4:3"
                 });
                 Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.HasData);
                 Assert.AreEqual(4, hud.EconomyPanels.LatestSortieBoard.ActiveDraftId);
@@ -3411,7 +3440,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Feed filed 3-leg sailing plan (buy 20 metals @ Ceres -> depart stickney -> sell 20 metals @ Stickney)
-                trade.IngestServerLine("Sailing plan for Loop Freighter (rev 2, active):", 1f, out _);
+                trade.IngestServerLine("The Loop Freighter's sailing plan (FPC-D-0401), revision 2: running.", 1f, out _);
                 trade.IngestServerLine("  1. buy metals 20 — next", 1f, out _);
                 trade.IngestServerLine("  2. depart stickney — pending", 1f, out _);
                 trade.IngestServerLine("  3. sell metals 20 — pending", 1f, out _);
@@ -3423,7 +3452,12 @@ namespace TacSim.Tests
                 // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs + +ship/orders
                 Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
                 StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr)", hud.TopBulletinLoopLabelSnapshot);
+                emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueTopBulletinLoopForTests());
+                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
+                // B-133: the filed plan ends at Stickney, so the run sails back before it buys here.
+                Assert.AreEqual("+ship/order depart ceres", emitted[0]);
+                Assert.IsTrue(emitted[1].StartsWith("+ship/order buy metals 25"));
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
                 CollectionAssert.Contains(emitted, "+ship/order depart stickney");
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
@@ -3799,11 +3833,13 @@ namespace TacSim.Tests
                 StringAssert.Contains("Total +5500cr", hud.BulletinRoundTripSummarySnapshot);
                 Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
 
+                TacSimSecondPressTests.ReadEmptyPlan(trade);
                 // 2. Two-click confirm on Queue Round-Trip: first click arms without submitting, second click emits legs
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
                 Assert.AreEqual(0, emitted.Count);
                 Assert.AreEqual("CONFIRM ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
+                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
                 CollectionAssert.Contains(emitted, "+ship/order depart stickney");
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
@@ -4369,6 +4405,7 @@ namespace TacSim.Tests
                 }"));
 
                 trade.SelectedDestinationPort = "stickney";
+                TacSimSecondPressTests.ReadEmptyPlan(trade);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
 
                 // 1. Shows Stickney Top Bids + Backhaul to Ceres Freeport (+120cr/t * 100t = +12000cr)
@@ -4385,6 +4422,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, submitted.Count);
                 Assert.AreEqual("Confirm Depart + Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
                 Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
+                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                 Assert.GreaterOrEqual(submitted.Count, 5);
                 Assert.AreEqual("+ship/order depart stickney", submitted[0]);
                 Assert.IsTrue(submitted[1].StartsWith("+ship/order buy industrial_parts 100"));

@@ -182,7 +182,12 @@ namespace TacSim.UI
                 _catalog,
                 out StudioQuestModel created,
                 active);
-            if (created == null) return false;
+            if (created == null)
+            {
+                if (_detailText != null)
+                    _detailText.text = TacSimContentStudioModel.QuestTemplateProblem(templateId, _packId, _catalog);
+                return false;
+            }
             _selectedEntryId = created.EntryId;
             string msg = active != null
                 ? $"Chained {created.Title} ({created.EntryId}) after {active.EntryId}."
@@ -197,7 +202,7 @@ namespace TacSim.UI
             var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
             var active = FindQuest(quests, _selectedEntryId);
             if (active == null) return 0;
-            int changed = TacSimContentStudioModel.AutoWireQuestCheckpoints(active, _catalog);
+            int changed = TacSimContentStudioModel.AutoWireQuestCheckpoints(active, _catalog, _packId);
             if (changed > 0)
             {
                 _onCommitDoc?.Invoke(

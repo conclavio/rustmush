@@ -145,26 +145,26 @@
             "Crew-days by the case: +market/list, then quote. Two aboard, twice the days. Reaction mass is that corner, and it goes on your loading schedule, not in your pocket.",
             "Write it on the plan, +ship/order, and go to bed. The berth loads it. That is what the berth is for."
           ],
-          "interfaces": [
-            "hire",
-            "passenger"
-          ],
           "knows": [
             "provisions by the case, crew-days, mass per crew-day",
             "that reaction mass is ordered at the corner counter and loaded at the berth on the schedule, not carried",
             "that a filed loading schedule runs whether the captain is awake, and that +ship/order is the version the dockmaster honours."
           ],
           "persona": "patient, slow-spoken, a former relief pilot who stopped flying and did not stop counting crew-days. Thinks of every sale in terms of the voyage it has to last. Likes a captain who files a plan and leaves; distrusts one who hovers.",
-          "speech_style": "unhurried, practical, in cases and days; repeats the arithmetic back (\"two aboard, twenty days, four cases\"); ends with what to write on the plan."
+          "speech_style": "unhurried, practical, in cases and days; repeats the arithmetic back (\"two aboard, twenty days, four cases\"); ends with what to write on the plan.",
+          "interfaces": [
+            "hire",
+            "passenger"
+          ]
         },
         "room": "room.c08_chandlery",
         "room_pack": "neighborhood.ceres_freeport",
-        "tier": "extra",
         "tags": [
           "corridor_trade",
           "port_ceres",
           "coop_lay"
-        ]
+        ],
+        "tier": "extra"
       },
       "kind": "npc"
     },

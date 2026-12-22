@@ -15,7 +15,12 @@ import { mirrorRedToBlueSpawns } from "./arena-studio";
 import { previewBatchMacro } from "./batch-rebalance";
 import { autoCenterLookFrames } from "./look-silhouette-audit";
 import { buildMindStarterTemplate } from "./mind-script-editor";
-import { applyNpcModelToDoc, extractNpcModels } from "./npc-editor";
+import {
+  applyNpcModelToDoc,
+  extractNpcModels,
+  newCrewTerms,
+  newPassengerTerms,
+} from "./npc-editor";
 import { applyQuestModelToDoc, extractQuestModels } from "./quest-editor";
 import { repairRelayServiceSla } from "./relay-conduct-studio";
 import { stampStationWingTemplate } from "./station-autolayout";
@@ -144,23 +149,8 @@ describe("T-7: Studio wizard, editor, repair, and batch fixtures stay in sync wi
     const editedNpcDoc = applyNpcModelToDoc(castDoc, {
       ...npcs[0]!,
       interfaces: Array.from(new Set([...npcs[0]!.interfaces, "hire", "passenger"])),
-      crewTerms: {
-        schema: 1,
-        npc: npcs[0]!.entryId,
-        port: "ceres_freeport",
-        duties: ["combat"],
-        fee_minor: 12000,
-        daily_wage_minor: 1200,
-      },
-      passengerTerms: {
-        npc: npcs[0]!.entryId,
-        origin: "ceres_freeport",
-        destination: "stickney_yards",
-        fare_minor: 35000,
-        deadline_days: 14,
-        opening: "Need a clean berth to Stickney Yards before the lock closes.",
-        settled: "Passage settled; manifest stamped.",
-      },
+      crewTerms: { ...newCrewTerms(npcs[0]!.entryId), duties: ["combat"] },
+      passengerTerms: newPassengerTerms(npcs[0]!.entryId),
     });
     assertMatchesFixture("editor_cast_npc_terms.json", formatJson(editedNpcDoc));
 

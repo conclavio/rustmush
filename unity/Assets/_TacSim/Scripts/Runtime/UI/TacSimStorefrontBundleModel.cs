@@ -315,7 +315,16 @@ namespace TacSim.UI
             vendorObj["stock"] = stockArr;
             vendorObj["asks"] = asksArr;
             if (bidsArr.Count > 0) vendorObj["bids"] = bidsArr;
-            portDef["vendors"].Add(vendorObj);
+            // The wizard run again over its own packs edits its vendor, and keeps what the form cannot set.
+            // The goods set the bids: with none there, the old ones go, as an old ask or stock row does.
+            var vendorList = portDef["vendors"].AsArray();
+            int mine = vendorList.FindIndex(v => v.Str("org") == vs && v.Str("storefront") == storefrontRef);
+            if (mine < 0) vendorList.Add(vendorObj);
+            else
+            {
+                foreach (var kv in vendorObj.AsObject()) vendorList[mine][kv.Key] = kv.Value;
+                if (bidsArr.Count == 0) vendorList[mine].RemoveKey("bids");
+            }
 
             portEntry["def"] = portDef;
             laneDoc["entries"][pid] = portEntry;

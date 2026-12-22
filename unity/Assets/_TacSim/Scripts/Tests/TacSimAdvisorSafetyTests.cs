@@ -148,6 +148,7 @@ namespace TacSim.Tests
                     var trade = BuildTrade();
                     // Luna has no route to Ceres, and the brief prefers a sale back at Ceres.
                     trade.SelectedDestinationPort = "luna";
+                    TacSimSecondPressTests.ReadEmptyPlan(trade);
                     hud.BindTradeState(trade);
 
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);
@@ -158,6 +159,7 @@ namespace TacSim.Tests
                     emitted.Clear();
                     Assert.AreEqual(on, hud.TriggerQueueDestinationBackhaulForTests());
                     Assert.AreEqual(on, hud.TriggerQueueTopBulletinLoopForTests());
+                    TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                     Assert.AreEqual(on, emitted.Exists(c => c.StartsWith("+ship/order")));
 
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);

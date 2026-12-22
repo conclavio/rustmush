@@ -1533,6 +1533,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     let lines: string[] = [];
     for (const raw of [
       "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
+      "Discard: +sortie/discard 4:2",
       "Work point: cell 120,84. An NPC commander advances the detachment there if the cell is on the site.",
       "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
       "Slot 1: unit #201 — player #12.",
@@ -1556,7 +1557,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const board = parseSortieBoardLines(lines);
     expect(board.hasData).toBe(true);
     expect(board.drafts).toHaveLength(1);
-    expect(board.drafts[0]?.activateMiningCommand).toBe("+sortie/activate 4:2=mining");
+    expect(board.drafts[0]?.own?.activateMiningCommand).toBe("+sortie/activate 4:2=mining");
     expect(board.activeDraftId).toBe(4);
     expect(board.activationRev).toBe(3);
     expect(board.reservationsOk).toBe(true);
@@ -1576,7 +1577,18 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const opBoard = parseSortieBoardLines(opLines);
     expect(opBoard.activeState).toBe("open_op");
     expect(opBoard.slots[0]?.flightPhase).toBe("field");
-    expect(opBoard.slots[0]?.recoverCommand).toBe("+sortie/recover 4:3=1");
+    expect(opBoard.slots[0]?.recoverCommand).toBe("+sortie/recover 12:4:3=1");
+    expect(opBoard.endOperationCommand).toBe("+sortie/end 12:4:3");
+
+    // B-035: another organizer's operation names that organizer, and offers only the slot's own act.
+    const theirs = parseSortieBoardLines(foldSortieBoardLines(
+      opLines,
+      "Open operation 42:4:3; accepted draft revision 2.\nSlot 1: unit #301 — last confirmed field; history: +sortie/history #301:1.",
+    )!);
+    expect(theirs.slots[0]?.recoverCommand).toBe("+sortie/recover 42:4:3=1");
+    expect(theirs.operationCommand).toBe("+sortie/operation 42:4:3");
+    expect([theirs.endOperationCommand, theirs.launchAllCommand, theirs.preflightCommand]).toEqual([null, null, null]);
+    expect(theirs.slots[0]?.launchCommand).toBeNull();
 
     // Pilot medical & condition parser
     const injured = parsePilotConditionLines(

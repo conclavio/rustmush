@@ -358,6 +358,38 @@ describe("CL.0: the text fence", () => {
     }
   });
 
+  it("moves no hull for another ship's news, or for an order that waits for this ship to dock", () => {
+    const { app, deliver } = connectedApp();
+    deliver(sys([{ text: "Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.", tag: "tacsim" }]));
+    // B-455: `+ship/orders` prints this when the next leg is a sale at the destination.
+    deliver(sys([{ text: "Next due: order 2 when the Kestrel docks at Stickney.", tag: "tacsim" }]));
+    expect(app.tacsim.trade.voyage).not.toBeNull();
+    app.tacsim.trade = { ...app.tacsim.trade, hullName: "Kestrel" };
+    app.tacsim.spaceDecoupled = true;
+    app.tacsim.spaceClampedDerelict = "#42";
+    const voyage = app.tacsim.trade.voyage;
+    expect(voyage).not.toBeNull();
+    for (const text of [
+      "Lark docks at Ceres.",
+      "07:55 UTC Lark docked at Ceres, Berth Gallery.",
+      "Lark (Dray): docked Ceres, Berth Gallery.",
+      "Aboard the Lark (FPC-D-0402), docked at Ceres.",
+      "Lark (Dray): under way for Stickney, leg 1 of 1; arrives in 9.0 IC days.",
+      "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Lark is under way for Stickney, arrival in 9.0 IC days.",
+      "The Lark's lock seals. Berth clamps release; the drive lights.",
+    ]) {
+      deliver(sys([{ text, tag: "tacsim" }]));
+      expect(app.tacsim.trade.voyage, text).toEqual(voyage);
+      expect([app.tacsim.trade.hullDocked, app.tacsim.spaceDecoupled, app.tacsim.spaceClampedDerelict], text).toEqual([
+        false,
+        true,
+        "#42",
+      ]);
+    }
+    deliver(sys([{ text: "Kestrel docks at Ceres.", tag: "tacsim" }]));
+    expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked, app.tacsim.spaceDecoupled]).toEqual([null, true, false]);
+  });
+
   it("starts the voyage to an orbital cluster, which the server names with its id", () => {
     for (const line of [
       "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres Halo (ceres_halo), arrival in 3.0 IC days.",

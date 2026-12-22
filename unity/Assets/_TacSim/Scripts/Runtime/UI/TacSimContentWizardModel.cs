@@ -439,7 +439,9 @@ namespace TacSim.UI
 
             var comps = JsonNode.NewArray();
             comps.Add(MakeWeaponComponent("primary_weapon", weaponSection, weaponId, false));
-            comps.Add(MakeSimpleComponent("main_sensor", weaponSection, "sensor", "sensor", sensorId));
+            var sensor = MakeSimpleComponent("main_sensor", weaponSection, "sensor", "sensor", sensorId);
+            sensor["role"] = TacSimUnitDesignerModel.SensorRole(sensorId);
+            comps.Add(sensor);
             comps.Add(MakeSimpleComponent("core_unit", mainSection, "core", "core", coreId));
             comps.Add(MakePowerComponent("power_plant", plantSection, plantId, isCorvette ? "online" : "off"));
 
@@ -2007,7 +2009,8 @@ namespace TacSim.UI
                 party["id"] = JsonNode.FromString($"tacsim.raider.{slug}_{suffix}");
                 party["label"] = JsonNode.FromString(waveLabel);
                 party["leader"] = JsonNode.FromString(leader);
-                party["organization"] = JsonNode.FromString(org);
+                // The server takes an organization once in the table.
+                party["organization"] = JsonNode.FromString(raiders.Count == 0 ? org : $"{org} {raiders.Count + 1}");
                 party["resolve_permille"] = JsonNode.FromLong(resolvePermille);
                 party["site"] = JsonNode.FromString(sitePortId);
 
@@ -2597,34 +2600,35 @@ namespace TacSim.UI
                 scriptSource = string.Join("\n", new[]
                 {
                     "fn select_contact(v, max_range) {",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () && range_to(v, foe.id) <= max_range {",
-                    "        return foe;",
-                    "    }",
-                    "    return ();",
+                    "    best_hostile(v, 1, 0, 0, health_permille(v), (), max_range * 100, (), ())",
                     "}",
                     "",
-                    "fn execute_fire(v, foe, stand_off, burst_cap) {",
-                    "    lock(foe.id);",
-                    "    let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "fn execute_fire(v, foe, max_range, stand_off, burst_cap) {",
+                    "    if v.lock != foe { lock(foe); }",
+                    "    let goal = stand_off_cell(v, foe, stand_off * 100);",
                     "    if goal != () { goto(goal); }",
-                    "    if !would_overheat(v) {",
-                    "        this.salvos = burst_cap;",
-                    "        fire(0, burst_cap);",
-                    "        trace(\"overwatch_fire\");",
+                    "    let armed = 0;",
+                    "    for weapon in v.weapons {",
+                    "        if armed < min(burst_cap, slots()) && weapon.rounds > 0 && !would_overheat(v, weapon.id) {",
+                    "            arm(weapon.id, foe, v.odds_floor_permille, 15, 0, 0, max_range);",
+                    "            armed += 1;",
+                    "        }",
                     "    }",
+                    "    this.salvos = armed;",
+                    "    trace(\"overwatch_fire\");",
                     "}",
                     "",
                     "fn think(v, c) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
                     "    let max_range = c.get(\"engage_range_m\");",
-                    "    let stand_off = c.get(\"stand_off_m\");",
-                    "    let burst_cap = c.get(\"burst_cap\");",
-                    "    let stealth = c.get(\"use_emcon\");",
                     "    let foe = select_contact(v, max_range);",
                     "    if foe != () {",
-                    "        emcon(stealth);",
+                    "        emcon(!c.get(\"use_emcon\"));",
                     "        this.phase = \"engage\";",
-                    "        execute_fire(v, foe, stand_off, burst_cap);",
+                    "        this.execute_fire(v, foe, max_range, c.get(\"stand_off_m\"), c.get(\"burst_cap\"));",
                     "        return;",
                     "    }",
                     "    emcon(false);",
@@ -2656,7 +2660,7 @@ namespace TacSim.UI
                 sectionsArr.Add(MakeSection(
                     "weapons",
                     "Fire Control & Sensors",
-                    "weapons",
+                    "fire",
                     MakeSliderField("burst_cap", "Salvo Burst Cap", 2, "Maximum rounds fired per thermal cycle.", 4, 1, 1, "rds"),
                     MakeToggleField("use_emcon", "Stealth Emission Control", true, "Suppress active emissions during engagement.")));
             }
@@ -2670,25 +2674,31 @@ namespace TacSim.UI
 
                 scriptSource = string.Join("\n", new[]
                 {
-                    "fn engage_foe(v, foe, stand_off, burst_cap) {",
-                    "    lock(foe.id);",
-                    "    let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "fn engage_foe(v, foe, max_range, stand_off, burst_cap) {",
+                    "    if v.lock != foe { lock(foe); }",
+                    "    let goal = stand_off_cell(v, foe, stand_off * 100);",
                     "    if goal != () { goto(goal); }",
-                    "    if !would_overheat(v) {",
-                    "        this.salvos = burst_cap;",
-                    "        fire(0, burst_cap);",
-                    "        trace(\"vanguard_salvo\");",
+                    "    let armed = 0;",
+                    "    for weapon in v.weapons {",
+                    "        if armed < min(burst_cap, slots()) && weapon.rounds > 0 && !would_overheat(v, weapon.id) {",
+                    "            arm(weapon.id, foe, v.odds_floor_permille, 15, 0, 0, max_range);",
+                    "            armed += 1;",
+                    "        }",
                     "    }",
+                    "    this.salvos = armed;",
+                    "    trace(\"vanguard_salvo\");",
                     "}",
                     "",
                     "fn think(v, c) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
                     "    let max_range = c.get(\"engage_range_m\");",
-                    "    let stand_off = c.get(\"stand_off_m\");",
-                    "    let burst_cap = c.get(\"burst_cap\");",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () && range_to(v, foe.id) <= max_range {",
+                    "    let foe = best_hostile(v, 1, 0, 0, health_permille(v), (), max_range * 100, (), ());",
+                    "    if foe != () {",
                     "        this.phase = \"engage\";",
-                    "        engage_foe(v, foe, stand_off, burst_cap);",
+                    "        this.engage_foe(v, foe, max_range, c.get(\"stand_off_m\"), c.get(\"burst_cap\"));",
                     "        return;",
                     "    }",
                     "    this.phase = \"hold\";",
@@ -2717,7 +2727,7 @@ namespace TacSim.UI
                 sectionsArr.Add(MakeSection(
                     "weapons",
                     "Fire Control",
-                    "weapons",
+                    "fire",
                     MakeSliderField("burst_cap", "Salvo Burst Cap", 2, "Maximum rounds fired per volley.", 3, 1, 1, "rds")));
             }
             else
@@ -2730,23 +2740,28 @@ namespace TacSim.UI
                 scriptSource = string.Join("\n", new[]
                 {
                     "fn pick_target(v, max_range) {",
-                    "    let foe = best_hostile(v);",
-                    "    if foe != () && range_to(v, foe.id) <= max_range {",
-                    "        return foe;",
-                    "    }",
-                    "    return ();",
+                    "    best_hostile(v, 1, 0, 0, health_permille(v), (), max_range * 100, (), ())",
                     "}",
                     "",
                     "fn think(v, c) {",
+                    "    if v.power != \"online\" {",
+                    "        if v.power == \"off\" { startup(); }",
+                    "        return;",
+                    "    }",
                     "    let max_range = c.get(\"engage_range_m\");",
                     "    let stand_off = c.get(\"stand_off_m\");",
                     "    let foe = pick_target(v, max_range);",
                     "    if foe != () {",
                     "        this.phase = \"engage\";",
-                    "        lock(foe.id);",
-                    "        let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "        if v.lock != foe { lock(foe); }",
+                    "        let goal = stand_off_cell(v, foe, stand_off * 100);",
                     "        if goal != () { goto(goal); }",
-                    "        if !would_overheat(v) { fire(0, 1); }",
+                    "        for weapon in v.weapons {",
+                    "            if weapon.rounds > 0 && !would_overheat(v, weapon.id) {",
+                    "                arm(weapon.id, foe, v.odds_floor_permille, 15, 0, 0, max_range);",
+                    "                break;",
+                    "            }",
+                    "        }",
                     "        trace(\"picket_fire\");",
                     "        return;",
                     "    }",

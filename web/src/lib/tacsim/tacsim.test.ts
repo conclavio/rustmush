@@ -5119,7 +5119,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("Wave 165: Rosalind NPC modal and Vehicle Bay offer 1-click Buy Mining License (+license/buy go) and Lease Surface Rig (+tv/lease go)", async () => {
+  it("Wave 165: Rosalind NPC modal and Vehicle Bay offer Buy Mining License (+license/buy go) and Lease Surface Rig (+tv/lease go)", async () => {
     let ws: FakeSocket | null = null;
     const app = new GameApp({
       url: "ws://test/ws",
@@ -5189,18 +5189,25 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const buyLic = screen.getByRole("button", { name: /Buy Mining License \(\+license\/buy go\)/i });
     const leaseRig = screen.getByRole("button", { name: /Lease Surface Rig \(\+tv\/lease go\)/i });
+    // Q-53-7: the first press asks the server for its price, the second pays it.
     await fireEvent.click(buyLic);
     await fireEvent.click(leaseRig);
-    expect(sent).toContain("+license/buy go");
-    expect(sent).toContain("+tv/lease go");
+    expect(sent).toEqual(["+license/buy", "+tv/lease"]);
+    expect(leaseRig.textContent).toContain("Confirm Lease of Surface Rig");
+    await fireEvent.click(leaseRig);
+    await fireEvent.click(buyLic);
+    await fireEvent.click(buyLic);
+    expect(sent.slice(2)).toEqual(["+tv/lease go", "+license/buy", "+license/buy go"]);
 
-    // 2. Vehicle Bay modal also surfaces 1-click Buy Mining License
+    // 2. Vehicle Bay modal also surfaces Buy Mining License
     sent.length = 0;
     app.tacsim.openModal("rig");
     await tick();
     const bayLic = screen.getByRole("button", { name: /^Buy Mining License$/i });
     await fireEvent.click(bayLic);
-    expect(sent).toContain("+license/buy go");
+    expect(sent).toEqual(["+license/buy"]);
+    await fireEvent.click(screen.getByRole("button", { name: /^Confirm Mining License$/i }));
+    expect(sent).toEqual(["+license/buy", "+license/buy go"]);
     deck.unmount();
   });
 

@@ -91,6 +91,8 @@ mod sheet;
 mod shipped_scale;
 #[path = "domain_arena/sight.rs"]
 mod sight;
+#[path = "domain_arena/studio_scripts.rs"]
+mod studio_scripts;
 #[path = "domain_arena/twin.rs"]
 mod twin;
 #[path = "domain_arena/weapons.rs"]

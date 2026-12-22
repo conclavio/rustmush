@@ -11,8 +11,10 @@
 > - **The web workbench has eight pills (D-34-1):** Stations & Storefronts, NPCs & Cast, Quests,
 >   Ships & Units, Looks & Dolls, Components & Goods, Corridor & Relays, and Workspace & PR.
 > - **The split between studios in the §1 table no longer holds.** The older studios still edit their
->   own files. The Content Studio now edits these as well: arenas, unit files and looks, mind scripts
->   with their envelopes and manifests, and the industry packs. Both clients also have a station layout
+>   own files. The Content Studio now edits these as well: arenas, unit files and looks, the
+>   stock minds, and the industry packs. A house or acceptance mind can be read there but not changed:
+>   its script, controls and manifest pin each other, so they are edited together as files (Q-53-24).
+>   Both clients also have a station layout
 >   editor for the neighborhood and region files, so spatial layout is no longer only for Room Drafts
 >   and hand edits.
 > - **Two ways to add new work (D-34-5).** The forms still add to an existing pack. The wizards make a
@@ -50,7 +52,8 @@
 >   The only lock is the one on the ID of an entry that the world already holds.
 > - **A quest has twelve kinds of objective, not eight (§3.2).** The four new ones are
 >   `market_purchase`, `market_sale`, `ship_refit` and `surface_mine`.
-> - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The web form still offers three.
+> - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The forms offer all four, and an
+>   assist draft may name each of them. A draft for an NPC who has hire terms leaves their duties alone.
 > - **The digest pins moved (D-34-6).** They are in `crates/tacsim/tests/domain_arena/content.rs`
 >   (`DIGESTS`), `domain_economy/stations.rs` and `domain_economy/sites.rs`.
 > - **The counts have grown.**

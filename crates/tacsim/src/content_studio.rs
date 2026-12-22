@@ -50,6 +50,7 @@ use crate::definitions::tools::{ToolDef, tool_digest};
 use crate::definitions::workshop::{
     WORKSHOP_TARIFF_JSON, WorkshopTariffDoc, workshop_tariff_digest,
 };
+use crate::detachment::crew::wages::{DUTIES, duty_word, parse_duty};
 use crate::pack::PackKind;
 use crate::{LoadedPack, TacsimStore};
 
@@ -1369,7 +1370,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
 
         // Map crew offers and passenger roles inside this pack
         let mut crew_npcs = BTreeSet::new();
-        let mut passenger_npcs = BTreeSet::new();
+        let mut passengers = BTreeMap::new();
         for entry in entries.values() {
             match entry.get("kind").and_then(Value::as_str) {
                 Some("crew_offer" | "crew_for_hire") => {
@@ -1382,12 +1383,10 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                     }
                 }
                 Some("passenger") => {
-                    if let Some(npc) = entry
-                        .get("def")
-                        .and_then(|d| d.get("npc"))
-                        .and_then(Value::as_str)
+                    if let Some(def) = entry.get("def")
+                        && let Some(npc) = def.get("npc").and_then(Value::as_str)
                     {
-                        passenger_npcs.insert(npc.to_string());
+                        passengers.insert(npc, def);
                     }
                 }
                 _ => {}
@@ -1402,7 +1401,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                     };
                     let role = if crew_npcs.contains(entry_id) {
                         "crew"
-                    } else if passenger_npcs.contains(entry_id) {
+                    } else if passengers.contains_key(entry_id.as_str()) {
                         "passenger"
                     } else {
                         "station"
@@ -1424,7 +1423,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                             .ok()
                             .and_then(|cid| l.entries().get(&cid))
                     });
-                    npcs.push(json!({
+                    let mut row = json!({
                         "pack_id": spec.id,
                         "entry_id": entry_id,
                         "name": def.get("name").and_then(Value::as_str).unwrap_or(entry_id),
@@ -1439,7 +1438,16 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                         "code_bound": !bindings.is_empty(),
                         "code_bindings": bindings,
                         "latched": latched_entry.is_some(),
-                    }));
+                    });
+                    // The studio offers a paid passage only on a traveler's authored route.
+                    if let Some(passenger) = passengers.get(entry_id.as_str()) {
+                        for port in ["origin", "destination"] {
+                            if let Some(venue) = passenger.get(port) {
+                                row[port] = venue.clone();
+                            }
+                        }
+                    }
+                    npcs.push(row);
                 }
                 Some("lore") => {
                     if let Some(def) = entry.get("def") {
@@ -4120,7 +4128,7 @@ pub fn build_content_assist_spec(snap: &ContentAssistSnapshot) -> mush_llm::Stru
          Valid stations and rooms:\n{stations}\n\
          Valid interfaces: {interfaces}\n\
          Valid command_refs: {command_refs}\n\
-         Valid crew duties: mining, recovery, combat\n\
+         Valid crew duties: {duties}\n\
          Caps: persona <= 8192 bytes, background <= 32768 bytes, speech_style <= 4096 bytes, \
          goals/knows/does_not_know <= 64 items (each <= 2048 bytes), fallback <= 32 lines.\n\
          Preserve any pinned fields provided in <pinned_context>.",
@@ -4130,6 +4138,7 @@ pub fn build_content_assist_spec(snap: &ContentAssistSnapshot) -> mush_llm::Stru
         stations = station_rooms.join("\n"),
         interfaces = interfaces.join(", "),
         command_refs = command_refs.join(", "),
+        duties = DUTIES.map(duty_word).join(", "),
     );
 
     let user = format!(
@@ -4341,7 +4350,7 @@ pub fn validate_and_clamp_assist_patch(
                 let mut valid_duties: Vec<Value> = arr
                     .iter()
                     .filter_map(Value::as_str)
-                    .filter(|d| matches!(*d, "mining" | "recovery" | "combat"))
+                    .filter(|d| parse_duty(d).is_some())
                     .map(|d| Value::String(d.to_string()))
                     .collect();
                 if valid_duties.is_empty() {
@@ -6119,6 +6128,72 @@ mod tests {
             );
             Ok(())
         })
+    }
+
+    #[test]
+    fn catalog_gives_each_shipped_traveler_the_authored_route()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let catalog = build_catalog_from_world(ctx.w);
+            let npcs = catalog
+                .get("npcs")
+                .and_then(Value::as_array)
+                .ok_or("catalog missing npcs array")?;
+            let travelers: Vec<Value> = npcs
+                .iter()
+                .filter(|n| n["role"] == "passenger" || n.get("origin").is_some())
+                .map(|n| json!([n["entry_id"], n["pack_id"], n["origin"], n["destination"]]))
+                .collect();
+            check_eq!(
+                travelers,
+                vec![
+                    json!([
+                        "npc.nadia_okafor_sato",
+                        "tacsim.passengers.ceres",
+                        "ceres",
+                        "stickney"
+                    ]),
+                    json!([
+                        "npc.leila_mensah_kovacs",
+                        "tacsim.passengers.stickney",
+                        "stickney",
+                        "ceres"
+                    ]),
+                ]
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn assist_keeps_every_duty_of_the_game() -> Result<(), Box<dyn std::error::Error>> {
+        let draft = |duties: Value| {
+            validate_and_clamp_assist_patch(
+                &json!({}),
+                "npc",
+                "full",
+                json!({ "name": "Ito", "profile": {}, "terms": { "duties": duties } }),
+            )
+        };
+        let all = json!(DUTIES.map(duty_word));
+        check_eq!(draft(all.clone())?["terms"]["duties"], all);
+        check_eq!(
+            draft(json!(["technician", "bogus_duty"]))?["terms"]["duties"],
+            json!(["technician"])
+        );
+        let spec = build_content_assist_spec(&ContentAssistSnapshot {
+            actor: None,
+            family: "npc".to_string(),
+            scope: "full".to_string(),
+            brief: "Rig technician".to_string(),
+            context: json!({}),
+            catalog: json!({}),
+        });
+        check!(
+            spec.system
+                .contains("Valid crew duties: mining, combat, recovery, technician\n")
+        );
+        Ok(())
     }
 
     #[test]

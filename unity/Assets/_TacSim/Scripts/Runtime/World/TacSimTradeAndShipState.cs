@@ -209,7 +209,7 @@ namespace TacSim.World
         // The server's own lines on a hull, each from its first word to its last (`tacsim/src/port/ship.rs`,
         // `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
         // A hull's name is as the Registry admits it (`port/coop.rs`, `name_shape_ok`).
-        private const string HullName = @"[A-Za-z][A-Za-z0-9 '.-]{0,31}";
+        private const string HullName = @"(?<hull>[A-Za-z][A-Za-z0-9 '.-]{0,31})";
         // A port's name, or a cluster's with its id: `Ceres Halo (ceres_halo)` (`voyage.rs`, `venue_name`).
         private const string Destination = @"[^.,;()]+(?: \([a-z0-9_.]+\))?";
         private const string Departs = @"(?:; departs \d\d:\d\d UTC \(in [^()]+\))?\.\r?$";
@@ -235,7 +235,16 @@ namespace TacSim.World
             RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
         /// <summary>Whether this is the server's own word that the hull stands at a port or on a pad.</summary>
-        public static bool IsHullAtPortLine(string line) => line != null && ShipAtPortRegex.IsMatch(line);
+        public static bool IsHullAtPortLine(string line, string ownHull = "") =>
+            line != null && IsOfHull(ShipAtPortRegex.Match(line), ownHull);
+
+        /// <summary>
+        /// Whether the line matched and names this hull. A player may own several, and `+ship` lists them all.
+        /// With no name known, any hull will do.
+        /// </summary>
+        private static bool IsOfHull(Match match, string ownHull) =>
+            match.Success && (string.IsNullOrEmpty(ownHull) ||
+                string.Equals(match.Groups["hull"].Value, ownHull, StringComparison.OrdinalIgnoreCase));
 
         private static readonly Regex OrbitalPingHeaderRegex = new Regex(
             @"^Prospecting\s+ping\s+in\s+(.+?)\s*\((Core|Frontier)\s+zone\):?$",
@@ -344,6 +353,8 @@ namespace TacSim.World
         public bool HasMarketBulletin => BulletinByGood.Count > 0;
         public List<string> SailingOrderLines { get; } = new List<string>();
         public List<string> SailingPlanMetaLines { get; } = new List<string>();
+        /// <summary>Whether the server has shown the plan, or its absence, since login.</summary>
+        public bool SailingPlanRead { get; private set; }
         public List<string> CoopStatementLines { get; } = new List<string>();
         public List<string> AccountStandingLines { get; } = new List<string>();
         public List<string> PilotConditionLines { get; } = new List<string>();
@@ -5754,6 +5765,7 @@ namespace TacSim.World
             BulletinCadence = "daily";
             SailingOrderLines.Clear();
             SailingPlanMetaLines.Clear();
+            SailingPlanRead = false;
             CoopStatementLines.Clear();
             AccountStandingLines.Clear();
             PilotConditionLines.Clear();
@@ -6869,7 +6881,7 @@ namespace TacSim.World
             }
 
             Match uwm = ShipUnderWayRegex.Match(line);
-            if (uwm.Success)
+            if (IsOfHull(uwm, ShipHullName))
             {
                 IsVoyageUnderWay = true;
                 IsVoyageDeparting = false;
@@ -6883,7 +6895,7 @@ namespace TacSim.World
                     : $"→ {VoyageDestination} (leg {VoyageLeg}/{VoyageTotalLegs}) · ETA {VoyageEtaIcDays}d (~{VoyageEtaUtc})";
                 mutated = true;
             }
-            else if (ClearanceGrantedUnderWayRegex.IsMatch(line))
+            else if (IsOfHull(ClearanceGrantedUnderWayRegex.Match(line), ShipHullName))
             {
                 Match cgm = ClearanceGrantedUnderWayRegex.Match(line);
                 IsVoyageUnderWay = true;
@@ -6897,7 +6909,7 @@ namespace TacSim.World
                 if (!followUpCommands.Contains("ui:refresh_trade"))
                     followUpCommands.Add("ui:refresh_trade");
             }
-            else if (ShipClearedRegex.IsMatch(line))
+            else if (IsOfHull(ShipClearedRegex.Match(line), ShipHullName))
             {
                 Match cm2 = ShipClearedRegex.Match(line);
                 if (cm2.Success)
@@ -6913,7 +6925,7 @@ namespace TacSim.World
                     mutated = true;
                 }
             }
-            else if (HasActiveVoyage && IsHullAtPortLine(line))
+            else if (HasActiveVoyage && IsHullAtPortLine(line, ShipHullName))
             {
                 if (line.IndexOf("settled", StringComparison.OrdinalIgnoreCase) < 0)
                 {
@@ -7032,6 +7044,8 @@ namespace TacSim.World
                     SailingOrderLines.Clear();
                     SailingPlanMetaLines.Clear();
                     SailingPlanMetaLines.Add(line);
+                    // The other header lists only what is left of the plan from one order on.
+                    if (line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0) SailingPlanRead = true;
                     consumedShipAndSailing = true;
                     mutated = true;
                 }
@@ -7067,6 +7081,7 @@ namespace TacSim.World
                 {
                     SailingOrderLines.Clear();
                     SailingPlanMetaLines.Clear();
+                    SailingPlanRead = true;
                     consumedShipAndSailing = true;
                     mutated = true;
                 }

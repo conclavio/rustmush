@@ -304,7 +304,6 @@
       "asymmetricPairCount": 0,
       "arbitrageCount": 1,
       "fullHoldProfitCr": 3000,
-      "bestLegUnitsLoaded": 30,
       "routeDaysMin": 5,
       "routeDaysMax": 7
     }
@@ -1118,78 +1117,6 @@
       }
     ]
   },
-  "corridorVoyageSensitivity": {
-    "doc": {
-      "entries": {
-        "ceres_port": {
-          "kind": "port",
-          "def": {
-            "venue": "Ceres",
-            "location": "ceres_freeport",
-            "vendors": [
-              {
-                "org": "ceres_ex",
-                "stock": [
-                  {
-                    "good": "metals",
-                    "qty": 200
-                  }
-                ],
-                "asks": [
-                  {
-                    "good": "metals",
-                    "price_major": 100
-                  }
-                ],
-                "bids": []
-              }
-            ]
-          }
-        },
-        "stickney_port": {
-          "kind": "port",
-          "def": {
-            "venue": "Stickney",
-            "location": "stickney_yards",
-            "vendors": [
-              {
-                "org": "stickney_ex",
-                "stock": [],
-                "asks": [],
-                "bids": [
-                  {
-                    "good": "metals",
-                    "price_major": 200,
-                    "intake": 90
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        "route_c_s": {
-          "kind": "route",
-          "def": {
-            "from": "ceres_freeport",
-            "to": "stickney_yards",
-            "duration_days": 4
-          }
-        }
-      }
-    },
-    "holdFillPct": 60,
-    "fuelCostMultiplier": 1.5,
-    "expected": {
-      "unitsLoaded": 60,
-      "operatingCostCr": 4800,
-      "netProfitCr": 1200,
-      "capitalRequiredCr": 6000,
-      "roiPct": 20,
-      "breakEvenFillPct": 48,
-      "afterUpsertLegCount": 2,
-      "afterUpsertProfitableCount": 1
-    }
-  },
   "lookDollStampsAndSymmetry": {
     "stamps": [
       {
@@ -1406,36 +1333,6 @@
         "budget": 4788,
         "tier": "extreme"
       }
-    ],
-    "provingFormations": [
-      {
-        "id": "line_abreast",
-        "mode": "skirmish",
-        "redCount": 6,
-        "blueCount": 6,
-        "engagementDistanceM": 490
-      },
-      {
-        "id": "echelon_flank",
-        "mode": "skirmish",
-        "redCount": 6,
-        "blueCount": 6,
-        "engagementDistanceM": 580
-      },
-      {
-        "id": "ridge_hold",
-        "mode": "hold",
-        "redCount": 6,
-        "blueCount": 6,
-        "engagementDistanceM": 560
-      },
-      {
-        "id": "close_brawl",
-        "mode": "skirmish",
-        "redCount": 6,
-        "blueCount": 6,
-        "engagementDistanceM": 260
-      }
     ]
   },
   "outerBodiesPresetsAndMatrix": {
@@ -1568,46 +1465,29 @@
       },
       {
         "kind": "flanker",
-        "ops": 474,
+        "ops": 1177,
         "recommendedClass": "I",
-        "apis": 10,
-        "memKeys": 1,
-        "cardParams": 2
+        "apis": 12,
+        "memKeys": 0,
+        "cardParams": 6
       },
       {
         "kind": "heavy_anchor",
-        "ops": 438,
+        "ops": 997,
         "recommendedClass": "I",
-        "apis": 10,
-        "memKeys": 1,
-        "cardParams": 2
+        "apis": 11,
+        "memKeys": 0,
+        "cardParams": 5
       },
       {
         "kind": "brawler_kiter",
-        "ops": 523,
+        "ops": 1254,
         "recommendedClass": "I",
-        "apis": 11,
-        "memKeys": 1,
-        "cardParams": 2
+        "apis": 14,
+        "memKeys": 0,
+        "cardParams": 5
       }
-    ],
-    "postures": {
-      "aggressive": {
-        "stand_off_m": 800,
-        "doctrine_mode": "assault",
-        "emcon_auto": true
-      },
-      "balanced": {
-        "stand_off_m": 600,
-        "doctrine_mode": "screen",
-        "emcon_auto": true
-      },
-      "defensive": {
-        "stand_off_m": 400,
-        "doctrine_mode": "hold",
-        "emcon_auto": false
-      }
-    }
+    ]
   },
   "storefrontPresetsAndSolvency": {
     "presets": [
@@ -2457,32 +2337,13 @@
         "scaleClass3": 4
       }
     ],
-    "conductPresets": [
-      {
-        "id": "standard_convoy",
-        "escortCount": 6,
-        "transitCount": 6,
-        "seedCount": 5,
-        "maximumS": 120,
-        "conductScore": 100
-      },
-      {
-        "id": "heavy_escort",
-        "escortCount": 7,
-        "transitCount": 6,
-        "seedCount": 5,
-        "maximumS": 180,
-        "conductScore": 100
-      },
-      {
-        "id": "contested_corridor",
-        "escortCount": 8,
-        "transitCount": 8,
-        "seedCount": 7,
-        "maximumS": 240,
-        "conductScore": 100
-      }
-    ]
+    "standardConvoy": {
+      "escortCount": 6,
+      "transitCount": 6,
+      "seedCount": 5,
+      "maximumS": 120,
+      "conductScore": 100
+    }
   },
   "picketEngagementAndManifestClassPresets": {
     "picketPresets": [
@@ -2539,33 +2400,7 @@
       "timeToLaserS": -1,
       "timeToPdS": -1,
       "verdict": "no_intercept"
-    },
-    "manifestClassPresets": [
-      {
-        "id": "class_1_doctrine",
-        "declaredClass": "I",
-        "opsCeiling": 1500,
-        "functionCount": 2,
-        "memoryKeyCount": 2,
-        "profileCount": 2
-      },
-      {
-        "id": "class_2_line",
-        "declaredClass": "II",
-        "opsCeiling": 3000,
-        "functionCount": 4,
-        "memoryKeyCount": 4,
-        "profileCount": 3
-      },
-      {
-        "id": "class_3_command",
-        "declaredClass": "III",
-        "opsCeiling": 4500,
-        "functionCount": 6,
-        "memoryKeyCount": 6,
-        "profileCount": 4
-      }
-    ]
+    }
   },
   "unitRangeSweepAndArmorProfiles": {
     "armorProfiles": [
@@ -2834,38 +2669,6 @@
       "campaignHealthScore": 100,
       "criticalPathMinutes": 21,
       "effectiveCampaignMinutes": 21
-    }
-  },
-  "corridorMultiHopTradeLoops": {
-    "beforeSeed": {
-      "roundTripCount": 1,
-      "triangularLoopCount": 1,
-      "deadheadCount": 1,
-      "twoWayBalanceScore": 80,
-      "bestLoopKind": "round_trip",
-      "bestLoopPorts": [
-        "ceres_port",
-        "mars_port"
-      ],
-      "bestLoopTotalDays": 8,
-      "bestLoopTotalNetCr": 11600,
-      "bestLoopNetPerDayCr": 1450,
-      "bestLoopRiskAdjPerDayCr": 1250,
-      "bestLoopPeakCapitalCr": 30000,
-      "triangularTotalDays": 12,
-      "triangularTotalNetCr": 16400,
-      "triangularNetPerDayCr": 1367,
-      "triangularRiskAdjPerDayCr": 1102,
-      "deadheadBuyPort": "ceres_port",
-      "deadheadSellPort": "vesta_port",
-      "deadheadRoundTripNetCr": 1600,
-      "deadheadNetPerDayCr": 200
-    },
-    "afterSeed": {
-      "roundTripCount": 2,
-      "triangularLoopCount": 1,
-      "deadheadCount": 0,
-      "twoWayBalanceScore": 100
     }
   },
   "arenaMatchFairnessAndContestation": {
@@ -3243,8 +3046,8 @@
       "endToEndCrPerHour": 66.7
     }
   },
-  "raiderCampaignEscalationAndTuner": {
-    "beforeTune": {
+  "raiderCampaignEscalation": {
+    "together": {
       "waveCount": 3,
       "minBudgetScore": 806,
       "maxBudgetScore": 3024,
@@ -3267,38 +3070,17 @@
         "INVERTED_THREAT_GATE"
       ]
     },
-    "afterTune": {
-      "tunedPartyCount": 3,
-      "secondTuneCount": 0,
-      "maxStepRatio": 2.1,
-      "invertedGateCount": 0,
-      "spikeCount": 0,
-      "cooldownWarningCount": 0,
-      "duplicateGateCount": 0,
-      "campaignCurveScore": 100,
-      "curveGrade": "A",
+    "apart": {
+      "maxStepRatio": 3.75,
+      "campaignCurveScore": 80,
       "orderedWaveIds": [
         "raider_scout",
-        "raider_mid",
-        "raider_heavy"
+        "raider_heavy",
+        "raider_mid"
       ],
-      "scoutGate": [
-        2,
-        600,
-        28800,
-        2
-      ],
-      "midGate": [
-        3,
-        1200,
-        36000,
-        3
-      ],
-      "heavyGate": [
-        4,
-        1800,
-        43200,
-        4
+      "findingCodes": [
+        "COOLDOWN_STARVATION",
+        "DIFFICULTY_SPIKE"
       ]
     }
   },
@@ -4940,47 +4722,36 @@
         "s_type",
         "m_type"
       ],
-      "schemaErrorCount": 8,
+      "schemaErrorCount": 12,
       "schemaWarningCount": 5,
       "coverageGapCount": 10,
-      "totalErrorCount": 8,
+      "totalErrorCount": 12,
       "totalWarningCount": 15,
-      "autoFixableCount": 23,
+      "autoFixableCount": 12,
       "readinessScore": 0,
       "readinessGrade": "F",
       "readyForRelease": false
     },
     "afterHeal": {
       "repairedParents": 2,
-      "repairedOrbitsAndPeriods": 3,
-      "repairedElements": 1,
-      "repairedMetadata": 7,
-      "synthesizedPresets": 2,
-      "filledCoverageGaps": 1,
-      "totalChanges": 16,
-      "bodyCountAfter": 5,
-      "planetCountAfter": 1,
+      "repairedOrbitsAndPeriods": 6,
+      "repairedElements": 2,
+      "repairedMetadata": 2,
+      "totalChanges": 12,
+      "bodyCountAfter": 3,
+      "planetCountAfter": 0,
       "moonCountAfter": 2,
-      "clusterCountAfter": 2,
-      "coreClusterCountAfter": 1,
-      "frontierClusterCountAfter": 1,
-      "coveredOreFamiliesAfter": [
-        "ice_ore",
-        "carbon_ore",
-        "metal_ore",
-        "strategic_ore"
-      ],
-      "coveredSpectralClassesAfter": [
-        "c_type",
-        "s_type",
-        "m_type"
-      ],
+      "clusterCountAfter": 1,
+      "coreClusterCountAfter": 0,
+      "frontierClusterCountAfter": 0,
+      "coveredOreFamiliesAfter": [],
+      "coveredSpectralClassesAfter": [],
       "totalErrorCountAfter": 0,
-      "totalWarningCountAfter": 0,
+      "totalWarningCountAfter": 15,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "readinessGradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 0,
+      "readinessGradeAfter": "F",
+      "readyForReleaseAfter": false,
       "brokenClusterOrbitAfter": 3.2,
       "brokenClusterPeriodAfter": 2090.847,
       "rogueMoonParentAfter": "jupiter",
@@ -5132,29 +4903,25 @@
       "itemCount": 2,
       "auditErrorCount": 6,
       "auditWarningCount": 1,
-      "campaignCurveScore": 78,
-      "totalErrors": 7,
+      "campaignCurveScore": 100,
+      "totalErrors": 6,
       "totalWarnings": 1,
-      "autoFixableCount": 8,
+      "autoFixableCount": 3,
       "readinessScore": 0,
       "grade": "F",
       "readyForRelease": false
     },
     "raidersAfter": {
       "changed": true,
-      "repairedSchemaFields": 7,
-      "tunedCampaignParties": 2,
-      "synthesizedItems": 0,
-      "alignedVectorsAndDigests": 0,
-      "totalActions": 9,
+      "totalActions": 3,
       "itemCountAfter": 2,
       "campaignCurveScoreAfter": 100,
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "totalErrorsAfter": 3,
+      "totalWarningsAfter": 1,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 45,
+      "gradeAfter": "D",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     },
     "provingBefore": {
@@ -5166,34 +4933,31 @@
       "missingModes": [
         "hold"
       ],
-      "auditErrorCount": 4,
+      "auditErrorCount": 5,
       "auditWarningCount": 0,
-      "totalErrors": 5,
+      "totalErrors": 6,
       "totalWarnings": 1,
-      "autoFixableCount": 6,
-      "readinessScore": 8,
+      "autoFixableCount": 7,
+      "readinessScore": 0,
       "grade": "F",
       "readyForRelease": false
     },
     "provingAfter": {
       "changed": true,
-      "repairedSchemaFields": 5,
-      "tunedCampaignParties": 0,
-      "synthesizedItems": 1,
-      "alignedVectorsAndDigests": 0,
-      "totalActions": 6,
-      "itemCountAfter": 2,
+      "totalActions": 7,
+      "itemCountAfter": 1,
       "coveredModesAfter": [
-        "skirmish",
+        "skirmish"
+      ],
+      "missingModesAfter": [
         "hold"
       ],
-      "missingModesAfter": [],
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "totalErrorsAfter": 2,
+      "totalWarningsAfter": 1,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 60,
+      "gradeAfter": "C",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     },
     "picketBefore": {
@@ -5204,26 +4968,22 @@
       "auditWarningCount": 1,
       "totalErrors": 3,
       "totalWarnings": 2,
-      "autoFixableCount": 5,
+      "autoFixableCount": 1,
       "readinessScore": 34,
       "grade": "F",
       "readyForRelease": false
     },
     "picketAfter": {
       "changed": true,
-      "repairedSchemaFields": 1,
-      "tunedCampaignParties": 0,
-      "synthesizedItems": 1,
-      "alignedVectorsAndDigests": 2,
-      "totalActions": 4,
+      "totalActions": 1,
       "itemCountAfter": 2,
-      "picketEngagementVerdictAfter": "point_blank_merge",
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "picketEngagementVerdictAfter": "laser_brawl",
+      "totalErrorsAfter": 2,
+      "totalWarningsAfter": 2,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 50,
+      "gradeAfter": "D",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     }
   },
@@ -5241,19 +5001,14 @@
     },
     "scriptAfter": {
       "changed": true,
-      "repairedSchemaFields": 1,
-      "repairedPresetValues": 0,
-      "prunedOrTrimmedItems": 2,
-      "synthesizedItems": 1,
-      "syncedTriadFields": 0,
-      "totalActions": 4,
-      "itemCountAfter": 1,
+      "totalActions": 2,
+      "itemCountAfter": 3,
       "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "totalWarningsAfter": 2,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 84,
+      "gradeAfter": "B",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     },
     "envelopeBefore": {
@@ -5263,58 +5018,22 @@
       "presetCount": 2,
       "totalErrors": 14,
       "totalWarnings": 1,
-      "autoFixableCount": 15,
-      "manualActionCount": 0,
+      "autoFixableCount": 0,
+      "manualActionCount": 15,
       "readinessScore": 0,
       "grade": "F",
       "readyForRelease": false
-    },
-    "envelopeAfter": {
-      "changed": true,
-      "repairedSchemaFields": 4,
-      "repairedPresetValues": 9,
-      "prunedOrTrimmedItems": 0,
-      "synthesizedItems": 1,
-      "syncedTriadFields": 0,
-      "totalActions": 14,
-      "declaredClassAfter": "II",
-      "itemCountAfter": 3,
-      "presetCountAfter": 1,
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
-      "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
-      "secondRunChanged": false
     },
     "manifestBefore": {
       "suiteKind": "mind_manifest",
       "declaredClass": "IV",
       "totalErrors": 9,
       "totalWarnings": 5,
-      "autoFixableCount": 14,
-      "manualActionCount": 0,
+      "autoFixableCount": 0,
+      "manualActionCount": 14,
       "readinessScore": 0,
       "grade": "F",
       "readyForRelease": false
-    },
-    "manifestAfter": {
-      "changed": true,
-      "repairedSchemaFields": 7,
-      "repairedPresetValues": 0,
-      "prunedOrTrimmedItems": 1,
-      "synthesizedItems": 0,
-      "syncedTriadFields": 7,
-      "totalActions": 15,
-      "declaredClassAfter": "II",
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
-      "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
-      "secondRunChanged": false
     }
   },
   "arenaReadinessAndFullHealer": {
@@ -5543,30 +5262,26 @@
       "suiteKind": "relay_service",
       "itemCount": 2,
       "baselineCongested": true,
-      "totalErrors": 6,
-      "totalWarnings": 5,
-      "autoFixableCount": 11,
+      "totalErrors": 7,
+      "totalWarnings": 4,
+      "autoFixableCount": 7,
       "readinessScore": 0,
       "grade": "F",
       "readyForRelease": false
     },
     "relayAfter": {
       "changed": true,
-      "repairedPolicyAndSchemaCount": 9,
-      "reboundCatalogRefsCount": 1,
-      "capacityAndRoleFixesCount": 1,
-      "metadataAndConcessionFixesCount": 3,
-      "totalActions": 14,
-      "itemCountAfter": 1,
-      "burstUnitsAfter": 100,
-      "baselineUtilizationPctAfter": 100,
-      "baselineCongestedAfter": false,
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "totalActions": 7,
+      "itemCountAfter": 2,
+      "burstUnitsAfter": 8,
+      "baselineUtilizationPctAfter": 1250,
+      "baselineCongestedAfter": true,
+      "totalErrorsAfter": 3,
+      "totalWarningsAfter": 3,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 37,
+      "gradeAfter": "F",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     },
     "conductBefore": {
@@ -5574,29 +5289,25 @@
       "itemCount": 0,
       "escortCaseCount": 0,
       "transitCaseCount": 0,
-      "totalErrors": 8,
-      "totalWarnings": 2,
-      "autoFixableCount": 10,
+      "totalErrors": 13,
+      "totalWarnings": 0,
+      "autoFixableCount": 9,
       "readinessScore": 0,
       "grade": "F",
       "readyForRelease": false
     },
     "conductAfter": {
       "changed": true,
-      "repairedPolicyAndSchemaCount": 7,
-      "reboundCatalogRefsCount": 3,
-      "capacityAndRoleFixesCount": 1,
-      "metadataAndConcessionFixesCount": 3,
-      "totalActions": 14,
+      "totalActions": 9,
       "itemCountAfter": 8,
       "escortCaseCountAfter": 6,
       "transitCaseCountAfter": 6,
-      "totalErrorsAfter": 0,
+      "totalErrorsAfter": 4,
       "totalWarningsAfter": 0,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 40,
+      "gradeAfter": "F",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     }
   },
@@ -5737,12 +5448,12 @@
       "passingFiles": 0,
       "blockedFiles": 4,
       "healableFiles": 4,
-      "totalErrors": 15,
-      "totalWarnings": 6,
-      "totalAutoFixable": 21,
+      "totalErrors": 17,
+      "totalWarnings": 4,
+      "totalAutoFixable": 19,
       "lowestScore": 13,
-      "averageScore": 43,
-      "overallScore": 34,
+      "averageScore": 39,
+      "overallScore": 31,
       "overallGrade": "F",
       "readyForRelease": false,
       "worstFileId": "tacsim.goods.table",
@@ -5757,11 +5468,11 @@
     "after": {
       "healed": true,
       "healedFilesCount": 4,
-      "totalActions": 26,
-      "scoreBefore": 34,
-      "scoreAfter": 100,
+      "totalActions": 21,
+      "scoreBefore": 31,
+      "scoreAfter": 80,
       "gradeBefore": "F",
-      "gradeAfter": "A",
+      "gradeAfter": "B",
       "healedIds": [
         "neighborhood.broken_hub",
         "tacsim.goods.table",
@@ -5772,16 +5483,16 @@
         8,
         5,
         3,
-        10
+        5
       ],
-      "passingFilesAfter": 4,
-      "blockedFilesAfter": 0,
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "passingFilesAfter": 3,
+      "blockedFilesAfter": 1,
+      "totalErrorsAfter": 2,
+      "totalWarningsAfter": 2,
       "totalAutoFixableAfter": 0,
-      "overallScoreAfter": 100,
-      "overallGradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "overallScoreAfter": 80,
+      "overallGradeAfter": "B",
+      "readyForReleaseAfter": false,
       "secondRunHealed": false
     }
   },
@@ -5852,10 +5563,10 @@
       "auditedFiles": 5,
       "blockedFiles": 5,
       "passingFiles": 0,
-      "healableFiles": 5,
+      "healableFiles": 4,
       "totalErrors": 11,
       "totalWarnings": 6,
-      "totalAutoFixable": 17,
+      "totalAutoFixable": 14,
       "overallScore": 27,
       "overallGrade": "F",
       "readyForRelease": false,
@@ -5869,33 +5580,31 @@
     },
     "after": {
       "healed": true,
-      "healedFilesCount": 5,
-      "totalActions": 29,
+      "healedFilesCount": 4,
+      "totalActions": 26,
       "scoreBefore": 27,
-      "scoreAfter": 100,
+      "scoreAfter": 78,
       "gradeBefore": "F",
-      "gradeAfter": "A",
+      "gradeAfter": "B",
       "healedIds": [
         "tacsim.hardware.broken",
-        "tacsim.mind.broken_manifest",
         "tacsim.resources.broken",
         "tacsim.tool.broken_drill",
         "tacsim.unit.broken_tank"
       ],
       "perFileActions": [
         7,
-        3,
         2,
         3,
         14
       ],
-      "blockedFilesAfter": 0,
-      "passingFilesAfter": 5,
-      "totalErrorsAfter": 0,
+      "blockedFilesAfter": 1,
+      "passingFilesAfter": 4,
+      "totalErrorsAfter": 3,
       "totalWarningsAfter": 0,
-      "overallScoreAfter": 100,
-      "overallGradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "overallScoreAfter": 78,
+      "overallGradeAfter": "B",
+      "readyForReleaseAfter": false,
       "secondRunHealed": false
     }
   },
@@ -5982,18 +5691,16 @@
     },
     "pipeline": {
       "changed": true,
-      "qualityActionsCount": 12,
+      "qualityActionsCount": 9,
       "prepActionsCount": 4,
-      "totalActions": 16,
+      "totalActions": 13,
       "finalFileCount": 4,
       "healedFileIds": [
         "tacsim.cast.ceres_latched",
-        "tacsim.mind.new_manifest",
         "tacsim.tool.regressed_drill"
       ],
       "updatedDocIds": [
         "tacsim.cast.ceres_latched",
-        "tacsim.mind.new_manifest",
         "tacsim.quests.dependent",
         "tacsim.tool.regressed_drill"
       ],
@@ -6006,14 +5713,14 @@
       "bumpedVersionCount": 1,
       "pinsSyncedCount": 1,
       "qualityScoreBefore": 68,
-      "qualityScoreAfter": 100,
+      "qualityScoreAfter": 77,
       "qualityGradeBefore": "C",
-      "qualityGradeAfter": "A",
+      "qualityGradeAfter": "B",
       "prepScoreBefore": 56,
       "prepScoreAfter": 100,
       "regressionsBefore": 2,
       "regressionsAfter": 0,
-      "readyForPr": true,
+      "readyForPr": false,
       "suggestedTitle": "feat(content): update drill_regressed and 3 other files",
       "suggestedBranchSlug": "drill-regressed-component-cast",
       "hasQualitySectionInBody": true,
@@ -14121,383 +13828,6 @@
       "markdownMatrix": "### Catalog Look & Sprite Coverage Matrix (Grade F · 6%)\n- **Ground Unit Coverage**: 1/3 (33%) · **Conflicts**: 1\n- **Looks**: 2 total (1 dolls · 1 sprites · 1 baked models)\n\n| Uncovered Unit | Suggested Slug | Short | Archetype | Doll View |\n| :--- | :--- | :---: | :---: | :---: |\n| `tacsim.unit.biped_mk1` | `biped_mk1` | `BIP` | walker | upright |\n| `tacsim.unit.recon_drone` | `recon_drone` | `REC` | drone | top |"
     }
   },
-  "fleetTradeAssignmentMatrix": {
-    "goods": [
-      {
-        "id": "iron_ore",
-        "label": "Iron Ore",
-        "stowage": "stow.ore",
-        "measures": {
-          "si.mass_kg": 1000,
-          "si.volume_l": 1000
-        }
-      },
-      {
-        "id": "luxury_chips",
-        "label": "Luxury Chips",
-        "stowage": "stow.bulk",
-        "measures": {
-          "si.mass_kg": 1000,
-          "si.volume_l": 1000
-        }
-      },
-      {
-        "id": "grain_bulk",
-        "label": "Grain Bulk",
-        "stowage": "stow.bulk",
-        "measures": {
-          "si.mass_kg": 1000,
-          "si.volume_l": 1000
-        }
-      }
-    ],
-    "diverseDoc": {
-      "manifest": {
-        "id": "tacsim.lane.diverse_convoy",
-        "version": 1
-      },
-      "entries": {
-        "ceres_port": {
-          "kind": "port",
-          "def": {
-            "venue": "Ceres Freeport",
-            "location": "ceres",
-            "vendors": [
-              {
-                "asks": [
-                  {
-                    "good": "iron_ore",
-                    "price_major": 100
-                  },
-                  {
-                    "good": "luxury_chips",
-                    "price_major": 400
-                  },
-                  {
-                    "good": "grain_bulk",
-                    "price_major": 50
-                  }
-                ],
-                "stock": [
-                  {
-                    "good": "iron_ore",
-                    "qty": 200
-                  },
-                  {
-                    "good": "luxury_chips",
-                    "qty": 200
-                  },
-                  {
-                    "good": "grain_bulk",
-                    "qty": 200
-                  }
-                ],
-                "bids": [
-                  {
-                    "good": "luxury_chips",
-                    "price_major": 350,
-                    "intake": 100
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        "mars_port": {
-          "kind": "port",
-          "def": {
-            "venue": "Mars Orbital",
-            "location": "mars",
-            "vendors": [
-              {
-                "asks": [
-                  {
-                    "good": "luxury_chips",
-                    "price_major": 500
-                  }
-                ],
-                "stock": [
-                  {
-                    "good": "luxury_chips",
-                    "qty": 100
-                  }
-                ],
-                "bids": [
-                  {
-                    "good": "iron_ore",
-                    "price_major": 240,
-                    "intake": 200
-                  },
-                  {
-                    "good": "luxury_chips",
-                    "price_major": 720,
-                    "intake": 200
-                  },
-                  {
-                    "good": "grain_bulk",
-                    "price_major": 95,
-                    "intake": 200
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        "route.cm": {
-          "kind": "route",
-          "def": {
-            "from": "ceres",
-            "to": "mars",
-            "duration_days": 4,
-            "hazard": 2
-          }
-        },
-        "route.mc": {
-          "kind": "route",
-          "def": {
-            "from": "mars",
-            "to": "ceres",
-            "duration_days": 4,
-            "hazard": 2
-          }
-        }
-      }
-    },
-    "narrowDoc": {
-      "manifest": {
-        "id": "tacsim.lane.narrow_convoy",
-        "version": 1
-      },
-      "entries": {
-        "ceres_port": {
-          "kind": "port",
-          "def": {
-            "venue": "Ceres Freeport",
-            "location": "ceres",
-            "vendors": [
-              {
-                "asks": [
-                  {
-                    "good": "luxury_chips",
-                    "price_major": 400
-                  }
-                ],
-                "stock": [
-                  {
-                    "good": "luxury_chips",
-                    "qty": 200
-                  }
-                ],
-                "bids": []
-              }
-            ]
-          }
-        },
-        "mars_port": {
-          "kind": "port",
-          "def": {
-            "venue": "Mars Orbital",
-            "location": "mars",
-            "vendors": [
-              {
-                "asks": [],
-                "stock": [],
-                "bids": [
-                  {
-                    "good": "luxury_chips",
-                    "price_major": 720,
-                    "intake": 200
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        "route.cm": {
-          "kind": "route",
-          "def": {
-            "from": "ceres",
-            "to": "mars",
-            "duration_days": 4,
-            "hazard": 2
-          }
-        }
-      }
-    },
-    "expectedDiverse": {
-      "holdFillPct": 100,
-      "fuelCostMultiplier": 1,
-      "totalAssignedLegs": 3,
-      "activeHullCount": 3,
-      "obsoleteHullIds": [],
-      "dominantHullId": "corvette",
-      "dominantHullSharePct": 33,
-      "combinedConvoyDailyNetCr": 24548,
-      "hullDiversityScore": 100,
-      "grade": "A",
-      "hullRows": [
-        {
-          "hullId": "dray",
-          "hullLabel": "Dray Freighter (100t)",
-          "profitableLegCount": 3,
-          "incompatibleLegCount": 1,
-          "medianNetPerDayCr": 2700,
-          "bestLegGoodId": "luxury_chips",
-          "bestLegBuyPortId": "ceres_port",
-          "bestLegSellPortId": "mars_port",
-          "bestLegNetPerDayCr": 7200,
-          "bestLegRiskAdjPerDayCr": 5538,
-          "bestLoopNetPerDayCr": 0,
-          "wonLegCount": 1,
-          "obsolete": false
-        },
-        {
-          "hullId": "dray_p",
-          "hullLabel": "Dray-P Fast Trader (86t)",
-          "profitableLegCount": 3,
-          "incompatibleLegCount": 0,
-          "medianNetPerDayCr": 3381,
-          "bestLegGoodId": "luxury_chips",
-          "bestLegBuyPortId": "ceres_port",
-          "bestLegSellPortId": "mars_port",
-          "bestLegNetPerDayCr": 9335,
-          "bestLegRiskAdjPerDayCr": 7181,
-          "bestLoopNetPerDayCr": 0,
-          "wonLegCount": 1,
-          "obsolete": false
-        },
-        {
-          "hullId": "corvette",
-          "hullLabel": "Corvette Armed Runner (100t)",
-          "profitableLegCount": 3,
-          "incompatibleLegCount": 1,
-          "medianNetPerDayCr": 5378,
-          "bestLegGoodId": "luxury_chips",
-          "bestLegBuyPortId": "ceres_port",
-          "bestLegSellPortId": "mars_port",
-          "bestLegNetPerDayCr": 15378,
-          "bestLegRiskAdjPerDayCr": 11829,
-          "bestLoopNetPerDayCr": 0,
-          "wonLegCount": 1,
-          "obsolete": false
-        }
-      ],
-      "assignments": [
-        {
-          "goodId": "luxury_chips",
-          "goodLabel": "Luxury Chips",
-          "buyPortId": "ceres_port",
-          "sellPortId": "mars_port",
-          "recommendedHullId": "corvette",
-          "bestRiskAdjPerDayCr": 11829,
-          "bestNetPerDayCr": 15378,
-          "runnerUpHullId": "dray_p",
-          "advantagePct": 65
-        },
-        {
-          "goodId": "iron_ore",
-          "goodLabel": "Iron Ore",
-          "buyPortId": "ceres_port",
-          "sellPortId": "mars_port",
-          "recommendedHullId": "dray_p",
-          "bestRiskAdjPerDayCr": 2601,
-          "bestNetPerDayCr": 3381,
-          "runnerUpHullId": "",
-          "advantagePct": 100
-        },
-        {
-          "goodId": "grain_bulk",
-          "goodLabel": "Grain Bulk",
-          "buyPortId": "ceres_port",
-          "sellPortId": "mars_port",
-          "recommendedHullId": "dray",
-          "bestRiskAdjPerDayCr": 250,
-          "bestNetPerDayCr": 325,
-          "runnerUpHullId": "dray_p",
-          "advantagePct": 37
-        }
-      ],
-      "summary": "Fleet Hull Mix Grade A (100%) · 3/3 active hulls · 3 leg(s) · Combined 24548 cr/d · Top: corvette (33%)",
-      "markdownMatrix": "### Multi-Hull Fleet Convoy Profitability Matrix (Grade A · 100%)\n- **Active Hulls**: 3/3 · **Assigned Legs**: 3 · **Combined Convoy**: 24548 cr/d\n- **Dominant Hull**: corvette (33%) · **Obsolete**: none\n\n| Hull | Won Legs | Profitable | Median cr/d | Best Risk-Adj cr/d | Best Loop cr/d | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `dray` | 1 | 3 | 2700 | 5538 | 0 | active |\n| `dray_p` | 1 | 3 | 3381 | 7181 | 0 | active |\n| `corvette` | 1 | 3 | 5378 | 11829 | 0 | active |"
-    },
-    "expectedNarrow": {
-      "holdFillPct": 80,
-      "fuelCostMultiplier": 1.25,
-      "totalAssignedLegs": 1,
-      "activeHullCount": 1,
-      "obsoleteHullIds": [
-        "dray",
-        "dray_p"
-      ],
-      "dominantHullId": "corvette",
-      "dominantHullSharePct": 100,
-      "combinedConvoyDailyNetCr": 18022,
-      "hullDiversityScore": 23,
-      "grade": "F",
-      "hullRows": [
-        {
-          "hullId": "dray",
-          "hullLabel": "Dray Freighter (100t)",
-          "profitableLegCount": 1,
-          "incompatibleLegCount": 0,
-          "medianNetPerDayCr": 5400,
-          "bestLegGoodId": "luxury_chips",
-          "bestLegBuyPortId": "ceres_port",
-          "bestLegSellPortId": "mars_port",
-          "bestLegNetPerDayCr": 5400,
-          "bestLegRiskAdjPerDayCr": 4154,
-          "bestLoopNetPerDayCr": 0,
-          "wonLegCount": 0,
-          "obsolete": true
-        },
-        {
-          "hullId": "dray_p",
-          "hullLabel": "Dray-P Fast Trader (86t)",
-          "profitableLegCount": 1,
-          "incompatibleLegCount": 0,
-          "medianNetPerDayCr": 6807,
-          "bestLegGoodId": "luxury_chips",
-          "bestLegBuyPortId": "ceres_port",
-          "bestLegSellPortId": "mars_port",
-          "bestLegNetPerDayCr": 6807,
-          "bestLegRiskAdjPerDayCr": 5236,
-          "bestLoopNetPerDayCr": 0,
-          "wonLegCount": 0,
-          "obsolete": true
-        },
-        {
-          "hullId": "corvette",
-          "hullLabel": "Corvette Armed Runner (100t)",
-          "profitableLegCount": 1,
-          "incompatibleLegCount": 0,
-          "medianNetPerDayCr": 11222,
-          "bestLegGoodId": "luxury_chips",
-          "bestLegBuyPortId": "ceres_port",
-          "bestLegSellPortId": "mars_port",
-          "bestLegNetPerDayCr": 11222,
-          "bestLegRiskAdjPerDayCr": 8632,
-          "bestLoopNetPerDayCr": 0,
-          "wonLegCount": 1,
-          "obsolete": false
-        }
-      ],
-      "assignments": [
-        {
-          "goodId": "luxury_chips",
-          "goodLabel": "Luxury Chips",
-          "buyPortId": "ceres_port",
-          "sellPortId": "mars_port",
-          "recommendedHullId": "corvette",
-          "bestRiskAdjPerDayCr": 8632,
-          "bestNetPerDayCr": 11222,
-          "runnerUpHullId": "dray_p",
-          "advantagePct": 65
-        }
-      ],
-      "summary": "Fleet Hull Mix Grade F (23%) · 1/3 active hulls · 1 leg(s) · Combined 18022 cr/d · Top: corvette (100%)",
-      "markdownMatrix": "### Multi-Hull Fleet Convoy Profitability Matrix (Grade F · 23%)\n- **Active Hulls**: 1/3 · **Assigned Legs**: 1 · **Combined Convoy**: 18022 cr/d\n- **Dominant Hull**: corvette (100%) · **Obsolete**: dray, dray_p\n\n| Hull | Won Legs | Profitable | Median cr/d | Best Risk-Adj cr/d | Best Loop cr/d | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `dray` | 0 | 1 | 5400 | 4154 | 0 | obsolete |\n| `dray_p` | 0 | 1 | 6807 | 5236 | 0 | obsolete |\n| `corvette` | 1 | 1 | 11222 | 8632 | 0 | active |"
-    }
-  },
   "variantFamilyBatchCloner": {
     "sourceRegionDoc": {
       "manifest": {
@@ -17915,8 +17245,8 @@
         }
       ],
       "findings": [],
-      "summary": "Mind Fleet Grade A (100%) · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w",
-      "markdownMatrix": "## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Canonical ABI:** `rhai=1.26.0;api=10;stock=3` (3/3 aligned, 0 drifted)\n- **Triads & Readiness:** 3/3 complete triad(s) · 3/3 fleet-ready · avg readiness 100%\n- **Core Class Coverage:** 3/3 (Class I, II, III covered)\n\n### Core Class Tier Coverage\n\n| Class | Ops Cap | Doctrines | Status |\n| :---: | :---: | :---: | :---: |\n| Class I | 1500 | 1 | Covered |\n| Class II | 3000 | 1 | Covered |\n| Class III | 4500 | 1 | Covered |\n\n### Doctrine Matrix (Weakest First)\n\n| Doctrine | Class | Ops | ABI | Triad | Presets | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `command_overwatch` | III | 4500 | OK | Full | 2 | A (100%) |\n| `line_vanguard` | II | 3000 | OK | Full | 2 | A (100%) |\n| `scout_picket` | I | 1500 | OK | Full | 2 | A (100%) |"
+      "summary": "Mind fleet advice score 100% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w",
+      "markdownMatrix": "## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n- **Advice score:** 100% — 0 error(s), 0 warning(s)\n- **Canonical ABI:** `rhai=1.26.0;api=10;stock=3` (3/3 aligned, 0 drifted)\n- **Triads & Readiness:** 3/3 complete triad(s) · 3/3 fleet-ready · avg readiness 100%\n- **Core Class Coverage:** 3/3 (Class I, II, III covered)\n\n### Core Class Tier Coverage\n\n| Class | Ops Cap | Doctrines | Status |\n| :---: | :---: | :---: | :---: |\n| Class I | 1500 | 1 | Covered |\n| Class II | 3000 | 1 | Covered |\n| Class III | 4500 | 1 | Covered |\n\n### Doctrine Matrix (Weakest First)\n\n| Doctrine | Class | Ops | ABI | Triad | Presets | Advice score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `command_overwatch` | III | 4500 | OK | Full | 2 | 100% |\n| `line_vanguard` | II | 3000 | OK | Full | 2 | 100% |\n| `scout_picket` | I | 1500 | OK | Full | 2 | 100% |"
     },
     "driftedBundles": [
       {
@@ -18123,8 +17453,8 @@
           "message": "Fleet mind catalog has zero Class III (4500 ops) doctrines."
         }
       ],
-      "summary": "Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w",
-      "markdownMatrix": "## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n- **Score:** Grade F (0%) — 5 error(s), 5 warning(s)\n- **Canonical ABI:** `rhai=1.26.0;api=10;stock=3` (1/2 aligned, 1 drifted)\n- **Triads & Readiness:** 0/2 complete triad(s) · 0/2 fleet-ready · avg readiness 76%\n- **Core Class Coverage:** 1/3 (missing: Class I, Class III)\n\n### Core Class Tier Coverage\n\n| Class | Ops Cap | Doctrines | Status |\n| :---: | :---: | :---: | :---: |\n| Class I | 1500 | 0 | Missing |\n| Class II | 3000 | 2 | Covered |\n| Class III | 4500 | 0 | Missing |\n\n### Doctrine Matrix (Weakest First)\n\n| Doctrine | Class | Ops | ABI | Triad | Presets | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `broken_beta` | II | 9000 | OK | Partial | 0 | C (66%) |\n| `legacy_alpha` | II | 3000 | Drifted | Partial | 1 | B (85%) |\n\n### Findings\n\n- **[WARNING / PARTIAL_TRIAD_BUNDLE]** Doctrine 'broken_beta' is missing triad sibling(s): envelope, script.\n- **[ERROR / DOCTRINE_READINESS_ERRORS]** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[ERROR / ABI_VERSION_DRIFT]** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[ERROR / CLASS_MISMATCH_IN_BUNDLE]** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[WARNING / PARTIAL_TRIAD_BUNDLE]** Doctrine 'legacy_alpha' is missing triad sibling(s): script.\n- **[ERROR / DOCTRINE_READINESS_ERRORS]** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[ERROR / DUPLICATE_CONTENT_ID]** Duplicate content_id 'house.dup_id' shared by broken_beta, legacy_alpha.\n- **[WARNING / DUPLICATE_DOCTRINE_NAME]** Duplicate doctrine name shared by broken_beta, legacy_alpha.\n- **[WARNING / MISSING_CLASS_TIER_COVERAGE]** Fleet mind catalog has zero Class I (1500 ops) doctrines.\n- **[WARNING / MISSING_CLASS_TIER_COVERAGE]** Fleet mind catalog has zero Class III (4500 ops) doctrines."
+      "summary": "Mind fleet advice score 0% · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w",
+      "markdownMatrix": "## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n- **Advice score:** 0% — 5 error(s), 5 warning(s)\n- **Canonical ABI:** `rhai=1.26.0;api=10;stock=3` (1/2 aligned, 1 drifted)\n- **Triads & Readiness:** 0/2 complete triad(s) · 0/2 fleet-ready · avg readiness 76%\n- **Core Class Coverage:** 1/3 (missing: Class I, Class III)\n\n### Core Class Tier Coverage\n\n| Class | Ops Cap | Doctrines | Status |\n| :---: | :---: | :---: | :---: |\n| Class I | 1500 | 0 | Missing |\n| Class II | 3000 | 2 | Covered |\n| Class III | 4500 | 0 | Missing |\n\n### Doctrine Matrix (Weakest First)\n\n| Doctrine | Class | Ops | ABI | Triad | Presets | Advice score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `broken_beta` | II | 9000 | OK | Partial | 0 | 66% |\n| `legacy_alpha` | II | 3000 | Drifted | Partial | 1 | 85% |\n\n### Findings\n\n- **[WARNING / PARTIAL_TRIAD_BUNDLE]** Doctrine 'broken_beta' is missing triad sibling(s): envelope, script.\n- **[ERROR / DOCTRINE_READINESS_ERRORS]** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[ERROR / ABI_VERSION_DRIFT]** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[ERROR / CLASS_MISMATCH_IN_BUNDLE]** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[WARNING / PARTIAL_TRIAD_BUNDLE]** Doctrine 'legacy_alpha' is missing triad sibling(s): script.\n- **[ERROR / DOCTRINE_READINESS_ERRORS]** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[ERROR / DUPLICATE_CONTENT_ID]** Duplicate content_id 'house.dup_id' shared by broken_beta, legacy_alpha.\n- **[WARNING / DUPLICATE_DOCTRINE_NAME]** Duplicate doctrine name shared by broken_beta, legacy_alpha.\n- **[WARNING / MISSING_CLASS_TIER_COVERAGE]** Fleet mind catalog has zero Class I (1500 ops) doctrines.\n- **[WARNING / MISSING_CLASS_TIER_COVERAGE]** Fleet mind catalog has zero Class III (4500 ops) doctrines."
     }
   },
   "mindDoctrineCreationWizard": {
@@ -18142,8 +17472,8 @@
           "summary": "Generated skirmish_picket mind doctrine triad Iron Picket (Class I, 1500 ops, 2 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "I",
           "opsCeiling": 1500,
-          "sourceBytes": 611,
-          "sourceSha256": "8b886b48044833b160692ef892d8d18dacec8d4fa11da8046447e5059d251c27",
+          "sourceBytes": 861,
+          "sourceSha256": "21bdaa238e38702de406694b76dff3bc5761ec508a8847072f4e67cbdc085ab3",
           "envelopeSha256": "fd13409b99e1b267a7572b877c0a5f18517ed7949fb0a8362d66d71768c3d41d",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
@@ -18172,9 +17502,9 @@
           "summary": "Generated armored_vanguard mind doctrine triad Cobalt Vanguard (Class II, 3000 ops, 3 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "II",
           "opsCeiling": 3000,
-          "sourceBytes": 654,
-          "sourceSha256": "9cd15dd1f44a43952f175b810ca227080d85cef4b3b53ab7a8e4b3ea4691c8bd",
-          "envelopeSha256": "bca8baf1d8f1ac734bf9bda42a328a6770045c017cc9a614b000764484e7c848",
+          "sourceBytes": 947,
+          "sourceSha256": "566dc209916117bf0239d4883e5be4ea01fa1be6a2ca0b8beeaba61b6ecfb493",
+          "envelopeSha256": "b5e11122b788e4689699b2cf76d8b3412b10c20151daa71e465376498ec41a5d",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
           "manifestErrors": 0,
@@ -18202,9 +17532,9 @@
           "summary": "Generated command_overwatch mind doctrine triad Aegis Overwatch (Class III, 4500 ops, 4 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "III",
           "opsCeiling": 4500,
-          "sourceBytes": 884,
-          "sourceSha256": "2d1c00fb3ed59358e66767695cf0325f8c0959d702d8b82e58e5674c68b5a610",
-          "envelopeSha256": "1c07e4879bae2b311dea73ace885a1fceecc941e16534ff145df2fa7bc762504",
+          "sourceBytes": 1080,
+          "sourceSha256": "2a817a78dadd9f2a31aa9a1cda0b87a50a211efa6bf5775fe031732caaf85729",
+          "envelopeSha256": "06ba14467e26c093c0ace536fb44de9e8136086d38a60b2975300e3e4a736cd0",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
           "manifestErrors": 0,
@@ -18220,7 +17550,7 @@
         }
       }
     ],
-    "expectedCombinedFleetSummary": "Mind Fleet Grade A (100%) · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w",
+    "expectedCombinedFleetSummary": "Mind fleet advice score 100% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w",
     "expectedCombinedFleetScore": 100,
     "expectedCombinedFleetGrade": "A",
     "expectedCombinedCoveredClasses": 3
@@ -20830,6 +20160,12 @@
               ]
             },
             {
+              "name": "muster",
+              "mode": "skirmish",
+              "red": [],
+              "blue": []
+            },
+            {
               "name": "hold",
               "mode": "hold",
               "red": [
@@ -20941,7 +20277,7 @@
       "readyPackCount": 3,
       "blockedPackCount": 0,
       "totalRaiderParties": 2,
-      "totalProvingScenarios": 2,
+      "totalProvingScenarios": 3,
       "totalPicketActors": 2,
       "kindCounts": {
         "raiders_table": 1,
@@ -20979,24 +20315,12 @@
         "drone_mining",
         "kirkwood_picket"
       ],
-      "averageReadinessScore": 97,
+      "averageReadinessScore": 100,
       "errorCount": 0,
       "warningCount": 0,
       "portfolioScore": 100,
       "grade": "A",
       "packs": [
-        {
-          "packId": "field/raiders.json",
-          "suiteKind": "raiders_table",
-          "itemCount": 2,
-          "distinctHullCount": 4,
-          "readinessScore": 92,
-          "grade": "A",
-          "readyForRelease": true,
-          "errorCount": 0,
-          "warningCount": 1,
-          "autoFixableCount": 0
-        },
         {
           "packId": "space/picket_cast.json",
           "suiteKind": "picket_cast",
@@ -21012,8 +20336,20 @@
         {
           "packId": "proving/scenarios.json",
           "suiteKind": "proving_scenarios",
-          "itemCount": 2,
+          "itemCount": 3,
           "distinctHullCount": 2,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "field/raiders.json",
+          "suiteKind": "raiders_table",
+          "itemCount": 2,
+          "distinctHullCount": 4,
           "readinessScore": 100,
           "grade": "A",
           "readyForRelease": true,
@@ -21023,8 +20359,8 @@
         }
       ],
       "findings": [],
-      "summary": "Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w",
-      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Portfolio:** 3 pack(s) (3/3 release-ready) · avg readiness 97%\n- **Pillar Coverage:** 3/3 (raiders_table, proving_scenarios, picket_cast)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 2 picket actor(s) · 6 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low, high] · proving modes [hold, skirmish] · sites [ahuna_port, urvara_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 1 | Covered |\n| Proving Scenarios | `proving_scenarios` | 1 | Covered |\n| Space Picket Cast | `picket_cast` | 1 | Covered |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders.json` | raiders_table | 2 | 4 | 0 | 1 | A (92%) |\n| `space/picket_cast.json` | picket_cast | 2 | 2 | 0 | 0 | A (100%) |\n| `proving/scenarios.json` | proving_scenarios | 2 | 2 | 0 | 0 | A (100%) |"
+      "summary": "Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w",
+      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Advice score:** 100% — 0 error(s), 0 warning(s)\n- **Portfolio:** 3 pack(s) (3/3 with no fault found) · average advice score 100%\n- **Pillar Coverage:** 3/3 (raiders_table, proving_scenarios, picket_cast)\n- **Force Footprint:** 2 raider party(ies) · 3 proving scenario(s) · 2 picket actor(s) · 6 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low, high] · proving modes [hold, skirmish] · sites [ahuna_port, urvara_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 1 | Covered |\n| Proving Scenarios | `proving_scenarios` | 1 | Covered |\n| Space Picket Cast | `picket_cast` | 1 | Covered |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Advice score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `space/picket_cast.json` | picket_cast | 2 | 2 | 0 | 0 | 100% |\n| `proving/scenarios.json` | proving_scenarios | 3 | 2 | 0 | 0 | 100% |\n| `field/raiders.json` | raiders_table | 2 | 4 | 0 | 0 | 100% |"
     },
     "degradedPortfolio": [
       {
@@ -21254,8 +20590,8 @@
     ],
     "expectedDegraded": {
       "totalPacks": 4,
-      "readyPackCount": 3,
-      "blockedPackCount": 1,
+      "readyPackCount": 1,
+      "blockedPackCount": 3,
       "totalRaiderParties": 2,
       "totalProvingScenarios": 2,
       "totalPicketActors": 0,
@@ -21285,11 +20621,11 @@
         "skirmish"
       ],
       "distinctDoctrines": [],
-      "averageReadinessScore": 88,
-      "errorCount": 2,
+      "averageReadinessScore": 80,
+      "errorCount": 4,
       "warningCount": 4,
-      "portfolioScore": 40,
-      "grade": "D",
+      "portfolioScore": 4,
+      "grade": "F",
       "packs": [
         {
           "packId": "field/raiders_a.json",
@@ -21308,24 +20644,24 @@
           "suiteKind": "proving_scenarios",
           "itemCount": 1,
           "distinctHullCount": 1,
-          "readinessScore": 92,
-          "grade": "A",
-          "readyForRelease": true,
-          "errorCount": 0,
+          "readinessScore": 76,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
           "warningCount": 1,
-          "autoFixableCount": 1
+          "autoFixableCount": 0
         },
         {
           "packId": "proving/scenarios_b.json",
           "suiteKind": "proving_scenarios",
           "itemCount": 1,
           "distinctHullCount": 1,
-          "readinessScore": 92,
-          "grade": "A",
-          "readyForRelease": true,
-          "errorCount": 0,
+          "readinessScore": 76,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
           "warningCount": 1,
-          "autoFixableCount": 1
+          "autoFixableCount": 0
         },
         {
           "packId": "field/raiders_b.json",
@@ -21345,7 +20681,19 @@
           "severity": "error",
           "code": "ENCOUNTER_PACK_NOT_READY",
           "targetId": "field/raiders_a.json",
-          "message": "Encounter pack 'field/raiders_a.json' (raiders_table) is not release-ready (Grade C 68%, 2e/0w)."
+          "message": "Encounter pack 'field/raiders_a.json' (raiders_table) needs work (advice score 68%, 2e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "ENCOUNTER_PACK_NOT_READY",
+          "targetId": "proving/scenarios_a.json",
+          "message": "Encounter pack 'proving/scenarios_a.json' (proving_scenarios) needs work (advice score 76%, 1e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "ENCOUNTER_PACK_NOT_READY",
+          "targetId": "proving/scenarios_b.json",
+          "message": "Encounter pack 'proving/scenarios_b.json' (proving_scenarios) needs work (advice score 76%, 1e/1w)."
         },
         {
           "severity": "error",
@@ -21378,8 +20726,8 @@
           "message": "Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
         }
       ],
-      "summary": "Encounter Portfolio Grade D (40%) · 4 pack(s) · 3/4 ready · 2/3 pillars · 2 raider(s) · 2 scenario(s) · 0 picket(s) · 1 hull(s) · 2e/4w",
-      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Score:** Grade D (40%) — 2 error(s), 4 warning(s)\n- **Portfolio:** 4 pack(s) (3/4 release-ready) · avg readiness 88%\n- **Pillar Coverage:** 2/3 (raiders_table, proving_scenarios)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 0 picket actor(s) · 1 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low] · proving modes [hold, skirmish] · sites [ahuna_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 2 | Covered |\n| Proving Scenarios | `proving_scenarios` | 2 | Covered |\n| Space Picket Cast | `picket_cast` | 0 | Missing |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders_a.json` | raiders_table | 1 | 1 | 2 | 0 | C (68%) |\n| `proving/scenarios_a.json` | proving_scenarios | 1 | 1 | 0 | 1 | A (92%) |\n| `proving/scenarios_b.json` | proving_scenarios | 1 | 1 | 0 | 1 | A (92%) |\n| `field/raiders_b.json` | raiders_table | 1 | 1 | 0 | 0 | A (100%) |\n\n### Findings\n\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'field/raiders_a.json' (raiders_table) is not release-ready (Grade C 68%, 2e/0w).\n- **[ERROR / DUPLICATE_RAIDER_PARTY_ID]** Duplicate raider party 'tacsim.raider.dup_crew' declared across packs: field/raiders_a.json, field/raiders_b.json.\n- **[WARNING / DUPLICATE_SCENARIO_NAME]** Duplicate proving scenario 'shared_duel' declared across packs: proving/scenarios_a.json, proving/scenarios_b.json.\n- **[WARNING / MISSING_ENCOUNTER_PILLAR]** Encounter portfolio has zero 'picket_cast' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast).\n- **[WARNING / NARROW_RAIDER_DIFFICULTY_BAND]** Raider parties cluster into only 1 difficulty tier (low); spread encounters across low, moderate, and high/extreme threats.\n- **[WARNING / NARROW_OPFOR_HULL_ROSTER]** Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
+      "summary": "Encounter portfolio advice score 4% · 4 pack(s) · 1/4 with no fault found · 2/3 pillars · 2 raider(s) · 2 scenario(s) · 0 picket(s) · 1 hull(s) · 4e/4w",
+      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Advice score:** 4% — 4 error(s), 4 warning(s)\n- **Portfolio:** 4 pack(s) (1/4 with no fault found) · average advice score 80%\n- **Pillar Coverage:** 2/3 (raiders_table, proving_scenarios)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 0 picket actor(s) · 1 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low] · proving modes [hold, skirmish] · sites [ahuna_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 2 | Covered |\n| Proving Scenarios | `proving_scenarios` | 2 | Covered |\n| Space Picket Cast | `picket_cast` | 0 | Missing |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Advice score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders_a.json` | raiders_table | 1 | 1 | 2 | 0 | 68% |\n| `proving/scenarios_a.json` | proving_scenarios | 1 | 1 | 1 | 1 | 76% |\n| `proving/scenarios_b.json` | proving_scenarios | 1 | 1 | 1 | 1 | 76% |\n| `field/raiders_b.json` | raiders_table | 1 | 1 | 0 | 0 | 100% |\n\n### Findings\n\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'field/raiders_a.json' (raiders_table) needs work (advice score 68%, 2e/0w).\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'proving/scenarios_a.json' (proving_scenarios) needs work (advice score 76%, 1e/1w).\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'proving/scenarios_b.json' (proving_scenarios) needs work (advice score 76%, 1e/1w).\n- **[ERROR / DUPLICATE_RAIDER_PARTY_ID]** Duplicate raider party 'tacsim.raider.dup_crew' declared across packs: field/raiders_a.json, field/raiders_b.json.\n- **[WARNING / DUPLICATE_SCENARIO_NAME]** Duplicate proving scenario 'shared_duel' declared across packs: proving/scenarios_a.json, proving/scenarios_b.json.\n- **[WARNING / MISSING_ENCOUNTER_PILLAR]** Encounter portfolio has zero 'picket_cast' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast).\n- **[WARNING / NARROW_RAIDER_DIFFICULTY_BAND]** Raider parties cluster into only 1 difficulty tier (low); spread encounters across low, moderate, and high/extreme threats.\n- **[WARNING / NARROW_OPFOR_HULL_ROSTER]** Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
     }
   },
   "workspacePrWavePlanner": {
@@ -28858,8 +28206,8 @@
         }
       ],
       "findings": [],
-      "bashScript": "#!/usr/bin/env bash\nset -euo pipefail\n# Content Studio Stacked PR Wave Export (5 wave(s), 7 file(s), base 'main')\n\n# Wave 1/5: content/wave-1-arena (independent -> main)\ngit checkout -B 'content/wave-1-arena' 'main'\ngit add -- 'crates/tacsim/content/arenas/vesta_basin.json'\ngit commit -m 'content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)'\ngit push -u 'origin' 'content/wave-1-arena'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-1-arena' --title 'feat(content): wave 1 — arena (tacsim.arena.vesta_basin)' --body 'Content Studio Wave 1/5 (arena, 1 file(s), independent -> main).'\n\n# Wave 2/5: content/wave-2-mind (independent -> main)\ngit checkout -B 'content/wave-2-mind' 'main'\ngit add -- 'crates/tacsim/content/minds/house/vesta_guard.envelope.json' 'crates/tacsim/content/minds/house/vesta_guard.manifest.json' 'crates/tacsim/content/minds/house/vesta_guard.rhai'\ngit commit -m 'content(studio): feat(content): wave 2 — mind (3 files)'\ngit push -u 'origin' 'content/wave-2-mind'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-2-mind' --title 'feat(content): wave 2 — mind (3 files)' --body 'Content Studio Wave 2/5 (mind, 3 file(s), independent -> main).'\n\n# Wave 3/5: content/wave-3-region (independent -> main)\ngit checkout -B 'content/wave-3-region' 'main'\ngit add -- 'crates/tacsim/content/atlas/region.vesta_ridge.json'\ngit commit -m 'content(studio): feat(content): wave 3 — region (region.vesta_ridge)'\ngit push -u 'origin' 'content/wave-3-region'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-3-region' --title 'feat(content): wave 3 — region (region.vesta_ridge)' --body 'Content Studio Wave 3/5 (region, 1 file(s), independent -> main).'\n\n# Wave 4/5: content/wave-4-station (stacked on content/wave-3-region (after wave_3))\ngit checkout -B 'content/wave-4-station' 'content/wave-3-region'\ngit add -- 'crates/tacsim/content/atlas/neighborhood.vesta_ridge.json'\ngit commit -m 'content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)'\ngit push -u 'origin' 'content/wave-4-station'\nsleep 3\ngh pr create --base 'content/wave-3-region' --head 'content/wave-4-station' --title 'feat(content): wave 4 — station (neighborhood.vesta_ridge)' --body 'Content Studio Wave 4/5 (station, 1 file(s), stacked on content/wave-3-region (after wave_3)).'\n\n# Wave 5/5: content/wave-5-cast (stacked on content/wave-4-station (after wave_4))\ngit checkout -B 'content/wave-5-cast' 'content/wave-4-station'\ngit add -- 'crates/tacsim/content/cast/vesta_ridge_cast.json'\ngit commit -m 'content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)'\ngit push -u 'origin' 'content/wave-5-cast'\nsleep 3\ngh pr create --base 'content/wave-4-station' --head 'content/wave-5-cast' --title 'feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)' --body 'Content Studio Wave 5/5 (cast, 1 file(s), stacked on content/wave-4-station (after wave_4)).'",
-      "powershellScript": "$ErrorActionPreference = 'Stop'\n# Content Studio Stacked PR Wave Export (5 wave(s), 7 file(s), base 'main')\n\n# Wave 1/5: content/wave-1-arena (independent -> main)\ngit checkout -B 'content/wave-1-arena' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/arenas/vesta_basin.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-1-arena'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-1-arena' --title 'feat(content): wave 1 — arena (tacsim.arena.vesta_basin)' --body 'Content Studio Wave 1/5 (arena, 1 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 2/5: content/wave-2-mind (independent -> main)\ngit checkout -B 'content/wave-2-mind' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/minds/house/vesta_guard.envelope.json', 'crates/tacsim/content/minds/house/vesta_guard.manifest.json', 'crates/tacsim/content/minds/house/vesta_guard.rhai'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 2 — mind (3 files)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-2-mind'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-2-mind' --title 'feat(content): wave 2 — mind (3 files)' --body 'Content Studio Wave 2/5 (mind, 3 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 3/5: content/wave-3-region (independent -> main)\ngit checkout -B 'content/wave-3-region' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/atlas/region.vesta_ridge.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 3 — region (region.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-3-region'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-3-region' --title 'feat(content): wave 3 — region (region.vesta_ridge)' --body 'Content Studio Wave 3/5 (region, 1 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 4/5: content/wave-4-station (stacked on content/wave-3-region (after wave_3))\ngit checkout -B 'content/wave-4-station' 'content/wave-3-region'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/atlas/neighborhood.vesta_ridge.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-4-station'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'content/wave-3-region' --head 'content/wave-4-station' --title 'feat(content): wave 4 — station (neighborhood.vesta_ridge)' --body 'Content Studio Wave 4/5 (station, 1 file(s), stacked on content/wave-3-region (after wave_3)).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 5/5: content/wave-5-cast (stacked on content/wave-4-station (after wave_4))\ngit checkout -B 'content/wave-5-cast' 'content/wave-4-station'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/cast/vesta_ridge_cast.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-5-cast'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'content/wave-4-station' --head 'content/wave-5-cast' --title 'feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)' --body 'Content Studio Wave 5/5 (cast, 1 file(s), stacked on content/wave-4-station (after wave_4)).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+      "bashScript": "#!/usr/bin/env bash\nset -euo pipefail\n# Content Studio Stacked PR Wave Export (5 wave(s), 7 file(s), base 'main')\n\n# Wave 1/5: content/wave-1-arena (independent -> main)\ngit checkout -B 'content/wave-1-arena' 'main'\nmkdir -p 'crates/tacsim/content/arenas'\nprintf '%s' '{\n  \"entries\": {},\n  \"manifest\": {\n    \"id\": \"tacsim.arena.vesta_basin\",\n    \"kind\": \"campaign_seed\",\n    \"requires\": [],\n    \"version\": 1\n  }\n}\n' > 'crates/tacsim/content/arenas/vesta_basin.json'\ngit add -- 'crates/tacsim/content/arenas/vesta_basin.json'\ngit commit -m 'content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)'\ngit push -u 'origin' 'content/wave-1-arena'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-1-arena' --title 'feat(content): wave 1 — arena (tacsim.arena.vesta_basin)' --body 'Content Studio Wave 1/5 (arena, 1 file(s), independent -> main).'\n\n# Wave 2/5: content/wave-2-mind (independent -> main)\ngit checkout -B 'content/wave-2-mind' 'main'\nmkdir -p 'crates/tacsim/content/minds/house'\nprintf '%s' '{\n  \"declared_class\": \"I\",\n  \"presets\": {}\n}\n' > 'crates/tacsim/content/minds/house/vesta_guard.envelope.json'\nmkdir -p 'crates/tacsim/content/minds/house'\nprintf '%s' '{\n  \"declared_class\": \"I\",\n  \"name\": \"Vesta Guard\"\n}\n' > 'crates/tacsim/content/minds/house/vesta_guard.manifest.json'\nmkdir -p 'crates/tacsim/content/minds/house'\nprintf '%s' 'fn think(v, c) { hold(); }\n' > 'crates/tacsim/content/minds/house/vesta_guard.rhai'\ngit add -- 'crates/tacsim/content/minds/house/vesta_guard.envelope.json' 'crates/tacsim/content/minds/house/vesta_guard.manifest.json' 'crates/tacsim/content/minds/house/vesta_guard.rhai'\ngit commit -m 'content(studio): feat(content): wave 2 — mind (3 files)'\ngit push -u 'origin' 'content/wave-2-mind'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-2-mind' --title 'feat(content): wave 2 — mind (3 files)' --body 'Content Studio Wave 2/5 (mind, 3 file(s), independent -> main).'\n\n# Wave 3/5: content/wave-3-region (independent -> main)\ngit checkout -B 'content/wave-3-region' 'main'\nmkdir -p 'crates/tacsim/content/atlas'\nprintf '%s' '{\n  \"entries\": {},\n  \"manifest\": {\n    \"id\": \"region.vesta_ridge\",\n    \"kind\": \"region\",\n    \"requires\": [],\n    \"version\": 1\n  }\n}\n' > 'crates/tacsim/content/atlas/region.vesta_ridge.json'\ngit add -- 'crates/tacsim/content/atlas/region.vesta_ridge.json'\ngit commit -m 'content(studio): feat(content): wave 3 — region (region.vesta_ridge)'\ngit push -u 'origin' 'content/wave-3-region'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-3-region' --title 'feat(content): wave 3 — region (region.vesta_ridge)' --body 'Content Studio Wave 3/5 (region, 1 file(s), independent -> main).'\n\n# Wave 4/5: content/wave-4-station (stacked on content/wave-3-region (after wave_3))\ngit checkout -B 'content/wave-4-station' 'content/wave-3-region'\nmkdir -p 'crates/tacsim/content/atlas'\nprintf '%s' '{\n  \"entries\": {},\n  \"manifest\": {\n    \"id\": \"neighborhood.vesta_ridge\",\n    \"kind\": \"neighborhood\",\n    \"requires\": [\n      {\n        \"id\": \"region.vesta_ridge\",\n        \"version\": 1\n      }\n    ],\n    \"version\": 1\n  }\n}\n' > 'crates/tacsim/content/atlas/neighborhood.vesta_ridge.json'\ngit add -- 'crates/tacsim/content/atlas/neighborhood.vesta_ridge.json'\ngit commit -m 'content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)'\ngit push -u 'origin' 'content/wave-4-station'\nsleep 3\ngh pr create --base 'content/wave-3-region' --head 'content/wave-4-station' --title 'feat(content): wave 4 — station (neighborhood.vesta_ridge)' --body 'Content Studio Wave 4/5 (station, 1 file(s), stacked on content/wave-3-region (after wave_3)).'\n\n# Wave 5/5: content/wave-5-cast (stacked on content/wave-4-station (after wave_4))\ngit checkout -B 'content/wave-5-cast' 'content/wave-4-station'\nmkdir -p 'crates/tacsim/content/cast'\nprintf '%s' '{\n  \"entries\": {},\n  \"manifest\": {\n    \"id\": \"tacsim.cast.vesta_ridge\",\n    \"kind\": \"campaign_seed\",\n    \"requires\": [\n      {\n        \"id\": \"neighborhood.vesta_ridge\",\n        \"version\": 1\n      }\n    ],\n    \"version\": 1\n  }\n}\n' > 'crates/tacsim/content/cast/vesta_ridge_cast.json'\ngit add -- 'crates/tacsim/content/cast/vesta_ridge_cast.json'\ngit commit -m 'content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)'\ngit push -u 'origin' 'content/wave-5-cast'\nsleep 3\ngh pr create --base 'content/wave-4-station' --head 'content/wave-5-cast' --title 'feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)' --body 'Content Studio Wave 5/5 (cast, 1 file(s), stacked on content/wave-4-station (after wave_4)).'",
+      "powershellScript": "$ErrorActionPreference = 'Stop'\n# Content Studio Stacked PR Wave Export (5 wave(s), 7 file(s), base 'main')\n\n# Wave 1/5: content/wave-1-arena (independent -> main)\ngit checkout -B 'content/wave-1-arena' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n[void](New-Item -ItemType Directory -Force -Path 'crates/tacsim/content/arenas')\n[IO.File]::WriteAllBytes((Join-Path $PWD 'crates/tacsim/content/arenas/vesta_basin.json'), [Convert]::FromBase64String('ewogICJlbnRyaWVzIjoge30sCiAgIm1hbmlmZXN0IjogewogICAgImlkIjogInRhY3NpbS5hcmVuYS52ZXN0YV9iYXNpbiIsCiAgICAia2luZCI6ICJjYW1wYWlnbl9zZWVkIiwKICAgICJyZXF1aXJlcyI6IFtdLAogICAgInZlcnNpb24iOiAxCiAgfQp9Cg=='))\ngit add -- 'crates/tacsim/content/arenas/vesta_basin.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-1-arena'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-1-arena' --title 'feat(content): wave 1 — arena (tacsim.arena.vesta_basin)' --body 'Content Studio Wave 1/5 (arena, 1 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 2/5: content/wave-2-mind (independent -> main)\ngit checkout -B 'content/wave-2-mind' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n[void](New-Item -ItemType Directory -Force -Path 'crates/tacsim/content/minds/house')\n[IO.File]::WriteAllBytes((Join-Path $PWD 'crates/tacsim/content/minds/house/vesta_guard.envelope.json'), [Convert]::FromBase64String('ewogICJkZWNsYXJlZF9jbGFzcyI6ICJJIiwKICAicHJlc2V0cyI6IHt9Cn0K'))\n[void](New-Item -ItemType Directory -Force -Path 'crates/tacsim/content/minds/house')\n[IO.File]::WriteAllBytes((Join-Path $PWD 'crates/tacsim/content/minds/house/vesta_guard.manifest.json'), [Convert]::FromBase64String('ewogICJkZWNsYXJlZF9jbGFzcyI6ICJJIiwKICAibmFtZSI6ICJWZXN0YSBHdWFyZCIKfQo='))\n[void](New-Item -ItemType Directory -Force -Path 'crates/tacsim/content/minds/house')\n[IO.File]::WriteAllBytes((Join-Path $PWD 'crates/tacsim/content/minds/house/vesta_guard.rhai'), [Convert]::FromBase64String('Zm4gdGhpbmsodiwgYykgeyBob2xkKCk7IH0K'))\ngit add -- 'crates/tacsim/content/minds/house/vesta_guard.envelope.json', 'crates/tacsim/content/minds/house/vesta_guard.manifest.json', 'crates/tacsim/content/minds/house/vesta_guard.rhai'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 2 — mind (3 files)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-2-mind'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-2-mind' --title 'feat(content): wave 2 — mind (3 files)' --body 'Content Studio Wave 2/5 (mind, 3 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 3/5: content/wave-3-region (independent -> main)\ngit checkout -B 'content/wave-3-region' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n[void](New-Item -ItemType Directory -Force -Path 'crates/tacsim/content/atlas')\n[IO.File]::WriteAllBytes((Join-Path $PWD 'crates/tacsim/content/atlas/region.vesta_ridge.json'), [Convert]::FromBase64String('ewogICJlbnRyaWVzIjoge30sCiAgIm1hbmlmZXN0IjogewogICAgImlkIjogInJlZ2lvbi52ZXN0YV9yaWRnZSIsCiAgICAia2luZCI6ICJyZWdpb24iLAogICAgInJlcXVpcmVzIjogW10sCiAgICAidmVyc2lvbiI6IDEKICB9Cn0K'))\ngit add -- 'crates/tacsim/content/atlas/region.vesta_ridge.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 3 — region (region.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-3-region'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-3-region' --title 'feat(content): wave 3 — region (region.vesta_ridge)' --body 'Content Studio Wave 3/5 (region, 1 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 4/5: content/wave-4-station (stacked on content/wave-3-region (after wave_3))\ngit checkout -B 'content/wave-4-station' 'content/wave-3-region'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n[void](New-Item -ItemType Directory -Force -Path 'crates/tacsim/content/atlas')\n[IO.File]::WriteAllBytes((Join-Path $PWD 'crates/tacsim/content/atlas/neighborhood.vesta_ridge.json'), [Convert]::FromBase64String('ewogICJlbnRyaWVzIjoge30sCiAgIm1hbmlmZXN0IjogewogICAgImlkIjogIm5laWdoYm9yaG9vZC52ZXN0YV9yaWRnZSIsCiAgICAia2luZCI6ICJuZWlnaGJvcmhvb2QiLAogICAgInJlcXVpcmVzIjogWwogICAgICB7CiAgICAgICAgImlkIjogInJlZ2lvbi52ZXN0YV9yaWRnZSIsCiAgICAgICAgInZlcnNpb24iOiAxCiAgICAgIH0KICAgIF0sCiAgICAidmVyc2lvbiI6IDEKICB9Cn0K'))\ngit add -- 'crates/tacsim/content/atlas/neighborhood.vesta_ridge.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-4-station'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'content/wave-3-region' --head 'content/wave-4-station' --title 'feat(content): wave 4 — station (neighborhood.vesta_ridge)' --body 'Content Studio Wave 4/5 (station, 1 file(s), stacked on content/wave-3-region (after wave_3)).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 5/5: content/wave-5-cast (stacked on content/wave-4-station (after wave_4))\ngit checkout -B 'content/wave-5-cast' 'content/wave-4-station'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n[void](New-Item -ItemType Directory -Force -Path 'crates/tacsim/content/cast')\n[IO.File]::WriteAllBytes((Join-Path $PWD 'crates/tacsim/content/cast/vesta_ridge_cast.json'), [Convert]::FromBase64String('ewogICJlbnRyaWVzIjoge30sCiAgIm1hbmlmZXN0IjogewogICAgImlkIjogInRhY3NpbS5jYXN0LnZlc3RhX3JpZGdlIiwKICAgICJraW5kIjogImNhbXBhaWduX3NlZWQiLAogICAgInJlcXVpcmVzIjogWwogICAgICB7CiAgICAgICAgImlkIjogIm5laWdoYm9yaG9vZC52ZXN0YV9yaWRnZSIsCiAgICAgICAgInZlcnNpb24iOiAxCiAgICAgIH0KICAgIF0sCiAgICAidmVyc2lvbiI6IDEKICB9Cn0K'))\ngit add -- 'crates/tacsim/content/cast/vesta_ridge_cast.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-5-cast'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'content/wave-4-station' --head 'content/wave-5-cast' --title 'feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)' --body 'Content Studio Wave 5/5 (cast, 1 file(s), stacked on content/wave-4-station (after wave_4)).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
       "manifestJson": "{\n  \"schema\": \"tacsim.studio.pr_wave_stack.v1\",\n  \"base_branch\": \"main\",\n  \"remote_name\": \"origin\",\n  \"content_prefix\": \"crates/tacsim/content\",\n  \"draft_pr\": false,\n  \"ready_to_execute\": true,\n  \"total_waves\": 5,\n  \"executable_wave_count\": 5,\n  \"blocked_wave_count\": 0,\n  \"total_files\": 7,\n  \"total_bytes\": 852,\n  \"waves\": [\n    {\n      \"wave_index\": 1,\n      \"wave_id\": \"wave_1\",\n      \"branch\": \"content/wave-1-arena\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 1 — arena (tacsim.arena.vesta_basin)\",\n      \"commit_message\": \"content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)\",\n      \"domains\": [\n        \"arena\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/arenas/vesta_basin.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    },\n    {\n      \"wave_index\": 2,\n      \"wave_id\": \"wave_2\",\n      \"branch\": \"content/wave-2-mind\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 2 — mind (3 files)\",\n      \"commit_message\": \"content(studio): feat(content): wave 2 — mind (3 files)\",\n      \"domains\": [\n        \"mind\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/minds/house/vesta_guard.envelope.json\",\n        \"crates/tacsim/content/minds/house/vesta_guard.manifest.json\",\n        \"crates/tacsim/content/minds/house/vesta_guard.rhai\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    },\n    {\n      \"wave_index\": 3,\n      \"wave_id\": \"wave_3\",\n      \"branch\": \"content/wave-3-region\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 3 — region (region.vesta_ridge)\",\n      \"commit_message\": \"content(studio): feat(content): wave 3 — region (region.vesta_ridge)\",\n      \"domains\": [\n        \"region\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/atlas/region.vesta_ridge.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    },\n    {\n      \"wave_index\": 4,\n      \"wave_id\": \"wave_4\",\n      \"branch\": \"content/wave-4-station\",\n      \"base_branch\": \"content/wave-3-region\",\n      \"title\": \"feat(content): wave 4 — station (neighborhood.vesta_ridge)\",\n      \"commit_message\": \"content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)\",\n      \"domains\": [\n        \"station\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/atlas/neighborhood.vesta_ridge.json\"\n      ],\n      \"requires_wave_ids\": [\n        \"wave_3\"\n      ],\n      \"executable\": true\n    },\n    {\n      \"wave_index\": 5,\n      \"wave_id\": \"wave_5\",\n      \"branch\": \"content/wave-5-cast\",\n      \"base_branch\": \"content/wave-4-station\",\n      \"title\": \"feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)\",\n      \"commit_message\": \"content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)\",\n      \"domains\": [\n        \"cast\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/cast/vesta_ridge_cast.json\"\n      ],\n      \"requires_wave_ids\": [\n        \"wave_4\"\n      ],\n      \"executable\": true\n    }\n  ]\n}",
       "summary": "PR Wave Stack Export Grade A (100%) · 5/5 executable (3 parallel, 2 stacked) · 7 file(s) · 0 unsigned · 0e/0w"
     },
@@ -28962,8 +28310,8 @@
           "message": "Wave 1 (content/wave-1-quest) bundles a cyclic manifest dependency group atomically."
         }
       ],
-      "bashScript": "#!/usr/bin/env bash\nset -euo pipefail\n# Content Studio Stacked PR Wave Export (2 wave(s), 4 file(s), base 'main')\n\n# Wave 1/2: content/wave-1-quest (independent -> main)\n# [blocked] Resolve 1 refusal(s) and 0 unsigned file(s) before running this wave.\n\n# Wave 2/2: content/wave-2-unit (independent -> main)\ngit checkout -B 'content/wave-2-unit' 'main'\ngit add -- 'crates/tacsim/content/units/scout_v2.json'\ngit commit -m 'content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)'\ngit push -u 'origin' 'content/wave-2-unit'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-2-unit' --title 'feat(content): wave 2 — unit (tacsim.unit.scout_v2)' --body 'Content Studio Wave 2/2 (unit, 1 file(s), independent -> main).' --draft",
-      "powershellScript": "$ErrorActionPreference = 'Stop'\n# Content Studio Stacked PR Wave Export (2 wave(s), 4 file(s), base 'main')\n\n# Wave 1/2: content/wave-1-quest (independent -> main)\n# [blocked] Resolve 1 refusal(s) and 0 unsigned file(s) before running this wave.\n\n# Wave 2/2: content/wave-2-unit (independent -> main)\ngit checkout -B 'content/wave-2-unit' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/units/scout_v2.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-2-unit'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-2-unit' --title 'feat(content): wave 2 — unit (tacsim.unit.scout_v2)' --body 'Content Studio Wave 2/2 (unit, 1 file(s), independent -> main).' --draft; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+      "bashScript": "#!/usr/bin/env bash\nset -euo pipefail\n# Content Studio Stacked PR Wave Export (2 wave(s), 4 file(s), base 'main')\n\n# Wave 1/2: content/wave-1-quest (independent -> main)\n# [blocked] Resolve 1 refusal(s) and 0 unsigned file(s) before running this wave.\n\n# Wave 2/2: content/wave-2-unit (independent -> main)\ngit checkout -B 'content/wave-2-unit' 'main'\nmkdir -p 'crates/tacsim/content/units'\nprintf '%s' '{\n  \"id\": \"tacsim.unit.scout_v2\",\n  \"label\": \"Scout Mk II\"\n}\n' > 'crates/tacsim/content/units/scout_v2.json'\ngit add -- 'crates/tacsim/content/units/scout_v2.json'\ngit commit -m 'content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)'\ngit push -u 'origin' 'content/wave-2-unit'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-2-unit' --title 'feat(content): wave 2 — unit (tacsim.unit.scout_v2)' --body 'Content Studio Wave 2/2 (unit, 1 file(s), independent -> main).' --draft",
+      "powershellScript": "$ErrorActionPreference = 'Stop'\n# Content Studio Stacked PR Wave Export (2 wave(s), 4 file(s), base 'main')\n\n# Wave 1/2: content/wave-1-quest (independent -> main)\n# [blocked] Resolve 1 refusal(s) and 0 unsigned file(s) before running this wave.\n\n# Wave 2/2: content/wave-2-unit (independent -> main)\ngit checkout -B 'content/wave-2-unit' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n[void](New-Item -ItemType Directory -Force -Path 'crates/tacsim/content/units')\n[IO.File]::WriteAllBytes((Join-Path $PWD 'crates/tacsim/content/units/scout_v2.json'), [Convert]::FromBase64String('ewogICJpZCI6ICJ0YWNzaW0udW5pdC5zY291dF92MiIsCiAgImxhYmVsIjogIlNjb3V0IE1rIElJIgp9Cg=='))\ngit add -- 'crates/tacsim/content/units/scout_v2.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-2-unit'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-2-unit' --title 'feat(content): wave 2 — unit (tacsim.unit.scout_v2)' --body 'Content Studio Wave 2/2 (unit, 1 file(s), independent -> main).' --draft; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
       "manifestJson": "{\n  \"schema\": \"tacsim.studio.pr_wave_stack.v1\",\n  \"base_branch\": \"main\",\n  \"remote_name\": \"origin\",\n  \"content_prefix\": \"crates/tacsim/content\",\n  \"draft_pr\": true,\n  \"ready_to_execute\": false,\n  \"total_waves\": 2,\n  \"executable_wave_count\": 1,\n  \"blocked_wave_count\": 1,\n  \"total_files\": 4,\n  \"total_bytes\": 676,\n  \"waves\": [\n    {\n      \"wave_index\": 1,\n      \"wave_id\": \"wave_1\",\n      \"branch\": \"content/wave-1-quest\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 1 — quest (3 files)\",\n      \"commit_message\": \"content(studio): feat(content): wave 1 — quest (3 files)\",\n      \"domains\": [\n        \"quest\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/quests/cycle_a.json\",\n        \"crates/tacsim/content/quests/cycle_b.json\",\n        \"crates/tacsim/content/quests/cycle_c.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": false\n    },\n    {\n      \"wave_index\": 2,\n      \"wave_id\": \"wave_2\",\n      \"branch\": \"content/wave-2-unit\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 2 — unit (tacsim.unit.scout_v2)\",\n      \"commit_message\": \"content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)\",\n      \"domains\": [\n        \"unit\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/units/scout_v2.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    }\n  ]\n}",
       "summary": "PR Wave Stack Export Grade C (72%) · 1/2 executable (2 parallel, 0 stacked) · 4 file(s) · 0 unsigned · 1e/1w"
     }
@@ -36623,7 +35971,7 @@
           "errorCount": 3,
           "warningCount": 0,
           "status": "blocked",
-          "summary": "Mind Fleet Grade F (46%) · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 85% · 3e/0w"
+          "summary": "Mind fleet advice score 46% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 85% · 3e/0w"
         },
         {
           "domainId": "relay_hardware",
@@ -36689,7 +36037,7 @@
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
-          "summary": "Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w"
+          "summary": "Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w"
         },
         {
           "domainId": "ground_support",
@@ -36996,7 +36344,7 @@
       "autoHealableActionCount": 2,
       "manualActionCount": 13,
       "summary": "Executive Catalog Matrix: Grade D (56% · Blocked) — 15/15 domains (8 ready, 2 warn, 5 blocked · 15e/10w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade D · 56%)\n- **Domains Evaluated:** 15/15 (8 ready, 2 warn, 5 blocked) across 69 staged pack(s)\n- **Cross-Pack Findings:** 15 error(s), 10 warning(s)\n- **Score Profile:** average 80%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Stations & Cast Portfolio | 9 | 0% | F | Blocked | 7e/0w | Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w |\n| Economy & Supply Network | 4 | 41% | D | Blocked | 3e/1w | Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Mind Doctrines & ABI Fleet | 3 | 46% | F | Blocked | 3e/0w | Mind Fleet Grade F (46%) · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 85% · 3e/0w |\n| Relay & Hardware Ecosystem | 5 | 59% | D | Blocked | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | B | Blocked | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | B | Warn | 0e/3w | Quest Suite Grade B (82%) · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | A | Warn | 0e/1w | Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | A | Ready | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | A | Ready | 0e/0w | Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | A | Ready | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | A | Ready | 0e/0w | Region Atlas Grade A (100%) · 3 pack(s) · 3/3 ready · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`command_overwatch`):** Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`line_vanguard`):** Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`scout_picket`):** Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.ilya_mendes`):** Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'.\n\n### Prioritized Remediation Plan (15 action(s): 2 auto-healable, 13 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · auto-heal] `field_ops` (`resources.json`):** Run 1-click Workspace Heal on 'resources.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY.\n- **[critical · manual] `mind_doctrines` (`command_overwatch`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'command_overwatch': Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`line_vanguard`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'line_vanguard': Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`scout_picket`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'scout_picket': Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[critical · auto-heal] `relay_hardware` (`hardware/governed_hardware.json`):** Run 1-click Workspace Heal on 'hardware/governed_hardware.json' (Relay & Hardware Ecosystem) to auto-repair HARDWARE_PACK_NOT_READY.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[critical · manual] `stations_casts` (`npc.ilya_mendes`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.ilya_mendes': Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.leila_mensah_kovacs': Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[critical · manual] `stations_casts` (`npc.nadia_okafor_sato`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.nadia_okafor_sato': Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.rook_adeyemi`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.rook_adeyemi': Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.sana_okonkwo`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.sana_okonkwo': Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE)."
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade D · 56%)\n- **Domains Evaluated:** 15/15 (8 ready, 2 warn, 5 blocked) across 69 staged pack(s)\n- **Cross-Pack Findings:** 15 error(s), 10 warning(s)\n- **Score Profile:** average 80%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Stations & Cast Portfolio | 9 | 0% | F | Blocked | 7e/0w | Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w |\n| Economy & Supply Network | 4 | 41% | D | Blocked | 3e/1w | Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Mind Doctrines & ABI Fleet | 3 | 46% | F | Blocked | 3e/0w | Mind fleet advice score 46% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 85% · 3e/0w |\n| Relay & Hardware Ecosystem | 5 | 59% | D | Blocked | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | B | Blocked | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | B | Warn | 0e/3w | Quest Suite Grade B (82%) · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | A | Warn | 0e/1w | Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | A | Ready | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | A | Ready | 0e/0w | Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | A | Ready | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | A | Ready | 0e/0w | Region Atlas Grade A (100%) · 3 pack(s) · 3/3 ready · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`command_overwatch`):** Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`line_vanguard`):** Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`scout_picket`):** Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.ilya_mendes`):** Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'.\n\n### Prioritized Remediation Plan (15 action(s): 2 auto-healable, 13 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · auto-heal] `field_ops` (`resources.json`):** Run 1-click Workspace Heal on 'resources.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY.\n- **[critical · manual] `mind_doctrines` (`command_overwatch`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'command_overwatch': Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`line_vanguard`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'line_vanguard': Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`scout_picket`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'scout_picket': Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[critical · auto-heal] `relay_hardware` (`hardware/governed_hardware.json`):** Run 1-click Workspace Heal on 'hardware/governed_hardware.json' (Relay & Hardware Ecosystem) to auto-repair HARDWARE_PACK_NOT_READY.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[critical · manual] `stations_casts` (`npc.ilya_mendes`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.ilya_mendes': Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.leila_mensah_kovacs': Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[critical · manual] `stations_casts` (`npc.nadia_okafor_sato`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.nadia_okafor_sato': Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.rook_adeyemi`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.rook_adeyemi': Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.sana_okonkwo`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.sana_okonkwo': Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE)."
     },
     "expectedCleanReady": {
       "totalSupportedDomains": 15,
@@ -37181,7 +36529,7 @@
           "errorCount": 5,
           "warningCount": 5,
           "status": "blocked",
-          "summary": "Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w"
+          "summary": "Mind fleet advice score 0% · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w"
         },
         {
           "domainId": "ground_weapons",
@@ -37433,7 +36781,7 @@
       "autoHealableActionCount": 5,
       "manualActionCount": 10,
       "summary": "Executive Catalog Matrix: Grade F (8% · Blocked) — 3/15 domains (0 ready, 0 warn, 3 blocked · 13e/11w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade F · 8%)\n- **Domains Evaluated:** 3/15 (0 ready, 0 warn, 3 blocked) across 10 staged pack(s)\n- **Cross-Pack Findings:** 13 error(s), 11 warning(s)\n- **Score Profile:** average 11%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | F | Blocked | 6e/1w | Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Mind Doctrines & ABI Fleet | 2 | 0% | F | Blocked | 5e/5w | Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w |\n| Ground Weapons Arsenal | 2 | 34% | F | Blocked | 2e/5w | Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[error] `mind_doctrines` / `ABI_VERSION_DRIFT` (`legacy_alpha`):** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[error] `mind_doctrines` / `CLASS_MISMATCH_IN_BUNDLE` (`legacy_alpha`):** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`broken_beta`):** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`legacy_alpha`):** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n\n### Prioritized Remediation Plan (15 action(s): 5 auto-healable, 10 manual)\n\n- **[critical · auto-heal] `field_ops` (`industry/bad_cabs.json`):** Run 1-click Workspace Heal on 'industry/bad_cabs.json' (Surface Mining & Field-Ops Suite) to auto-repair CAB_TEMPLATES_NOT_READY.\n- **[critical · manual] `field_ops` (`tacsim.tool.dup_cell`):** Deduplicate conflicting ID 'tacsim.tool.dup_cell' across staged Surface Mining & Field-Ops Suite packs (DUPLICATE_MINING_TOOL_ID).\n- **[critical · auto-heal] `field_ops` (`tools/tiny_battery.json`):** Run 1-click Workspace Heal on 'tools/tiny_battery.json' (Surface Mining & Field-Ops Suite) to auto-repair MINING_TOOL_NOT_READY.\n- **[critical · auto-heal] `field_ops` (`resources_broken.json`):** Run 1-click Workspace Heal on 'resources_broken.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY.\n- **[critical · manual] `field_ops` (`tools/heavy_drill.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding TOOL_BATTERY_ENERGY_INCOMPATIBLE on 'tools/heavy_drill.json': Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[critical · auto-heal] `field_ops` (`market/bad_tariff.json`):** Run 1-click Workspace Heal on 'market/bad_tariff.json' (Surface Mining & Field-Ops Suite) to auto-repair WORKSHOP_TARIFF_NOT_READY.\n- **[critical · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_ID).\n- **[critical · auto-heal] `ground_weapons` (`weapons/beam_hot_a.json`):** Run 1-click Workspace Heal on 'weapons/beam_hot_a.json' (Ground Weapons Arsenal) to auto-repair WEAPON_PACK_NOT_READY.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding ABI_VERSION_DRIFT on 'legacy_alpha': Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding CLASS_MISMATCH_IN_BUNDLE on 'legacy_alpha': Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'broken_beta': Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'legacy_alpha': Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Deduplicate conflicting ID 'broken_beta' across staged Mind Doctrines & ABI Fleet packs (DUPLICATE_CONTENT_ID).\n- **[high · manual] `field_ops` (`scanner`):** Author or stage missing Surface Mining & Field-Ops Suite coverage for 'scanner' (MISSING_MINING_TOOL_ROLE).\n- **[high · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_LABEL)."
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade F · 8%)\n- **Domains Evaluated:** 3/15 (0 ready, 0 warn, 3 blocked) across 10 staged pack(s)\n- **Cross-Pack Findings:** 13 error(s), 11 warning(s)\n- **Score Profile:** average 11%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | F | Blocked | 6e/1w | Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Mind Doctrines & ABI Fleet | 2 | 0% | F | Blocked | 5e/5w | Mind fleet advice score 0% · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w |\n| Ground Weapons Arsenal | 2 | 34% | F | Blocked | 2e/5w | Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[error] `mind_doctrines` / `ABI_VERSION_DRIFT` (`legacy_alpha`):** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[error] `mind_doctrines` / `CLASS_MISMATCH_IN_BUNDLE` (`legacy_alpha`):** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`broken_beta`):** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`legacy_alpha`):** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n\n### Prioritized Remediation Plan (15 action(s): 5 auto-healable, 10 manual)\n\n- **[critical · auto-heal] `field_ops` (`industry/bad_cabs.json`):** Run 1-click Workspace Heal on 'industry/bad_cabs.json' (Surface Mining & Field-Ops Suite) to auto-repair CAB_TEMPLATES_NOT_READY.\n- **[critical · manual] `field_ops` (`tacsim.tool.dup_cell`):** Deduplicate conflicting ID 'tacsim.tool.dup_cell' across staged Surface Mining & Field-Ops Suite packs (DUPLICATE_MINING_TOOL_ID).\n- **[critical · auto-heal] `field_ops` (`tools/tiny_battery.json`):** Run 1-click Workspace Heal on 'tools/tiny_battery.json' (Surface Mining & Field-Ops Suite) to auto-repair MINING_TOOL_NOT_READY.\n- **[critical · auto-heal] `field_ops` (`resources_broken.json`):** Run 1-click Workspace Heal on 'resources_broken.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY.\n- **[critical · manual] `field_ops` (`tools/heavy_drill.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding TOOL_BATTERY_ENERGY_INCOMPATIBLE on 'tools/heavy_drill.json': Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[critical · auto-heal] `field_ops` (`market/bad_tariff.json`):** Run 1-click Workspace Heal on 'market/bad_tariff.json' (Surface Mining & Field-Ops Suite) to auto-repair WORKSHOP_TARIFF_NOT_READY.\n- **[critical · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_ID).\n- **[critical · auto-heal] `ground_weapons` (`weapons/beam_hot_a.json`):** Run 1-click Workspace Heal on 'weapons/beam_hot_a.json' (Ground Weapons Arsenal) to auto-repair WEAPON_PACK_NOT_READY.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding ABI_VERSION_DRIFT on 'legacy_alpha': Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding CLASS_MISMATCH_IN_BUNDLE on 'legacy_alpha': Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'broken_beta': Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'legacy_alpha': Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Deduplicate conflicting ID 'broken_beta' across staged Mind Doctrines & ABI Fleet packs (DUPLICATE_CONTENT_ID).\n- **[high · manual] `field_ops` (`scanner`):** Author or stage missing Surface Mining & Field-Ops Suite coverage for 'scanner' (MISSING_MINING_TOOL_ROLE).\n- **[high · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_LABEL)."
     },
     "expectedNoMatrix": {
       "totalSupportedDomains": 15,
@@ -37789,6 +37137,139 @@
       "rows": [],
       "summary": "Cross-Domain Matrix Gate: No matrix domains to compare across baseline and staged workspace.",
       "markdownDeltaReport": "## Cross-Domain Executive Matrix Regression Gate\n\n- **Gate Verdict:** No Comparison\n- **Executive Score:** Grade F (0%) -> Grade F (0%, 0) across 0/15 domain(s)\n- **Domain Trends:** 0 regressed, 0 improved, 0 unchanged, 0 new, 0 removed\n- **Net Cross-Pack Delta:** 0 error(s), 0 warning(s) · 0 newly introduced code(s), 0 resolved"
+    }
+  },
+  "corridorTradeLeg": {
+    "doc": {
+      "entries": {
+        "ceres_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Ceres",
+            "location": "ceres_freeport",
+            "vendors": [
+              {
+                "org": "ceres_ex",
+                "stock": [
+                  {
+                    "good": "metals",
+                    "qty": 200
+                  }
+                ],
+                "asks": [
+                  {
+                    "good": "metals",
+                    "price_major": 100
+                  }
+                ],
+                "bids": []
+              }
+            ]
+          }
+        },
+        "stickney_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Stickney",
+            "location": "stickney_yards",
+            "vendors": [
+              {
+                "org": "stickney_ex",
+                "stock": [],
+                "asks": [],
+                "bids": [
+                  {
+                    "good": "metals",
+                    "price_major": 200,
+                    "intake": 90
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "route_c_s": {
+          "kind": "route",
+          "def": {
+            "from": "ceres_freeport",
+            "to": "stickney_yards",
+            "duration_days": 4
+          }
+        }
+      }
+    },
+    "after": {
+      "entries": {
+        "ceres_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Ceres",
+            "location": "ceres_freeport",
+            "vendors": [
+              {
+                "org": "ceres_ex",
+                "stock": [
+                  {
+                    "good": "metals",
+                    "qty": 200
+                  },
+                  {
+                    "good": "water",
+                    "qty": 120,
+                    "grade": 50,
+                    "issue": 1
+                  }
+                ],
+                "asks": [
+                  {
+                    "good": "metals",
+                    "price_major": 100
+                  },
+                  {
+                    "good": "water",
+                    "price_major": 30
+                  }
+                ],
+                "bids": []
+              }
+            ]
+          }
+        },
+        "stickney_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Stickney",
+            "location": "stickney_yards",
+            "vendors": [
+              {
+                "org": "stickney_ex",
+                "stock": [],
+                "asks": [],
+                "bids": [
+                  {
+                    "good": "metals",
+                    "price_major": 200,
+                    "intake": 90
+                  },
+                  {
+                    "good": "water",
+                    "price_major": 91,
+                    "intake": 75
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "route_c_s": {
+          "kind": "route",
+          "def": {
+            "from": "ceres_freeport",
+            "to": "stickney_yards",
+            "duration_days": 4
+          }
+        }
+      }
     }
   }
 }

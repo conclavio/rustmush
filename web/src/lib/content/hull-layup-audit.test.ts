@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "$lib/proto";
 import type { GoodCatalogEntry, UnitCatalogEntry } from "$lib/content/store";
+import { buildEffectiveWorkspaceCatalog } from "./staged-catalog-overlay";
+import { emptyCatalog } from "./store";
 import {
+  HULL_LAYUP_PRESETS,
   analyzeHullLayupReadiness,
   auditHullLayupPack,
   healHullLayupFleetPack,
-  repairHullLayupPack,
+  stampHullLayupPreset,
 } from "./hull-layup-audit";
 
 function makeUnit(
@@ -61,7 +64,7 @@ const sampleGoods: GoodCatalogEntry[] = [
   },
 ];
 
-describe("auditHullLayupPack & repairHullLayupPack", () => {
+describe("auditHullLayupPack & healHullLayupFleetPack", () => {
   it("passes healthy shipped hull recipes with zero findings and computes Doc 39 shipyard bill", () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.industry.hulls", version: 3 },
@@ -112,11 +115,10 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     expect(drayRow?.materialsCr).toBe(163 * 450 + 55 * 520);
     expect(drayRow?.laborAndMarginCr).toBe(Math.round(288 * 68.75 * 1.25));
 
-    const noop = repairHullLayupPack(doc, sampleUnits);
-    expect(noop.fixedCount).toBe(0);
+    expect(healHullLayupFleetPack(doc, sampleUnits, sampleGoods).changed).toBe(false);
   });
 
-  it("flags dry-mass work drift, yard tier mismatch, pooled lots, ratio drift, and repairs them in one click", () => {
+  it("flags dry-mass work drift, pooled lots and ratio drift, and leaves legal figures as authored", () => {
     const broken: JsonValue = {
       manifest: { id: "tacsim.industry.hulls", version: 3 },
       entries: {
@@ -153,26 +155,20 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     const codes = new Set(before.findings.map((f) => f.code));
     expect(codes.has("HULL_OUTPUT_NOT_EACH")).toBe(true);
     expect(codes.has("KIT_OUTPUT_ID_MISMATCH")).toBe(true);
-    expect(codes.has("HEAVY_YARD_TIER_MISMATCH")).toBe(true);
     expect(codes.has("WORK_UNITS_DRY_MASS_DRIFT")).toBe(true);
     expect(codes.has("BULK_EXCEEDS_DRY_MASS")).toBe(true);
     expect(codes.has("MISSING_YARD_CAPABILITY")).toBe(true);
     expect(codes.has("MISSING_BULK_LINE")).toBe(true);
 
-    const { doc: repaired, fixedCount } = repairHullLayupPack(broken, sampleUnits);
-    expect(fixedCount).toBeGreaterThanOrEqual(7);
-
-    const after = auditHullLayupPack(repaired, sampleUnits, sampleGoods);
-    expect(after.errorCount).toBe(0);
-    expect(after.warningCount).toBe(0);
-    expect(after.healthScore).toBe(100);
-    expect(after.rows.find((r) => r.entryId === "dray")?.workUnits).toBe(288);
-    expect(after.rows.find((r) => r.entryId === "biped_mk1")?.yardTier).toBe("heavy");
+    // Every one of these figures loads, so the heal leaves them to the author.
+    const healed = healHullLayupFleetPack(broken, sampleUnits, sampleGoods);
+    expect(healed.changed).toBe(false);
+    expect(healed.doc).toBe(broken);
   });
 
-  it("treats legacy armour-class biped units as walkers, catches duplicate inputs & zero work_units, and repairs them", () => {
+  it("reads the unit class from the catalog, reports a duplicate input, and mends a recipe of no work", () => {
     const legacyBipedUnits: UnitCatalogEntry[] = [
-      makeUnit("biped_mk1", "armour", 0, false),
+      makeUnit("biped_mk1", "walker", 0, false),
     ];
     const doc: JsonValue = {
       manifest: { id: "tacsim.industry.hulls", version: 3 },
@@ -200,16 +196,15 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     expect(before.findings.some((f) => f.code === "DUPLICATE_INPUT_COMMODITY")).toBe(true);
     expect(before.findings.some((f) => f.code === "NON_POSITIVE_WORK_UNITS")).toBe(true);
 
-    const { doc: fixedDoc, fixedCount } = repairHullLayupPack(doc, legacyBipedUnits);
-    expect(fixedCount).toBe(2);
-    const after = auditHullLayupPack(fixedDoc, legacyBipedUnits, sampleGoods);
+    const healed = healHullLayupFleetPack(doc, legacyBipedUnits, sampleGoods);
+    expect(healed.totalFixes).toBe(1);
+    const after = auditHullLayupPack(healed.doc, legacyBipedUnits, sampleGoods);
     expect(after.errorCount).toBe(0);
-    expect(after.warningCount).toBe(0);
     expect(after.rows[0]?.workUnits).toBe(48);
-    expect(after.rows[0]?.alloysT).toBe(34);
+    expect(after.findings.map((f) => f.code)).toEqual(["DUPLICATE_INPUT_COMMODITY"]);
   });
 
-  it("flags extra hull output lines and non-positive extra input lines, then repairs both", () => {
+  it("mends the input lines that the server refuses and leaves an extra output line", () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.industry.hulls", version: 3 },
       entries: {
@@ -240,11 +235,10 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     expect(codes.has("KIT_OUTPUT_ID_MISMATCH")).toBe(true);
     expect(codes.has("NON_POSITIVE_INPUT_UNITS")).toBe(true);
 
-    const { doc: repaired, fixedCount } = repairHullLayupPack(doc, sampleUnits);
-    expect(fixedCount).toBe(2);
-    const after = auditHullLayupPack(repaired, sampleUnits, sampleGoods);
-    expect(after.errorCount).toBe(0);
-    expect(after.warningCount).toBe(0);
+    const healed = healHullLayupFleetPack(doc, sampleUnits, sampleGoods);
+    expect(healed.totalFixes).toBe(2);
+    const after = auditHullLayupPack(healed.doc, sampleUnits, sampleGoods);
+    expect(after.findings.map((f) => f.code)).toEqual(["KIT_OUTPUT_ID_MISMATCH"]);
   });
 
   it("flags and repairs non-numeric work_units without NaN corruption", () => {
@@ -272,14 +266,14 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     expect(Number.isFinite(before.totalSlipwayHours)).toBe(true);
     expect(before.findings.some((f) => f.code === "NON_POSITIVE_WORK_UNITS")).toBe(true);
 
-    const { doc: repaired, fixedCount } = repairHullLayupPack(corrupt, []);
-    expect(fixedCount).toBe(1);
-    const after = auditHullLayupPack(repaired, [], sampleGoods);
+    const healed = healHullLayupFleetPack(corrupt, [], sampleGoods);
+    expect(healed.totalFixes).toBe(1);
+    const after = auditHullLayupPack(healed.doc, [], sampleGoods);
     expect(after.errorCount).toBe(0);
     expect(after.rows[0]?.workUnits).toBe(48);
   });
 
-  it("audits fleet buildability coverage, prunes orphan hull recipes, and synthesizes missing recipes idempotently", () => {
+  it("reports orphan hulls and uncovered units, and neither deletes nor writes a recipe", () => {
     const fleetUnits: UnitCatalogEntry[] = [
       ...sampleUnits,
       makeUnit("heavy_mk2", "vehicle", 65, false),
@@ -331,16 +325,83 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     expect(before.fleetCoveragePct).toBe(25);
     expect(before.readyForRelease).toBe(false);
 
-    const healed = healHullLayupFleetPack(partialDoc, fleetUnits, sampleGoods);
-    expect(healed.changed).toBe(true);
-    expect(healed.prunedOrphanIds).toEqual(["obsolete_hull"]);
-    expect(healed.synthesizedEntryIds).toEqual(["biped_mk1", "heavy_mk2", "tv_escort"]);
+    expect(before.autoFixableCount).toBe(0);
 
-    const after = analyzeHullLayupReadiness(healed.doc, fleetUnits, sampleGoods, 2, 1);
-    expect(after.fleetCoveragePct).toBe(100);
-    expect(after.readinessScore).toBe(100);
-    expect(after.grade).toBe("A");
-    expect(after.readyForRelease).toBe(true);
-    expect(healHullLayupFleetPack(healed.doc, fleetUnits, sampleGoods).changed).toBe(false);
+    const healed = healHullLayupFleetPack(partialDoc, fleetUnits, sampleGoods);
+    expect(healed.changed).toBe(false);
+    expect(healed.doc).toBe(partialDoc);
+  });
+
+  it("does not take another recipe that needs the yard for a hull", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        dock_clamp: {
+          kind: "recipe",
+          def: {
+            label: "Dock clamp",
+            inputs: [{ commodity: "structural_alloys", units: 2 }],
+            outputs: [{ commodity: "dock_clamp", units: 1 }],
+            requires: ["tacsim.yard"],
+            work_units: 4,
+          },
+        },
+      },
+    };
+    expect(auditHullLayupPack(doc, sampleUnits, sampleGoods).isHullPack).toBe(false);
+    expect(healHullLayupFleetPack(doc, sampleUnits, sampleGoods).doc).toBe(doc);
+  });
+
+  it("knows a hull whose unit is staged beside it, and leaves its light yard", () => {
+    const unitDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.skiff", version: 1 },
+      entries: {
+        "tacsim.unit.skiff": {
+          kind: "unit",
+          def: {
+            label: "Skiff",
+            sections: [{ id: "hull", facets: [{ id: "front", armor: 5 }], internals: 9 }],
+            logistics: { dry_mass_t: 30, berths: 1 },
+          },
+        },
+      },
+    };
+    const hulls: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        skiff: {
+          kind: "recipe",
+          def: {
+            label: "Skiff hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 21 },
+              { commodity: "industrial_parts", units: 7 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.skiff", units: 1 }],
+            requires: ["tacsim.yard"],
+            work_units: 48,
+          },
+        },
+      },
+    };
+    const units = buildEffectiveWorkspaceCatalog(
+      [{ id: "tacsim.pack.skiff", repoPath: "units/skiff.json", baselineDoc: null, currentDoc: unitDoc }],
+      { ...emptyCatalog(), units: sampleUnits },
+    ).catalog.units;
+    const report = analyzeHullLayupReadiness(hulls, units, sampleGoods);
+    expect(report.orphanHullEntryIds).toEqual([]);
+    expect(report.audit.findings).toEqual([]);
+    expect(report.audit.rows[0]?.yardTier).toBe("standard");
+    expect(healHullLayupFleetPack(hulls, units, sampleGoods).doc).toBe(hulls);
+  });
+
+  it("stamps each preset with the yard its shipped hull names", () => {
+    const empty: JsonValue = { manifest: { id: "tacsim.industry.hulls", version: 3 }, entries: {} };
+    const tiers = HULL_LAYUP_PRESETS.map((p) => {
+      const { doc, createdId } = stampHullLayupPreset(empty, p.id);
+      return auditHullLayupPack(doc).rows.find((r) => r.entryId === createdId)?.yardTier;
+    });
+    expect(tiers).toEqual(["standard", "standard", "heavy", "heavy"]);
   });
 });

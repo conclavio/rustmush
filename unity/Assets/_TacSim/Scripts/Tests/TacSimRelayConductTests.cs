@@ -56,73 +56,61 @@ namespace TacSim.Tests
             Assert.AreEqual(0, rep.Warnings.Count);
         }
 
+        private static JsonNode Conduct() => TacSimEncounterStudioTests.Shipped("proving", "conduct.json");
+        private static JsonNode Relay() => TacSimEncounterStudioTests.Shipped("relays", "service-v1.json");
+
+        // B-199: the server takes these fields with one value each.
         [Test]
-        public void AuditAndRepairRelayServiceAndConduct_WithCatalogCrossChecksAndViewIntegration()
+        public void ConductHeal_PutsBackOnlyTheFieldsThatTheServerFixes()
         {
-            var catalog = ContentStudioCatalog.Empty();
-            catalog.Ports.Add(new StudioPortEntry { Id = "ceres_port" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.conduct_carrier" });
-            var metals = new StudioGoodEntry { Id = "metals", Stowage = "stow.bulk" };
-            metals.Measures["si.mass_kg"] = 1000.0;
-            metals.Measures["si.volume_l"] = 400.0;
-            catalog.Goods.Add(metals);
-
-            var brokenRelay = JsonNode.Parse(@"{
-              ""policy"": { ""bytes_per_unit"": 128, ""short_message_bytes"": 2048, ""burst_units"": 8, ""standard_delay_s"": 300, ""deferred_min_s"": 120, ""window_period_s"": 86400, ""window_start_s"": 84000, ""window_duration_s"": 3600 },
-              ""retail"": { ""standard_minor"": 500, ""priority_minor"": 100 },
-              ""billing"": {
-                ""tariff"": { ""standard_minor"": 10000, ""priority_minor"": 5000, ""sovereign_minor"": 2000 },
-                ""governments"": [
-                  { ""port"": ""ceres_port"", ""institution"": ""reg"", ""government"": ""Freeport"" },
-                  { ""port"": ""ceres_port"", ""institution"": ""dup"", ""government"": ""Freeport"" }
-                ]
-              }
-            }");
-
-            JsonNode committed = null;
-            var host = new GameObject("HostRelayConductAudit");
-            var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d);
-            view.Refresh(brokenRelay, string.Empty, catalog);
-            Assert.IsNotNull(view.LastRelayServiceAudit);
-            Assert.GreaterOrEqual(view.LastRelayServiceAudit.ErrorCount, 3);
-
-            int relayFixes = view.TriggerRepairRelayServiceSla();
-            Assert.GreaterOrEqual(relayFixes, 5);
-            view.Refresh(committed, string.Empty, catalog);
-            Assert.AreEqual(0, view.LastRelayServiceAudit.ErrorCount);
-            Assert.AreEqual(0, view.LastRelayServiceAudit.WarningCount);
-            Assert.AreEqual(100, view.LastRelayServiceAudit.SlaScore);
-
-            var brokenConduct = JsonNode.Parse(@"{
-              ""format"": 1,
-              ""name"": ""safe_conduct.broken"",
-              ""escort"": ""tacsim.unit.line_tank"",
-              ""carrier"": ""tacsim.unit.conduct_carrier"",
-              ""cargo"": { ""compartment"": ""cargo"", ""accepts"": [""stow.liquid""], ""limits"": { ""si.mass_kg"": 500, ""si.volume_l"": 100 }, ""commodity"": ""metals"", ""quantity"": 2, ""grade"": 50 },
-              ""seeds"": [2350, 2350],
-              ""maximum_ms"": 5000,
-              ""cases"": [""convoy"", ""withdraw""],
-              ""escort_cases"": [""convoy"", ""ghost_case""],
-              ""transit_cases"": []
-            }");
-            committed = null;
-            view.Refresh(brokenConduct, string.Empty, catalog);
-            Assert.IsNotNull(view.LastProvingConductAudit);
-            Assert.GreaterOrEqual(view.LastProvingConductAudit.ErrorCount, 4);
-
-            int conductFixes = view.TriggerRepairProvingConduct();
-            Assert.GreaterOrEqual(conductFixes, 6);
-            view.Refresh(committed, string.Empty, catalog);
-            Assert.AreEqual(0, view.LastProvingConductAudit.ErrorCount);
-            Assert.AreEqual(0, view.LastProvingConductAudit.WarningCount);
-            Assert.AreEqual(100, view.LastProvingConductAudit.ConductScore);
-
-            Object.DestroyImmediate(host);
+            var cases = new[]
+            {
+                (at: "format", bad: "2"),
+                (at: "name", bad: "\"safe_conduct.other\""),
+                (at: "maximum_ms", bad: "180000"),
+                (at: "seeds", bad: "[2350, 2351, 2352, 2353, 2354, 2355]"),
+                (at: "roles", bad: "[\"Escort\"]"),
+                (at: "cases", bad: "[\"convoy\"]"),
+                (at: "escort_cases", bad: "[]"),
+                (at: "transit_cases", bad: "[\"convoy\"]"),
+                (at: "cargo.quantity", bad: "0"),
+            };
+            foreach (var one in cases)
+            {
+                var broken = TacSimEncounterStudioTests.Put(Conduct(), one.at, one.bad);
+                var ready = TacSimRelayConductModel.AnalyzeSuiteReadiness(broken, "proving_conduct");
+                Assert.AreEqual(1, ready.TotalErrors, one.at);
+                Assert.AreEqual(one.at == "cargo.quantity" ? "INVALID_CARGO_QTY" : "PINNED_CONDUCT_FIELD", ready.Findings[0].Code);
+                Assert.AreEqual(1, ready.AutoFixableCount, one.at);
+                TacSimContentWizardGoldenTests.AssertSame(Conduct(), TacSimRelayConductModel.HealSuite(broken, "proving_conduct").Doc, one.at);
+            }
+            var heavy = TacSimEncounterStudioTests.Put(Conduct(), "escort", "\"tacsim.unit.heavy_mk1\"");
+            Assert.AreSame(heavy, TacSimRelayConductModel.HealSuite(heavy, "proving_conduct").Doc);
         }
 
         [Test]
-        public void RelayAndConductAuditors_FlagAndRepairNonPositiveTariffsCargoQtyGradeAndNegativeSeeds()
+        public void RelayHeal_LeavesTheAuthorsGovernmentsAndSchedule()
+        {
+            var kept = new[]
+            {
+                (at: "billing.governments", value: "[{\"port\": \"ghost_port\", \"institution\": \"a\", \"government\": \"A\"}, {\"port\": \"ghost_port\", \"institution\": \"a\", \"government\": \"A\"}]"),
+                (at: "policy.window_duration_s", value: "60"),
+                (at: "policy.deferred_min_s", value: "30"),
+                (at: "billing.governments", value: "[]"),
+                (at: "scandal_title", value: "\" \""),
+            };
+            foreach (var one in kept)
+            {
+                var doc = TacSimEncounterStudioTests.Put(Relay(), one.at, one.value);
+                var ready = TacSimRelayConductModel.AnalyzeSuiteReadiness(doc, "relay_service");
+                Assert.IsNotEmpty(ready.Findings, one.at);
+                Assert.AreEqual(0, ready.AutoFixableCount, one.at);
+                Assert.AreSame(doc, TacSimRelayConductModel.HealSuite(doc, "relay_service").Doc, one.at);
+            }
+        }
+
+        [Test]
+        public void RelayAuditor_FlagsAndRepairsNonPositiveTariffs()
         {
             var badRelay = JsonNode.Parse(@"{
               ""policy"": { ""bytes_per_unit"": 128, ""short_message_bytes"": 1024, ""burst_units"": 8, ""standard_delay_s"": -10, ""deferred_min_s"": 7200, ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 3600 },
@@ -139,30 +127,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, rAfter.ErrorCount);
             Assert.AreEqual(0, rAfter.WarningCount);
             Assert.AreEqual(100, rAfter.SlaScore);
-
-            var badConduct = JsonNode.Parse(@"{
-              ""format"": 1,
-              ""name"": ""safe_conduct.edge"",
-              ""escort"": ""tacsim.unit.line_tank"",
-              ""carrier"": ""tacsim.unit.conduct_carrier"",
-              ""cargo"": { ""compartment"": ""cargo"", ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 2000, ""si.volume_l"": 4000 }, ""commodity"": ""metals"", ""quantity"": 0, ""grade"": 150 },
-              ""seeds"": [-5, 2350],
-              ""maximum_ms"": 120000,
-              ""cases"": [""convoy""],
-              ""escort_cases"": [""convoy""],
-              ""transit_cases"": [""convoy""]
-            }");
-            var cAudit = TacSimRelayConductModel.AuditProvingConduct(badConduct);
-            Assert.IsTrue(cAudit.Findings.Exists(f => f.Code == "INVALID_CARGO_QTY"));
-            Assert.IsTrue(cAudit.Findings.Exists(f => f.Code == "INVALID_CARGO_GRADE"));
-            Assert.IsTrue(cAudit.Findings.Exists(f => f.Code == "EMPTY_OR_DUP_SEEDS"));
-
-            var cFixed = TacSimRelayConductModel.RepairProvingConduct(badConduct, null, out int cFixes);
-            Assert.GreaterOrEqual(cFixes, 3);
-            var cAfter = TacSimRelayConductModel.AuditProvingConduct(cFixed);
-            Assert.AreEqual(0, cAfter.ErrorCount);
-            Assert.AreEqual(0, cAfter.WarningCount);
-            Assert.AreEqual(100, cAfter.ConductScore);
 
             // Short window_period_s (< 60s) clamps duration to fit inside periodS and clean docs return same ref
             var shortPeriod = JsonNode.Parse(@"{
@@ -198,96 +162,39 @@ namespace TacSim.Tests
             Assert.AreSame(withGov, TacSimRelayConductModel.AddRelayGovernment(withGov, "titan_port", "Dup", "dup"));
             var withoutGov = TacSimRelayConductModel.RemoveRelayGovernment(withGov, 0);
             Assert.AreEqual(0, withoutGov["billing"]["governments"].Count);
-
-            // Proving conduct case add/remove & single-case guard + role cleanup
-            Assert.AreSame(cFixed, TacSimRelayConductModel.RemoveProvingConductCase(cFixed, "convoy"));
-            var withCase = TacSimRelayConductModel.AddProvingConductCase(cFixed, "ambush_ridge");
-            Assert.AreEqual(2, withCase["cases"].Count);
-            Assert.AreEqual(2, withCase["transit_cases"].Count);
-            Assert.AreSame(withCase, TacSimRelayConductModel.AddProvingConductCase(withCase, "ambush_ridge"));
-            var withoutCase = TacSimRelayConductModel.RemoveProvingConductCase(withCase, "ambush_ridge");
-            Assert.AreEqual(1, withoutCase["cases"].Count);
-            Assert.AreEqual(1, withoutCase["transit_cases"].Count);
         }
 
         [Test]
-        public void ComponentStudioView_RelayConductSuiteReadinessAndFullHealer_RepairsBothModesIdempotently()
+        public void ComponentStudioView_ShowsAnAdviceScoreAndHealsOnlyAFault()
         {
-            var catalog = ContentStudioCatalog.Empty();
-            catalog.Ports.Add(new StudioPortEntry { Id = "ceres_port" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.conduct_carrier" });
-            var metals = new StudioGoodEntry { Id = "metals", Stowage = "stow.bulk" };
-            metals.Measures["si.mass_kg"] = 1000.0;
-            metals.Measures["si.volume_l"] = 400.0;
-            catalog.Goods.Add(metals);
-
+            JsonNode committed = null;
             var host = new GameObject("HostRelayConductSuiteHeal");
-            try
+            var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d);
+            view.SetVisible(true);
+            int Buttons() => host.GetComponentsInChildren<UnityEngine.UI.Button>(false).Length;
+            var cases = new[]
             {
-                JsonNode committed = null;
-                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d);
-
-                // 1) Relay Service full heal
-                var brokenRelay = JsonNode.Parse(@"{
-                  ""policy"": { ""bytes_per_unit"": 128, ""short_message_bytes"": 1024, ""burst_units"": 8, ""standard_delay_s"": 300, ""deferred_min_s"": 7200, ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 600 },
-                  ""scandal_title"": """",
-                  ""scandal_summary"": """",
-                  ""retail"": { ""standard_minor"": 100, ""priority_minor"": 500 },
-                  ""billing"": { ""tariff"": { ""standard_minor"": 2500, ""priority_minor"": 10000, ""sovereign_minor"": 50000 }, ""governments"": [{ ""port"": ""ghost_port"", ""institution"": ""x"", ""government"": ""Y"" }] }
-                }");
-                view.Refresh(brokenRelay, string.Empty, catalog);
-                Assert.IsNotNull(view.LastRelayConductReadiness);
-                Assert.AreEqual("relay_service", view.LastRelayConductReadiness.SuiteKind);
-                Assert.IsTrue(view.LastRelayConductReadiness.BaselineCongested);
-
-                var rHeal = view.TriggerHealRelayConductSuite();
-                Assert.IsNotNull(rHeal);
-                Assert.IsTrue(rHeal.Changed);
-                Assert.AreEqual(100, rHeal.AfterScore);
-                Assert.AreEqual("A", rHeal.AfterGrade);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, string.Empty, catalog);
-                Assert.IsTrue(view.LastRelayConductReadiness.ReadyForRelease);
-                Assert.IsFalse(TacSimRelayConductModel.HealSuite(committed, "relay_service", catalog).Changed);
-
-                // 2) Proving Conduct full heal
-                var brokenConduct = JsonNode.Parse(@"{
-                  ""format"": 1,
-                  ""name"": """",
-                  ""escort"": ""tacsim.unit.ghost"",
-                  ""carrier"": ""tacsim.unit.ghost2"",
-                  ""core"": """",
-                  ""ground"": """",
-                  ""cargo"": { ""compartment"": ""cargo"", ""accepts"": [""stow.liquid""], ""limits"": { ""si.mass_kg"": 100, ""si.volume_l"": 50 }, ""commodity"": ""bogus_ore"", ""quantity"": 0, ""grade"": 200 },
-                  ""seeds"": [],
-                  ""maximum_ms"": 1000,
-                  ""cases"": [],
-                  ""escort_cases"": [],
-                  ""transit_cases"": []
-                }");
-                committed = null;
-                view.Refresh(brokenConduct, string.Empty, catalog);
-                Assert.IsNotNull(view.LastRelayConductReadiness);
-                Assert.AreEqual("proving_conduct", view.LastRelayConductReadiness.SuiteKind);
-                Assert.IsFalse(view.LastRelayConductReadiness.ReadyForRelease);
-
-                var cHeal = view.TriggerHealRelayConductSuite();
-                Assert.IsNotNull(cHeal);
-                Assert.IsTrue(cHeal.Changed);
-                Assert.AreEqual(100, cHeal.AfterScore);
-                Assert.AreEqual("A", cHeal.AfterGrade);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, string.Empty, catalog);
-                Assert.IsTrue(view.LastRelayConductReadiness.ReadyForRelease);
-                Assert.IsFalse(TacSimRelayConductModel.HealSuite(committed, "proving_conduct", catalog).Changed);
-            }
-            finally
+                (doc: Relay(), broken: TacSimEncounterStudioTests.Put(Relay(), "retail.priority_minor", "100"), field: "priority_minor"),
+                (doc: Conduct(), broken: TacSimEncounterStudioTests.Put(Conduct(), "maximum_ms", "180000"), field: "maximum_ms"),
+            };
+            int relayButtons = 0;
+            foreach (var one in cases)
             {
-                Object.DestroyImmediate(host);
+                view.Refresh(one.doc, string.Empty, ContentStudioCatalog.Empty());
+                int clean = Buttons();
+                Assert.That(TacSimEncounterStudioTests.Shown(host), Does.Contain("Advice score 100%").And.Not.Contain("Heal would change"));
+                // The relay has three schedules, and the conduct one convoy.
+                if (one.field == "priority_minor") relayButtons = clean;
+                else Assert.AreEqual(relayButtons - 2, clean);
+
+                view.Refresh(one.broken, string.Empty, ContentStudioCatalog.Empty());
+                Assert.AreEqual(clean + 1, Buttons());
+                string shown = TacSimEncounterStudioTests.Shown(host);
+                Assert.That(shown.Substring(shown.IndexOf("Heal would change: ")), Does.Contain(one.field));
+                view.TriggerAction(1);
+                Assert.IsFalse(TacSimRelayConductModel.HealSuite(committed, view.LastRelayConductReadiness.SuiteKind).Changed);
             }
+            Object.DestroyImmediate(host);
         }
     }
 }

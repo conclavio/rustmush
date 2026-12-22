@@ -74,6 +74,23 @@ namespace TacSim.UI
             return "F";
         }
 
+        /// <summary>The pillar that already reports a unit validator's error. The gate reports the rest itself.</summary>
+        private static readonly Dictionary<string, string> PillarOfIssue = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "duplicate_component_id", "loadout" },
+            { "dangling_component_section", "loadout" },
+            { "missing_heat_sink", "loadout" },
+            { "broken_struck_through", "survivability" },
+            { "duplicate_facet_band", "survivability" },
+            { "bad_hit_weights", "survivability" },
+            { "dangling_weight_section", "survivability" },
+            { "invalid_logistics", "flight" },
+            { "invalid_interior_store", "interior" },
+            { "invalid_interior_space", "interior" },
+            { "invalid_interior_exit", "interior" },
+            { "dangling_interior_exit", "interior" },
+        };
+
         private static bool HasFinding(List<StudioUnitReleaseGateFinding> findings, string code)
         {
             for (int i = 0; i < findings.Count; i++)
@@ -85,21 +102,23 @@ namespace TacSim.UI
 
         private static string ResolveNextPriorityAction(List<StudioUnitReleaseGateFinding> findings)
         {
-            if (findings.Count == 0) return "Unit design passes release gate — ready for PR";
+            if (findings.Count == 0) return "No fault found here. The server's Check decides whether the unit can go live";
             if (HasFinding(findings, "MISSING_UNIT_DEFINITION"))
                 return "Add a valid unit entry definition before publishing";
+            var schema = findings.Find(f => f.Code == "SCHEMA_ERROR");
+            if (schema != null) return schema.Message;
             if (HasFinding(findings, "LOADOUT_ERROR"))
-                return "Repair hardpoint component IDs, section refs, and thermal sink errors";
+                return "Repair hardpoint component IDs, section refs, power fields, and thermal sink errors";
             if (HasFinding(findings, "SURVIVABILITY_ERROR"))
                 return "Repair broken armor/consequence refs and silhouette band integrity";
             if (HasFinding(findings, "FLIGHT_LOGISTICS_ERROR"))
-                return "Repair ship dry mass, drive law, landing thrust, or payload rail errors";
+                return "Repair ship dry mass, berths, drive law, or payload rail errors";
             if (HasFinding(findings, "INTERIOR_ERROR"))
                 return "Repair ship interior compartment connectivity, berths sync, or payload ceiling";
             if (HasFinding(findings, "LOADOUT_WARNING"))
-                return "Tune thermal dissipation, primary sight, power plant, and manifest requires";
+                return "Check thermal dissipation, primary sight, power plant, and manifest requires";
             if (HasFinding(findings, "SURVIVABILITY_WARNING"))
-                return "Add missing silhouette bands, kill condition, and normalize hit weights";
+                return "Check the silhouette bands, kill condition, hit weights, and flank armor";
             if (HasFinding(findings, "FLIGHT_LOGISTICS_WARNING"))
                 return "Size ship fuel and provisions for target corridor mission envelope";
             return "Polish ship interior hatches, store rooms, and compartment aliases";
@@ -178,7 +197,7 @@ namespace TacSim.UI
                     Pillar = "loadout",
                     Code = "LOADOUT_WARNING",
                     Count = loadout.Audit.WarningCount,
-                    AutoFixable = loadout.NeedsHealing,
+                    AutoFixable = false,
                     Message = $"{loadout.Audit.WarningCount} hardpoint/requires loadout warning(s).",
                 });
             }
@@ -213,7 +232,7 @@ namespace TacSim.UI
                     Pillar = "survivability",
                     Code = "SURVIVABILITY_WARNING",
                     Count = warnCount,
-                    AutoFixable = survHealWarnCount > 0,
+                    AutoFixable = false,
                     Message = $"{warnCount} survivability/silhouette warning(s) across {survivability.PresentStandardBandCount}/5 standard bands.",
                 });
             }
@@ -272,10 +291,28 @@ namespace TacSim.UI
                         Pillar = "flight",
                         Code = "FLIGHT_LOGISTICS_WARNING",
                         Count = flight.TotalWarnings,
-                        AutoFixable = flight.AutoFixableCount > 0,
+                        AutoFixable = false,
                         Message = $"{flight.TotalWarnings} flight endurance/envelope warning(s) for {flight.TargetId}.",
                     });
                 }
+            }
+
+            // 5. What the unit validator refuses and no pillar above reports
+            var schemaErrors = TacSimUnitDesignerModel.Validate(model).FindAll(issue =>
+                issue.IsError &&
+                !(PillarOfIssue.TryGetValue(issue.Code, out string pillar) &&
+                  findings.Exists(x => x.Severity == "error" && x.Pillar == pillar)));
+            if (schemaErrors.Count > 0)
+            {
+                findings.Insert(0, new StudioUnitReleaseGateFinding
+                {
+                    Severity = "error",
+                    Pillar = "schema",
+                    Code = "SCHEMA_ERROR",
+                    Count = schemaErrors.Count,
+                    AutoFixable = false,
+                    Message = $"{schemaErrors.Count} fault(s) that the server refuses. First: {schemaErrors[0].Message}",
+                });
             }
 
             int loadoutScore = loadout.LoadoutReadinessScore;
@@ -346,6 +383,7 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>Mend what the loader refuses in a unit, and nothing else (Q-53-21).</summary>
         public static StudioUnitReleaseGateHealResult HealUnitFull(
             JsonNode doc,
             string missionTargetId = "inner_corridor")
@@ -428,7 +466,7 @@ namespace TacSim.UI
                     GradeAfter = reportBefore.Grade,
                     ReportBefore = reportBefore,
                     ReportAfter = reportAfter,
-                    Summary = $"Unit \"{reportBefore.UnitLabel}\" already passes all automated release-gate checks (Grade {reportBefore.Grade} {reportBefore.ReadinessScore}%).",
+                    Summary = $"Nothing in unit \"{reportBefore.UnitLabel}\" can be mended here (advice score {reportBefore.ReadinessScore}%).",
                 };
             }
 
@@ -453,7 +491,7 @@ namespace TacSim.UI
                 GradeAfter = reportAfter.Grade,
                 ReportBefore = reportBefore,
                 ReportAfter = reportAfter,
-                Summary = $"Healed unit \"{reportAfter.UnitLabel}\" ({totalActions} action(s): {string.Join(", ", parts)}) — Grade {reportBefore.Grade} ({reportBefore.ReadinessScore}%) -> Grade {reportAfter.Grade} ({reportAfter.ReadinessScore}%).",
+                Summary = $"Healed unit \"{reportAfter.UnitLabel}\" ({totalActions} action(s): {string.Join(", ", parts)}) — advice score {reportBefore.ReadinessScore}% -> {reportAfter.ReadinessScore}%.",
             };
         }
 

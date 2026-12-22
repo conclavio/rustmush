@@ -2930,7 +2930,7 @@ export function contextualQuickActions(
         return [
           { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
           { label: "Back to Hold", action: "+tv/bay out" },
-          { label: "Lease Rig", action: "+tv/lease go" },
+          { label: "Lease Rig", action: "+tv/lease" },
           { label: "Launch Rig 1", action: "+tv/1 launch go" },
         ];
       }
@@ -2967,7 +2967,7 @@ export function contextualQuickActions(
           accent: true,
           tone: questCtx?.wantsMiningLaunch ? "quest" : "default",
         },
-        { label: "Lease Rig", action: "+tv/lease go" },
+        { label: "Lease Rig", action: "+tv/lease" },
         { label: "Back to Hold", action: "+tv/bay out" },
       ];
     }
