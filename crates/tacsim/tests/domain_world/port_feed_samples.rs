@@ -2,7 +2,8 @@
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
 //! `web/src/lib/fixtures/port/`, beside `port_trade.json`, `port_fleet_under_way.json` for the
 //! same captain once she has left, and `port_network_operator.json` for a reader who acts for the
-//! relays' operator. The other files there are written by the feeds' own tests.
+//! relays' operator. The other files there are written by the feeds' own tests, and
+//! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there. A client is written against these files, so a key that the server renames, drops
@@ -10,7 +11,8 @@
 //! files from the live frames.
 //!
 //! **Seeds**: the holds' goods; the prospector's claim and the salvage he knows of; the captain's
-//! faction, its stance and one order of hers in flight. The rest is reached by commands.
+//! faction, its stance, one order of hers in flight, one she is under and a report to her. The rest
+//! is reached by commands.
 
 use super::*;
 use mush_faction::{EdgeKind, Faction, FactionEdge, FactionId, FactionMembership, FactionState};
@@ -24,7 +26,7 @@ use tacsim::surface::site_record::{
 };
 
 #[path = "../support/port_sample.rs"]
-mod port_sample;
+pub(crate) mod port_sample;
 use port_sample::hold_sample;
 
 /// Land everything that is staged, the industry's submissions too.
@@ -137,7 +139,8 @@ fn ground_business(rig: &mut Rig, digger: ObjId, hull: ObjId) {
 }
 
 /// What the captain has in the network: one private relay link to use and one only to know of, a
-/// faction with an enemy and a contract, and an order on its way to the mate, who is returned.
+/// faction with an enemy and a contract, an order on its way to the mate, who is returned, and an order
+/// and a report from the mate. The relays' operator has throttled her service.
 fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     // Two of the shipped links in private hands: an Exchange link is public, and needs no grant.
     support::with_ctx(&mut rig.tw, |ctx| {
@@ -154,6 +157,10 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
         let out = say(rig, GOD, &line);
         assert!(out.contains("access policy recorded"), "{line}: {out}");
     }
+    let line =
+        format!("+relay/policy luna_ceres/{captain}=throttled,operator.berth,an unpaid berth");
+    let out = say(rig, GOD, &line);
+    assert!(out.contains("policy recorded"), "{line}: {out}");
     let state = rig
         .tw
         .world_mut()
@@ -198,22 +205,25 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     );
     let mate = pilot(rig, "Mate", 303);
     let sent = rig.tw.world().world_ic_now();
-    let order = Envelope::issue(
-        1,
-        captain,
-        mate,
-        "Hold the berth.".to_owned(),
-        1,
-        sent.clone(),
-    )
-    .expect("an order")
-    .in_state(EnvelopeState::Transmitted, sent);
-    rig.tw
+    let order = |id, from, to, text: &str| {
+        Envelope::issue(id, from, to, text.to_owned(), 1, sent.clone()).expect("an order")
+    };
+    let contact = mush_core::ContactId::from_bytes([0xd1; 16]);
+    let report = Envelope::report(3, mate, captain, contact, 1, sent.clone()).expect("a report");
+    let book = rig
+        .tw
         .world_mut()
         .module_state_mut::<PropagationStore>()
-        .expect("propagation")
-        .put_envelope(order)
-        .expect("the order is kept");
+        .expect("propagation");
+    for envelope in [
+        order(1, captain, mate, "Hold the berth.")
+            .in_state(EnvelopeState::Transmitted, sent.clone()),
+        order(2, mate, captain, "Load the passengers first.")
+            .in_state(EnvelopeState::Delivered, sent.clone()),
+        report.in_state(EnvelopeState::Delivered, sent.clone()),
+    ] {
+        book.put_envelope(envelope).expect("the envelope is kept");
+    }
     mate
 }
 
@@ -304,7 +314,10 @@ fn port_feed_samples_match_the_live_frames() {
         first(&network, "/relays/private_grants")["pair"],
         "luna_ceres"
     );
-    assert_eq!(first(&network, "/envelopes")["state"], "transmitted");
+    let order = first(&network, "/envelopes");
+    assert_eq!(order["state"], "delivered");
+    assert_eq!(order["player_text"], "Load the passengers first.");
+    assert_eq!(first(&network, "/relays/pairs")["service"], "throttled");
     for list in [
         "relays/pairs",
         "factions",
