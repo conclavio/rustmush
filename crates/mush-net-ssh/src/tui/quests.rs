@@ -61,6 +61,9 @@ pub struct ActiveQuest {
     pub next_room_name: String,
     pub can_check_now: bool,
     pub can_finish_now: bool,
+    /// The last `tv.status` of rig 1, which the recover command names, puts it outside the bay.
+    /// Not in the quest frame: [`QuestsSnapshot::observe_rig_status`] fills it.
+    pub rig_out: bool,
     pub check_cmd: String,
     pub finish_cmd: String,
     pub abandon_cmd: String,
@@ -98,6 +101,8 @@ pub struct QuestsSnapshot {
     pub room_name: String,
     pub room_markers: Vec<QuestMarker>,
     pub active: Vec<ActiveQuest>,
+    /// See [`ActiveQuest::rig_out`].
+    pub rig_out: bool,
     pub available: Vec<AvailableQuest>,
     pub completed: Vec<CompletedQuest>,
 }
@@ -200,6 +205,8 @@ pub struct QuestSurfaceMiningStatus {
     pub scan_done: bool,
     pub sound_done: bool,
     pub mine_done: bool,
+    /// The ore is mined, rig 1 is known to be out, and the quest cannot be finished or checked here.
+    pub recover_rig: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,6 +217,19 @@ pub struct QuestGroundSiteRecommendation {
 }
 
 impl QuestSurfaceMiningStatus {
+    /// Where the mined ore is, with `held` tonnes of it in the hold: `Some(true)` in the hold,
+    /// `Some(false)` in a rig to recover first, `None` before the mining and once the ore is gone.
+    #[must_use]
+    pub fn ore_stowed(&self, held: i64) -> Option<bool> {
+        if !self.mine_done {
+            None
+        } else if held >= 1 {
+            Some(true)
+        } else {
+            self.recover_rig.then_some(false)
+        }
+    }
+
     /// True when a reading/site text mentions the quest's target ore or recommended wash family.
     #[must_use]
     pub fn matches_ore_text(&self, text: &str) -> bool {
@@ -1030,6 +1050,26 @@ fn infer_origin_port_from_trade_quest(
 }
 
 impl QuestsSnapshot {
+    /// Reads where rig 1 is from a `tv.status` keyframe. The server sends one only when a rig
+    /// changes, so until then no rig is asked for.
+    pub fn observe_rig_status(&mut self, data: &Value) {
+        if data.pointer("/rig/slot").and_then(Value::as_u64) == Some(1) {
+            self.set_rig_out(
+                data.pointer("/rig/state")
+                    .and_then(Value::as_str)
+                    .is_some_and(|state| state != "bay"),
+            );
+        }
+    }
+
+    /// Carries the rig's place onto a new quest frame, which does not hold it.
+    pub fn set_rig_out(&mut self, out: bool) {
+        self.rig_out = out;
+        for q in &mut self.active {
+            q.rig_out = out;
+        }
+    }
+
     /// Default tracked quest key: prefers an active Guided Tour quest over unrelated side jobs.
     #[must_use]
     pub fn default_tracked_key(&self) -> Option<&str> {
@@ -1276,6 +1316,7 @@ impl QuestsSnapshot {
                     scan_done,
                     sound_done,
                     mine_done,
+                    recover_rig: mine_done && q.rig_out && !q.can_finish_now && !q.can_check_now,
                 });
             }
         }
@@ -1519,7 +1560,7 @@ impl QuestsSnapshot {
                     })
                     .map(|(_, _, qty)| (*qty).max(0))
                     .sum();
-                if ore_qty < 1 {
+                if m.ore_stowed(ore_qty) == Some(false) {
                     return Some("bay");
                 }
             }
@@ -1973,8 +2014,7 @@ impl QuestsSnapshot {
                 ..Default::default()
             };
             if let Some(mining) = single.surface_mining_status(Some(&q.key))
-                && mining.mine_done
-                && st.commodity_qty(&mining.target_ore_slug) < 1
+                && mining.ore_stowed(st.commodity_qty(&mining.target_ore_slug)) == Some(false)
             {
                 return Some(QuestSuggestedAction {
                     label: "Recover Rig".into(),
@@ -2066,37 +2106,27 @@ impl QuestsSnapshot {
         if let Some(mining) = single.surface_mining_status(Some(&q.key))
             && mining.mine_done
         {
-            if let Some(st) = stowage {
-                let want = normalize_good_slug(&mining.target_ore_slug);
-                let have_ore: i64 = st
-                    .cargo_lots
-                    .iter()
-                    .filter(|(g, l, _)| {
-                        normalize_good_slug(g) == want || normalize_good_slug(l) == want
-                    })
-                    .map(|(_, _, qty)| (*qty).max(0))
-                    .sum();
-                if have_ore >= 1 {
-                    let (port_id, port_label) =
-                        if let Some(dest) = single.active_destination_port(Some(&q.key)) {
-                            (dest.port_id, dest.port_label)
-                        } else {
-                            let slug = infer_station_port_from_room_entry(&q.next_room_entry)
-                                .unwrap_or("ceres");
-                            let lbl = match slug {
-                                "stickney" => "Stickney Yards",
-                                "luna" => "Aitken Basin",
-                                "deimos" => "Voltaire Base",
-                                "titan" => "Ligeia Dock",
-                                _ => "Ceres Freeport",
-                            };
-                            (slug.to_string(), lbl.to_string())
+            let have_ore = stowage.is_some_and(|st| st.commodity_qty(&mining.target_ore_slug) >= 1);
+            if have_ore || !mining.recover_rig {
+                let (port_id, port_label) =
+                    if let Some(dest) = single.active_destination_port(Some(&q.key)) {
+                        (dest.port_id, dest.port_label)
+                    } else {
+                        let slug = infer_station_port_from_room_entry(&q.next_room_entry)
+                            .unwrap_or("ceres");
+                        let lbl = match slug {
+                            "stickney" => "Stickney Yards",
+                            "luna" => "Aitken Basin",
+                            "deimos" => "Voltaire Base",
+                            "titan" => "Ligeia Dock",
+                            _ => "Ceres Freeport",
                         };
-                    return Some(QuestSuggestedAction {
-                        label: format!("Plan {port_label}"),
-                        command: format!("+ship/plan {port_id}"),
-                    });
-                }
+                        (slug.to_string(), lbl.to_string())
+                    };
+                return Some(QuestSuggestedAction {
+                    label: format!("Plan {port_label}"),
+                    command: format!("+ship/plan {port_id}"),
+                });
             }
             return Some(QuestSuggestedAction {
                 label: "Recover Rig".into(),
@@ -2243,7 +2273,7 @@ impl QuestsSnapshot {
             if ready {
                 return Some((format!("[ORE HOLD READY] {label}: {current}/1 t"), true));
             }
-            if mine.mine_done {
+            if mine.recover_rig {
                 return Some((
                     format!("[RECOVER RIG FIRST] {label}: {current}/1 t (run +tv/1 recover go)"),
                     false,
@@ -2323,8 +2353,7 @@ impl QuestsSnapshot {
             ..Default::default()
         };
         if let Some(mine) = single.surface_mining_status(Some(&q.key))
-            && mine.mine_done
-            && stowage.commodity_qty(&mine.target_ore_slug) < 1
+            && mine.ore_stowed(stowage.commodity_qty(&mine.target_ore_slug)) == Some(false)
         {
             return None;
         }
@@ -2890,6 +2919,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
                         next_room_name: str_field(item, "next_room_name"),
                         can_check_now: bool_field(item, "can_check_now"),
                         can_finish_now: bool_field(item, "can_finish_now"),
+                        rig_out: false,
                         check_cmd: str_field(item, "check_cmd"),
                         finish_cmd: str_field(item, "finish_cmd"),
                         abandon_cmd: str_field(item, "abandon_cmd"),
@@ -2956,6 +2986,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
         room_name: str_field(data, "room_name"),
         room_markers: parse_markers_value(data.get("room_markers")),
         active,
+        rig_out: false,
         available,
         completed,
     }
@@ -3519,8 +3550,7 @@ pub fn render_quest_tracker_lines_full(
             && let Some(mine) = snap
                 .tracked_only(tracked_key)
                 .and_then(|s| s.surface_mining_status(Some(q.key.as_str())))
-            && !(mine.mine_done
-                && stowage.is_some_and(|st| st.commodity_qty(&mine.target_ore_slug) >= 1))
+            && (!mine.mine_done || needs_rig_recovery)
         {
             lines.push(Line::from(Span::styled(
                 mine.prep_hint_line(),
@@ -4515,8 +4545,7 @@ pub fn render_quest_overlay_full(
                 };
                 if ((!q.can_finish_now && !q.ready_to_finish) || needs_rig_recovery)
                     && let Some(mine) = single_for_mine.surface_mining_status(Some(&q.key))
-                    && !(mine.mine_done
-                        && stowage.is_some_and(|st| st.commodity_qty(&mine.target_ore_slug) >= 1))
+                    && (!mine.mine_done || needs_rig_recovery)
                 {
                     detail_lines.push(Line::from(vec![
                         Span::styled(
@@ -5452,7 +5481,7 @@ mod tests {
             "Prep: +license | +tv/lease | +chart/ground"
         );
 
-        let after_mine = parse_frame(&json!({
+        let mut after_mine = parse_frame(&json!({
             "schema": 1,
             "active": [{
                 "key": GUIDED_TOUR_KEYS[5],
@@ -5467,6 +5496,7 @@ mod tests {
                 ]
             }]
         }));
+        after_mine.set_rig_out(true);
         let m1 = after_mine
             .surface_mining_status(None)
             .expect("mining status");
@@ -5761,6 +5791,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         };
 
         // 1. Explicit carbon_ore reading wins over commons fallback
@@ -7939,7 +7970,7 @@ mod tests {
 
     #[test]
     fn suggested_action_adapts_to_live_stowage_on_steps_3_5_and_6() {
-        let snap = parse_frame(&json!({
+        let mut snap = parse_frame(&json!({
             "schema": 1,
             "active": [
                 {
@@ -7978,6 +8009,7 @@ mod tests {
                 }
             ]
         }));
+        snap.set_rig_out(true);
 
         let empty_hold = QuestStowageTelemetry {
             cargo_kg: 0,
@@ -8182,7 +8214,7 @@ mod tests {
         );
 
         // 3. Step 6 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] + Recover Rig (+tv/1 recover go)
-        let step6 = parse_frame(&json!({
+        let mut step6 = parse_frame(&json!({
             "schema": 1,
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "S1" },
@@ -8207,6 +8239,7 @@ mod tests {
             }],
             "available": []
         }));
+        step6.set_rig_out(true);
         let s6_recover_lines =
             render_quest_sheet_lines_with_stowage(&step6, None, Some(&stow_empty));
         let has_red_recover = s6_recover_lines.iter().any(|l| {
@@ -8314,7 +8347,7 @@ mod tests {
     fn quest_tracker_and_overlay_guard_step6_preflight_and_hide_stowed_recover_prep() {
         use ratatui::{Terminal, backend::TestBackend};
 
-        let snap = parse_frame(&json!({
+        let mut snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
                 "key": GUIDED_TOUR_KEYS[5],
@@ -8332,6 +8365,7 @@ mod tests {
             "available": [],
             "completed": []
         }));
+        snap.set_rig_out(true);
 
         let stow_unrecovered = QuestStowageTelemetry {
             cargo_kg: 0,
@@ -8432,7 +8466,7 @@ mod tests {
     fn ship_compartment_wayfinding_respects_step6_rig_recovery_and_origin_port_procurement() {
         // 1. Step 6 post-mine on surface pad: routes to "bay" while ore is unrecovered (0t in hold),
         // then flips to "bridge" once 1t carbon_ore is stowed in the hold.
-        let s6_post = parse_frame(&json!({
+        let mut s6_post = parse_frame(&json!({
             "schema": 1,
             "active": [{
                 "key": GUIDED_TOUR_KEYS[5],
@@ -8444,6 +8478,7 @@ mod tests {
                 ]
             }]
         }));
+        s6_post.set_rig_out(true);
         let empty_hold = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 10_000,
@@ -8545,7 +8580,7 @@ mod tests {
 
     #[test]
     fn quest_sheet_guards_premature_step6_ready_turn_in_until_ore_stowed() {
-        let step6 = parse_frame(&json!({
+        let mut step6 = parse_frame(&json!({
             "schema": 1,
             "active": [{
                 "key": GUIDED_TOUR_KEYS[5],
@@ -8554,7 +8589,7 @@ mod tests {
                 "next_room_entry": "room.c07_exchange",
                 "next_step": "Recover rig and return to Ceres Exchange",
                 "ready_to_finish": true,
-                "can_finish_now": true,
+                "can_finish_now": false,
                 "finish_cmd": "+quest/finish #31=tok6",
                 "checkpoints": [
                     { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
@@ -8565,6 +8600,7 @@ mod tests {
             "available": [],
             "completed": []
         }));
+        step6.set_rig_out(true);
         let empty_hold = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 10_000,
@@ -8615,6 +8651,7 @@ mod tests {
                     && s.style.fg == Some(Color::LightRed))
         );
 
+        step6.active[0].can_finish_now = true;
         let ready_lines =
             render_quest_sheet_lines_full(&step6, None, Some(&ore_hold), Some("ceres"));
         let ready_txt = ready_lines
@@ -8672,7 +8709,7 @@ mod tests {
                 .is_empty()
         );
 
-        let mined_unrecovered = parse_frame(&json!({
+        let mut mined_unrecovered = parse_frame(&json!({
             "schema": 1,
             "active": [{
                 "key": GUIDED_TOUR_KEYS[5],
@@ -8680,7 +8717,7 @@ mod tests {
                 "turn_in_name": "Rosalind Qureshi-Mbeki",
                 "next_room_name": "Exchange Hall",
                 "ready_to_finish": true,
-                "can_finish_now": true,
+                "can_finish_now": false,
                 "checkpoints": [
                     { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
                 ]
@@ -8688,6 +8725,7 @@ mod tests {
             "available": [],
             "completed": []
         }));
+        mined_unrecovered.set_rig_out(true);
         let m1 = tracker.observe_with_stowage(&mined_unrecovered, Some(&empty_hold));
         assert_eq!(m1.len(), 1);
         assert_eq!(m1[0].kind, QuestMilestoneKind::RecoverRig);
@@ -8732,7 +8770,7 @@ mod tests {
 
     #[test]
     fn quest_tracker_and_overlay_guard_premature_step6_can_finish_now_and_enter_key() {
-        let snap = parse_frame(&json!({
+        let mut snap = parse_frame(&json!({
             "schema": 1,
             "active": [
                 {
@@ -8743,7 +8781,7 @@ mod tests {
                     "next_room_entry": "room.c07_exchange",
                     "next_step": "Recover rig and report back",
                     "ready_to_finish": true,
-                    "can_finish_now": true,
+                    "can_finish_now": false,
                     "finish_cmd": "+quest/finish #31=tok6",
                     "checkpoints": [
                         { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
@@ -8766,6 +8804,7 @@ mod tests {
             "available": [],
             "completed": []
         }));
+        snap.set_rig_out(true);
         let empty_hold = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 10_000,
@@ -8848,6 +8887,7 @@ mod tests {
         );
 
         // 5. Once 1t carbon_ore is stowed -> Enter submits +quest/finish #31=tok6
+        snap.active[0].can_finish_now = true;
         st.open_for(&snap);
         let act_ready = st.handle_key_full(Key::Enter, &snap, Some("ceres"), Some(&ore_hold));
         assert_eq!(
@@ -8858,7 +8898,7 @@ mod tests {
 
     #[test]
     fn status_bar_quest_badge_guards_step6_rig_recovery_until_ore_stowed() {
-        let snap = parse_frame(&json!({
+        let mut snap = parse_frame(&json!({
             "schema": 1,
             "room_id": "#19",
             "room_name": "Exchange Hall",
@@ -8878,7 +8918,7 @@ mod tests {
                 "turn_in_name": "Rosalind Qureshi-Mbeki",
                 "next_room_entry": "room.c07_exchange",
                 "ready_to_finish": true,
-                "can_finish_now": true,
+                "can_finish_now": false,
                 "finish_cmd": "+quest/finish #31=tok6",
                 "checkpoints": [
                     { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
@@ -8889,6 +8929,7 @@ mod tests {
             "available": [],
             "completed": []
         }));
+        snap.set_rig_out(true);
 
         let empty_hold = QuestStowageTelemetry {
             cargo_kg: 0,
@@ -8912,6 +8953,7 @@ mod tests {
         );
         assert_eq!(blocked_col, Color::LightRed);
 
+        snap.active[0].can_finish_now = true;
         let (ready_badge, ready_col) = snap
             .status_bar_quest_badge_with_stowage(Some(&ore_hold))
             .expect("ready turn-in status bar badge");
