@@ -46,9 +46,16 @@ when the houses move them, and stock and intake are finite. Read them where you
 stand with `+market/list`; `+market/depth <catalog>:<code>` gives the public
 picture of one good.
 
-The web and 3D clients also show each port's best posted prices wherever you are.
-They come from a bulletin that is published once an IC day, so a price may have
-moved since. Read the board at the port before you count on one.
+Every port's best posted prices are common knowledge, wherever you are.
+`+market/list market=<port>` for another port reads them from the daily bulletin,
+and the web and 3D clients show the same rows. The bulletin says how old it is,
+and how much is on offer at each best price: one cheap unit does not make a cheap
+port. A price may have moved since, so read the board at the port before you count
+on one.
+
+The web and 3D clients also show what your cargo cost you. That figure is your
+own and an estimate: it counts what you bought, follows goods you move to your
+locker, and forgets goods that are gone.
 
 ## Buying
 
