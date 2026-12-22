@@ -1176,14 +1176,16 @@ function buildRollupMarkdown(
 
 /**
  * Evaluate every staged workspace file across all 16 Content Studio quality
- * domains and aggregate a single release-gate scorecard.
+ * domains and aggregate a single release-gate scorecard. `otherStagedDocs` are the
+ * staged packs beside `stagedFiles`: a reference may lead to them, but they get no score.
  */
 export function analyzeWorkspaceQualityRollup(
   stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
   catalog: CatalogData | null = null,
+  otherStagedDocs: ReadonlyArray<JsonValue> = [],
 ): WorkspaceQualityRollupReport {
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
-  const guns = studioGunCatalog(catalog, sortedInputs.map((f) => f.currentDoc));
+  const guns = studioGunCatalog(catalog, [...otherStagedDocs, ...sortedInputs.map((f) => f.currentDoc)]);
   const rows: WorkspaceFileQualityRow[] = sortedInputs.map((f) =>
     evaluateSingleWorkspaceFile(f, catalog, guns),
   );
@@ -1274,17 +1276,19 @@ export function analyzeWorkspaceQualityRollup(
 /**
  * 1-click deterministic, idempotent multi-pack workspace healer: dispatches
  * every healable staged document to its domain's full healer and returns the
- * batch document updates plus before/after rollup scorecards.
+ * batch document updates plus before/after rollup scorecards. `otherStagedDocs` are the
+ * staged packs beside `stagedFiles`: a reference may lead to them, but they are not healed.
  */
 export function healWorkspaceStagedPacks(
   stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
   catalog: CatalogData | null = null,
+  otherStagedDocs: ReadonlyArray<JsonValue> = [],
 ): WorkspaceBatchHealResult {
-  const reportBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog);
+  const reportBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog, otherStagedDocs);
   const beforeRowById = new Map(reportBefore.rows.map((r) => [r.id, r]));
 
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
-  const guns = studioGunCatalog(catalog, sortedInputs.map((f) => f.currentDoc));
+  const guns = studioGunCatalog(catalog, [...otherStagedDocs, ...sortedInputs.map((f) => f.currentDoc)]);
   const nextInputs: WorkspaceQualityFileInput[] = [];
   const healedFiles: WorkspaceBatchHealFileSummary[] = [];
   let totalActions = 0;
@@ -1324,7 +1328,7 @@ export function healWorkspaceStagedPacks(
 
   const reportAfter =
     healedFiles.length > 0
-      ? analyzeWorkspaceQualityRollup(nextInputs, catalog)
+      ? analyzeWorkspaceQualityRollup(nextInputs, catalog, otherStagedDocs)
       : reportBefore;
 
   if (healedFiles.length === 0) {

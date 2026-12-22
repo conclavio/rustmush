@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import {
+  applyBatchWithRegressionHeal,
+  evaluateBatchSafetyGuard,
+  previewBatchMacro,
+} from "./batch-rebalance";
+import { cloneAndHealDocumentWithNewSlug, cloneVariantFamilyBatch } from "./pack-cloner";
 import { emptyCatalog, type CatalogData, type UnitCatalogEntry } from "./store";
 import {
   analyzeWorkspaceQualityDelta,
@@ -327,6 +333,44 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const notRead = { ...catalog, server_packs: { docs: [], unread: true } };
     expect(healWorkspaceStagedPacks(gunAndFit, notRead).healed).toBe(false);
     expect(healWorkspaceStagedPacks(gunAndFit, catalog).healedFiles.map((f) => f.id)).toEqual(["fit", "gun"]);
+  });
+
+  it("a clone and a batch keep the references that lead to other staged packs", () => {
+    const files = makeCrossReferencedWorkspace();
+    const catalog = {
+      ...emptyCatalog(),
+      units: [{ unit_id: "tacsim.unit.dray", is_ship: true } as UnitCatalogEntry],
+      server_packs: { docs: [], unread: false },
+    };
+    type Defs = { entries: Record<string, { def: Record<string, JsonValue> }> };
+    const defOf = (doc: JsonValue) => Object.values((doc as unknown as Defs).entries)[0]!.def;
+
+    const fit = files.find((f) => f.id === "fit")!;
+    const clone = cloneAndHealDocumentWithNewSlug(
+      fit.currentDoc, "tacsim.pack.gunboat_fit", fit.repoPath, "patrol_fit", "", catalog, files,
+    );
+    const family = cloneVariantFamilyBatch(
+      fit.currentDoc, "tacsim.pack.gunboat_fit", fit.repoPath, [{ slug: "patrol_fit" }, { slug: "raider_fit" }], catalog, files,
+    );
+    expect(clone.beforeVerification.qualityErrorCount).toBe(0);
+    expect(clone.domainHealActions).toBe(0);
+    expect(family.readyCount).toBe(2);
+    const variants = family.combinedWizardResult!;
+    for (const made of [clone.result.primary, variants.primary, ...variants.companions]) {
+      expect(defOf(made.doc)).toMatchObject({ unit: "tacsim.unit.gunboat", mounts: defOf(fit.currentDoc).mounts });
+    }
+
+    // The gun lacks the pin of its ammunition's pack: the heal adds it and changes no shell.
+    const { affectedFiles } = previewBatchMacro(files, { kind: "scale_weapon_cycle_heat", deltaPct: 10, filterText: "" });
+    expect(affectedFiles.map((f) => f.id)).toEqual(["gun"]);
+    const guard = evaluateBatchSafetyGuard(files, affectedFiles, catalog);
+    const row = analyzeWorkspaceQualityRollup(files, catalog).rows.find((r) => r.id === "gun")!;
+    expect(guard.rows[0]).toMatchObject({ errorsBefore: row.errorCount, scoreBefore: row.readinessScore });
+    const macroDoc = affectedFiles[0]!.nextDoc as { manifest: Record<string, JsonValue> };
+    expect(applyBatchWithRegressionHeal(files, affectedFiles, catalog).finalUpdates[0]!.nextDoc).toEqual({
+      ...macroDoc,
+      manifest: { ...macroDoc.manifest, requires: [{ id: "tacsim.pack.he_120", version: 1 }] },
+    });
   });
 
   it("judges the arsenal of a workspace by its staged units", () => {

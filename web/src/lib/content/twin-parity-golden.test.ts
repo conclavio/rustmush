@@ -10044,7 +10044,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         "atlas/region.old_crater.json",
         pcvColDraft,
         null,
-        [{ id: "region.juno_crater", repoPath: "atlas/region.juno_crater.json" }],
+        [{ id: "region.juno_crater", repoPath: "atlas/region.juno_crater.json", currentDoc: null }],
       );
       expect(pcvColVer.packIdCollision).toBe(pcvSec.expectedCollision.packIdCollision);
       expect(pcvColVer.readyToStage).toBe(pcvSec.expectedCollision.readyToStage);
@@ -10821,7 +10821,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         "atlas/region.old_crater.json",
         parseVariantFamilySpecs(vfbSec.dupCsv),
         null,
-        [{ id: "region.vesta_ridge", repoPath: "atlas/region.vesta_ridge.json" }],
+        [{ id: "region.vesta_ridge", repoPath: "atlas/region.vesta_ridge.json", currentDoc: null }],
       );
       expect(projectVfb(vfbDup)).toEqual(vfbSec.expectedDupAndCollision);
     }
