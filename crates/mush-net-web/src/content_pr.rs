@@ -288,7 +288,8 @@ fn authorize_request(
     Ok(repo_dir)
 }
 
-/// Validate staged `.json` or `.rhai` content before preflight or git commit.
+/// Refuse staged `.json` or `.rhai` content that cannot be read. The digest of a pack is for
+/// [`verify_staged_pack`].
 fn validate_staged_file_content(norm_path: &str, content: &str) -> Result<(), String> {
     if content.contains('\0') {
         return Err(format!("File `{norm_path}` contains a NUL byte."));
@@ -301,15 +302,6 @@ fn validate_staged_file_content(norm_path: &str, content: &str) -> Result<(), St
                 "File `{norm_path}` must contain a JSON object root."
             ));
         }
-        if parsed.get("manifest").is_some() {
-            // B-115 (Decision 4): enforce canonical schema and cryptographic digest via
-            // the engine's own pack loader so unsigned or tampered packs cannot enter a PR.
-            mush_content::load_pack(content).map_err(|err| {
-                format!(
-                    "File `{norm_path}` failed pack verification (sign with Check first): {err}"
-                )
-            })?;
-        }
     } else if norm_path.ends_with(".rhai") {
         if content.trim().is_empty() {
             return Err(format!("File `{norm_path}` Rhai source cannot be empty."));
@@ -321,6 +313,23 @@ fn validate_staged_file_content(norm_path: &str, content: &str) -> Result<(), St
                 "File `{norm_path}` parses as a JSON object instead of raw Rhai source."
             ));
         }
+    }
+    Ok(())
+}
+
+/// Refuse a pack that does not verify. Call this after the comparison with the base branch: the copy of
+/// an old version verifies only while the base branch still has that text, and its author should hear
+/// of the change there.
+fn verify_staged_pack(norm_path: &str, content: &str) -> Result<(), String> {
+    let is_pack = norm_path.ends_with(".json")
+        && serde_json::from_str::<serde_json::Value>(content)
+            .is_ok_and(|parsed| parsed.get("manifest").is_some());
+    if is_pack {
+        // B-115 (Decision 4): enforce canonical schema and cryptographic digest via
+        // the engine's own pack loader so unsigned or tampered packs cannot enter a PR.
+        mush_content::load_pack(content).map_err(|err| {
+            format!("File `{norm_path}` failed pack verification (sign with Check first): {err}")
+        })?;
     }
     Ok(())
 }
@@ -677,6 +686,9 @@ pub(crate) async fn submit_content_pr(
                 &format!("File `{norm_path}` exceeds 1 MiB limit."),
             );
         }
+        if let Err(msg) = validate_staged_file_content(&norm_path, &file.content) {
+            return err_json(StatusCode::BAD_REQUEST, &msg);
+        }
         paths.push(norm_path);
     }
 
@@ -691,13 +703,6 @@ pub(crate) async fn submit_content_pr(
     };
 
     let base_texts = read_base_texts(&repo_dir, &base_sha, &req.files).await;
-    for (file, norm_path) in req.files.iter().zip(&paths) {
-        let text = kept_copy(file, &req.files, &base_texts).unwrap_or(&file.content);
-        if let Err(msg) = validate_staged_file_content(norm_path, text) {
-            return err_json(StatusCode::BAD_REQUEST, &msg);
-        }
-    }
-
     // A file takes every value that its author sent, so an author who started from an older copy
     // would take back whatever changed there since. A dry run is held to the same rule: it must
     // not promise a pull request that the real run refuses.
@@ -712,6 +717,12 @@ pub(crate) async fn submit_content_pr(
     .await
     {
         return refusal.into_response();
+    }
+    for ((file, norm_path), base) in req.files.iter().zip(&paths).zip(&base_texts) {
+        let text = base_copy(file, base, &req.files, &base_texts).unwrap_or(&file.content);
+        if let Err(msg) = verify_staged_pack(norm_path, text) {
+            return err_json(StatusCode::BAD_REQUEST, &msg);
+        }
     }
     let (texts, notes) = texts_to_write(&req.files, &paths, &base_texts);
     let validated_files: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
@@ -1060,29 +1071,48 @@ async fn read_base_texts(
     texts
 }
 
-/// The base branch's text of the edited file that `file` keeps an old version of, if it is such a
-/// copy. A client can send only the values, and the digest inside is over the numbers as they were
-/// written, so a copy of a file with a `10.0` in it verifies only as the base branch has it.
-fn kept_copy<'a>(
+/// What a browser reads in a JSON text.
+fn client_reading(text: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .map(|value| client_canonical_json(&value))
+}
+
+/// The base branch's text that `file` repeats, if it does: its own, or that of the edited file that it
+/// keeps an old version of. A client can send only the values, and the digest inside is over the
+/// numbers as they were written, so a file with a `10.0` in it verifies only as the base branch has it.
+fn base_copy<'a>(
     file: &BaselinedPrFile,
+    own: &'a BaseText,
     files: &[BaselinedPrFile],
     base_texts: &'a [BaseText],
 ) -> Option<&'a str> {
+    if !file.path.trim().ends_with(".json") {
+        return None;
+    }
+    let sent = client_reading(&file.content)?;
+    let edited = files
+        .iter()
+        .zip(base_texts)
+        .filter(|(other, _)| !file.has_baseline() && other.has_baseline())
+        .map(|(_, base)| base);
+    std::iter::once(own)
+        .chain(edited)
+        .filter_map(|base| base.as_ref().ok()?.as_deref())
+        .find(|base| client_reading(base).as_ref() == Some(&sent))
+}
+
+/// The place in `files` of the edited file whose baseline `file` keeps as an old version.
+fn kept_from(file: &BaselinedPrFile, files: &[BaselinedPrFile]) -> Option<usize> {
     if file.has_baseline() || !file.path.trim().ends_with(".json") {
         return None;
     }
-    let read = |text: &str| {
-        serde_json::from_str::<serde_json::Value>(text)
-            .ok()
-            .map(|value| client_canonical_json(&value))
-    };
-    let sent = read(&file.content)?;
-    files
-        .iter()
-        .zip(base_texts)
-        .filter(|(edited, _)| edited.has_baseline())
-        .filter_map(|(_, base)| base.as_ref().ok()?.as_deref())
-        .find(|base| read(base).as_ref() == Some(&sent))
+    let sent = client_reading(&file.content)?;
+    let hash = sha256_hex(sent.as_bytes());
+    files.iter().position(|edited| {
+        edited.baseline_hash().as_ref() == Some(&hash)
+            || edited.baseline_text().and_then(client_reading).as_ref() == Some(&sent)
+    })
 }
 
 /// The text to commit for each file, and what the author should know about them.
@@ -1093,12 +1123,12 @@ fn texts_to_write(
 ) -> (Vec<String>, Vec<String>) {
     let mut texts = Vec::with_capacity(files.len());
     let mut notes = Vec::new();
-    for ((file, path), base) in files.iter().zip(paths).zip(base_texts) {
+    for ((file, path), own) in files.iter().zip(paths).zip(base_texts) {
         let mut sent = file.content.replace("\r\n", "\n");
         if !sent.ends_with('\n') {
             sent.push('\n');
         }
-        let base = base.as_ref().ok().and_then(Option::as_deref);
+        let base = own.as_ref().ok().and_then(Option::as_deref);
         texts.push(match base {
             Some(base) if path.ends_with(".json") => {
                 // Another file of the request may name this one by a digest, which only the author can
@@ -1123,7 +1153,7 @@ fn texts_to_write(
                 }
             }
             Some(_) => sent,
-            None => kept_copy(file, files, base_texts).map_or(sent, str::to_owned),
+            None => base_copy(file, own, files, base_texts).map_or(sent, str::to_owned),
         });
     }
     (texts, notes)
@@ -1145,7 +1175,7 @@ fn apply_to_base<'a>(
         return Err(format!("`{other}` holds the digest of that exact text"));
     }
     let Ok(pack) = mush_content::load_pack(sent) else {
-        // Not a pack: a submission with a pack that does not verify is refused before this.
+        // Not a pack, or one that the caller refuses because it does not verify.
         return Ok((text, None));
     };
     // A `10.0` that stays was signed as the client's `10`, and the digest of a pack is over the
@@ -1293,7 +1323,6 @@ async fn evaluate_preflight_file(
     base_sha: &str,
     file: &BaselinedPrFile,
     base: &BaseText,
-    kept_copy: Option<&str>,
 ) -> (PreflightFileReport, bool, bool) {
     let norm_path = match normalize_allowlisted_path(&file.path) {
         Ok(p) => p,
@@ -1324,8 +1353,7 @@ async fn evaluate_preflight_file(
             true,
         );
     }
-    let text = kept_copy.unwrap_or(&file.content);
-    if let Err(msg) = validate_staged_file_content(&norm_path, text) {
+    if let Err(msg) = validate_staged_file_content(&norm_path, &file.content) {
         return (
             PreflightFileReport {
                 path: norm_path,
@@ -1463,7 +1491,16 @@ async fn compare_file_with_base(
         })
     };
 
-    let same_as_upstream = norm_upstream == norm_content || matches_upstream_json(&file.content);
+    // A pack that was merged with its `10.0` kept has another digest there than the one its author holds.
+    let applies_to_nothing = || {
+        upstream_json.is_some()
+            && apply_to_base(upstream_text, &file.content, |_| None)
+                .is_ok_and(|(text, _)| text == *upstream_text)
+    };
+
+    let same_as_upstream = norm_upstream == norm_content
+        || matches_upstream_json(&file.content)
+        || applies_to_nothing();
     if same_as_upstream {
         return (
             PreflightFileReport {
@@ -1619,17 +1656,31 @@ pub(crate) async fn preflight_content_pr(
             });
             continue;
         }
-        let (rep, conflict, invalid) = evaluate_preflight_file(
-            &repo_dir,
-            &base_sha,
-            file,
-            base,
-            kept_copy(file, &req.files, &base_texts),
-        )
-        .await;
+        let (rep, conflict, invalid) =
+            evaluate_preflight_file(&repo_dir, &base_sha, file, base).await;
         has_conflicts |= conflict;
         has_errors |= invalid;
         reports.push(rep);
+    }
+
+    for (idx, (file, base)) in req.files.iter().zip(&base_texts).enumerate() {
+        let drifted = |at: usize| {
+            reports
+                .get(at)
+                .is_some_and(|rep| rep.status == "upstream_drift")
+        };
+        let refused = reports.get(idx).is_none_or(|rep| rep.status == "invalid");
+        if refused || drifted(idx) || kept_from(file, &req.files).is_some_and(drifted) {
+            continue;
+        }
+        let text = base_copy(file, base, &req.files, &base_texts).unwrap_or(&file.content);
+        if let Some(rep) = reports.get_mut(idx)
+            && let Err(msg) = verify_staged_pack(&rep.path, text)
+        {
+            has_errors = true;
+            "invalid".clone_into(&mut rep.status);
+            rep.detail = msg;
+        }
     }
 
     let studio_branches = list_studio_branch_summaries(&repo_dir, &base_sha).await;

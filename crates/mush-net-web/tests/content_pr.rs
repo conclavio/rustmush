@@ -1277,32 +1277,43 @@ fn sign(doc: &mut Value) -> String {
     pretty(doc)
 }
 
-/// 53a, B-045 and B-216: the shipped lane pack holds numbers such as `10.0` and rows written by hand. A
-/// browser sends one new price and the old version to keep; the pull request moves the lines of the
-/// price, the version and the digest, and the old version is the file as it was.
-#[tokio::test]
-async fn content_pr_moves_only_the_edited_lines_of_the_lane_pack_and_keeps_its_old_version() {
-    let path = "lane/ceres_phobos.json";
-    let shipped = std::fs::read_to_string(
+const LANE: &str = "lane/ceres_phobos.json";
+
+fn shipped_lane() -> String {
+    std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../tacsim/content")
-            .join(path),
+            .join(LANE),
     )
-    .expect("the lane pack");
-    let repo = TempGitRepo::create();
-    commit_file(&repo, path, &shipped);
-    let url = studio_server(&repo, false).await;
+    .expect("the lane pack")
+}
 
-    let baseline = as_browser(&serde_json::from_str(&shipped).expect("lane JSON"));
+/// What a browser sends for one new price in the lane pack, with the old version to keep.
+fn lane_edit(shipped: &str) -> (Value, Value) {
+    let baseline = as_browser(&serde_json::from_str(shipped).expect("lane JSON"));
     let mut edited = baseline.clone();
     let version = edited["manifest"]["version"].as_u64().expect("version");
     edited["manifest"]["version"] = json!(version + 1);
     let price = price_in(&mut edited["entries"]).expect("a price");
     *price = json!(987_654);
     let files = json!([
-        { "path": path, "baseline_content": pretty(&baseline), "content": sign(&mut edited) },
+        { "path": LANE, "baseline_content": pretty(&baseline), "content": sign(&mut edited) },
         { "path": "lane/ceres_phobos-v1.json", "content": pretty(&baseline) }
     ]);
+    (edited, files)
+}
+
+/// 53a, B-045 and B-216: the shipped lane pack holds numbers such as `10.0` and rows written by hand. A
+/// browser sends one new price and the old version to keep; the pull request moves the lines of the
+/// price, the version and the digest, and the old version is the file as it was. Once that is merged, the
+/// same files are no change, although the author holds another digest.
+#[tokio::test]
+async fn content_pr_moves_only_the_edited_lines_of_the_lane_pack_and_keeps_its_old_version() {
+    let shipped = shipped_lane();
+    let repo = TempGitRepo::create();
+    commit_file(&repo, LANE, &shipped);
+    let url = studio_server(&repo, false).await;
+    let (edited, mut files) = lane_edit(&shipped);
 
     let (status, preflight) = post(&format!("{url}/preflight"), &json!({ "files": files })).await;
     assert_eq!(status, StatusCode::OK);
@@ -1314,7 +1325,7 @@ async fn content_pr_moves_only_the_edited_lines_of_the_lane_pack_and_keeps_its_o
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{reply}");
-    let lane = committed(&repo, &reply, path);
+    let lane = committed(&repo, &reply, LANE);
     let changed = changed_lines(&shipped, &lane);
     assert_eq!(changed.len(), 3, "{changed:?}");
     assert!(changed[0].starts_with("\"version\""), "{changed:?}");
@@ -1330,6 +1341,60 @@ async fn content_pr_moves_only_the_edited_lines_of_the_lane_pack_and_keeps_its_o
         committed(&repo, &reply, "lane/ceres_phobos-v1.json"),
         shipped
     );
+
+    let branch = reply["branch"].as_str().expect("branch");
+    run_git(&repo.dir, &["merge", "--ff-only", branch]);
+    files.as_array_mut().expect("files").push(json!({
+        "path": "units/dray.json",
+        "baseline_content": DRAY_ON_MAIN,
+        "content": pretty(&json!({ "label": "Dray II" }))
+    }));
+    let (_, preflight) = post(&format!("{url}/preflight"), &json!({ "files": files })).await;
+    let statuses: Vec<_> = (0..3).map(|at| &preflight["files"][at]["status"]).collect();
+    assert_eq!(statuses, ["unchanged", "unchanged", "clean"], "{preflight}");
+    let (status, reply) = post(
+        &format!("{url}/pr"),
+        &json!({ "title": "one more file", "files": files }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert_eq!(
+        reply["files_changed"],
+        json!(["crates/tacsim/content/units/dray.json"])
+    );
+}
+
+/// 53a, B-216: when the lane pack changed on the base branch, the author hears that, and not that the
+/// old version they keep does not verify: nobody can sign that one.
+#[tokio::test]
+async fn content_pr_names_the_drift_and_not_the_kept_version_when_the_base_moved_on() {
+    let shipped = shipped_lane();
+    let repo = TempGitRepo::create();
+    let mut moved: Value = serde_json::from_str(&shipped).expect("lane JSON");
+    *price_in(&mut moved["entries"]).expect("a price") = json!(123_456);
+    let moved = sign(&mut moved);
+    commit_file(&repo, LANE, &moved);
+    let url = studio_server(&repo, false).await;
+    let (_, mut files) = lane_edit(&shipped);
+
+    let (status, reply) = post(
+        &format!("{url}/pr"),
+        &json!({ "title": "one price", "files": files }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{reply}");
+    assert_eq!(reply["files"].as_array().map(Vec::len), Some(1), "{reply}");
+    assert_eq!(reply["files"][0]["base_content"], json!(moved));
+
+    let (_, preflight) = post(&format!("{url}/preflight"), &json!({ "files": files })).await;
+    assert_eq!(preflight["files"][0]["status"], json!("upstream_drift"));
+    assert_eq!(preflight["files"][1]["status"], json!("new_file"));
+    assert_eq!(preflight["has_errors"], json!(false), "{preflight}");
+
+    // A pack that is no copy of the drifted one still has to verify.
+    files[1]["content"] = json!(pretty(&json!({ "manifest": { "id": "tacsim.lane.x" } })));
+    let (_, preflight) = post(&format!("{url}/preflight"), &json!({ "files": files })).await;
+    assert_eq!(preflight["files"][1]["status"], json!("invalid"));
 }
 
 /// The first whole-number price in a document.
