@@ -2912,6 +2912,17 @@
 
 <svelte:window onkeydown={onWindowKeyDown} />
 
+<!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
+{#snippet serverLines()}
+  {#if app.tacsim.modalLog.length > 0}
+    <div class="modal-log" aria-label="terminal output">
+      {#each app.tacsim.modalLog as ln, idx (idx)}
+        <div>{ln}</div>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#if modal !== null}
   <div
     class="tac-backdrop"
@@ -2920,6 +2931,7 @@
   >
     {#if modal === "avatar"}
       <div
+        class="desk"
         role="presentation"
         onclick={(ev) => ev.stopPropagation()}
         onkeydown={(ev) => {
@@ -2931,9 +2943,11 @@
         }}
       >
         <TacsimAvatarModal {app} onClose={() => app.tacsim.closeModal()} />
+        {@render serverLines()}
       </div>
     {:else if modal === "world"}
       <div
+        class="desk"
         role="presentation"
         onclick={(ev) => ev.stopPropagation()}
         onkeydown={(ev) => {
@@ -2944,9 +2958,11 @@
         }}
       >
         <TacsimWorldModal {app} {onCmd} onClose={() => app.tacsim.closeModal()} />
+        {@render serverLines()}
       </div>
     {:else if modal === "squad"}
       <div
+        class="desk"
         role="presentation"
         onclick={(ev) => ev.stopPropagation()}
         onkeydown={(ev) => {
@@ -2957,6 +2973,7 @@
         }}
       >
         <TacsimSquadModal {app} {onCmd} onClose={() => app.tacsim.closeModal()} />
+        {@render serverLines()}
       </div>
     {:else}
     <div
@@ -19140,13 +19157,7 @@
       {/if}
 
       <div class="second-press-dock"><SecondPressLine {twice} /></div>
-      {#if app.tacsim.modalLog.length > 0}
-        <div class="modal-log" aria-label="terminal output">
-          {#each app.tacsim.modalLog as ln, idx (idx)}
-            <div>{ln}</div>
-          {/each}
-        </div>
-      {/if}
+      {@render serverLines()}
     </div>
     {/if}
   </div>
@@ -19656,6 +19667,19 @@
 
   .spark-line.bid {
     color: #ffd077;
+  }
+
+  /* The desk gives up height to the server lines under it. */
+  .desk {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 2rem);
+  }
+  .desk > :global(*) {
+    min-height: 0;
+  }
+  .desk > .modal-log {
+    flex: none;
   }
 
   .modal-log {

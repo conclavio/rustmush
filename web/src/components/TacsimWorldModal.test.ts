@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
+import TacsimPortModals from "./TacsimPortModals.svelte";
 import TacsimWorldModal from "./TacsimWorldModal.svelte";
 import { GameApp } from "$lib/game.svelte";
 import type { OutputEvent } from "$lib/proto";
@@ -210,6 +211,15 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(screen.getByText(/Press again to send: pays 500\.00cr/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay #44 (500.00cr)" }));
     expect(onCmd.mock.calls).toEqual([["+debts/pay #44"]]);
+  });
+
+  it.each(["squad", "world", "avatar"] as const)("B-131: the %s desk shows what the server refused", async (kind) => {
+    const { app, socket } = makeConnectedApp();
+    app.tacsim.openModal(kind);
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    socket.deliver({ t: "sys", d: [{ text: "Only the party's leader may do that." }] } as OutputEvent, 90);
+    await tick();
+    expect(screen.getByLabelText("terminal output").textContent).toContain("Only the party's leader may do that.");
   });
 
   it("B-129: Accept on an operation haul shows the preview first and takes the job on the second press", async () => {
