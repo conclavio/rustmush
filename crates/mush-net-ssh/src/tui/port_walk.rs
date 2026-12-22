@@ -6029,7 +6029,7 @@ impl PortWalkState {
         frame: &mut Frame<'_>,
         area: Rect,
         utf8: bool,
-        comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+        comms: &dyn Fn(Rect),
     ) {
         if area.height < 2 {
             return;
@@ -11098,7 +11098,7 @@ fn draw_titled_col(frame: &mut Frame<'_>, area: Rect, title: &str, lines: Vec<Li
     );
 }
 
-fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(usize) -> Vec<Line<'static>>) {
+fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(Rect)) {
     let block = Block::default()
         .borders(Borders::TOP)
         .border_style(Style::default().fg(Color::DarkGray))
@@ -11110,12 +11110,7 @@ fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(usize) -> Ve
         ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let rows = comms(usize::from(inner.width));
-    let skip = rows.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(rows.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// Canonical goods metadata matching `crates/tacsim/content/market/goods.json` (`SSH-H-02`).
@@ -16276,7 +16271,7 @@ mod tests {
 
         let backend = ratatui::backend::TestBackend::new(140, 14);
         let mut term = ratatui::Terminal::new(backend).expect("terminal");
-        term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| Vec::new()))
+        term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
             .expect("draw bottom panel");
         let buf = term.backend().buffer();
         let rendered: String = (0..buf.area.height)
@@ -16491,7 +16486,7 @@ mod tests {
             let backend = TestBackend::new(140, 12);
             let mut terminal = Terminal::new(backend).expect("terminal");
             terminal
-                .draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| Vec::new()))
+                .draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
                 .expect("render bottom panel");
             terminal.backend().buffer().clone()
         };

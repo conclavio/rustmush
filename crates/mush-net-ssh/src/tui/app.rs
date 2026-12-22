@@ -1414,12 +1414,12 @@ impl TuiApp {
             && self.pixel_home_for(suspended)
             && self.pixel.can_draw()
         {
-            self.pixel.toggle_for(suspended, now);
+            self.toggle_picture(suspended, now);
         }
         let showing = self.pixel.is_active();
         let want = self.cockpit_picture_wanted();
         if want && !showing {
-            self.pixel.toggle_for(PictureKind::Cockpit, now);
+            self.toggle_picture(PictureKind::Cockpit, now);
         } else if !want && showing && self.pixel.kind() == PictureKind::Cockpit {
             self.pixel.hide();
         }
@@ -2897,7 +2897,7 @@ impl TuiApp {
                             && self.pixel.can_draw()
                             && self.pixel_home_for(PictureKind::Docking)
                         {
-                            self.pixel.toggle_for(PictureKind::Docking, Instant::now());
+                            self.toggle_picture(PictureKind::Docking, Instant::now());
                         }
                     }
                 }
@@ -3772,6 +3772,16 @@ impl TuiApp {
         self.flush_burst_ui(&mut budget, true);
     }
 
+    /// Open the view on `kind`, or close it. The text under a picture opens at its newest line,
+    /// whatever the scene was scrolled to.
+    fn toggle_picture(&mut self, kind: PictureKind, now: Instant) -> bool {
+        let opened = self.pixel.toggle_for(kind, now);
+        if opened {
+            self.scroll_off = 0;
+        }
+        opened
+    }
+
     fn handle_key_with_budget(&mut self, key: Key, r: &mut InputResult, budget: &mut BurstBudget) {
         let flying = self.mode == Mode::Nav;
         let asked = r.queries.len();
@@ -3785,11 +3795,7 @@ impl TuiApp {
         let now = self.now();
         self.market
             .asked(r.queries.get(asked..).unwrap_or(&[]), now);
-        if flying
-            && self.mode == Mode::Input
-            && self.pixel.is_active()
-            && self.pixel.kind() == PictureKind::Cockpit
-        {
+        if flying && self.mode == Mode::Input && self.pixel.is_active() {
             self.pixel.chat_opened(Instant::now());
         }
         if self.pixel_sync() {
@@ -3922,7 +3928,7 @@ impl TuiApp {
                     return;
                 };
                 let now = Instant::now();
-                let opened = self.pixel.toggle_for(kind, now);
+                let opened = self.toggle_picture(kind, now);
                 if opened && kind == PictureKind::Replay {
                     self.pixel_replay_follow(true);
                 }
@@ -5443,7 +5449,7 @@ impl TuiApp {
                         PictureKind::Docking => PictureKind::Chart,
                         _ => PictureKind::Holotank,
                     };
-                    let opened = self.pixel.toggle_for(initial, Instant::now());
+                    let opened = self.toggle_picture(initial, Instant::now());
                     if opened && self.mode == Mode::Input {
                         self.leave_input(true);
                     }
@@ -5948,7 +5954,13 @@ impl TuiApp {
         let Some(spec) = self.screen().panes.get(self.focus).copied() else {
             return;
         };
-        match spec.content {
+        // A picture hides the panes: the text under it is the scrollback.
+        let content = if self.pixel.is_active() {
+            PaneContent::Scrollback
+        } else {
+            spec.content
+        };
+        match content {
             PaneContent::Scrollback => {
                 self.scroll_off = if delta < 0 {
                     self.scroll_off.saturating_add(delta.unsigned_abs())
@@ -8995,8 +9007,8 @@ impl TuiApp {
     /// cleared for the picture [`Self::pixel_paint`] places over them after
     /// the frame, the text panel (armour, weapons and heat, contacts, the
     /// notices over the comms), the chat line and the key legend
-    /// ([`cockpit_text`]). The comms are the scrollback's tail, so they are
-    /// seen as they land.
+    /// ([`cockpit_text`]). The comms are the scrollback, seen as it lands
+    /// until the player scrolls it up.
     fn draw_pixel(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let now = Instant::now();
         let cockpit = self.panels.get(COCKPIT_FEED).cloned();
@@ -9007,7 +9019,9 @@ impl TuiApp {
             self.pixel.hud(cockpit.as_ref(), now)
         };
         let camera_mdeg = self.pixel.camera_mdeg(cockpit.as_ref(), now);
-        self.notice_unseen = 0;
+        if self.scroll_off == 0 {
+            self.notice_unseen = 0;
+        }
         let chatting = self.mode == Mode::Input;
         let areas = cockpit_text::areas(area);
         frame.render_widget(Clear, area);
@@ -9343,13 +9357,12 @@ impl TuiApp {
             panel_area
         };
         let ctx = self.render_ctx();
-        let tail_limit = usize::from(panel_area.height).max(1);
+        let comms_area = std::cell::Cell::new(Rect::ZERO);
+        let comms = |area: Rect| comms_area.set(area);
         if self.pixel.kind() == PictureKind::StationWalk {
             let utf8 = self.caps.utf8;
             self.port_walk
-                .draw_bottom_panel(frame, panel_area, utf8, &|w| {
-                    self.scrollback_tail_rows(w, tail_limit)
-                });
+                .draw_bottom_panel(frame, panel_area, utf8, &comms);
         } else if self.pixel.kind() == PictureKind::Replay {
             // Doc 21 cut G.8: the replay's own panes under its picture.
             let pane = |f: fn(&RenderCtx<'_>) -> Option<PaneRows>| {
@@ -9370,7 +9383,7 @@ impl TuiApp {
                 frame,
                 panel_area,
                 &[("MATCH", &status), ("SHOTS", &shots), ("WRECKS", &wrecks)],
-                &|w| self.scrollback_tail_rows(w, tail_limit),
+                &comms,
             );
         } else if matches!(
             self.pixel.kind(),
@@ -9398,7 +9411,7 @@ impl TuiApp {
                 self.pixel.docking_session(),
                 dock.as_ref(),
                 Some(&self.space_log),
-                &|w| self.scrollback_tail_rows(w, tail_limit),
+                &comms,
             );
         } else if self.pixel.kind() == PictureKind::Chart {
             let sky = self.panels.get(CHART_FEED).cloned().unwrap_or(Value::Null);
@@ -9414,7 +9427,7 @@ impl TuiApp {
                         },
                     )
                 },
-                &|w| self.scrollback_tail_rows(w, tail_limit),
+                &comms,
             );
         } else {
             cockpit_text::draw_panel(
@@ -9435,8 +9448,13 @@ impl TuiApp {
                         },
                     )
                 },
-                &|w| self.scrollback_tail_rows(w, tail_limit),
+                &comms,
             );
+        }
+        let area = comms_area.get();
+        if !area.is_empty() {
+            let rows = self.scrollback_window_rows(area.width.into(), area.height.into());
+            frame.render_widget(Paragraph::new(rows), area);
         }
         let cursor = match self.input_mode {
             InputMode::NoEcho => 0,
@@ -10535,36 +10553,6 @@ impl TuiApp {
         // `/clear` hides a prefix rather than dropping it (see `cleared`).
         for entry in self.scrollback.iter().skip(self.cleared) {
             rows.extend(wrap_entry(entry, width));
-        }
-        rows
-    }
-
-    /// Wrap only enough entries from the tail of the visible scrollback to
-    /// supply at most `max_rows` rows at `width`, avoiding full-ring re-wrap
-    /// on every cockpit/pixel paint.
-    fn scrollback_tail_rows(&self, width: usize, max_rows: usize) -> Vec<Line<'static>> {
-        if max_rows == 0 || self.cleared >= self.scrollback.len() {
-            return Vec::new();
-        }
-        let mut chunks: Vec<Vec<Line<'static>>> = Vec::new();
-        let mut collected = 0usize;
-        for entry in self.scrollback.iter().skip(self.cleared).rev() {
-            let wrapped = wrap_entry(entry, width);
-            collected = collected.saturating_add(wrapped.len());
-            chunks.push(wrapped);
-            if collected >= max_rows {
-                break;
-            }
-        }
-        let mut rows = Vec::with_capacity(collected.min(max_rows));
-        let mut skip = collected.saturating_sub(max_rows);
-        for chunk in chunks.into_iter().rev() {
-            if skip >= chunk.len() {
-                skip -= chunk.len();
-                continue;
-            }
-            rows.extend(chunk.into_iter().skip(skip));
-            skip = 0;
         }
         rows
     }
@@ -16529,7 +16517,7 @@ mod tests {
     }
 
     #[test]
-    fn scrollback_window_and_tail_match_full_wrap_across_scroll_and_clear() {
+    fn scrollback_window_matches_full_wrap_across_scroll_and_clear() {
         let mut app = TuiApp::new(caps());
         for i in 0..60 {
             let body = if i % 5 == 0 {
@@ -16560,13 +16548,6 @@ mod tests {
                     full.iter().skip(start).take(h).cloned().collect();
                 assert_eq!(window, expected, "width={width} off={off}");
             }
-            let tail = app.scrollback_tail_rows(width, h);
-            let expected_tail: Vec<Line<'static>> = full
-                .iter()
-                .skip(full.len().saturating_sub(h))
-                .cloned()
-                .collect();
-            assert_eq!(tail, expected_tail, "tail width={width}");
         }
 
         // `/clear` hides prefix, then pushing new entries keeps wrap index aligned.
@@ -16584,7 +16565,6 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(window, expected, "post-clear window mismatch");
-        assert_eq!(app.scrollback_tail_rows(36, 7), expected);
     }
 
     #[test]
@@ -22621,11 +22601,46 @@ mod tests {
         }
     }
 
+    /// B-376: a chat line opened over the docking picture ends the held thrust, although the
+    /// release of its key then belongs to the chat line.
+    #[test]
+    fn a_chat_line_ends_a_held_docking_thrust() {
+        let mut app = app();
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.active = CHART_SCREEN;
+        app.feed_input(b"\x07vvv");
+        assert_eq!(app.pixel_kind(), PictureKind::Docking);
+        assert!(app.pixel_active());
+        app.pixel.observe_docking(&serde_json::json!({
+            "session_id": "dock-42-1", "dy_mm": -420, "dz_mm": 2400, "dampeners": false,
+            "rcs_authority": { "trans_dv_mmps_per_frame": 32 }
+        }));
+        let climb = |app: &TuiApp| app.pixel.docking_session().expect("a session").pose.vy_mmps;
+        let mut r = InputResult::default();
+        for opener in ['"', '/'] {
+            for key in [Key::Char('w'), Key::CharRepeat('w')] {
+                app.handle_key(key, &mut r);
+            }
+            let before = climb(&app);
+            app.pixel.tick(Instant::now());
+            assert_eq!(climb(&app), before + 32, "held");
+            for key in [Key::Char(opener), Key::CharRelease('w')] {
+                app.handle_key(key, &mut r);
+            }
+            assert_eq!(app.mode(), Mode::Input);
+            app.pixel.tick(Instant::now());
+            assert_eq!(climb(&app), before + 32, "{opener}");
+            app.handle_key(Key::Esc, &mut r);
+        }
+    }
+
     /// B-362: over a picture without a zoom the wheel scrolls the text; over the station walk it
     /// zooms, and at the end of the zoom it does nothing.
     #[test]
     fn the_wheel_zooms_a_picture_or_scrolls_the_text() {
         const WHEEL_UP: &[u8] = b"\x1b[<64;20;5M";
+        const WHEEL_DOWN: &[u8] = b"\x1b[<65;20;5M";
         let mut app = app();
         app.apply_event(&room_with_exits());
         app.pixel.probe_sent(Instant::now());
@@ -22641,11 +22656,55 @@ mod tests {
 
         app.feed_input(b"\x07");
         app.port_walk.set_seated_at_helm(true);
-        app.feed_input(b"\x07");
-        assert!(app.pixel_active());
-        assert_eq!(app.pixel_kind(), PictureKind::SpaceCockpit);
-        app.feed_input(WHEEL_UP);
-        assert_eq!(app.scroll_off, 3);
+        app.local_action(LocalAction::ClearScrollback, &mut InputResult::default());
+        for i in 10..90 {
+            app.push_local_line(&format!("said-{i}"));
+        }
+        // The oldest and the newest line on the screen.
+        let shown = |app: &mut TuiApp| {
+            let text = super::super::frame_text(app, 120, 34);
+            let said = |part: &str| part[..2].parse::<usize>().expect("a number");
+            let mut lines = text.split("said-").skip(1).map(said);
+            let first = lines.next().expect("a line");
+            (first, lines.last().unwrap_or(first))
+        };
+        for (screen, keys, kind) in [
+            (ScreenId(1), &b"\x07"[..], PictureKind::SpaceCockpit),
+            (ScreenId(1), b"\x07v", PictureKind::Docking),
+            (CHART_SCREEN, b"\x07", PictureKind::Chart),
+            (
+                super::super::screen::DAMAGE_SCREEN,
+                b"\x07",
+                PictureKind::Doll,
+            ),
+        ] {
+            // The scene stands scrolled up; the picture's text opens at the newest line.
+            app.scroll_off = 20;
+            app.active = screen;
+            if screen == CHART_SCREEN {
+                app.pixel.switch_kind_live(PictureKind::Chart);
+            }
+            app.feed_input(keys);
+            assert!(app.pixel_active(), "{kind:?}");
+            assert_eq!(app.pixel_kind(), kind);
+            let (first, last) = shown(&mut app);
+            assert_eq!(last, 89, "{kind:?}");
+            app.feed_input(WHEEL_UP);
+            assert_eq!(shown(&mut app), (first - 3, 86), "{kind:?}");
+            for _ in 0..40 {
+                app.feed_input(WHEEL_UP);
+            }
+            let (top, _) = shown(&mut app);
+            assert_eq!(top, 10, "{kind:?}");
+            app.feed_input(WHEEL_DOWN);
+            assert_eq!(
+                shown(&mut app).0,
+                13,
+                "{kind:?}: no notch is lost at the top"
+            );
+            app.feed_input(b"\x07");
+            assert!(!app.pixel_active(), "{kind:?}");
+        }
     }
 
     /// B-363: the palette names the keys that jump between highlights.

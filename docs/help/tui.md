@@ -178,8 +178,8 @@ slash: `/clear` hides what is on screen, `/help` opens the key help,
 `/history` loads older scene history, `/notui` detaches, `/quests` opens your
 quests and `/minds` the mind workshop. `/mouse` (or `/mouse on`, `/mouse off`)
 lets you click and scroll with the mouse; over a picture that can zoom, the
-wheel zooms it. While it is on, your terminal's own way of selecting text may
-need Shift.
+wheel zooms it, and over any other it scrolls the text beside it. While the mouse
+is on, your terminal's own way of selecting text may need Shift.
 
 ## Scene history
 

@@ -11,7 +11,7 @@
 //!   is left of each part, the **weapons** (ready or cycling, rounds, the
 //!   hit chance) under the **heat** bar, the **contacts** with an arrow for
 //!   where each one lies from the camera, and a column of the arena's
-//!   **notices** over the **comms** (the scrollback's tail: says, poses,
+//!   **notices** over the **comms** (the scrollback: says, poses,
 //!   channels), so chat is read while flying.
 //! - The chat line: Enter opens it and it owns the keys (typing never
 //!   steers) until Enter sends the line and goes back to flying, or Esc goes
@@ -97,13 +97,13 @@ pub struct Panel<'a> {
 
 /// Draw the text panel into `area`: armour, weapons and heat, contacts, and
 /// the notices over the comms. `notices(w, h)` is the arena's notices ring
-/// that fits `w` by `h`; `comms(w)` is the scrollback wrapped at `w`.
+/// that fits `w` by `h`; `comms(area)` is told where the scrollback goes.
 pub fn draw_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     panel: &Panel<'_>,
     notices: &dyn Fn(u16, u16) -> PaneRows,
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     if area.height < 2 {
         return;
@@ -233,22 +233,17 @@ pub fn draw_panel(
     let block = header("COMMS");
     let inner = block.inner(comms_area);
     frame.render_widget(block, comms_area);
-    let rows = comms(usize::from(inner.width));
-    let skip = rows.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(rows.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// **The chart's text panel** (doc 21 cut G.5b): under the orbital view,
 /// the chart's own passages-and-window rows (`table(w, h)`, the chart
-/// screen's right pane) beside the comms (`comms(w)`, the scrollback's tail).
+/// screen's right pane) beside the comms (`comms(area)`, the scrollback).
 pub fn draw_chart_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     table: &dyn Fn(u16, u16) -> PaneRows,
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     if area.height < 2 {
         return;
@@ -265,12 +260,7 @@ pub fn draw_chart_panel(
     let block = header("COMMS");
     let inner = block.inner(right);
     frame.render_widget(block, right);
-    let lines = comms(usize::from(inner.width));
-    let skip = lines.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// What the space panel's mounts column says when the feed has no fire rows: outside a
@@ -306,14 +296,14 @@ pub fn space_fire_lines(space: Option<&Value>) -> Vec<Line<'static>> {
 
 /// **The space cockpit's text panel** (doc 49 unit CC.9): under the canopy or the holotank,
 /// the fire rows ([`space_fire_lines`] of the `space.cockpit` feed, `space`) beside the comms
-/// (`comms(w)`, the scrollback's tail). A mount row is at most 67 columns at its widest fill,
+/// (`comms(area)`, the scrollback). A mount row is at most 67 columns at its widest fill,
 /// so at the 120-column floor it never wraps; the lock row wraps inside its column.
 #[allow(dead_code)]
 pub fn draw_space_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     space: Option<&Value>,
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     draw_space_panel_full(
         frame,
@@ -332,7 +322,7 @@ pub fn draw_space_panel(
 /// - Top 1-row tactical alert / torpedo threat / docking gate / mining collar strip
 /// - Left column: Mounts & Vitals (or 6-DOF Docking 5-Gate + Angular Rate + Coaching telemetry)
 /// - Middle column: Orbital Contacts (range, closing speed, altitude delta, burn G, tags) + Engagement Log
-/// - Right column: Comms (scrollback tail)
+/// - Right column: Comms (the scrollback)
 #[allow(clippy::too_many_arguments)]
 pub fn draw_space_panel_full(
     frame: &mut Frame<'_>,
@@ -343,7 +333,7 @@ pub fn draw_space_panel_full(
     docking_session: Option<&mush_pixel::docking::DockingClientSession>,
     docking_feed: Option<&Value>,
     space_log: Option<&super::space_tactics::SpaceEngagementLog>,
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     use super::space_tactics as st;
 
@@ -579,12 +569,7 @@ pub fn draw_space_panel_full(
         let block = header("COMMS");
         let inner = block.inner(right);
         frame.render_widget(block, right);
-        let lines = comms(usize::from(inner.width));
-        let skip = lines.len().saturating_sub(usize::from(inner.height));
-        frame.render_widget(
-            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-            inner,
-        );
+        comms(inner);
         return;
     }
 
@@ -676,12 +661,7 @@ pub fn draw_space_panel_full(
         let block = header("COMMS");
         let inner = block.inner(right);
         frame.render_widget(block, right);
-        let lines = comms(usize::from(inner.width));
-        let skip = lines.len().saturating_sub(usize::from(inner.height));
-        frame.render_widget(
-            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-            inner,
-        );
+        comms(inner);
     } else {
         let [left, right] = Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
             .spacing(1)
@@ -690,12 +670,7 @@ pub fn draw_space_panel_full(
         let block = header("COMMS");
         let inner = block.inner(right);
         frame.render_widget(block, right);
-        let lines = comms(usize::from(inner.width));
-        let skip = lines.len().saturating_sub(usize::from(inner.height));
-        frame.render_widget(
-            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-            inner,
-        );
+        comms(inner);
     }
 }
 
@@ -711,7 +686,7 @@ pub fn draw_replay_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     panes: &[TitledPane<'_>],
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     if area.height < 2 {
         return;
@@ -733,12 +708,7 @@ pub fn draw_replay_panel(
     let block = header("COMMS");
     let inner = block.inner(right);
     frame.render_widget(block, right);
-    let lines = comms(usize::from(inner.width));
-    let skip = lines.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// Compact 1-row Waves X–LR tactical strip above the ground pixel panel columns:
@@ -1702,9 +1672,7 @@ mod tests {
                 utf8: true,
             };
             term.draw(|f| {
-                draw_panel(f, f.area(), &panel, &|_, _| PaneRows::default(), &|_| {
-                    Vec::new()
-                });
+                draw_panel(f, f.area(), &panel, &|_, _| PaneRows::default(), &|_| {});
             })
             .expect("draw");
             let buf = term.backend().buffer().clone();
@@ -1735,7 +1703,7 @@ mod tests {
         let strip = |feed: Value| {
             let backend = ratatui::backend::TestBackend::new(120, 14);
             let mut term = ratatui::Terminal::new(backend).expect("terminal");
-            term.draw(|f| draw_space_panel(f, f.area(), Some(&feed), &|_| Vec::new()))
+            term.draw(|f| draw_space_panel(f, f.area(), Some(&feed), &|_| {}))
                 .expect("draw");
             let buf = term.backend().buffer().clone();
             (0..120)
@@ -1804,7 +1772,7 @@ mod tests {
             let backend = ratatui::backend::TestBackend::new(120, 14);
             let mut term = ratatui::Terminal::new(backend).expect("terminal");
             term.draw(|f| {
-                draw_space_panel(f, f.area(), feed, &|_| Vec::new());
+                draw_space_panel(f, f.area(), feed, &|_| {});
             })
             .expect("draw");
             let buf = term.backend().buffer().clone();
@@ -1857,7 +1825,7 @@ mod tests {
                 None,
                 None,
                 None,
-                &|_| Vec::new(),
+                &|_| {},
             );
         })
         .expect("draw");
