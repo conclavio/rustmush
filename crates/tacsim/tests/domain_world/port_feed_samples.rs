@@ -1,7 +1,8 @@
 //! **The clients' samples of the five port feeds** (doc 53a, B-557): `port_industry.json`,
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
-//! `web/src/lib/fixtures/port/`, beside `port_trade.json`, and `port_fleet_under_way.json` for the
-//! same captain once she has left. The other files there are written by the feeds' own tests.
+//! `web/src/lib/fixtures/port/`, beside `port_trade.json`, `port_fleet_under_way.json` for the
+//! same captain once she has left, and `port_network_operator.json` for a reader who acts for the
+//! relays' operator. The other files there are written by the feeds' own tests.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there. A client is written against these files, so a key that the server renames, drops
@@ -12,8 +13,8 @@
 //! faction, its stance and one order of hers in flight. The rest is reached by commands.
 
 use super::*;
-use mush_faction::{Faction, FactionId, FactionMembership, FactionState, Visibility};
-use mush_faction::{Stance, StanceRow, StanceSide};
+use mush_faction::{EdgeKind, Faction, FactionEdge, FactionId, FactionMembership, FactionState};
+use mush_faction::{Stance, StanceRow, StanceSide, Visibility};
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
 use serde_json::{Value, json};
 use tacsim::surface::claims::{BlockClaim, BlockKey, BlockTenure};
@@ -136,7 +137,7 @@ fn ground_business(rig: &mut Rig, digger: ObjId, hull: ObjId) {
 }
 
 /// What the captain has in the network: one private relay link to use and one only to know of, a
-/// faction with an enemy, and an order on its way to the mate, who is returned.
+/// faction with an enemy and a contract, and an order on its way to the mate, who is returned.
 fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     // Two of the shipped links in private hands: an Exchange link is public, and needs no grant.
     support::with_ctx(&mut rig.tw, |ctx| {
@@ -162,6 +163,13 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     let mut row = Faction::new(guild, "Dock Guild");
     row.charter = "The crews of the crater berths.".to_owned();
     row.aliases.push(SmolStr::new("guild"));
+    let employer = state.factions.values().find(|f| f.name == "Freeport");
+    row.edges.push(FactionEdge {
+        kind: EdgeKind::ContractedTo,
+        to: employer.expect("a shipped faction").id,
+        visibility: Visibility::Public,
+        note: String::new(),
+    });
     state.factions.insert(guild, row);
     state
         .factions
@@ -323,6 +331,27 @@ fn port_feed_samples_match_the_live_frames() {
         assert_eq!(can_use(&mates), None, "{pair} is private");
     }
 
+    // ---- Another, who acts for the organization that operates the relays ----
+    let official = pilot(&mut rig, "Official", 304);
+    let operator = mush_propagation::routing::registry(rig.tw.world())
+        .expect("the relay registry")
+        .operator
+        .0;
+    for right in ["relay.speak", "relay.inspect"] {
+        let line = format!("@org/grant {official}={operator} {right}");
+        let out = say(&mut rig, GOD, &line);
+        assert!(out.contains("Granted "), "{line}: {out}");
+    }
+    let represent = format!("+relay/represent org:{operator}");
+    let out = say(&mut rig, official, &represent);
+    assert!(out.contains("principal selected"), "{out}");
+    let operator_view = support::pull_feed(
+        &mut rig.tw,
+        official,
+        tacsim::port_network_feed::PORT_NETWORK_FEED,
+        json!({ "sections": ["relays"] }),
+    );
+
     // ---- Her passenger aboard and her sailing plan at work ----
     passengers::invite(&mut rig, captain, traveler, booking);
     passengers::captain_boards_at_stickney(&mut rig, captain);
@@ -368,7 +397,12 @@ fn port_feed_samples_match_the_live_frames() {
             ],
         ),
         ("port_operations.json", &operations, &[]),
-        ("port_network.json", &network, &[]),
+        ("port_network.json", &network, &["/factions/rows/0/edges"]),
+        (
+            "port_network_operator.json",
+            &operator_view,
+            &["/relays/representation", "/relays/pairs/rows/0/endpoints"],
+        ),
     ] {
         hold_sample(name, frame, shown).expect("the sample");
     }

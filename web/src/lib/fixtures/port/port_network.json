@@ -29,7 +29,14 @@
         ],
         "charter": "The crews of the crater berths.",
         "charter_truncated": false,
-        "edges": [],
+        "edges": [
+          {
+            "kind": "contracted to",
+            "to_faction_id": null,
+            "to_faction_name": "Freeport",
+            "visibility": null
+          }
+        ],
         "id": null,
         "is_member": true,
         "name": "Dock Guild",

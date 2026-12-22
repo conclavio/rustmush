@@ -13,7 +13,7 @@ value in each file to the frame that the server sends today, so write a decoder 
 `port_feed_samples_match_the_live_frames` in `crates/tacsim/tests/domain_world/port_feed_samples.rs`,
 and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in four more files, each with only the sections it is about:
+What that captain has none of is in five more files, each with only the sections it is about:
 
 | File | Shows |
 | --- | --- |
@@ -21,6 +21,7 @@ What that captain has none of is in four more files, each with only the sections
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, a player in processing after capture, and a passenger delivered |
 | `port_operations_field.json` | A rig at work under a plan, a block under a paper, and a field operation |
+| `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
 
 Some objects have a `kind`, and other keys for each one. These kinds are in no sample:
 
@@ -37,6 +38,7 @@ Some objects have a `kind`, and other keys for each one. These kinds are in no s
 | | `mend`, `unjam` | `component` |
 | | `rearm` | `component`, `rounds`, `good`, `units` |
 | | `magazine` | `mount`, `rounds`, `good`, `units` |
+| | `crit` | `crit`: `"PdcOffline"` (point defense) or `"SensorDegraded"` (sensors) |
 
 There are no generated TypeScript types for these frames. The server builds them as JSON and not from
 Rust structs, so a set of types would be a second copy that nothing compares with the first. The
@@ -120,8 +122,9 @@ Three places need a rule of their own:
   `known_salvage`, `custody`, `promoted_sites` and `active_fields`. When it is true, `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed.
-  In `active_fields`, `claims` and `salvage` nobody can tell whose the missing row is, so every player
-  gets the flag, and it does not mean that the row is theirs.
+  In `active_fields`, `claims`, `salvage` and `passengers` nobody can tell whose the missing row is,
+  so every player gets the flag, and it does not mean that the row is theirs. With `passengers` no
+  row is sent then, because one booking that cannot be read makes the whole book unreadable.
 - **A row of `claims` can carry it for one block.** The row then names the block and its site, and the
   rest is null. It is sent also when the client asked for the player's own claims only, because it may
   be one of them. Do not show the block as open ground.

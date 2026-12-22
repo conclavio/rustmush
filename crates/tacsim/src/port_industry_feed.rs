@@ -1172,6 +1172,43 @@ mod tests {
         Ok(())
     }
 
+    /// **B-557**: every kind of bay job is in the bay sample or in the rules page's table of the
+    /// kinds that are in none, so that a client author has met each of them.
+    #[test]
+    fn every_kind_of_bay_job_has_an_example_or_a_row() -> TestResult {
+        // Serde names every kind there is when it refuses one that is not.
+        let refused = serde_json::from_value::<BayJob>(json!({ "job": "no_such_job" }))
+            .err()
+            .ok_or("no such job")?
+            .to_string();
+        let (_, known) = refused.split_once("expected one of ").ok_or("the kinds")?;
+        let kinds: Vec<&str> = known.split('`').skip(1).step_by(2).collect();
+        check!(kinds.contains(&"armor") && kinds.len() > 7, "{refused}");
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let sample = root.join("web/src/lib/fixtures/port/port_industry_bay.json");
+        let sample: Value = serde_json::from_str(&std::fs::read_to_string(sample)?)?;
+        let page = std::fs::read_to_string(root.join("docs/interface/08-panel-feeds.md"))?;
+        let rows: Vec<&str> = page
+            .lines()
+            .skip_while(|line| !line.starts_with("| A `job` in the bay |"))
+            .take_while(|line| line.starts_with('|'))
+            .filter_map(|line| line.split('|').nth(2))
+            .collect();
+        for kind in kinds {
+            let shown = sample["bay"]["active_order"]["jobs"]
+                .as_array()
+                .ok_or("the jobs")?
+                .iter()
+                .any(|job| job["job"]["kind"] == json!(kind));
+            let row = rows
+                .iter()
+                .any(|kinds| kinds.contains(&format!("`{kind}`")));
+            check!(shown || row, "{kind} is in no sample and not on the page");
+        }
+        Ok(())
+    }
+
     /// **B-552**: a workshop's material is null when its record does not read, and 0 when there is
     /// no record.
     #[test]
