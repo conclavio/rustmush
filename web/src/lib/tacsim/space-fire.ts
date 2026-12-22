@@ -5395,17 +5395,14 @@ export function formatOrbitalRockReservesShort(rock: OrbitalRockAssay): string {
     .join(" + ");
 }
 
+/** What the rock's reserves fetch, each good by `saleMinor`: the value of that many tonnes of it. */
 export function evaluateOrbitalRockAssayValueMinor(
   rock: OrbitalRockAssay,
-  lookupBestBidMinor: (goodId: string) => number | null,
+  saleMinor: (goodId: string, tonnes: number) => number,
 ): number {
   let totalMinor = 0;
   for (const r of rock.reserves) {
-    if (r.tonnes <= 0) continue;
-    const bidMinor = lookupBestBidMinor(r.goodId);
-    if (bidMinor !== null && bidMinor > 0) {
-      totalMinor += r.tonnes * bidMinor;
-    }
+    if (r.tonnes > 0) totalMinor += saleMinor(r.goodId, r.tonnes);
   }
   return totalMinor;
 }
@@ -5467,7 +5464,7 @@ export function isOrbitalRockBloomRisk(
 
 export function rankOrbitalClusterAssays(
   clusterAssay: OrbitalClusterAssayState | null | undefined,
-  lookupBestBidMinor: (goodId: string) => number | null,
+  saleMinor: (goodId: string, tonnes: number) => number,
 ): OrbitalClusterAssayRanking | null {
   const rocks = clusterAssay?.rocks;
   if (!rocks) return null;
@@ -5475,7 +5472,7 @@ export function rankOrbitalClusterAssays(
   if (entries.length === 0) return null;
 
   const ranked: OrbitalRankedAssayRock[] = entries.map((assay) => {
-    const estValueMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupBestBidMinor);
+    const estValueMinor = evaluateOrbitalRockAssayValueMinor(assay, saleMinor);
     const isDepleted = assay.totalReserveTonnes <= 0;
     const isBloomRisk = isOrbitalRockBloomRisk(clusterAssay?.zone, assay.tenureKind);
     return {

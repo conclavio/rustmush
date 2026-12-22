@@ -3597,6 +3597,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         app.tacsim.activeModal = "inventory";
       }),
     });
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
     app.tacsim.trade.asks = [
       {
         listingId: 63,
@@ -5220,7 +5221,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     ];
     app.tacsim.trade.creditsMinor = 50_000;
     app.tacsim.trade.creditsText = "500.00 Cr";
-    app.tacsim.trade.venueId = "ceres";
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
     app.tacsim.trade.marketBulletins = {
       publishedIcDay: 18,
       publishedIcSecs: 1_555_200,
@@ -6226,7 +6227,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       ],
     });
     app.tacsim.goodsById = buildFallbackGoodsTable();
-    app.tacsim.trade.venueId = "ceres";
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
     app.tacsim.trade.creditsMinor = 100_000;
     app.tacsim.trade.bids = [
       {

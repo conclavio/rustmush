@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   auditIndustryOrder,
   buildCargoLiquidationPlan,
+  buildCommoditySpreadMatrixAdvisor,
   buildDebtSolvencyPlan,
   buildGroundWeaponMountCraftAdvisor,
   buildHistoryPriceSignalAdvisor,
@@ -31,8 +32,10 @@ import {
   rankCorridorTradeOpportunities,
   type TradeAnalyzerSnapshotLike,
 } from "./economy";
+import { evaluateOrbitalRockAssayValueMinor, type OrbitalRockAssay } from "./space-fire";
 import type { StowageSnapshot } from "./spatial";
 import {
+  bulletinSaleValueMinor,
   computeBidProfitPreview,
   computeBulletinSpreadMatrix,
   computeCargoPortfolioSummary,
@@ -253,6 +256,45 @@ describe("a best price covers only the units at it (B-041)", () => {
       const lane = buildNpcHaulerCompetitionAdvisor(held).rows.find((r) => r.goodSlug === "structural_alloys")!;
       expect(lane).toMatchObject({ destPortId: "stickney", lotProfitMinor: lane.lotTonnes * 31_000 });
       expect(lane.lotTonnes).toBeGreaterThan(1);
+    });
+
+    it("in the spread matrix, and nor does one cheap unit on offer", () => {
+      const cheap = quote("luna", { best_ask_minor: 100, best_ask_qty: 1, ask_qty: 1 });
+      const bulletin = (cargo["market_bulletins"] as { by_good: Record<string, Json[]> }).by_good;
+      const rows = [...bulletin["structural_alloys"]!, cheap];
+      const trade = decode({ ...cargo, market_bulletins: { by_good: { structural_alloys: rows } } });
+      expect(buildCommoditySpreadMatrixAdvisor(trade).rows[0]).toMatchObject({
+        cheapestAskPortId: "ceres",
+        bestBidPortId: "stickney",
+        executableUnits: 90,
+        estExecutableProfitMinor: 90 * 31_000,
+        plotSellCommand: "+ship/plan stickney",
+      });
+      // The server's own bulletin: Luna's alloys at 400 cr, and Ligeia Terminal's 760 cr for 720 t.
+      const alloys = (from: PortTradeSnapshot) =>
+        buildCommoditySpreadMatrixAdvisor(from).rows.find((r) => r.goodSlug === "structural_alloys");
+      const real = decode(serverFrame());
+      expect(alloys(real)).toMatchObject({ cheapestAskPortId: "luna", bestBidPortId: "titan", executableUnits: 100 });
+      real.marketBulletins!.byGood["structural_alloys"]!.find((q) => q.portId === "titan")!.bidQty = 2;
+      expect(alloys(real)).toMatchObject({ cheapestAskPortId: "luna", bestBidPortId: "ceres", executableUnits: 100 });
+    });
+
+    it("in the value of an orbital rock, which counts no more ore than a port wants", () => {
+      const real = decode(serverFrame());
+      const rock = {
+        reserves: [
+          { goodId: "strategic_ore", tonnes: 40 },
+          { goodId: "carbon_ore", tonnes: 100 },
+          { goodId: "gravel", tonnes: 9 },
+        ],
+      } as unknown as OrbitalRockAssay;
+      const value = (): number =>
+        evaluateOrbitalRockAssayValueMinor(rock, (good, tonnes) => bulletinSaleValueMinor(real, good, tonnes));
+      // Stickney wants 12 t of strategic ore at 700 cr, and Ligeia Terminal pays 55 cr for 120 t of carbon ore.
+      expect(value()).toBe(12 * 70_000 + 100 * 5_500);
+      const ore = real.marketBulletins!.byGood["strategic_ore"]!;
+      ore.push({ ...ore[0]!, portId: "luna", portName: "luna", bestBidMinor: 500_000, bidQty: 1 });
+      expect(value()).toBe(12 * 70_000 + 100 * 5_500);
     });
 
     it("on the ground chart and the cluster planner, against the server's own bulletin", () => {

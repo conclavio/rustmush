@@ -37,6 +37,7 @@
   import {
     auditIndustryOrder,
     deskStockLines,
+    shipDockedHere,
     buildArbitrageLoopCommands,
     buildBayBerthCommand,
     buildBayFitCommand,
@@ -1680,6 +1681,8 @@
     const lk = trade.locker;
     return lk?.open && typeof lk.vaultId === "number" && lk.vaultId > 0 ? lk.vaultId : null;
   });
+  // A sale takes goods from a hold only while the ship is docked at this port.
+  const holdSellsHere = $derived(shipDockedHere(trade));
   // What a sale takes from: every sell quantity, limit and profit is read from this one stock.
   const sellStock = $derived(
     activeSellFromVaultId ? lockerAsStowage(st, trade.locker?.items ?? []) : st,
@@ -2071,7 +2074,7 @@
   }
   const refitClearActions = $derived.by(
     (): Array<{ bid: PortListingRow; qty: number; revText: string }> => {
-      if (!refitHoldReadiness || refitHoldReadiness.ready || refitClearSlugs.size === 0) {
+      if (!holdSellsHere || !refitHoldReadiness || refitHoldReadiness.ready || refitClearSlugs.size === 0) {
         return [];
       }
       const heldBySlug = new Map<string, number>();
@@ -2108,7 +2111,7 @@
   // Wave 172: 1-click `[SELL CARGO]` payday strip for held non-consumable cargo with funded Port Bids
   // (suppressed while Step 5 Refit hold-clearing banner is active to avoid duplicate sell prompts).
   const sellableCargoOffers = $derived.by(() => {
-    if (refitClearActions.length > 0) return [];
+    if (!holdSellsHere || refitClearActions.length > 0) return [];
     return computeSellableCargoOffers(trade.bids, st);
   });
   const holdLiquidation = $derived.by(() =>
@@ -2844,6 +2847,7 @@
   }
 
   const HOUSE_NEEDS_HOLD_HINT = "A port house buys only from a hold docked here: load the goods into the hold first";
+  const NO_SHIP_HERE_HINT = "Your ship is not docked at this port, so a sale cannot take goods from its hold";
   const CANNOT_MOVE_HINT = "Parts and sealed lots stay where they are: only loose goods move";
 
   function formatCostBasisSourceLabel(source: string | undefined): string {
@@ -4964,7 +4968,9 @@
                         ? "Buyer is not currently funded"
                         : activeSellFromVaultId && !row.isPersonal
                           ? HOUSE_NEEDS_HOLD_HINT
-                          : null}
+                          : !activeSellFromVaultId && !holdSellsHere
+                            ? NO_SHIP_HERE_HINT
+                            : null}
                       <div class="lrow" class:quest-match={isQuestMatch} class:unfunded={!row.funded}>
                         <div class="lrow-head">
                           <span class="item-badge" data-tone={badge.tone} title={badge.tag} aria-hidden="true">
@@ -5037,7 +5043,7 @@
                             title={sellBlock ?? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}${activeSellFromVaultId ? ` from locker #${activeSellFromVaultId}` : ""}` : undefined)}
                             onclick={() => app.tacsim.sellListing(row, qty, false, activeSellFromVaultId)}
                           >
-                            {!row.funded ? "Unfunded" : sellBlock ? "Hold Only" : activeSellFromVaultId ? `Sell ${qty} (Locker)` : `Sell ${qty}`}
+                            {!row.funded ? "Unfunded" : sellBlock ? (activeSellFromVaultId ? "Hold Only" : "No Ship Here") : activeSellFromVaultId ? `Sell ${qty} (Locker)` : `Sell ${qty}`}
                           </button>
                           <button
                             type="button"
@@ -5092,7 +5098,7 @@
                     {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
                     {@const localBid = findLocalFundedBidForItem(item)}
                     {@const bestRemote = getBestBulletinBid(trade, item.good, true, item.qty)}
-                    {@const localSellQty = localBid ? Math.min(sellableUnits(item), localBid.quantity) : 0}
+                    {@const localSellQty = localBid && holdSellsHere ? Math.min(sellableUnits(item), localBid.quantity) : 0}
                     {@const localBidPreview = localBid && localSellQty > 0 ? computeBidProfitPreview(localBid, localSellQty, st) : null}
                     <div class="hold-row">
                       <div class="hold-row-top">
@@ -17186,7 +17192,7 @@
               ? pickCheapestVendorAsk(trade.asks, vendorPreferredSlug)
               : null))
           : null}
-        {@const vendorQuickBid = isVendorNpc
+        {@const vendorQuickBid = isVendorNpc && holdSellsHere
           ? pickBestFundedVendorBid(
               trade.bids,
               st,

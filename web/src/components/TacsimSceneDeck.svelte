@@ -123,6 +123,7 @@
   } from "$lib/tacsim/space-fire";
   import { parseAccountStandingLines } from "$lib/tacsim/economy";
   import {
+    bulletinSaleValueMinor,
     classifyFlipBurnPhase,
     computeCorridorLightLagSeconds,
     computeFlipBurnCountdown,
@@ -131,7 +132,6 @@
     formatLightLagText,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
-    getBestBulletinBid,
     getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
     resolveWashFamilyOreMarket,
@@ -2153,16 +2153,14 @@
       showButton: true,
     };
   });
-  const lookupOrbitalOreBidMinor = (goodId: string): number | null => {
-    const q = getBestBulletinBid(app.tacsim.trade, goodId, false);
-    return q && q.bestBidMinor !== null && q.bestBidMinor > 0 ? q.bestBidMinor : null;
-  };
+  const orbitalOreSaleMinor = (goodId: string, tonnes: number): number =>
+    bulletinSaleValueMinor(app.tacsim.trade, goodId, tonnes);
   const activeCollarAssay = $derived.by(() => {
     if (!orbitalCollar || !orbitalAssay?.rocks) return null;
     const assay = orbitalAssay.rocks[orbitalCollar.rockId.toUpperCase()];
     if (!assay) return null;
     const reservesShort = formatOrbitalRockReservesShort(assay);
-    const valMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupOrbitalOreBidMinor);
+    const valMinor = evaluateOrbitalRockAssayValueMinor(assay, orbitalOreSaleMinor);
     return {
       assay,
       reservesShort,
@@ -2207,7 +2205,7 @@
     ),
   );
   const orbitalAssayRanking = $derived(
-    rankOrbitalClusterAssays(orbitalAssay, lookupOrbitalOreBidMinor),
+    rankOrbitalClusterAssays(orbitalAssay, orbitalOreSaleMinor),
   );
   const bestAssayedRockAction = $derived.by(() => {
     const best = orbitalAssayRanking?.bestPick;
@@ -2245,7 +2243,7 @@
     return Object.values(rocks)
       .sort((a, b) => a.rockId.localeCompare(b.rockId))
       .map((assay) => {
-        const valMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupOrbitalOreBidMinor);
+        const valMinor = evaluateOrbitalRockAssayValueMinor(assay, orbitalOreSaleMinor);
         return {
           assay,
           reservesShort: formatOrbitalRockReservesShort(assay),

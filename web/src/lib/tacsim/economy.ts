@@ -13596,7 +13596,8 @@ function collectStowedQuantities(trade: TradeAnalyzerSnapshotLike | null | undef
   return unitsByGood([...holdLines(trade), ...lockerLines(trade)], (line) => line.qty);
 }
 
-function shipDockedHere(trade: TradeAnalyzerSnapshotLike | null | undefined): boolean {
+/** Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold. */
+export function shipDockedHere(trade: TradeAnalyzerSnapshotLike | null | undefined): boolean {
   return (
     Boolean(trade?.hullDocked) &&
     resolveCanonicalVenuePortId(trade?.hullPort) === resolveCanonicalVenuePortId(trade?.venueId)
@@ -19530,6 +19531,12 @@ function normalizeSpreadPortKey(rawPortId: string | null | undefined, rawPortNam
   return raw;
 }
 
+/** One port's price for a good, and the units that trade at it. */
+interface SpreadSide extends PricedUnits {
+  portId: string | null;
+  portName: string | null;
+}
+
 export function buildCommoditySpreadMatrixAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): CommoditySpreadMatrixPlan {
@@ -19546,79 +19553,43 @@ export function buildCommoditySpreadMatrixAdvisor(
       const slug = rawGood.trim().toLowerCase().replace(/^tacsim:/, "");
       if (!slug) continue;
 
-      let cheapestAskPortId: string | null = null;
-      let cheapestAskPortName: string | null = null;
-      let cheapestAskMinor: number | null = null;
-      let cheapestAskQty = 0;
-
-      for (const q of quotes) {
-        const ask = typeof q.bestAskMinor === "number" && q.bestAskMinor > 0 ? q.bestAskMinor : null;
-        if (ask === null) continue;
-        if (cheapestAskMinor === null || ask < cheapestAskMinor) {
-          cheapestAskMinor = ask;
-          cheapestAskPortId = normalizeSpreadPortKey(q.portId, q.portName) || null;
-          cheapestAskPortName = (q.portName || q.portId || "").trim() || cheapestAskPortId;
-          cheapestAskQty = typeof q.askQty === "number" && q.askQty > 0 ? Math.trunc(q.askQty) : 0;
-        }
-      }
-
-      let bestBidPortId: string | null = null;
-      let bestBidPortName: string | null = null;
-      let bestBidMinor: number | null = null;
-      let bestBidQty = 0;
-
-      // Prefer a different port from cheapestAskPortId when multiple ports quote bids
-      for (const q of quotes) {
-        const bid = typeof q.bestBidMinor === "number" && q.bestBidMinor > 0 ? q.bestBidMinor : null;
-        if (bid === null) continue;
-        const pid = normalizeSpreadPortKey(q.portId, q.portName) || null;
-        if (cheapestAskPortId && pid === cheapestAskPortId && quotes.length > 1) continue;
-        if (bestBidMinor === null || bid > bestBidMinor) {
-          bestBidMinor = bid;
-          bestBidPortId = pid;
-          bestBidPortName = (q.portName || q.portId || "").trim() || bestBidPortId;
-          bestBidQty = typeof q.bidQty === "number" && q.bidQty > 0 ? Math.trunc(q.bidQty) : 0;
-        }
-      }
-      // Fallback if all bids were at the same port
-      if (bestBidMinor === null) {
-        for (const q of quotes) {
-          const bid = typeof q.bestBidMinor === "number" && q.bestBidMinor > 0 ? q.bestBidMinor : null;
-          if (bid === null) continue;
-          if (bestBidMinor === null || bid > bestBidMinor) {
-            bestBidMinor = bid;
-            bestBidPortId = normalizeSpreadPortKey(q.portId, q.portName) || null;
-            bestBidPortName = (q.portName || q.portId || "").trim() || bestBidPortId;
-            bestBidQty = typeof q.bidQty === "number" && q.bidQty > 0 ? Math.trunc(q.bidQty) : 0;
-          }
-        }
-      }
-
       const unitVolL = GOOD_PACKED_VOLUME_L_PER_TONNE[slug] ?? 1000;
       const byMass = Math.max(1, Math.floor(cargoMaxKg / 1000));
       const byVol = Math.max(1, Math.floor(cargoMaxL / Math.max(1, unitVolL)));
       const maxHoldUnits = Math.max(1, Math.min(byMass, byVol));
 
-      const distinctPorts =
-        cheapestAskPortId !== null &&
-        bestBidPortId !== null &&
-        cheapestAskPortId !== bestBidPortId;
+      const sides = (minorOf: "bestAskMinor" | "bestBidMinor", qtyOf: "askQty" | "bidQty"): SpreadSide[] =>
+        quotes
+          .map((q) => {
+            const portId = normalizeSpreadPortKey(q.portId, q.portName) || null;
+            const portName = (q.portName || q.portId || "").trim() || portId;
+            return { portId, portName, unitMinor: q[minorOf] ?? 0, qty: Math.trunc(q[qtyOf]) };
+          })
+          .filter((side) => side.unitMinor > 0 && side.qty > 0);
+      const asks = sides("bestAskMinor", "askQty").sort((a, b) => a.unitMinor - b.unitMinor);
+      const bids = sides("bestBidMinor", "bidQty").sort((a, b) => b.unitMinor - a.unitMinor);
+
+      // With no profit to make, the cheapest ask stands beside the highest bid of another port.
+      let ask = asks[0];
+      let bid = bids.find((b) => b.portId !== ask?.portId) ?? bids[0];
+      let estExecutableProfitMinor = 0;
+      // Else by what the load earns: one good price for a unit or two never hides the port for the rest.
+      for (const from of asks) {
+        for (const to of bids) {
+          if (!from.portId || !to.portId || from.portId === to.portId) continue;
+          const earnedMinor = (to.unitMinor - from.unitMinor) * Math.min(maxHoldUnits, from.qty, to.qty);
+          if (earnedMinor <= estExecutableProfitMinor) continue;
+          estExecutableProfitMinor = earnedMinor;
+          ask = from;
+          bid = to;
+        }
+      }
       const unitSpreadMinor =
-        distinctPorts && cheapestAskMinor !== null && bestBidMinor !== null
-          ? bestBidMinor - cheapestAskMinor
-          : 0;
-      const spreadPct =
-        unitSpreadMinor > 0 && cheapestAskMinor && cheapestAskMinor > 0
-          ? Math.round((unitSpreadMinor * 100) / cheapestAskMinor)
-          : 0;
-
-      let executableUnits = maxHoldUnits;
-      if (cheapestAskQty > 0) executableUnits = Math.min(executableUnits, cheapestAskQty);
-      if (bestBidQty > 0) executableUnits = Math.min(executableUnits, bestBidQty);
-      executableUnits = Math.max(0, executableUnits);
-
-      const estFullHoldProfitMinor = unitSpreadMinor > 0 ? unitSpreadMinor * maxHoldUnits : 0;
-      const estExecutableProfitMinor = unitSpreadMinor > 0 ? unitSpreadMinor * executableUnits : 0;
+        ask?.portId && bid?.portId && ask.portId !== bid.portId ? bid.unitMinor - ask.unitMinor : 0;
+      const spreadPct = ask && unitSpreadMinor > 0 ? Math.round((unitSpreadMinor * 100) / ask.unitMinor) : 0;
+      const executableUnits = Math.min(maxHoldUnits, ask?.qty ?? maxHoldUnits, bid?.qty ?? maxHoldUnits);
+      const planTo = (portId: string | null | undefined): string | null =>
+        portId && CORRIDOR_VENUE_WORD_SET.has(portId) ? `+ship/plan ${portId}` : null;
 
       const { role, label: roleLabel } = classifyCommoditySpreadRole(slug);
       rows.push({
@@ -19626,28 +19597,22 @@ export function buildCommoditySpreadMatrixAdvisor(
         role,
         roleLabel,
         portCount: quotes.length,
-        cheapestAskPortId,
-        cheapestAskPortName,
-        cheapestAskMinor,
-        cheapestAskQty,
-        bestBidPortId,
-        bestBidPortName,
-        bestBidMinor,
-        bestBidQty,
+        cheapestAskPortId: ask?.portId ?? null,
+        cheapestAskPortName: ask?.portName ?? null,
+        cheapestAskMinor: ask?.unitMinor ?? null,
+        cheapestAskQty: ask?.qty ?? 0,
+        bestBidPortId: bid?.portId ?? null,
+        bestBidPortName: bid?.portName ?? null,
+        bestBidMinor: bid?.unitMinor ?? null,
+        bestBidQty: bid?.qty ?? 0,
         unitSpreadMinor,
         spreadPct,
         maxHoldUnits,
         executableUnits,
-        estFullHoldProfitMinor,
+        estFullHoldProfitMinor: Math.max(0, unitSpreadMinor) * maxHoldUnits,
         estExecutableProfitMinor,
-        plotSourceCommand:
-          cheapestAskPortId && CORRIDOR_VENUE_WORD_SET.has(cheapestAskPortId)
-            ? `+ship/plan ${cheapestAskPortId}`
-            : null,
-        plotSellCommand:
-          bestBidPortId && CORRIDOR_VENUE_WORD_SET.has(bestBidPortId)
-            ? `+ship/plan ${bestBidPortId}`
-            : null,
+        plotSourceCommand: planTo(ask?.portId),
+        plotSellCommand: planTo(bid?.portId),
         depthCommand: `+market/depth tacsim:${slug}`,
       });
     }

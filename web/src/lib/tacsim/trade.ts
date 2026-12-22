@@ -1499,6 +1499,16 @@ export function getBestBulletinBid(
   return bestPaying(excludeCurrentPort ? quotes.filter((q) => !q.isCurrentPort) : quotes, qty, quotedBid);
 }
 
+/** What `qty` units fetch at the port that pays the most for them, no more of them than it wants. */
+export function bulletinSaleValueMinor(
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  goodId: string,
+  qty: number,
+): number {
+  const best = getBestBulletinBid(trade, goodId, false, qty);
+  return best ? priceFromBook([quotedBid(best)], qty).totalMinor : 0;
+}
+
 /**
  * Resale hint for Vendor Shop ask rows: prefers real daily published cross-port bids,
  * falling back to the reference corridor hint when bulletins are absent.

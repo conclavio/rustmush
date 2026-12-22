@@ -43,7 +43,7 @@ function open(modal: "trade" | "inventory", change: (frame: Json) => void = () =
   app.tacsim.activeModal = modal;
   const sell = vi.spyOn(app.tacsim, "sellListing").mockReturnValue(undefined as never);
   render(TacsimPortModals, { props: { app, onCmd } });
-  return { onCmd, sell };
+  return { app, onCmd, sell };
 }
 
 afterEach(cleanup);
@@ -101,6 +101,48 @@ describe("a sale from the locker (B-092)", () => {
     expect(screen.getByRole("button", { name: "Sell 1" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Max sell quantity for metal concentrate" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Increase sell quantity for metal concentrate" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("a sale from the hold of a ship that lies elsewhere (B-042)", () => {
+  /** The server falls back to the helm's ship when none is docked at this port. */
+  const away = (frame: Json): void => {
+    (frame["ship"] as Json)["port"] = "stickney_port";
+  };
+  const vendor = { id: "npc.margit", name: "Margit Sondergaard", bio: "Ore desk factor.", isNpc: true };
+
+  it("is offered nowhere on the desk", async () => {
+    const { app } = open("trade");
+    expect(screen.getByLabelText("sell cargo payday").textContent).toContain("2 t metal concentrate");
+    expect(within(screen.getByLabelText("your hold and credits")).getByRole("button", { name: /^Sell All/ })).toBeTruthy();
+    app.tacsim.openNpcModal(vendor);
+    flushSync();
+    expect(screen.getByRole("button", { name: /^Sell 2 metal concentrate/ })).toBeTruthy();
+    cleanup();
+
+    const { app: other } = open("trade", away);
+    expect(screen.queryByLabelText("sell cargo payday")).toBeNull();
+    const hold = within(screen.getByLabelText("your hold and credits"));
+    expect(hold.getByText("metal concentrate")).toBeTruthy();
+    expect(hold.queryByRole("button", { name: /^Sell/ })).toBeNull();
+    const button = screen.getByRole("button", { name: "No Ship Here" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toContain("Your ship is not docked at this port");
+    expect((within(button.parentElement!).getByRole("button", { name: "All" }) as HTMLButtonElement).disabled).toBe(true);
+    other.tacsim.openNpcModal(vendor);
+    flushSync();
+    expect(screen.queryByRole("button", { name: /^Sell/ })).toBeNull();
+  });
+
+  it("does not stop a sale from the locker into a player's own bid", async () => {
+    const { sell } = open("trade", (frame) => {
+      away(frame);
+      (frame["listings"] as Json[])[0]!["is_personal"] = true;
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "From Locker (#77)" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Max sell quantity for metal concentrate" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Sell 9 (Locker)" }));
+    expect(sell).toHaveBeenLastCalledWith(expect.objectContaining({ listingId: 134 }), 9, false, 77);
   });
 });
 

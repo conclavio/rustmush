@@ -4670,7 +4670,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#88",
         hull_name: "Drift Kestrel",
         docked: true,
-        port: "ceres",
+        port: "stickney_port",
         stowage: {
           cargo_kg: 60000,
           cargo_limit_kg: 100000,
@@ -5455,6 +5455,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(sellLeftoverBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/sell 202=5"))).toBe(true);
+
+    // With the ship at another port, no sale can take the leftover from its hold (B-042).
+    app.tacsim.trade = { ...app.tacsim.trade, hullPort: "stickney_port" };
+    await tick();
+    expect(screen.getByLabelText("active quest refit hold clearing").textContent).toContain("[REFIT PREP]");
+    expect(screen.queryByRole("button", { name: /Sell Leftover/ })).toBeNull();
     deck.unmount();
   });
 
@@ -17589,7 +17595,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         "Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.\n" +
         "Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).",
     );
-    const ranked = rankOrbitalClusterAssays(app.tacsim.orbitalClusterAssay, () => 10_000);
+    const ranked = rankOrbitalClusterAssays(app.tacsim.orbitalClusterAssay, (_good, tonnes) => tonnes * 10_000);
     expect(ranked?.bestPick?.rockId).toBe("B");
     expect(ranked?.ranked.find((r) => r.rockId === "A")?.isBloomRisk).toBe(true);
     expect(ranked?.ranked.find((r) => r.rockId === "B")?.isBloomRisk).toBe(false);
