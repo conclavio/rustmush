@@ -12,7 +12,9 @@ Reading:
   @mail              List the messages in your current folder (unread
                      marked U, urgent marked !).
   @mail <n>          Read message number <n> (numbers come from the
-                     current folder's listing).
+                     current folder's listing). Every command that takes
+                     <n> also takes id:<id>, the id that a read message
+                     shows. It names one message in any of your folders.
   @mail/unread <n>   Flip message <n> back to unread.
 
 Sending:

@@ -107,17 +107,28 @@ fn parse_index(arg: &str) -> Result<usize, CmdError> {
         .ok_or_else(|| CmdError::msg("MAIL: Expected a message number from the current folder."))
 }
 
-/// Resolve message number `n` in the actor's current folder to a mail id.
-fn resolve_msg(ctx: &Ctx<'_>, n: usize) -> Result<u64, CmdError> {
+/// Resolve a message argument to its number in its folder and its mail id. The
+/// argument is a number, counted in the actor's current folder, or `id:<id>`,
+/// which names one message of the actor's mailbox in any folder.
+fn resolve_msg(ctx: &Ctx<'_>, arg: &str) -> Result<(usize, u64), CmdError> {
     let st = state(ctx);
+    if let Some(id) = arg.trim().strip_prefix("id:") {
+        return id
+            .parse::<u64>()
+            .ok()
+            .and_then(|id| {
+                let e = st.entry(ctx.actor, id)?;
+                let ids = st.folder_ids(ctx.actor, &e.folder);
+                Some((ids.iter().position(|&i| i == id)? + 1, id))
+            })
+            .ok_or_else(|| CmdError::msg("MAIL: You have no message with that id."));
+    }
+    let n = parse_index(arg)?;
     let folder = st.current_folder(ctx.actor);
     let ids = st.folder_ids(ctx.actor, folder);
-    ids.get(n - 1).copied().ok_or_else(|| {
-        CmdError::msg(format!(
-            "MAIL: No message {n} in folder {}.",
-            st.current_folder(ctx.actor)
-        ))
-    })
+    ids.get(n - 1)
+        .map(|&id| (n, id))
+        .ok_or_else(|| CmdError::msg(format!("MAIL: No message {n} in folder {folder}.")))
 }
 
 /// Whether `actor` is allowed to resolve and address `target` as a mail
@@ -367,8 +378,7 @@ fn quick_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn reply_cmd(ctx: &mut Ctx<'_>, all: bool) -> Result<(), CmdError> {
-    let n = parse_index(ctx.args.lhs())?;
-    let msg_id = resolve_msg(ctx, n)?;
+    let (_, msg_id) = resolve_msg(ctx, ctx.args.lhs())?;
     let (orig_from, orig_to, orig_subject) = {
         let m = state(ctx)
             .message(msg_id)
@@ -406,7 +416,7 @@ fn reply_cmd(ctx: &mut Ctx<'_>, all: bool) -> Result<(), CmdError> {
 }
 
 fn fwd_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let n = parse_index(ctx.args.lhs())?;
+    let (_, msg_id) = resolve_msg(ctx, ctx.args.lhs())?;
     let players = ctx
         .args
         .rhs()
@@ -414,7 +424,6 @@ fn fwd_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .filter(|s| !s.is_empty())
         .ok_or_else(|| CmdError::msg("MAIL: Usage: @mail/fwd <n>=<players>"))?
         .to_string();
-    let msg_id = resolve_msg(ctx, n)?;
     let (orig_from, subject, body) = {
         let m = state(ctx)
             .message(msg_id)
@@ -436,8 +445,7 @@ fn fwd_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
-    let n = parse_index(arg)?;
-    let msg_id = resolve_msg(ctx, n)?;
+    let (n, msg_id) = resolve_msg(ctx, arg)?;
     let me = ctx.actor;
     let (msg, folder, was_urgent) = {
         let st = state(ctx);
@@ -445,8 +453,10 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
             .message(msg_id)
             .ok_or_else(|| CmdError::msg("MAIL: That message no longer exists."))?
             .clone();
-        let urgent = st.entry(me, msg_id).map(|e| e.status) == Some(MailStatus::Urgent);
-        (m, st.current_folder(me).to_string(), urgent)
+        let e = st
+            .entry(me, msg_id)
+            .ok_or_else(|| CmdError::msg("MAIL: That message no longer exists."))?;
+        (m, e.folder.clone(), e.status == MailStatus::Urgent)
     };
     let from_name = display_name(ctx.w, msg.from);
     let to_names = name_list(ctx.w, &msg.to);
@@ -696,14 +706,13 @@ fn rmfolder_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 fn file_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let me = ctx.actor;
-    let n = parse_index(ctx.args.lhs())?;
+    let (n, msg_id) = resolve_msg(ctx, ctx.args.lhs())?;
     let folder = ctx
         .args
         .rhs()
         .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| CmdError::msg("MAIL: Usage: @mail/file <n>=<folder>"))?;
-    let msg_id = resolve_msg(ctx, n)?;
     if !state(ctx).folder_exists(me, &folder) {
         return Err(CmdError::msg(format!("MAIL: No folder named {folder}.")));
     }
@@ -715,8 +724,7 @@ fn file_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 fn delete_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let me = ctx.actor;
-    let n = parse_index(ctx.args.lhs())?;
-    let msg_id = resolve_msg(ctx, n)?;
+    let (n, msg_id) = resolve_msg(ctx, ctx.args.lhs())?;
     if state(ctx)
         .entry(me, msg_id)
         .is_some_and(|e| e.folder == TRASH)
@@ -771,8 +779,7 @@ fn purge_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 fn unread_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let me = ctx.actor;
-    let n = parse_index(ctx.args.lhs())?;
-    let msg_id = resolve_msg(ctx, n)?;
+    let (n, msg_id) = resolve_msg(ctx, ctx.args.lhs())?;
     let op = {
         let st = state_mut(ctx);
         let e = st
