@@ -131,6 +131,21 @@ struct BaselinedPrFile {
     content: String,
 }
 
+impl BaselinedPrFile {
+    fn baseline_hash(&self) -> Option<String> {
+        self.baseline_sha256
+            .as_deref()
+            .map(|h| h.trim().to_ascii_lowercase())
+            .filter(|h| !h.is_empty())
+    }
+
+    fn baseline_text(&self) -> Option<&str> {
+        self.baseline_content
+            .as_deref()
+            .filter(|b| !b.trim().is_empty())
+    }
+}
+
 #[derive(Serialize)]
 struct PreflightFileReport {
     path: String,
@@ -1007,8 +1022,8 @@ async fn apply_in_worktree(
 }
 
 /// Refuse a submission that would silently undo work on the base branch: a file that changed there
-/// since its baseline was loaded, or one that is there while the request names no baseline (as a
-/// client older than the baseline fields sends it).
+/// since its baseline was loaded, one that was deleted there, or one that is there while the request
+/// names no baseline (as a client older than the baseline fields sends it).
 async fn refuse_stale_files(
     repo_dir: &Path,
     base_branch: &str,
@@ -1224,6 +1239,66 @@ async fn evaluate_preflight_file(
     compare_file_with_base(repo_dir, base_sha, norm_path, file).await
 }
 
+/// Report on a file that the base branch does not have. It is new, unless the author started from a
+/// text and the base branch once had the file: then it was deleted or renamed there since, and the
+/// submission would bring it back. A baseline alone does not show that, because a client also has one
+/// for a pack that was published to the running world, or sent in a pull request that is still open.
+async fn compare_missing_file_with_base(
+    repo_dir: &Path,
+    base_sha: &str,
+    norm_path: String,
+    file: &BaselinedPrFile,
+) -> (PreflightFileReport, bool, bool) {
+    let has_baseline = file.baseline_hash().is_some() || file.baseline_text().is_some();
+    let last_change = if has_baseline {
+        // `--full-history`: the default walk may skip the side of a merge that held the file.
+        run_git(
+            repo_dir,
+            &[
+                "rev-list",
+                "--max-count=1",
+                "--full-history",
+                base_sha,
+                "--",
+                &norm_path,
+            ],
+        )
+        .await
+    } else {
+        Ok(String::new())
+    };
+    let (status, detail, conflict, invalid) = match last_change {
+        Ok(sha) if sha.trim().is_empty() => (
+            "new_file",
+            "New content file; does not exist on base branch.".to_owned(),
+            false,
+            false,
+        ),
+        Ok(_) => (
+            "upstream_drift",
+            "File was deleted or renamed on the base branch since it was loaded; move the edit to its new place, or start the file again as a new pack.".to_owned(),
+            true,
+            false,
+        ),
+        Err(err) => (
+            "invalid",
+            format!("Cannot compare with the base branch: {err}."),
+            false,
+            true,
+        ),
+    };
+    (
+        PreflightFileReport {
+            path: norm_path,
+            status: status.to_owned(),
+            upstream_exists: false,
+            detail,
+        },
+        conflict,
+        invalid,
+    )
+}
+
 /// Compare one validated file, and the baseline its author started from, with the base branch.
 /// The two flags say whether the file conflicts with the base and whether the request is unusable.
 async fn compare_file_with_base(
@@ -1235,16 +1310,7 @@ async fn compare_file_with_base(
     let upstream_text = match read_git_blob_at(repo_dir, base_sha, &norm_path).await {
         Ok(Some(text)) => text,
         Ok(None) => {
-            return (
-                PreflightFileReport {
-                    path: norm_path,
-                    status: "new_file".to_owned(),
-                    upstream_exists: false,
-                    detail: "New content file; does not exist on base branch.".to_owned(),
-                },
-                false,
-                false,
-            );
+            return compare_missing_file_with_base(repo_dir, base_sha, norm_path, file).await;
         }
         Err(err) => {
             return (
@@ -1290,16 +1356,7 @@ async fn compare_file_with_base(
         );
     }
 
-    let baseline_hash = file
-        .baseline_sha256
-        .as_deref()
-        .map(|h| h.trim().to_ascii_lowercase())
-        .filter(|h| !h.is_empty());
-    let baseline_content = file
-        .baseline_content
-        .as_deref()
-        .filter(|b| !b.trim().is_empty());
-    let drift = if let Some(clean_hash) = baseline_hash {
+    let drift = if let Some(clean_hash) = file.baseline_hash() {
         if clean_hash.len() != 64
             || !clean_hash
                 .bytes()
@@ -1330,7 +1387,7 @@ async fn compare_file_with_base(
         (!matches).then_some(
             "Base branch file changed since baseline hash was captured; reload or merge before submitting PR.",
         )
-    } else if let Some(baseline) = baseline_content {
+    } else if let Some(baseline) = file.baseline_text() {
         let matches = normalize_text_for_compare(baseline) == norm_upstream
             || matches_upstream_json(baseline);
         (!matches).then_some(

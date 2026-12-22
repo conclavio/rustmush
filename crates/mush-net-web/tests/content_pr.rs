@@ -1043,6 +1043,71 @@ async fn content_pr_refuses_a_stale_or_missing_baseline_instead_of_reverting_the
     assert_eq!(new_file.status(), StatusCode::OK);
 }
 
+/// 53a, B-044: an edit of a file that the base branch has deleted or renamed since must not bring it
+/// back. A path that was never on the base stays a new file, also with a baseline: a live publish or
+/// an open pull request gives the client one.
+#[tokio::test]
+async fn content_pr_refuses_to_bring_back_a_file_deleted_on_the_base() {
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_7.to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+    let units = "crates/tacsim/content/units";
+    run_git(
+        &repo.dir,
+        &[
+            "mv",
+            &format!("{units}/dray.json"),
+            &format!("{units}/hauler.json"),
+        ],
+    );
+    run_git(&repo.dir, &["commit", "-m", "rename the dray"]);
+
+    let submit = |route: &str, path: &str, baseline: Option<&str>| {
+        client
+            .post(format!("http://{addr}/api/content-studio/{route}"))
+            .bearer_auth(TEST_TOKEN_7)
+            .json(&json!({
+                "branch_slug": "dray-label",
+                "title": "feat(content): one label",
+                "dry_run": true,
+                "files": [{
+                    "path": path,
+                    "baseline_content": baseline,
+                    "content": "{\n  \"label\": \"Dray II\"\n}\n"
+                }]
+            }))
+            .send()
+    };
+    let resp = submit("pr", "units/dray.json", Some(DRAY_ON_MAIN))
+        .await
+        .expect("deleted submit");
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let body: Value = resp.json().await.expect("deleted json");
+    let error = body["error"].as_str().expect("error text");
+    assert!(error.contains("deleted or renamed"), "{error}");
+    let resp = submit("preflight", "units/dray.json", Some(DRAY_ON_MAIN))
+        .await
+        .expect("deleted preflight");
+    let body: Value = resp.json().await.expect("preflight json");
+    assert_eq!(body["has_conflicts"], json!(true));
+    assert_eq!(body["files"][0]["status"], json!("upstream_drift"));
+    assert_eq!(body["files"][0]["upstream_exists"], json!(false));
+
+    for (path, baseline) in [
+        ("units/dray.json", None),
+        ("units/never_merged.json", Some(DRAY_ON_MAIN)),
+    ] {
+        let resp = submit("pr", path, baseline).await.expect("new submit");
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+    }
+}
+
 /// A browser reads `10.0` as the number 10, so its baseline hash is over `10`. The same document and
 /// hash are pinned in `web/src/lib/content/workspace-pr.test.ts` and in Unity's
 /// `TacSimContentPrCoordinatorTests.cs`.
