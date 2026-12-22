@@ -950,10 +950,15 @@ export function updateSectionInternals(
 export type UnitComponentRoleKind = "weapon" | "sensor" | "ecm" | "eccm" | "core" | "power";
 
 /**
- * The thermal channel that every shipped unit with a thermal sight carries. Without this block the
- * server reads no thermal signature (`ComponentRole::Sensor` in crates/tacsim/src/definitions/unit.rs).
+ * A sensor role. A thermal sight carries the thermal channel that every shipped unit with that sight
+ * carries. Without this block the server reads no thermal signature (`ComponentRole::Sensor` in
+ * crates/tacsim/src/definitions/unit.rs).
  */
-const SHIPPED_THERMAL_SIGNATURE = { powered_permille: 650, cold_permille: 120 } as const;
+export function sensorRole(sensor: string): Record<string, unknown> {
+  const role: Record<string, unknown> = { kind: "sensor", sensor };
+  if (sensor === "tacsim.sensor.thermal_mk1") role.thermal = { powered_permille: 650, cold_permille: 120 };
+  return role;
+}
 
 /** A power role with every field the loader needs (`ComponentRole::Power` has no defaults). */
 export function powerRole(plant: string): Record<string, unknown> {
@@ -995,8 +1000,7 @@ export function addUnitComponent(
   if (effectiveRole === "weapon") {
     role = { kind: "weapon", weapon: params.refId, coaxial: params.coaxial === true };
   } else if (effectiveRole === "sensor") {
-    role = { kind: "sensor", sensor: params.refId };
-    if (params.refId === "tacsim.sensor.thermal_mk1") role.thermal = { ...SHIPPED_THERMAL_SIGNATURE };
+    role = sensorRole(params.refId);
   } else if (effectiveRole === "ecm") {
     role = { kind: "ecm", sensor: params.refId };
   } else if (effectiveRole === "eccm") {

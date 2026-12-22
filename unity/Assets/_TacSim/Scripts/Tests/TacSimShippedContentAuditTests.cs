@@ -557,6 +557,25 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void NewScout_CarriesTheThermalChannelOfTheShippedThermalTank()
+        {
+            string Channel(JsonNode doc)
+            {
+                foreach (var kv in doc["entries"].AsObject())
+                    for (int i = 0; i < kv.Value["def"]["components"].Count; i++)
+                    {
+                        var role = kv.Value["def"]["components"][i]["role"];
+                        if (role.Str("sensor", string.Empty) == "tacsim.sensor.thermal_mk1")
+                            return role["thermal"].Int("powered_permille", -1) + "/" + role["thermal"].Int("cold_permille", -1);
+                    }
+                return "no thermal sight";
+            }
+            string shipped = Channel(Content("units", "line_tank_thermal.json"));
+            Assert.AreEqual("650/120", shipped);
+            Assert.AreEqual(shipped, Channel(TacSimContentWizardModel.BuildNewUnitDraft("scout", "Scout", "scout_recon").Primary.Doc));
+        }
+
+        [Test]
         public void StagedUnit_ReadsInTheCatalogAsTheServerWouldSendIt()
         {
             var staged = new StagedContentFile { Id = "biped", RepoPath = "units/biped_mk1.json", CurrentDoc = Content("units", "biped_mk1.json") };

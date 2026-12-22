@@ -927,15 +927,23 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// The thermal channel that every shipped unit with a thermal sight carries. Without this block the
-        /// server reads no thermal signature (ComponentRole::Sensor in crates/tacsim/src/definitions/unit.rs).
+        /// A sensor role. A thermal sight carries the thermal channel that every shipped unit with that sight
+        /// carries. Without this block the server reads no thermal signature (ComponentRole::Sensor in
+        /// crates/tacsim/src/definitions/unit.rs).
         /// </summary>
-        private static JsonNode ShippedThermalSignature()
+        public static JsonNode SensorRole(string sensor)
         {
-            var thermal = JsonNode.NewObject();
-            thermal["powered_permille"] = JsonNode.FromLong(650);
-            thermal["cold_permille"] = JsonNode.FromLong(120);
-            return thermal;
+            var role = JsonNode.NewObject();
+            role["kind"] = JsonNode.FromString("sensor");
+            role["sensor"] = JsonNode.FromString(sensor);
+            if (sensor == "tacsim.sensor.thermal_mk1")
+            {
+                var thermal = JsonNode.NewObject();
+                thermal["powered_permille"] = JsonNode.FromLong(650);
+                thermal["cold_permille"] = JsonNode.FromLong(120);
+                role["thermal"] = thermal;
+            }
+            return role;
         }
 
         /// <summary>A power role with every field the loader needs (ComponentRole::Power has no defaults).</summary>
@@ -976,10 +984,13 @@ namespace TacSim.UI
                 role["weapon"] = JsonNode.FromString(refId);
                 role["coaxial"] = JsonNode.FromBool(coaxial);
             }
-            else if (effectiveRole == "sensor" || effectiveRole == "ecm" || effectiveRole == "eccm")
+            else if (effectiveRole == "sensor")
+            {
+                role = SensorRole(refId);
+            }
+            else if (effectiveRole == "ecm" || effectiveRole == "eccm")
             {
                 role["sensor"] = JsonNode.FromString(refId);
-                if (effectiveRole == "sensor" && refId == "tacsim.sensor.thermal_mk1") role["thermal"] = ShippedThermalSignature();
             }
             else if (effectiveRole == "core")
             {
