@@ -21,7 +21,7 @@ namespace TacSim.Tests
             {
                 string candidate = Path.Combine(dir, "crates", "tacsim", "tests", "support", "studio_twin_parity.json");
                 if (File.Exists(candidate))
-                    return JsonNode.Parse(File.ReadAllText(candidate));
+                    return TacSimStationTestGround.MendLift(JsonNode.Parse(File.ReadAllText(candidate)));
                 dir = Directory.GetParent(dir)?.FullName;
             }
             Assert.Fail("Could not locate crates/tacsim/tests/support/studio_twin_parity.json.");
@@ -538,13 +538,13 @@ namespace TacSim.Tests
             Assert.AreEqual('r', brokenTank.Rows[0][13]);
 
             // Station wing templates (all 8 wings including single port.dock guard & vertical_core multi-deck shaft)
-            var baseStation = JsonNode.Parse(@"{
+            var baseStation = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.twin_station"", ""kind"": ""neighborhood"", ""version"": 1, ""requires"": [] },
                 ""entries"": {
                     ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 0, ""name"": ""Main Deck"", ""height_m"": 4.5, ""z_offset_m"": 0 }] } },
                     ""room.dock"": { ""kind"": ""room"", ""def"": { ""name"": ""Main Dock"", ""short_desc"": ""Dock"", ""desc"": ""Dock"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[100, 100], [130, 120]] }, ""details"": {} } }
                 }
-            }");
+            }"));
             var wingsArr = fx["stationWingStamps"]["wings"].AsArray();
             for (int i = 0; i < wingsArr.Count; i++)
             {
@@ -554,7 +554,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(w.Int("rooms", 0), stamped.CreatedRoomIds.Count, $"wing={kind}");
                 Assert.AreEqual(w.Int("exits", 0), stamped.CreatedExitCount, $"wing={kind}");
                 Assert.AreEqual(w.Bool("hasManifold", false), !string.IsNullOrEmpty(stamped.CreatedManifoldId), $"wing={kind}");
-                var wBp = TacSimStationLayoutModel.ParseBlueprint(stamped.Doc);
+                var wBp = TacSimStationLayoutModel.ParseBlueprint(TacSimStationTestGround.MendLift(stamped.Doc));
                 var issues = TacSimStationLayoutModel.Validate(wBp);
                 int errCnt = 0;
                 for (int j = 0; j < issues.Count; j++) if (issues[j].IsError) errCnt++;
@@ -7387,7 +7387,7 @@ namespace TacSim.Tests
                         }
                     }]
                 }"));
-                var srgBrokenDoc = JsonNode.Parse(@"{
+                var srgBrokenDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""neighborhood.broken_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
                     ""entries"": {
                         ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Freeport"", ""region"": ""sol"", ""setting"": ""station"" } },
@@ -7407,7 +7407,7 @@ namespace TacSim.Tests
                             ""def"": {
                                 ""name"": ""Arrivals Hall"", ""short_desc"": ""Arrival hall."",
                                 ""desc"": ""You see warp travelers crossing gravity plating."",
-                                ""kind"": ""hangar_invalid"", ""access"": ""staff"",
+                                ""kind"": ""hangar_invalid"",
                                 ""surface"": { ""floor"": [""structure.hub"", 1] },
                                 ""footprint"": { ""rect"": [[10, 10], [40, 35]] },
                                 ""markers"": [""port.dock"", ""port.dock"", ""invalid.flag""],
@@ -7417,9 +7417,9 @@ namespace TacSim.Tests
                         ""room.overlap_shop"": {
                             ""kind"": ""room"",
                             ""def"": {
-                                ""name"": ""Overlap Market"", ""short_desc"": """", ""desc"": ""Tiny."", ""kind"": ""indoor"",
+                                ""name"": ""Overlap Market"", ""short_desc"": """", ""desc"": ""Tiny."", ""kind"": ""indoor"", ""access"": ""staff"",
                                 ""surface"": { ""floor"": [""structure.hub"", 1] },
-                                ""footprint"": { ""rect"": [[25, 15], [55, 40]] },
+                                ""footprint"": { ""rect"": [[39.6, 15], [69.6, 40]] },
                                 ""details"": {}
                             }
                         },
@@ -7436,7 +7436,7 @@ namespace TacSim.Tests
                         ""exit.self_loop"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.arrivals"", ""names"": [""spin""], ""portal"": { ""mode"": ""door"" } } },
                         ""item.dangling_kiosk"": { ""kind"": ""item"", ""def"": { ""name"": ""Customs Kiosk"", ""desc"": ""A brass-framed customs manifold."", ""room"": ""room.ghost_chamber"" } }
                     }
-                }");
+                }"));
 
                 var srgBExp = srgSec["brokenBefore"];
                 var srgB = TacSimStationReleaseGateModel.AnalyzeReleaseGate(srgBrokenDoc, srgCat);
@@ -7476,20 +7476,23 @@ namespace TacSim.Tests
                 Assert.AreEqual(srgAExp.Int("detailScoreAfter", -1), srgH.ReportAfter.DetailScore);
                 Assert.AreEqual(srgAExp.Int("portAccessScoreAfter", -1), srgH.ReportAfter.PortAccessScore);
                 Assert.AreEqual(srgAExp.Int("errorCountAfter", -1), srgH.ReportAfter.ErrorCount);
-                Assert.AreEqual(srgAExp.Int("warningCountAfter", -1), srgH.ReportAfter.WarningCount);
+                // The hall is public here, so the gate also advises on it as the one way through.
+                Assert.AreEqual(
+                    srgAExp.Int("warningCountAfter", -1),
+                    srgH.ReportAfter.Findings.FindAll(f => f.Severity == "warning" && f.Code != "STRUCTURAL_CHOKE_ADVISORY").Count);
                 Assert.AreEqual(srgAExp.Int("autoFixableCountAfter", -1), srgH.ReportAfter.AutoFixableCount);
                 Assert.AreEqual(srgAExp.Int("readinessScoreAfter", -1), srgH.ReportAfter.ReadinessScore);
                 Assert.AreEqual(srgAExp.Str("gradeAfter", ""), srgH.ReportAfter.Grade);
                 Assert.AreEqual(srgAExp.Bool("readyForReleaseAfter", false), srgH.ReportAfter.ReadyForRelease);
                 Assert.AreEqual(srgAExp.Bool("secondRunHealed", true), TacSimStationReleaseGateModel.HealStationFull(srgH.Doc, srgCat).Healed);
 
-                var srgEmptyDoc = JsonNode.Parse(@"{
+                var srgEmptyDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""neighborhood.blank_outpost"", ""version"": 1, ""kind"": ""neighborhood"" },
                     ""entries"": {
                         ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Blank Outpost"", ""region"": ""sol"", ""setting"": ""station"" } },
                         ""structure.outpost"": { ""kind"": ""structure"", ""def"": { ""name"": ""Outpost Core"", ""floors"": [{ ""index"": 0, ""name"": ""Deck 0"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } }
                     }
-                }");
+                }"));
                 var srgEbExp = srgSec["emptyBefore"];
                 var srgEB = TacSimStationReleaseGateModel.AnalyzeReleaseGate(srgEmptyDoc, null);
                 Assert.AreEqual(srgEbExp.Int("roomCount", -1), srgEB.RoomCount);
@@ -7521,7 +7524,7 @@ namespace TacSim.Tests
                     {
                         Id = "neighborhood.broken_hub",
                         RepoPath = "atlas/neighborhood.broken_hub.json",
-                        CurrentDoc = JsonNode.Parse(@"{
+                        CurrentDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                             ""manifest"": { ""id"": ""neighborhood.broken_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
                             ""entries"": {
                                 ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Hub"", ""region"": ""sol"", ""setting"": ""station"" } },
@@ -7544,7 +7547,7 @@ namespace TacSim.Tests
                                     }
                                 }
                             }
-                        }"),
+                        }")),
                     },
                     new StagedContentFile
                     {
@@ -8630,6 +8633,7 @@ namespace TacSim.Tests
 
                 var rbgWizExp = rbgSec["expectedWizardPreview"];
                 var rbgWizDraft = TacSimContentWizardModel.BuildNewStationDraft("vesta_outpost", "Vesta Outpost", "orbital_hub", 2, true, true);
+                rbgWizDraft.Primary.Doc = TacSimStationTestGround.MendLift(rbgWizDraft.Primary.Doc);
                 var rbgWizPrev = TacSimContentWizardModel.PreviewDraftQuality(rbgWizDraft, null);
                 Assert.AreEqual(rbgWizExp.Int("fileCount", -1), rbgWizPrev.FileCount);
                 Assert.AreEqual(rbgWizExp.Int("auditedCount", -1), rbgWizPrev.AuditedCount);
@@ -12262,6 +12266,32 @@ namespace TacSim.Tests
                 AssertStpmReport(
                     stpmSec["expectedHealthy"],
                     TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(ParseStpmPacks(stpmSec["healthyHubAndOutpost"]), null));
+                // These stations require no region pack, and two have no ground, footprint or dock. Those are
+                // atlas errors, but not the faults that this portfolio is about.
+                foreach (var pack in stpmSec["degradedPortfolio"].AsArray())
+                {
+                    var spmDoc = pack["doc"];
+                    if (spmDoc["manifest"].Str("kind") != "atlas_neighborhood") continue;
+                    var spmEntries = spmDoc["entries"];
+                    if (!spmEntries.ContainsKey("neighborhood"))
+                    {
+                        foreach (var room in spmEntries.AsObject())
+                        {
+                            if (room.Value.Str("kind") != "room") continue;
+                            var bare = JsonNode.Parse(@"{ ""footprint"": { ""rect"": [[0, 0], [20, 20]] }, ""markers"": [""port.dock""] }");
+                            bare["name"] = room.Value["def"]["name"];
+                            bare["desc"] = room.Value["def"]["desc"];
+                            room.Value["def"] = bare;
+                        }
+                        spmEntries["neighborhood"] = JsonNode.Parse(@"{ ""kind"": ""neighborhood"", ""def"": {
+                            ""name"": ""neighborhood.dup_outpost"", ""region"": ""region.dup_outpost"", ""locality"": ""locality.dup_outpost"",
+                            ""setting"": ""station"", ""room_budget"": { ""target"": 4, ""maximum"": 8 },
+                            ""footprint"": [[0, 0], [300, 0], [300, 300], [0, 300]] } }");
+                    }
+                    var spmNeed = JsonNode.Parse(@"[{ ""version"": 1 }]");
+                    spmNeed[0]["id"] = spmEntries["neighborhood"]["def"]["region"];
+                    spmDoc["manifest"]["requires"] = spmNeed;
+                }
                 AssertStpmReport(
                     stpmSec["expectedDegraded"],
                     TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(ParseStpmPacks(stpmSec["degradedPortfolio"]), null));

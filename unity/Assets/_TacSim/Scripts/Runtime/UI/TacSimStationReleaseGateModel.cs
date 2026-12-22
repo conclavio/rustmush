@@ -125,7 +125,31 @@ namespace TacSim.UI
             return "F";
         }
 
-        private static List<StationValidationIssue> FilterOwnedLayoutErrors(List<StationValidationIssue> issues)
+        private static int CountDetailErrors(TacSimStationDetailAuditModel.StudioStationDetailReadinessReport r) =>
+            r.MissingRoomProseCount + r.EmptyKeywordCount + r.OverflowDetailCount;
+
+        /// <summary>The layout errors that `RepairStationLayoutSchema` can mend. The author has to mend the rest.</summary>
+        private static readonly HashSet<string> RepairableLayoutCodes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "degenerate_rect",
+            "invalid_room_kind",
+            "invalid_room_access",
+            "missing_room_surface",
+            "room_name_too_long",
+            "invalid_room_marker",
+            "duplicate_room_marker",
+            "empty_exit_names",
+            "dangling_exit",
+            "self_loop_exit",
+            "cross_deck_missing_portal_at",
+            "non_touching_missing_portal_distance",
+            "dangling_item_room",
+            "unlocked_restricted_room",
+        };
+
+        /// <summary>Layout errors that no other pillar of the gate reports.</summary>
+        private static List<StationValidationIssue> FilterOwnedLayoutErrors(
+            List<StationValidationIssue> issues, HashSet<string> reportedRooms)
         {
             var list = new List<StationValidationIssue>();
             for (int i = 0; i < issues.Count; i++)
@@ -133,8 +157,10 @@ namespace TacSim.UI
                 var it = issues[i];
                 if (!it.IsError) continue;
                 if (string.Equals(it.Code, "desc_too_long", StringComparison.Ordinal) ||
-                    string.Equals(it.Code, "short_desc_too_long", StringComparison.Ordinal))
+                    string.Equals(it.Code, "short_desc_too_long", StringComparison.Ordinal) ||
+                    string.Equals(it.Code, "room_overlap", StringComparison.Ordinal))
                     continue;
+                if (it.Code == "no_public_way" && reportedRooms.Contains(it.FocusId ?? string.Empty)) continue;
                 list.Add(it);
             }
             list.Sort((a, b) =>
@@ -249,7 +275,10 @@ namespace TacSim.UI
 
             // 1. Layout Schema Errors
             var layoutIssues = TacSimStationLayoutModel.Validate(bp);
-            var layoutSchemaErrors = FilterOwnedLayoutErrors(layoutIssues);
+            var reportedRooms = new HashSet<string>(walkability.UnreachableRoomIds, StringComparer.Ordinal);
+            reportedRooms.UnionWith(evacuation.TrappedRoomIds);
+            var layoutSchemaErrors = FilterOwnedLayoutErrors(layoutIssues, reportedRooms);
+            bool overlapRefused = layoutIssues.Exists(i => i.Code == "room_overlap" && i.IsError);
             if (layoutSchemaErrors.Count > 0)
             {
                 var first = layoutSchemaErrors[0];
@@ -260,7 +289,7 @@ namespace TacSim.UI
                     Code = "LAYOUT_SCHEMA_ERROR",
                     FocusId = first.FocusId ?? string.Empty,
                     Count = layoutSchemaErrors.Count,
-                    AutoFixable = true,
+                    AutoFixable = layoutSchemaErrors.Exists(i => RepairableLayoutCodes.Contains(i.Code)),
                     Message = $"{layoutSchemaErrors.Count} layout schema/portal error(s) detected (first: {first.Code}).",
                 });
             }
@@ -311,7 +340,7 @@ namespace TacSim.UI
             {
                 findings.Add(new StudioStationReleaseGateFinding
                 {
-                    Severity = "warning",
+                    Severity = overlapRefused ? "error" : "warning",
                     Pillar = "topology",
                     Code = "OVERLAPPING_ROOMS",
                     FocusId = walkability.OverlappingPairs[0].RoomAId,
@@ -439,7 +468,8 @@ namespace TacSim.UI
                     Code = "DETAIL_READINESS_WARNING",
                     FocusId = firstWarnRoom,
                     Count = detailWarningCount,
-                    AutoFixable = true,
+                    // A gap in authored details is the author's to fill: no healer writes prose for a sound room.
+                    AutoFixable = detailErrorCount > 0,
                     Message = $"{detailWarningCount} examine detail coverage/uniqueness warning(s) across station rooms.",
                 });
             }
@@ -589,6 +619,10 @@ namespace TacSim.UI
             bootstrapped = false;
             var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
             if (bp == null || bp.Rooms.Count > 0) return doc;
+            var deck = bp.Decks.Find(d => string.Equals(d.StructureId, bp.PrimaryStructureId, StringComparison.Ordinal));
+            int floorIndex = deck != null ? deck.Index : 0;
+            if (!TacSimStationLayoutModel.FindSpot(doc, bp, bp.PrimaryStructureId, floorIndex, 30, 25, 100, 100, out double x, out double y))
+                return doc;
 
             var cloned = doc != null && doc.IsObject ? JsonNode.Parse(doc.ToJson()) : JsonNode.NewObject();
             var clonedObj = cloned.AsObject();
@@ -610,7 +644,7 @@ namespace TacSim.UI
                 var surf = JsonNode.NewObject();
                 var floorArr = JsonNode.NewArray();
                 floorArr.AsArray().Add(JsonNode.FromString(bp.PrimaryStructureId));
-                floorArr.AsArray().Add(JsonNode.FromLong(0));
+                floorArr.AsArray().Add(JsonNode.FromLong(floorIndex));
                 surf.AsObject()["floor"] = floorArr;
                 defObj["surface"] = surf;
             }
@@ -619,8 +653,8 @@ namespace TacSim.UI
                 defObj["surface"] = JsonNode.FromString("ground");
             }
             var rectArr = JsonNode.NewArray();
-            var p0 = JsonNode.NewArray(); p0.AsArray().Add(JsonNode.FromLong(100)); p0.AsArray().Add(JsonNode.FromLong(100));
-            var p1 = JsonNode.NewArray(); p1.AsArray().Add(JsonNode.FromLong(130)); p1.AsArray().Add(JsonNode.FromLong(125));
+            var p0 = JsonNode.NewArray(); p0.AsArray().Add(JsonNode.FromDouble(x)); p0.AsArray().Add(JsonNode.FromDouble(y));
+            var p1 = JsonNode.NewArray(); p1.AsArray().Add(JsonNode.FromDouble(x + 30)); p1.AsArray().Add(JsonNode.FromDouble(y + 25));
             rectArr.AsArray().Add(p0); rectArr.AsArray().Add(p1);
             var fp = JsonNode.NewObject();
             fp.AsObject()["rect"] = rectArr;
@@ -771,6 +805,9 @@ namespace TacSim.UI
 
             var roomById = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
             for (int i = 0; i < bp1.Rooms.Count; i++) roomById[bp1.Rooms[i].Id] = bp1.Rooms[i];
+            var openToRestricted = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var issue in bp1.Atlas.Issues)
+                if (issue.Code == "unlocked_restricted_room") openToRestricted.Add(issue.FocusId);
             var deckZByIndex = new Dictionary<int, double>();
             for (int i = 0; i < bp1.Decks.Count; i++) deckZByIndex[bp1.Decks[i].Index] = bp1.Decks[i].ZOffsetM;
 
@@ -848,6 +885,12 @@ namespace TacSim.UI
                     if (validNames.Count == 0) { nArr.AsArray().Add(JsonNode.FromString("passage")); nArr.AsArray().Add(JsonNode.FromString("back")); }
                     else { for (int k = 0; k < Math.Min(2, validNames.Count); k++) nArr.AsArray().Add(JsonNode.FromString(validNames[k])); }
                     defObj["names"] = nArr;
+                    fixedCount++;
+                }
+
+                if (openToRestricted.Contains(ex.Id))
+                {
+                    defObj["lock"] = JsonNode.FromString("staff");
                     fixedCount++;
                 }
 
@@ -1019,7 +1062,7 @@ namespace TacSim.UI
                 proseFixes += proseRes.TotalFixes;
             }
             var bpDetails = TacSimStationLayoutModel.ParseBlueprint(curDoc);
-            if (bpDetails != null)
+            if (bpDetails != null && CountDetailErrors(TacSimStationDetailAuditModel.AnalyzeReadiness(bpDetails)) > 0)
             {
                 var nextDetDoc = TacSimStationDetailAuditModel.HealDetails(curDoc, bpDetails, out var detRes);
                 if (detRes != null && detRes.TotalFixes > 0)
