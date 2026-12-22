@@ -27,7 +27,10 @@
 >     to one more than the world's. The studio then drops the signature, because the packs that pin
 >     this one must follow. Check it again before a pull request.
 >   - **After a restart** the world still has the raised version, but only the build's text is loaded.
->     The studio opens that text. The game reads routes, ports and arenas from it, so nothing stops.
+>     The studio opens that text. The game reads routes, ports and arenas from it.
+>     A ship that filed or departed during a trial of the lane goes on. The exception is a trial that
+>     added her route or sent it to other places. A launch that has burned is then held until staff
+>     clear it with `@tacsim/port clear`, and a ship under way has no radio lag to measure.
 >     A new pack in the next build is applied over the trial.
 >   - **Live until restart.** `market/goods.json` takes effect at once and is lost at the next
 >     restart. Hold and locker limits still follow the build.

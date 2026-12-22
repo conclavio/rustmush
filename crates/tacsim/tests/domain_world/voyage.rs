@@ -2241,28 +2241,101 @@ fn journey_arrives_at_its_frozen_instant_across_a_reboot_with_a_new_sky() {
     ));
 }
 
+/// Reboot into the shipped roster as if the lane had been a studio trial until now.
+fn reboot_after_a_trial(mut rig: Rig) -> Rig {
+    fold_module_ops_into(&mut rig.store, rig.tw.take_module_ops());
+    support::lane_trial(&mut rig.store, &mut rig.typed);
+    reboot_with(rig, Roster::default())
+}
+
 /// **A lane that staff tried out in the studio still sails after a restart.** The world's latch
 /// keeps the raised version, and the server has only the lane that it was built with.
 #[test]
 fn a_hull_sails_after_a_restart_over_a_trial_of_the_lane() {
     let (rig, pilot, row) = aboard_with_load(1, 53, 19);
-    let mut rig = reboot_editing(rig, Roster::default(), |store| {
-        let latch = store
-            .get_mut(mush_content::NS)
-            .and_then(|content| {
-                content
-                    .kv
-                    .iter_mut()
-                    .find(|(key, _)| *key == mush_content::applied_key(&lane_id()))
-            })
-            .map(|(_, latch)| latch)
-            .expect("the lane's latch");
-        latch["version"] = serde_json::json!(LANE_VERSION + 1);
-    });
+    let mut rig = reboot_after_a_trial(rig);
     let pending = undock_and_burn(&mut rig, pilot, ObjId(row.hull));
     assert_eq!(pending.plan.burn_t, 52);
     let _ = fire_quietly(&mut rig);
     assert!(journey(&rig.tw, ObjId(row.hull)).is_some(), "not launched");
+}
+
+/// **A passage filed under a trial of the lane goes on after a restart.** Its ticket keeps the
+/// trial's version, and the server has only the lane that it was built with. The burned hull
+/// launches, and her radio has a distance to measure.
+#[test]
+fn a_passage_burned_under_a_trial_of_the_lane_launches_after_a_restart() {
+    let (mut rig, pilot, row) = aboard_with_load(1, 53, 19);
+    let hull = ObjId(row.hull);
+    let pending = undock_and_burn(&mut rig, pilot, hull);
+    let mut rig = reboot_after_a_trial(rig);
+    let burned = ticket(&mut rig.tw, hull, pending.seq).expect("the ticket");
+    assert_eq!(burned.route_version, LANE_VERSION + 1);
+    let _ = fire_quietly(&mut rig);
+    let sailed = journey(&rig.tw, hull).expect("the first fire launches");
+    assert_eq!(sailed.departed().at, pending.plan.depart_ic);
+    let ship = run(&mut rig.tw, pilot, "+ship");
+    assert!(ship.contains("Radio: "), "{ship}");
+    assert!(!ship.contains("physical lag unavailable"), "{ship}");
+}
+
+/// A trial may send a route to other places. The build's route is then not the one that was
+/// burned for, so the launch holds.
+#[test]
+fn a_passage_burned_for_a_trials_own_legs_holds_after_a_restart() {
+    let (mut rig, pilot, row) = aboard_with_load(1, 53, 19);
+    let hull = ObjId(row.hull);
+    let _ = undock_and_burn(&mut rig, pilot, hull);
+    fold_module_ops_into(&mut rig.store, rig.tw.take_module_ops());
+    let key = voyage_key(hull);
+    let filed = rig
+        .store
+        .get_mut(tacsim::NS)
+        .and_then(|data| data.kv.iter_mut().find(|(k, _)| *k == key))
+        .and_then(|(_, doc)| doc.get_mut("pending"))
+        .expect("the filed passage");
+    let mut moved = 0;
+    let rows = rig
+        .typed
+        .values_mut()
+        .filter_map(|row| row.get_mut("value"));
+    for doc in std::iter::once(filed).chain(rows) {
+        if let Some(place) = doc.pointer_mut("/plan/legs/0/to") {
+            *place = serde_json::json!("trial_depot");
+            moved += 1;
+        }
+    }
+    assert_eq!(moved, 2, "the filing and its ticket");
+    let mut rig = reboot_after_a_trial(rig);
+    let _ = fire_quietly(&mut rig);
+    assert!(journey(&rig.tw, hull).is_none(), "nothing flies");
+    let held = LAUNCH_HELD
+        .replace("{name}", "Salt Moth")
+        .replace("{port}", "Stickney Yards");
+    let told = pending_notices(rig.tw.world(), pilot);
+    assert!(told.contains(&held), "{told:?}");
+}
+
+/// A passage to a cluster in space calls at no place of its route, and launches as well.
+#[test]
+fn a_space_passage_burned_under_a_trial_of_the_lane_launches_after_a_restart() {
+    let (mut rig, pilot, row) = aboard_with_load(3_600, 55, 60);
+    let (out, queued) = undock(
+        &mut rig,
+        pilot,
+        "+ship/undock pallas_inclined_belt throttle=500",
+    );
+    assert!(out.contains("Clearance filed"), "{out}");
+    land_all(&mut rig, &queued);
+    let mut rig = reboot_after_a_trial(rig);
+    let _ = fire_quietly(&mut rig);
+    assert!(
+        matches!(
+            journey(&rig.tw, ObjId(row.hull)).map(|j| j.state().clone()),
+            Some(mush_sim::JourneyState::Promoted { .. })
+        ),
+        "not in free flight"
+    );
 }
 
 /// **A restart between the burn and the launch yields exactly one journey** (and

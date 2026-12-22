@@ -83,7 +83,7 @@ pub mod sites;
 /// lane variants.
 pub mod vehicles;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -2750,4 +2750,33 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
     *relay = mush_content::load_pack(tacsim::relay_content::HISTORICAL_JSON)
         .expect("historical relay verifies");
     packs
+}
+
+/// Make a saved world one where staff tried the lane out in the studio: its latch, and each passage
+/// filed since, have the version after the shipped one. A server that boots it has only the shipped
+/// text.
+pub fn lane_trial(
+    store: &mut HashMap<SmolStr, mush_core::ModuleBootData>,
+    typed: &mut BTreeMap<(SmolStr, SmolStr), serde_json::Value>,
+) {
+    use tacsim::definitions::content::{LANE_PACK, LANE_VERSION};
+    let trial = serde_json::json!(LANE_VERSION + 1);
+    let lane =
+        mush_content::applied_key(&mush_core::CanonicalId::new(LANE_PACK).expect("the lane's id"));
+    let latch = store
+        .get_mut(mush_content::NS)
+        .and_then(|content| content.kv.iter_mut().find(|(key, _)| *key == lane))
+        .map(|(_, latch)| latch)
+        .expect("the lane's latch");
+    latch["version"] = trial.clone();
+    let plans = store
+        .get_mut(tacsim::NS)
+        .into_iter()
+        .flat_map(|data| data.kv.iter_mut())
+        .filter_map(|(_, doc)| doc.get_mut("pending"));
+    for filed in plans.chain(typed.values_mut().filter_map(|row| row.get_mut("value"))) {
+        if let Some(version) = filed.get_mut("route_version") {
+            *version = trial.clone();
+        }
+    }
 }

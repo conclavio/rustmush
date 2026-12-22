@@ -1443,7 +1443,7 @@ impl TacsimStore {
         if let Some(applied) = w
             .module_state::<mush_content::ContentState>()
             .and_then(|c| c.latches.applied(pack))
-            .filter(|a| !a.is_retired() && self.read_version(a) == version)
+            .filter(|a| !a.is_retired() && self.read_version(pack, a.version()) == version)
         {
             return Some(applied.placed());
         }
@@ -1459,19 +1459,19 @@ impl TacsimStore {
         w.module_state::<mush_content::ContentState>()
             .and_then(|c| c.latches.applied(pack))
             .filter(|a| !a.is_retired())
-            .map(|a| self.read_version(a))
+            .map(|a| self.read_version(pack, a.version()))
             .or_else(|| self.applied_version(pack))
     }
 
-    /// The loaded version that answers for a latch. A studio publish raises the latch for good and
-    /// keeps the text in memory only, so after a restart no loaded text has the latch's version.
-    /// The game then reads the newest text below it, which is the build's own.
-    fn read_version(&self, latch: &mush_content::Applied) -> u32 {
-        let version = latch.version();
-        if self.pack(latch.pack(), version).is_some() {
+    /// The loaded version that answers for a recorded one: a latch's, or the lane version of a
+    /// filed passage. A studio publish raises the latch for good and keeps the text in memory only,
+    /// so after a restart no loaded text has that version. The game then reads the newest text
+    /// below it, which is the build's own.
+    pub(crate) fn read_version(&self, pack: &CanonicalId, version: u32) -> u32 {
+        if self.pack(pack, version).is_some() {
             return version;
         }
-        self.versions_of(latch.pack())
+        self.versions_of(pack)
             .filter(|loaded| *loaded < version)
             .max()
             .unwrap_or(version)

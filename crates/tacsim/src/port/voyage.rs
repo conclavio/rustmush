@@ -1829,7 +1829,7 @@ pub(crate) fn plan_space_undock_on(
 }
 
 /// **The lane pack at `version`** (factored out of [`plan_on`] by doc 20 cut SM.2, for the
-/// throttle hint's landing floor and the site reserve): the store's exact `(id, version)`.
+/// throttle hint's landing floor and the site reserve), as [`TacsimStore::read_version`] reads it.
 ///
 /// # Errors
 ///
@@ -1842,7 +1842,7 @@ pub(crate) fn lane_pack(w: &World, version: u32) -> Result<&crate::pack::RulesPa
         })?;
     let lane = CanonicalId::new(LANE_PACK).map_err(|_| PlanError::Overflow)?;
     store
-        .pack(&lane, version)
+        .pack(&lane, store.read_version(&lane, version))
         .map(|loaded| &loaded.pack)
         .ok_or_else(|| PlanError::Unreadable {
             what: format!("the lane at version {version}"),
@@ -4290,9 +4290,17 @@ pub(crate) fn launch_step(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: u3
     }
     let route = ctx.w.module_state::<TacsimStore>().and_then(|store| {
         let def = store.route_in_world(ctx.w, &ticket.route)?;
-        let (pack, _) = store.route_source(ctx.w, &def)?;
+        let (pack, entry) = store.route_source(ctx.w, &def)?;
+        let version = pack.manifest().version();
+        // A passage filed under a studio trial of the lane launches on the build's text after a
+        // restart, if that route still calls at the plan's places. A passage to a body in space
+        // calls at none: its route is only the corridor out.
+        let same_route = version == ticket.route_version
+            || plan.legs.iter().all(|leg| leg.to == leg.body)
+            || crate::port::passage::follows(pack, entry, plan);
         (pack.manifest().id() == &ticket.route_pack
-            && pack.manifest().version() == ticket.route_version)
+            && version == store.read_version(&ticket.route_pack, ticket.route_version)
+            && same_route)
             .then_some(def)
     });
     let Some(route) = route else {
