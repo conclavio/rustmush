@@ -552,12 +552,14 @@ namespace TacSim.Core
             return true;
         }
 
-        private static string ScopedPrefKey(string baseKey, string characterId)
+        /// <summary>The login answer names a character 7, and every later frame names the same one #7.</summary>
+        internal static string ScopedPrefKey(string baseKey, string characterId)
         {
             if (string.IsNullOrWhiteSpace(characterId)) return baseKey;
             string clean = characterId.Trim();
             var sb = new System.Text.StringBuilder(baseKey.Length + clean.Length + 1);
             sb.Append(baseKey).Append('.');
+            if (char.IsDigit(clean[0])) sb.Append('#');
             for (int i = 0; i < clean.Length; i++)
             {
                 char ch = clean[i];
@@ -603,16 +605,14 @@ namespace TacSim.Core
             PlayerPrefs.Save();
         }
 
+        /// <summary>Forgets the saved look, and the pick that the login window would send again.</summary>
         public static void ClearLocal(string characterId = null)
         {
             if (!Application.isPlaying) return;
             PlayerPrefs.DeleteKey(ScopedPrefKey(PrefLastAvatarSpec, characterId));
             PlayerPrefs.DeleteKey(ScopedPrefKey(PrefLastAvatarPreset, characterId));
-            if (string.IsNullOrWhiteSpace(characterId))
-            {
-                PlayerPrefs.DeleteKey(PrefLastAvatarSpec);
-                PlayerPrefs.DeleteKey(PrefLastAvatarPreset);
-            }
+            PlayerPrefs.DeleteKey(PrefLastAvatarSpec);
+            PlayerPrefs.DeleteKey(PrefLastAvatarPreset);
             PlayerPrefs.Save();
         }
 

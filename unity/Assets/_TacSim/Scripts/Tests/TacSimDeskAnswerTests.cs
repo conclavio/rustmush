@@ -159,17 +159,27 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 coord.OnCommandDispatched += sent.Add;
                 var sheet = coord.Hud.CharacterSheet;
+                // The login window remembers the look too, and would send it at the next login.
+                coord.Hud.SelectAvatar(PlayerAvatarPreset.StellarGirlAstra);
 
                 // The look that this device kept from the server.
                 sheet.SetAvatarProfile(TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra), markSynced: true);
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_id"": ""#7"", ""self_avatar"": null, ""avatars"": {} }"));
                 Assert.AreEqual(0, sent.Count);
                 Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, sheet.SelectedAvatar);
+                Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, coord.Hud.LoginAvatarPick);
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(root);
             }
+        }
+
+        [Test]
+        public void SavedLook_IsFoundByTheKeyThatTheLoginGives()
+        {
+            Assert.AreEqual("look.#7", TacSimAvatarProfile.ScopedPrefKey("look", "#7"));
+            Assert.AreEqual("look.#7", TacSimAvatarProfile.ScopedPrefKey("look", "7"));
         }
 
         [Test]

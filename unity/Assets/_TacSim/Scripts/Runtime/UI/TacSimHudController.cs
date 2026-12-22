@@ -3569,7 +3569,9 @@ namespace TacSim.UI
             SetLoginStatus($"Authenticated as <b>{MushProtocol.EscapeUnityRichText(session.Account)}</b> ({session.Characters.Count} characters available).");
         }
 
-        private void SelectAvatar(PlayerAvatarPreset preset)
+        internal PlayerAvatarPreset LoginAvatarPick => _selectedAvatar;
+
+        internal void SelectAvatar(PlayerAvatarPreset preset)
         {
             _selectedAvatar = preset;
             for (int i = 0; i < _avatarButtons.Count; i++)

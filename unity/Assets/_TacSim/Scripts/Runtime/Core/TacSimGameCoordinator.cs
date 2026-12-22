@@ -1186,8 +1186,11 @@ namespace TacSim.Core
             if (look != null)
                 look.SaveLocal(characterId);
             else
+            {
                 TacSimAvatarProfile.ClearLocal(characterId);
-            look ??= TacSimAvatarProfile.CreateDefault();
+                look = TacSimAvatarProfile.CreateDefault();
+                Hud?.SelectAvatar(look.Archetype);
+            }
             if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.AdoptServerAvatar(look, storedWire)) return;
             _activeAvatarProfile = look;
             _activeAvatarPreset = look.Archetype;
