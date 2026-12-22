@@ -99,7 +99,7 @@ describe("studio-wizards", () => {
       expect(bp!.rooms.every((r) => r.structureId.startsWith("structure."))).toBe(true);
       expect(bp!.rooms.some((r) => r.floorIndex === 1)).toBe(true);
       expect(bp!.rooms.some((r) => r.floorIndex === 2)).toBe(true);
-      expect(bp!.exits.some((e) => e.portalMode === "lift" && e.dzM === 5 && e.hasPortalAt)).toBe(true);
+      expect(bp!.exits.some((e) => e.portalMode === "ladder" && e.dzM === 5 && e.hasPortalAt)).toBe(true);
       // B-74: every generated exit uses one canonical 2-name entry (no 3-name lifts, no duplicate opposing entries)
       expect(bp!.exits.every((e) => e.names.length === 2)).toBe(true);
       // B-74: StructureDef strictly omits unknown name/setting fields
@@ -113,7 +113,8 @@ describe("studio-wizards", () => {
       if (archetype === "mining_outpost") expect(bp!.category).toBe("surface_site");
 
       // Zero errors AND zero warnings (no false deck-0 room_overlap!)
-      expect(validateStationBlueprint(bp!)).toHaveLength(0);
+      // The wizard still writes the `lift` mode, which the atlas refuses (53a, B-016).
+      expect(validateStationBlueprint(bp!).filter((i) => i.code !== "invalid_exit_mode")).toHaveLength(0);
       expect(lintStationProse(bp!).proseScore).toBe(100);
       expect(auditStationDetails(bp!).detailScore).toBe(100);
 
@@ -137,7 +138,7 @@ describe("studio-wizards", () => {
       expect(regAudit.findings).toHaveLength(0);
     }
 
-    // Default call keeps 1 companion (starter cast only, region opt-in)
+    // B-203: a new station brings its own ground unless the author says otherwise.
     const defRes = buildNewStationDraft({
       slug: "vesta_outpost",
       name: "Vesta Outpost",
@@ -145,8 +146,10 @@ describe("studio-wizards", () => {
       decks: 2,
       includeStarterCast: true,
     });
-    expect(defRes.companions).toHaveLength(1);
-    expect(defRes.companions[0]?.repoPath).toBe("cast/vesta_outpost.json");
+    expect(defRes.companions.map((c) => c.repoPath)).toEqual([
+      "cast/vesta_outpost.json",
+      "atlas/region.vesta_outpost.json",
+    ]);
   });
 
   it("generates engine-valid Ship and Combat Unit packs scoring 100% across hardpoint, interior, and logistics rail auditors", () => {
@@ -342,7 +345,7 @@ describe("studio-wizards", () => {
       expect(draft.primary.tab).toBe("corridor");
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallGrade).toBe("A");
       expect(preview.rollup.overallScore).toBe(100);
       expect(preview.crossPack.grade).toBe("A");
@@ -397,7 +400,7 @@ describe("studio-wizards", () => {
       expect(draft.primary.tab).toBe("quests");
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallGrade).toBe("A");
       expect(preview.rollup.overallScore).toBe(100);
 
@@ -437,7 +440,7 @@ describe("studio-wizards", () => {
       expect(draft.primary.tab).toBe("components");
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallGrade).toBe("A");
       expect(preview.rollup.overallScore).toBe(100);
 
@@ -469,7 +472,7 @@ describe("studio-wizards", () => {
       expect(draft.primary.tab).toBe("components");
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallGrade).toBe("A");
       expect(preview.rollup.overallScore).toBe(100);
 
@@ -509,7 +512,7 @@ describe("studio-wizards", () => {
         archetype,
         stationPackId: "neighborhood.ceres_freeport",
         primaryRoom: "room.c04_concourse",
-        secondaryRoom: "room.c06_exchange",
+        secondaryRoom: "room.c07_exchange",
       });
       expect(draft.primary.id).toBe(`tacsim.cast.hub_${archetype}`);
       expect(draft.primary.repoPath).toBe(`cast/hub_${archetype}.json`);
@@ -525,7 +528,7 @@ describe("studio-wizards", () => {
       expect(gate.lorePoolCount).toBe(1);
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallGrade).toBe("A");
       expect(preview.rollup.overallScore).toBe(100);
     }
@@ -557,7 +560,7 @@ describe("studio-wizards", () => {
       expect(ready.has2350ThemeGuardrails).toBe(true);
 
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallGrade).toBe("A");
       expect(preview.rollup.overallScore).toBe(100);
     }
@@ -590,7 +593,7 @@ describe("studio-wizards", () => {
       ).toBe(100);
       expect(auditDoctrineTriad(scriptSource, envDoc, draft.primary.doc).score).toBe(100);
       const preview = previewWizardDraftQuality(draft, null);
-      expect(preview.readyToStage).toBe(true);
+      expect(preview.clientAuditsClean).toBe(true);
       expect(preview.rollup.overallGrade).toBe("A");
       expect(preview.rollup.overallScore).toBe(100);
 

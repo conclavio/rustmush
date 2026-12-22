@@ -351,7 +351,8 @@ describe("ChartScreen quest destination guidance", () => {
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     const r2 = render(ChartScreen, { props: { app } });
     const pfOk = await screen.findByLabelText("chart sailing preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ok")).toBe(false);
     expect(pfOk.textContent).toContain("✓ metals 5/5");
     r2.unmount();
 
@@ -679,7 +680,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(stickneyBtn1.textContent).toContain("Cargo ~9900cr");
     r1.unmount();
 
-    // 2. Fueled (55/50t) & provisioned (10/5d) -> shows Supplies OK (55/50t)
+    // 2. Fueled (55/50t) & provisioned (10/5d) -> points at +ship/plan
     const readyStowage = { ...lowStowage, propellantKg: 55_000, provisionsCrewDays: 10 };
     const appReady = {
       chart,
@@ -695,7 +696,8 @@ describe("ChartScreen quest destination guidance", () => {
     render(ChartScreen, { props: { app: appReady } });
     const stickneyBtn2 = screen.getByRole("button", { name: /stickney/i });
     expect(stickneyBtn2.textContent).toContain("~4h 08m real");
-    expect(stickneyBtn2.textContent).toContain("Supplies OK (55/50t)");
+    expect(stickneyBtn2.textContent).toContain("[RUN +SHIP/PLAN] empty hull 50t");
+    expect(stickneyBtn2.querySelector(".ok")).toBeNull();
     expect(stickneyBtn2.textContent).toContain("Cargo ~9900cr");
   });
 

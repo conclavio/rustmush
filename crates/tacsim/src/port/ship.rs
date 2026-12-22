@@ -1724,9 +1724,12 @@ pub(crate) fn resolve_actor_hull(
 /// operators, or actors seated at a bridge/station billet on `hull` — excluding visitors,
 /// passengers, stowaways, and held captives (`crate::field::crew::held`).
 pub(crate) fn may_view_stowage(w: &World, actor: ObjId, hull: ObjId) -> bool {
-    if crate::commands::is_staff(w, actor) {
-        return true;
-    }
+    crate::commands::is_staff(w, actor) || is_crew_of(w, actor, hull)
+}
+
+/// **Whether `actor` is crew of `hull`**: they operate her (charter, fleet, title or trade) or hold
+/// a seat aboard. A visitor, a passenger, a stowaway and a captive are not, wherever they stand.
+pub(crate) fn is_crew_of(w: &World, actor: ObjId, hull: ObjId) -> bool {
     if crate::field::crew::held(w, actor).is_some() {
         return false;
     }

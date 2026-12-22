@@ -45,6 +45,7 @@ import {
   type ArenaMap,
   type CockpitFrame,
 } from "../cockpit";
+import { isFriendlyGroundContact, isNeutralGroundContact } from "../tacsim/groundCombatTactics";
 
 /** At most one `arena.map` ask per this many milliseconds (the TUI's
  * `MAP_HEAL_LATCH_S`, in the units the browser counts in). */
@@ -62,6 +63,10 @@ export class CockpitStore {
   matchKills = $state(0);
   matchHits = $state(0);
   matchMisses = $state(0);
+
+  /** The neutral lock the pilot was asked about, as `#neutralLock` names it. The answer stands
+   * until that lock ends, and a new lock is asked about again. */
+  #neutralAsked: string | null = null;
 
   /** When the last `arena.map` ask went out, and which match it was for. */
   #askedAt: number | null = null;
@@ -125,6 +130,9 @@ export class CockpitStore {
       return false;
     }
     this.frame = frame;
+    if (this.#neutralLock() !== this.#neutralAsked) {
+      this.#neutralAsked = null;
+    }
     this.#seatedOnce = true;
     if (!this.holdsTheGround && this.map !== null) {
       // Another match's terrain, or the unseated answer. The latch is NOT
@@ -186,6 +194,39 @@ export class CockpitStore {
       return;
     }
     this.map = map.seated && map.width > 0 && map.height > 0 ? map : null;
+  }
+
+  /** The contact that the pilot holds locked. */
+  #lockedContact() {
+    const lock = this.frame?.lock_designator?.toLowerCase();
+    return this.frame?.contacts.find((c) => c.designator.toLowerCase() === lock) ?? null;
+  }
+
+  /** The held lock as `match:designator` while its contact reads neutral, else `null`. */
+  #neutralLock(): string | null {
+    const held = this.#lockedContact();
+    return isNeutralGroundContact(held) && !isFriendlyGroundContact(held) && !held?.reads_dead
+      ? `${this.matchId}:${this.frame?.lock_designator}`
+      : null;
+  }
+
+  /**
+   * Why a fire control may not send its order now, or `null` when it may (B-115, Q-53-14), asked
+   * once for each press. The first press on a neutral answers with one line that names the
+   * relation, and the next one fires. A friendly or a wreck is refused with the reason, so no
+   * press does nothing in silence. The 3D client's `MayFireAtLock` holds the same rule.
+   */
+  fireHeldBack(): string | null {
+    const held = this.#lockedContact();
+    const lock = this.frame?.lock_designator;
+    if (held?.reads_dead) return `${lock} is a wreck. Nothing was fired.`;
+    if (isFriendlyGroundContact(held)) return `${lock} is friendly. Nothing was fired.`;
+    const neutral = this.#neutralLock();
+    if (neutral === this.#neutralAsked) return null;
+    this.#neutralAsked = neutral;
+    return neutral === null
+      ? null
+      : `${lock} is neutral. Nothing was fired: press again to fire on them.`;
   }
 
   /**
@@ -283,6 +324,7 @@ export class CockpitStore {
 
   clear(): void {
     this.frame = null;
+    this.#neutralAsked = null;
     this.map = null;
     this.notices = [];
     this.matchKills = 0;

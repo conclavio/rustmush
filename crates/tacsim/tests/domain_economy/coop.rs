@@ -3366,3 +3366,44 @@ fn review_b57_port_trade_open_locker_branch_projects_vault_items_and_daily_rent(
         "open locker branch projects stored metals lot: {open_stocked}"
     );
 }
+
+/// **B-497: a debt row carries no account number its reader may not view.** The pilot owes the
+/// Trust the hull's rent. `@obligation/show` names the pilot's own account and prints "an account"
+/// for the Trust's, and `port.finance` sends the one number and a null.
+#[test]
+fn b497_a_debt_names_only_the_accounts_its_reader_may_view() {
+    let (mut rig, who) = enrolled();
+    let lease = lease_of(&rig.tw, who);
+    let (debt, own, trusts) = economy(&rig.tw)
+        .snapshot()
+        .obligations()
+        .find(|o| o.cause == ObligationCause::Contract(lease))
+        .map(|o| (o.id, o.debit_account, o.credit_account))
+        .expect("the rent obligation");
+    assert_eq!(Some(own), own_account(&rig.tw, who));
+
+    let shown = run(&mut rig.tw, who, &format!("@obligation/show {debt}"));
+    assert!(shown.contains("an account"), "{shown}");
+
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        serde_json::json!({}),
+    );
+    let row = frame["obligations"]
+        .as_array()
+        .and_then(|rows| {
+            rows.iter()
+                .find(|row| row["id"] == serde_json::json!(debt.0))
+        })
+        .unwrap_or_else(|| panic!("the pilot's debt is listed: {frame}"));
+    assert_eq!(row["role"], "debtor");
+    assert_eq!(row["debit_account_id"], serde_json::json!(own.0));
+    assert_eq!(
+        row["credit_account_id"],
+        serde_json::Value::Null,
+        "the Trust's account #{} is not the pilot's to read",
+        trusts.0
+    );
+}

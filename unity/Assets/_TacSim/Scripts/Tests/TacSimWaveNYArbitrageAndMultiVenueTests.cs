@@ -17,6 +17,7 @@ namespace TacSim.Tests
         [SetUp]
         public void SetUp()
         {
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             _dispatched.Clear();
             _root = new GameObject("WaveNYTestRoot");
             _trade = new TacSimTradeAndShipState();

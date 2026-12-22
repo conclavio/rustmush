@@ -146,6 +146,9 @@ namespace TacSim.UI
             _stream = StreamMode.None;
         }
 
+        /// <summary>Bare `+relaypair` reads the foundry's stock. `+relaypair/stock` issues it, once (53a B-028).</summary>
+        public const string RelayStockReadCommand = "+relaypair";
+
         public static string BuildRelayPairStockCommand() => "+relaypair/stock";
 
         public static string BuildRelayPairCollectCommand(string workOrderHex)

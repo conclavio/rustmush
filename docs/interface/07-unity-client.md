@@ -107,7 +107,8 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 reaches it:
 - Heal All, the full repair tools for one kind of pack, and the release reports;
 - the pack cloner and the global search;
-- the quest, cast, corridor, arena, encounter, region and mind wizards;
+- the quest, cast, arena, region and mind wizards (the corridor and encounter wizards are off on both
+  clients, because the server refuses what they make);
 - the check against the repository before a pull request.
 
 `New Wizard` asks nothing. It makes a draft with fixed values for the open tab: a unit, a look, a

@@ -87,7 +87,7 @@ namespace TacSim.Tests
             Assert.AreEqual(3, preview.AuditedCount);
             Assert.AreEqual("A", preview.Rollup.OverallGrade);
             Assert.AreEqual("A", preview.CrossPack.Grade);
-            Assert.IsTrue(preview.ReadyToStage);
+            Assert.IsTrue(preview.ClientAuditsClean);
         }
 
         [Test]

@@ -6,8 +6,10 @@ import type { JsonValue } from "../proto";
 import { newPackRegistrationSnippet, type CatalogData } from "./store";
 import { sanitizeSlug, type WizardResult } from "./studio-wizards";
 
+/** One commodity line: the vendor sells it (an ask, with stock) or buys it (a bid), never both. */
 export interface StorefrontGoodSpec {
   good: string;
+  /** 0 on a line that only buys. */
   askPriceMajor: number;
   stockQty: number;
   bidPriceMajor?: number;
@@ -35,6 +37,11 @@ export interface StorefrontBundleValidation {
 }
 
 const ZERO_DIGEST = "0".repeat(64);
+
+/** A line that buys: a bid and no ask. */
+function buysOnly(g: StorefrontGoodSpec): boolean {
+  return (g.bidPriceMajor ?? 0) > 0 && !(g.askPriceMajor > 0);
+}
 
 /** Validate a multi-file storefront bundle specification before staging. */
 export function validateStorefrontBundle(
@@ -67,14 +74,16 @@ export function validateStorefrontBundle(
         seenGoods.add(normalized);
       }
     }
-    if (g.askPriceMajor <= 0) errors.push(`Ask price for ${g.good} must be positive.`);
-    if (g.stockQty <= 0) errors.push(`Initial stock for ${g.good} must be positive.`);
+    if (!buysOnly(g)) {
+      if (g.askPriceMajor <= 0) errors.push(`Ask price for ${g.good} must be positive.`);
+      if (g.stockQty <= 0) errors.push(`Initial stock for ${g.good} must be positive.`);
+    }
     if (g.bidPriceMajor !== undefined) {
       if (!Number.isFinite(g.bidPriceMajor) || g.bidPriceMajor < 0) {
         errors.push(`Bid price for ${g.good} cannot be negative.`);
-      } else if (g.bidPriceMajor > 0 && g.bidPriceMajor >= g.askPriceMajor) {
+      } else if (g.bidPriceMajor > 0 && g.askPriceMajor > 0) {
         errors.push(
-          `Bid price (${g.bidPriceMajor}) for ${g.good} must be strictly below ask price (${g.askPriceMajor}).`,
+          `A vendor cannot both sell and buy ${g.good}. Set its ask to 0 to buy it, or its bid to 0 to sell it.`,
         );
       } else if (
         g.bidPriceMajor > 0 &&
@@ -98,7 +107,8 @@ export function validateStorefrontBundle(
 /**
  * Generate a 3-file coordinated Storefront Bundle ready to stage into the
  * Multi-File Workspace & GitHub PR Drawer:
- * 1. Station storefront manifold item (`atlas/neighborhood.<station>.json`)
+ * 1. Station storefront manifold item (`atlas/neighborhood.<station>.json`), in the port's staff
+ *    spine, where the engine wants a vendor's store
  * 2. Signatory clerk NPC (`cast/<station>.json`)
  * 3. Port org + vendor entry (`lane/<vendor>_storefront.json` or patched port snippet)
  */
@@ -124,6 +134,23 @@ export function buildStorefrontBundleDraft(
   const storefrontRef = `${stationPackId}.${itemEntryId}`;
   const signatoryRef = `${stationPackId}.${npcEntryId}`;
 
+  const lanePort = (
+    (existingLaneDoc as { entries?: Record<string, { def?: { rooms?: Record<string, string> } }> } | null | undefined)
+      ?.entries?.[portId]
+  )?.def;
+  const portRooms = lanePort?.rooms ?? {};
+  const inStation = (ref: string): string =>
+    ref.startsWith(`${stationPackId}.`) ? ref.slice(stationPackId.length + 1) : ref;
+  const counterRoom = portRooms.spine ? inStation(portRooms.spine) : roomId;
+  // The boards that show the vendor's lines: the port's own room roles, the clerk's room first.
+  const boardRoles = Object.keys(portRooms).filter((role) => role !== "spine");
+  const homeBoard =
+    boardRoles.find((role) => inStation(portRooms[role]!) === roomId) ??
+    (boardRoles.includes("exchange") ? "exchange" : boardRoles[0]);
+  const askBoards = homeBoard === undefined ? [] : [homeBoard];
+  const bidBoards =
+    boardRoles.includes("receiving") && homeBoard !== "receiving" ? ["receiving", ...askBoards] : askBoards;
+
   // 1. Station neighborhood pack (patch existing if provided, else scaffold)
   const stationDoc: Record<string, unknown> =
     existingStationDoc && typeof existingStationDoc === "object" && !Array.isArray(existingStationDoc)
@@ -143,9 +170,8 @@ export function buildStorefrontBundleDraft(
     kind: "item",
     def: {
       name: `${orgName} Counter`,
-      room: roomId,
+      room: counterRoom,
       desc: `A brass-bound factor counter and transfer manifold operated by ${orgName}.`,
-      tags: ["storefront", "trade"],
     },
   };
   stationDoc.entries = stationEntries;
@@ -244,16 +270,17 @@ export function buildStorefrontBundleDraft(
   const vendors = Array.isArray(portDef.vendors)
     ? [...(portDef.vendors as Array<Record<string, unknown>>)]
     : [];
-  const stock = spec.goods.map((g) => ({
+  const sold = spec.goods.filter((g) => !buysOnly(g));
+  const stock = sold.map((g) => ({
     good: g.good,
     qty: Math.max(1, Math.round(g.stockQty)),
     grade: 50,
     issue: 1,
   }));
-  const asks = spec.goods.map((g) => ({
+  const asks = sold.map((g) => ({
     good: g.good,
     price_major: Math.max(1, Math.round(g.askPriceMajor)),
-    boards: ["exchange"],
+    boards: askBoards,
   }));
   const bids = spec.goods
     .filter((g) => typeof g.bidPriceMajor === "number" && g.bidPriceMajor > 0)
@@ -261,7 +288,7 @@ export function buildStorefrontBundleDraft(
       good: g.good,
       price_major: Math.max(1, Math.round(g.bidPriceMajor!)),
       intake: Math.max(10, Math.round(g.intakeQty ?? 120)),
-      boards: ["receiving", "exchange"],
+      boards: bidBoards,
       refresh: { per_ic_day: 20, cap: Math.max(20, Math.round(g.intakeQty ?? 120)) },
     }));
   const vendorObj: Record<string, unknown> = {
@@ -319,8 +346,7 @@ export type StorefrontBundleFindingCode =
   | "UNKNOWN_COMMODITY"
   | "UNDERCAPITALIZED_BID_EXPOSURE"
   | "THIN_LIQUIDITY_BUFFER"
-  | "EXTREME_ASK_PRICE_DEVIATION"
-  | "NARROW_BID_ASK_SPREAD";
+  | "EXTREME_ASK_PRICE_DEVIATION";
 
 export interface StorefrontBundleFinding {
   severity: "error" | "warning";
@@ -336,13 +362,13 @@ export interface StorefrontBundleEconomicsReport {
   capitalMajor: number;
   recommendedCapitalMajor: number;
   bidCoveragePct: number;
-  averageSpreadPct: number;
   errorCount: number;
   warningCount: number;
   autoFixableCount: number;
   readinessScore: number;
   grade: StorefrontBundleGrade;
-  readyToStage: boolean;
+  /** This client's own audits found no error. Only the server's Check says a pack is ready. */
+  clientAuditsClean: boolean;
   findings: StorefrontBundleFinding[];
   summary: string;
 }
@@ -367,10 +393,6 @@ function roundAwaySf(v: number): number {
   return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
 }
 
-function round1Sf(v: number): number {
-  return roundAwaySf(v * 10) / 10;
-}
-
 function gradeForSfScore(score: number): StorefrontBundleGrade {
   if (score >= 90) return "A";
   if (score >= 75) return "B";
@@ -390,7 +412,7 @@ function pickStorefrontAnchorRoom(rooms: ReadonlyArray<{ id: string }>): string 
 
 /**
  * Evaluate a 3-file Storefront Bundle specification for economic solvency,
- * bid/ask spread safety, reference price alignment, and live catalog cross-pack
+ * reference price alignment, and live catalog cross-pack
  * integrity before staging (Engine #112).
  */
 export function analyzeStorefrontBundleEconomics(
@@ -461,8 +483,6 @@ export function analyzeStorefrontBundleEconomics(
 
   let inventoryValueMajor = 0;
   let totalBidExposureMajor = 0;
-  let spreadSum = 0;
-  let spreadCount = 0;
 
   for (const g of spec.goods) {
     const gid = g.good.trim();
@@ -500,20 +520,6 @@ export function analyzeStorefrontBundleEconomics(
           ? roundAwaySf(g.intakeQty)
           : 120;
       totalBidExposureMajor += bid * intake;
-      if (ask > bid) {
-        const spreadFrac = (ask - bid) / ask;
-        spreadSum += spreadFrac * 100;
-        spreadCount += 1;
-        if (spreadFrac < 0.08) {
-          findings.push({
-            severity: "warning",
-            code: "NARROW_BID_ASK_SPREAD",
-            target: gid || "good",
-            autoFixable: true,
-            message: `Bid/ask spread for '${gid}' is under 8% (${bid} bid vs ${ask} ask).`,
-          });
-        }
-      }
     }
   }
 
@@ -528,7 +534,6 @@ export function analyzeStorefrontBundleEconomics(
     totalBidExposureMajor === 0
       ? 100
       : Math.min(999, roundAwaySf((capitalMajor * 100) / totalBidExposureMajor));
-  const averageSpreadPct = spreadCount > 0 ? round1Sf(spreadSum / spreadCount) : 0;
 
   if (totalBidExposureMajor > 0 && capitalMajor < totalBidExposureMajor) {
     findings.push({
@@ -561,7 +566,7 @@ export function analyzeStorefrontBundleEconomics(
   const rawScore = Math.max(0, 100 - errorCount * 22 - warningCount * 8);
   const readinessScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
   const grade = gradeForSfScore(readinessScore);
-  const readyToStage = errorCount === 0 && readinessScore >= 80;
+  const clientAuditsClean = errorCount === 0 && readinessScore >= 80;
 
   return {
     inventoryValueMajor,
@@ -569,13 +574,12 @@ export function analyzeStorefrontBundleEconomics(
     capitalMajor,
     recommendedCapitalMajor,
     bidCoveragePct,
-    averageSpreadPct,
     errorCount,
     warningCount,
     autoFixableCount,
     readinessScore,
     grade,
-    readyToStage,
+    clientAuditsClean,
     findings,
     summary: `Storefront Grade ${grade} ${readinessScore}% · Stock ${inventoryValueMajor} Cr · Bid Exposure ${totalBidExposureMajor} Cr · Coverage ${bidCoveragePct}% · ${errorCount}e/${warningCount}w`,
   };
@@ -584,7 +588,7 @@ export function analyzeStorefrontBundleEconomics(
 /**
  * 1-Click Strictly Idempotent Storefront Bundle Economic & Cross-Pack Auto-Tuner:
  * repairs room/port bindings against catalog, anchors extreme ask prices to catalog
- * reference +15%, enforces healthy 22% bid/ask spread, and sizes org starting capital
+ * reference +15%, and sizes org starting capital
  * to the recommended solvency buffer (Engine #112).
  */
 export function autoTuneStorefrontBundleSpec(
@@ -639,26 +643,23 @@ export function autoTuneStorefrontBundleSpec(
   for (const g of tuned.goods) {
     const gid = g.good.trim();
     const refMajor = goodsById.get(gid) ?? 0;
-    if (
-      !Number.isFinite(g.askPriceMajor) ||
-      g.askPriceMajor <= 0 ||
-      (refMajor > 0 && (g.askPriceMajor < refMajor * 0.5 || g.askPriceMajor > refMajor * 2.5))
-    ) {
-      g.askPriceMajor = Math.max(10, roundAwaySf(refMajor > 0 ? refMajor * 1.15 : 320));
-      tunedPricesCount += 1;
-    }
-    if (!Number.isFinite(g.stockQty) || g.stockQty <= 0) {
-      g.stockQty = 120;
-      tunedPricesCount += 1;
-    }
-    tunedInventoryValue += roundAwaySf(g.askPriceMajor) * roundAwaySf(g.stockQty);
-
-    if (typeof g.bidPriceMajor === "number" && Number.isFinite(g.bidPriceMajor) && g.bidPriceMajor > 0) {
-      const ask = roundAwaySf(g.askPriceMajor);
-      if (g.bidPriceMajor >= ask || (ask - g.bidPriceMajor) / ask < 0.08) {
-        g.bidPriceMajor = Math.max(1, roundAwaySf(ask * 0.78));
+    if (!buysOnly(g)) {
+      if (
+        !Number.isFinite(g.askPriceMajor) ||
+        g.askPriceMajor <= 0 ||
+        (refMajor > 0 && (g.askPriceMajor < refMajor * 0.5 || g.askPriceMajor > refMajor * 2.5))
+      ) {
+        g.askPriceMajor = Math.max(10, roundAwaySf(refMajor > 0 ? refMajor * 1.15 : 320));
         tunedPricesCount += 1;
       }
+      if (!Number.isFinite(g.stockQty) || g.stockQty <= 0) {
+        g.stockQty = 120;
+        tunedPricesCount += 1;
+      }
+      tunedInventoryValue += roundAwaySf(g.askPriceMajor) * roundAwaySf(g.stockQty);
+    }
+
+    if (typeof g.bidPriceMajor === "number" && Number.isFinite(g.bidPriceMajor) && g.bidPriceMajor > 0) {
       if (g.intakeQty === undefined || !Number.isFinite(g.intakeQty) || g.intakeQty <= 0) {
         g.intakeQty = 120;
         tunedPricesCount += 1;

@@ -3148,7 +3148,7 @@ impl ActionProvider for SurfaceDoneProvider {
             if found
                 .field_crew
                 .as_deref()
-                .is_some_and(|c| c.operator == actor && lease.pilot == c.principal)
+                .is_some_and(|crew| crew.works_for(actor, lease.pilot))
             {
                 records.push(lease.clone());
             }

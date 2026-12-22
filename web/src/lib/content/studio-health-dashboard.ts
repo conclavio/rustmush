@@ -18,6 +18,7 @@ import {
   syncWorkspaceCrossPackRefs,
   type WorkspaceCrossPackAuditReport,
 } from "./staged-catalog-overlay";
+import { UNOFFERED_WIZARDS } from "./studio-wizards";
 import { auditFleetRosterCoverage, buildFleetBalanceReport } from "./fleet-balance";
 
 export type HealthPillarId =
@@ -1708,6 +1709,7 @@ export function auditCatalogDomainCoverage(
   let firstThin: StudioWizardCoverageDomain | "" = "";
 
   for (const spec of DOMAIN_COVERAGE_SPECS) {
+    const offered = !(spec.domain in UNOFFERED_WIZARDS);
     const existingCount = existingCounts[spec.domain];
     const stagedCount = stagedCounts[spec.domain];
     const totalCount = existingCount + stagedCount;
@@ -1722,17 +1724,19 @@ export function auditCatalogDomainCoverage(
     const nextAction =
       status === "covered"
         ? `Covered (${totalCount}/${spec.targetMin})`
-        : status === "thin"
-          ? `Expand via ${spec.domain} wizard (${totalCount}/${spec.targetMin})`
-          : `Create via ${spec.domain} wizard (0/${spec.targetMin})`;
+        : !offered
+          ? `Edit the shipped pack (${totalCount}/${spec.targetMin})`
+          : status === "thin"
+            ? `Expand via ${spec.domain} wizard (${totalCount}/${spec.targetMin})`
+            : `Create via ${spec.domain} wizard (0/${spec.targetMin})`;
 
     if (status === "covered") coveredDomainCount += 1;
     else if (status === "thin") {
       thinDomainCount += 1;
-      if (!firstThin) firstThin = spec.domain;
+      if (offered && !firstThin) firstThin = spec.domain;
     } else {
       missingDomainCount += 1;
-      if (!firstMissing) firstMissing = spec.domain;
+      if (offered && !firstMissing) firstMissing = spec.domain;
     }
     scoreSum += domainScore;
 

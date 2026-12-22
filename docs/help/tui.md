@@ -90,9 +90,10 @@ Nav mode (the box is closed):
                a window or the box with a line ready.
   Ctrl-B       The Squad desk.
   Ctrl-F       Your avatar's look.
-  Ctrl-Y       Take the first offer shown above the box, such as a quest you
-               can accept. One that spends money asks you to press it again.
-               Alt-Shift-X clears the offers.
+  Ctrl-Y       Put the first offer shown above the box, such as a quest you
+               can accept, in the box. Nothing is sent until you press
+               Enter. Up brings back a line you had typed there. The offer
+               stays until you send it; Alt-Shift-X clears the offers.
 
 Input mode (the box is open):
 
@@ -165,7 +166,9 @@ Ctrl-K opens the command palette above the input box: every
 command you may use, your channel aliases and the room's exits, filtered as
 you type after the slash. Enter (or Tab) puts the highlighted entry in the
 box — a game command's usage line, ready to edit — and Esc closes the
-palette keeping your text. On Enter, the entries that open a desk or a window act
+palette keeping your text. An entry that stands for several orders, such as
+Silent Running, puts all of them in the box with ` ; ` between them, and Enter
+there sends each one. On Enter, the entries that open a desk or a window act
 at once instead; Tab never opens them. A few commands are the TUI's own and keep their
 slash: `/clear` hides what is on screen, `/help` opens the key help,
 `/history` loads older scene history, `/notui` detaches, `/quests` opens your
@@ -303,8 +306,10 @@ reads the scene back, and is not taken as the line you were composing.
              starts it again. `n` and `N` jump to the next or last hit or
              wreck, `w` and `W` to wrecks only. `u` and `x` work as above,
              and Tab moves the focus too; `g` puts it on the tank with the
-             best score, three for a wreck and one for a hit. `v` changes
-             the view, `+` and `-` zoom, `C` copies a report of the match,
+             best score, three for a wreck and one for a hit; a wreck counts
+             for the one tank that made it, and neither counts against your
+             own side. `v` changes the view, `+` and `-` zoom on the tank in
+             focus, `C` copies a report of the match,
              and Esc or `q` goes back to the panes. Between keyframes the picture moves each
              tank in a straight line and says under the timeline that it
              drew them; the panes under it stay on the keyframe before.

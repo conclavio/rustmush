@@ -1,7 +1,8 @@
 // One-Click Content Creation Wizards for Stations (+ companion Cast NPCs & optional
 // Region Biome pack), Ships & Combat Units, Storefront Bundles, and Components/Recipes.
-// Generates engine-valid JSON ready to edit visually, pass every Content Studio auditor
-// at 100%, and stage into a source-tree PR.
+// Generates JSON ready to edit visually and stage into a source-tree PR. The default output of
+// every offered wizard is pinned in `crates/tacsim/tests/support/studio_wizards/` and passes the
+// server's own Check there; `UNOFFERED_WIZARDS` names the wizards that cannot pass yet.
 import type { JsonValue } from "../proto";
 import { newPackRegistrationSnippet, type CatalogData, type StudioSubTab } from "./store";
 import {
@@ -53,6 +54,22 @@ export type CastPackArchetype = "station_operations" | "trade_consortium" | "fro
 export type RegionBiomeArchetype = "regolith_crater_basin" | "orbital_belt_cluster" | "canyon_ice_shelf";
 export type MindDoctrineArchetype = "skirmish_picket" | "armored_vanguard" | "command_overwatch";
 
+export type UnofferedWizard = "corridor" | "encounter";
+
+/**
+ * The wizards neither client offers, because the server refuses what they write, and why.
+ * A wizard leaves this map when its golden file passes the server's Check.
+ */
+export const UNOFFERED_WIZARDS: Readonly<Record<UnofferedWizard, string>> = {
+  corridor:
+    "The game reads one trade lane, lane/ceres_phobos.json. Add ports, bodies and routes to that pack in the Solar Corridor tab.",
+  encounter:
+    "The game reads one raider table, field/raiders.json. Add parties to that table in the studio.",
+};
+
+/** The ground resolutions the engine takes, centimeters (`mush_atlas::record::RESOLUTIONS_CM`). */
+export const GROUND_RESOLUTIONS_CM: readonly number[] = [50, 100, 200, 500, 1000, 2500];
+
 export interface WizardGeneratedFile {
   id: string;
   repoPath: string;
@@ -90,7 +107,7 @@ export function buildNewStationDraft(opts: {
   const deckCount = Math.max(1, Math.min(3, Math.round(opts.decks || 1)));
   const packId = `neighborhood.${slug}`;
   const repoPath = `atlas/neighborhood.${slug}.json`;
-  const includeRegion = opts.includeRegionPack === true;
+  const includeRegion = opts.includeRegionPack !== false;
   const regionId = includeRegion ? `region.${slug}` : "region.ceres_freeport";
   const structureId = `structure.${slug}_hub`;
   const localityId = includeRegion ? `locality.${slug}` : "locality.ceres_freeport";
@@ -320,7 +337,7 @@ export function buildNewStationDraft(opts: {
           to: upper,
           names: ["Upper Deck <U>;u;up;lift", "Lower Deck <D>;d;down;lift"],
           portal: {
-            mode: "lift",
+            mode: "ladder",
             dz_m: 5,
             at: [
               [152.5, 112.5, zLo],
@@ -424,7 +441,7 @@ export function buildNewStationDraft(opts: {
     });
   }
 
-  if (opts.includeRegionPack === true) {
+  if (includeRegion) {
     const regionRepoPath = `atlas/region.${slug}.json`;
     const regionDoc: JsonValue = {
       manifest: {
@@ -499,7 +516,17 @@ export function buildNewStationDraft(opts: {
 
   const companionLabels: string[] = [];
   if (opts.includeStarterCast !== false) companionLabels.push("starter Cast NPCs");
-  if (opts.includeRegionPack === true) companionLabels.push("Region Biome pack");
+  if (includeRegion) companionLabels.push("Region Biome pack");
+  // Check knows the packs that the server has applied, not the ones that are only staged.
+  const publishOrder = [
+    ...(includeRegion ? [regionId] : []),
+    packId,
+    ...(opts.includeStarterCast !== false ? [`tacsim.cast.${slug}`] : []),
+  ];
+  const orderNote =
+    publishOrder.length > 1
+      ? ` Publish in this order: ${publishOrder.join(", ")}. Check refuses a pack until the packs it requires are published.`
+      : "";
 
   return {
     primary: {
@@ -510,7 +537,7 @@ export function buildNewStationDraft(opts: {
       registrationSnippet: newPackRegistrationSnippet(packId, repoPath),
     },
     companions,
-    summary: `Generated ${deckCount}-deck ${opts.archetype} station ${stationName} (${repoPath})${companionLabels.length > 0 ? ` + ${companionLabels.join(" + ")}` : ""}.`,
+    summary: `Generated ${deckCount}-deck ${opts.archetype} station ${stationName} (${repoPath})${companionLabels.length > 0 ? ` + ${companionLabels.join(" + ")}` : ""}.${orderNote}`,
   };
 }
 
@@ -1224,10 +1251,11 @@ export function buildNewLookDraft(opts: {
 }
 
 /**
- * Generate a complete, network-symmetric, arbitrage-balanced Solar Corridor trade lane
- * (`lane/<slug>.json`) with two capitalized commercial hubs, essential fuel/provisions,
- * 2-way profitable trade spreads, symmetric bidirectional routes, and an optional
- * 16-block mining site.
+ * Generate a draft Solar Corridor trade lane (`lane/<slug>.json`) with two commercial hubs,
+ * routes both ways and an optional 16-block mining site.
+ *
+ * The server refuses this pack, so no client offers it (`UNOFFERED_WIZARDS`): the engine reads
+ * one lane, by id, and a port needs a station's rooms, storefronts and signatories.
  */
 export function buildNewCorridorDraft(opts: {
   slug: string;
@@ -1482,6 +1510,8 @@ export function buildNewQuestPackDraft(opts: {
   archetype: QuestPackArchetype;
   stationPackId?: string;
   roomEntry?: string;
+  /** A public detail of `roomEntry` for the look-at steps; the server refuses one the room lacks. */
+  roomDetail?: string;
   giverNpc?: string;
   giverNpcPack?: string;
   destination?: string;
@@ -1494,6 +1524,7 @@ export function buildNewQuestPackDraft(opts: {
       : "station_onboarding";
   const stationPackId = opts.stationPackId?.trim() || "neighborhood.ceres_freeport";
   const roomEntry = opts.roomEntry?.trim() || "room.c07_exchange";
+  const roomDetail = opts.roomDetail?.trim() || "price board";
   const giverNpc = opts.giverNpc?.trim() || "npc.petrossian";
   const giverNpcPack = opts.giverNpcPack?.trim() || stationPackId;
   const destination = opts.destination?.trim() || "ceres";
@@ -1501,8 +1532,6 @@ export function buildNewQuestPackDraft(opts: {
 
   const packId = `tacsim.quests.${slug}`;
   const repoPath = `quests/${slug}.json`;
-  const requiresIds =
-    giverNpcPack !== stationPackId ? [stationPackId, giverNpcPack] : [stationPackId];
 
   const entries: Record<string, JsonValue> = {};
   let briefProse = "";
@@ -1511,7 +1540,7 @@ export function buildNewQuestPackDraft(opts: {
   if (arch === "station_onboarding") {
     const q1 = `quest.${slug}_arrival`;
     const q2 = `quest.${slug}_credentials`;
-    briefProse = `${label} offers a two-step station orientation: checking the concourse notice board and confirming cooperative enrollment.`;
+    briefProse = `${label} offers a two-step station orientation: reading the ${roomDetail} and confirming cooperative enrollment.`;
     entries[q1] = {
       kind: "quest",
       def: {
@@ -1519,19 +1548,19 @@ export function buildNewQuestPackDraft(opts: {
         npc_pack: giverNpcPack,
         prerequisite: "open",
         title: `${label}: Port Orientation`,
-        introduction: `Welcome aboard for ${label}. Stop by the station notice board to review posted dock schedules, then check back in at the desk.`,
+        introduction: `Welcome aboard for ${label}. Take a look at the ${roomDetail}, then check back in at the desk.`,
         destination,
         checkpoints: [
           {
             id: "check_board",
-            title: "Inspect the posted dock notice board",
+            title: `Read the ${roomDetail}`,
             room_pack: stationPackId,
             room_entry: roomEntry,
-            detail: "notice_board",
-            instructions: "Visit the station concourse, inspect the posted notice board, and report back to record your orientation.",
+            detail: roomDetail,
+            instructions: `Look at the ${roomDetail} in the room, then report back to record your orientation.`,
           },
         ],
-        completion: "Orientation confirmed. You now know where port advisories and berthing notices are posted.",
+        completion: "Orientation confirmed. You now know your way to the desk and back.",
       },
     };
     entries[q2] = {
@@ -1632,16 +1661,16 @@ export function buildNewQuestPackDraft(opts: {
         npc_pack: giverNpcPack,
         prerequisite: "open",
         title: `${label}: Operations Briefing`,
-        introduction: `Check the station manifest board for ${label} before choosing either the freight contract or the survey assignment.`,
+        introduction: `Read the ${roomDetail} for ${label} before choosing either the freight contract or the survey assignment.`,
         destination,
         checkpoints: [
           {
             id: "review_brief",
-            title: "Review posted operations notice",
+            title: `Read the ${roomDetail}`,
             room_pack: stationPackId,
             room_entry: roomEntry,
-            detail: "notice_board",
-            instructions: "Inspect the operations notice board at the exchange and return to pick your follow-up assignment.",
+            detail: roomDetail,
+            instructions: `Look at the ${roomDetail} in the room, then return to pick your follow-up assignment.`,
           },
         ],
         completion: "Briefing logged. Both the commercial freight path and the survey path are now open.",
@@ -1715,7 +1744,8 @@ export function buildNewQuestPackDraft(opts: {
       version: 1,
       kind: "campaign_seed",
       digest: "0".repeat(64),
-      requires: requiresIds.map((id) => ({ id, version: 1 })),
+      // The server fills in each pack that a quest names, at its live version.
+      requires: [],
     },
     brief: {
       prose: briefProse,
@@ -1737,10 +1767,10 @@ export function buildNewQuestPackDraft(opts: {
 }
 
 /**
- * Generate a mathematically symmetric, route-connected, match-fair Tactical Arena
- * pack (`arenas/<slug>.json`) with mirrored Red/Blue entry zones and tank spawns,
- * connected multi-lane waypoint road graph, on-road key spots, and balanced Hold
- * objective scoring Grade A 100% across all Arena auditors and pre-stage gates.
+ * Generate a Tactical Arena pack (`arenas/<slug>.json`) on the shipped Proving Ground, the one
+ * arena ground that every world has: Red and Blue entry zones and spawns, a waypoint graph and key
+ * spots on that ground's roads, and one Hold objective. The compact archetype takes the ground's
+ * south-west quarter.
  */
 export function buildNewArenaDraft(opts: {
   slug: string;
@@ -1769,137 +1799,90 @@ export function buildNewArenaDraft(opts: {
   const isCompact = arch === "proving_duel_ground";
   const cols = isCompact ? 128 : 256;
   const rows = isCompact ? 128 : 256;
-  const mid = cols / 2;
   const redEdgeX = 15;
   const blueStartX = cols - 16;
   const radiusCells = arch === "twin_ridge_assault" ? 8 : isCompact ? 5 : 6;
 
+  // The Proving Ground (tacsim::ground): a river at columns 62 to 66 with a ford at rows 92 to
+  // 102, a road along row 97, and one along column 129.
   const nodes: Array<{ id: string; x: number; y: number }> = isCompact
     ? [
-        { id: "muster_red", x: 8, y: 64 },
-        { id: "west_gate", x: 36, y: 64 },
-        { id: "xroads", x: 64, y: 64 },
-        { id: "east_gate", x: 92, y: 64 },
-        { id: "muster_blue", x: 120, y: 64 },
-        { id: "north_crest", x: 64, y: 28 },
-        { id: "south_crest", x: 64, y: 100 },
+        { id: "muster_red", x: 8, y: 97 },
+        { id: "west_bank", x: 32, y: 97 },
+        { id: "ford", x: 64, y: 97 },
+        { id: "east_bank", x: 96, y: 97 },
+        { id: "muster_blue", x: 120, y: 97 },
       ]
     : [
-        { id: "muster_red", x: 8, y: 128 },
-        { id: "west_ford", x: 64, y: 128 },
-        { id: "xroads", x: 128, y: 128 },
-        { id: "east_ford", x: 192, y: 128 },
-        { id: "muster_blue", x: 248, y: 128 },
-        { id: "north_overlook", x: 128, y: 64 },
-        { id: "south_overlook", x: 128, y: 192 },
+        { id: "muster_red", x: 8, y: 97 },
+        { id: "west_ford", x: 64, y: 97 },
+        { id: "xroads", x: 129, y: 97 },
+        { id: "east_road", x: 200, y: 97 },
+        { id: "muster_blue", x: 248, y: 97 },
+        { id: "north_road", x: 129, y: 192 },
+        { id: "south_road", x: 129, y: 32 },
       ];
 
   const edges: Array<[string, string]> = isCompact
     ? [
-        ["muster_red", "west_gate"],
-        ["west_gate", "xroads"],
-        ["xroads", "east_gate"],
-        ["east_gate", "muster_blue"],
-        ["xroads", "north_crest"],
-        ["xroads", "south_crest"],
-        ["west_gate", "north_crest"],
-        ["north_crest", "east_gate"],
-        ["west_gate", "south_crest"],
-        ["south_crest", "east_gate"],
+        ["muster_red", "west_bank"],
+        ["west_bank", "ford"],
+        ["ford", "east_bank"],
+        ["east_bank", "muster_blue"],
       ]
     : [
         ["muster_red", "west_ford"],
         ["west_ford", "xroads"],
-        ["xroads", "east_ford"],
-        ["east_ford", "muster_blue"],
-        ["xroads", "north_overlook"],
-        ["xroads", "south_overlook"],
-        ["west_ford", "north_overlook"],
-        ["north_overlook", "east_ford"],
-        ["west_ford", "south_overlook"],
-        ["south_overlook", "east_ford"],
+        ["xroads", "east_road"],
+        ["east_road", "muster_blue"],
+        ["xroads", "north_road"],
+        ["xroads", "south_road"],
       ];
 
   if (arch === "twin_ridge_assault") {
-    nodes.push(
-      { id: "nw_ridge", x: 64, y: 64 },
-      { id: "ne_ridge", x: 192, y: 64 },
-      { id: "sw_ridge", x: 64, y: 192 },
-      { id: "se_ridge", x: 192, y: 192 },
-    );
-    edges.push(
-      ["west_ford", "nw_ridge"],
-      ["nw_ridge", "north_overlook"],
-      ["north_overlook", "ne_ridge"],
-      ["ne_ridge", "east_ford"],
-      ["west_ford", "sw_ridge"],
-      ["sw_ridge", "south_overlook"],
-      ["south_overlook", "se_ridge"],
-      ["se_ridge", "east_ford"],
-    );
+    nodes.push({ id: "north_barn", x: 106, y: 194 }, { id: "east_compound", x: 208, y: 148 });
+    edges.push(["north_road", "north_barn"], ["east_road", "east_compound"]);
   }
 
   const keySpots: Array<{ name: string; x: number; y: number }> = isCompact
     ? [
-        { name: "West Gate", x: 36, y: 64 },
-        { name: "Central Crossroads", x: 64, y: 64 },
-        { name: "East Gate", x: 92, y: 64 },
-        { name: "North Crest", x: 64, y: 28 },
-        { name: "South Crest", x: 64, y: 100 },
+        { name: "West Bank", x: 32, y: 97 },
+        { name: "Central Ford", x: 64, y: 97 },
+        { name: "East Bank", x: 96, y: 97 },
       ]
     : [
-        { name: "West Ford", x: 64, y: 128 },
-        { name: "Central Crossroads", x: 128, y: 128 },
-        { name: "East Ford", x: 192, y: 128 },
-        { name: "North Overlook", x: 128, y: 64 },
-        { name: "South Overlook", x: 128, y: 192 },
+        { name: "West Ford", x: 64, y: 97 },
+        { name: "Central Crossroads", x: 129, y: 97 },
+        { name: "East Road", x: 200, y: 97 },
+        { name: "North Road", x: 129, y: 192 },
+        { name: "South Road", x: 129, y: 32 },
       ];
 
-  const redOffsets: Array<[number, number]> =
-    arch === "twin_ridge_assault"
-      ? [
-          [8, mid],
-          [8, mid - 6],
-          [8, mid + 6],
-          [6, mid - 3],
-          [6, mid + 3],
-          [4, mid],
-        ]
-      : isCompact
-        ? [
-            [8, mid - 2],
-            [8, mid + 2],
-          ]
-        : [
-            [8, mid],
-            [8, mid - 4],
-            [8, mid + 4],
-            [6, mid],
-          ];
+  const redOffsets: Array<[number, number]> = isCompact
+    ? [
+        [6, 97],
+        [4, 97],
+      ]
+    : [
+        [6, 97],
+        [6, 95],
+        [6, 99],
+        [6, 93],
+      ];
+  if (arch === "twin_ridge_assault") redOffsets.push([6, 101], [4, 94]);
 
   const tanks: Array<Record<string, unknown>> = [];
-  for (let i = 0; i < redOffsets.length; i++) {
-    const [rx, ry] = redOffsets[i]!;
-    tanks.push({
-      id: `red_${i + 1}`,
-      name: `Red Tank ${i + 1}`,
-      team: "red",
-      x: rx,
-      y: ry,
-      heading_mdeg: 90000,
-      unit: unitId,
-    });
-  }
-  for (let i = 0; i < redOffsets.length; i++) {
-    const [rx, ry] = redOffsets[i]!;
-    tanks.push({
-      id: `blue_${i + 1}`,
-      name: `Blue Tank ${i + 1}`,
-      team: "blue",
-      x: cols - rx,
-      y: ry,
-      heading_mdeg: 270000,
-      unit: unitId,
+  for (const team of ["red", "blue"] as const) {
+    redOffsets.forEach(([rx, ry], i) => {
+      tanks.push({
+        id: `${team}_${i + 1}`,
+        name: `${team === "red" ? "Red" : "Blue"} Tank ${i + 1}`,
+        team,
+        x: team === "red" ? rx : cols - 1 - rx,
+        y: ry,
+        heading_mdeg: team === "red" ? 90000 : 270000,
+        unit: unitId,
+      });
     });
   }
 
@@ -1916,9 +1899,11 @@ export function buildNewArenaDraft(opts: {
         kind: "arena",
         def: {
           label,
-          pack: `tacsim.${slug}`,
-          region: `region.${slug}`,
-          tiles: ["field.q0_0", "field.q1_0", "field.q0_1", "field.q1_1"],
+          pack: "tacsim.proving_ground",
+          region: "region.proving_ground",
+          tiles: isCompact
+            ? ["field.q0_0"]
+            : ["field.q0_0", "field.q1_0", "field.q0_1", "field.q1_1"],
           origin_m: [20000, 20000],
           cols,
           rows,
@@ -1935,13 +1920,13 @@ export function buildNewArenaDraft(opts: {
           modes: [
             {
               mode: "hold",
-              spot: "Central Crossroads",
+              spot: isCompact ? "Central Ford" : "Central Crossroads",
               radius_cells: radiusCells,
               hold_ms: holdSeconds * 1000,
             },
           ],
           tanks,
-          note: `Created via Content Studio Arena Wizard (${arch}, ${cols}x${rows}, ${redOffsets.length}v${redOffsets.length}).`,
+          note: `Created via Content Studio Arena Wizard on the Proving Ground (${arch}, ${cols}x${rows}, ${redOffsets.length}v${redOffsets.length}).`,
         } as JsonValue,
       },
     },
@@ -1965,6 +1950,9 @@ export function buildNewArenaDraft(opts: {
  * valid carrier ramp reach, monotonically escalating director threat gates, heavy-wave
  * cooldown respite, and bounded resolve scoring Grade A 100% across all Encounter
  * auditors, campaign curve checks, and pre-stage workspace gates.
+ *
+ * The server refuses this file, so no client offers it (`UNOFFERED_WIZARDS`): the engine reads
+ * one raider table, `field/raiders.json`, and the parties belong in it.
  */
 export function buildNewEncounterDraft(opts: {
   slug: string;
@@ -2496,7 +2484,8 @@ export function buildNewCastPackDraft(opts: {
       version: 1,
       kind: "campaign_seed",
       digest: "0".repeat(64),
-      requires: [{ id: stationPackId, version: 1 }],
+      // The server fills in the station that the cast stands in, at its live version.
+      requires: [],
     },
     entries,
   };
@@ -2542,7 +2531,9 @@ export function buildNewRegionBiomeDraft(opts: {
   const body = opts.body?.trim() || defaultBody;
   const groundResolutionCm =
     opts.groundResolutionCm !== undefined && Number.isFinite(opts.groundResolutionCm)
-      ? Math.max(50, Math.min(10000, Math.round(opts.groundResolutionCm)))
+      ? GROUND_RESOLUTIONS_CM.reduce((best, r) =>
+          Math.abs(r - opts.groundResolutionCm!) < Math.abs(best - opts.groundResolutionCm!) ? r : best,
+        )
       : 1000;
 
   const packId = `region.${slug}`;
@@ -2570,7 +2561,7 @@ export function buildNewRegionBiomeDraft(opts: {
   const background = isOrbital
     ? {
         surface: "rock",
-        mix: ["carbonaceous_chondrite", "iron_nickel"],
+        mix: [["regolith", 20], ["rubble", 15]],
         relief_cm: 90,
         relief_period_cm: 1000,
         seed: 2352,
@@ -2578,14 +2569,14 @@ export function buildNewRegionBiomeDraft(opts: {
     : isIce
       ? {
           surface: "ice",
-          mix: ["frost_crust", "fractured_ridge"],
+          mix: [["rock", 15], ["rubble", 10]],
           relief_cm: 240,
           relief_period_cm: 1500,
           seed: 2353,
         }
       : {
           surface: "regolith",
-          mix: ["basalt_scree", "impact_dust"],
+          mix: [["rock", 25], ["rubble", 10]],
           relief_cm: 180,
           relief_period_cm: 1200,
           seed: 2351,
@@ -2708,7 +2699,7 @@ export function buildNewRegionBiomeDraft(opts: {
     manifest: {
       id: packId,
       version: 1,
-      kind: "atlas_region",
+      kind: "region",
       digest: "0".repeat(64),
       requires: [],
     },
@@ -2750,7 +2741,7 @@ export function buildNewMindDoctrineDraft(opts: {
       ? opts.archetype
       : "skirmish_picket";
 
-  const packId = `tacsim.mind.${slug}`;
+  // The studio checks a draft by its id alone, so each file's id is its repository path.
   const manifestPath = `minds/house/${slug}.manifest.json`;
   const envelopePath = `minds/house/${slug}.envelope.json`;
   const scriptPath = `minds/house/${slug}.rhai`;
@@ -2765,7 +2756,8 @@ export function buildNewMindDoctrineDraft(opts: {
   let functions: string[];
   let memoryKeys: string[];
   let profiles: Array<{ name: string; behavior: string }>;
-  let envelopeDoc: JsonValue;
+  let presets: Record<string, JsonValue>;
+  let schema: JsonValue;
 
   if (arch === "command_overwatch") {
     functions = ["select_contact", "execute_fire", "think"];
@@ -2813,84 +2805,80 @@ export function buildNewMindDoctrineDraft(opts: {
       "    hold();",
       "}",
     ].join("\n");
-    envelopeDoc = {
-      declared_class: "III",
-      mind_abi: CANONICAL_MIND_ABI,
-      presets: {
-        Command: { burst_cap: 2, engage_range_m: 1000, stand_off_m: 500, use_emcon: true },
-        Overwatch: { burst_cap: 2, engage_range_m: 1400, stand_off_m: 700, use_emcon: true },
-        Reserve: { burst_cap: 1, engage_range_m: 700, stand_off_m: 800, use_emcon: true },
-        Suppress: { burst_cap: 4, engage_range_m: 1100, stand_off_m: 400, use_emcon: false },
-      },
-      schema: {
-        sections: [
-          {
-            fields: [
-              {
-                id: "engage_range_m",
-                label: "Engagement Range",
-                widget: {
-                  default: 1000,
-                  help: "Maximum target distance to initiate lock and fire.",
-                  kind: "slider",
-                  max: 1600,
-                  min: 300,
-                  scale: 1,
-                  step: 50,
-                  unit: "m",
-                },
+    presets = {
+      Command: { burst_cap: 2, engage_range_m: 1000, stand_off_m: 500, use_emcon: true },
+      Overwatch: { burst_cap: 2, engage_range_m: 1400, stand_off_m: 700, use_emcon: true },
+      Reserve: { burst_cap: 1, engage_range_m: 700, stand_off_m: 800, use_emcon: true },
+      Suppress: { burst_cap: 4, engage_range_m: 1100, stand_off_m: 400, use_emcon: false },
+    };
+    schema = {
+      sections: [
+        {
+          fields: [
+            {
+              id: "engage_range_m",
+              label: "Engagement Range",
+              widget: {
+                default: 1000,
+                help: "Maximum target distance to initiate lock and fire.",
+                kind: "slider",
+                max: 1600,
+                min: 300,
+                scale: 1,
+                step: 50,
+                unit: "m",
               },
-              {
-                id: "stand_off_m",
-                label: "Stand-Off Distance",
-                widget: {
-                  default: 500,
-                  help: "Desired maneuvering distance from locked contact.",
-                  kind: "slider",
-                  max: 900,
-                  min: 150,
-                  scale: 1,
-                  step: 50,
-                  unit: "m",
-                },
+            },
+            {
+              id: "stand_off_m",
+              label: "Stand-Off Distance",
+              widget: {
+                default: 500,
+                help: "Desired maneuvering distance from locked contact.",
+                kind: "slider",
+                max: 900,
+                min: 150,
+                scale: 1,
+                step: 50,
+                unit: "m",
               },
-            ],
-            id: "helm",
-            label: "Positioning & Range",
-            station: "helm",
-          },
-          {
-            fields: [
-              {
-                id: "burst_cap",
-                label: "Salvo Burst Cap",
-                widget: {
-                  default: 2,
-                  help: "Maximum rounds fired per thermal cycle.",
-                  kind: "slider",
-                  max: 4,
-                  min: 1,
-                  scale: 1,
-                  step: 1,
-                  unit: "rds",
-                },
+            },
+          ],
+          id: "helm",
+          label: "Positioning & Range",
+          station: "helm",
+        },
+        {
+          fields: [
+            {
+              id: "burst_cap",
+              label: "Salvo Burst Cap",
+              widget: {
+                default: 2,
+                help: "Maximum rounds fired per thermal cycle.",
+                kind: "slider",
+                max: 4,
+                min: 1,
+                scale: 1,
+                step: 1,
+                unit: "rds",
               },
-              {
-                id: "use_emcon",
-                label: "Stealth Emission Control",
-                widget: {
-                  default: true,
-                  help: "Suppress active emissions during engagement.",
-                  kind: "toggle",
-                },
+            },
+            {
+              id: "use_emcon",
+              label: "Stealth Emission Control",
+              widget: {
+                default: true,
+                help: "Suppress active emissions during engagement.",
+                kind: "toggle",
               },
-            ],
-            id: "weapons",
-            label: "Fire Control & Sensors",
-            station: "weapons",
-          },
-        ],
-      },
+            },
+          ],
+          id: "weapons",
+          label: "Fire Control & Sensors",
+          station: "weapons",
+        },
+      ],
     };
   } else if (arch === "armored_vanguard") {
     functions = ["engage_foe", "think"];
@@ -2926,74 +2914,70 @@ export function buildNewMindDoctrineDraft(opts: {
       "    hold();",
       "}",
     ].join("\n");
-    envelopeDoc = {
-      declared_class: "II",
-      mind_abi: CANONICAL_MIND_ABI,
-      presets: {
-        Assault: { burst_cap: 3, engage_range_m: 900, stand_off_m: 200 },
-        Guard: { burst_cap: 1, engage_range_m: 600, stand_off_m: 450 },
-        Vanguard: { burst_cap: 2, engage_range_m: 750, stand_off_m: 300 },
-      },
-      schema: {
-        sections: [
-          {
-            fields: [
-              {
-                id: "engage_range_m",
-                label: "Engagement Range",
-                widget: {
-                  default: 750,
-                  help: "Maximum hostile distance to initiate engagement.",
-                  kind: "slider",
-                  max: 1200,
-                  min: 200,
-                  scale: 1,
-                  step: 50,
-                  unit: "m",
-                },
+    presets = {
+      Assault: { burst_cap: 3, engage_range_m: 900, stand_off_m: 200 },
+      Guard: { burst_cap: 1, engage_range_m: 600, stand_off_m: 450 },
+      Vanguard: { burst_cap: 2, engage_range_m: 750, stand_off_m: 300 },
+    };
+    schema = {
+      sections: [
+        {
+          fields: [
+            {
+              id: "engage_range_m",
+              label: "Engagement Range",
+              widget: {
+                default: 750,
+                help: "Maximum hostile distance to initiate engagement.",
+                kind: "slider",
+                max: 1200,
+                min: 200,
+                scale: 1,
+                step: 50,
+                unit: "m",
               },
-              {
-                id: "stand_off_m",
-                label: "Stand-Off Distance",
-                widget: {
-                  default: 300,
-                  help: "Preferred fighting separation from hostile hull.",
-                  kind: "slider",
-                  max: 700,
-                  min: 100,
-                  scale: 1,
-                  step: 50,
-                  unit: "m",
-                },
+            },
+            {
+              id: "stand_off_m",
+              label: "Stand-Off Distance",
+              widget: {
+                default: 300,
+                help: "Preferred fighting separation from hostile hull.",
+                kind: "slider",
+                max: 700,
+                min: 100,
+                scale: 1,
+                step: 50,
+                unit: "m",
               },
-            ],
-            id: "helm",
-            label: "Positioning & Range",
-            station: "helm",
-          },
-          {
-            fields: [
-              {
-                id: "burst_cap",
-                label: "Salvo Burst Cap",
-                widget: {
-                  default: 2,
-                  help: "Maximum rounds fired per volley.",
-                  kind: "slider",
-                  max: 3,
-                  min: 1,
-                  scale: 1,
-                  step: 1,
-                  unit: "rds",
-                },
+            },
+          ],
+          id: "helm",
+          label: "Positioning & Range",
+          station: "helm",
+        },
+        {
+          fields: [
+            {
+              id: "burst_cap",
+              label: "Salvo Burst Cap",
+              widget: {
+                default: 2,
+                help: "Maximum rounds fired per volley.",
+                kind: "slider",
+                max: 3,
+                min: 1,
+                scale: 1,
+                step: 1,
+                unit: "rds",
               },
-            ],
-            id: "weapons",
-            label: "Fire Control",
-            station: "weapons",
-          },
-        ],
-      },
+            },
+          ],
+          id: "weapons",
+          label: "Fire Control",
+          station: "weapons",
+        },
+      ],
     };
   } else {
     functions = ["pick_target", "think"];
@@ -3028,55 +3012,63 @@ export function buildNewMindDoctrineDraft(opts: {
       "    hold();",
       "}",
     ].join("\n");
-    envelopeDoc = {
-      declared_class: "I",
-      mind_abi: CANONICAL_MIND_ABI,
-      presets: {
-        Picket: { engage_range_m: 600, stand_off_m: 350 },
-        Screen: { engage_range_m: 800, stand_off_m: 450 },
-      },
-      schema: {
-        sections: [
-          {
-            fields: [
-              {
-                id: "engage_range_m",
-                label: "Engagement Range",
-                widget: {
-                  default: 600,
-                  help: "Maximum hostile distance to lock and engage.",
-                  kind: "slider",
-                  max: 1000,
-                  min: 200,
-                  scale: 1,
-                  step: 50,
-                  unit: "m",
-                },
+    presets = {
+      Picket: { engage_range_m: 600, stand_off_m: 350 },
+      Screen: { engage_range_m: 800, stand_off_m: 450 },
+    };
+    schema = {
+      sections: [
+        {
+          fields: [
+            {
+              id: "engage_range_m",
+              label: "Engagement Range",
+              widget: {
+                default: 600,
+                help: "Maximum hostile distance to lock and engage.",
+                kind: "slider",
+                max: 1000,
+                min: 200,
+                scale: 1,
+                step: 50,
+                unit: "m",
               },
-              {
-                id: "stand_off_m",
-                label: "Stand-Off Distance",
-                widget: {
-                  default: 350,
-                  help: "Desired maneuvering separation from locked target.",
-                  kind: "slider",
-                  max: 600,
-                  min: 100,
-                  scale: 1,
-                  step: 50,
-                  unit: "m",
-                },
+            },
+            {
+              id: "stand_off_m",
+              label: "Stand-Off Distance",
+              widget: {
+                default: 350,
+                help: "Desired maneuvering separation from locked target.",
+                kind: "slider",
+                max: 600,
+                min: 100,
+                scale: 1,
+                step: 50,
+                unit: "m",
               },
-            ],
-            id: "helm",
-            label: "Positioning & Range",
-            station: "helm",
-          },
-        ],
-      },
+            },
+          ],
+          id: "helm",
+          label: "Positioning & Range",
+          station: "helm",
+        },
+      ],
     };
   }
 
+  // The runtime envelope refuses an unknown or a missing field; the keys are in the server's order.
+  const envelopeDoc: JsonValue = {
+    declared_class: declaredClass,
+    mind_abi: CANONICAL_MIND_ABI,
+    presets,
+    profiles: presets,
+    rules: {},
+    schema,
+  };
+
+  // The manifest pins the bytes of the exported file, which ends in a newline.
+  scriptSource += "\n";
   const sourceBytes = new TextEncoder().encode(scriptSource).length;
   const sourceSha256 = sha256HexUtf8(scriptSource);
   const envelopeCanonicalText = JSON.stringify(envelopeDoc, null, 2) + "\n";
@@ -3085,7 +3077,7 @@ export function buildNewMindDoctrineDraft(opts: {
   const manifestDoc: JsonValue = {
     name: label,
     content_id: contentId,
-    content_version: 1,
+    content_version: 3,
     status: "unfiled_combat_content",
     declared_class: declaredClass,
     ops_ceiling: opsCeiling,
@@ -3108,29 +3100,29 @@ export function buildNewMindDoctrineDraft(opts: {
 
   return {
     primary: {
-      id: packId,
+      id: manifestPath,
       repoPath: manifestPath,
       tab: "components",
       doc: manifestDoc,
-      registrationSnippet: newPackRegistrationSnippet(packId, manifestPath),
+      registrationSnippet: newPackRegistrationSnippet(manifestPath, manifestPath),
     },
     companions: [
       {
-        id: `${packId}.envelope`,
+        id: envelopePath,
         repoPath: envelopePath,
         tab: "components",
         doc: envelopeDoc,
-        registrationSnippet: newPackRegistrationSnippet(`${packId}.envelope`, envelopePath),
+        registrationSnippet: newPackRegistrationSnippet(envelopePath, envelopePath),
       },
       {
-        id: `${packId}.script`,
+        id: scriptPath,
         repoPath: scriptPath,
         tab: "components",
         doc: scriptDoc,
-        registrationSnippet: newPackRegistrationSnippet(`${packId}.script`, scriptPath),
+        registrationSnippet: newPackRegistrationSnippet(scriptPath, scriptPath),
       },
     ],
-    summary: `Generated ${arch} mind doctrine triad ${label} (Class ${declaredClass}, ${opsCeiling} ops, ${profiles.length} presets, 3 files).`,
+    summary: `Generated ${arch} mind doctrine triad ${label} (Class ${declaredClass}, ${opsCeiling} ops, ${profiles.length} presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.`,
   };
 }
 
@@ -3139,14 +3131,16 @@ export interface WizardDraftQualityPreview {
   auditedCount: number;
   rollup: WorkspaceQualityRollupReport;
   crossPack: WorkspaceCrossPackAuditReport;
-  readyToStage: boolean;
+  /** This client's own audits found no error. Only the server's Check says a pack is ready. */
+  clientAuditsClean: boolean;
   summary: string;
 }
 
 /**
  * Evaluate a generated wizard draft bundle (primary + companions) against the
  * 31-domain Workspace Quality Rollup and Cross-Pack Staged Reference Auditor
- * before staging it into the workspace.
+ * before staging it into the workspace. The result is advice: these audits run in the client and
+ * know less than the server's Check, which alone says whether a pack is ready.
  */
 export function previewWizardDraftQuality(
   result: WizardResult,
@@ -3160,13 +3154,13 @@ export function previewWizardDraftQuality(
   }));
   const rollup = analyzeWorkspaceQualityRollup(previewFiles, catalog ?? null);
   const crossPack = auditWorkspaceCrossPackRefs(previewFiles, catalog ?? null);
-  const readyToStage = rollup.totalErrors === 0 && crossPack.brokenLinksCount === 0;
+  const clientAuditsClean = rollup.totalErrors === 0 && crossPack.brokenLinksCount === 0;
   return {
     fileCount: previewFiles.length,
     auditedCount: rollup.auditedFiles,
     rollup,
     crossPack,
-    readyToStage,
-    summary: `Quality ${rollup.overallGrade} ${rollup.overallScore}% (${rollup.auditedFiles}/${previewFiles.length} audited, ${rollup.totalErrors} err, ${rollup.totalWarnings} warn) · Refs ${crossPack.grade} ${crossPack.consistencyScore}%`,
+    clientAuditsClean,
+    summary: `Advice only, not checked by the server: Quality ${rollup.overallGrade} ${rollup.overallScore}% (${rollup.auditedFiles}/${previewFiles.length} audited, ${rollup.totalErrors} err, ${rollup.totalWarnings} warn) · Refs ${crossPack.grade} ${crossPack.consistencyScore}%`,
   };
 }

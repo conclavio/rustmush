@@ -38,6 +38,7 @@
     formatStagedFileContent,
     fullRepoPath,
     historicalVersionOf,
+    textApartFromSigning,
     type PreflightFileReport,
     type StagedWorkspaceFile,
   } from "$lib/content/workspace-pr";
@@ -302,9 +303,15 @@
     summary: string,
   ): boolean {
     if (refuseOverRawDraft(updates.map((u) => u.id))) return false;
+    const files: BatchStep["files"] = [];
     for (const u of updates) {
       const existing = workspace.get(u.id);
       if (!existing) continue;
+      files.push({
+        id: u.id,
+        before: JSON.stringify(existing.currentDoc),
+        after: JSON.stringify(u.nextDoc),
+      });
       workspace.stageEdit(
         existing.id,
         existing.repoPath,
@@ -312,14 +319,66 @@
         u.nextDoc,
         existing.latchedVersion,
       );
-      if (u.id === selectedPackId) {
-        documentJson = JSON.parse(JSON.stringify(u.nextDoc)) as JsonValue;
-        rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
+    }
+    if (files.length > 0) {
+      batchSteps.push({ files });
+      // The open document gets a step also when the batch did not touch it: Undo goes back in order.
+      if (documentJson !== null) history.record(documentJson, true);
+      const open = updates.find((u) => u.id === selectedPackId && workspace.get(u.id));
+      if (open) {
+        documentJson = JSON.parse(JSON.stringify(open.nextDoc)) as JsonValue;
+        rawEditorText = `${JSON.stringify(open.nextDoc, null, 2)}\n`;
       }
     }
     syncWorkspaceSnapshot();
+    syncHistoryFlags();
     statusMessage = `Batch rebalance staged: ${summary}`;
     return true;
+  }
+
+  /** The last batch edit, unless the open document has newer edits: Undo takes those back first. */
+  function nextBatch(): BatchStep | null {
+    return history.atBatch || !history.canUndo ? (batchSteps.at(-1) ?? null) : null;
+  }
+
+  /** The packs of a batch edit that something other than a check has changed since. */
+  function changedSinceBatch(step: BatchStep): string[] {
+    return step.files
+      .filter((f) => {
+        const now = workspace.get(f.id)?.currentDoc;
+        return now === undefined || textApartFromSigning(now) !== textApartFromSigning(JSON.parse(f.after));
+      })
+      .map((f) => f.id);
+  }
+
+  /** Forget the last batch edit together with its step in the history. */
+  function dropBatchStep(): void {
+    batchSteps.pop();
+    if (!history.atBatch) return;
+    history.undo(documentJson);
+    history.dropRedo();
+  }
+
+  /** Take a batch edit back in all of its packs: half of a rename would break the references. */
+  function undoBatch(step: BatchStep): void {
+    if (refuseOverRawDraft(step.files.map((f) => f.id))) return;
+    dropBatchStep();
+    for (const f of step.files) {
+      const existing = workspace.get(f.id);
+      if (!existing) continue;
+      const before = JSON.parse(f.before) as JsonValue;
+      workspace.stageEdit(f.id, existing.repoPath, existing.baselineDoc, before, existing.latchedVersion);
+      if (f.id === selectedPackId) {
+        history.dropRedo();
+        documentJson = before;
+        rawEditorText = JSON.stringify(before, null, 2);
+        computedDigest = null;
+      }
+    }
+    syncWorkspaceSnapshot();
+    syncHistoryFlags();
+    statusMessage = `Took back the batch edit in ${step.files.length} pack(s).`;
+    errorMessage = "";
   }
 
   function submitCloneActive(): void {
@@ -366,6 +425,9 @@
   }
 
   const history = new DocumentHistory<JsonValue>();
+  /** One batch edit, with the text of each pack before and after it. */
+  type BatchStep = { files: Array<{ id: string; before: string; after: string }> };
+  let batchSteps: BatchStep[] = [];
   let canUndo = $state<boolean>(false);
   let canRedo = $state<boolean>(false);
 
@@ -552,8 +614,7 @@
     documentJson = res.primary.doc;
     rawEditorText = JSON.stringify(res.primary.doc, null, 2);
     history.clear();
-    canUndo = false;
-    canRedo = false;
+    syncHistoryFlags();
     showWizard = false;
     statusMessage = res.summary;
     errorMessage = "";
@@ -909,7 +970,8 @@
   }
 
   function syncHistoryFlags(): void {
-    canUndo = history.canUndo;
+    const step = nextBatch();
+    canUndo = history.canUndo || (step !== null && changedSinceBatch(step).length === 0);
     canRedo = history.canRedo;
   }
 
@@ -982,6 +1044,25 @@
       rawEditorText = JSON.stringify(documentJson, null, 2);
       errorMessage = "";
       syncWorkspaceSnapshot();
+      return;
+    }
+    const batch = nextBatch();
+    const changed = batch ? changedSinceBatch(batch) : [];
+    if (batch && changed.length === 0) {
+      undoBatch(batch);
+      return;
+    }
+    if (batch && history.atBatch) {
+      if (batch.files.some((f) => f.id === selectedPackId)) {
+        errorMessage = `Undo cannot take the batch edit back: ${changed.join(", ")} changed after it, and the other packs of the batch must go back together with it.`;
+        return;
+      }
+      // The batch did not touch the open document, whose own older edits can still go back.
+      // The step before it can be another batch, so Undo starts over.
+      dropBatchStep();
+      statusMessage = `Left the last batch edit in place: ${changed.join(", ")} changed after it.`;
+      syncHistoryFlags();
+      undoEdit();
       return;
     }
     const prev = history.undo(documentJson);
@@ -1707,6 +1788,7 @@
           companionRevisionOf={(id) => workspace.revisionOf(id)}
           companionRefusal={rawDraftRefusal}
           onCompanionPublished={applyCompanionPublish}
+          onOpenPack={openPackInEditor}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
         />
@@ -1731,6 +1813,7 @@
           onCheckAll={checkAllStaged}
           onSelectFile={openPackInEditor}
           onRevertFile={revertStagedFile}
+          refusePrune={refuseOverRawDraft}
           onRevertAll={revertAllStagedFiles}
           onToggleHistorical={(id, preserve) => {
             workspace.setPreserveHistorical(id, preserve);

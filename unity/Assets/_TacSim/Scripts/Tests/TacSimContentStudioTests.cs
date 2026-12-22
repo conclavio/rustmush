@@ -995,14 +995,11 @@ namespace TacSim.Tests
             const string station = "neighborhood.ceres_freeport";
             const string cast = "tacsim.cast.ceres_freeport";
             const string lane = "tacsim.lane.ceres_phobos";
-            var goods = new[] { new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 20 } };
-            bool run(TacSimContentStudioModal modal) => modal.CreateStorefrontBundleFromWizard(
-                "ceres_freeport", "ceres_port", "room.c10", "new_factor", "New Factor", "Clerk", 50000, "company", goods);
 
             WithOpenCrew((modal, ws) =>
             {
                 ReadsSent(ws);
-                Assert.IsFalse(run(modal));
+                Assert.IsFalse(RunStorefrontWizard(modal));
                 var reads = ReadsSent(ws);
                 Assert.AreEqual(6, reads.Count);
                 // The cast was published live and never merged, so the catalog does not list it.
@@ -1023,7 +1020,7 @@ namespace TacSim.Tests
             WithOpenCrew((modal, ws) =>
             {
                 ReadsSent(ws);
-                Assert.IsFalse(run(modal));
+                Assert.IsFalse(RunStorefrontWizard(modal));
                 var reads = ReadsSent(ws);
                 Reply(ws, reads[cast], @"{""status"":""error"",""code"":""too_large"",""message"":""Too large.""}");
                 Assert.That(modal.ErrorMessage, Does.Contain("could not be read (Too large.)"));
@@ -1031,9 +1028,98 @@ namespace TacSim.Tests
                     if (read.Key != cast) Reply(ws, read.Value, NotFoundReply);
                 Assert.AreEqual(0, modal.Workspace.Count);
 
-                Assert.IsFalse(run(modal));
+                Assert.IsFalse(RunStorefrontWizard(modal));
                 modal.PruneExpiredPending(Time.realtimeSinceStartup + 999f);
                 Assert.That(modal.ErrorMessage, Does.Contain("no answer from the server"));
+            });
+        }
+
+        [Test]
+        public void B050_TheStorefrontWizardReadsAPackThatIsNoLongerOpenOrStaged()
+        {
+            const string cast = "tacsim.cast.ceres_freeport";
+            const string other = "tacsim.crew.other";
+            foreach (bool wasStaged in new[] { false, true })
+            {
+                WithOpenCrew((modal, ws) =>
+                {
+                    Reply(ws, modal.RequestRead(cast), DocumentReply(cast, CrewJson("Live"), "cast/ceres_freeport.json"));
+                    if (wasStaged) Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Edited")));
+                    ulong opened = modal.RequestRead(other);
+                    ReadsSent(ws);
+                    Assert.IsFalse(RunStorefrontWizard(modal));
+                    var reads = ReadsSent(ws);
+                    Assert.AreEqual(4, reads.Count, "The cast is at hand, so it is not read.");
+                    if (wasStaged) modal.ClearWorkspace();
+                    Reply(ws, opened, DocumentReply(other, CrewJson("Other"), "crew/other.json"));
+                    Assert.AreEqual(other, modal.SelectedDocumentId);
+                    ReadsSent(ws);
+                    foreach (var read in reads) Reply(ws, read.Value, NotFoundReply);
+
+                    Assert.AreEqual(0, modal.Workspace.Count, "No new cast may be started over the real one.");
+                    reads = ReadsSent(ws);
+                    CollectionAssert.AreEquivalent(new[] { cast, "repository/" + cast }, reads.Keys);
+                    Reply(ws, reads[cast], DocumentReply(cast, CrewJson("Live"), "cast/ceres_freeport.json"));
+                    Reply(ws, reads["repository/" + cast], NotFoundReply);
+                    Assert.AreEqual(3, modal.Workspace.Count, modal.ErrorMessage);
+                    var staged = modal.Workspace.Get(cast);
+                    Assert.AreEqual("Live", staged.CurrentDoc["entries"]["npc.kessler"]["def"].Str("name"));
+                    Assert.That(staged.BaselinePrettyJson, Does.Contain("Live"));
+                    Assert.AreEqual(2, staged.LatchedVersion);
+                });
+            }
+        }
+
+        [Test]
+        public void B050_ASecondStorefrontWizardWaitsForTheReadsOfTheFirst()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                ReadsSent(ws);
+                Assert.IsFalse(RunStorefrontWizard(modal));
+                var reads = ReadsSent(ws);
+                Assert.IsFalse(RunStorefrontWizard(modal));
+                Assert.That(modal.ErrorMessage, Does.Contain("still being read"));
+                Assert.AreEqual(0, ReadsSent(ws).Count);
+                foreach (var read in reads) Reply(ws, read.Value, NotFoundReply);
+                var lane = modal.Workspace.Get("tacsim.lane.ceres_phobos").CurrentDoc;
+                Assert.AreEqual(1, lane["entries"]["ceres_port"]["def"]["vendors"].AsArray().Count);
+                Assert.AreEqual(string.Empty, modal.ErrorMessage);
+
+                // A load that failed holds nothing up, also while its other answers are still to come.
+                modal.ClearWorkspace();
+                Reply(ws, modal.RequestRead(CrewPack), DocumentReply(CrewPack, CrewJson("Kessler")));
+                ReadsSent(ws);
+                Assert.IsFalse(RunStorefrontWizard(modal));
+                Reply(ws, ReadsSent(ws)["tacsim.lane.ceres_phobos"], @"{""status"":""error"",""code"":""too_large"",""message"":""Too large.""}");
+                Assert.IsFalse(RunStorefrontWizard(modal));
+                Assert.Greater(ReadsSent(ws).Count, 0, modal.ErrorMessage);
+            });
+        }
+
+        private static bool RunStorefrontWizard(TacSimContentStudioModal modal) => modal.CreateStorefrontBundleFromWizard(
+            "ceres_freeport", "ceres_port", "room.c10", "new_factor", "New Factor", "Clerk", 50000, "company",
+            new[] { new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 20 } });
+
+        [Test]
+        public void ASlowContentAssistDraftIsStillApplied()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                ReadsSent(ws);
+                modal.PruneExpiredPending(Time.realtimeSinceStartup + 999f);
+                modal.SelectEntry("npc.kessler");
+                ulong assist = modal.RequestAssist("npc", "full", "b", JsonNode.NewObject());
+                modal.RequestCheck(true);
+                // One model call of 60 s and its repair. The check is given up long before.
+                modal.PruneExpiredPending(Time.realtimeSinceStartup + 120f);
+                Assert.AreEqual(1, modal.PendingRequestCount);
+                Reply(ws, assist, @"{""status"":""assisted"",""model"":""m"",""prompt_hash"":""0011223344"",""patch"":{""name"":""Drafted""}}");
+                Assert.AreEqual("Drafted", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"), modal.ErrorMessage);
+
+                modal.RequestAssist("npc", "full", "b", JsonNode.NewObject());
+                modal.PruneExpiredPending(Time.realtimeSinceStartup + 999f);
+                Assert.That(modal.ErrorMessage, Does.Contain("No answer from the server: Assist"));
             });
         }
 

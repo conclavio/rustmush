@@ -2906,19 +2906,31 @@ fn log_for(
     actor: ObjId,
     open: crate::surface::excursion::ExcursionId,
 ) -> Vec<Value> {
-    if rec.operator != Some(actor) || rec.excursion != Some(open) {
+    if rec.operator != Some(actor) {
         return Vec::new();
     }
-    let lines: Vec<&crate::surface::excursion::TvLogLine> = rec
-        .log
-        .iter()
-        .filter(|line| line.at_ic >= open.launch_ic)
-        .collect();
+    let lines = excursion_log(rec, open);
     let skip = lines.len().saturating_sub(MAP_LOG_LINES);
     lines
         .into_iter()
         .skip(skip)
         .map(|line| json!({ "at_ic": line.at_ic, "text": line.text }))
+        .collect()
+}
+
+/// **The log lines written on the excursion `open`**, oldest first: none when the projection is
+/// another excursion's, and none stamped before the launch. Who may read them is the caller's to
+/// ask; the `port.operations` feed reads the log by this rule too.
+pub(crate) fn excursion_log(
+    rec: &crate::surface::excursion::TvRec,
+    open: crate::surface::excursion::ExcursionId,
+) -> Vec<&crate::surface::excursion::TvLogLine> {
+    if rec.excursion != Some(open) {
+        return Vec::new();
+    }
+    rec.log
+        .iter()
+        .filter(|line| line.at_ic >= open.launch_ic)
         .collect()
 }
 

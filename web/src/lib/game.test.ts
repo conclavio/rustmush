@@ -20,6 +20,7 @@ import { cockpitView, cockpitViewLines, composeWindow, NOTICE_SENTENCE_TAG } fro
 import { GameApp, type ComposerHandle } from "./game.svelte";
 import type { Envelope, OutputEvent, Query, ViewEnvelope } from "./proto";
 import { MAP_ASK_MS } from "./stores/cockpit.svelte";
+import { GUIDED_TOUR_KEYS } from "./stores/quests.svelte";
 import { LIVE_STALE_MS, REPLAY_ASK_MS } from "./stores/replay.svelte";
 import { UNIT_RESYNC_MS } from "./stores/unit.svelte";
 import { CLOSE_TOKEN_COOLOFF, type WebSocketLike } from "./ws";
@@ -3578,7 +3579,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(buyEntry?.label).toContain("Buy Cargo (+market/list)");
     expect(buyEntry?.detail).toContain("[CHECK BEFORE UNDOCK]");
 
-    // 2. Step 3 with 5t metals loaded -> Plan Stickney Yards (+ship/plan stickney) + [PRE-FLIGHT OK]
+    // 2. Step 3 with 5t metals loaded -> Plan Stickney Yards (+ship/plan stickney) + [RUN +SHIP/PLAN]
     ownStowage.cargoKg = 5000;
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     app.paletteQuery("/next");
@@ -3586,7 +3587,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+ship/plan stickney",
     );
     expect(sailEntry?.label).toContain("Plan Stickney Yards");
-    expect(sailEntry?.detail).toContain("[PRE-FLIGHT OK]");
+    expect(sailEntry?.detail).toContain("[RUN +SHIP/PLAN]");
 
     // 3. Step 6 post-mine with 0t ore in ship hold -> blocks premature Return with [RECOVER RIG FIRST] (+tv/1 recover go)
     ownStowage.cargoKg = 0;
@@ -3694,13 +3695,34 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/quest");
     const routeEntry = app.paletteEntries.find((e) => e.questAction?.kind === "route");
     expect(routeEntry?.label).toContain("[Step 3/7]");
-    expect(routeEntry?.detail).toContain("[PRE-FLIGHT OK]");
+    expect(routeEntry?.detail).toContain("[RUN +SHIP/PLAN]");
     const nextPlanEntry = app.paletteEntries.find(
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+ship/plan stickney",
     );
     expect(nextPlanEntry?.label).toContain("Next: Plan Stickney Yards [Step 3/7]");
-    expect(nextPlanEntry?.detail).toContain("[PRE-FLIGHT OK]");
-    expect(nextPlanEntry?.questTone).toBe("ready");
+    expect(nextPlanEntry?.detail).toContain("[RUN +SHIP/PLAN]");
+    expect(nextPlanEntry?.questTone).toBe("quest");
+  });
+
+  it("sends a stocked ship to +ship/plan for the next guided port, and never marks it ready", () => {
+    const { app } = boot();
+    const ownStowage = { cargoKg: 0, propellantKg: 80_000, provisionsCrewDays: 120, cargoLines: [] };
+    app.tacsim.ambient = { ownStowage, port: "ceres" } as unknown as typeof app.tacsim.ambient;
+    app.quests.applyFrame({
+      schema: 1,
+      active: [],
+      available: [],
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key) => ({ key, title: key })),
+    });
+    app.paletteQuery("/next");
+    const sail = () => app.paletteEntries.find((e) => e.label.includes("Sail → Stickney Yards"));
+    expect(sail()?.detail).toContain("[RUN +SHIP/PLAN]");
+    expect(sail()?.questTone).toBe("quest");
+
+    ownStowage.provisionsCrewDays = 0;
+    app.paletteQuery("/next");
+    expect(sail()?.detail).toContain("[CHECK BEFORE UNDOCK");
+    expect(sail()?.questTone).toBe("warn");
   });
 
   it("guards Command Palette against premature Step 6 +quest/finish while 0t mined ore is stowed", () => {
@@ -4620,10 +4642,10 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(cmds).not.toContain("+helm/match raider_jp");
   });
 
-  it("Wave JX: Command Palette blocks neutral ground fire, guards wrecked 6-DOF docking RCS, and keeps Vacate Bridge Station on wrecked hull", () => {
-    const { app } = boot();
+  it("Wave JX + B-115: Command Palette asks once before it fires on a neutral, guards wrecked 6-DOF docking RCS, and keeps Vacate Bridge Station on wrecked hull", () => {
+    const { app, ws } = boot();
 
-    // 1. Ground Arena: locked neutral contact suppresses Fire Main Weapon & Volley All Weapons
+    // 1. Ground Arena: the first run on a locked neutral names the relation, and the next one fires
     app.cockpit.frame = {
       seated: true,
       match: 241,
@@ -4690,8 +4712,22 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     } as unknown as typeof app.cockpit.frame;
     app.paletteQuery("/");
     const groundCmds = app.paletteEntries.map((e) => e.insert);
-    expect(groundCmds).not.toContain("fire");
-    expect(groundCmds).not.toContain("fire all");
+    expect(groundCmds).toContain("fire");
+    expect(groundCmds).toContain("fire all");
+    const run = (command: string) => {
+      app.paletteQuery("/");
+      app.paletteSelected = app.paletteEntries.findIndex((e) => e.insert === command);
+      const before = ws.sentJson().length;
+      app.palettePick(true);
+      return ws.sentJson().slice(before);
+    };
+    expect(run("fire")).toEqual([]);
+    expect(app.cockpit.notices).toEqual([
+      "N1 is neutral. Nothing was fired: press again to fire on them.",
+    ]);
+    expect(run("fire all")).toEqual([{ t: "line", d: "fire all" }]);
+    expect(run("fire")).toEqual([{ t: "line", d: "fire" }]);
+    expect(app.cockpit.notices).toHaveLength(1);
 
     // 2. Wrecked ship during active 6-DOF docking: omits brake/dampener RCS commands, keeps Abort 6-DOF Docking
     app.cockpit.frame = null;

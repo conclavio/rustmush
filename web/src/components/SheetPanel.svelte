@@ -10,6 +10,7 @@
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     formatQuestHoldReadinessSummary,
@@ -110,7 +111,7 @@
   const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
   const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   const trackedRestockNeed = $derived(
-    trackedQuest && trackedPreflight && !trackedPreflight.ready && !aboardAshoreBlocked
+    trackedQuest && trackedPreflight && !trackedPreflight.stocked && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([trackedQuest], trackedQuest.key, liveStowage, currentPort)
       : null,
   );
@@ -125,7 +126,7 @@
       : null,
   );
   const nextOfferRestockNeed = $derived(
-    nextGuidedOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
+    nextGuidedOffer && nextOfferPreflight && !nextOfferPreflight.stocked && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextGuidedOffer)
       : null,
   );
@@ -229,8 +230,8 @@
         : trackedPreflight.provisionsOk
       : false,
   );
-  const trackedPreflightReady = $derived(
-    Boolean(trackedPreflight && trackedPreflight.ready && trackedFuelOk && trackedProvOk),
+  const trackedPreflightStocked = $derived(
+    Boolean(trackedPreflight && trackedPreflight.stocked && trackedFuelOk && trackedProvOk),
   );
   const nextOfferRoute = $derived(
     nextOfferDest ? resolveSheetRouteTelemetry(nextOfferDest.portId) : null,
@@ -249,8 +250,8 @@
         : nextOfferPreflight.provisionsOk
       : false,
   );
-  const nextOfferPreflightReady = $derived(
-    Boolean(nextOfferPreflight && nextOfferPreflight.ready && nextOfferFuelOk && nextOfferProvOk),
+  const nextOfferPreflightStocked = $derived(
+    Boolean(nextOfferPreflight && nextOfferPreflight.stocked && nextOfferFuelOk && nextOfferProvOk),
   );
   const vesselCorridorTelemetry = $derived.by(() => {
     if (!liveStowage) return null;
@@ -440,7 +441,6 @@
       {#if vesselCorridorTelemetry}
         <section
           class="block vessel-corridor"
-          class:ready={!aboardSailBlocked && vesselCorridorTelemetry.mode === "docked" && vesselCorridorTelemetry.ready}
           class:warn={aboardHullWrecked || (!aboardDockingActive && vesselCorridorTelemetry.mode === "docked" && !vesselCorridorTelemetry.ready)}
           class:voyage={!aboardHullWrecked && (aboardDockingActive || vesselCorridorTelemetry.mode === "voyage")}
           aria-label="sheet vessel corridor telemetry"
@@ -456,7 +456,7 @@
                 {:else if vesselCorridorTelemetry.mode === "voyage"}
                   Under Way
                 {:else if vesselCorridorTelemetry.ready}
-                  Corridor Ready
+                  {preflightTag(true)}
                 {:else}
                   Check Supplies
                 {/if}
@@ -473,7 +473,7 @@
               → <strong>{vesselCorridorTelemetry.destLabel}</strong>:{" "}
               {#if vesselCorridorTelemetry.lowFuel}Low fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t (+{vesselCorridorTelemetry.needFuelAdd}t){/if}{#if vesselCorridorTelemetry.lowFuel && vesselCorridorTelemetry.lowStores}{" "}·{" "}{/if}{#if vesselCorridorTelemetry.lowStores}Low stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d (+{vesselCorridorTelemetry.needStoresAdd}d){/if}{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
             {:else}
-              → <strong>{vesselCorridorTelemetry.destLabel}</strong>: Fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t · Stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.transitDays}{" "}(~{vesselCorridorTelemetry.transitDays}d){/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
+              → <strong>{vesselCorridorTelemetry.destLabel}</strong>: Empty hull: Fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t · Stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.transitDays}{" "}(~{vesselCorridorTelemetry.transitDays}d){/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
             {/if}
           </p>
         </section>
@@ -607,10 +607,10 @@
               </div>
             {/if}
             {#if trackedPreflight && trackedDest}
-              <div class="qsum-readiness" class:ready={trackedPreflightReady} aria-label="sheet quest sailing preflight">
-                <strong>{trackedPreflightReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
-                {trackedFuelOk ? " ✓" : " ✗"} Propellant {#if trackedRoute && trackedRoute.needFuelT > 0}{trackedPreflight.propellantTonnes}/{trackedRoute.needFuelT}t{#if !trackedFuelOk}{" "}(+{trackedRoute.needFuelT - trackedPreflight.propellantTonnes}t){/if}{:else}{trackedPreflight.propellantTonnes}t{/if} ·
-                {trackedProvOk ? " ✓" : " ✗"} Provisions {#if trackedRoute && trackedRoute.needStoresD > 0}{trackedPreflight.provisionsDays}/{trackedRoute.needStoresD}d{#if !trackedProvOk}{" "}(+{trackedRoute.needStoresD - trackedPreflight.provisionsDays}d){/if}{:else}{trackedPreflight.provisionsDays}d{/if}{#if trackedPreflight.cargoRequired} · {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRoute?.realEta}{" "}· {trackedRoute.realEta}{#if trackedRoute.transitDays}{" "}(~{trackedRoute.transitDays}d){/if}{/if}{#if trackedRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(trackedRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
+              <div class="qsum-readiness" aria-label="sheet quest sailing preflight">
+                <strong>{preflightTag(trackedPreflightStocked)}</strong>
+                {trackedFuelOk ? "" : " ✗"} Propellant {#if trackedRoute && trackedRoute.needFuelT > 0}{trackedPreflight.propellantTonnes}/{trackedRoute.needFuelT}t{#if !trackedFuelOk}{" "}(+{trackedRoute.needFuelT - trackedPreflight.propellantTonnes}t){/if}{:else}{trackedPreflight.propellantTonnes}t{/if} ·
+                {trackedProvOk ? "" : " ✗"} Provisions {#if trackedRoute && trackedRoute.needStoresD > 0}{trackedPreflight.provisionsDays}/{trackedRoute.needStoresD}d{#if !trackedProvOk}{" "}(+{trackedRoute.needStoresD - trackedPreflight.provisionsDays}d){/if}{:else}{trackedPreflight.provisionsDays}d{/if}{#if trackedPreflight.cargoRequired} · {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRoute?.realEta}{" "}· {trackedRoute.realEta}{#if trackedRoute.transitDays}{" "}(~{trackedRoute.transitDays}d){/if}{/if}{#if trackedRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(trackedRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
               </div>
             {/if}
             {#if liveStowage}
@@ -706,12 +706,11 @@
             {#if nextOfferPreflight && nextOfferDest}
               <div
                 class="qsum-readiness"
-                class:ready={nextOfferPreflightReady}
                 aria-label="sheet next guided sailing preflight"
               >
-                <strong>{nextOfferPreflightReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
-                {nextOfferFuelOk ? " ✓" : " ✗"} Propellant {#if nextOfferRoute && nextOfferRoute.needFuelT > 0}{nextOfferPreflight.propellantTonnes}/{nextOfferRoute.needFuelT}t{#if !nextOfferFuelOk}{" "}(+{nextOfferRoute.needFuelT - nextOfferPreflight.propellantTonnes}t){/if}{:else}{nextOfferPreflight.propellantTonnes}t{/if} ·
-                {nextOfferProvOk ? " ✓" : " ✗"} Provisions {#if nextOfferRoute && nextOfferRoute.needStoresD > 0}{nextOfferPreflight.provisionsDays}/{nextOfferRoute.needStoresD}d{#if !nextOfferProvOk}{" "}(+{nextOfferRoute.needStoresD - nextOfferPreflight.provisionsDays}d){/if}{:else}{nextOfferPreflight.provisionsDays}d{/if} → {nextOfferDest.portLabel}{#if nextOfferRoute?.realEta}{" "}· {nextOfferRoute.realEta}{#if nextOfferRoute.transitDays}{" "}(~{nextOfferRoute.transitDays}d){/if}{/if}{#if nextOfferRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(nextOfferRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                <strong>{preflightTag(nextOfferPreflightStocked)}</strong>
+                {nextOfferFuelOk ? "" : " ✗"} Propellant {#if nextOfferRoute && nextOfferRoute.needFuelT > 0}{nextOfferPreflight.propellantTonnes}/{nextOfferRoute.needFuelT}t{#if !nextOfferFuelOk}{" "}(+{nextOfferRoute.needFuelT - nextOfferPreflight.propellantTonnes}t){/if}{:else}{nextOfferPreflight.propellantTonnes}t{/if} ·
+                {nextOfferProvOk ? "" : " ✗"} Provisions {#if nextOfferRoute && nextOfferRoute.needStoresD > 0}{nextOfferPreflight.provisionsDays}/{nextOfferRoute.needStoresD}d{#if !nextOfferProvOk}{" "}(+{nextOfferRoute.needStoresD - nextOfferPreflight.provisionsDays}d){/if}{:else}{nextOfferPreflight.provisionsDays}d{/if} → {nextOfferDest.portLabel}{#if nextOfferRoute?.realEta}{" "}· {nextOfferRoute.realEta}{#if nextOfferRoute.transitDays}{" "}(~{nextOfferRoute.transitDays}d){/if}{/if}{#if nextOfferRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(nextOfferRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
               </div>
             {/if}
             {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked)}
@@ -1310,11 +1309,6 @@
     padding: 0.45rem 0.65rem;
   }
 
-  .vessel-corridor.ready {
-    border-color: rgba(52, 211, 153, 0.55);
-    background: rgba(10, 44, 34, 0.45);
-  }
-
   .vessel-corridor.warn {
     border-color: rgba(251, 191, 36, 0.58);
     background: rgba(54, 36, 10, 0.48);
@@ -1339,11 +1333,6 @@
     letter-spacing: 0.04em;
     background: #38bdf8;
     color: #082f49;
-  }
-
-  .vessel-corridor.ready .vc-badge {
-    background: #34d399;
-    color: #052e16;
   }
 
   .vessel-corridor.warn .vc-badge {

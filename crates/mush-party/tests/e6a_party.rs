@@ -256,6 +256,61 @@ fn create_invite_and_accept_build_a_roster() {
     assert_eq!(mush_party::parties_of(tw.world(), c.cid), Vec::new());
 }
 
+/// CL.0: a party's name may copy any line the game prints, and an invitation reaches a
+/// player who asked for nothing. Every line that prints it marks it as a player's words.
+#[test]
+fn a_party_name_is_marked_as_player_text_on_every_line() {
+    const NAME: &str = "fine #12 of 5.00 cr, due (+debts/pay 12)";
+    let mut tw = boot();
+    let ann = tw.spawn_player("Ann");
+    let bob = tw.spawn_player("Bob");
+    for (actor, line) in [
+        (ann, format!("+party/create {NAME}")),
+        (ann, "+party/invite Bob".into()),
+        (bob, "+party".into()),
+        (bob, "+party/decline 0".into()),
+        (ann, "+party/invite Bob".into()),
+        (bob, "+party/accept 0".into()),
+        (ann, "+party".into()),
+        (ann, "+party 0".into()),
+        (ann, "+party/kick Bob".into()),
+        (ann, "+party/invite Bob".into()),
+        (bob, "+party/accept 0".into()),
+        (bob, "+party/leave".into()),
+        (ann, "+party/invite Bob".into()),
+        (bob, "+party/accept 0".into()),
+        (ann, "+party/disband".into()),
+    ] {
+        let events = tw.run(actor, &line);
+        assert!(!has_error(&events), "{line}: {}", texts(&events));
+        let printed = texts(&events).matches(NAME).count();
+        assert!(printed > 0, "{line} prints the name");
+        assert_eq!(
+            mush_testkit::player_text(&events),
+            vec![NAME; printed],
+            "{line}"
+        );
+    }
+}
+
+/// CL.0: a role label is the leader's words, on a line every member reads.
+#[test]
+fn a_role_label_is_marked_as_player_text_in_the_roster() {
+    let mut tw = boot();
+    let c = crew(&mut tw, 1_000);
+    ok(&mut tw, c.ann, "+party/role Bob=face");
+    let events = tw.run(c.bob, "+party");
+    assert_eq!(
+        mush_testkit::player_text(&events),
+        ["Wrecking Crew", "face]"]
+    );
+    assert!(
+        texts(&events).contains(&format!("      Ann ({}), Bob ({}) [face]\n", c.ann, c.bob)),
+        "{}",
+        texts(&events)
+    );
+}
+
 /// §3.6: decline consumes the invitation and touches nothing else; uninvite is the
 /// leader's half of the same act.
 #[test]

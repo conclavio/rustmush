@@ -4630,6 +4630,8 @@ struct BubbleTickOut {
     ran_picket_hulls: Vec<ObjId>,
     /// The steps that had combat events.
     combat_reports: Vec<CombatReport>,
+    /// What damage control tells each carrier's crew (Q-53-12).
+    patch_lines: Vec<(ObjId, String)>,
 }
 
 /// **One bubble's step on one tick** (`SF.R10`, `SF.R29`; doc 44 unit MW.11, Q-44-28).
@@ -4834,6 +4836,12 @@ fn step_bubble(
     active.push_bounded_snapshot();
     active.compact_tape_if_needed();
     active.steps = active.steps.saturating_add(1);
+    let crews = active.all_carrier_hulls();
+    out.patch_lines.extend(events.iter().filter_map(|event| {
+        let (ship_id, line) = super::commands::patch_news(event)?;
+        let (chull, ..) = crews.iter().find(|(_, id, _, _)| id == ship_id)?;
+        Some((*chull, line))
+    }));
     if !events.is_empty() {
         let carrier_state = active
             .bubble
@@ -4920,6 +4928,7 @@ fn step_active_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         backup_flown,
         ran_picket_hulls,
         combat_reports,
+        patch_lines,
     } = out;
     // A bubble that has closed leaves no batch behind.
     host.keep_bubbles(&book.by_domain.keys().copied().collect());
@@ -4929,6 +4938,9 @@ fn step_active_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
     }
     for (hull, flown) in backup_flown {
         super::backup::settle_bubble_backup(ctx, hull, flown);
+    }
+    for (hull, line) in patch_lines {
+        crate::port::voyage::narrate_hull(ctx, hull, &line);
     }
 
     let burned_hulls: Vec<ObjId> = ctx

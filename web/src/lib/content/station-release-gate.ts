@@ -11,6 +11,7 @@ import {
   MAX_ATLAS_NAME_BYTES,
   rectEdgeDistanceM,
   rectsShareEdge,
+  findStationSpot,
   validateStationBlueprint,
   type StationBlueprint,
   type StationRoomNode,
@@ -180,21 +181,47 @@ function gradeForScore(score: number): StationReleaseGrade {
   return "F";
 }
 
+function countDetailErrors(r: StationDetailReadinessReport): number {
+  return r.missingRoomProseCount + r.emptyKeywordCount + r.overflowDetailCount;
+}
+
+/** Layout errors that no other pillar of the gate reports. */
 function filterOwnedLayoutErrors(
   issues: readonly StationValidationIssue[],
+  reportedRooms: ReadonlySet<string>,
 ): StationValidationIssue[] {
   return issues
     .filter(
       (i) =>
         i.severity === "error" &&
         i.code !== "desc_too_long" &&
-        i.code !== "short_desc_too_long",
+        i.code !== "short_desc_too_long" &&
+        i.code !== "room_overlap" &&
+        !(i.code === "no_public_way" && reportedRooms.has(i.focusId ?? "")),
     )
     .sort(
       (a, b) =>
         cmpOrdinal(a.focusId ?? "", b.focusId ?? "") || cmpOrdinal(a.code, b.code),
     );
 }
+
+/** The layout errors that `repairStationLayoutSchema` can mend. The author has to mend the rest. */
+const REPAIRABLE_LAYOUT_CODES = new Set([
+  "degenerate_rect",
+  "invalid_room_kind",
+  "invalid_room_access",
+  "missing_room_surface",
+  "room_name_too_long",
+  "invalid_room_marker",
+  "duplicate_room_marker",
+  "empty_exit_names",
+  "dangling_exit",
+  "self_loop_exit",
+  "cross_deck_missing_portal_at",
+  "non_touching_missing_portal_distance",
+  "dangling_item_room",
+  "unlocked_restricted_room",
+]);
 
 function resolveNextPriorityAction(
   findings: readonly StationReleaseGateFinding[],
@@ -323,7 +350,12 @@ export function analyzeStationReleaseGate(
 
   // 1. Layout Schema Errors
   const layoutIssues = validateStationBlueprint(bp);
-  const layoutSchemaErrors = filterOwnedLayoutErrors(layoutIssues);
+  const layoutSchemaErrors = filterOwnedLayoutErrors(
+    layoutIssues,
+    new Set([...walkability.unreachableRoomIds, ...evacuation.trappedRoomIds]),
+  );
+  // The atlas compares every shape by its cells; the walkability pairs are rectangles only.
+  const refusedOverlaps = layoutIssues.filter((i) => i.code === "room_overlap" && i.severity === "error");
   if (layoutSchemaErrors.length > 0) {
     const first = layoutSchemaErrors[0]!;
     findings.push({
@@ -332,7 +364,7 @@ export function analyzeStationReleaseGate(
       code: "LAYOUT_SCHEMA_ERROR",
       focusId: first.focusId ?? "",
       count: layoutSchemaErrors.length,
-      autoFixable: true,
+      autoFixable: layoutSchemaErrors.some((i) => REPAIRABLE_LAYOUT_CODES.has(i.code)),
       message: `${layoutSchemaErrors.length} layout schema/portal error(s) detected (first: ${first.code}).`,
     });
   }
@@ -372,15 +404,17 @@ export function analyzeStationReleaseGate(
       message: `${walkability.asymmetricExits.length} one-way exit(s) lack a matching return passage.`,
     });
   }
-  if (walkability.overlappingPairs.length > 0) {
+  const overlapCount = Math.max(walkability.overlappingPairs.length, refusedOverlaps.length);
+  if (overlapCount > 0) {
     findings.push({
-      severity: "warning",
+      severity: refusedOverlaps.length > 0 ? "error" : "warning",
       pillar: "topology",
       code: "OVERLAPPING_ROOMS",
-      focusId: walkability.overlappingPairs[0]!.roomAId,
-      count: walkability.overlappingPairs.length,
-      autoFixable: true,
-      message: `${walkability.overlappingPairs.length} same-deck room pair(s) have overlapping footprints.`,
+      focusId: walkability.overlappingPairs[0]?.roomAId ?? refusedOverlaps[0]!.focusId ?? "",
+      count: overlapCount,
+      // The tidy tool moves rectangles only.
+      autoFixable: walkability.overlappingPairs.length > 0,
+      message: `${overlapCount} same-deck room pair(s) have overlapping footprints.`,
     });
   }
   if (evacuation.maxEvacuationS > 90) {
@@ -426,10 +460,7 @@ export function analyzeStationReleaseGate(
   }
 
   // 4. Examine Details Readiness
-  const detailErrorCount =
-    detailReadiness.missingRoomProseCount +
-    detailReadiness.emptyKeywordCount +
-    detailReadiness.overflowDetailCount;
+  const detailErrorCount = countDetailErrors(detailReadiness);
   if (detailErrorCount > 0) {
     const firstErr = detailReadiness.audit.findings.find((f) => f.severity === "error");
     findings.push({
@@ -457,7 +488,8 @@ export function analyzeStationReleaseGate(
       code: "DETAIL_READINESS_WARNING",
       focusId,
       count: detailWarningCount,
-      autoFixable: true,
+      // A gap in authored details is the author's to fill: no healer writes prose for a sound room.
+      autoFixable: detailErrorCount > 0,
       message: `${detailWarningCount} examine detail coverage/uniqueness warning(s) across station rooms.`,
     });
   }
@@ -578,6 +610,12 @@ export function analyzeStationReleaseGate(
 function bootstrapStarterStationRoom(doc: JsonValue): { doc: JsonValue; bootstrapped: boolean } {
   const bp = extractStationBlueprint(doc);
   if (!bp || bp.rooms.length > 0) return { doc, bootstrapped: false };
+  const deck = {
+    structureId: bp.primaryStructureId,
+    floorIndex: bp.decks.find((d) => d.structureId === bp.primaryStructureId)?.index ?? 0,
+  };
+  const spot = findStationSpot(doc, bp, deck, { w: 30, h: 25 }, [100, 100]);
+  if (!spot) return { doc, bootstrapped: false };
   const root =
     doc && typeof doc === "object" && !Array.isArray(doc)
       ? (JSON.parse(JSON.stringify(doc)) as Record<string, unknown>)
@@ -592,11 +630,11 @@ function bootstrapStarterStationRoom(doc: JsonValue): { doc: JsonValue; bootstra
     desc: `Bolted deck plates and cargo guide rails span the ${stationLabel} berth concourse beside the main docking seal and customs desk.`,
     kind: bp.primaryStructureId ? "indoor" : "outdoor",
     access: "public",
-    surface: bp.primaryStructureId ? { floor: [bp.primaryStructureId, 0] } : "ground",
+    surface: bp.primaryStructureId ? { floor: [deck.structureId, deck.floorIndex] } : "ground",
     footprint: {
       rect: [
-        [100, 100],
-        [130, 125],
+        spot,
+        [spot[0] + 30, spot[1] + 25],
       ],
     },
     markers: ["port.dock"],
@@ -693,6 +731,11 @@ function repairStationLayoutSchema(doc: JsonValue): { doc: JsonValue; fixedCount
 
   const roomById = new Map<string, StationRoomNode>();
   for (const r of bp1.rooms) roomById.set(r.id, r);
+  const openToRestricted = new Set(
+    (bp1.atlas?.issues ?? [])
+      .filter((i) => i.code === "unlocked_restricted_room")
+      .map((i) => i.focusId),
+  );
   const deckZByIndex = new Map<number, number>();
   for (const d of bp1.decks) deckZByIndex.set(d.index, d.zOffsetM);
 
@@ -743,6 +786,10 @@ function repairStationLayoutSchema(doc: JsonValue): { doc: JsonValue; fixedCount
 
     if (validNames.length === 0 || ex.names.length > 2) {
       def.names = validNames.length === 0 ? ["passage", "back"] : validNames.slice(0, 2);
+      fixedCount++;
+    }
+    if (openToRestricted.has(ex.id)) {
+      def.lock = "staff";
       fixedCount++;
     }
 
@@ -899,7 +946,7 @@ export function healStationReleaseGateFull(
     proseFixes += proseRes.totalFixes;
   }
   const bpDetails = extractStationBlueprint(curDoc);
-  if (bpDetails) {
+  if (bpDetails && countDetailErrors(analyzeStationDetailReadiness(bpDetails)) > 0) {
     const detRes = healStationDetails(curDoc, bpDetails);
     if (detRes.totalFixes > 0) {
       curDoc = detRes.doc;

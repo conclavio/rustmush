@@ -58,6 +58,13 @@ fn accept(rig: &mut Rig, actor: ObjId, npc: ObjId, booking: u64) -> (String, Val
     let source = source(&rig.tw, npc);
     let (offer, queued) = command(rig, actor, &format!("+quest/offer #{}", npc.0));
     assert!(queued.is_empty(), "an offer is read-only: {offer}");
+    let events = rig.tw.run(actor, &format!("+quest/offer #{}", npc.0));
+    let offered = mush_testkit::offered(&events);
+    assert!(
+        matches!(&offered[..], [yes, no] if yes.starts_with("+quest/accept #")
+            && no.starts_with("+quest/decline #")),
+        "an offer marks its two commands as the server's own: {offered:?}"
+    );
     assert!(progress(rig, &source, booking).is_none());
     let (out, queued) = command(rig, actor, &acceptance(&offer));
     assert_eq!(

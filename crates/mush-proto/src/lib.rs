@@ -94,7 +94,7 @@ pub use receipt::{
     ProjectedActionReceiptError, ProjectedActionResult, ProjectedActionResultError,
     ProjectedActionStatus, ProjectedCommitToken, ProjectedCommitTokenError,
 };
-pub use text::{Color, CommandLink, RichText, Span, Style, text_of};
+pub use text::{Color, CommandLink, OFFER_TAG, PLAYER_TEXT_TAG, RichText, Span, Style, text_of};
 
 // Re-exported so downstream crates can name span tags / feeds without taking
 // their own `smol_str` dependency.

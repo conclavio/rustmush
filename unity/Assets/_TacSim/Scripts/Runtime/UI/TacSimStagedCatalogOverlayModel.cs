@@ -23,6 +23,8 @@ namespace TacSim.UI
             public readonly Dictionary<string, string> RenamedRoomMap = new Dictionary<string, string>(StringComparer.Ordinal);
             public readonly List<string> RemovedGoodIds = new List<string>();
             public readonly Dictionary<string, string> RenamedGoodMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            public readonly List<string> RemovedNpcRefs = new List<string>();
+            public readonly Dictionary<string, string> RenamedNpcMap = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
         public sealed class StudioEffectiveCatalogResult
@@ -39,9 +41,15 @@ namespace TacSim.UI
             public string SourceEntryId = string.Empty;
             public string TargetRef = string.Empty;
             public bool CausedByStagedEdit;
+            /// <summary>True only when the staged edits tell where the target went: then the sync may rewire it.</summary>
             public bool AutoSyncable;
             public string SuggestedTarget = string.Empty;
+            /// <summary>Targets that the author can choose from when no rename is known.</summary>
+            public readonly List<string> Candidates = new List<string>();
             public string Message = string.Empty;
+
+            /// <summary>Names this finding in the choices that the author gives to the sync.</summary>
+            public string Key => $"{SourceFileId}|{SourceEntryId}|{TargetRef}";
         }
 
         public sealed class StudioWorkspaceCrossPackAuditReport
@@ -73,11 +81,6 @@ namespace TacSim.UI
             public StudioWorkspaceCrossPackAuditReport ReportAfter;
             public string Summary = string.Empty;
         }
-
-        private static readonly string[] AnchorRoomHints =
-        {
-            "concourse", "slack", "bar", "gallery", "arrivals", "exchange", "plaza", "commons",
-        };
 
         private static readonly Regex RoomPrefixRegex =
             new Regex(@"^room\.([a-z]+\d+)_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -174,18 +177,85 @@ namespace TacSim.UI
             return m.Success ? m.Groups[1].Value.ToLowerInvariant() : string.Empty;
         }
 
-        private static string PickAnchorRoom(List<string> rooms)
+        /// <summary>Entry id and name of every NPC in a cast text.</summary>
+        private static SortedDictionary<string, string> ExtractNpcNames(JsonNode doc)
         {
-            if (rooms == null || rooms.Count == 0) return string.Empty;
-            for (int h = 0; h < AnchorRoomHints.Length; h++)
+            var names = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return names;
+            foreach (var kv in doc["entries"].AsObject())
             {
-                string hint = AnchorRoomHints[h];
-                for (int r = 0; r < rooms.Count; r++)
-                {
-                    if (rooms[r].ToLowerInvariant().Contains(hint)) return rooms[r];
-                }
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "npc" || !kv.Value["def"].IsObject) continue;
+                names[kv.Key] = kv.Value["def"].Str("name", string.Empty).Trim().ToLowerInvariant();
             }
-            return rooms[0];
+            return names;
+        }
+
+        /// <summary>
+        /// Where broken room and NPC references may go. A rename that the staged edits show is the only
+        /// target taken without a question: any other room or NPC is the author's choice.
+        /// </summary>
+        private sealed class CrossPackTargets
+        {
+            public readonly Dictionary<string, HashSet<string>> RoomsByPack =
+                new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            public readonly HashSet<string> NpcIds = new HashSet<string>(StringComparer.Ordinal);
+            private readonly ContentStudioCatalog _catalog;
+            private readonly StudioStagedCatalogOverlaySummary _overlay;
+
+            public CrossPackTargets(ContentStudioCatalog catalog, StudioStagedCatalogOverlaySummary overlay)
+            {
+                _catalog = catalog;
+                _overlay = overlay;
+                foreach (var st in catalog.Stations)
+                {
+                    if (string.IsNullOrEmpty(st.PackId)) continue;
+                    var rooms = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var room in st.Rooms) rooms.Add(room.Id);
+                    RoomsByPack[st.PackId] = rooms;
+                }
+                foreach (var npc in catalog.Npcs) NpcIds.Add(npc.EntryId);
+            }
+
+            public string RenamedRoom(string packId, string roomId)
+            {
+                return _overlay.RenamedRoomMap.TryGetValue($"{packId}::{roomId}", out string renamed) &&
+                    RoomsByPack.TryGetValue(packId, out var rooms) && rooms.Contains(renamed)
+                    ? $"{packId}::{renamed}"
+                    : string.Empty;
+            }
+
+            public string RenamedNpc(string npcId)
+            {
+                return _overlay.RenamedNpcMap.TryGetValue(npcId, out string renamed) && NpcIds.Contains(renamed)
+                    ? renamed
+                    : string.Empty;
+            }
+
+            public List<string> NpcCandidates(string npcPack)
+            {
+                var ids = new List<string>();
+                foreach (var npc in _catalog.Npcs)
+                    if (npc.RoomPack == npcPack || npc.PackId == npcPack) ids.Add(npc.EntryId);
+                ids.Sort(StringComparer.Ordinal);
+                return ids;
+            }
+
+            /// <summary>
+            /// Set what the sync may do about a broken room. An unknown station offers no rooms: its own
+            /// name must be mended first.
+            /// </summary>
+            public StudioWorkspaceCrossPackFinding WithRoomOutcome(
+                StudioWorkspaceCrossPackFinding finding, string packId, string roomId)
+            {
+                finding.SuggestedTarget = RenamedRoom(packId, roomId);
+                finding.AutoSyncable = finding.SuggestedTarget.Length > 0;
+                if (!finding.AutoSyncable && RoomsByPack.TryGetValue(packId, out var rooms))
+                {
+                    foreach (string room in rooms) finding.Candidates.Add($"{packId}::{room}");
+                    finding.Candidates.Sort(StringComparer.Ordinal);
+                }
+                return finding;
+            }
         }
 
         private static ContentStudioCatalog CloneCatalogBase(ContentStudioCatalog baseCat)
@@ -271,6 +341,7 @@ namespace TacSim.UI
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
             var removedRoomSet = new HashSet<string>(StringComparer.Ordinal);
             var removedGoodSet = new HashSet<string>(StringComparer.Ordinal);
+            var removedNpcSet = new HashSet<string>(StringComparer.Ordinal);
 
             for (int fi = 0; fi < sorted.Count; fi++)
             {
@@ -316,27 +387,11 @@ namespace TacSim.UI
                             removedRoomSet.Add(refKey);
                             string baseNameLower = (br.Name ?? string.Empty).Trim().ToLowerInvariant();
                             string basePrefix = ExtractRoomPrefix(br.Id);
-                            StudioRoomEntry matched = null;
-                            for (int a = 0; a < addedRooms.Count; a++)
-                            {
-                                if ((addedRooms[a].Name ?? string.Empty).Trim().ToLowerInvariant() == baseNameLower)
-                                {
-                                    matched = addedRooms[a];
-                                    break;
-                                }
-                            }
-                            if (matched == null && !string.IsNullOrEmpty(basePrefix))
-                            {
-                                for (int a = 0; a < addedRooms.Count; a++)
-                                {
-                                    if (ExtractRoomPrefix(addedRooms[a].Id) == basePrefix)
-                                    {
-                                        matched = addedRooms[a];
-                                        break;
-                                    }
-                                }
-                            }
-                            if (matched != null) res.Summary.RenamedRoomMap[refKey] = matched.Id;
+                            // Two rooms that fit alike tell nothing.
+                            var fits = addedRooms.FindAll(a => (a.Name ?? string.Empty).Trim().ToLowerInvariant() == baseNameLower);
+                            if (fits.Count != 1 && !string.IsNullOrEmpty(basePrefix))
+                                fits = addedRooms.FindAll(a => ExtractRoomPrefix(a.Id) == basePrefix);
+                            if (fits.Count == 1) res.Summary.RenamedRoomMap[refKey] = fits[0].Id;
                         }
                     }
                 }
@@ -344,6 +399,18 @@ namespace TacSim.UI
                 {
                     res.Catalog.Npcs.RemoveAll(n => string.Equals(n.PackId, packId, StringComparison.Ordinal));
                     res.Catalog.LorePools.RemoveAll(lp => string.Equals(lp.PackId, packId, StringComparison.Ordinal));
+
+                    var curNpcs = ExtractNpcNames(f.CurrentDoc);
+                    var baseNpcs = ExtractNpcNames(baseDoc);
+                    foreach (var old in baseNpcs)
+                    {
+                        if (curNpcs.ContainsKey(old.Key)) continue;
+                        removedNpcSet.Add(old.Key);
+                        var fits = new List<string>();
+                        foreach (var now in curNpcs)
+                            if (now.Value.Length > 0 && now.Value == old.Value && !baseNpcs.ContainsKey(now.Key)) fits.Add(now.Key);
+                        if (fits.Count == 1) res.Summary.RenamedNpcMap[old.Key] = fits[0];
+                    }
 
                     var entriesObj = f.CurrentDoc["entries"].AsObject();
                     var keys = new List<string>(entriesObj.Keys);
@@ -545,6 +612,8 @@ namespace TacSim.UI
             res.Summary.RemovedRoomRefs.Sort(StringComparer.Ordinal);
             res.Summary.RemovedGoodIds.AddRange(removedGoodSet);
             res.Summary.RemovedGoodIds.Sort(StringComparer.Ordinal);
+            res.Summary.RemovedNpcRefs.AddRange(removedNpcSet);
+            res.Summary.RemovedNpcRefs.Sort(StringComparer.Ordinal);
             return res;
         }
 
@@ -564,64 +633,15 @@ namespace TacSim.UI
 
             var removedRoomSet = new HashSet<string>(overlaySummary.RemovedRoomRefs, StringComparer.Ordinal);
             var removedGoodSet = new HashSet<string>(overlaySummary.RemovedGoodIds, StringComparer.Ordinal);
-
-            var stationRoomsByPack = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var stationRoomSetByPack = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var nonEmptyStationPacks = new List<string>();
-            for (int i = 0; i < catalog.Stations.Count; i++)
-            {
-                var st = catalog.Stations[i];
-                if (string.IsNullOrEmpty(st.PackId)) continue;
-                var list = new List<string>(st.Rooms.Count);
-                var set = new HashSet<string>(StringComparer.Ordinal);
-                for (int r = 0; r < st.Rooms.Count; r++)
-                {
-                    list.Add(st.Rooms[r].Id);
-                    set.Add(st.Rooms[r].Id);
-                }
-                stationRoomsByPack[st.PackId] = list;
-                stationRoomSetByPack[st.PackId] = set;
-                if (list.Count > 0) nonEmptyStationPacks.Add(st.PackId);
-            }
-            nonEmptyStationPacks.Sort(StringComparer.Ordinal);
-            string fallbackStationPack = nonEmptyStationPacks.Count > 0 ? nonEmptyStationPacks[0] : string.Empty;
-
-            var allNpcIds = new HashSet<string>(StringComparer.Ordinal);
-            var sortedNpcs = new List<StudioNpcCatalogEntry>(catalog.Npcs);
-            sortedNpcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
-            for (int i = 0; i < sortedNpcs.Count; i++) allNpcIds.Add(sortedNpcs[i].EntryId);
+            var removedNpcSet = new HashSet<string>(overlaySummary.RemovedNpcRefs, StringComparer.Ordinal);
+            var targets = new CrossPackTargets(catalog, overlaySummary);
+            var stationRoomSetByPack = targets.RoomsByPack;
+            var allNpcIds = targets.NpcIds;
 
             var knownGoodIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < catalog.Goods.Count; i++) knownGoodIds.Add(catalog.Goods[i].Id);
             var knownUnitIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < catalog.Units.Count; i++) knownUnitIds.Add(catalog.Units[i].UnitId);
-
-            bool TrySuggestRoom(string packId, string brokenRoomId, out string outPack, out string outRoom)
-            {
-                if (overlaySummary.RenamedRoomMap.TryGetValue($"{packId}::{brokenRoomId}", out string renamed) &&
-                    stationRoomSetByPack.TryGetValue(packId, out var pSet) &&
-                    pSet.Contains(renamed))
-                {
-                    outPack = packId;
-                    outRoom = renamed;
-                    return true;
-                }
-                if (stationRoomsByPack.TryGetValue(packId, out var packRooms) && packRooms.Count > 0)
-                {
-                    outPack = packId;
-                    outRoom = PickAnchorRoom(packRooms);
-                    return true;
-                }
-                if (!string.IsNullOrEmpty(fallbackStationPack))
-                {
-                    outPack = fallbackStationPack;
-                    outRoom = PickAnchorRoom(stationRoomsByPack[fallbackStationPack]);
-                    return true;
-                }
-                outPack = string.Empty;
-                outRoom = string.Empty;
-                return false;
-            }
 
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
@@ -637,7 +657,7 @@ namespace TacSim.UI
                 var keys = new List<string>(entriesObj.Keys);
                 keys.Sort(StringComparer.Ordinal);
 
-                if ((domain == "cast" || domain == "charter") && stationRoomsByPack.Count > 0)
+                if ((domain == "cast" || domain == "charter") && stationRoomSetByPack.Count > 0)
                 {
                     string defaultRoomPack = packId.StartsWith("tacsim.cast.", StringComparison.Ordinal)
                         ? "neighborhood." + packId.Substring("tacsim.cast.".Length)
@@ -658,8 +678,7 @@ namespace TacSim.UI
 
                         if (!stationRoomSetByPack.TryGetValue(roomPack, out var validSet))
                         {
-                            bool hasSugg = TrySuggestRoom(roomPack, roomNorm, out string sp, out string sr);
-                            rep.Findings.Add(new StudioWorkspaceCrossPackFinding
+                            rep.Findings.Add(targets.WithRoomOutcome(new StudioWorkspaceCrossPackFinding
                             {
                                 Code = "CAST_NPC_BROKEN_STATION",
                                 Severity = "error",
@@ -667,16 +686,13 @@ namespace TacSim.UI
                                 SourceEntryId = key,
                                 TargetRef = $"{roomPack}::{room}",
                                 CausedByStagedEdit = false,
-                                AutoSyncable = hasSugg,
-                                SuggestedTarget = hasSugg ? $"{sp}::{sr}" : string.Empty,
                                 Message = $"{key} references unknown station '{roomPack}'.",
-                            });
+                            }, roomPack, roomNorm));
                         }
                         else if (!validSet.Contains(room) && !validSet.Contains(roomNorm))
                         {
                             bool caused = removedRoomSet.Contains($"{roomPack}::{room}") || removedRoomSet.Contains($"{roomPack}::{roomNorm}");
-                            bool hasSugg = TrySuggestRoom(roomPack, roomNorm, out string sp, out string sr);
-                            rep.Findings.Add(new StudioWorkspaceCrossPackFinding
+                            rep.Findings.Add(targets.WithRoomOutcome(new StudioWorkspaceCrossPackFinding
                             {
                                 Code = "CAST_NPC_BROKEN_ROOM",
                                 Severity = "error",
@@ -684,12 +700,10 @@ namespace TacSim.UI
                                 SourceEntryId = key,
                                 TargetRef = $"{roomPack}::{room}",
                                 CausedByStagedEdit = caused,
-                                AutoSyncable = hasSugg,
-                                SuggestedTarget = hasSugg ? $"{sp}::{sr}" : string.Empty,
                                 Message = caused
                                     ? $"{key} points to room '{room}' removed or renamed in staged {roomPack}."
                                     : $"{key} points to missing room '{room}' in {roomPack}.",
-                            });
+                            }, roomPack, roomNorm));
                         }
                     }
                 }
@@ -709,32 +723,28 @@ namespace TacSim.UI
                             rep.TotalLinksChecked++;
                             if (!allNpcIds.Contains(npcId))
                             {
-                                StudioNpcCatalogEntry fallbackNpc = null;
-                                for (int ni = 0; ni < sortedNpcs.Count; ni++)
-                                {
-                                    if (sortedNpcs[ni].RoomPack == npcPack || sortedNpcs[ni].PackId == npcPack)
-                                    {
-                                        fallbackNpc = sortedNpcs[ni];
-                                        break;
-                                    }
-                                }
-                                if (fallbackNpc == null && sortedNpcs.Count > 0) fallbackNpc = sortedNpcs[0];
-                                rep.Findings.Add(new StudioWorkspaceCrossPackFinding
+                                string renamed = targets.RenamedNpc(npcId);
+                                bool caused = removedNpcSet.Contains(npcId);
+                                var finding = new StudioWorkspaceCrossPackFinding
                                 {
                                     Code = "QUEST_GIVER_MISSING_NPC",
                                     Severity = "error",
                                     SourceFileId = fileId,
                                     SourceEntryId = key,
                                     TargetRef = npcId,
-                                    CausedByStagedEdit = false,
-                                    AutoSyncable = fallbackNpc != null,
-                                    SuggestedTarget = fallbackNpc != null ? fallbackNpc.EntryId : string.Empty,
-                                    Message = $"{key} references missing giver '{npcId}'.",
-                                });
+                                    CausedByStagedEdit = caused,
+                                    AutoSyncable = renamed.Length > 0,
+                                    SuggestedTarget = renamed,
+                                    Message = caused
+                                        ? $"{key} references giver '{npcId}' removed or renamed in a staged cast."
+                                        : $"{key} references missing giver '{npcId}'.",
+                                };
+                                if (!finding.AutoSyncable) finding.Candidates.AddRange(targets.NpcCandidates(npcPack));
+                                rep.Findings.Add(finding);
                             }
                         }
 
-                        if (stationRoomsByPack.Count > 0 && def["checkpoints"].IsArray)
+                        if (stationRoomSetByPack.Count > 0 && def["checkpoints"].IsArray)
                         {
                             var cps = def["checkpoints"].AsArray();
                             for (int ci = 0; ci < cps.Count; ci++)
@@ -751,8 +761,7 @@ namespace TacSim.UI
 
                                 if (!stationRoomSetByPack.TryGetValue(cpPack, out var validSet))
                                 {
-                                    bool hasSugg = TrySuggestRoom(cpPack, cpRoom, out string sp, out string sr);
-                                    rep.Findings.Add(new StudioWorkspaceCrossPackFinding
+                                    rep.Findings.Add(targets.WithRoomOutcome(new StudioWorkspaceCrossPackFinding
                                     {
                                         Code = "QUEST_CHECKPOINT_BROKEN_STATION",
                                         Severity = "error",
@@ -760,16 +769,13 @@ namespace TacSim.UI
                                         SourceEntryId = $"{key}/{cpId}",
                                         TargetRef = $"{cpPack}::{cpRoom}",
                                         CausedByStagedEdit = false,
-                                        AutoSyncable = hasSugg,
-                                        SuggestedTarget = hasSugg ? $"{sp}::{sr}" : string.Empty,
                                         Message = $"{key}/{cpId} references unknown station '{cpPack}'.",
-                                    });
+                                    }, cpPack, cpRoom));
                                 }
                                 else if (!validSet.Contains(cpRoom))
                                 {
                                     bool caused = removedRoomSet.Contains($"{cpPack}::{cpRoom}");
-                                    bool hasSugg = TrySuggestRoom(cpPack, cpRoom, out string sp, out string sr);
-                                    rep.Findings.Add(new StudioWorkspaceCrossPackFinding
+                                    rep.Findings.Add(targets.WithRoomOutcome(new StudioWorkspaceCrossPackFinding
                                     {
                                         Code = "QUEST_CHECKPOINT_BROKEN_ROOM",
                                         Severity = "error",
@@ -777,18 +783,16 @@ namespace TacSim.UI
                                         SourceEntryId = $"{key}/{cpId}",
                                         TargetRef = $"{cpPack}::{cpRoom}",
                                         CausedByStagedEdit = caused,
-                                        AutoSyncable = hasSugg,
-                                        SuggestedTarget = hasSugg ? $"{sp}::{sr}" : string.Empty,
                                         Message = caused
                                             ? $"{key}/{cpId} points to room '{cpRoom}' removed or renamed in staged {cpPack}."
                                             : $"{key}/{cpId} points to missing room '{cpRoom}' in {cpPack}.",
-                                    });
+                                    }, cpPack, cpRoom));
                                 }
                             }
                         }
                     }
                 }
-                else if (domain == "relay_network" && stationRoomsByPack.Count > 0)
+                else if (domain == "relay_network" && stationRoomSetByPack.Count > 0)
                 {
                     for (int ki = 0; ki < keys.Count; ki++)
                     {
@@ -813,8 +817,7 @@ namespace TacSim.UI
                                     if (stationRoomSetByPack.TryGetValue(pPack, out var validSet) && !validSet.Contains(pEntry))
                                     {
                                         bool caused = removedRoomSet.Contains($"{pPack}::{pEntry}");
-                                        bool hasSugg = TrySuggestRoom(pPack, pEntry, out string sp, out string sr);
-                                        rep.Findings.Add(new StudioWorkspaceCrossPackFinding
+                                        rep.Findings.Add(targets.WithRoomOutcome(new StudioWorkspaceCrossPackFinding
                                         {
                                             Code = "RELAY_PLACE_BROKEN_ROOM",
                                             Severity = "error",
@@ -822,12 +825,10 @@ namespace TacSim.UI
                                             SourceEntryId = $"{nodeId}.place",
                                             TargetRef = $"{pPack}::{pEntry}",
                                             CausedByStagedEdit = caused,
-                                            AutoSyncable = hasSugg,
-                                            SuggestedTarget = hasSugg ? $"{sp}::{sr}" : string.Empty,
                                             Message = caused
                                                 ? $"Relay node '{nodeId}' host anchor '{pEntry}' was removed or renamed in staged {pPack}."
                                                 : $"Relay node '{nodeId}' host anchor '{pEntry}' is missing from {pPack}.",
-                                        });
+                                        }, pPack, pEntry));
                                     }
                                 }
                             }
@@ -845,8 +846,7 @@ namespace TacSim.UI
                                     if (stationRoomSetByPack.TryGetValue(cPack, out var validSet) && !validSet.Contains(cEntry))
                                     {
                                         bool caused = removedRoomSet.Contains($"{cPack}::{cEntry}");
-                                        overlaySummary.RenamedRoomMap.TryGetValue($"{cPack}::{cEntry}", out string renamed);
-                                        rep.Findings.Add(new StudioWorkspaceCrossPackFinding
+                                        rep.Findings.Add(targets.WithRoomOutcome(new StudioWorkspaceCrossPackFinding
                                         {
                                             Code = "RELAY_COVERAGE_BROKEN_ROOM",
                                             Severity = "warning",
@@ -854,12 +854,10 @@ namespace TacSim.UI
                                             SourceEntryId = $"{nodeId}.coverage",
                                             TargetRef = $"{cPack}::{cEntry}",
                                             CausedByStagedEdit = caused,
-                                            AutoSyncable = true,
-                                            SuggestedTarget = !string.IsNullOrEmpty(renamed) ? $"{cPack}::{renamed}" : string.Empty,
                                             Message = caused
                                                 ? $"Relay node '{nodeId}' coverage room '{cEntry}' was removed or renamed in staged {cPack}."
                                                 : $"Relay node '{nodeId}' coverage room '{cEntry}' is missing from {cPack}.",
-                                        });
+                                        }, cPack, cEntry));
                                     }
                                 }
                             }
@@ -991,9 +989,14 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// Rewire every reference whose target was renamed in the staged files. Any other broken reference
+        /// stays open, unless `choices` holds the author's choice under the finding's key.
+        /// </summary>
         public static StudioWorkspaceCrossPackSyncResult SyncCrossPackRefs(
             IReadOnlyList<StagedContentFile> stagedFiles,
-            ContentStudioCatalog baseCatalog = null)
+            ContentStudioCatalog baseCatalog = null,
+            IReadOnlyDictionary<string, string> choices = null)
         {
             var reportBefore = AuditCrossPackRefs(stagedFiles, baseCatalog);
             var res = new StudioWorkspaceCrossPackSyncResult
@@ -1002,67 +1005,40 @@ namespace TacSim.UI
                 ReportAfter = reportBefore,
                 Summary = "No auto-syncable cross-pack reference repairs needed.",
             };
-            if (reportBefore.AutoSyncableCount == 0 || stagedFiles == null || stagedFiles.Count == 0)
+            bool hasChoices = choices != null && choices.Count > 0;
+            if ((reportBefore.AutoSyncableCount == 0 && !hasChoices) || stagedFiles == null || stagedFiles.Count == 0)
                 return res;
 
             var effective = BuildEffectiveCatalog(stagedFiles, baseCatalog);
             var catalog = effective.Catalog;
             var overlaySummary = effective.Summary;
 
-            var stationRoomsByPack = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var stationRoomSetByPack = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var nonEmptyStationPacks = new List<string>();
-            for (int i = 0; i < catalog.Stations.Count; i++)
-            {
-                var st = catalog.Stations[i];
-                if (string.IsNullOrEmpty(st.PackId)) continue;
-                var list = new List<string>(st.Rooms.Count);
-                var set = new HashSet<string>(StringComparer.Ordinal);
-                for (int r = 0; r < st.Rooms.Count; r++)
-                {
-                    list.Add(st.Rooms[r].Id);
-                    set.Add(st.Rooms[r].Id);
-                }
-                stationRoomsByPack[st.PackId] = list;
-                stationRoomSetByPack[st.PackId] = set;
-                if (list.Count > 0) nonEmptyStationPacks.Add(st.PackId);
-            }
-            nonEmptyStationPacks.Sort(StringComparer.Ordinal);
-            string fallbackStationPack = nonEmptyStationPacks.Count > 0 ? nonEmptyStationPacks[0] : string.Empty;
-
-            var allNpcIds = new HashSet<string>(StringComparer.Ordinal);
-            var sortedNpcs = new List<StudioNpcCatalogEntry>(catalog.Npcs);
-            sortedNpcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
-            for (int i = 0; i < sortedNpcs.Count; i++) allNpcIds.Add(sortedNpcs[i].EntryId);
+            var targets = new CrossPackTargets(catalog, overlaySummary);
+            var stationRoomSetByPack = targets.RoomsByPack;
+            var allNpcIds = targets.NpcIds;
 
             var knownGoodIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < catalog.Goods.Count; i++) knownGoodIds.Add(catalog.Goods[i].Id);
 
-            bool TryResolveRoom(string packId, string brokenRoomId, out string outPack, out string outRoom)
+            // The author's choice, if it is one of the candidates that the finding offered.
+            string Chosen(string fileId, string entryId, string targetRef)
             {
-                if (overlaySummary.RenamedRoomMap.TryGetValue($"{packId}::{brokenRoomId}", out string renamed) &&
-                    stationRoomSetByPack.TryGetValue(packId, out var pSet) &&
-                    pSet.Contains(renamed))
-                {
-                    outPack = packId;
-                    outRoom = renamed;
-                    return true;
-                }
-                if (stationRoomsByPack.TryGetValue(packId, out var packRooms) && packRooms.Count > 0)
-                {
-                    outPack = packId;
-                    outRoom = PickAnchorRoom(packRooms);
-                    return true;
-                }
-                if (!string.IsNullOrEmpty(fallbackStationPack))
-                {
-                    outPack = fallbackStationPack;
-                    outRoom = PickAnchorRoom(stationRoomsByPack[fallbackStationPack]);
-                    return true;
-                }
-                outPack = string.Empty;
-                outRoom = string.Empty;
-                return false;
+                string key = $"{fileId}|{entryId}|{targetRef}";
+                if (choices == null || !choices.TryGetValue(key, out string choice)) return string.Empty;
+                var finding = reportBefore.Findings.Find(x => x.Key == key);
+                return finding != null && finding.Candidates.Contains(choice) ? choice : string.Empty;
+            }
+
+            bool TryResolveRoom(
+                string fileId, string entryId, string packId, string roomId, string writtenRoomId,
+                out string outPack, out string outRoom)
+            {
+                string target = targets.RenamedRoom(packId, roomId);
+                if (target.Length == 0) target = Chosen(fileId, entryId, $"{packId}::{writtenRoomId}");
+                int at = target.IndexOf("::", StringComparison.Ordinal);
+                outPack = at < 0 ? string.Empty : target.Substring(0, at);
+                outRoom = at < 0 ? string.Empty : target.Substring(at + 2);
+                return at >= 0;
             }
 
             var sorted = new List<StagedContentFile>(stagedFiles);
@@ -1086,7 +1062,7 @@ namespace TacSim.UI
                 string packId = ReadManifestId(cloned, fileId);
                 bool fileChanged = false;
 
-                if ((domain == "cast" || domain == "charter") && stationRoomsByPack.Count > 0)
+                if ((domain == "cast" || domain == "charter") && stationRoomSetByPack.Count > 0)
                 {
                     string defaultRoomPack = packId.StartsWith("tacsim.cast.", StringComparison.Ordinal)
                         ? "neighborhood." + packId.Substring("tacsim.cast.".Length)
@@ -1104,7 +1080,7 @@ namespace TacSim.UI
                             : room;
                         if (!stationRoomSetByPack.TryGetValue(roomPack, out var validSet) || (!validSet.Contains(room) && !validSet.Contains(roomNorm)))
                         {
-                            if (TryResolveRoom(roomPack, roomNorm, out string sp, out string sr))
+                            if (TryResolveRoom(fileId, keys[ki], roomPack, roomNorm, room, out string sp, out string sr))
                             {
                                 defObj["room_pack"] = JsonNode.FromString(sp);
                                 defObj["room"] = JsonNode.FromString(sr);
@@ -1123,27 +1099,18 @@ namespace TacSim.UI
                         var def = raw["def"];
                         var defObj = def.AsObject();
                         string npcId = def.Str("npc", string.Empty).Trim();
-                        string npcPack = def.Str("npc_pack", string.Empty).Trim();
                         if (allNpcIds.Count > 0 && !string.IsNullOrEmpty(npcId) && !allNpcIds.Contains(npcId))
                         {
-                            StudioNpcCatalogEntry fallbackNpc = null;
-                            for (int ni = 0; ni < sortedNpcs.Count; ni++)
+                            string target = targets.RenamedNpc(npcId);
+                            if (target.Length == 0) target = Chosen(fileId, keys[ki], npcId);
+                            if (target.Length > 0)
                             {
-                                if (sortedNpcs[ni].RoomPack == npcPack || sortedNpcs[ni].PackId == npcPack)
-                                {
-                                    fallbackNpc = sortedNpcs[ni];
-                                    break;
-                                }
-                            }
-                            if (fallbackNpc == null && sortedNpcs.Count > 0) fallbackNpc = sortedNpcs[0];
-                            if (fallbackNpc != null)
-                            {
-                                defObj["npc"] = JsonNode.FromString(fallbackNpc.EntryId);
+                                defObj["npc"] = JsonNode.FromString(target);
                                 res.QuestRefsSynced++;
                                 fileChanged = true;
                             }
                         }
-                        if (stationRoomsByPack.Count > 0 && def["checkpoints"].IsArray)
+                        if (stationRoomSetByPack.Count > 0 && def["checkpoints"].IsArray)
                         {
                             var cps = def["checkpoints"].AsArray();
                             for (int ci = 0; ci < cps.Count; ci++)
@@ -1157,7 +1124,9 @@ namespace TacSim.UI
                                 if (string.IsNullOrEmpty(cpPack) || string.IsNullOrEmpty(cpRoom)) continue;
                                 if (!stationRoomSetByPack.TryGetValue(cpPack, out var validSet) || !validSet.Contains(cpRoom))
                                 {
-                                    if (TryResolveRoom(cpPack, cpRoom, out string sp, out string sr))
+                                    string cpId = cp.Str("id", string.Empty).Trim();
+                                    if (string.IsNullOrEmpty(cpId)) cpId = $"cp_{ci}";
+                                    if (TryResolveRoom(fileId, $"{keys[ki]}/{cpId}", cpPack, cpRoom, cpRoom, out string sp, out string sr))
                                     {
                                         cpObj["room_pack"] = JsonNode.FromString(sp);
                                         if (hasRoomEntry || cpObj.ContainsKey("room_entry"))
@@ -1172,7 +1141,7 @@ namespace TacSim.UI
                         }
                     }
                 }
-                else if (domain == "relay_network" && stationRoomsByPack.Count > 0)
+                else if (domain == "relay_network" && stationRoomSetByPack.Count > 0)
                 {
                     for (int ki = 0; ki < keys.Count; ki++)
                     {
@@ -1194,7 +1163,7 @@ namespace TacSim.UI
                                 if (!string.IsNullOrEmpty(pPack) && !string.IsNullOrEmpty(pEntry) &&
                                     stationRoomSetByPack.TryGetValue(pPack, out var validSet) && !validSet.Contains(pEntry))
                                 {
-                                    if (TryResolveRoom(pPack, pEntry, out string sp, out string sr))
+                                    if (TryResolveRoom(fileId, $"{nodeKeys[ni]}.place", pPack, pEntry, pEntry, out string sp, out string sr))
                                     {
                                         placeObj["pack"] = JsonNode.FromString(sp);
                                         placeObj["entry"] = JsonNode.FromString(sr);
@@ -1221,18 +1190,15 @@ namespace TacSim.UI
                                     string cPack = covItem.Str("pack", string.Empty).Trim();
                                     string cEntry = covItem.Str("entry", string.Empty).Trim();
                                     if (!string.IsNullOrEmpty(cPack) && !string.IsNullOrEmpty(cEntry) &&
-                                        stationRoomSetByPack.TryGetValue(cPack, out var validSet) && !validSet.Contains(cEntry))
+                                        stationRoomSetByPack.TryGetValue(cPack, out var validSet) && !validSet.Contains(cEntry) &&
+                                        TryResolveRoom(fileId, $"{nodeKeys[ni]}.coverage", cPack, cEntry, cEntry, out string sp, out string sr))
                                     {
-                                        if (overlaySummary.RenamedRoomMap.TryGetValue($"{cPack}::{cEntry}", out string renamed) && validSet.Contains(renamed))
+                                        if (seen.Add($"{sp}::{sr}"))
                                         {
-                                            string dk = $"{cPack}::{renamed}";
-                                            if (seen.Add(dk))
-                                            {
-                                                var repl = covItem.Clone();
-                                                repl.AsObject()["pack"] = JsonNode.FromString(cPack);
-                                                repl.AsObject()["entry"] = JsonNode.FromString(renamed);
-                                                nextList.Add(repl);
-                                            }
+                                            var repl = covItem.Clone();
+                                            repl.AsObject()["pack"] = JsonNode.FromString(sp);
+                                            repl.AsObject()["entry"] = JsonNode.FromString(sr);
+                                            nextList.Add(repl);
                                         }
                                         res.RelayRefsSynced++;
                                         covChanged = true;

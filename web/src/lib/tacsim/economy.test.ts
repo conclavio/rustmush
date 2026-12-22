@@ -1638,7 +1638,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     // B-18: Real fine in grace line with `(about N real hours)` (`tacsim/src/port/record.rs:350`)
     const debts = parseDebtLines([
-      "  fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14)",
+      "  Martian Republic: smuggling, proven by the Registry, 05-14 08:00 IC; fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14).",
     ]);
     expect(debts.debts).toHaveLength(1);
     expect(debts.debts[0]).toMatchObject({
@@ -4129,32 +4129,26 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "armor hull  400.00cr  2h00",
     ]);
 
-    // Ceres <-> Stickney round-trip = 24t fuel, 24d * 2 crew = 48d stores
-    // Missing: 14t fuel (@40cr = 560cr), 28d stores (@10cr = 280cr) -> total 840cr <= 2500cr!
-    const preflight = buildVoyagePreflightChecklist(trade, "stickney", bayReport, 2, true, "#77");
-    expect(preflight.status).toBe("needs_supplies");
-    expect(preflight.missingPropellantTonnes).toBe(14);
-    expect(preflight.missingProvisionsDays).toBe(28);
-    expect(preflight.totalTopUpCostMinor).toBe(84_000);
-    expect(preflight.affordable).toBe(true);
-    expect(preflight.propellantQuoteCommand).toBe("+market/quote 1301=14");
-    expect(preflight.provisionsQuoteCommand).toBe("+market/quote 1302=28");
+    const preflight = buildVoyagePreflightChecklist(trade, "stickney", bayReport, "#77");
+    expect(preflight.status).toBe("needs_repair");
+    expect(preflight.havePropellantTonnes).toBe(10);
+    expect(preflight.haveProvisionsDays).toBe(20);
     expect(preflight.hullDamaged).toBe(true);
     expect(preflight.ordnanceShort).toBe(true);
     expect(preflight.inspectBayCommand).toBe("+bay #77");
     expect(preflight.rearmBayCommand).toBe("+bay/order #77=rearm");
     expect(preflight.plotRouteCommand).toBe("+ship/plan stickney");
+    expect(preflight.advisoryNote).toContain("Run +ship/plan stickney");
 
-    // Fully fueled + provisioned but hull damaged -> needs_repair
+    // B-027: a full tank, full stores and a sound hull still clear nothing. The client has no true burn.
     const fueled = buildVoyagePreflightChecklist(
-      { ...trade, stowage: { ...trade.stowage, propellantKg: 40_000, provisionsCrewDays: 60 } },
+      { ...trade, stowage: { ...trade.stowage, propellantKg: 80_000, provisionsCrewDays: 120 } },
       "stickney",
-      bayReport,
-      2,
-      true,
+      null,
       "#77",
     );
-    expect(fueled.status).toBe("needs_repair");
+    expect(fueled.status).toBe("plan_required");
+    expect(fueled.statusLabel).toBe("Run +ship/plan");
 
     // Debt solvency plan: delinquent debt #42 (3,000cr) + normal debt #19 (1,000cr) + 100cr locker arrears = 4,100cr total vs 2,500cr cash -> delinquent_urgent!
     const debts = [
@@ -4771,37 +4765,26 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(refitPlan.refitProspectorCommand).toBe("+coop/refit prospector");
     expect(refitPlan.refitStandardCommand).toBeNull();
 
+    // With freight not priced there is nothing to compare, so the permanent refit is not recommended.
+    const uncompared = buildHullVariantRefitAdvisor(drydock, mockMining, null, "#77");
+    expect(uncompared.recommendedVariant).toBe("keep");
+    expect(uncompared.recommendationLabel).toBe("Not Compared");
+    expect(uncompared.bestFreightLoopNetMinor).toBeNull();
+
     const journeyDesk = parseJourneyAndMindWorkshopLines([
       "Planned journey #44 for Phoenix on route `ceres_stickney` — planned, leg 0/2.",
       "leg 1 -> Kirkwood (1800s, IC 10000)",
       "leg 2 -> Stickney (2400s, IC 12400)",
       "Nothing was written. @journey/depart #44=ceres_stickney commits it.",
     ]);
-    const readyPreflight = buildVoyagePreflightChecklist(
-      { venueId: "ceres", stowage: { propellantKg: 80_000, provisionsCrewDays: 120 } },
-      "stickney",
-      null,
-      1,
-      true,
-      "#77",
-    );
-    const jReady = buildCarrierJourneyAdvisor(journeyDesk, readyPreflight);
-    expect(jReady.hasPlannedJourney).toBe(true);
-    expect(jReady.remainingLegs).toBe(2);
-    expect(jReady.remainingTransitSeconds).toBe(4200);
-    expect(jReady.status).toBe("planned_ready");
-    expect(jReady.commitDepartCommand).toBe("@journey/depart #44=ceres_stickney");
-
-    const shortPreflight = buildVoyagePreflightChecklist(
-      { venueId: "ceres", stowage: { propellantKg: 5_000, provisionsCrewDays: 5 } },
-      "stickney",
-      null,
-      1,
-      true,
-      "#77",
-    );
-    const jWarn = buildCarrierJourneyAdvisor(journeyDesk, shortPreflight);
-    expect(jWarn.status).toBe("planned_preflight_warn");
+    const planned = buildCarrierJourneyAdvisor(journeyDesk);
+    expect(planned.hasPlannedJourney).toBe(true);
+    expect(planned.remainingLegs).toBe(2);
+    expect(planned.remainingTransitSeconds).toBe(4200);
+    expect(planned.commitDepartCommand).toBe("@journey/depart #44=ceres_stickney");
+    // B-027: the client cannot clear a departure, so a planned journey never reads as ready.
+    expect(planned.status).toBe("planned_unchecked");
+    expect(planned.advisoryNote).toContain("+ship/plan");
   });
 
   it("Wave PH: ranks system-wide commodity spreads with volume caps and audits industrial supply-chain bottlenecks", () => {
@@ -5746,7 +5729,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(relay.retailPriorityDispatchesToPayback).toBe(340); // ceil(170k / 500)
     expect(relay.status).toBe("pair_bom_funded");
     expect(relay.relayPairCommand).toBe("+relaypair");
-    expect(relay.relayStockCommand).toBe("+relaypair/stock");
+    expect(relay.relayStockCommand).toBe("+relaypair");
     expect(relay.relayFleetCommand).toBe("+relayfleet");
 
     // 2. Passenger Cabin Berth & Provisions Margin (at Stickney -> Leila needs 4 more crew-days!)
@@ -6256,7 +6239,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(relay.nodes).toHaveLength(5);
     expect(relay.titanHasPublicRelay).toBe(false);
     expect(relay.checkRelayPairCommand).toBe("+relaypair");
-    expect(relay.checkRelayStockCommand).toBe("+relaypair/stock");
+    expect(relay.checkRelayStockCommand).toBe("+relaypair");
     expect(relay.checkRelayFleetCommand).toBe("+relayfleet");
   });
 
@@ -7564,7 +7547,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(relay.rules).toHaveLength(3);
     expect(relay.checkRelayPairCommand).toBe("+relaypair");
     expect(relay.checkRelayFleetCommand).toBe("+relayfleet");
-    expect(relay.checkRelayStockCommand).toBe("+relaypair/stock");
+    expect(relay.checkRelayStockCommand).toBe("+relaypair");
 
     // 2. House Mind Procurement Ranking & Fleet Diversity Cap
     const proc = buildMindProcurementRankingAdvisor({});
@@ -9868,7 +9851,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fnd.dismountedFleetPairRetainsOriginalCradles).toBe(true);
     expect(fnd.rules).toHaveLength(3);
     expect(fnd.checkRelayPairCommand).toBe("+relaypair");
-    expect(fnd.checkRelayStockCommand).toBe("+relaypair/stock");
+    expect(fnd.checkRelayStockCommand).toBe("+relaypair");
     expect(fnd.checkRelayFleetCommand).toBe("+relayfleet");
   });
 
@@ -11259,7 +11242,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cnt.independentSanctionsSurviveArrearsCure).toBe(true);
     expect(cnt.rules).toHaveLength(3);
     expect(cnt.checkRelayPairCommand).toBe("+relaypair");
-    expect(cnt.checkRelayStockCommand).toBe("+relaypair/stock");
+    expect(cnt.checkRelayStockCommand).toBe("+relaypair");
     expect(cnt.checkRelayFleetCommand).toBe("+relayfleet");
   });
 
@@ -12566,7 +12549,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rly.responsibleNodeLossIrrevocablyVoidsCover).toBe(true);
     expect(rly.rules).toHaveLength(3);
     expect(rly.checkPairCommand).toBe("+relaypair");
-    expect(rly.checkStockCommand).toBe("+relaypair/stock");
+    expect(rly.checkStockCommand).toBe("+relaypair");
     expect(rly.checkFleetCommand).toBe("+relayfleet");
   });
 

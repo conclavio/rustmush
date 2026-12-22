@@ -433,16 +433,15 @@ fn quote_and_maybe_take_up(
                     && q.total().minor() > cap
                 {
                     let instrument = quote_instrument(ctx.w, &q);
-                    return Err(CmdError::msg(format!(
-                        "Price moved: quote #{id} priced at {} (above your {} limit). Run \
-                         +market/accept #{id} if you still want it.",
-                        money(ctx.w, instrument.as_ref(), q.total()),
-                        money(
+                    return Err(price_moved(
+                        id,
+                        &money(ctx.w, instrument.as_ref(), q.total()),
+                        &money(
                             ctx.w,
                             instrument.as_ref(),
-                            mush_economy::Amount::from_minor(cap)
+                            mush_economy::Amount::from_minor(cap),
                         ),
-                    )));
+                    ));
                 }
                 return crate::commands::take_up(ctx, id, destination);
             }
@@ -582,6 +581,19 @@ fn bid_refusal(ctx: &Ctx<'_>, id: ListingId) -> Option<String> {
     Some(line)
 }
 
+/// The refusal of a capped one-step buy whose quote came out at `total`, over the
+/// buyer's `cap`: it offers the quote it made, for them to take at that price.
+fn price_moved(id: crate::QuoteId, total: &str, cap: &str) -> CmdError {
+    let take = format!("+market/accept #{id}");
+    CmdError::offer(
+        format!(
+            "Price moved: quote #{id} priced at {total} (above your {cap} limit). Run {take} if \
+             you still want it."
+        ),
+        take,
+    )
+}
+
 /// **`+market/list`'s closing line**: how to buy, with the page's own numbers — the first ask
 /// shown, by name and by number — and, when the page shows bids, what a bid is. `None` for a
 /// page that shows nothing.
@@ -609,4 +621,25 @@ pub(crate) fn list_footer(ctx: &Ctx<'_>, shown: &[Listing]) -> Vec<String> {
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The clients make the Accept Quote button from this marked command, and read its price from
+    /// the words before it.
+    #[test]
+    fn price_moved_offers_the_quote_it_made() {
+        let refused = price_moved(crate::QuoteId(42), "60.00 cr", "50.00 cr");
+        let CmdError::Offer { line, command } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(command, "+market/accept #42");
+        assert_eq!(
+            line,
+            "Price moved: quote #42 priced at 60.00 cr (above your 50.00 cr limit). Run \
+             +market/accept #42 if you still want it."
+        );
+    }
 }

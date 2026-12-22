@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::definitions::unit::{ComponentRole, UnitSpec};
 use crate::definitions::{Catalog, GoodsTable};
+use crate::space::bubble::SubsystemCrit;
 
 /// **Where the work is done** (Q-36-35 as ruled 2026-11-02).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -61,6 +62,12 @@ pub enum BayJob {
     Mend {
         /// The part.
         component: ComponentId,
+    },
+    /// Repair a point-defense or sensor crit on a space hull's record, which no part of hers
+    /// stands for ([`crate::space::custody::partless_crits`]; Q-53-12).
+    Crit {
+        /// The subsystem.
+        crit: SubsystemCrit,
     },
     /// Clear a jammed part.
     Unjam {
@@ -111,6 +118,7 @@ impl BayJob {
         match self {
             Self::Armor { .. }
             | Self::Mend { .. }
+            | Self::Crit { .. }
             | Self::Unjam { .. }
             | Self::Rearm { .. }
             | Self::Magazine { .. } => FacilityClass::CarrierBay,
@@ -131,7 +139,7 @@ impl BayJob {
         match self {
             Self::Armor { .. } => "armor",
             Self::Rebuild { .. } => "rebuild",
-            Self::Mend { .. } => "mend",
+            Self::Mend { .. } | Self::Crit { .. } => "mend",
             Self::Unjam { .. } => "unjam",
             Self::Replace { .. } => "replace",
             Self::Rearm { .. } | Self::Magazine { .. } => "rearm",
@@ -150,6 +158,7 @@ impl BayJob {
             | Self::Magazine {
                 mount: component, ..
             } => component.as_str(),
+            Self::Crit { crit } => crit.slug(),
         }
     }
 
@@ -343,7 +352,8 @@ fn ammunition_of<'a>(
 /// **Every job `unit` needs, priced** (Q-36-31, Q-36-35, Q-36-40), split between what `class`
 /// may do and what needs a workshop. A section that stands but is down points is `armor`; a
 /// destroyed or wrecked one `rebuild`. A damaged part is `mend`, a jammed one `unjam`, a
-/// destroyed or missing one `replace` (GC.2's `Missing`). A weapon short of rounds whose part
+/// destroyed or missing one `replace` (GC.2's `Missing`). A space hull's point-defense or
+/// sensor crit is a `mend` of its own (Q-53-12). A weapon short of rounds whose part
 /// is not being replaced is `rearm`, its rounds taken from the munitions good that loads its
 /// ammunition (GC.7), or from the bay's own charge for beam charge.
 ///
@@ -427,6 +437,16 @@ pub fn quote(
             job,
             cost_minor,
             secs,
+            points: 0,
+            part_minor: 0,
+        });
+    }
+    // Q-53-12: a point-defense or sensor crit has no part to mend, and costs what one does.
+    for crit in crate::space::custody::partless_crits(unit) {
+        all.push(QuotedJob {
+            job: BayJob::Crit { crit },
+            cost_minor: tariff.cost_repair_component,
+            secs: tariff.duration_ic_repair_component,
             points: 0,
             part_minor: 0,
         });
@@ -541,7 +561,7 @@ const fn rank(job: &BayJob) -> u8 {
         BayJob::Rebuild { .. } => 0,
         BayJob::Armor { .. } => 1,
         BayJob::Replace { .. } => 2,
-        BayJob::Mend { .. } | BayJob::Unjam { .. } => 3,
+        BayJob::Mend { .. } | BayJob::Crit { .. } | BayJob::Unjam { .. } => 3,
         BayJob::Rearm { .. } | BayJob::Magazine { .. } => 4,
     }
 }
@@ -598,6 +618,8 @@ pub fn work(
                 .map_err(say)?
                 .0
             }
+            // Off her record below, with the rest of what a repair clears there.
+            BayJob::Crit { .. } => continue,
             BayJob::Replace { component, lot } => {
                 let installed = now
                     .component(component)
@@ -664,7 +686,7 @@ pub fn work(
 
     // 48e review rounds:G5: the hull's radiator and its space crits are repairs, healed only by
     // an order that holds a repair job; a rearm-only order (`Rearm`/`Magazine`) loads rounds and
-    // leaves them as they were.
+    // leaves them as they were. Q-53-12: a crit with a job of its own waits for that job.
     if jobs.iter().any(|job| job.job.is_repair()) {
         let mut cleanup_ops = Vec::new();
         if let Ok(hull_sec) = SectionId::new("hull")
@@ -683,18 +705,16 @@ pub fn work(
                 });
             }
         }
-        if let Ok(cap_id) =
-            mush_tactics::CapabilityId::new(crate::space::custody::SPACE_SUBSYSTEMS_CAPABILITY)
-        {
-            let subsys_key = mush_tactics::CapabilityKey {
-                id: cap_id,
-                source: None,
-            };
-            if now.capability(&subsys_key).is_some() {
-                cleanup_ops
-                    .push(mush_tactics::UnitMutationOp::RevokeCapability { key: subsys_key });
-            }
-        }
+        let mended: Vec<SubsystemCrit> = jobs
+            .iter()
+            .filter_map(|job| match job.job {
+                BayJob::Crit { crit } => Some(crit),
+                _ => None,
+            })
+            .collect();
+        cleanup_ops.extend(
+            crate::space::custody::mended_crits_op(&now, &mended).map_err(|e| e.to_string())?,
+        );
         if !cleanup_ops.is_empty()
             && let Ok(plan) =
                 mush_tactics::UnitMutationPlan::new(cleanup_ops, Some(now.revision()), None)

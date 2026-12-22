@@ -57,7 +57,7 @@ namespace TacSim.Arena
         public string Band = string.Empty; // "close" | "medium" | "far"
         public bool Moving;
         public int AgeMs;
-        public string HealthWord;   // "intact", "scarred", "crippled", "wreck"
+        public string HealthWord;   // "intact", "damaged", "crippled", "wreck", or "unknown" before a reading
         public bool IsWreck;
         public int HitOddsPct;
         public int ConditionTable = -1;
@@ -529,6 +529,7 @@ namespace TacSim.Arena
         public event Action<bool> OnWeaponShotFired; // (isLaser)
         public event Action<string, int, bool> OnPlayerArmorDamaged; // (facetLabel, deltaPct, internalHit)
         public event Action<ArenaCombatNotice> OnArenaNoticeReceived;
+        public event Action<string> OnFireHeldBack; // The line that says why a press fired nothing
 
         public int ActiveShotTracerCount => _activeTracers.Count;
         public Vector3 LastShotTracerStartWorldForTests { get; private set; }
@@ -553,6 +554,42 @@ namespace TacSim.Arena
                     return true;
                 }
             }
+            return false;
+        }
+
+        /// <summary>The neutral lock that the pilot was asked about. The answer stands until that lock ends.</summary>
+        private string _neutralAsked = string.Empty;
+
+        /// <summary>The locked contact as "match:designator" while it reads neutral, else empty.</summary>
+        private string NeutralLockKey() =>
+            TryGetLockedContact(out var ct) && !ct.IsWreck && !TacSimGroundCombatTactics.IsFriendlyContact(ct) &&
+            TacSimGroundCombatTactics.IsNeutralContact(ct)
+                ? $"{State.MatchId}:{ct.Designator}"
+                : string.Empty;
+
+        /// <summary>
+        /// Whether a fire control may send its order now (B-115, Q-53-14), asked once for each press. The first
+        /// press on a neutral answers with one line that names the relation, and the next one fires. A friendly or
+        /// a wreck is refused with the reason. The web's `CockpitStore.fireHeldBack` holds the same rule.
+        /// </summary>
+        public bool MayFireAtLock()
+        {
+            if (!TryGetLockedContact(out var ct)) return true;
+            string neutral = NeutralLockKey();
+            string line;
+            if (ct.IsWreck)
+                line = $"{ct.Designator} is a wreck. Nothing was fired.";
+            else if (TacSimGroundCombatTactics.IsFriendlyContact(ct))
+                line = $"{ct.Designator} is friendly. Nothing was fired.";
+            else if (neutral != _neutralAsked)
+            {
+                _neutralAsked = neutral;
+                if (neutral.Length == 0) return true;
+                line = $"{ct.Designator} is neutral. Nothing was fired: press again to fire on them.";
+            }
+            else
+                return true;
+            OnFireHeldBack?.Invoke(line);
             return false;
         }
 
@@ -725,7 +762,8 @@ namespace TacSim.Arena
             {
                 if (State != null && !State.WeaponsFree)
                     OnLiveCockpitVerbRequested?.Invoke("FIRE FREE");
-                OnLiveCockpitVerbRequested?.Invoke($"FIRE {safeWeapon} WHEN odds >= {clampedOdds}");
+                // A standing rule cannot ask about a neutral, so it fires only at a lock known to be hostile.
+                OnLiveCockpitVerbRequested?.Invoke($"FIRE {safeWeapon} WHEN odds >= {clampedOdds} AND target = best_hostile");
                 return;
             }
 
@@ -1065,7 +1103,7 @@ namespace TacSim.Arena
             return true;
         }
 
-        private bool HasNoReadyArenaWeapon()
+        public bool HasNoReadyArenaWeapon()
         {
             if (State == null || State.Weapons == null || State.Weapons.Count == 0)
                 return false;
@@ -1080,6 +1118,12 @@ namespace TacSim.Arena
             return true;
         }
 
+        /// <summary>
+        /// Keys 1 to 4 set the throttle while a unit is driven in the arena. The action bar must leave them
+        /// alone there, so that one press sends one command.
+        /// </summary>
+        public static bool IsThrottleKey(KeyCode key) => key >= KeyCode.Alpha1 && key <= KeyCode.Alpha4;
+
         public bool HandleArenaCombatHotkey(KeyCode key, bool shiftHeld = false)
         {
             if (KeyboardSuspended) return false;
@@ -1088,13 +1132,10 @@ namespace TacSim.Arena
             bool powerNotOnline = IsPowerNotOnline;
             bool unarmed = IsUnarmedHull;
             bool lockedTargetWrecked = TryGetLockedContact(out var lockedCt) && lockedCt != null && lockedCt.IsWreck;
-            bool lockedTargetFriendly = lockedCt != null && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
-            bool lockedTargetNeutral = lockedCt != null && !lockedTargetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedCt);
-            bool lockedTargetNonFireable = lockedTargetWrecked || lockedTargetFriendly || lockedTargetNeutral;
             switch (key)
             {
                 case KeyCode.Space:
-                    if (wrecked || powerNotOnline || unarmed || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || unarmed || HasNoReadyArenaWeapon() || !MayFireAtLock()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -1142,7 +1183,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || powerNotOnline || unarmed || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || unarmed || HasNoReadyArenaWeapon() || !MayFireAtLock()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
@@ -1269,6 +1310,7 @@ namespace TacSim.Arena
             LiveLobbyMatchState = "idle";
             LiveLobbySlotSummary = string.Empty;
             State = new ArenaCockpitState();
+            _neutralAsked = string.Empty;
 
             foreach (var kv in _contactRigs)
             {
@@ -2580,13 +2622,15 @@ namespace TacSim.Arena
                         action = "hold";
                     if (slot > 0 && !string.IsNullOrEmpty(action))
                     {
+                        // Only a fire rule has terms, and the server nests them.
+                        var cond = ruleObj["condition"];
                         State.Rules.Add(new ArenaStandingRule
                         {
                             Slot = slot,
                             Action = action,
-                            Weapon = ruleObj["weapon"].IsNull ? string.Empty : ruleObj.Str("weapon", string.Empty),
-                            Target = ruleObj["target"].IsNull ? string.Empty : ruleObj.Str("target", string.Empty),
-                            MinPercent = ruleObj.Int("percent", 0)
+                            Weapon = cond.Str("weapon", string.Empty),
+                            Target = cond["target"].Str("target", string.Empty),
+                            MinPercent = cond.Int("min_permille", 0) / 10
                         });
                     }
                 }
@@ -2877,7 +2921,8 @@ namespace TacSim.Arena
                         Designator = desig,
                         ClassLabel = c.Str("class", "tank"),
                         UnitType = c.Str("unit_type", c.Str("class", "line_tank")),
-                        Party = c.Str("party", c.Bool("friendly", false) ? State.Party : (State.Party == "R" ? "B" : "R")),
+                        // The server sends null for both until the scope has classified and read the contact.
+                        Party = c.Str("party", c.Bool("friendly", false) ? State.Party : "?"),
                         Relation = c.Str("relation", c.Bool("friendly", false) ? "friendly" : "hostile"),
                         Friendly = c.Bool("friendly", false),
                         CellX = cellArr[0].AsInt(128),
@@ -2889,7 +2934,7 @@ namespace TacSim.Arena
                         Band = c.Str("band", string.Empty),
                         Moving = c.Bool("moving", false),
                         AgeMs = Mathf.Max(0, c.ContainsKey("age_ms") ? c.Int("age_ms", 0) : c.Int("age_s", 0) * 1000),
-                        HealthWord = c.Str("health", "intact"),
+                        HealthWord = c.Str("health", c.Bool("reads_dead", false) ? "wreck" : "unknown"),
                         IsWreck = c.Bool("reads_dead", false) || c.Str("health") == "wreck",
                         HitOddsPct = ParseContactHitOddsPct(c["odds"])
                     };
@@ -3176,6 +3221,8 @@ namespace TacSim.Arena
                 }
             }
 
+            if (NeutralLockKey() != _neutralAsked) _neutralAsked = string.Empty;
+
             if (State.Power == "offline")
             {
                 OnLiveCockpitVerbRequested?.Invoke("startup");
@@ -3308,15 +3355,16 @@ namespace TacSim.Arena
                             Armor = armCur,
                             ArmorMax = armMax
                         });
-                        int pct = Mathf.RoundToInt(armCur * 100f / armMax);
-                        if (fid == "front") State.ArmorFrontPct = pct;
-                        else if (fid == "left") State.ArmorLeftPct = pct;
-                        else if (fid == "right") State.ArmorRightPct = pct;
-                        else if (fid == "rear") State.ArmorRearPct = pct;
                     }
                 }
                 State.Sections.Add(secState);
             }
+
+            var pctByFacet = TacSimGroundCombatTactics.ArmorPctByFacet(State.Sections, out _, out _);
+            if (pctByFacet.TryGetValue("front", out int front)) State.ArmorFrontPct = front;
+            if (pctByFacet.TryGetValue("left", out int left)) State.ArmorLeftPct = left;
+            if (pctByFacet.TryGetValue("right", out int right)) State.ArmorRightPct = right;
+            if (pctByFacet.TryGetValue("rear", out int rear)) State.ArmorRearPct = rear;
         }
 
         public static int ParseContactHitOddsPct(JsonNode oddsNode)
@@ -3435,7 +3483,14 @@ namespace TacSim.Arena
 
             string safeDesig = MushProtocol.EscapeUnityRichText(cs.Designator);
             string safeClass = MushProtocol.EscapeUnityRichText(cs.ClassLabel);
-            if (!_contactRigs.TryGetValue(cs.Designator, out var rig) || rig?.Root == null)
+            // The paint is chosen when the unit is built, so a contact that changes side is built again.
+            if (_contactRigs.TryGetValue(cs.Designator, out var rig) && rig?.Root != null && rig.TeamPartyCode != cs.Party)
+            {
+                if (Application.isPlaying) Destroy(rig.Root);
+                else DestroyImmediate(rig.Root);
+                rig = null;
+            }
+            if (rig?.Root == null)
             {
                 rig = TacSimVehicleVisualFactory.SpawnArenaCombatUnit(Catalog, _unitsRoot, cs.UnitType, safeDesig, cs.Party, worldPos, cs.FacingDeg);
                 rig.Root.name = $"ArenaContact_{cs.Designator}";

@@ -2940,17 +2940,26 @@ pub(crate) struct DepartRefusal {
     pub kind: DepartRefusalKind,
     /// The line.
     pub line: String,
+    /// The command in the line that puts it right, marked for the clients.
+    pub offer: Option<String>,
 }
 
 impl From<DepartRefusal> for CmdError {
     fn from(refusal: DepartRefusal) -> Self {
-        CmdError::msg(refusal.line)
+        match refusal.offer {
+            Some(command) => CmdError::offer(refusal.line, command),
+            None => CmdError::msg(refusal.line),
+        }
     }
 }
 
 /// A refusal of `kind` with `line`.
 fn refusal(kind: DepartRefusalKind, line: String) -> DepartRefusal {
-    DepartRefusal { kind, line }
+    DepartRefusal {
+        kind,
+        line,
+        offer: None,
+    }
 }
 
 /// **The site gate** (doc 20 cut SM.2, lead override 3): the destination's site port, when
@@ -3679,12 +3688,13 @@ pub(crate) fn prepare_departure(
                 ));
             }
             Some(Pending::Sale(quote)) => {
-                return Err(refusal(
-                    K::GoodsLeaving,
-                    GOODS_LEAVING
-                        .replace("{quote}", &quote.to_string())
-                        .replace("{name}", &name),
-                ));
+                let line = GOODS_LEAVING
+                    .replace("{quote}", &quote.to_string())
+                    .replace("{name}", &name);
+                return Err(DepartRefusal {
+                    offer: Some(format!("+market/accept {quote}")),
+                    ..refusal(K::GoodsLeaving, line)
+                });
             }
             None => {}
         }
@@ -4011,6 +4021,17 @@ pub(crate) fn launched(w: &World, hull: ObjId, route: &CanonicalId, depart_ic: i
     w.module_state::<mush_sim::JourneyBook>()
         .and_then(|book| book.get(hull))
         .is_some_and(|journey| journey.route().id() == route && journey.departed().at == depart_ic)
+}
+
+/// **The passage `voyage`'s hull is out on**: the one she last left under, while she is not docked.
+/// Arrival does not clear the record (only a lapse, a stand-down or the next launch does), so a
+/// reader that asks who is flying her, or where to, asks this and not [`Voyage::departed`].
+pub(crate) fn departed_now<'a>(w: &World, voyage: &'a Voyage) -> Option<&'a Departed> {
+    let docked = matches!(
+        crate::port::ship::berth_of(w, voyage.hull),
+        crate::port::ship::Berth::Docked { .. }
+    );
+    voyage.departed.as_ref().filter(|_| !docked)
 }
 
 /// Clear a hull's pending passage, keeping its sequence (never reused) and what the
