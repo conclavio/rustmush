@@ -2,6 +2,7 @@
   // Visual Ship & Combat Unit Designer inside Content Studio (PR 5):
   // Orthographic silhouettes, armor heatmap paper-doll, hardpoint component rack,
   // ground mobility, ship drive/Tsiolkovsky delta-v calculator, and visual interior graph.
+  import { untrack } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
@@ -14,6 +15,7 @@
     KNOWN_PLANTS,
     KNOWN_SENSORS,
     KNOWN_WEAPONS,
+    MAX_BERTHS,
     type UnitComponentRoleKind,
     UNIT_CLASSES,
     UNIT_LOADOUT_PRESETS,
@@ -32,6 +34,7 @@
     removeShipInteriorRoom,
     removeUnitComponent,
     scaleUnitArmor,
+    takesGroundLoadout,
     updateSectionArmor,
     updateSectionInternals,
     updateShipLogistics,
@@ -40,6 +43,7 @@
     updateUnitMobility,
     validateUnitShipModel,
   } from "$lib/content/unit-ship-editor";
+  import { SUITE_SCOPE_NOTE, gunFigures, studioGunCatalog } from "$lib/content/shipped-guns";
   import {
     CATALOG_DUEL_TARGET_PREFIX,
     DUEL_TARGET_PRESETS,
@@ -154,12 +158,23 @@
   let compareGoalMode = $state<UnitMatchupGoalMode>("parity");
   let loadedTargetUnits = $state<Record<string, UnitShipModel>>({});
   let loadingTargetId = $state<string>("");
+  let targetLoadError = $state<string>("");
   let screenLasers = $state<number>(1);
   let screenRotaries = $state<number>(2);
   let screenSalvo = $state<number>(2);
   let balanceAxis = $state<BalanceAxisPreset>("armor_vs_internals");
 
   const model = $derived<UnitShipModel | null>(extractUnitShipModel(documentJson));
+
+  // The duel and compare tabs score each gun from its own pack.
+  const gunCatalog = $derived(studioGunCatalog(catalog, stagedFiles.map((f) => f.currentDoc)));
+
+  function gunList(refs: readonly string[]): string {
+    return (
+      refs.map((r) => (gunFigures(r, gunCatalog) ? r : `${r} (not simulated)`)).join(", ") || "none"
+    );
+  }
+
   const perf = $derived<ShipPerformanceMetrics | null>(model ? computeShipPerformance(model) : null);
   const issues = $derived<UnitShipValidationIssue[]>(model ? validateUnitShipModel(model) : []);
   const fleetBalance = $derived(
@@ -211,7 +226,7 @@
     if (!catalogUnitFleetMatrix) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogUnitFleetMatrix.markdownReport);
+        await navigator.clipboard.writeText(`${catalogUnitFleetMatrix.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         unitFleetCopyNote = "Copied Fleet Matrix (.md)";
         return;
       } catch {
@@ -244,6 +259,7 @@
           rangeM: duelRangeM,
           targetFacet: duelFacet,
           targetUnit: resolvedCatalogTarget.targetUnit,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -253,6 +269,7 @@
           targetPresetId: duelTargetId,
           targetFacet: duelFacet,
           targetUnit: resolvedCatalogTarget.targetUnit,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -261,6 +278,7 @@
       ? evaluateUnitAgainstBenchmarks(model, {
           rangeM: duelRangeM,
           targetFacet: duelFacet,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -268,6 +286,7 @@
     model
       ? buildUnitCounterPickMatrix(model, {
           targetFacet: duelFacet,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -280,6 +299,7 @@
           rangeM: compareRangeM,
           facet: compareFacet,
           rightIsExact: resolvedCompareOpponent.isExact,
+          guns: gunCatalog,
         })
       : null,
   );
@@ -290,31 +310,36 @@
           facet: compareFacet,
           goalMode: compareGoalMode,
           rightIsExact: resolvedCompareOpponent.isExact,
+          guns: gunCatalog,
         })
       : null,
   );
 
+  const activeCatalogRef = $derived(
+    activeSectionTab === "compare" && compareTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
+      ? compareTargetId
+      : duelTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
+        ? duelTargetId
+        : "",
+  );
+  // One read for each choice of opponent. A failed read is shown, and is tried again only when the
+  // choice changes: a read that ends, well or badly, must not run this again.
   $effect(() => {
-    const activeCatalogRef =
-      activeSectionTab === "compare" && compareTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
-        ? compareTargetId
-        : duelTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
-          ? duelTargetId
-          : "";
+    targetLoadError = "";
     if (!rpc || !activeCatalogRef) return;
     const uid = activeCatalogRef.slice(CATALOG_DUEL_TARGET_PREFIX.length);
-    if (!uid || loadedTargetUnits[uid] || loadingTargetId === uid) return;
+    if (!uid || untrack(() => loadedTargetUnits[uid] || loadingTargetId === uid)) return;
     const entry = (catalog?.units ?? []).find((u) => u.unit_id === uid);
     if (!entry?.pack_id) return;
     loadingTargetId = uid;
     void rpc
       .request({ op: "read", id: entry.pack_id })
       .then((res) => {
-        if (res.status === "document" && res.content) {
-          const parsed = extractUnitShipModel(res.content);
-          if (parsed) {
-            loadedTargetUnits = { ...loadedTargetUnits, [uid]: parsed };
-          }
+        const parsed = res.status === "document" ? extractUnitShipModel(res.content) : null;
+        if (parsed) {
+          loadedTargetUnits = { ...loadedTargetUnits, [uid]: parsed };
+        } else if (activeCatalogRef.slice(CATALOG_DUEL_TARGET_PREFIX.length) === uid) {
+          targetLoadError = `Could not read ${uid}: ${res.status === "error" ? res.message : "the pack holds no unit"}. The figures here are an estimate from the catalog row. Choose another opponent and then this one to try again.`;
         }
       })
       .finally(() => {
@@ -394,14 +419,14 @@
   }
 
   function handleApplyLoadoutPreset(): void {
-    if (!documentJson) return;
+    if (!documentJson || !model || !takesGroundLoadout(model)) return;
     const preset = UNIT_LOADOUT_PRESETS.find((p) => p.id === loadoutPresetId);
     if (!preset) return;
     let next = applyUnitLoadoutPreset(documentJson, preset.id);
     next = autoTuneUnitThermalSink(next).updated;
     next = syncUnitManifestRequires(next).updated;
     onChange(next);
-    onStatus?.(`Applied loadout preset "${preset.label}" with auto-tuned thermal sink and synced requires.`);
+    onStatus?.(`Applied loadout preset "${preset.label}" and synced the pack's pins.`);
   }
 
   function handleScaleHullArmor(factor: number, label: string): void {
@@ -525,7 +550,7 @@
             data-testid="unit-release-gate-pill"
             onclick={() => (showUnitReleaseGate = !showUnitReleaseGate)}
           >
-            Release Gate {unitReleaseGate.grade} ({unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount} err · {unitReleaseGate.warningCount} warn)
+            Unit advice ({unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount} err · {unitReleaseGate.warningCount} warn)
           </button>
           {#if unitReleaseGate.autoFixableCount > 0 && documentJson}
             <button
@@ -551,7 +576,7 @@
     {#if showUnitReleaseGate && unitReleaseGate && unitReleaseGate.hasUnit}
       <div class="diag-bar" data-testid="unit-release-gate-drawer" role="region" aria-label="Unified unit and ship release gate scorecard">
         <strong>
-          Unit Release Gate: Grade {unitReleaseGate.grade} ({unitReleaseGate.readinessScore}% · {unitReleaseGate.readyForRelease ? "Ready for PR" : "Blocked"}) · Loadout {unitReleaseGate.loadoutScore}% · Survivability {unitReleaseGate.survivabilityScore}%{unitReleaseGate.hasInterior ? ` · Interior ${unitReleaseGate.interiorScore}%` : ""}{unitReleaseGate.hasLogistics ? ` · Flight ${unitReleaseGate.flightScore}%` : ""}
+          Unit advice: {unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount === 0 ? "no error found here" : "errors found"} · Loadout {unitReleaseGate.loadoutScore}% · Survivability {unitReleaseGate.survivabilityScore}%{unitReleaseGate.hasInterior ? ` · Interior ${unitReleaseGate.interiorScore}%` : ""}{unitReleaseGate.hasLogistics ? ` · Flight ${unitReleaseGate.flightScore}%` : ""}
         </strong>
         <span>Next: {unitReleaseGate.nextPriorityAction}</span>
         {#each unitReleaseGate.findings as f (`${f.code}-${f.pillar}`)}
@@ -568,7 +593,7 @@
           <strong>
             Multi-Pack Fleet Matrix: Grade {catalogUnitFleetMatrix.grade} ({catalogUnitFleetMatrix.fleetScore}%)
           </strong>
-          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} ready ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}%
+          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} ready ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}% · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
@@ -782,7 +807,7 @@
                       <span>{facet.id} armor</span>
                       <input
                         type="number"
-                        min="0"
+                        min="1"
                         value={facet.armor}
                         onchange={(e) =>
                           documentJson &&
@@ -791,7 +816,7 @@
                               documentJson,
                               selectedSection.id,
                               facet.id,
-                              Number((e.currentTarget as HTMLInputElement).value) || 0,
+                              Number((e.currentTarget as HTMLInputElement).value) || 1,
                             ),
                           )}
                       />
@@ -817,19 +842,21 @@
           {/if}
         {:else if activeSectionTab === "hardpoints"}
           <div class="sub-card">
-            <div class="card-head" data-testid="unit-loadout-preset-bar">
-              <strong>Tactical Loadout Presets</strong>
-              <div class="field-row">
-                <select aria-label="Tactical loadout preset" bind:value={loadoutPresetId}>
-                  {#each UNIT_LOADOUT_PRESETS as lp (lp.id)}
-                    <option value={lp.id}>{lp.label}</option>
-                  {/each}
-                </select>
-                <button type="button" class="primary-btn" onclick={handleApplyLoadoutPreset}>
-                  Apply Loadout Preset
-                </button>
+            {#if takesGroundLoadout(model)}
+              <div class="card-head" data-testid="unit-loadout-preset-bar">
+                <strong>Tactical Loadout Presets</strong>
+                <div class="field-row">
+                  <select aria-label="Tactical loadout preset" bind:value={loadoutPresetId}>
+                    {#each UNIT_LOADOUT_PRESETS as lp (lp.id)}
+                      <option value={lp.id}>{lp.label}</option>
+                    {/each}
+                  </select>
+                  <button type="button" class="primary-btn" onclick={handleApplyLoadoutPreset}>
+                    Apply Loadout Preset
+                  </button>
+                </div>
               </div>
-            </div>
+            {/if}
             <h4>Mounted Components</h4>
             {#each model.components as comp (comp.index)}
               <div class="list-row">
@@ -1042,13 +1069,14 @@
                 <span>Berths</span>
                 <input
                   type="number"
-                  min="0"
+                  min="1"
+                  max={MAX_BERTHS}
                   value={model.berths}
                   onchange={(e) =>
                     documentJson &&
                     onChange(
                       updateShipLogistics(documentJson, {
-                        berths: Number((e.currentTarget as HTMLInputElement).value) || 0,
+                        berths: Number((e.currentTarget as HTMLInputElement).value) || 1,
                       }),
                     )}
                 />
@@ -1376,6 +1404,9 @@
                     </em>
                   {/if}
                 </span>
+                {#if targetLoadError}
+                  <span class="diag-tag err" role="alert" data-testid="opponent-load-error">{targetLoadError}</span>
+                {/if}
                 <select aria-label="Target Archetype" bind:value={duelTargetId}>
                   <option value="mirror">Mirror Self ({model.label || model.unitId})</option>
                   <optgroup label="Standard Presets">
@@ -1433,16 +1464,18 @@
             {#each duelSim.weapons as wp (wp.slotId)}
               <div class="list-row">
                 <span>
-                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}{wp.delivery === "beam" ? " · 1/5 vs armor" : ""}
+                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {!wp.simulated ? "not simulated: no pack gives its figures" : wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}{wp.delivery === "beam" ? " · 1/5 vs armor" : ""}
                 </span>
-                <span>
-                  {wp.armorEffectiveDps} arm / {wp.effectiveDps} int DPS · {wp.ammoEnduranceS}s load{wp.runsDryBeforeKill ? " (dry)" : ""}
-                </span>
+                {#if wp.simulated}
+                  <span>
+                    {wp.armorEffectiveDps} arm / {wp.effectiveDps} int DPS · {wp.ammoEnduranceS}s load{wp.runsDryBeforeKill ? " (dry)" : ""}
+                  </span>
+                {/if}
               </div>
             {/each}
 
             <h4>Incoming Survivability vs. Standard Threats</h4>
-            {#each duelSim.incomingThreats as th (th.weaponLabel)}
+            {#each duelSim.incomingThreats as th, thIdx (thIdx)}
               <div class="list-row">
                 <span>{th.weaponLabel} ({th.hitProbPct}% hit, {th.effectiveDps} DPS)</span>
                 <span class="muted">
@@ -1956,6 +1989,9 @@
             <div class="field-row">
               <label class="field">
                 <span>Compare Against</span>
+                {#if targetLoadError}
+                  <span class="diag-tag err" role="alert" data-testid="opponent-load-error">{targetLoadError}</span>
+                {/if}
                 <select aria-label="Compare against unit" bind:value={compareTargetId}>
                   {#if (catalog?.units ?? []).length > 0}
                     <optgroup label={`Live Catalog Units (${(catalog?.units ?? []).length})`}>
@@ -2052,6 +2088,7 @@
                             facet: compareFacet,
                             goalMode: compareGoalMode,
                             rightIsExact: resolvedCompareOpponent.isExact,
+                            guns: gunCatalog,
                           },
                         );
                         if (res.changed) {
@@ -2135,12 +2172,12 @@
             <div class="compare-loadouts">
               <div class="loadout-box">
                 <strong>{unitComparison.leftLabel} Loadout</strong>
-                <div class="muted">Weapons: {unitComparison.leftWeapons.join(", ") || "none"}</div>
+                <div class="muted">Weapons: {gunList(unitComparison.leftWeapons)}</div>
                 <div class="muted">Sensors / EW: {unitComparison.leftSensors.join(", ") || "none"}</div>
               </div>
               <div class="loadout-box">
                 <strong>{unitComparison.rightLabel} Loadout</strong>
-                <div class="muted">Weapons: {unitComparison.rightWeapons.join(", ") || "none"}</div>
+                <div class="muted">Weapons: {gunList(unitComparison.rightWeapons)}</div>
                 <div class="muted">Sensors / EW: {unitComparison.rightSensors.join(", ") || "none"}</div>
               </div>
             </div>

@@ -62,31 +62,34 @@ namespace TacSim.Tests
             var drydock = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(trade, null);
             var mining = TacSimEconomyParsers.BuildMiningYieldAdvisor(trade);
 
-            var plan = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining, null, "#77");
+            var plan = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining, new List<RoundTripCircuitRow>(), "#77");
             Assert.AreEqual("standard", plan.CurrentVariant);
             Assert.IsTrue(plan.AllDrydockChecksGreen);
             Assert.AreEqual("prospector", plan.RecommendedVariant);
             Assert.IsTrue(plan.CanRefitProspector);
             Assert.AreEqual("+coop/refit prospector", plan.RefitProspectorCommand);
             Assert.AreEqual(string.Empty, plan.RefitStandardCommand);
+
+            // With freight not priced there is nothing to compare, so the permanent refit is not recommended.
+            var uncompared = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining, null, "#77");
+            Assert.AreEqual("keep", uncompared.RecommendedVariant);
+            Assert.AreEqual("Not Compared", uncompared.RecommendationLabel);
+            Assert.IsNull(uncompared.BestFreightLoopNetMinor);
         }
 
         [Test]
-        public void BuildCarrierJourneyAdvisor_ComputesRemainingTransitAndCrossChecksPreflight()
+        public void BuildCarrierJourneyAdvisor_ComputesRemainingTransitAndNeverClearsADeparture()
         {
             var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(PlannedJourneyLines);
-            var readyPf = new VoyagePreflightChecklist { Status = "ready", StatusLabel = "Cleared to Depart" };
-            var readyPlan = TacSimEconomyParsers.BuildCarrierJourneyAdvisor(desk, readyPf);
+            var plan = TacSimEconomyParsers.BuildCarrierJourneyAdvisor(desk);
 
-            Assert.IsTrue(readyPlan.HasPlannedJourney);
-            Assert.AreEqual(2, readyPlan.RemainingLegs);
-            Assert.AreEqual(4200, readyPlan.RemainingTransitSeconds);
-            Assert.AreEqual("planned_ready", readyPlan.Status);
-            Assert.AreEqual("@journey/depart #44=ceres_stickney", readyPlan.CommitDepartCommand);
-
-            var warnPf = new VoyagePreflightChecklist { Status = "needs_supplies", StatusLabel = "Top Up Supplies" };
-            var warnPlan = TacSimEconomyParsers.BuildCarrierJourneyAdvisor(desk, warnPf);
-            Assert.AreEqual("planned_preflight_warn", warnPlan.Status);
+            Assert.IsTrue(plan.HasPlannedJourney);
+            Assert.AreEqual(2, plan.RemainingLegs);
+            Assert.AreEqual(4200, plan.RemainingTransitSeconds);
+            Assert.AreEqual("@journey/depart #44=ceres_stickney", plan.CommitDepartCommand);
+            // B-027: the client cannot clear a departure, so a planned journey never reads as ready.
+            Assert.AreEqual("planned_unchecked", plan.Status);
+            StringAssert.Contains("+ship/plan", plan.AdvisoryNote);
         }
 
         [Test]

@@ -439,7 +439,9 @@ namespace TacSim.UI
 
             var comps = JsonNode.NewArray();
             comps.Add(MakeWeaponComponent("primary_weapon", weaponSection, weaponId, false));
-            comps.Add(MakeSimpleComponent("main_sensor", weaponSection, "sensor", "sensor", sensorId));
+            var sensor = MakeSimpleComponent("main_sensor", weaponSection, "sensor", "sensor", sensorId);
+            sensor["role"] = TacSimUnitDesignerModel.SensorRole(sensorId);
+            comps.Add(sensor);
             comps.Add(MakeSimpleComponent("core_unit", mainSection, "core", "core", coreId));
             comps.Add(MakePowerComponent("power_plant", plantSection, plantId, isCorvette ? "online" : "off"));
 

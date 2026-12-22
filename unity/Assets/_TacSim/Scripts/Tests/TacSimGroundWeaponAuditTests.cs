@@ -198,13 +198,12 @@ namespace TacSim.Tests
                 view.Refresh(doc, "tacsim.weapon.hot_laser", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastGroundWeaponPackReadiness);
                 Assert.IsTrue(view.LastGroundWeaponPackReadiness.IsWeaponPack);
-                Assert.AreEqual(52, view.LastGroundWeaponPackReadiness.ReadinessScore);
+                Assert.AreEqual(58, view.LastGroundWeaponPackReadiness.ReadinessScore);
                 Assert.AreEqual("D", view.LastGroundWeaponPackReadiness.Grade);
 
                 var res = view.TriggerHealGroundWeaponArsenal();
                 Assert.IsNotNull(res);
                 Assert.IsTrue(res.Changed);
-                Assert.AreEqual(1, res.OverheatClamped);
                 Assert.AreEqual(1, res.AmmoRefsRepaired);
                 Assert.AreEqual(1, res.AmmoRequiresAdded.Count);
                 Assert.IsNotNull(committed);

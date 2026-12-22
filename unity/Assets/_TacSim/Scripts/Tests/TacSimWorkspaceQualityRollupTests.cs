@@ -15,7 +15,7 @@ namespace TacSim.Tests
                 {
                     Id = "neighborhood.broken_hub",
                     RepoPath = "atlas/neighborhood.broken_hub.json",
-                    CurrentDoc = JsonNode.Parse(@"{
+                    CurrentDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                         ""manifest"": { ""id"": ""neighborhood.broken_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
                         ""entries"": {
                             ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Hub"", ""region"": ""sol"", ""setting"": ""station"" } },
@@ -38,7 +38,7 @@ namespace TacSim.Tests
                                 }
                             }
                         }
-                    }"),
+                    }")),
                 },
                 new StagedContentFile
                 {
@@ -474,6 +474,12 @@ namespace TacSim.Tests
             Assert.AreEqual(1, healed.HealedFilesCount);
             Assert.AreEqual(1, healed.TotalActions);
             Assert.AreEqual(0, healed.ReportAfter.TotalErrors);
+
+            // A clone or a batch hands over one file and names the rest: the doctrine among them counts too.
+            var beside = TacSimWorkspaceQualityRollupModel.HealStagedPacks(
+                new[] { castFile }, null, new[] { staged[1].CurrentDoc });
+            Assert.AreEqual(1, beside.HealedFilesCount);
+            Assert.AreEqual(0, beside.ReportAfter.TotalErrors);
         }
     }
 }

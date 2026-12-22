@@ -1074,7 +1074,11 @@ export function addEmergencyBulkheadEscape(
   if (!bp) return { doc, exitId: "", fromRoomId: "", toEgressId: "" };
   const evac = analyzeStationEvacuation(bp);
   const srcId = fromRoomId && bp.rooms.some((r) => r.id === fromRoomId) ? fromRoomId : evac.priorityFixRoomId;
-  if (!srcId || evac.egressRoomIds.length === 0 || evac.egressRoomIds.includes(srcId)) {
+  // A hatch into a restricted room would need a lock, and a locked hatch lets nobody out.
+  const openEgressIds = evac.egressRoomIds.filter(
+    (id) => bp.rooms.find((r) => r.id === id)?.access !== "restricted",
+  );
+  if (!srcId || openEgressIds.length === 0 || evac.egressRoomIds.includes(srcId)) {
     return { doc, exitId: "", fromRoomId: srcId || "", toEgressId: "" };
   }
   const srcRoom = bp.rooms.find((r) => r.id === srcId);
@@ -1082,10 +1086,10 @@ export function addEmergencyBulkheadEscape(
 
   const sx = (srcRoom.rect[0] + srcRoom.rect[2]) / 2;
   const sy = (srcRoom.rect[1] + srcRoom.rect[3]) / 2;
-  let bestEgressId = evac.egressRoomIds[0]!;
+  let bestEgressId = openEgressIds[0]!;
   let bestSameDeck = false;
   let bestDist = Number.POSITIVE_INFINITY;
-  for (const eid of evac.egressRoomIds) {
+  for (const eid of openEgressIds) {
     const er = bp.rooms.find((r) => r.id === eid);
     if (!er) continue;
     const sameDeck = er.floorIndex === srcRoom.floorIndex;

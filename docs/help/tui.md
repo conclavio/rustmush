@@ -90,9 +90,10 @@ Nav mode (the box is closed):
                a window or the box with a line ready.
   Ctrl-B       The Squad desk.
   Ctrl-F       Your avatar's look.
-  Ctrl-Y       Take the first offer shown above the box, such as a quest you
-               can accept. One that spends money asks you to press it again.
-               Alt-Shift-X clears the offers.
+  Ctrl-Y       Put the first offer shown above the box, such as a quest you
+               can accept, in the box. Nothing is sent until you press
+               Enter. Up brings back a line you had typed there. The offer
+               stays until you send it; Alt-Shift-X clears the offers.
 
 Input mode (the box is open):
 

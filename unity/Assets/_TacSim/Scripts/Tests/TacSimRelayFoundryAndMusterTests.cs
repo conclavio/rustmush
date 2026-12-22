@@ -96,6 +96,15 @@ namespace TacSim.Tests
                 sent.Clear();
                 Assert.IsTrue(modal.CheckMusterForTests("op12"));
                 Assert.AreEqual("+muster op12", sent[0]);
+
+                // B-028: the one-time stock issue is named for what it does, and asks before it sends.
+                sent.Clear();
+                var issue = modal.RelayStockIssueButtonForTests;
+                Assert.AreEqual("ISSUE STOCK", issue.GetComponentInChildren<UnityEngine.UI.Text>().text);
+                issue.onClick.Invoke();
+                Assert.AreEqual(0, sent.Count, "The first click only arms the confirm.");
+                issue.onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+relaypair/stock", "+relaypair" }, sent);
             }
             finally
             {

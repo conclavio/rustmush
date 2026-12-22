@@ -529,6 +529,7 @@ namespace TacSim.Arena
         public event Action<bool> OnWeaponShotFired; // (isLaser)
         public event Action<string, int, bool> OnPlayerArmorDamaged; // (facetLabel, deltaPct, internalHit)
         public event Action<ArenaCombatNotice> OnArenaNoticeReceived;
+        public event Action<string> OnFireHeldBack; // The line that says why a press fired nothing
 
         public int ActiveShotTracerCount => _activeTracers.Count;
         public Vector3 LastShotTracerStartWorldForTests { get; private set; }
@@ -553,6 +554,42 @@ namespace TacSim.Arena
                     return true;
                 }
             }
+            return false;
+        }
+
+        /// <summary>The neutral lock that the pilot was asked about. The answer stands until that lock ends.</summary>
+        private string _neutralAsked = string.Empty;
+
+        /// <summary>The locked contact as "match:designator" while it reads neutral, else empty.</summary>
+        private string NeutralLockKey() =>
+            TryGetLockedContact(out var ct) && !ct.IsWreck && !TacSimGroundCombatTactics.IsFriendlyContact(ct) &&
+            TacSimGroundCombatTactics.IsNeutralContact(ct)
+                ? $"{State.MatchId}:{ct.Designator}"
+                : string.Empty;
+
+        /// <summary>
+        /// Whether a fire control may send its order now (B-115, Q-53-14), asked once for each press. The first
+        /// press on a neutral answers with one line that names the relation, and the next one fires. A friendly or
+        /// a wreck is refused with the reason. The web's `CockpitStore.fireHeldBack` holds the same rule.
+        /// </summary>
+        public bool MayFireAtLock()
+        {
+            if (!TryGetLockedContact(out var ct)) return true;
+            string neutral = NeutralLockKey();
+            string line;
+            if (ct.IsWreck)
+                line = $"{ct.Designator} is a wreck. Nothing was fired.";
+            else if (TacSimGroundCombatTactics.IsFriendlyContact(ct))
+                line = $"{ct.Designator} is friendly. Nothing was fired.";
+            else if (neutral != _neutralAsked)
+            {
+                _neutralAsked = neutral;
+                if (neutral.Length == 0) return true;
+                line = $"{ct.Designator} is neutral. Nothing was fired: press again to fire on them.";
+            }
+            else
+                return true;
+            OnFireHeldBack?.Invoke(line);
             return false;
         }
 
@@ -1066,7 +1103,7 @@ namespace TacSim.Arena
             return true;
         }
 
-        private bool HasNoReadyArenaWeapon()
+        public bool HasNoReadyArenaWeapon()
         {
             if (State == null || State.Weapons == null || State.Weapons.Count == 0)
                 return false;
@@ -1095,13 +1132,10 @@ namespace TacSim.Arena
             bool powerNotOnline = IsPowerNotOnline;
             bool unarmed = IsUnarmedHull;
             bool lockedTargetWrecked = TryGetLockedContact(out var lockedCt) && lockedCt != null && lockedCt.IsWreck;
-            bool lockedTargetFriendly = lockedCt != null && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
-            bool lockedTargetNeutral = lockedCt != null && !lockedTargetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedCt);
-            bool lockedTargetNonFireable = lockedTargetWrecked || lockedTargetFriendly || lockedTargetNeutral;
             switch (key)
             {
                 case KeyCode.Space:
-                    if (wrecked || powerNotOnline || unarmed || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || unarmed || HasNoReadyArenaWeapon() || !MayFireAtLock()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -1149,7 +1183,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || powerNotOnline || unarmed || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || unarmed || HasNoReadyArenaWeapon() || !MayFireAtLock()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
@@ -1276,6 +1310,7 @@ namespace TacSim.Arena
             LiveLobbyMatchState = "idle";
             LiveLobbySlotSummary = string.Empty;
             State = new ArenaCockpitState();
+            _neutralAsked = string.Empty;
 
             foreach (var kv in _contactRigs)
             {
@@ -3185,6 +3220,8 @@ namespace TacSim.Arena
                     OnArenaNoticeReceived?.Invoke(parsedNotice);
                 }
             }
+
+            if (NeutralLockKey() != _neutralAsked) _neutralAsked = string.Empty;
 
             if (State.Power == "offline")
             {

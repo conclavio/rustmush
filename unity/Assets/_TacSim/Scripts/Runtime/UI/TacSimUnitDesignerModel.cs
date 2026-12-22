@@ -185,6 +185,30 @@ namespace TacSim.UI
             "tacsim.plant.station_mk1",
         };
 
+        /// <summary>
+        /// The class the server reads: the authored one, else walker if the unit's first mobility mode is
+        /// legged, else armour (UnitSpec::class_of and MobilityDef::modes in
+        /// crates/tacsim/src/definitions/unit.rs).
+        /// </summary>
+        public static string UnitClassOf(JsonNode def)
+        {
+            string authored = def.Str("class", string.Empty).Trim();
+            if (authored.Length > 0) return authored;
+            var mobility = def["mobility"];
+            return mobility["legged"].IsObject && !mobility["tracked"].IsObject && !mobility["wheeled"].IsObject
+                ? "walker"
+                : "armour";
+        }
+
+        /// <summary>
+        /// False for a hull whose rack a ground preset would strip: a ship, a station, or a hull with a relay
+        /// socket.
+        /// </summary>
+        public static bool TakesGroundLoadout(UnitShipModel m)
+        {
+            return m != null && !m.IsShip && m.UnitClass != "station" && !m.Components.Exists(c => c.RoleKind == "relay");
+        }
+
         public static UnitShipModel Parse(JsonNode doc)
         {
             if (doc == null || !doc.IsObject) return null;
@@ -196,7 +220,7 @@ namespace TacSim.UI
                 PackId = doc["manifest"].Str("id", "tacsim.pack.custom"),
                 UnitId = unitId,
                 Label = def.Str("label", unitId),
-                UnitClass = def.Str("class", "armour"),
+                UnitClass = UnitClassOf(def),
                 SensorHeightCm = def.Int("sensor_height_cm", 150),
                 HeatMax = def.ContainsKey("heat_max") && (def["heat_max"].Kind == JsonKind.Int || def["heat_max"].Kind == JsonKind.Float)
                     ? (int?)def.Int("heat_max", 0)
@@ -436,6 +460,47 @@ namespace TacSim.UI
             return m;
         }
 
+        /// <summary>
+        /// The catalog row the server would send for a unit that is not published yet (summarize_unit_entry in
+        /// crates/tacsim/src/content_studio.rs).
+        /// </summary>
+        public static StudioUnitCatalogEntry UnitCatalogRow(string packId, string repoPath, string unitId, JsonNode def)
+        {
+            var doc = JsonNode.NewObject();
+            doc["entries"] = JsonNode.NewObject();
+            doc["entries"][unitId] = JsonNode.NewObject();
+            doc["entries"][unitId]["kind"] = JsonNode.FromString("unit");
+            doc["entries"][unitId]["def"] = def;
+            var m = Parse(doc);
+            if (m == null) return null;
+            var row = new StudioUnitCatalogEntry
+            {
+                PackId = packId,
+                RepoPath = repoPath,
+                UnitId = unitId,
+                Label = m.Label,
+                UnitClass = m.UnitClass,
+                IsShip = m.IsShip,
+                TotalArmor = m.TotalArmor,
+                TotalInternals = m.TotalInternals,
+                SectionCount = m.Sections.Count,
+                InteriorRoomCount = m.InteriorRooms.Count,
+                DryMassT = m.DryMassT,
+            };
+            foreach (var sec in m.Sections)
+            {
+                row.Sections.Add(sec.Id);
+                row.SectionFacets[sec.Id] = sec.Facets.ConvertAll(x => x.Id);
+            }
+            foreach (var c in m.Components)
+            {
+                if (c.RoleKind != "weapon") continue;
+                row.WeaponCount++;
+                row.WeaponSlots.Add(c.Id);
+            }
+            return row;
+        }
+
         public static ShipPerformanceResult ComputeShipPerformance(UnitShipModel m)
         {
             var r = new ShipPerformanceResult();
@@ -502,6 +567,25 @@ namespace TacSim.UI
                         IsError = true,
                         Code = "missing_struck_through",
                         Message = $"Section \"{sid}\" has no facets and must declare struck_through.",
+                    });
+                }
+                for (int j = 0; j < sec.Facets.Count; j++)
+                {
+                    if (sec.Facets[j].Armor >= 1) continue;
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "invalid_facet_armor",
+                        Message = $"Section \"{sid}\" facet \"{sec.Facets[j].Id}\" has {sec.Facets[j].Armor} armor; the loader needs at least 1.",
+                    });
+                }
+                if (sec.Internals < 1)
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "invalid_internals",
+                        Message = $"Section \"{sid}\" has {sec.Internals} internals; the loader needs at least 1.",
                     });
                 }
             }
@@ -835,11 +919,47 @@ namespace TacSim.UI
                 for (int j = 0; j < facets.Count; j++)
                 {
                     int cur = facets[j].Int("armor", 0);
-                    facets[j]["armor"] = JsonNode.FromLong(Math.Max(0, cur + delta));
+                    facets[j]["armor"] = JsonNode.FromLong(Math.Max(1, cur + delta));
                 }
                 return next;
             }
             return doc;
+        }
+
+        /// <summary>
+        /// A sensor role. A thermal sight carries the thermal channel that every shipped unit with that sight
+        /// carries. Without this block the server reads no thermal signature (ComponentRole::Sensor in
+        /// crates/tacsim/src/definitions/unit.rs).
+        /// </summary>
+        public static JsonNode SensorRole(string sensor)
+        {
+            var role = JsonNode.NewObject();
+            role["kind"] = JsonNode.FromString("sensor");
+            role["sensor"] = JsonNode.FromString(sensor);
+            if (sensor == "tacsim.sensor.thermal_mk1")
+            {
+                var thermal = JsonNode.NewObject();
+                thermal["powered_permille"] = JsonNode.FromLong(650);
+                thermal["cold_permille"] = JsonNode.FromLong(120);
+                role["thermal"] = thermal;
+            }
+            return role;
+        }
+
+        /// <summary>A power role with every field the loader needs (ComponentRole::Power has no defaults).</summary>
+        public static JsonNode PowerRole(string plant)
+        {
+            var role = JsonNode.NewObject();
+            role["kind"] = JsonNode.FromString("power");
+            role["plant"] = JsonNode.FromString(plant);
+            role["capability"] = JsonNode.FromString("tacsim.power");
+            var states = JsonNode.NewArray();
+            states.Add(JsonNode.FromString("off"));
+            states.Add(JsonNode.FromString("starting"));
+            states.Add(JsonNode.FromString("online"));
+            role["states"] = states;
+            role["initial"] = JsonNode.FromString("off");
+            return role;
         }
 
         public static JsonNode AddComponent(JsonNode doc, string compId, string sectionId, string roleKind, string refId, bool coaxial = false)
@@ -864,7 +984,11 @@ namespace TacSim.UI
                 role["weapon"] = JsonNode.FromString(refId);
                 role["coaxial"] = JsonNode.FromBool(coaxial);
             }
-            else if (effectiveRole == "sensor" || effectiveRole == "ecm" || effectiveRole == "eccm")
+            else if (effectiveRole == "sensor")
+            {
+                role = SensorRole(refId);
+            }
+            else if (effectiveRole == "ecm" || effectiveRole == "eccm")
             {
                 role["sensor"] = JsonNode.FromString(refId);
             }
@@ -874,14 +998,7 @@ namespace TacSim.UI
             }
             else
             {
-                role["plant"] = JsonNode.FromString(refId);
-                role["capability"] = JsonNode.FromString("tacsim.power");
-                var states = JsonNode.NewArray();
-                states.Add(JsonNode.FromString("off"));
-                states.Add(JsonNode.FromString("starting"));
-                states.Add(JsonNode.FromString("online"));
-                role["states"] = states;
-                role["initial"] = JsonNode.FromString("off");
+                role = PowerRole(refId);
             }
 
             string baseId = string.IsNullOrWhiteSpace(compId) ? effectiveRole + "_" + (comps.Count + 1) : compId.Trim();
@@ -1008,7 +1125,7 @@ namespace TacSim.UI
                 {
                     if (facets[j].Str("id", string.Empty) == facetId)
                     {
-                        facets[j]["armor"] = JsonNode.FromLong(Math.Max(0, armor));
+                        facets[j]["armor"] = JsonNode.FromLong(Math.Max(1, armor));
                         return next;
                     }
                 }
@@ -1177,7 +1294,7 @@ namespace TacSim.UI
                 {
                     if (!facets[f].IsObject) continue;
                     int cur = Math.Max(0, facets[f].Int("armor", 0));
-                    int scaled = Math.Max(0, (int)Math.Round(cur * factor, MidpointRounding.AwayFromZero));
+                    int scaled = Math.Max(1, (int)Math.Round(cur * factor, MidpointRounding.AwayFromZero));
                     if (scaled != cur)
                     {
                         facets[f]["armor"] = JsonNode.FromLong(scaled);
@@ -1217,7 +1334,7 @@ namespace TacSim.UI
                 {
                     int la = Math.Max(0, leftF.Int("armor", 0));
                     int ra = Math.Max(0, rightF.Int("armor", 0));
-                    int mean = (int)Math.Round((la + ra) / 2.0, MidpointRounding.AwayFromZero);
+                    int mean = Math.Max(1, (int)Math.Round((la + ra) / 2.0, MidpointRounding.AwayFromZero));
                     if (la != mean || ra != mean)
                     {
                         leftF["armor"] = JsonNode.FromLong(mean);
@@ -1263,7 +1380,7 @@ namespace TacSim.UI
                     if (rf == null) continue;
                     int la = Math.Max(0, lFacets[lf].Int("armor", 0));
                     int ra = Math.Max(0, rf.Int("armor", 0));
-                    int mean = (int)Math.Round((la + ra) / 2.0, MidpointRounding.AwayFromZero);
+                    int mean = Math.Max(1, (int)Math.Round((la + ra) / 2.0, MidpointRounding.AwayFromZero));
                     if (la != mean || ra != mean)
                     {
                         lFacets[lf]["armor"] = JsonNode.FromLong(mean);
@@ -1285,6 +1402,20 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>The most berths a hull may have (LogisticsDef::check in crates/tacsim/src/definitions/logistics.rs).</summary>
+        public const int MaxBerths = 16;
+
+        /// <summary>Set a hull's berths, and the interior's berths slot, which InteriorDef::check wants equal.</summary>
+        public static void SetUnitBerths(JsonNode def, int berths)
+        {
+            var log = def["logistics"];
+            if (!log.IsObject) return;
+            long next = Math.Min(MaxBerths, Math.Max(1, berths));
+            log["berths"] = JsonNode.FromLong(next);
+            var slot = def["interior"]["berths_slot"];
+            if (slot.IsObject) slot["maximum_items"] = JsonNode.FromLong(next);
+        }
+
         public static JsonNode UpdateShipDrive(JsonNode doc, double? dryMassT, double? accelMg, double? exhaustKms)
         {
             if (doc == null || !doc.IsObject) return doc;
@@ -1297,7 +1428,8 @@ namespace TacSim.UI
                 log["dry_mass_t"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(dryMassT.Value, MidpointRounding.AwayFromZero)));
             bool validAccel = accelMg.HasValue && !double.IsNaN(accelMg.Value) && !double.IsInfinity(accelMg.Value);
             bool validExhaust = exhaustKms.HasValue && !double.IsNaN(exhaustKms.Value) && !double.IsInfinity(exhaustKms.Value);
-            if ((validAccel || validExhaust) && log["drive"].IsObject)
+            // These are a flip drive's figures, and a drive has one law.
+            if ((validAccel || validExhaust) && log["drive"].IsObject && !log["drive"]["law"]["coast"].IsObject)
             {
                 if (!log["drive"]["law"].IsObject) log["drive"]["law"] = JsonNode.NewObject();
                 if (!log["drive"]["law"]["flip"].IsObject) log["drive"]["law"]["flip"] = JsonNode.NewObject();
@@ -1356,6 +1488,7 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>Each preset carries one sight: the server reads only a unit's first sensor component.</summary>
         public static readonly (string Id, string Label, (string Id, string SectionPref, string RoleKind, string RefId, bool Coaxial)[] Components)[] UnitLoadoutPresets =
         {
             (
@@ -1366,7 +1499,6 @@ namespace TacSim.UI
                     ("main_gun", "turret", "weapon", "tacsim.weapon.cannon_105", false),
                     ("coax_mg", "turret", "weapon", "tacsim.weapon.mg_coax", true),
                     ("optics_vis", "turret", "sensor", "tacsim.sensor.visual_mk1", false),
-                    ("optics_ir", "turret", "sensor", "tacsim.sensor.thermal_mk1", false),
                     ("core_main", "hull", "core", "tacsim.core.line", false),
                     ("plant_main", "hull", "power", "tacsim.plant.vehicle_mk1", false),
                 }
@@ -1391,7 +1523,6 @@ namespace TacSim.UI
                 {
                     ("ac_main", "turret", "weapon", "tacsim.weapon.autocannon_30", false),
                     ("optics_vis", "turret", "sensor", "tacsim.sensor.visual_mk1", false),
-                    ("optics_ir", "turret", "sensor", "tacsim.sensor.thermal_mk1", false),
                     ("ecm_jammer", "hull", "ecm", "tacsim.sensor.ecm_mk1", false),
                     ("eccm_filter", "hull", "eccm", "tacsim.sensor.eccm_mk1", false),
                     ("core_cmd", "hull", "core", "tacsim.core.command", false),
@@ -1441,7 +1572,7 @@ namespace TacSim.UI
             }
             if (!foundPreset) return doc;
             var model = Parse(doc);
-            if (model == null || model.Sections.Count == 0) return doc;
+            if (model == null || model.Sections.Count == 0 || !TakesGroundLoadout(model)) return doc;
 
             string hullSec = model.Sections[0].Id;
             for (int i = 0; i < model.Sections.Count; i++)
@@ -1533,7 +1664,8 @@ namespace TacSim.UI
                     weights[i] = w;
                     weightSum += w;
                 }
-                if (total <= 0 || weightSum <= 0) continue;
+                // The loader refuses a facet below 1, so a budget too small for that is left as it is.
+                if (total < facets.Count || weightSum <= 0) continue;
 
                 var alloc = new long[facets.Count];
                 var rems = new List<(int idx, long rem)>(facets.Count);
@@ -1571,6 +1703,17 @@ namespace TacSim.UI
                         alloc[leftIdx] -= 1;
                         alloc[sinkIdx] += 1;
                     }
+                }
+
+                // Give each empty facet 1 from the thickest one.
+                for (int i = 0; i < alloc.Length; i++)
+                {
+                    if (alloc[i] >= 1) continue;
+                    int thickest = 0;
+                    for (int k = 1; k < alloc.Length; k++)
+                        if (alloc[k] > alloc[thickest]) thickest = k;
+                    alloc[thickest] -= 1;
+                    alloc[i] = 1;
                 }
 
                 for (int i = 0; i < facets.Count; i++)

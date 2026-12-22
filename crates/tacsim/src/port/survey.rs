@@ -713,6 +713,14 @@ fn show(ctx: &mut Ctx<'_>, id: Option<&str>) -> Result<(), CmdError> {
                 offer.term_ic_s / 86_400
             ),
         );
+        if state == "open" {
+            let terms = format!("+survey/accept {}", offer.id);
+            let line = format!("  For its terms, type: {terms}");
+            // Marked for one entry only: a mark makes a button, and the list would push
+            // the player's live offers out of the bar.
+            let offered: &[String] = if id.is_some() { &[terms] } else { &[] };
+            ctx.out.offer_to_actor(ctx.actor, "tacsim", &line, offered);
+        }
         if id.is_some() {
             say(
                 ctx,
@@ -744,15 +752,15 @@ fn accept(ctx: &mut Ctx<'_>, id: &str, go: bool) -> Result<(), CmdError> {
     if !go {
         let pockets = block_pocket_count(ctx.w, offer);
         let reward = crate::port::coop::money_minor(ctx, row.reward_minor);
-        say(
-            ctx,
-            format!(
-                "Occator offers {reward} for fresh detailed soundings of all {pockets} pockets in {} block {}, within {} IC days. Funding follows once the filing lands. To accept it, type: +survey/accept {id} go",
-                offer.site_name,
-                char::from(b'A' + offer.block),
-                offer.term_ic_s / 86_400
-            ),
+        let line = format!(
+            "Occator offers {reward} for fresh detailed soundings of all {pockets} pockets in {} block {}, within {} IC days. Funding follows once the filing lands. To accept it, type: +survey/accept {id} go",
+            offer.site_name,
+            char::from(b'A' + offer.block),
+            offer.term_ic_s / 86_400
         );
+        // Not marked as an offer: this line answers the command a button sends, so
+        // a button made from it would only ask the same question again.
+        say(ctx, line);
         if let Some(terms) = &row.standing {
             say(ctx, standing::preview_line(ctx.w, terms));
         }

@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   BEAM_ARMOR_MULTIPLIER,
   buildBenchmarkOpponentModel,
@@ -8,8 +11,9 @@ import {
   runFleetRoundRobinTournament,
   simulateSpaceTorpedoScreen,
   simulateUnitDuel,
-  WEAPON_PRESETS,
+  DUEL_TARGET_PRESETS,
 } from "./combat-duel-sim";
+import { layGunCatalog } from "./shipped-guns";
 import { buildNewUnitDraft } from "./studio-wizards";
 import { extractUnitShipModel } from "./unit-ship-editor";
 
@@ -99,7 +103,6 @@ describe("combat-duel-sim", () => {
       laserDuel.totalEffectiveDps * BEAM_ARMOR_MULTIPLIER,
       1,
     );
-    expect(WEAPON_PRESETS["tacsim.weapon.cannon_105"]?.damagePerHit).toBe(120);
 
     // 4-round missile rack (120s endurance) runs dry against a Heavy Tank at 2500m
     const missileTank = {
@@ -117,7 +120,7 @@ describe("combat-duel-sim", () => {
     expect(missileDuel.runsDryBeforeKill).toBe(true);
   });
 
-  it("scales burst heat by burstRounds and supports custom weapon overrides", () => {
+  it("scores a new gun from its own pack, counts heat once a pull, and leaves an unknown gun out", () => {
     const tankDraft = buildNewUnitDraft({
       slug: "burst_laser_tank",
       label: "Burst Laser Tank",
@@ -130,46 +133,95 @@ describe("combat-duel-sim", () => {
         c.roleKind === "weapon" ? { ...c, refId: "tacsim.weapon.pulse_burst_mk2" } : c,
       ),
     };
-    const res = simulateUnitDuel(customTank, {
-      targetPresetId: "line_tank",
-      rangeM: 600,
-      targetFacet: "front",
-      weaponOverrides: {
+    const opts = { targetPresetId: "line_tank", rangeM: 600, targetFacet: "front" as const };
+
+    const unknown = simulateUnitDuel(customTank, opts);
+    expect(unknown.weapons[0]?.simulated).toBe(false);
+    expect(unknown.weapons[0]?.rawDps).toBe(0);
+    expect(unknown.timeToKillS).toBeNull();
+
+    const gunPack: JsonValue = {
+      manifest: { id: "tacsim.pack.pulse_burst_mk2", version: 1 },
+      entries: {
         "tacsim.weapon.pulse_burst_mk2": {
-          label: "Mk2 Burst Laser",
-          delivery: "beam",
-          cycleMs: 5000,
-          burstRounds: 3,
-          damagePerHit: 50,
-          heatPerShot: 10,
-          countPerLoad: 300,
+          kind: "weapon",
+          def: {
+            label: "Mk2 Burst Laser",
+            delivery: "beam",
+            cycle_ms: 5000,
+            burst_rounds: 3,
+            heat_per_shot: 10,
+            ammunition: "tacsim.ammunition.burst_cell",
+            bands: [
+              { max_range_cm: 50000, dispersion_mrad: 2 },
+              { max_range_cm: 100000, dispersion_mrad: 40 },
+              { max_range_cm: 200000, dispersion_mrad: 4 },
+            ],
+          },
         },
       },
-    });
-    // 3 burst rounds * 10 heat / 5s = 6.0 heat/sec (previously understated as 2.0 heat/sec)
+    };
+    const ammoPack: JsonValue = {
+      manifest: { id: "tacsim.pack.burst_cell", version: 1 },
+      entries: {
+        "tacsim.ammunition.burst_cell": {
+          kind: "ammunition",
+          def: { label: "Burst cell", damage: 50, penetration_class: "beam", count_per_load: 300 },
+        },
+      },
+    };
+    // A gun whose ammunition no pack holds has no damage figure, so it is not simulated either.
+    expect(
+      simulateUnitDuel(customTank, { ...opts, guns: layGunCatalog([gunPack]) }).weapons[0]?.simulated,
+    ).toBe(false);
+
+    const guns = layGunCatalog([gunPack, ammoPack]);
+    const res = simulateUnitDuel(customTank, { ...opts, guns });
+    expect(res.weapons[0]?.simulated).toBe(true);
     expect(res.weapons[0]?.label).toBe("Mk2 Burst Laser");
-    expect(res.weapons[0]?.heatPerSec).toBe(6);
+    expect(res.weapons[0]?.rawDps).toBe(30);
+    // `arena/heat.rs` adds heat_per_shot once a pull: 10 every 5 s, not 3 times that.
+    expect(res.weapons[0]?.heatPerSec).toBe(2);
+    // Each band counts, not only the first and the last.
+    expect(res.weapons[0]!.hitProbPct).toBeLessThan(
+      simulateUnitDuel(customTank, { ...opts, rangeM: 1500, guns }).weapons[0]!.hitProbPct,
+    );
 
     // Out-of-range laser must not trigger overheating or add firing heat
-    const outOfRange = simulateUnitDuel(customTank, {
-      targetPresetId: "line_tank",
-      rangeM: 3500,
-      targetFacet: "front",
-      weaponOverrides: {
-        "tacsim.weapon.pulse_burst_mk2": {
-          label: "Mk2 Burst Laser",
-          delivery: "beam",
-          cycleMs: 5000,
-          burstRounds: 3,
-          damagePerHit: 50,
-          heatPerShot: 10,
-          maxRangeM: 2000,
-        },
-      },
-    });
+    const outOfRange = simulateUnitDuel(customTank, { ...opts, rangeM: 3500, guns });
     expect(outOfRange.weapons[0]?.inRange).toBe(false);
     expect(outOfRange.overheatTimeS).toBeNull();
     expect(outOfRange.thermalStatus).toContain("Cold");
+  });
+
+  it("scores a shipped gun with its staged edit", () => {
+    const lt = buildBenchmarkOpponentModel("line_tank");
+    const cannon = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/weapons/cannon_105.json"), "utf8"),
+    ) as { entries: Record<string, { def: Record<string, unknown> }> };
+    cannon.entries["tacsim.weapon.cannon_105"]!.def.cycle_ms = 7500;
+    const opts = { targetPresetId: "heavy_mk1", rangeM: 1000, targetFacet: "front" as const };
+    const shipped = simulateUnitDuel(lt, opts).weapons[0]!;
+    const edited = simulateUnitDuel(lt, {
+      ...opts,
+      guns: layGunCatalog([cannon as unknown as JsonValue]),
+    }).weapons[0]!;
+    expect(shipped.rawDps).toBe(8);
+    expect(edited.rawDps).toBe(16);
+  });
+
+  it("reads each benchmark opponent from its shipped unit pack", () => {
+    for (const { id, label } of DUEL_TARGET_PRESETS) {
+      const doc = JSON.parse(
+        fs.readFileSync(path.resolve(process.cwd(), `../crates/tacsim/content/units/${id}.json`), "utf8"),
+      ) as JsonValue;
+      const shipped = extractUnitShipModel(doc)!;
+      expect(buildBenchmarkOpponentModel(id), id).toEqual(shipped);
+      expect(label).toBe(shipped.label);
+    }
+    const lt = buildBenchmarkOpponentModel("line_tank");
+    expect(lt.totalArmor).toBe(2320);
+    expect(lt.totalInternals).toBe(670);
   });
 
   it("evaluates 6-hull benchmark matchup matrix and runs N-way fleet round-robin tournament", () => {
@@ -193,8 +245,8 @@ describe("combat-duel-sim", () => {
     expect(hvBench.winRatePct).toBeGreaterThanOrEqual(ltBench.winRatePct);
     expect(tourney.matchCount).toBe(6);
     expect(tourney.standings).toHaveLength(4);
-    expect(tourney.standings[0]?.unitId).toBe("heavy_mk1");
-    expect(ltBench.winRatePct).toBe(58);
+    expect(tourney.standings[0]?.unitId).toBe("tacsim.unit.heavy_mk1");
+    expect(ltBench.winRatePct).toBe(75);
     expect(hvBench.metaVerdict).toBe("overtuned");
   });
 

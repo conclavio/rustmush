@@ -1357,18 +1357,19 @@ fn cmd_intel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .as_ref()
             .map(|f| format!("  [to {f}]"))
             .unwrap_or_default();
-        ctx.out.sys_to_actor(
+        // The detail can quote what somebody said, so it is marked as theirs.
+        ctx.out.player_text_to_actor(
             actor,
             "intel",
-            format!(
-                "  {:>4} ago  {} [{}]{}: {}  ({}){via}",
+            &format!(
+                "  {:>4} ago  {} [{}]{}: ",
                 fmt_ago(now, r.ts),
                 r.subject_name,
                 intel_kind_label(r.kind),
                 room,
-                r.detail,
-                r.provenance,
             ),
+            &r.detail,
+            &format!("  ({}){via}", r.provenance),
         );
     }
     Ok(())

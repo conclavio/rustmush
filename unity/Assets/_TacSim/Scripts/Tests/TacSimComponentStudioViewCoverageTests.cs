@@ -387,7 +387,7 @@ namespace TacSim.Tests
                 view.Refresh(weaponDoc, "tacsim.weapon.proto", catalog);
                 Assert.IsNotNull(view.LastWeaponComparison);
                 Assert.AreEqual(8, view.LastWeaponComparison.Samples.Count);
-                StringAssert.Contains("Compare vs 105 mm Cannon (Doc 49)", view.TelemetryText);
+                StringAssert.Contains("Compare vs 105 mm cannon", view.TelemetryText);
 
                 Assert.IsTrue(view.TriggerApplyWeaponPreset("sniper_rail"));
                 Assert.IsNotNull(lastDoc);
@@ -395,7 +395,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Proto Cannon", railDef.Str("label", ""));
                 Assert.AreEqual("tacsim.ammo.slug", railDef.Str("ammunition", ""));
                 Assert.AreEqual(15000L, railDef.Long("cycle_ms", 0));
-                Assert.AreEqual(28L, railDef.Long("heat_per_shot", 0));
+                Assert.AreEqual(0L, railDef.Long("heat_per_shot", -1));
 
                 view.Refresh(lastDoc, "tacsim.weapon.proto", catalog);
                 view.SetCompareWeaponTarget("tacsim.weapon.laser_mk1", 18.0);
@@ -538,22 +538,11 @@ namespace TacSim.Tests
 
                 view.Refresh(weaponDoc, "tacsim.weapon.hot_laser", MakeCatalog());
                 Assert.IsNotNull(view.LastWeaponThermalEnvelope);
-                Assert.AreEqual(66.7, view.LastWeaponThermalEnvelope.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(4, view.LastWeaponThermalEnvelope.OverheatLockoutsPerMin);
+                Assert.AreEqual(91.7, view.LastWeaponThermalEnvelope.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(3, view.LastWeaponThermalEnvelope.OverheatLockoutsPerMin);
                 Assert.AreEqual("tacsim.weapon.laser_mk1", view.LastWeaponThermalEnvelope.ClosestBenchmarkId);
-                Assert.IsTrue(view.LastWeaponThermalEnvelope.NeedsThermalTuning);
-
-                var res = view.TriggerAutoTuneWeaponThermal("preserve_cadence");
-                Assert.IsTrue(res.Tuned);
-                Assert.AreEqual(10, res.NextHeatPerShot);
-                Assert.AreEqual(100.0, res.DutyCycleAfterPct, 0.01);
-                Assert.IsNotNull(lastDoc);
-
-                view.Refresh(lastDoc, "tacsim.weapon.hot_laser", MakeCatalog());
-                Assert.AreEqual(100.0, view.LastWeaponThermalEnvelope.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(0, view.LastWeaponThermalEnvelope.OverheatLockoutsPerMin);
                 Assert.AreEqual(100, view.LastWeaponThermalEnvelope.BalanceScore);
-                Assert.IsFalse(view.TriggerAutoTuneWeaponThermal("preserve_cadence").Tuned);
+                Assert.IsNull(lastDoc);
             }
             finally
             {

@@ -92,6 +92,7 @@ import {
   analyzeIndustryPackReadiness,
   healIndustryPackFull,
 } from "./industry-facility-audit";
+import { hullUnitsCatalog } from "./staged-catalog-overlay";
 import {
   analyzeHullLayupReadiness,
   healHullLayupFleetPack,
@@ -163,6 +164,7 @@ import {
   extractRelayNetworkEntry,
   healRelayNetworkPack,
 } from "./relay-coverage-audit";
+import { studioGunCatalog, type GunCatalog } from "./shipped-guns";
 
 export type WorkspaceQualityGrade = "A" | "B" | "C" | "D" | "F";
 
@@ -204,6 +206,8 @@ export interface WorkspaceQualityFileInput {
   id: string;
   repoPath: string;
   currentDoc: JsonValue;
+  /** What the base branch holds. With it, a unit that this file no longer has leaves the hull audit. */
+  baselineDoc?: JsonValue | null;
 }
 
 export interface WorkspaceFileQualityRow {
@@ -454,9 +458,26 @@ export function detectWorkspacePackDomain(
   return "unsupported";
 }
 
+/** The hull audit's units, with `files` and the staged packs beside them laid over the server's. */
+function hullUnitsFor(
+  catalog: CatalogData | null,
+  files: ReadonlyArray<WorkspaceQualityFileInput>,
+  otherStagedDocs: ReadonlyArray<JsonValue> = [],
+): ReadonlyArray<UnitCatalogEntry> {
+  return hullUnitsCatalog(
+    [
+      ...otherStagedDocs.map((doc) => ({ id: "", repoPath: "", baselineDoc: null, currentDoc: doc })),
+      ...files.map((f) => ({ ...f, baselineDoc: f.baselineDoc ?? null })),
+    ],
+    catalog,
+  );
+}
+
 function evaluateSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   catalog: CatalogData | null,
+  guns: GunCatalog,
+  hullUnits: ReadonlyArray<UnitCatalogEntry>,
   doctrineSources: DoctrineSources,
 ): WorkspaceFileQualityRow {
   const domain = detectWorkspacePackDomain(file.currentDoc, file.repoPath);
@@ -534,7 +555,7 @@ function evaluateSingleWorkspaceFile(
       };
     }
     case "space_fit": {
-      const r = analyzeSpaceFitPackReadiness(file.currentDoc, units);
+      const r = analyzeSpaceFitPackReadiness(file.currentDoc, units, guns);
       return {
         id: file.id,
         repoPath: file.repoPath,
@@ -709,7 +730,7 @@ function evaluateSingleWorkspaceFile(
       };
     }
     case "hull_layup": {
-      const r = analyzeHullLayupReadiness(file.currentDoc, units, goods);
+      const r = analyzeHullLayupReadiness(file.currentDoc, hullUnits, goods);
       return {
         id: file.id,
         repoPath: file.repoPath,
@@ -814,7 +835,7 @@ function evaluateSingleWorkspaceFile(
       };
     }
     case "ground_weapon": {
-      const r = analyzeGroundWeaponPackReadiness(file.currentDoc);
+      const r = analyzeGroundWeaponPackReadiness(file.currentDoc, [], guns);
       return {
         id: file.id,
         repoPath: file.repoPath,
@@ -1013,6 +1034,8 @@ function healSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   domain: WorkspaceQualityDomain,
   catalog: CatalogData | null,
+  guns: GunCatalog,
+  hullUnits: ReadonlyArray<UnitCatalogEntry>,
   doctrineSources: DoctrineSources,
 ): { doc: JsonValue; healed: boolean; actionsCount: number } {
   const goods = catalog?.goods ?? [];
@@ -1037,7 +1060,7 @@ function healSingleWorkspaceFile(
       return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
     case "space_fit": {
-      const r = healSpaceFitPack(file.currentDoc, units);
+      const r = healSpaceFitPack(file.currentDoc, units, guns);
       return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
     }
     case "governed_hardware": {
@@ -1081,7 +1104,7 @@ function healSingleWorkspaceFile(
       return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
     case "hull_layup": {
-      const r = healHullLayupFleetPack(file.currentDoc, units, goods);
+      const r = healHullLayupFleetPack(file.currentDoc, hullUnits, goods);
       return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
     case "charter": {
@@ -1105,7 +1128,7 @@ function healSingleWorkspaceFile(
       return { doc: r.doc, healed: r.totalChanges > 0, actionsCount: r.totalChanges };
     }
     case "ground_weapon": {
-      const r = healGroundWeaponPack(file.currentDoc);
+      const r = healGroundWeaponPack(file.currentDoc, [], guns);
       return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
     case "space_mount": {
@@ -1184,16 +1207,20 @@ function buildRollupMarkdown(
 
 /**
  * Evaluate every staged workspace file across all 16 Content Studio quality
- * domains and aggregate a single release-gate scorecard.
+ * domains and aggregate a single release-gate scorecard. `otherStagedDocs` are the
+ * staged packs beside `stagedFiles`: a reference may lead to them, but they get no score.
  */
 export function analyzeWorkspaceQualityRollup(
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
   catalog: CatalogData | null = null,
+  otherStagedDocs: ReadonlyArray<JsonValue> = [],
 ): WorkspaceQualityRollupReport {
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
-  const doctrineSources = doctrineSourcesOf(sortedInputs.map((f) => f.currentDoc));
+  const doctrineSources = doctrineSourcesOf([...otherStagedDocs, ...sortedInputs.map((f) => f.currentDoc)]);
+  const guns = studioGunCatalog(catalog, [...otherStagedDocs, ...sortedInputs.map((f) => f.currentDoc)]);
+  const hullUnits = hullUnitsFor(catalog, sortedInputs, otherStagedDocs);
   const rows: WorkspaceFileQualityRow[] = sortedInputs.map((f) =>
-    evaluateSingleWorkspaceFile(f, catalog, doctrineSources),
+    evaluateSingleWorkspaceFile(f, catalog, guns, hullUnits, doctrineSources),
   );
 
   let auditedFiles = 0;
@@ -1282,17 +1309,21 @@ export function analyzeWorkspaceQualityRollup(
 /**
  * 1-click deterministic, idempotent multi-pack workspace healer: dispatches
  * every healable staged document to its domain's full healer and returns the
- * batch document updates plus before/after rollup scorecards.
+ * batch document updates plus before/after rollup scorecards. `otherStagedDocs` are the
+ * staged packs beside `stagedFiles`: a reference may lead to them, but they are not healed.
  */
 export function healWorkspaceStagedPacks(
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
   catalog: CatalogData | null = null,
+  otherStagedDocs: ReadonlyArray<JsonValue> = [],
 ): WorkspaceBatchHealResult {
-  const reportBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog);
+  const reportBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog, otherStagedDocs);
   const beforeRowById = new Map(reportBefore.rows.map((r) => [r.id, r]));
 
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
-  const doctrineSources = doctrineSourcesOf(sortedInputs.map((f) => f.currentDoc));
+  const doctrineSources = doctrineSourcesOf([...otherStagedDocs, ...sortedInputs.map((f) => f.currentDoc)]);
+  const guns = studioGunCatalog(catalog, [...otherStagedDocs, ...sortedInputs.map((f) => f.currentDoc)]);
+  const hullUnits = hullUnitsFor(catalog, sortedInputs, otherStagedDocs);
   const nextInputs: WorkspaceQualityFileInput[] = [];
   const healedFiles: WorkspaceBatchHealFileSummary[] = [];
   let totalActions = 0;
@@ -1304,14 +1335,10 @@ export function healWorkspaceStagedPacks(
       continue;
     }
 
-    const res = healSingleWorkspaceFile(f, beforeRow.domain, catalog, doctrineSources);
+    const res = healSingleWorkspaceFile(f, beforeRow.domain, catalog, guns, hullUnits, doctrineSources);
     if (res.healed && res.actionsCount > 0) {
-      const nextFile: WorkspaceQualityFileInput = {
-        id: f.id,
-        repoPath: f.repoPath,
-        currentDoc: res.doc,
-      };
-      const afterRow = evaluateSingleWorkspaceFile(nextFile, catalog, doctrineSources);
+      const nextFile: WorkspaceQualityFileInput = { ...f, currentDoc: res.doc };
+      const afterRow = evaluateSingleWorkspaceFile(nextFile, catalog, guns, hullUnits, doctrineSources);
       healedFiles.push({
         id: f.id,
         repoPath: f.repoPath,
@@ -1332,7 +1359,7 @@ export function healWorkspaceStagedPacks(
 
   const reportAfter =
     healedFiles.length > 0
-      ? analyzeWorkspaceQualityRollup(nextInputs, catalog)
+      ? analyzeWorkspaceQualityRollup(nextInputs, catalog, otherStagedDocs)
       : reportBefore;
 
   if (healedFiles.length === 0) {
@@ -1516,6 +1543,13 @@ export function analyzeWorkspaceQualityDelta(
   catalog: CatalogData | null = null,
 ): WorkspaceQualityDeltaReport {
   const sorted = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const guns = studioGunCatalog(catalog, sorted.map((f) => f.currentDoc));
+  const baselineGuns = studioGunCatalog(catalog, sorted.map((f) => f.baselineDoc));
+  const hullUnits = hullUnitsFor(catalog, sorted);
+  const baselineHullUnits = hullUnitsFor(
+    catalog,
+    sorted.map((f) => ({ id: f.id, repoPath: f.repoPath, currentDoc: f.baselineDoc })),
+  );
   const rows: WorkspaceFileQualityDeltaRow[] = [];
   const currentSources = doctrineSourcesOf(sorted.map((f) => f.currentDoc));
   const baselineSources = doctrineSourcesOf(sorted.map((f) => f.baselineDoc));
@@ -1534,6 +1568,8 @@ export function analyzeWorkspaceQualityDelta(
     const cur = evaluateSingleWorkspaceFile(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.currentDoc },
       catalog,
+      guns,
+      hullUnits,
       currentSources,
     );
     if (!cur.supported) {
@@ -1591,6 +1627,8 @@ export function analyzeWorkspaceQualityDelta(
     const base = evaluateSingleWorkspaceFile(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.baselineDoc },
       catalog,
+      baselineGuns,
+      baselineHullUnits,
       baselineSources,
     );
     const scoreDelta = cur.readinessScore - base.readinessScore;
@@ -2075,6 +2113,7 @@ function evaluateExecutiveMatrixInternal(
 } {
   const validFiles = stagedFiles.filter((f) => Boolean(f) && f.currentDoc !== undefined && f.currentDoc !== null);
   const packInputs = validFiles.map((f) => ({ packId: f.id, doc: f.currentDoc }));
+  const guns = studioGunCatalog(catalog, validFiles.map((f) => f.currentDoc));
 
   const effectiveGoods = collectEffectiveGoodsForMatrix(validFiles, catalog);
   const effectiveUnitsById = new Map<string, UnitCatalogEntry>();
@@ -2135,7 +2174,7 @@ function evaluateExecutiveMatrixInternal(
 
   // 1. Ground Weapons Arsenal
   if (validFiles.some((f) => isGroundWeaponPackDoc(f.currentDoc))) {
-    const rep = auditCatalogWeaponArsenal(packInputs);
+    const rep = auditCatalogWeaponArsenal(packInputs, [], guns);
     pushDomain(
       "ground_weapons",
       "Ground Weapons Arsenal",
@@ -2200,7 +2239,7 @@ function evaluateExecutiveMatrixInternal(
 
   // 4. Space Ordnance & Fits
   if (validFiles.some((f) => isSpaceFitPackDoc(f.currentDoc) || isSpaceMountPackDoc(f.currentDoc))) {
-    const rep = auditCatalogSpaceOrdnanceSuite(packInputs);
+    const rep = auditCatalogSpaceOrdnanceSuite(packInputs, guns);
     pushDomain(
       "space_ordnance",
       "Space Ordnance & Fits",

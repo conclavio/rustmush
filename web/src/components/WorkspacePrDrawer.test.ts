@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
+import type { JsonValue } from "$lib/proto";
 import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
 
 describe("WorkspacePrDrawer component", () => {
@@ -721,6 +722,39 @@ describe("WorkspacePrDrawer component", () => {
     expect(updates).toHaveLength(1);
     expect(updates[0]!.id).toBe("tacsim.cast.ceres_freeport");
     expect(updates[0]!.nextDoc.entries["npc.nadia"].def.room).toBe("room.c10_crew_lounge");
+  });
+
+  it("B-160: asks for the target of a broken reference that no rename explains", async () => {
+    const onApplyBatchEdits = vi.fn();
+    const file = (id: string, repoPath: string, entries: JsonValue) => ({
+      id, repoPath, baselineDoc: null, currentDoc: { manifest: { id, version: 1 }, entries } as JsonValue,
+      checked: false, digest: null, refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false,
+    });
+    const { getByTestId, getByLabelText, queryByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles: [
+          file("neighborhood.vesta", "atlas/neighborhood.vesta.json", {
+            "room.bar": { kind: "room", def: { name: "Bar" } },
+            "room.quay": { kind: "room", def: { name: "Quay" } },
+          }),
+          file("tacsim.cast.vesta", "cast/vesta.json", {
+            "npc.vale": { kind: "npc", def: { name: "Vale", tier: "minor", room_pack: "neighborhood.vesta", room: "room.gone", profile: {} } },
+          }),
+        ],
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+        onApplyBatchEdits,
+      },
+    });
+    await fireEvent.click(getByTestId("workspace-cross-pack-pill"));
+    expect(queryByTestId("workspace-cross-pack-sync-btn")).toBeNull();
+    await fireEvent.change(getByLabelText("Choose a target for npc.vale"), {
+      target: { value: "neighborhood.vesta::room.quay" },
+    });
+    await fireEvent.click(getByTestId("workspace-cross-pack-sync-btn"));
+    expect(JSON.stringify(onApplyBatchEdits.mock.calls[0]![0])).toContain('"room":"room.quay"');
   });
 
   it("displays live semantic breaking-change audit and appends reviewer checklist to PR body", async () => {

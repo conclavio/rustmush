@@ -1,5 +1,5 @@
 // Shipyard Hull Layup Bill-of-Materials & Dry-Mass Parity Auditor (doc 39 §4.7–§4.8, doc 48 PL.6).
-// Pure DOM-free analyzer + 1-click deterministic repair for `industry/hulls-v2.json` rules packs.
+// Pure DOM-free analyzer and heal for `industry/hulls-v2.json` rules packs.
 import type { JsonValue } from "$lib/proto";
 import type { GoodCatalogEntry, UnitCatalogEntry } from "$lib/content/store";
 
@@ -12,21 +12,11 @@ export const YARD_MARGIN_RATE = 0.25;
 export const DEFAULT_ALLOYS_PRICE_CR = 450;
 export const DEFAULT_FITTINGS_PRICE_CR = 520;
 
-const LIGHT_HULL_IDS = new Set([
-  "dray",
-  "dray_p",
-  "tv_prospector",
-  "tv_escort",
-  "tv_tender",
-  "tv_wrecker",
-]);
-
 export type HullLayupFindingCode =
   | "MISSING_HULL_UNIT"
   | "KIT_OUTPUT_ID_MISMATCH"
   | "HULL_OUTPUT_NOT_EACH"
   | "MISSING_YARD_CAPABILITY"
-  | "HEAVY_YARD_TIER_MISMATCH"
   | "WORK_UNITS_DRY_MASS_DRIFT"
   | "NON_POSITIVE_WORK_UNITS"
   | "NON_POSITIVE_INPUT_UNITS"
@@ -60,7 +50,6 @@ export interface HullLayupRow {
   expectedDays: number | null;
   expectedWorkUnits: number | null;
   yardTier: "standard" | "heavy" | "missing";
-  expectedYardTier: "standard" | "heavy";
   outputLots: string;
   materialsCr: number;
   laborAndMarginCr: number;
@@ -90,10 +79,6 @@ export function expectedStructureSharePct(unitClass: string): number {
   return 75;
 }
 
-export function expectedHullYardTier(entryId: string): "standard" | "heavy" {
-  return LIGHT_HULL_IDS.has(entryId) ? "standard" : "heavy";
-}
-
 export function expectedHullBuildDays(dryMassT: number): number {
   if (!Number.isFinite(dryMassT) || dryMassT <= 0) return 2;
   return Math.max(2, Math.ceil(dryMassT / 20));
@@ -105,16 +90,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+/** A hull recipe is one that makes a hull kit, as the server's own audit reads it. */
 function isHullRecipeEntry(def: Record<string, unknown>): boolean {
   const outputs = Array.isArray(def.outputs) ? def.outputs : [];
-  for (const line of outputs) {
-    const rec = asRecord(line);
-    if (rec && String(rec.commodity ?? "").startsWith(HULL_KIT_PREFIX)) {
-      return true;
-    }
-  }
-  const requires = Array.isArray(def.requires) ? def.requires : [];
-  return requires.some((r) => String(r) === YARD_CAPABILITY);
+  return outputs.some((line) => String(asRecord(line)?.commodity ?? "").startsWith(HULL_KIT_PREFIX));
 }
 
 export function auditHullLayupPack(
@@ -200,11 +179,7 @@ export function auditHullLayupPack(
     const totalBulkT = alloysT + fittingsT;
     const unitId = `tacsim.unit.${entryId}`;
     const unit = unitById.get(unitId) ?? null;
-    const rawUnitClass = unit?.class?.trim() ?? "";
-    const unitClass =
-      entryId.startsWith("biped_") && (!rawUnitClass || rawUnitClass === "armour" || rawUnitClass === "armor")
-        ? "walker"
-        : rawUnitClass || (entryId.startsWith("biped_") ? "walker" : "vehicle");
+    const unitClass = unit?.class?.trim() || "vehicle";
     const dryMassT = unit?.dry_mass_t ?? 0;
     const expectedSharePct = expectedStructureSharePct(unitClass);
     const alloySharePct = totalBulkT > 0 ? Math.round((alloysT / totalBulkT) * 100) : 0;
@@ -223,7 +198,6 @@ export function auditHullLayupPack(
       : hasHeavy
         ? "heavy"
         : "standard";
-    const expectedYardTier = expectedHullYardTier(entryId);
     const outputLots = String(def.output_lots ?? "pooled");
 
     const materialsCr = Math.round(alloysT * alloysPrice + fittingsT * fittingsPrice);
@@ -251,7 +225,6 @@ export function auditHullLayupPack(
       expectedDays,
       expectedWorkUnits,
       yardTier,
-      expectedYardTier,
       outputLots,
       materialsCr,
       laborAndMarginCr,
@@ -289,13 +262,6 @@ export function auditHullLayupPack(
         code: "MISSING_YARD_CAPABILITY",
         entryId,
         message: `${entryId}: missing required "${YARD_CAPABILITY}" facility capability.`,
-      });
-    } else if (yardTier !== expectedYardTier) {
-      findings.push({
-        severity: "warning",
-        code: "HEAVY_YARD_TIER_MISMATCH",
-        entryId,
-        message: `${entryId}: requires ${yardTier} yard but Doc 48 PL.6 classifies it as ${expectedYardTier} yard.`,
       });
     }
     if (alloysT <= 0 || fittingsT <= 0) {
@@ -385,155 +351,49 @@ export function auditHullLayupPack(
   };
 }
 
-export function repairHullLayupPack(
+/**
+ * Put back in bounds the recipe figures that `PinnedRecipe::new` and `RecipeLine::new` refuse
+ * (crates/mush-industry/src/workorder.rs): a line of no units, a line that names no good, and a recipe of
+ * no work. Bills, build times and yard tiers stay as authored.
+ */
+function mendHullRecipes(
   doc: JsonValue,
-  unitsCatalog: ReadonlyArray<UnitCatalogEntry> = [],
+  unitsCatalog: ReadonlyArray<UnitCatalogEntry>,
 ): { doc: JsonValue; fixedCount: number } {
-  const cloned = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(cloned.entries);
+  const cloned = JSON.parse(JSON.stringify(doc ?? null)) as unknown;
+  const entries = asRecord(asRecord(cloned)?.entries);
   if (!entries) return { doc, fixedCount: 0 };
 
-  const unitById = new Map<string, UnitCatalogEntry>();
-  for (const u of unitsCatalog) {
-    unitById.set(u.unit_id, u);
-  }
-
   let fixedCount = 0;
-
   for (const [entryId, rawEntry] of Object.entries(entries)) {
     const entry = asRecord(rawEntry);
-    if (!entry || String(entry.kind ?? "") !== "recipe") continue;
-    const def = asRecord(entry.def);
-    if (!def || !isHullRecipeEntry(def)) continue;
+    const def = asRecord(entry?.def);
+    if (String(entry?.kind ?? "") !== "recipe" || !def || !isHullRecipeEntry(def)) continue;
 
-    const unit = unitById.get(`tacsim.unit.${entryId}`) ?? null;
-    const dryMassT = unit?.dry_mass_t ?? 0;
-    const rawUnitClass = unit?.class?.trim() ?? "";
-    const unitClass =
-      entryId.startsWith("biped_") && (!rawUnitClass || rawUnitClass === "armour" || rawUnitClass === "armor")
-        ? "walker"
-        : rawUnitClass || (entryId.startsWith("biped_") ? "walker" : "vehicle");
-    const expectedShare = expectedStructureSharePct(unitClass);
-
-    // 1. Output lots must be "each"
-    if (String(def.output_lots ?? "pooled") !== "each") {
-      def.output_lots = "each";
-      fixedCount++;
-    }
-
-    // 2. Output kit id & quantity (must be a single kit line)
-    const expectedKit = `${HULL_KIT_PREFIX}${entryId}`;
-    const outputs = Array.isArray(def.outputs) ? def.outputs : [];
-    const firstOut = asRecord(outputs[0]);
-    if (
-      outputs.length !== 1 ||
-      !firstOut ||
-      String(firstOut.commodity ?? "") !== expectedKit ||
-      Number(firstOut.units ?? 0) !== 1
-    ) {
-      def.outputs = [{ commodity: expectedKit, units: 1 }];
-      fixedCount++;
-    }
-
-    // 3. Yard capability tier (Doc 48 PL.6)
-    const expectedTier = expectedHullYardTier(entryId);
-    const expectedReqs =
-      expectedTier === "standard"
-        ? [YARD_CAPABILITY]
-        : [YARD_CAPABILITY, YARD_HEAVY_CAPABILITY];
-    const currentReqs = Array.isArray(def.requires) ? def.requires.map((r) => String(r)) : [];
-    if (
-      currentReqs.length !== expectedReqs.length ||
-      expectedReqs.some((r, idx) => currentReqs[idx] !== r)
-    ) {
-      def.requires = expectedReqs;
-      fixedCount++;
-    }
-
-    // 4. Work units vs dry_mass_t (24h * max(2, ceil(dry_mass_t / 20))) or positive floor
-    const rawWu = Number(def.work_units ?? 0);
-    if (dryMassT > 0) {
-      const expectedWu = expectedHullBuildDays(dryMassT) * WORK_UNITS_PER_DAY;
-      if (!Number.isFinite(rawWu) || rawWu !== expectedWu) {
-        def.work_units = expectedWu;
-        fixedCount++;
+    for (const side of ["inputs", "outputs"]) {
+      const lines = Array.isArray(def[side]) ? (def[side] as unknown[]) : [];
+      const named = lines.filter((line) => String(asRecord(line)?.commodity ?? "").trim());
+      if (named.length > 0 && named.length < lines.length) {
+        def[side] = named;
+        fixedCount += lines.length - named.length;
       }
-    } else if (!Number.isFinite(rawWu) || rawWu <= 0) {
-      def.work_units = 2 * WORK_UNITS_PER_DAY;
-      fixedCount++;
-    }
-
-    // 5. Structural alloys & industrial parts bulk balance + deduplicate input lines
-    const inputs = Array.isArray(def.inputs) ? def.inputs : [];
-    let alloysT = 0;
-    let fittingsT = 0;
-    let alloyLines = 0;
-    let fittingLines = 0;
-    const otherByComm = new Map<string, number>();
-    let hadDupOther = false;
-    let hadBadInput = false;
-    for (const rawLine of inputs) {
-      const line = asRecord(rawLine);
-      if (!line) {
-        hadBadInput = true;
-        continue;
-      }
-      const comm = String(line.commodity ?? "").trim();
-      const rawQty = Number(line.units ?? 0);
-      if (!comm || !Number.isFinite(rawQty) || rawQty <= 0) {
-        hadBadInput = true;
-      }
-      const qty = Math.max(0, Number.isFinite(rawQty) ? rawQty : 0);
-      if (comm === "structural_alloys") {
-        alloysT += qty;
-        alloyLines++;
-      } else if (comm === "industrial_parts") {
-        fittingsT += qty;
-        fittingLines++;
-      } else if (comm) {
-        if (otherByComm.has(comm)) hadDupOther = true;
-        otherByComm.set(comm, (otherByComm.get(comm) ?? 0) + qty);
+      for (const raw of named) {
+        const line = asRecord(raw)!;
+        const units = Number(line.units ?? 0);
+        if (!Number.isFinite(units) || units <= 0) {
+          line.units = 1;
+          fixedCount++;
+        }
       }
     }
 
-    const totalBulkT = alloysT + fittingsT;
-    const currentShare = totalBulkT > 0 ? Math.round((alloysT / totalBulkT) * 100) : 0;
-    const overMass = dryMassT > 0 && totalBulkT > Math.ceil(dryMassT * 1.05) + 2;
-    const hasDupBulk = alloyLines > 1 || fittingLines > 1 || hadDupOther;
-
-    if (
-      alloysT <= 0 ||
-      fittingsT <= 0 ||
-      Math.abs(currentShare - expectedShare) > 8 ||
-      overMass ||
-      hasDupBulk ||
-      hadBadInput
-    ) {
-      const needsRebalance = alloysT <= 0 || fittingsT <= 0 || Math.abs(currentShare - expectedShare) > 8 || overMass;
-      const targetTotal = overMass
-        ? Math.max(4, Math.round(dryMassT * 0.92))
-        : totalBulkT > 0
-          ? totalBulkT
-          : dryMassT > 0
-            ? Math.max(4, Math.round(dryMassT * 0.92))
-            : 4;
-      const nextAlloys = needsRebalance
-        ? Math.max(1, Math.round((targetTotal * expectedShare) / 100))
-        : alloysT;
-      const nextFittings = needsRebalance ? Math.max(1, targetTotal - nextAlloys) : fittingsT;
-      const mergedOthers = [...otherByComm.entries()].map(([commodity, units]) => ({
-        commodity,
-        units: Math.max(1, units),
-      }));
-      def.inputs = [
-        { commodity: "structural_alloys", units: nextAlloys },
-        { commodity: "industrial_parts", units: nextFittings },
-        ...mergedOthers,
-      ];
+    const work = Number(def.work_units ?? 1);
+    if (!Number.isFinite(work) || work <= 0) {
+      const dryMassT = unitsCatalog.find((u) => u.unit_id === `tacsim.unit.${entryId}`)?.dry_mass_t ?? 0;
+      def.work_units = expectedHullBuildDays(dryMassT) * WORK_UNITS_PER_DAY;
       fixedCount++;
     }
   }
-
   return { doc: fixedCount > 0 ? (cloned as JsonValue) : doc, fixedCount };
 }
 
@@ -551,6 +411,7 @@ export interface HullLayupPreset {
   alloysT: number;
   fittingsT: number;
   workUnits: number;
+  heavyYard: boolean;
 }
 
 export const HULL_LAYUP_PRESETS: readonly HullLayupPreset[] = [
@@ -562,6 +423,7 @@ export const HULL_LAYUP_PRESETS: readonly HullLayupPreset[] = [
     alloysT: 163,
     fittingsT: 55,
     workUnits: 288,
+    heavyYard: false,
   },
   {
     id: "prospector_rig",
@@ -571,6 +433,7 @@ export const HULL_LAYUP_PRESETS: readonly HullLayupPreset[] = [
     alloysT: 5,
     fittingsT: 2,
     workUnits: 48,
+    heavyYard: false,
   },
   {
     id: "line_tank",
@@ -580,6 +443,7 @@ export const HULL_LAYUP_PRESETS: readonly HullLayupPreset[] = [
     alloysT: 20,
     fittingsT: 7,
     workUnits: 48,
+    heavyYard: true,
   },
   {
     id: "biped_walker",
@@ -589,6 +453,7 @@ export const HULL_LAYUP_PRESETS: readonly HullLayupPreset[] = [
     alloysT: 34,
     fittingsT: 15,
     workUnits: 72,
+    heavyYard: true,
   },
 ];
 
@@ -611,9 +476,7 @@ export function stampHullLayupPreset(
     createdId = `${preset.baseEntryId}_${suffix++}`;
   }
 
-  const tier = expectedHullYardTier(createdId);
-  const requires =
-    tier === "standard" ? [YARD_CAPABILITY] : [YARD_CAPABILITY, YARD_HEAVY_CAPABILITY];
+  const requires = preset.heavyYard ? [YARD_CAPABILITY, YARD_HEAVY_CAPABILITY] : [YARD_CAPABILITY];
 
   entries[createdId] = {
     kind: "recipe",
@@ -735,8 +598,8 @@ export function scheduleShipyardQueue(
 }
 
 // =========================================================================
-// Shipyard Hull Layup Fleet Coverage & Slipway Readiness + 1-Click Full
-// Fleet Hull Sync & BOM Healer (Engine #81 / PR 199)
+// Shipyard Hull Layup Fleet Coverage & Slipway Readiness, and its heal
+// (Engine #81 / PR 199)
 // =========================================================================
 
 export type HullLayupReadinessGrade = "A" | "B" | "C" | "D" | "F";
@@ -750,7 +613,6 @@ export interface HullLayupReadinessReport {
   fleetCoveragePct: number;
   stdSlipwayUtilizationPct: number;
   heavySlipwayUtilizationPct: number;
-  bomFindingsCount: number;
   autoFixableCount: number;
   readinessScore: number;
   grade: HullLayupReadinessGrade;
@@ -762,9 +624,6 @@ export interface HullLayupFleetHealResult {
   doc: JsonValue;
   changed: boolean;
   totalFixes: number;
-  bomFixes: number;
-  prunedOrphanIds: string[];
-  synthesizedEntryIds: string[];
   beforeScore: number;
   afterScore: number;
   summary: string;
@@ -801,49 +660,6 @@ function hullReadinessGrade(score: number): HullLayupReadinessGrade {
   if (score >= 65) return "C";
   if (score >= 50) return "D";
   return "F";
-}
-
-function resolveHullUnitClass(entryId: string, rawClass: string): string {
-  const c = rawClass.trim();
-  if (entryId.startsWith("biped_") && (!c || c === "armour" || c === "armor")) {
-    return "walker";
-  }
-  return c || (entryId.startsWith("biped_") ? "walker" : "vehicle");
-}
-
-function buildSynthesizedHullRecipe(entryId: string, unit: UnitCatalogEntry): Record<string, unknown> {
-  const unitClass = resolveHullUnitClass(entryId, unit.class ?? "");
-  const dryMassT = Number.isFinite(unit.dry_mass_t) && unit.dry_mass_t > 0 ? unit.dry_mass_t : 40;
-  const expectedShare = expectedStructureSharePct(unitClass);
-  const targetTotal = Math.max(4, roundAwayFromZero(dryMassT * 0.92));
-  const alloysT = Math.max(1, roundAwayFromZero((targetTotal * expectedShare) / 100));
-  const fittingsT = Math.max(1, targetTotal - alloysT);
-  const workUnits = expectedHullBuildDays(dryMassT) * WORK_UNITS_PER_DAY;
-  const tier = expectedHullYardTier(entryId);
-  const requires =
-    tier === "standard" ? [YARD_CAPABILITY] : [YARD_CAPABILITY, YARD_HEAVY_CAPABILITY];
-  const rawLabel = (unit.label ?? "").trim();
-  const label =
-    rawLabel.length > 0
-      ? rawLabel.toLowerCase().endsWith("hull")
-        ? rawLabel
-        : `${rawLabel} hull`
-      : `${entryId} hull`;
-
-  return {
-    kind: "recipe",
-    def: {
-      label,
-      output_lots: "each",
-      inputs: [
-        { commodity: "structural_alloys", units: alloysT },
-        { commodity: "industrial_parts", units: fittingsT },
-      ],
-      outputs: [{ commodity: `${HULL_KIT_PREFIX}${entryId}`, units: 1 }],
-      requires,
-      work_units: workUnits,
-    },
-  };
 }
 
 /**
@@ -902,9 +718,7 @@ export function analyzeHullLayupReadiness(
       ? roundAwayFromZero((queue.heavyMakespanHours / queue.fleetMakespanHours) * 100)
       : 100;
 
-  const bomFindingsCount = audit.findings.filter((f) => f.code !== "MISSING_HULL_UNIT").length;
-  const autoFixableCount =
-    bomFindingsCount + uncoveredUnitIds.length + orphanHullEntryIds.length;
+  const autoFixableCount = doc ? mendHullRecipes(doc, unitsCatalog).fixedCount : 0;
 
   const readinessScore = Math.max(
     0,
@@ -917,11 +731,17 @@ export function analyzeHullLayupReadiness(
     uncoveredUnitIds.length === 0 &&
     readinessScore >= 80;
 
-  let nextPriorityAction = "Shipyard hull layup fleet checks passed";
+  let nextPriorityAction = "No fault found in the hull recipes";
   if (autoFixableCount > 0) {
-    nextPriorityAction = `Heal ${autoFixableCount} shipyard hull layup issue(s) in 1 click`;
+    nextPriorityAction = `Mend ${autoFixableCount} figure(s) that the server refuses`;
   } else if (!audit.isHullPack) {
     nextPriorityAction = "Stamp a shipyard hull layup recipe to initialize this pack";
+  } else if (orphanHullEntryIds.length > 0) {
+    nextPriorityAction = `Check the hulls whose unit is neither on the server nor staged: ${orphanHullEntryIds.join(", ")}`;
+  } else if (audit.findings.length > 0) {
+    nextPriorityAction = audit.findings[0]!.message;
+  } else if (uncoveredUnitIds.length > 0) {
+    nextPriorityAction = `${uncoveredUnitIds.length} unit(s) have no hull recipe, so no yard can build them`;
   }
 
   return {
@@ -933,7 +753,6 @@ export function analyzeHullLayupReadiness(
     fleetCoveragePct,
     stdSlipwayUtilizationPct,
     heavySlipwayUtilizationPct,
-    bomFindingsCount,
     autoFixableCount,
     readinessScore,
     grade,
@@ -943,10 +762,8 @@ export function analyzeHullLayupReadiness(
 }
 
 /**
- * 1-click idempotent Shipyard Hull Layup Fleet Pack Healer: repairs existing hull BOM,
- * work-unit, output-lot, and yard-tier defects, prunes orphan hull recipes absent from the
- * active unit catalog, and synthesizes canonical Doc 39/48 hull layup recipes for every
- * uncovered buildable unit design (Engine #81).
+ * Mend the hull recipe figures that the server refuses (Q-53-21). It deletes no recipe, writes no new one,
+ * and leaves every legal bill, build time and yard tier as authored. A hull with no unit is reported.
  */
 export function healHullLayupFleetPack(
   doc: JsonValue,
@@ -956,69 +773,24 @@ export function healHullLayupFleetPack(
   const before = analyzeHullLayupReadiness(doc, unitsCatalog, goodsCatalog);
   const beforeScore = before.readinessScore;
 
-  // Stage 1: Repair existing hull BOM/tier/work_units/output invariants
-  const baseRepaired = repairHullLayupPack(doc, unitsCatalog);
-  const bomFixes = baseRepaired.fixedCount;
-
-  const workingDoc =
-    bomFixes > 0
-      ? (baseRepaired.doc as Record<string, unknown>)
-      : (JSON.parse(JSON.stringify(doc)) as Record<string, unknown>);
-  const entries = asRecord(workingDoc.entries) ?? {};
-  workingDoc.entries = entries;
-
-  // Stage 2: Prune orphan hull recipes whose unit no longer exists in catalog
-  const prunedOrphanIds: string[] = [];
-  for (const orphanId of before.orphanHullEntryIds) {
-    if (Object.prototype.hasOwnProperty.call(entries, orphanId)) {
-      delete entries[orphanId];
-      prunedOrphanIds.push(orphanId);
-    }
-  }
-
-  // Stage 3: Synthesize missing hull layup recipes for uncovered buildable fleet units
-  const unitById = new Map<string, UnitCatalogEntry>();
-  for (const u of unitsCatalog) unitById.set(u.unit_id, u);
-  const synthesizedEntryIds: string[] = [];
-  for (const uid of before.uncoveredUnitIds) {
-    const entryId = uid.slice("tacsim.unit.".length);
-    const unit = unitById.get(uid);
-    if (!entryId || !unit || Object.prototype.hasOwnProperty.call(entries, entryId)) continue;
-    entries[entryId] = buildSynthesizedHullRecipe(entryId, unit);
-    synthesizedEntryIds.push(entryId);
-  }
-
-  const totalFixes = bomFixes + prunedOrphanIds.length + synthesizedEntryIds.length;
-  if (totalFixes === 0) {
+  const { doc: mended, fixedCount } = mendHullRecipes(doc, unitsCatalog);
+  if (fixedCount === 0) {
     return {
       doc,
       changed: false,
       totalFixes: 0,
-      bomFixes: 0,
-      prunedOrphanIds: [],
-      synthesizedEntryIds: [],
       beforeScore,
       afterScore: beforeScore,
-      summary: "Shipyard hull layup fleet pack is already clean (0 fixes needed).",
+      summary: "No hull recipe figure here needs mending.",
     };
   }
-
-  const nextDoc = workingDoc as unknown as JsonValue;
-  const after = analyzeHullLayupReadiness(nextDoc, unitsCatalog, goodsCatalog);
-  const summaryParts: string[] = [];
-  if (bomFixes > 0) summaryParts.push(`repaired ${bomFixes} BOM/tier invariant(s)`);
-  if (prunedOrphanIds.length > 0) summaryParts.push(`pruned ${prunedOrphanIds.length} orphan hull(s)`);
-  if (synthesizedEntryIds.length > 0) summaryParts.push(`synthesized ${synthesizedEntryIds.length} missing hull(s)`);
-
+  const afterScore = analyzeHullLayupReadiness(mended, unitsCatalog, goodsCatalog).readinessScore;
   return {
-    doc: nextDoc,
+    doc: mended,
     changed: true,
-    totalFixes,
-    bomFixes,
-    prunedOrphanIds,
-    synthesizedEntryIds,
+    totalFixes: fixedCount,
     beforeScore,
-    afterScore: after.readinessScore,
-    summary: `Healed shipyard hull pack (${summaryParts.join(", ")}): ${beforeScore}% -> ${after.readinessScore}% (Grade ${after.grade}).`,
+    afterScore,
+    summary: `Mended ${fixedCount} hull recipe figure(s) that the server refuses: ${beforeScore}% -> ${afterScore}%.`,
   };
 }

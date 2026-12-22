@@ -8,7 +8,8 @@ import type { JsonValue } from "../proto";
 import { analyzeArenaPack } from "./arena-studio";
 import { auditCastPack } from "./cast-pack-audit";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
-import { WEAPON_PRESETS, resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
+import { resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
+import { gunFigures } from "./shipped-guns";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
 import { auditCorridorNetwork } from "./corridor-network-audit";
 import { auditPicketCast, auditProvingScenarios } from "./encounter-studio";
@@ -25,14 +26,37 @@ import { auditQuestPack } from "./quest-integrity-audit";
 import { auditProvingConduct, auditRelayServiceSla } from "./relay-conduct-studio";
 import { auditRelayCoverage, syncRelayStationCoverage } from "./relay-coverage-audit";
 import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
-import { analyzeShipInterior } from "./ship-interior-audit";
+import { analyzeShipInterior, healShipInteriorFull } from "./ship-interior-audit";
 import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { auditRegionBiome, lintStationProse } from "./station-prose-linter";
 import type { GoodCatalogEntry, StationCatalogEntry, UnitCatalogEntry } from "./store";
 import { buildSupplyChainGraph } from "./supply-chain-graph";
-import { extractUnitShipModel, validateUnitShipModel } from "./unit-ship-editor";
-import { analyzeUnitVulnerability } from "./unit-vulnerability";
+import {
+  UNIT_LOADOUT_PRESETS,
+  applyUnitLoadoutPreset,
+  extractUnitShipModel,
+  takesGroundLoadout,
+  unitCatalogRow,
+  validateUnitShipModel,
+} from "./unit-ship-editor";
+import {
+  analyzeUnitLoadoutReadiness,
+  autoTuneUnitThermalSink,
+  healUnitHardpointLoadout,
+} from "./unit-hardpoint-audit";
+import {
+  analyzeUnitSurvivabilityProfile,
+  analyzeUnitVulnerability,
+  healUnitVulnerabilityIntegrity,
+} from "./unit-vulnerability";
+import { auditFleetRosterCoverage, buildFleetBalanceReport } from "./fleet-balance";
+import { analyzeHullLayupReadiness, healHullLayupFleetPack } from "./hull-layup-audit";
+import {
+  analyzeShipFlightReadiness,
+  auditShipLogisticsRail,
+  healShipFlightLogistics,
+} from "./ship-logistics-rail-audit";
 import { auditCabTemplates, auditWorkshopTariff, clampTariffToBayCeiling } from "./workshop-cab-audit";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
@@ -160,7 +184,7 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
     expect(computeEngineHitProbPct(1000, 3, 3.5)).toBe(30);
     expect(resolveEngineHitDamage(10, 120, true)).toEqual({ armorSpent: 10, internalOverflow: 70 });
 
-    // Pin shipped ammunition damage against WEAPON_PRESETS
+    // Pin shipped ammunition damage against the duel's gun figures
     const ammoChecks: Array<[string, string]> = [
       ["he_105.json", "tacsim.weapon.cannon_105"],
       ["ap_30.json", "tacsim.weapon.autocannon_30"],
@@ -171,7 +195,7 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
     for (const [ammoFile, weaponId] of ammoChecks) {
       const doc = readJson(path.join(CONTENT_DIR, "ammunition", ammoFile)) as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
       const entry = Object.values(doc.entries ?? {})[0];
-      expect(entry?.def?.damage, ammoFile).toBe(WEAPON_PRESETS[weaponId]!.damagePerHit);
+      expect(entry?.def?.damage, ammoFile).toBe(gunFigures(weaponId)!.damagePerHit);
     }
 
     // Run duel sim between real shipped line_tank and heavy_mk1
@@ -454,5 +478,75 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
     expect(covAudit.warningCount).toBe(0);
     expect(covAudit.coverageScore).toBe(100);
     expect(syncRelayStationCoverage(relayDef, stationsCatalog).fixedCount).toBe(0);
+  });
+
+  const unitFiles = listFiles(path.join(CONTENT_DIR, "units"), ".json");
+  const shippedUnitRows = unitFiles.flatMap((file) => {
+    const doc = readJson(file) as { manifest: { id: string }; entries: Record<string, { kind: string; def: JsonValue }> };
+    return Object.entries(doc.entries)
+      .filter(([, entry]) => entry.kind === "unit")
+      .map(([id, entry]) => unitCatalogRow(doc.manifest.id, `units/${path.basename(file)}`, id, entry.def)!);
+  });
+
+  it("offers no unit heal on any shipped unit, and no tool that lowers a figure", () => {
+    expect(unitFiles.length).toBeGreaterThanOrEqual(24);
+    for (const file of unitFiles) {
+      const name = path.basename(file);
+      const doc = readJson(file);
+      expect(analyzeUnitLoadoutReadiness(doc).needsHealing, name).toBe(false);
+      expect(healUnitHardpointLoadout(doc).doc, name).toBe(doc);
+      expect(autoTuneUnitThermalSink(doc).updated, name).toBe(doc);
+      expect(analyzeUnitSurvivabilityProfile(doc)!.needsHealing, name).toBe(false);
+      expect(healUnitVulnerabilityIntegrity(doc).doc, name).toBe(doc);
+      expect(healShipInteriorFull(doc).doc, name).toBe(doc);
+      expect(healShipFlightLogistics(doc).doc, name).toBe(doc);
+      expect(analyzeShipFlightReadiness(doc).totalErrors, name).toBe(0);
+    }
+  });
+
+  it("counts provisions the same way in the interior and the logistics tab", () => {
+    const doc = readJson(path.join(CONTENT_DIR, "units/dray.json"));
+    expect(auditShipLogisticsRail(doc).provisionsCrewDays).toBe(60);
+    expect(analyzeShipInterior(doc)!.crewEnduranceDays).toBe(60);
+  });
+
+  it("reads the shipped fleet without an anomaly, and mends no shipped hull recipe", () => {
+    const report = buildFleetBalanceReport(shippedUnitRows, null);
+    expect(report.rows).toHaveLength(shippedUnitRows.length);
+    // What is left compares a unit with the median of its class.
+    const notes = report.rows.flatMap((r) => r.anomalies);
+    expect(notes.filter((note) => !note.includes("class median"))).toEqual([]);
+    expect(auditFleetRosterCoverage(report).findings.filter((f) => f.severity === "error")).toEqual([]);
+    const walkers = shippedUnitRows.filter((r) => r.class === "walker").map((r) => r.unit_id);
+    expect(walkers).toEqual(["tacsim.unit.biped_mk1", "tacsim.unit.biped_mk2"]);
+
+    const hulls = readJson(path.join(CONTENT_DIR, "industry/hulls-v2.json"));
+    const hullReport = analyzeHullLayupReadiness(hulls, shippedUnitRows);
+    expect(hullReport.audit.findings).toEqual([]);
+    expect(hullReport.audit.hullCount).toBe(17);
+    expect(hullReport.audit.heavyHullCount).toBe(11);
+    expect(hullReport.autoFixableCount).toBe(0);
+    expect(healHullLayupFleetPack(hulls, shippedUnitRows).doc).toBe(hulls);
+  });
+
+  it("lets each class of shipped unit take a loadout only if it takes ground guns", () => {
+    for (const file of unitFiles) {
+      const name = path.basename(file);
+      const doc = readJson(file);
+      const model = extractUnitShipModel(doc)!;
+      for (const preset of UNIT_LOADOUT_PRESETS) {
+        const next = applyUnitLoadoutPreset(doc, preset.id);
+        if (!takesGroundLoadout(model)) {
+          expect(next, name).toBe(doc);
+          continue;
+        }
+        const errors = validateUnitShipModel(extractUnitShipModel(next)!).filter((i) => i.severity === "error");
+        expect(errors, `${name} ${preset.id}`).toEqual([]);
+        const sights = extractUnitShipModel(next)!.components.filter(
+          (c) => c.refId === "tacsim.sensor.visual_mk1" || c.refId === "tacsim.sensor.thermal_mk1",
+        );
+        expect(sights.length, `${name} ${preset.id}`).toBeLessThanOrEqual(1);
+      }
+    }
   });
 });

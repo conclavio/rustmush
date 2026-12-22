@@ -49,7 +49,7 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(bands[1]?.dispersion_mrad).toBe(1);
   });
 
-  it("displays thermal duty-cycle envelope and auto-tunes heat to 100% duty cycle in one click", async () => {
+  it("shows the first minute's lockouts as information, with no button that cuts the heat", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.laser_hot", version: 1 },
       entries: {
@@ -73,20 +73,16 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     };
     const onChange = vi.fn();
 
-    const { rerender } = render(CatalogStudio, { props: { documentJson: doc, onChange } });
+    render(CatalogStudio, { props: { documentJson: doc, onChange } });
     const envBox = screen.getByTestId("weapon-thermal-envelope");
-    expect(envBox.textContent).toContain("66.7%");
-    expect(envBox.textContent).toContain("4 lockouts/min");
-
-    await fireEvent.click(screen.getByTestId("weapon-tune-heat-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const tunedDoc = onChange.mock.calls[0]?.[0] as JsonValue;
-    await rerender({ documentJson: tunedDoc, onChange });
-    expect(screen.getByTestId("weapon-thermal-envelope").textContent).toContain("100%");
-    expect(screen.queryByTestId("weapon-tune-heat-btn")).toBeNull();
+    expect(envBox.textContent).toContain("91.7%");
+    expect(envBox.textContent).toContain("3 lockouts/min");
+    expect(envBox.textContent).toContain("60/60 · cools 3/s");
+    expect(envBox.textContent).toContain("Grade A");
+    expect(envBox.querySelector("button")).toBeNull();
   });
 
-  it("renders weapon arsenal readiness bar and heals pull-overheat and missing ammo pack requires in one click", async () => {
+  it("renders weapon arsenal readiness bar and pins the missing ammo pack in one click, leaving the heat", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.arsenal_ui", version: 1, requires: [] },
       entries: {
@@ -100,7 +96,7 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
             ammunition: "tacsim.ammunition.laser_charge",
             burst_rounds: 2,
             muzzle_speed_cms: 0,
-            heat_per_shot: 45,
+            heat_per_shot: 61,
           },
         },
       },
@@ -119,7 +115,7 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
       manifest: { requires: Array<{ id: string; version: number }> };
       entries: { "tacsim.weapon.laser_over": { def: { heat_per_shot: number } } };
     };
-    expect(healed.entries["tacsim.weapon.laser_over"].def.heat_per_shot).toBe(30);
+    expect(healed.entries["tacsim.weapon.laser_over"].def.heat_per_shot).toBe(61);
     expect(healed.manifest.requires).toEqual([{ id: "tacsim.pack.laser_charge", version: 1 }]);
   });
 

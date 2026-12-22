@@ -120,13 +120,13 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     expect(onPlantChange).toHaveBeenCalledTimes(1);
   });
 
-  it("renders Pack Readiness scorecard and heals broken compute core pack to 100% Grade A in 1 click", async () => {
+  it("renders Pack Readiness scorecard and heals a broken compute core without adding stock cores", async () => {
     let currentDoc: JsonValue = {
       manifest: { id: "tacsim.pack.cores", version: 1, kind: "rules_definition" },
       entries: {
         "tacsim.core.doctrine": {
           kind: "core",
-          def: { label: "doctrine core", class: "I", governed: true },
+          def: { label: "doctrine core", class: "IV", governed: true },
         },
       },
     };
@@ -138,13 +138,13 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     });
 
     const barBefore = getByTestId("ballistics-power-readiness-bar");
-    expect(barBefore.textContent).toContain("Cores: 1/3 classes");
+    expect(barBefore.textContent).toContain("Cores: 0/3 classes");
     await fireEvent.click(getByTestId("ballistics-power-heal-btn"));
 
     await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange: handleChange });
     const barAfter = getByTestId("ballistics-power-readiness-bar");
     expect(barAfter.textContent).toContain("Grade A (100%)");
-    expect(barAfter.textContent).toContain("Cores: 3/3 classes");
+    expect(barAfter.textContent).toContain("Cores: 1/3 classes");
     expect(queryByTestId("ballistics-power-heal-btn")).toBeNull();
   });
 });

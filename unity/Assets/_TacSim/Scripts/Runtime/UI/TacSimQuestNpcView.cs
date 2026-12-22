@@ -40,9 +40,17 @@ namespace TacSim.UI
         private string _selectedEntryId = string.Empty;
         private ContentStudioCatalog _catalog;
 
+        private static readonly string[] Roles = { "station", "crew", "passenger" };
+        /// <summary>The NPC whose three role chips are shown in place of the actions.</summary>
+        private string _rolePickerFor = string.Empty;
+        /// <summary>The role that waits for a second press, and what that press removes.</summary>
+        private string _armedRole = string.Empty;
+        private string _armedRoleText = string.Empty;
+
         public GameObject Root => _root;
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
+        public string DetailText => _detailText != null ? _detailText.text : string.Empty;
         public StudioNpcPromptPreview LastNpcPromptPreview { get; private set; }
         public StudioNpcProbeResult LastNpcProbeResult { get; private set; }
         public StudioNpcDialogueBatteryReport LastNpcDialogueBattery { get; private set; }
@@ -312,6 +320,7 @@ namespace TacSim.UI
 
         public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
         {
+            if (_mode != mode || _packId != (packId ?? string.Empty)) CloseRolePicker();
             _mode = mode;
             _packId = packId ?? string.Empty;
             _doc = doc;
@@ -472,7 +481,11 @@ namespace TacSim.UI
             {
                 var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
                 StudioNpcModel active = FindNpc(npcs, _selectedEntryId);
-                if (slot == 1)
+                if (active != null && _rolePickerFor == active.EntryId && slot >= 1 && slot <= Roles.Length)
+                {
+                    PickRole(active, Roles[slot - 1]);
+                }
+                else if (slot == 1)
                 {
                     string entryId = TacSimContentStudioModel.NextUniqueEntryId(_doc, "npc", "specialist");
                     string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
@@ -495,8 +508,8 @@ namespace TacSim.UI
                 }
                 else if (slot == 2 && active != null)
                 {
-                    active.Role = active.Role == "station" ? "crew" : (active.Role == "crew" ? "passenger" : "station");
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active), "Switched " + active.EntryId + " role to " + active.Role + ".");
+                    _rolePickerFor = active.EntryId;
+                    RenderNpcActions(active);
                 }
                 else if (slot == 3 && active != null)
                 {
@@ -506,6 +519,55 @@ namespace TacSim.UI
                     _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active), "Updated lore tags on " + active.EntryId + ".");
                 }
             }
+        }
+
+        private void CloseRolePicker()
+        {
+            _rolePickerFor = _armedRole = _armedRoleText = string.Empty;
+        }
+
+        /// <summary>Give the NPC the role. If that removes a contract, name it and ask for a second press.</summary>
+        private void PickRole(StudioNpcModel npc, string role)
+        {
+            string from = npc.Role;
+            if (role == from)
+            {
+                CloseRolePicker();
+                RenderNpcNetwork();
+                return;
+            }
+            var next = TacSimNpcDialogueSimModel.ChangeNpcRole(_doc, npc, role, out var removed);
+            string lost = string.Join(", ", removed);
+            if (removed.Count > 0 && _armedRole != role + "|" + lost)
+            {
+                _armedRole = role + "|" + lost;
+                _armedRoleText = $"This removes {lost} and its terms from the pack. Press the button again to go on, or Keep {from} to leave it.";
+                npc.Role = from;
+                RenderNpcActions(npc);
+                return;
+            }
+            CloseRolePicker();
+            RenderNpcActions(npc);
+            _onCommitDoc?.Invoke(next, $"{npc.EntryId} is now {role}." + (removed.Count > 0 ? $" Removed {lost}." : string.Empty));
+        }
+
+        private void RenderNpcActions(StudioNpcModel active)
+        {
+            if (active == null || _rolePickerFor != active.EntryId)
+            {
+                CloseRolePicker();
+                SetActions("Add NPC", "Change Role", "Add Lore Tag");
+                return;
+            }
+            var labels = new string[Roles.Length];
+            for (int i = 0; i < Roles.Length; i++)
+            {
+                labels[i] = Roles[i] == active.Role ? $"Keep {Roles[i]}"
+                    : _armedRole.StartsWith(Roles[i] + "|", StringComparison.Ordinal) ? $"Press again: {Roles[i]}"
+                    : $"Make {Roles[i]}";
+            }
+            SetActions(labels[0], labels[1], labels[2]);
+            _detailText.text = _armedRoleText.Length > 0 ? _armedRoleText : $"Choose a role for {active.Name}, now {active.Role}.";
         }
 
         private void RenderQuestDag()
@@ -710,7 +772,7 @@ namespace TacSim.UI
             else
                 _detailText.text = "Select an NPC tile above or switch to Form View to edit full prose.";
 
-            SetActions("Add NPC", "Cycle Role", "Add Lore Tag");
+            RenderNpcActions(active);
         }
 
         private void BuildUi()

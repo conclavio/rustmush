@@ -13,6 +13,7 @@
     GUIDED_TOUR_KEYS,
     evaluateRefitHoldReadiness,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     extractActiveDestinationPort,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -37,7 +38,6 @@
   import {
     buildAttitudeSlewCommand,
     buildAutopilotCommand,
-    buildCombatBurnCommand,
     buildLaserModeToggleCommand,
     buildMineContestCommand,
     buildMineDronesCommand,
@@ -48,7 +48,7 @@
     buildRollManeuverCommand,
     buildSalvageTowCommand,
     buildSpaceDoctrinePresetCommands,
-    buildSpaceManeuverBurnCommand,
+    buildSpaceManeuverCommand,
     buildTorpedoSalvoCommand,
     classifyProgradeAlignment,
     classifySpinalAlignment,
@@ -87,7 +87,6 @@
     formatNearestCanopyBodyBadge,
     formatSpaceAttitudeBadge,
     formatSpaceMiningTelemetryBadge,
-    getActivePicketAlert,
     isSpaceDockingActive,
     isSpaceHullDisabled,
     nextSpaceEmconPosture,
@@ -117,6 +116,7 @@
     summarizeTorpedoInventory,
     type OrbitalContactFilter,
     type OrbitalContactSort,
+    type SpaceManeuver,
   } from "$lib/tacsim/space-fire";
   import { parseAccountStandingLines } from "$lib/tacsim/economy";
   import {
@@ -731,7 +731,7 @@
   });
   const helmOriginRestock = $derived.by(() => {
     if (spaceHullWrecked || dockingActive || isUnderWay) return null;
-    if (!helmPreflight || helmPreflight.ready || !app.quests) return null;
+    if (!helmPreflight || helmPreflight.stocked || !app.quests) return null;
     if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
     const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
     return resolveOriginPortRestockNeed(
@@ -751,14 +751,14 @@
   });
   const helmOriginBuyCargo = $derived.by(() => {
     if (spaceHullWrecked || dockingActive || isUnderWay) return false;
-    if (!helmPreflight || helmPreflight.ready || helmOriginRestock) return false;
+    if (!helmPreflight || helmPreflight.stocked || helmOriginRestock) return false;
     if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return false;
     const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
     if (dockedPort !== "ceres" && dockedPort !== "stickney") return false;
     return helmPreflight.cargoRequired && !helmPreflight.cargoOk && helmPreflight.cargoNeedsBuy;
   });
   const helmMissingMinedOre = $derived.by(() => {
-    if (!helmPreflight || helmPreflight.ready || helmOriginRestock) return false;
+    if (!helmPreflight || helmPreflight.stocked || helmOriginRestock) return false;
     return helmPreflight.cargoRequired && !helmPreflight.cargoOk && !helmPreflight.cargoNeedsBuy;
   });
   const helmPreflightHint = $derived.by(() => {
@@ -993,7 +993,7 @@
             ? "danger"
             : dockingActive || questRecoverRigFirst || (liveRoutePreflight && !liveRoutePreflight.ready)
               ? "warn"
-              : "ready",
+              : "default",
           disabled: departBlocked,
           onTrigger: () => {
             if (departBlocked) return;
@@ -1313,7 +1313,7 @@
       if (liveRoutePreflight && !liveRoutePreflight.ready) {
         return { text: `Route → ${primaryDestLabel} · Low Supplies`, tone: "warn" };
       }
-      return { text: `Route → ${primaryDestLabel} · Ready`, tone: "ready" };
+      return { text: `Route → ${primaryDestLabel} · ${preflightTag(true)}`, tone: "default" };
     }
     if (sceneActionBarContext === "Ship Deck") {
       const hull = app.tacsim.ambient.hullName || app.tacsim.trade.hullName || "Ship";
@@ -1483,8 +1483,8 @@
     const realEta = passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
     const shortDest = PORT_LABELS[targetLow] ?? destPort;
     return {
-      text: realEta ? `Ready → ${shortDest} (${realEta})` : `Ready → ${shortDest}`,
-      tone: "ready" as const,
+      text: `${preflightTag(true)} → ${shortDest}${realEta ? ` (${realEta})` : ""}`,
+      tone: "info" as const,
       action: "ui:open_sailing",
       title: `Open Sailing Plan for ${shortDest}`,
     };
@@ -1539,6 +1539,24 @@
       orbitalHolotankSummary.contacts.some((c) => !c.isRock),
   );
   const inDecoupledFreeFlight = $derived(app.tacsim.spaceDecoupled && !inActiveSpaceBubble);
+  function maneuverCmd(maneuver: SpaceManeuver): string {
+    return buildSpaceManeuverCommand(
+      maneuver,
+      inDecoupledFreeFlight,
+      app.tacsim.spaceFire,
+      app.picture?.spaceHolotankData,
+    );
+  }
+  // In a bubble the push is a standing order at half thrust until Cut Thrust. Only free flight takes
+  // a short burn.
+  const combatBurnButtons = $derived<{ id: SpaceManeuver; label: string }[]>([
+    { id: "ahead", label: inDecoupledFreeFlight ? "Burn +5" : "Ahead 50%" },
+    { id: "brake", label: inDecoupledFreeFlight ? "Brake -5" : "Brake 50%" },
+    { id: "port", label: "Evade Port" },
+    { id: "starboard", label: "Evade Stbd" },
+    { id: "up", label: "Evade Up" },
+    { id: "down", label: "Evade Down" },
+  ]);
   // B-007: the server takes a guidance mode only in free flight. The feeds show three places where it
   // refuses one: a bubble, a cluster and a berth. The room is not sent again at a launch, so its
   // berth counts only while the trade state agrees. A passage to a port refuses one too, but no feed
@@ -1898,7 +1916,7 @@
       copiedSpaceLogTimer = null;
     }, 1800);
   }
-  const activePicketAlert = $derived(getActivePicketAlert(app.tacsim.spaceCombatEvents));
+  const activePicketAlert = $derived(app.tacsim.spacePicketAlert);
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
   let lastLiveTorpedoCount = 0;
@@ -2568,13 +2586,13 @@
         class="quest-dest-chip"
         class:arrived={arrivedAtQuestDest || questOreHoldReady}
         class:recover={questRecoverRigFirst}
-        class:warn={!questRecoverRigFirst && helmPreflight !== null && !helmPreflight.ready}
+        class:warn={!questRecoverRigFirst && helmPreflight !== null && !helmPreflight.stocked}
         onclick={handleQuestDestChipClick}
         title={questRecoverRigFirst
           ? `Recover mining rig so mined ${questMining?.targetOreSlug ?? "ore"} transfers into ship hold (+tv/1 recover go)`
           : arrivedAtQuestDest
             ? `Docked at ${questDest.portLabel} — cycle ashore (+ship/leave)`
-            : helmPreflight && !helmPreflight.ready
+            : helmPreflight && !helmPreflight.stocked
               ? `Check hold before undocking: ${helmPreflightHint}${helmOriginRestock || helmOriginBuyCargo ? "" : helmMissingMinedOre ? "" : ` (+ship/plan ${questDest.portId})`}`
               : `Plan quest route to ${questDest.portLabel} (+ship/plan ${questDest.portId})`}
       >
@@ -2583,7 +2601,7 @@
         {:else if arrivedAtQuestDest}
           <span class="qdest-tag">[QUEST ARRIVED]</span>{" "}At {questDest.portLabel} · +ship/leave{questStepTag}
         {:else}
-          <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : helmOriginRestock ? ` · [CHECK HOLD] · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · [CHECK HOLD] · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? " · [CHECK HOLD] · +tv/1 recover go" : " · [CHECK HOLD]") : ""}
+          <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.stocked ? ` · ${preflightTag(true)}` : helmOriginRestock ? ` · [CHECK HOLD] · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · [CHECK HOLD] · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? " · [CHECK HOLD] · +tv/1 recover go" : " · [CHECK HOLD]") : ""}
         {/if}
       </button>
     {:else if app.tacsim.isAboardShip && questMining && !questMining.mineDone}
@@ -2623,16 +2641,15 @@
     <div
       class="berth-readiness-strip"
       class:warn={!berthReadiness.ready}
-      class:ready={berthReadiness.ready}
       role="status"
       aria-label="berth pre-boarding readiness"
     >
       <div class="br-copy">
-        <span class="br-badge">{berthReadiness.ready ? "Ready to Board" : "Berth Check"}</span>
+        <span class="br-badge">{berthReadiness.ready ? preflightTag(true) : "Berth Check"}</span>
         <span class="br-text">
           → <strong>{berthReadiness.destLabel}</strong>:{" "}
           {#if berthReadiness.ready}
-            Fuel {berthReadiness.haveFuelT}/{berthReadiness.needFuelT}t · Stores {berthReadiness.haveStoresD}/{berthReadiness.needStoresD}d{#if berthReadiness.realEta}{" "}· {berthReadiness.realEta}{/if}{#if berthReadiness.transitDays}{" "}(~{berthReadiness.transitDays}d){/if}{#if berthReadiness.cargoPayout}{" "}· <span class="br-payout">Cargo ~{Math.floor(berthReadiness.cargoPayout.estGrossMinor / 100)}cr</span>{:else if berthReadiness.holdEmpty}{" "}· <span class="br-empty">Hold empty</span>{/if}
+            Empty hull: Fuel {berthReadiness.haveFuelT}/{berthReadiness.needFuelT}t · Stores {berthReadiness.haveStoresD}/{berthReadiness.needStoresD}d{#if berthReadiness.realEta}{" "}· {berthReadiness.realEta}{/if}{#if berthReadiness.transitDays}{" "}(~{berthReadiness.transitDays}d){/if}{#if berthReadiness.cargoPayout}{" "}· <span class="br-payout">Cargo ~{Math.floor(berthReadiness.cargoPayout.estGrossMinor / 100)}cr</span>{:else if berthReadiness.holdEmpty}{" "}· <span class="br-empty">Hold empty</span>{/if}
           {:else}
             {#if berthReadiness.lowFuel}Low fuel {berthReadiness.haveFuelT}/{berthReadiness.needFuelT}t (+{berthReadiness.needFuelAdd}t){/if}{#if berthReadiness.lowFuel && berthReadiness.lowStores}{" "}·{" "}{/if}{#if berthReadiness.lowStores}Low stores {berthReadiness.haveStoresD}/{berthReadiness.needStoresD}d (+{berthReadiness.needStoresAdd}d){/if}
           {/if}
@@ -2659,7 +2676,6 @@
           <button
             type="button"
             class="qbtn"
-            data-tone="ready"
             onclick={() => onCmd("+ship/board")}
           >
             Board Ship (+ship/board)
@@ -2688,12 +2704,11 @@
             <span
               class="route-preflight-pill"
               class:warn={!liveRoutePreflight.ready}
-              class:ready={liveRoutePreflight.ready}
               role="status"
               aria-label="live route fuel preflight"
             >
               {#if liveRoutePreflight.ready}
-                Ready · Fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t · Stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{#if liveRoutePreflight.realEta}{" "}· {liveRoutePreflight.realEta}{/if}{#if liveRoutePreflight.transitDays}{" "}(~{liveRoutePreflight.transitDays}d){/if}{#if bridgeCargoPayout}{" "}· Cargo ~{Math.floor(bridgeCargoPayout.estGrossMinor / 100)}cr{:else if isBridgeHoldEmptyForCorridor}{" "}· Hold empty{/if}
+                {preflightTag(true)} Empty hull: Fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t · Stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{#if liveRoutePreflight.realEta}{" "}· {liveRoutePreflight.realEta}{/if}{#if liveRoutePreflight.transitDays}{" "}(~{liveRoutePreflight.transitDays}d){/if}{#if bridgeCargoPayout}{" "}· Cargo ~{Math.floor(bridgeCargoPayout.estGrossMinor / 100)}cr{:else if isBridgeHoldEmptyForCorridor}{" "}· Hold empty{/if}
               {:else}
                 {#if liveRoutePreflight.lowFuel}Low fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t (+{liveRoutePreflight.needFuelT - liveRoutePreflight.haveFuelT}t){/if}{#if liveRoutePreflight.lowFuel && liveRoutePreflight.lowStores} · {/if}{#if liveRoutePreflight.lowStores}Low stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{/if}
               {/if}
@@ -2705,13 +2720,13 @@
               class="quest-dest-chip"
               class:arrived={arrivedAtQuestDest || questOreHoldReady}
               class:recover={questRecoverRigFirst}
-              class:warn={!questRecoverRigFirst && helmPreflight !== null && !helmPreflight.ready}
+              class:warn={!questRecoverRigFirst && helmPreflight !== null && !helmPreflight.stocked}
               onclick={handleQuestDestChipClick}
               title={questRecoverRigFirst
                 ? `Recover mining rig so mined ${questMining?.targetOreSlug ?? "ore"} transfers into ship hold (+tv/1 recover go)`
                 : arrivedAtQuestDest
                   ? `Docked at ${questDest.portLabel} — cycle ashore (+ship/leave)`
-                  : helmPreflight && !helmPreflight.ready
+                  : helmPreflight && !helmPreflight.stocked
                     ? `Check hold before undocking: ${helmPreflightHint}${helmOriginRestock || helmOriginBuyCargo || helmMissingMinedOre ? "" : ` (+ship/plan ${questDest.portId})`}`
                     : `Plan quest route to ${questDest.portLabel} (+ship/plan ${questDest.portId})`}
             >
@@ -2720,7 +2735,7 @@
               {:else if arrivedAtQuestDest}
                 <span class="qdest-tag">[QUEST ARRIVED]</span>{" "}At {questDest.portLabel} · +ship/leave{questStepTag}
               {:else}
-                <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : helmOriginRestock ? ` · [CHECK HOLD] · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · [CHECK HOLD] · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? " · [CHECK HOLD] · +tv/1 recover go" : " · [CHECK HOLD]") : ""}
+                <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.stocked ? ` · ${preflightTag(true)}` : helmOriginRestock ? ` · [CHECK HOLD] · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · [CHECK HOLD] · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? " · [CHECK HOLD] · +tv/1 recover go" : " · [CHECK HOLD]") : ""}
               {/if}
             </button>
           {:else if questMining && !questMining.mineDone}
@@ -3531,8 +3546,8 @@
                           ? "Requires Command or Helm bridge station"
                           : spaceBurnDry
                             ? "Out of propellant (0 m/s dV)"
-                            : buildSpaceManeuverBurnCommand(0, 5, 0, 10, inDecoupledFreeFlight)}
-                    onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, 5, 0, 10, inDecoupledFreeFlight))}>Evade Burn</button
+                            : maneuverCmd("port")}
+                    onclick={() => onCmd(maneuverCmd("port"))}>Evade Burn</button
                   >
                 </div>
               </div>
@@ -4819,54 +4834,24 @@
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Combat Burn</span>
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(5, 0, 0, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(5, 0, 0, 10, inDecoupledFreeFlight))}>Sprint +5</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(-5, 0, 0, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(-5, 0, 0, 10, inDecoupledFreeFlight))}>Brake -5</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(0, 5, 0, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, 5, 0, 10, inDecoupledFreeFlight))}>Evade Port</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(0, -5, 0, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, -5, 0, 10, inDecoupledFreeFlight))}>Evade Stbd</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(0, 0, 5, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, 0, 5, 10, inDecoupledFreeFlight))}>Evade Up</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(0, 0, -5, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, 0, -5, 10, inDecoupledFreeFlight))}>Evade Down</button
-                >
+                {#each combatBurnButtons as push (push.id)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
+                    data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : !spaceCanMove
+                          ? "Requires Command or Helm bridge station"
+                          : spaceBurnDry
+                            ? "Out of propellant (0 m/s dV)"
+                            : maneuverCmd(push.id)}
+                    onclick={() => onCmd(maneuverCmd(push.id))}>{push.label}</button
+                  >
+                {/each}
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Salvage</span>
@@ -6089,9 +6074,9 @@
     font-weight: 700;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
-    border: 1px solid #34d399;
-    background: rgb(6 78 59 / 45%);
-    color: #a7f3d0;
+    border: 1px solid #38bdf8;
+    background: rgb(12 34 54 / 45%);
+    color: #bae6fd;
   }
 
   .route-preflight-pill.warn {
@@ -7564,9 +7549,9 @@
     flex-wrap: wrap;
     gap: 0.45rem 0.75rem;
     padding: 0.32rem 0.75rem;
-    border-bottom: 1px solid rgb(52 211 153 / 42%);
-    background: rgb(8 28 32 / 90%);
-    color: #dcfce7;
+    border-bottom: 1px solid rgb(56 189 248 / 42%);
+    background: rgb(8 28 40 / 90%);
+    color: #e0f2fe;
     font-family: var(--font-mono);
     font-size: 0.74rem;
     flex: none;
@@ -7594,8 +7579,8 @@
     letter-spacing: 0.05em;
     padding: 0.06rem 0.42rem;
     border-radius: 4px;
-    color: #052e16;
-    background: #34d399;
+    color: #082f49;
+    background: #38bdf8;
     flex: none;
   }
 

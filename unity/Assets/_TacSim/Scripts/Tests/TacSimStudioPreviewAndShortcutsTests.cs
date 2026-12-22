@@ -220,6 +220,8 @@ namespace TacSim.Tests
                 var ctx = modal.InspectLiveWorldContext("Dray");
                 Assert.IsNotNull(ctx.PortTarget);
                 Assert.AreEqual("ceres_port", ctx.PortTarget.EntryId);
+                // The server gives every atlas pack the family "corridor", the station of this room too (B-161).
+                Assert.AreEqual("tacsim.lane.ceres_phobos", ctx.PortTarget.PackId);
                 Assert.IsNotNull(ctx.LookTarget);
                 Assert.AreEqual("dray", ctx.LookTarget.EntryId);
 

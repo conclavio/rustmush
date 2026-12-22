@@ -156,6 +156,8 @@ pub const RESALE_NO_OFFERS: &str = "No core offers stand to or from you.";
 /// One offer listed (`{core}`, `{with}`, `{seller}`, `{buyer}`, `{price}`, `{days}`).
 pub const RESALE_OFFER_ROW: &str =
     "Core #{core}{with}: {seller} to {buyer}, {price}; {days} days left to accept it.";
+/// Under an offer made to the reader: how to read its terms (`{terms}`, the command).
+pub const RESALE_OFFER_TERMS: &str = "  For its terms, type: {terms}";
 /// Busy.
 pub const RESALE_BUSY: &str = "You are already doing something; try again in a moment.";
 
@@ -1334,6 +1336,8 @@ fn accept(ctx: &mut Ctx<'_>, host: &ResaleHost) -> Result<(), CmdError> {
     .replace("{cut}", &crate::port::coop::money_minor(ctx, cut))
     .replace("{levy}", &crate::port::coop::money_minor(ctx, levy));
     crate::port::coop::say(ctx, line);
+    // Not marked as an offer: this line answers the command a button sends, so a
+    // button made from it would only ask the same question again.
     crate::port::coop::say(ctx, RESALE_HOW.replace("{core}", &core.0.to_string()));
     Ok(())
 }
@@ -1381,6 +1385,16 @@ fn offers(ctx: &mut Ctx<'_>, host: &ResaleHost) {
             )
             .replace("{days}", &((o.lapses_ic - now) / 86_400).to_string());
         crate::port::coop::say(ctx, line);
+        // The buyer can take it up: the command states the terms, and spends nothing.
+        if o.buyer == actor {
+            let terms = format!("+core/accept #{}", o.core.0);
+            ctx.out.offer_to_actor(
+                actor,
+                "tacsim",
+                &RESALE_OFFER_TERMS.replace("{terms}", &terms),
+                &[terms],
+            );
+        }
     }
 }
 
@@ -1424,6 +1438,7 @@ mod tests {
             RESALE_SOLD,
             RESALE_NO_OFFERS,
             RESALE_OFFER_ROW,
+            RESALE_OFFER_TERMS,
             RESALE_BUSY,
         ] {
             assert!(line.chars().count() < 120, "{line}");
