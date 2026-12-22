@@ -65,6 +65,14 @@ impl VenueGate for Gate {
     fn signatory(&self, w: &World, venue: &MarketId, seller: &PrincipalId) -> Option<String> {
         crate::port::market::PortVenueGate.signatory(w, venue, seller)
     }
+    fn remote_board(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        good: Option<&mush_economy::CatalogRef>,
+    ) -> Option<Vec<String>> {
+        crate::port::market::PortVenueGate.remote_board(w, venue, good)
+    }
     fn indivisible(&self, commodity: &CanonicalId) -> bool {
         crate::port::market::PortVenueGate.indivisible(commodity)
     }

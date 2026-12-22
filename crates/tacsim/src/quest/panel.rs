@@ -70,6 +70,9 @@ struct QuestSnapshot {
     survey_book: Option<SurveyEvidenceBook>,
     bookings: Vec<Booking>,
     commissions: Vec<SurveyRecord>,
+    /// The people for hire in the reader's room, by the check `+sortie/crew` makes. Empty where
+    /// the crew contracts cannot be read, so no mark promises a hire that is refused.
+    for_hire: BTreeMap<ObjId, String>,
 }
 
 fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnapshot {
@@ -129,6 +132,10 @@ fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnap
         survey_book,
         bookings,
         commissions,
+        for_hire: crate::detachment::crew::for_hire(w, actor, |handles, npc| {
+            ctx.action_state(&handles.contracts, &npc)
+                .map_err(|e| e.to_string())
+        }),
     }
 }
 
@@ -159,6 +166,10 @@ fn read_snapshot_from_ctx(ctx: &Ctx<'_>, actor: ObjId) -> QuestSnapshot {
         survey_book,
         bookings,
         commissions,
+        for_hire: crate::detachment::crew::for_hire(w, actor, |handles, npc| {
+            ctx.action_state(&handles.contracts, &npc)
+                .map_err(|e| e.to_string())
+        }),
     }
 }
 
@@ -176,6 +187,7 @@ fn fallback_snapshot(w: &World, actor: ObjId) -> QuestSnapshot {
         survey_book: None,
         bookings,
         commissions,
+        for_hire: BTreeMap::new(),
     }
 }
 
@@ -469,8 +481,7 @@ fn room_markers_for(
                 "category": "service",
                 "quest_count": 1,
             }));
-        } else if let Some(summary) = crate::detachment::crew::available_hire_summary(w, room, npc)
-        {
+        } else if let Some(summary) = snap.for_hire.get(&npc) {
             markers.push(json!({
                 "npc_id": format!("#{}", npc.0),
                 "npc_name": npc_name,
@@ -1207,6 +1218,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            for_hire: BTreeMap::new(),
         };
         let (payload, _) =
             build_quests_payload_with(&w, player, &empty_snap, |_| true, &|_, _, _| true);
@@ -1247,6 +1259,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            for_hire: BTreeMap::new(),
         };
         let (payload, _) =
             build_quests_payload_with(&w, player, &in_prog_snap, |_| true, &|_, _, _| true);
@@ -1273,6 +1286,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            for_hire: BTreeMap::new(),
         };
         let (payload, _) =
             build_quests_payload_with(&w, player, &turn_in_snap, |_| true, &|_, _, _| true);
@@ -1304,6 +1318,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            for_hire: BTreeMap::new(),
         };
         let guided = make_def(GUIDED_STEP1_ENROLL, Some("guided"));
         let dov = make_def("tacsim.quests.first_steps/quest.dov_fittings", None);
@@ -1352,6 +1367,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            for_hire: BTreeMap::new(),
         };
         assert!(!suppressed_for_new_player_focus(&dov, &step3_done));
         assert!(!suppressed_for_new_player_focus(&qureshi, &step3_done));
@@ -1453,6 +1469,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            for_hire: BTreeMap::new(),
         };
         let (payload, _) =
             build_quests_payload_with(&w, player, &snap_before, |_| true, &|_, _, _| true);
@@ -1477,6 +1494,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            for_hire: BTreeMap::new(),
         };
         let (payload, _) =
             build_quests_payload_with(&w, player, &snap_after, |_| true, &|_, _, _| true);

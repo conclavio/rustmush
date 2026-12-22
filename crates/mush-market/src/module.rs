@@ -233,6 +233,18 @@ pub trait VenueGate: Send + Sync + std::fmt::Debug {
     ) -> Option<String> {
         None
     }
+    /// **What anyone may read of `venue`'s board from elsewhere** (Q-53-10), as the lines to
+    /// print, of one `good` when it is named: the one remote view, which `+market/list`,
+    /// `+market/show` and `+market/depth` give in place of the live board. Default: `None`, so a
+    /// composition whose gate does not answer shows the live board everywhere.
+    fn remote_board(
+        &self,
+        _w: &mush_core::World,
+        _venue: &crate::MarketId,
+        _good: Option<&mush_economy::CatalogRef>,
+    ) -> Option<Vec<String>> {
+        None
+    }
     /// **Whether `commodity` is indivisible here** (doc 39 cut IN.11): held and sold as its lots,
     /// one a sale, never as a pool — the composition's parts. Default: none.
     fn indivisible(&self, _commodity: &mush_core::CanonicalId) -> bool {
@@ -445,6 +457,8 @@ pub struct SettledPurchase<'a> {
     pub quantity: u64,
     /// Unit price paid.
     pub price: mush_economy::Amount,
+    /// The real second of the deal: the goods landed after it.
+    pub accepted_at: i64,
 }
 
 /// **A private sale of a lot, settled** (doc 50 unit LW.3; Q-50-66): what the policy's

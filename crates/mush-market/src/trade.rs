@@ -3608,6 +3608,7 @@ pub(crate) fn settled_sale(ctx: &mut Ctx<'_>, q: &Quote, contract: ContractId) {
                 commodity: &lot.commodity.0,
                 quantity: q.quantity,
                 price: q.price,
+                accepted_at: lot.accepted_at,
             },
         );
     }

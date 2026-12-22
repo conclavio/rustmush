@@ -129,9 +129,21 @@ pub const ACCEPT_FAILED: &str = "The job could not be accepted: {why}.";
 pub const TOLD_ACCEPTED: &str = "{who} has accepted the retrieval of {name}.";
 /// To the poster, when Tycho takes it: `{name}`.
 pub const TOLD_HOUSE: &str = "Nobody took the retrieval of {name}; Tycho Mutual has it now.";
-/// To a lapsed acceptor: `{name}`.
-pub const TOLD_LAPSED: &str =
-    "Your retrieval of {name} has lapsed; the job is Tycho Mutual's now. Nothing is charged.";
+/// To a lapsed acceptor: `{name}`, `{bond}` ([`LAPSED_BOND`]), and what became of the job.
+pub const TOLD_LAPSED: &str = "Your retrieval of {name} has lapsed.{bond} {job}";
+/// The bond a lapsed acceptor escrowed (Q-48-13): `{bond}`.
+pub const LAPSED_BOND: &str = " Your bond of {bond} is forfeit to the poster.";
+/// To the poster, when a lapse closes the job: `{name}`, and what became of her.
+pub const TOLD_LAPSED_POSTER: &str = "The retrieval of {name} has lapsed. Your fee comes back to \
+     you, with the bond of the one who took the job. {job}";
+/// A lapsed job Tycho Mutual takes.
+pub const LAPSED_TO_HOUSE: &str = "The job is Tycho Mutual's now.";
+/// A lapsed job bound for a port Tycho Mutual does not serve.
+pub const LAPSED_TO_BOARD: &str = "The job is open on the board again.";
+/// A lapsed job nobody can take up.
+pub const LAPSED_CLOSED: &str = "The job is closed.";
+/// A lapsed job whose hull lies in a carrier's bay: `{carrier}`.
+pub const LAPSED_HELD: &str = "The job is closed, and she is held for her owner aboard {carrier}.";
 /// To both, on the delivery: `{name}`, `{port}`.
 pub const TOLD_DELIVERED: &str = "{name} has been handed over at {port}; the fee follows.";
 /// To the acceptor, paid: `{name}`, `{fee}`.
@@ -903,6 +915,11 @@ fn lapse(ctx: &mut Ctx<'_>, order: RetrievalOrder) {
         if !handed_back {
             crate::port::bay_work::hold_for(ctx, order.hull, owner);
         }
+        let job = if handed_back {
+            LAPSED_CLOSED.to_owned()
+        } else {
+            LAPSED_HELD.replace("{carrier}", &name(ctx.w, carrier))
+        };
         let closed = RetrievalOrder {
             acceptor: None,
             perform_by_ic: None,
@@ -910,11 +927,10 @@ fn lapse(ctx: &mut Ctx<'_>, order: RetrievalOrder) {
             ..order
         };
         crate::store::put_retrieval(ctx, &closed);
-        if let Some(acceptor) = lapsed {
-            let line = TOLD_LAPSED.replace("{name}", &name(ctx.w, closed.hull));
-            tell(ctx, &acceptor, &line);
-        }
-        let notice = TOLD_LAPSED.replace("{name}", &name(ctx.w, closed.hull));
+        tell_lapsed(ctx, lapsed.as_ref(), &closed, &job);
+        let notice = TOLD_LAPSED_POSTER
+            .replace("{name}", &name(ctx.w, closed.hull))
+            .replace("{job}", &job);
         tell(ctx, &closed.poster, &notice);
         return;
     }
@@ -941,7 +957,7 @@ fn lapse(ctx: &mut Ctx<'_>, order: RetrievalOrder) {
         stage: RetrievalStage::Open,
         ..order
     };
-    match fresh {
+    let job = match fresh {
         Ok(contract) => {
             next.contract = contract.0;
             // Review 38b F-10: bound elsewhere than the house's port, the fresh job stays Open on
@@ -954,17 +970,40 @@ fn lapse(ctx: &mut Ctx<'_>, order: RetrievalOrder) {
             if ours && let Err(why) = accept(ctx, next.hull, (house.org, account), true) {
                 tracing::warn!(hull = next.hull.0, %why, "tacsim: Tycho Mutual could not take a lapsed retrieval; the next tick tries again");
             }
+            if ours {
+                LAPSED_TO_HOUSE
+            } else {
+                LAPSED_TO_BOARD
+            }
         }
         Err(error) => {
             tracing::error!(hull = next.hull.0, %error, "tacsim: a lapsed retrieval could not be posted afresh; the job is closed");
             next.stage = RetrievalStage::Closed;
             crate::store::put_retrieval(ctx, &next);
+            LAPSED_CLOSED
         }
-    }
-    if let Some(acceptor) = lapsed {
-        let line = TOLD_LAPSED.replace("{name}", &name(ctx.w, next.hull));
-        tell(ctx, &acceptor, &line);
-    }
+    };
+    tell_lapsed(ctx, lapsed.as_ref(), &next, job);
+}
+
+/// Tell a lapsed `acceptor` what the lapse cost them, and what became of the `job`.
+fn tell_lapsed(
+    ctx: &mut Ctx<'_>,
+    acceptor: Option<&PrincipalId>,
+    order: &RetrievalOrder,
+    job: &str,
+) {
+    let Some(acceptor) = acceptor else {
+        return;
+    };
+    let bond = retrieval_bond(order.fee_minor).map_or_else(String::new, |bond| {
+        LAPSED_BOND.replace("{bond}", &crate::port::coop::money_minor(ctx, bond.minor()))
+    });
+    let line = TOLD_LAPSED
+        .replace("{name}", &name(ctx.w, order.hull))
+        .replace("{bond}", &bond)
+        .replace("{job}", job);
+    tell(ctx, acceptor, &line);
 }
 
 // ---- the verbs -------------------------------------------------------------------------------

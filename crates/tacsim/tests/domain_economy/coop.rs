@@ -2962,6 +2962,31 @@ fn frame_shape(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
+/// Whether an object anywhere in `v` has a field `name`.
+fn holds_field(v: &serde_json::Value, name: &str) -> bool {
+    match v {
+        serde_json::Value::Object(map) => {
+            map.contains_key(name) || map.values().any(|child| holds_field(child, name))
+        }
+        serde_json::Value::Array(items) => items.iter().any(|child| holds_field(child, name)),
+        _ => false,
+    }
+}
+
+/// Take the field `name` out of every object in `v`.
+fn drop_field(v: &mut serde_json::Value, name: &str) {
+    match v {
+        serde_json::Value::Object(map) => {
+            let _ = map.remove(name);
+            map.values_mut().for_each(|child| drop_field(child, name));
+        }
+        serde_json::Value::Array(items) => {
+            items.iter_mut().for_each(|child| drop_field(child, name));
+        }
+        _ => {}
+    }
+}
+
 /// **48e L8 (clients:G2, G3, G12): the clients' `port.trade` fixture is a real frame.**
 /// The web (`web/src/lib/tacsim/tacsim.test.ts`) and the SSH TUI (`port_walk.rs`)
 /// decode `web/src/lib/fixtures/port/port_trade.json`. This test holds that file
@@ -3040,6 +3065,7 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
             "unit": "t",
             "stowage": "stow.bulk",
             "qty": 3,
+            "movable_qty": 3,
             "unit_mass_kg": 1000,
             "unit_volume_l": 400,
             "total_mass_kg": 3000,
@@ -3070,6 +3096,14 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
         &std::fs::read_to_string(&path).expect("the shared port.trade fixture exists"),
     )
     .expect("the fixture parses");
+    // Review 53a B-041 and B-223: fields the server sends before the clients read them. A fixture
+    // blessed without one passes; one that holds it is compared like any other field. Drop this
+    // once the clients read them and the fixture is blessed again.
+    for name in ["best_ask_qty", "best_bid_qty", "movable_qty"] {
+        if !holds_field(&fixture, name) {
+            drop_field(&mut frame, name);
+        }
+    }
     assert_eq!(
         frame_shape(&fixture),
         frame_shape(&frame),
