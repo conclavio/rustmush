@@ -106,21 +106,26 @@ Every frame starts with the same keys, whatever sections were asked for.
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
 
 A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the ship to show first,
-and `commanded_hull_id`, the one ship that `+ship` and its switches act on. They can differ.
+and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
+`/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
+is aboard, whichever that is.
 
 ## A ship and her crew
 
 These rules are for `port.fleet`. Each flag is the answer of the check that the command itself makes,
-and the text beside it is the line with which the command would refuse.
+and the text beside it is the line with which the command would refuse. **A row without
+`is_commanded` is the exception:** its text names the ship that the commands would act on. They do
+not refuse there. They edit or launch that other ship, so send none for this row.
 
 - **`can_order`, `can_undock`**: whether `+ship/order` and `+ship/undock` take this ship from the reader
   now. Only the row with `is_commanded` can say yes. What is typed is checked later: the step, or the
-  destination with its stores, load and bay. A ship on sale, or one with goods still promised into or
-  out of her hold, says no.
+  destination with its stores, load and bay. `can_undock` also says no for a ship on sale, or one with
+  goods still promised into or out of her hold.
 - **`may_trade_hold`**: whether the reader may buy and sell from her hold, by `+market` or by a step of
   a plan. A pilot of an organization's ship may fly her without it.
-- **`berth_arrears`** is what is owed for her berths at every port, as `+debts` lists it. It is null
-  for a reader who is not the debtor and does not act for the organization that is.
+- **`berth_arrears`** is what is owed for her berths at every port. It is null for a reader who is not
+  the debtor and does not act for the organization that is. `+debts` lists only a player's own debts,
+  so an organization's arrears show here and not there.
 - **`can_extract`** in `crew_status`: whether `+sortie/extract` is open. For a captive it opens at
   `extract_from_ic` of the `location`.
 - **A captive** still sees the ships that are theirs, and none that they only had a station on.
