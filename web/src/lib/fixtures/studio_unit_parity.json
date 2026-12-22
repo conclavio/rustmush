@@ -138,24 +138,23 @@
   "workspaceFull28DomainBatchHealer": {
     "before": {
       "totalErrors": 12,
-      "totalAutoFixable": 15
+      "totalAutoFixable": 12
     },
     "after": {
-      "totalActions": 19,
-      "scoreAfter": 88,
+      "totalActions": 16,
+      "scoreAfter": 75,
       "gradeAfter": "B",
       "perFileActions": [
         7,
-        3,
         2,
         3,
         4
       ],
-      "blockedFilesAfter": 1,
-      "passingFilesAfter": 4,
-      "totalErrorsAfter": 1,
+      "blockedFilesAfter": 2,
+      "passingFilesAfter": 3,
+      "totalErrorsAfter": 4,
       "totalWarningsAfter": 2,
-      "overallScoreAfter": 88,
+      "overallScoreAfter": 75,
       "overallGradeAfter": "B",
       "readyForReleaseAfter": false
     }
