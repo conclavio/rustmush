@@ -138,7 +138,7 @@ namespace TacSim.Tests
                 sheet.SetOpen(false);
                 Assert.AreEqual(astra.ToWireSpec(), sheet.CurrentAvatarProfile.ToWireSpec());
 
-                // Only the server's own reset clears it.
+                // The server's own reset clears it.
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_id"": ""#7"", ""updates"": { ""#7"": null } }"));
                 Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, sheet.SelectedAvatar);
             }
@@ -149,7 +149,41 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MailTab_NamesTheFolderItShowsWhenItOpens()
+        public void AvatarResetOnAnotherDevice_IsNotSentBack()
+        {
+            var root = new GameObject("AvatarResetRoot");
+            try
+            {
+                var coord = root.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new List<string>();
+                coord.OnCommandDispatched += sent.Add;
+                var sheet = coord.Hud.CharacterSheet;
+                // The login window remembers the look too, and would send it at the next login.
+                coord.Hud.SelectAvatar(PlayerAvatarPreset.StellarGirlAstra);
+
+                // The look that this device kept from the server.
+                sheet.SetAvatarProfile(TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra), markSynced: true);
+                coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_id"": ""#7"", ""self_avatar"": null, ""avatars"": {} }"));
+                Assert.AreEqual(0, sent.Count);
+                Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, sheet.SelectedAvatar);
+                Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, coord.Hud.LoginAvatarPick);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void SavedLook_IsFoundByTheKeyThatTheLoginGives()
+        {
+            Assert.AreEqual("look.#7", TacSimAvatarProfile.ScopedPrefKey("look", "#7"));
+            Assert.AreEqual("look.#7", TacSimAvatarProfile.ScopedPrefKey("look", "7"));
+        }
+
+        [Test]
+        public void MailRows_NameTheirMessageAndOpeningTheTabSendsNothing()
         {
             var root = new GameObject("MailFolderRoot");
             try
@@ -159,7 +193,12 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 hud.SocialModal.OnCommandRequested += sent.Add;
                 hud.SocialModal.SetOpen(true, SocialModalTab.Mail);
-                CollectionAssert.AreEqual(new[] { "@mail/folder inbox" }, sent);
+                hud.SocialModal.ApplyMailPanel(JsonNode.Parse(@"{ ""folder"": ""inbox"", ""entries"": [
+                    { ""index"": 1, ""id"": 42, ""from"": { ""name"": ""Zoe"" }, ""subject"": ""Hi"", ""status"": ""unread"" }] }"));
+                Assert.AreEqual(0, sent.Count, "a line would enter a letter that the player composes, and drop a void offer");
+                var row = root.GetComponentsInChildren<Transform>(true).First(t => t.name == "MailRow_0");
+                foreach (var button in row.GetComponentsInChildren<Button>(true)) button.onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "@mail id:42", "@mail/delete id:42" }, sent);
             }
             finally
             {
@@ -201,7 +240,7 @@ namespace TacSim.Tests
 
                 // With the giver elsewhere, the rig's own status decides.
                 Apply(false);
-                Assert.IsTrue(journal.HasActiveStep6RigRecovery(out _), "no status yet: the hold is the only sign");
+                Assert.IsFalse(journal.HasActiveStep6RigRecovery(out _), "no status yet: nothing says that the rig is out");
                 journal.ObserveRigStatus(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }"));
                 Assert.IsTrue(journal.HasActiveStep6RigRecovery(out _));
                 journal.ObserveRigStatus(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""bay"" } }"));

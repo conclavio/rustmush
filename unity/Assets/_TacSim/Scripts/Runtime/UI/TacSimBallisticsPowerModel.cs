@@ -515,8 +515,34 @@ namespace TacSim.UI
             return rows;
         }
 
-        /// <summary>Bring a resolution table within ResolutionDef::check: p_min/p_max, hit_curve knots and
-        /// error_terms.</summary>
+        /// <summary>Put each number of a hit curve in range. Null when the curve is still too short or out of
+        /// order: nothing says which of its points is wrong, so that mend is the author's.</summary>
+        private static JsonNode MendHitCurve(JsonNode raw)
+        {
+            var points = raw.AsArray();
+            if (points == null || points.Count < 2) return null;
+            var mended = JsonNode.NewArray();
+            long prevX = -1L;
+            long prevP = 0L;
+            for (int i = 0; i < points.Count; i++)
+            {
+                var pt = points[i].AsArray();
+                if (pt == null || pt.Count != 2) return null;
+                long x = Math.Max(0L, pt[0].AsLong(0L));
+                long p = Math.Max(0L, Math.Min(1000L, pt[1].AsLong(0L)));
+                if (x <= prevX || p < prevP) return null;
+                var node = JsonNode.NewArray();
+                node.Add(JsonNode.FromLong(x));
+                node.Add(JsonNode.FromLong(p));
+                mended.Add(node);
+                prevX = x;
+                prevP = p;
+            }
+            return mended;
+        }
+
+        /// <summary>Bring a resolution table within ResolutionDef::check: p_min/p_max, the numbers of hit_curve
+        /// and error_terms. A curve that is too short or out of order stays as written.</summary>
         public static JsonNode NormalizeResolutionCurve(JsonNode doc, string entryId, out int fixedCount)
         {
             fixedCount = 0;
@@ -529,80 +555,19 @@ namespace TacSim.UI
 
             int origMin = def.Int("p_min", 10);
             int origMax = def.Int("p_max", 950);
-            int pMin = origMin >= 0 && origMin <= 1000 ? origMin : Math.Max(0, Math.Min(990, origMin));
+            bool maxInRange = origMax >= 0 && origMax <= 1000;
+            int pMin = origMin >= 0 && origMin <= 1000 ? origMin : maxInRange ? Math.Min(10, origMax) : 10;
             int pMax = origMax;
-            if (pMax < pMin || pMax > 1000)
-            {
-                pMax = Math.Min(1000, Math.Max(pMin + 10, pMax != 0 ? pMax : 950));
-                if (pMax <= pMin) pMin = Math.Max(0, pMax - 10);
-            }
+            if (!maxInRange || pMax < pMin) pMax = Math.Min(1000, Math.Max(pMin + 10, pMax != 0 ? pMax : 950));
             if (pMin != origMin) { def["p_min"] = JsonNode.FromLong(pMin); fixes++; }
             if (pMax != origMax) { def["p_max"] = JsonNode.FromLong(pMax); fixes++; }
 
-            var rawCurve = def["hit_curve"].AsArray();
-            var parsed = new List<(long x, long p)>();
-            if (rawCurve != null)
+            var curve = MendHitCurve(def["hit_curve"]);
+            if (curve != null)
             {
-                for (int i = 0; i < rawCurve.Count; i++)
-                {
-                    var pt = rawCurve[i].AsArray();
-                    if (pt != null && pt.Count >= 2)
-                    {
-                        long x = Math.Max(0L, pt[0].AsLong(0L));
-                        long p = Math.Max(0L, Math.Min(1000L, pt[1].AsLong(0L)));
-                        parsed.Add((x, p));
-                    }
-                }
+                if (curve.ToJson() != def["hit_curve"].ToJson()) fixes++;
+                def["hit_curve"] = curve;
             }
-
-            var normalized = new List<(long x, long p)>();
-            if (parsed.Count < 2)
-            {
-                normalized.Add((0L, 0L));
-                normalized.Add((1000L, 350L));
-                normalized.Add((16000L, 980L));
-                fixes++;
-            }
-            else
-            {
-                parsed.Sort((a, b) => a.x.CompareTo(b.x));
-                for (int i = 0; i < parsed.Count; i++)
-                {
-                    long x = parsed[i].x;
-                    long p = parsed[i].p;
-                    if (i > 0)
-                    {
-                        var prev = normalized[i - 1];
-                        if (x <= prev.x) x = prev.x + 1;
-                        if (p < prev.p) p = prev.p;
-                    }
-                    normalized.Add((x, p));
-                }
-                bool changed = rawCurve == null || normalized.Count != rawCurve.Count;
-                if (!changed)
-                {
-                    for (int i = 0; i < normalized.Count; i++)
-                    {
-                        var origPt = rawCurve[i].AsArray();
-                        if (origPt == null || origPt.Count < 2 || origPt[0].AsLong(-1) != normalized[i].x || origPt[1].AsLong(-1) != normalized[i].p)
-                        {
-                            changed = true;
-                            break;
-                        }
-                    }
-                }
-                if (changed) fixes++;
-            }
-
-            var curveNode = JsonNode.NewArray();
-            for (int i = 0; i < normalized.Count; i++)
-            {
-                var ptNode = JsonNode.NewArray();
-                ptNode.Add(JsonNode.FromLong(normalized[i].x));
-                ptNode.Add(JsonNode.FromLong(normalized[i].p));
-                curveNode.Add(ptNode);
-            }
-            def["hit_curve"] = curveNode;
 
             if (!def["error_terms"].IsObject) def["error_terms"] = JsonNode.NewObject();
             var et = def["error_terms"];
@@ -910,14 +875,13 @@ namespace TacSim.UI
         {
             "RESOLUTION_MISSING_LABEL",
             "RESOLUTION_BOUNDS_INVALID",
-            "RESOLUTION_CURVE_INVALID",
+            "RESOLUTION_CURVE_OUT_OF_RANGE",
             "RESOLUTION_ERROR_TERM_INVALID",
             "AMMO_MISSING_LABEL",
             "AMMO_MISSING_PENETRATION_CLASS",
             "AMMO_NON_POSITIVE_DAMAGE",
             "AMMO_NON_POSITIVE_LOAD",
             "CORE_MISSING_LABEL",
-            "CORE_INVALID_CLASS",
             "CORE_INVALID_GOVERNED_FLAG",
             "PLANT_MISSING_LABEL",
             "PLANT_NON_POSITIVE_MASS",
@@ -1030,13 +994,16 @@ namespace TacSim.UI
                     }
                     if (ResolutionHasCurveIssue(analysis))
                     {
+                        bool mends = MendHitCurve(def["hit_curve"]) != null;
                         res.Findings.Add(new StudioBallisticsPowerReadinessFinding
                         {
-                            Code = "RESOLUTION_CURVE_INVALID",
+                            Code = mends ? "RESOLUTION_CURVE_OUT_OF_RANGE" : "RESOLUTION_CURVE_INVALID",
                             Severity = "error",
                             Kind = kind,
                             EntryId = id,
-                            Message = $"Resolution \"{id}\" hit_curve must have >= 2 strictly increasing monotonic knots.",
+                            Message = mends
+                                ? $"Resolution \"{id}\" hit_curve has a number out of range (x >= 0, chance 0..1000)."
+                                : $"Resolution \"{id}\" hit_curve must have >= 2 strictly increasing monotonic knots.",
                         });
                         penalty += 16;
                     }
@@ -1312,8 +1279,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// Mend what the loader refuses in a pack of resolution, ammunition, core and plant entries, and nothing
-        /// else (Q-53-21). It adds no entry: a stock id belongs to the shipped pack that declares it, and the
-        /// server refuses one id in two packs.
+        /// else (Q-53-21). A core class that is not I, II or III stays as written. It adds no entry: a stock id
+        /// belongs to the shipped pack that declares it, and the server refuses one id in two packs.
         /// </summary>
         public static StudioBallisticsPowerPackHealResult HealPack(JsonNode doc)
         {
@@ -1391,12 +1358,6 @@ namespace TacSim.UI
                 else if (kind == "core")
                 {
                     string cls = def.Str("class", string.Empty).Trim();
-                    if (cls != "I" && cls != "II" && cls != "III")
-                    {
-                        def["class"] = JsonNode.FromString("I");
-                        cls = "I";
-                        repairedCores++;
-                    }
                     if (def.ContainsKey("governed") && def["governed"].Kind != JsonKind.Bool)
                     {
                         def["governed"] = JsonNode.FromBool(true);

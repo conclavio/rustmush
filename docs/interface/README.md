@@ -16,6 +16,7 @@ the plans that act on it, and a page on the Unity client. Programme letter: **I*
 | [05-look-back.md](05-look-back.md) | I1–I13 look-back (Draft 0.1, grounded at `673db4c`): 576 claims audited, 29 confirmed gaps ranked with their smallest fix and test, the three debt lenses merged (LB-1..37), what I did not build, the E7/K hand-offs restated with owners, the single fold list (§7). |
 | [06-ui-discord-review-fixes.md](06-ui-discord-review-fixes.md) | The seven findings of the 2026-09-07 UI and Discord review: the plan for each, what was built and how it was checked. |
 | [07-unity-client.md](07-unity-client.md) | The Unity 3D client as it stands (2026-12-21): how it connects, its windows and desks, its Content Studio, how it is built and tested, and what is not checked. |
+| [08-panel-feeds.md](08-panel-feeds.md) | The rules for a client author that the five port feeds of the panels share (`port.industry`, `port.finance`, `port.fleet`, `port.operations`, `port.network`): the sample frame of each, how a row, a list, a time and an amount are written, and how a frame says that a record could not be read or that rows were cut. |
 
 The design docs these build on live in [`../design/`](../design/): 02
 (connectivity: SSH, session, web, protocol), 10 and 10b (TacSim foundations

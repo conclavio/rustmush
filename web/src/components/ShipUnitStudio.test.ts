@@ -590,6 +590,9 @@ describe("ShipUnitStudio component", () => {
     expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight Readiness Grade F (14%)");
 
     await fireEvent.click(getByTestId("ship-heal-flight-btn"));
+    expect(getByTestId("heal-preview").textContent).toContain("dry_mass_t");
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const healedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: healedDoc, onChange, onStatus });
@@ -649,6 +652,8 @@ describe("ShipUnitStudio component", () => {
     expect(drawer.textContent).not.toMatch(/Ready for PR|Grade [A-F]/);
 
     await fireEvent.click(getByTestId("unit-heal-full-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Healed unit"));
 

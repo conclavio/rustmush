@@ -44,7 +44,7 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
     expect(tank2km!.hitChancePct).toBeLessThan(8);
   });
 
-  it("repairs inverted p_min/p_max and non-monotonic hit_curve knots in one click", async () => {
+  it("repairs inverted p_min/p_max in one click and leaves an out-of-order hit_curve to the author", async () => {
     const brokenDef: Record<string, unknown> = {
       label: "Broken Curve",
       p_min: 800,
@@ -62,7 +62,7 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
       },
     };
     let merged: Record<string, unknown> = { ...brokenDef };
-    const { getByTestId, getByRole } = render(ResolutionAmmoCorePlantStudio, {
+    const { getByTestId, getByRole, queryByRole, rerender } = render(ResolutionAmmoCorePlantStudio, {
       props: {
         kind: "resolution",
         def: brokenDef,
@@ -76,12 +76,17 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
     await fireEvent.click(getByRole("button", { name: /Normalize Hit Curve & Bounds/i }));
 
     const healed = analyzeResolution(merged);
-    expect(healed.warnings).toEqual([]);
+    expect(merged.hit_curve).toEqual(brokenDef.hit_curve);
+    expect(healed.warnings).toEqual([expect.stringContaining("hit_curve x-values must strictly increase")]);
     expect(healed.pMin).toBeLessThan(healed.pMax);
     expect(healed.errorTerms.shooterSpeed).toBe(0);
 
-    const direct = normalizeResolutionCurve(brokenDef);
-    expect(direct.fixedCount).toBeGreaterThanOrEqual(3);
+    expect(normalizeResolutionCurve(brokenDef).fixedCount).toBe(2);
+
+    // The warning stays, and no button claims to mend it.
+    await rerender({ def: merged });
+    expect(getByTestId("resolution-curve-warnings")).toBeTruthy();
+    expect(queryByRole("button", { name: /Normalize Hit Curve & Bounds/i })).toBeNull();
   });
 
   it("normalizes missing power plant lifecycle states and zero mass in one click", async () => {

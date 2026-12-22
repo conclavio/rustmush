@@ -860,22 +860,22 @@ namespace TacSim.UI
                     : (rep.BlockerCount > 0 ? "blocked" : "needs_triage"));
             rep.OneClickFixAvailable = rep.AutoFixableTotal > 0;
             rep.OneClickFixSummary = rep.OneClickFixAvailable
-                ? $"Fix {rep.AutoFixableTotal} auto-healable issue(s) ({workspaceRollup.TotalAutoFixable} domain heal + {crossPackAudit.AutoSyncableCount} cross-pack sync)"
+                ? $"{rep.AutoFixableTotal} fix(es) to look at ({workspaceRollup.TotalAutoFixable} domain heal + {crossPackAudit.AutoSyncableCount} cross-pack sync)"
                 : "No automated workspace fixes pending.";
 
             string verdictLabel = rep.ReleaseVerdict == "ship_ready"
-                ? "Ship Ready"
+                ? "No findings"
                 : (rep.ReleaseVerdict == "auto_healable"
-                    ? "Auto-Healable"
-                    : (rep.ReleaseVerdict == "blocked" ? "Blocked" : "Needs Triage"));
+                    ? "Fixes to show"
+                    : (rep.ReleaseVerdict == "blocked" ? "Needs work" : "Needs triage"));
             var sb = new StringBuilder();
             sb.AppendLine("## Live Content Studio Command Center");
             sb.AppendLine();
-            sb.AppendLine($"- **Live Readiness:** Grade {rep.LiveGrade} ({rep.LiveReadinessScore}%) · **Verdict:** {verdictLabel}");
-            sb.AppendLine($"- **Workspace 31-Domain Gate:** Grade {workspaceRollup.OverallGrade} ({workspaceRollup.OverallScore}% across {rep.AuditedStagedCount}/{rep.StagedPackCount} staged)");
+            sb.AppendLine($"- **Advice score:** {rep.LiveReadinessScore}% · **Findings:** {verdictLabel}");
+            sb.AppendLine($"- **Workspace advice score:** {workspaceRollup.OverallScore}% ({rep.AuditedStagedCount}/{rep.StagedPackCount} staged)");
             sb.AppendLine($"- **Quality Delta:** {rep.ImprovedPackCount} improved · {rep.RegressedPackCount} regressed");
             sb.AppendLine($"- **Cross-Pack Consistency:** Grade {crossPackAudit.Grade} ({crossPackAudit.ConsistencyScore}% · {rep.CrossPackBrokenCount} broken link(s))");
-            sb.Append($"- **1-Click Remediation:** {rep.OneClickFixSummary}");
+            sb.Append($"- **Fixes:** {rep.OneClickFixSummary}");
             rep.MarkdownReport = sb.ToString();
             return rep;
         }
@@ -992,7 +992,7 @@ namespace TacSim.UI
                 BeforeReport = beforeReport,
                 AfterReport = afterReport,
                 Summary = applied
-                    ? $"Command Center fixed {updatedDocs.Count} file(s) ({healRes.TotalActions} domain heal + {syncRes.LinksRepaired} cross-pack sync): Grade {beforeReport.LiveGrade} {beforeReport.LiveReadinessScore}% -> Grade {afterReport.LiveGrade} {afterReport.LiveReadinessScore}%."
+                    ? $"Command Center fixed {updatedDocs.Count} file(s) ({healRes.TotalActions} domain heal + {syncRes.LinksRepaired} cross-pack sync): advice score {beforeReport.LiveReadinessScore}% -> {afterReport.LiveReadinessScore}%."
                     : "No automated workspace fixes needed.",
             };
             res.UpdatedDocs.AddRange(updatedDocs);

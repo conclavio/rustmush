@@ -195,9 +195,9 @@ describe("CatalogStudio ArenaStudio view", () => {
     expect(tanks.filter((t) => t.team === "blue")).toHaveLength(2);
   });
 
-  it("renders unified Arena Readiness bar and heals a multi-defect arena to Grade A (100%) in one click", async () => {
+  it("renders the Arena Readiness bar and offers no full heal", async () => {
     let arenaDoc: JsonValue = makeArenaDoc();
-    const { getByTestId, queryByTestId, rerender } = render(CatalogStudio, {
+    const { getByTestId, queryByTestId } = render(CatalogStudio, {
       props: {
         documentJson: arenaDoc,
         catalog: emptyCatalog(),
@@ -211,17 +211,6 @@ describe("CatalogStudio ArenaStudio view", () => {
     expect(barBefore.textContent).toContain("Arena Readiness:");
     expect(barBefore.textContent).not.toContain("Grade A (100%)");
 
-    await fireEvent.click(getByTestId("arena-heal-full-btn"));
-    await rerender({
-      documentJson: arenaDoc,
-      catalog: emptyCatalog(),
-      onChange: (next: JsonValue) => {
-        arenaDoc = next;
-      },
-    });
-
-    const barAfter = getByTestId("arena-readiness-bar");
-    expect(barAfter.textContent).toContain("Grade A (100%)");
     expect(queryByTestId("arena-heal-full-btn")).toBeNull();
   });
 

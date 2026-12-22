@@ -56,8 +56,8 @@ export interface ActiveQuestView {
   nextObjectiveReady: boolean;
   canCheckNow: boolean;
   canFinishNow: boolean;
-  /** The server's last word on rig 1, which the recover command names, puts it in the bay. */
-  rigInBay?: boolean;
+  /** The last `tv.status` of rig 1, which the recover command names, puts it outside the bay. */
+  rigOut?: boolean;
   checkCmd: string;
   finishCmd: string;
   abandonCmd: string;
@@ -904,7 +904,7 @@ export interface QuestSurfaceMiningStatus {
   soundDone: boolean;
   hasMineStep: boolean;
   mineDone: boolean;
-  /** The ore is mined, nothing says that rig 1 is home, and the quest cannot be finished or checked here. */
+  /** The ore is mined, rig 1 is known to be out, and the quest cannot be finished or checked here. */
   recoverRig: boolean;
   nextStepText: string;
 }
@@ -1823,7 +1823,7 @@ export function extractActiveSurfaceMiningStatus(
         soundDone,
         hasMineStep: hasMine,
         mineDone,
-        recoverRig: mineDone && !q.canFinishNow && !q.canCheckNow && !q.rigInBay,
+        recoverRig: mineDone && !q.canFinishNow && !q.canCheckNow && Boolean(q.rigOut),
         nextStepText: q.nextStep,
       };
     }
@@ -2165,14 +2165,15 @@ export class QuestsStore {
     return extractQuestSuggestedAction(this.trackedQuest);
   }
 
-  #rigInBay = false;
+  #rigOut = false;
 
-  /** Reads where rig 1 is from a `tv.status` frame. */
+  /** Reads where rig 1 is from a `tv.status` frame. The server sends one only when a rig changes, so
+   * until then no rig is asked for. */
   observeRigStatus(data: unknown): void {
     const rig = asObj(asObj(data)?.["rig"]);
     if (rig?.["slot"] !== 1) return;
-    this.#rigInBay = rig["state"] === "bay";
-    for (const a of this.active) a.rigInBay = this.#rigInBay;
+    this.#rigOut = typeof rig["state"] === "string" && rig["state"] !== "bay";
+    for (const a of this.active) a.rigOut = this.#rigOut;
   }
 
   applyFrame(
@@ -2187,7 +2188,7 @@ export class QuestsStore {
     const o = asObj(data);
     if (!o) return [];
     const nextActive = parseActive(o["active"]);
-    for (const a of nextActive) a.rigInBay = this.#rigInBay;
+    for (const a of nextActive) a.rigOut = this.#rigOut;
     const nextAvailable = parseAvailable(o["available"]);
     const nextCompleted = parseCompleted(o["completed"]);
 
@@ -2545,7 +2546,7 @@ export class QuestsStore {
     this.roomName = "";
     this.roomMarkers = [];
     this.active = [];
-    this.#rigInBay = false;
+    this.#rigOut = false;
     this.available = [];
     this.completed = [];
     this.trackedKey = null;

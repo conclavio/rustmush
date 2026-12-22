@@ -3257,6 +3257,9 @@ namespace TacSim.UI
             @"^Order\s+(\d+)\s+taken\s+in\s+the\s+([^:]+):\s*(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>The server calls a sound section or component `intact`.</summary>
+        public static bool IsSoundCondition(string condition) => condition == "intact" || condition == "nominal";
+
         public static ParsedBayReport ParseBayLines(IReadOnlyList<string> rawLines)
         {
             var rep = new ParsedBayReport();
@@ -3574,13 +3577,13 @@ namespace TacSim.UI
             for (int i = 0; i < rep.Sections.Count; i++)
             {
                 var sec = rep.Sections[i];
-                if (sec.Current < sec.Max || (sec.Condition != "nominal" && sec.Condition != "intact"))
+                if (sec.Current < sec.Max || !IsSoundCondition(sec.Condition))
                     rep.HasDamage = true;
             }
             for (int i = 0; i < rep.Components.Count; i++)
             {
                 var c = rep.Components[i];
-                if (c.Condition != "nominal" && c.Condition != "intact")
+                if (!IsSoundCondition(c.Condition))
                     rep.HasDamage = true;
                 if (c.HasAmmo && c.AmmoCurrent < c.AmmoMax)
                     rep.HasShortAmmo = true;

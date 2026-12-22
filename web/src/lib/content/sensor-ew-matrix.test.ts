@@ -13,7 +13,7 @@ import {
 } from "./sensor-ew-matrix";
 
 describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
-  it("matches Doc 16 §9 visual sight 540m -> 81m -> 121m arithmetic and repairs inverted signature rows", () => {
+  it("matches Doc 16 §9 visual sight 540m -> 81m -> 121m arithmetic, and leaves an inverted signature row as written", () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.visual_mk1", version: 1, kind: "rules_definition" },
       entries: {
@@ -46,16 +46,11 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
     expect(rep.findings.some((f) => f.code === "SHARE_EXCEEDS_RANGE")).toBe(true);
     expect(rep.findings.some((f) => f.code === "STOPPED_EXCEEDS_MOVING")).toBe(true);
 
-    const { doc: fixed, fixedCount } = normalizeSensorCounterBounds(
-      doc,
-      "tacsim.sensor.visual_mk1",
-    );
-    expect(fixedCount).toBe(2);
-    const afterDef = (fixed as Record<string, Record<string, Record<string, JsonValue>>>).entries?.["tacsim.sensor.visual_mk1"]?.def ?? null;
-    expect(analyzeSensorEwMatrix(afterDef).findings).toHaveLength(0);
+    // The server takes both, so they are the author's to change.
+    expect(normalizeSensorCounterBounds(doc, "tacsim.sensor.visual_mk1")).toEqual({ doc, fixedCount: 0 });
   });
 
-  it("flags over-recovery counter-filter and normalizes recovery permille", () => {
+  it("flags an over-recovery counter-filter, and mends only a recovery past 1000", () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.eccm_mk1", version: 1, kind: "rules_definition" },
       entries: {
@@ -74,13 +69,12 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
     expect(rep.role).toBe("filter");
     expect(rep.findings.some((f) => f.code === "OVER_RECOVERY_FILTER")).toBe(true);
 
-    const { doc: fixed, fixedCount } = normalizeSensorCounterBounds(
-      doc,
-      "tacsim.sensor.eccm_mk1",
-    );
-    expect(fixedCount).toBe(1);
-    const afterDef = (fixed as Record<string, Record<string, Record<string, JsonValue>>>).entries?.["tacsim.sensor.eccm_mk1"]?.def ?? null;
-    expect(analyzeSensorEwMatrix(afterDef).findings).toHaveLength(0);
+    expect(normalizeSensorCounterBounds(doc, "tacsim.sensor.eccm_mk1")).toEqual({ doc, fixedCount: 0 });
+
+    const past = JSON.parse(JSON.stringify(doc).replace("900", "1200")) as JsonValue;
+    const mended = normalizeSensorCounterBounds(past, "tacsim.sensor.eccm_mk1");
+    expect(mended.fixedCount).toBe(1);
+    expect(mended.doc).toEqual(JSON.parse(JSON.stringify(doc).replace("900", "1000")));
   });
 
   it("enforces canonical Rust SensorDef bounds (range, attenuation, classify, share, duplicate & >1000 signature) and normalizes cleanly", () => {
@@ -119,9 +113,9 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
       broken,
       "tacsim.sensor.broken_sight",
     );
-    expect(fixedCount).toBeGreaterThanOrEqual(6);
+    expect(fixedCount).toBe(6);
     const afterDef = (fixed as Record<string, Record<string, Record<string, JsonValue>>>).entries?.["tacsim.sensor.broken_sight"]?.def ?? null;
-    expect(analyzeSensorEwMatrix(afterDef).findings).toHaveLength(0);
+    expect(analyzeSensorEwMatrix(afterDef).errorCount).toBe(0);
   });
 
   it("clamps negative share_range_cells to 0 (not max) and preserves valid single-axis counter-filters", () => {
@@ -159,7 +153,7 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
     expect(normalizeSensorCounterBounds(sigOnlyFilter, "tacsim.sensor.sig_filter").fixedCount).toBe(0);
   });
 
-  it("scores all 4 real shipped sensor packs at 100% Grade A and heals filter-named dual-role conflicts", () => {
+  it("scores all 4 real shipped sensor packs at 100%, and leaves a sensor that both jams and filters", () => {
     const shippedFiles = ["visual_mk1.json", "thermal_mk1.json", "ecm_mk1.json", "eccm_mk1.json"];
     for (const file of shippedFiles) {
       const p = path.resolve(__dirname, "../../../../crates/tacsim/content/sensors", file);
@@ -176,7 +170,7 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
       expect(healSensorEwPack(doc).changed).toBe(false);
     }
 
-    // Filter-named dual-role conflict keeps emission and clears jamming
+    // The server takes a sensor with both blocks.
     const filterConflict: JsonValue = {
       manifest: { id: "tacsim.pack.eccm_dual", version: 1 },
       entries: {
@@ -191,16 +185,11 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
         },
       },
     };
-    const healed = healSensorEwPack(filterConflict);
-    expect(healed.changed).toBe(true);
-    expect(healed.resolvedDualRoleConflicts).toBe(1);
-    const healedDef = (healed.doc as {
-      entries: { "tacsim.sensor.eccm_hybrid": { def: { jamming: unknown; emission: unknown } } };
-    }).entries["tacsim.sensor.eccm_hybrid"].def;
-    expect(healedDef.jamming).toBeNull();
-    expect(healedDef.emission).toBeTruthy();
-    expect(analyzeSensorEwPackReadiness(healed.doc).readyForRelease).toBe(true);
-    expect(healSensorEwPack(healed.doc).changed).toBe(false);
+    expect(analyzeSensorEwPackReadiness(filterConflict)).toMatchObject({
+      dualRoleConflictIds: ["tacsim.sensor.eccm_hybrid"],
+      autoFixableCount: 0,
+    });
+    expect(healSensorEwPack(filterConflict)).toMatchObject({ doc: filterConflict, changed: false });
   });
 
   it("audits all 4 real shipped sensor/EW packs as a Grade A 100% full-triad suite and guards empty/non-sensor inputs", () => {

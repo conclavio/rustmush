@@ -69,7 +69,7 @@ describe("NotificationStore", () => {
     const n = s.fromMail("Zoe", "Docks", 3, 100)!;
     expect(n.category).toBe("mail");
     expect(n.severity).toBe("info");
-    expect(n.action).toEqual({ label: "Open", prefill: "@mail 3" });
+    expect(n.action).toEqual({ label: "Open", prefill: "@mail id:3" });
     // A server notice with id 3 does not dedup against the mail one.
     s.push({ id: 3, severity: "info", category: "mail", text: [{ text: "other" }] }, 200);
     expect(s.list).toHaveLength(2);

@@ -421,7 +421,7 @@ async fn in10_the_trust_restocks_its_pool_from_the_yard_and_ferries_her_home() {
             &mut rig,
             c.as_ref().and_then(|c| match c {
                 tacsim::port::works::WorksState::Present(c) => c.order,
-                tacsim::port::works::WorksState::Unreadable => None,
+                tacsim::port::works::WorksState::Unreadable(_) => None,
             }),
         );
         panic!(
