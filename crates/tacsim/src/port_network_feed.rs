@@ -11,7 +11,9 @@
 //!
 //! **What a player reads here is never more than `+orders`, `+relay`,
 //! `+faction` and `+territory` show them.** Where a command already decides who
-//! may see a fact, the feed calls that rule. A withheld field is `null`:
+//! may see a fact, the feed calls that rule. A withheld field is `null`. Staff are
+//! whom the command calls staff: `mush_sim::commands::is_admin` for links and
+//! orders, `mush_faction::is_admin` for factions, territory and stances.
 //! - Relay links are filtered through `mush_propagation::access::discoverable`,
 //!   and so are the actor's own carriage grants. A link's hardware, class policy
 //!   and capacity go only to staff and to holders of `relay.inspect` on it, and
@@ -21,13 +23,19 @@
 //! - Envelopes are orders and reports. Mail, channel and field traffic is left
 //!   out, because a channel line is one envelope for each listener.
 //! - A sender's row is `mush_propagation::sender_view`, the projection `+orders`
-//!   prints. A recipient never sees an envelope before it arrives. Either party is
-//!   named only when `mush_propagation::attribution` names them to the actor.
+//!   prints. A recipient never sees an envelope before it arrives. The sender of an
+//!   order is named only when `mush_propagation::attribution` names them to the
+//!   actor. The recipient of an order the actor sent goes only to staff: `+orders`
+//!   prints none, and a name that came and went would follow their movement.
 //! - Hidden factions, covert control records, and covert structural edges are
 //!   filtered through `FactionState::faction_listed` and
 //!   `FactionState::visibility_passes`, stances through
-//!   `mush_faction::side_listed`. The backing organization, the strength of a hold
-//!   and the visibility labels go only to staff.
+//!   `mush_faction::side_listed`. The backing organization, the strength of a hold,
+//!   the exact dates and the visibility labels go only to staff, except that a
+//!   member is told that their own membership is covert.
+//! - Faction ids and stance keys go only to staff. They are handed out in order, so
+//!   a gap would tell of a hidden faction. A player's rows go by name, as the
+//!   commands do, and a player asks for one with the `faction` parameter.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -36,10 +44,10 @@
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
-use mush_core::{CanonicalId, ObjId, QueryHandler, Role, World, perm};
+use mush_core::{CanonicalId, ObjId, QueryHandler, World};
 use mush_faction::{
-    ControlRecord, Faction, FactionMembership, FactionState, Region, Stance, StanceRow,
-    public_standing, side_listed, side_name,
+    ControlRecord, Faction, FactionMembership, FactionState, Region, Stance, StanceRow, StanceSide,
+    Visibility, public_standing, side_listed, side_name,
 };
 use mush_org::{OrgId, OrgStore};
 use mush_propagation::record::DispatchKind;
@@ -81,6 +89,10 @@ const MAX_ENVELOPES: usize = 32;
 struct PortNetworkParams {
     #[serde(default)]
     include_terminal_envelopes: Option<bool>,
+    /// One faction by name or alias, as `+faction <name>` takes it.
+    #[serde(default)]
+    faction: Option<String>,
+    /// One faction by number, for staff.
     #[serde(default)]
     faction_id: Option<u64>,
     #[serde(default)]
@@ -104,6 +116,10 @@ impl QueryHandler for PortNetworkQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
         const BAD_QUERY: &str = "Invalid port network query.";
         let parsed: PortNetworkParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+        // Refused whatever the number, so that it cannot be used to try ids.
+        if parsed.faction_id.is_some() && !mush_faction::is_admin(w, actor) {
+            return Err(RichText::plain(BAD_QUERY));
+        }
         let data = build_port_network_frame(w, actor, &parsed);
         check_keyframe_size(
             &data,
@@ -145,6 +161,13 @@ fn stance_label(stance: Stance) -> &'static str {
         Stance::Allied => "allied",
         Stance::Neutral => "neutral",
         Stance::Hostile => "hostile",
+    }
+}
+
+fn side_kind_label(side: StanceSide) -> &'static str {
+    match side {
+        StanceSide::Faction(_) => "faction",
+        StanceSide::Org(_) => "organization",
     }
 }
 
@@ -305,6 +328,7 @@ fn project_envelope_for_actor(
     w: &World,
     store: &PropagationStore,
     actor: ObjId,
+    is_staff: bool,
     env: &Envelope,
     include_terminal: bool,
 ) -> Option<Value> {
@@ -358,7 +382,13 @@ fn project_envelope_for_actor(
     }
 
     let (issuer_id, issuer_name) = party_as_seen(w, actor, env.issuer());
-    let (recipient_id, recipient_name) = party_as_seen(w, actor, env.recipient());
+    // The gate asks where the two stand now, so for a sender the answer would change
+    // whenever the recipient walks in or out.
+    let (recipient_id, recipient_name) = if is_staff || env.recipient() == actor {
+        party_as_seen(w, actor, env.recipient())
+    } else {
+        (None, None)
+    };
     Some(json!({
         "id": env.id(),
         "kind": kind,
@@ -376,14 +406,20 @@ fn project_envelope_for_actor(
 }
 
 /// The newest [`MAX_ENVELOPES`] rows, and how many older ones were left out.
-fn build_envelopes_json(w: &World, actor: ObjId, include_terminal: bool) -> (Vec<Value>, usize) {
+fn build_envelopes_json(
+    w: &World,
+    actor: ObjId,
+    is_staff: bool,
+    include_terminal: bool,
+) -> (Vec<Value>, usize) {
     let Some(prop) = w.module_state::<PropagationStore>() else {
         return (Vec::new(), 0);
     };
     let mut rows: Vec<(u64, Value)> = prop
         .envelopes()
         .filter_map(|env| {
-            project_envelope_for_actor(w, prop, actor, env, include_terminal).map(|v| (env.id(), v))
+            project_envelope_for_actor(w, prop, actor, is_staff, env, include_terminal)
+                .map(|v| (env.id(), v))
         })
         .collect();
     rows.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
@@ -423,7 +459,7 @@ fn build_faction_json(
                 .unwrap_or("unknown");
             json!({
                 "kind": e.kind.label(),
-                "to_faction_id": e.to.0,
+                "to_faction_id": is_staff.then_some(e.to.0),
                 "to_faction_name": target_name,
                 "visibility": is_staff.then(|| e.visibility.label()),
             })
@@ -431,7 +467,7 @@ fn build_faction_json(
         .collect();
 
     json!({
-        "id": f.id.0,
+        "id": is_staff.then_some(f.id.0),
         "name": f.name.as_str(),
         "aliases": f.aliases.iter().map(SmolStr::as_str).collect::<Vec<_>>(),
         "charter": f.charter.as_str(),
@@ -443,18 +479,26 @@ fn build_faction_json(
     })
 }
 
-fn build_membership_json(state: &FactionState, actor: ObjId, m: &FactionMembership) -> Value {
+fn build_membership_json(
+    state: &FactionState,
+    actor: ObjId,
+    is_staff: bool,
+    m: &FactionMembership,
+) -> Value {
     let faction_name = state
         .factions
         .get(&m.faction)
         .map_or("unknown", |f| f.name.as_str());
     json!({
-        "faction_id": m.faction.0,
+        "faction_id": is_staff.then_some(m.faction.0),
         "faction_name": faction_name,
         "title": m.title.as_str(),
         "level": m.level,
-        "visibility": m.visibility.label(),
-        "since": m.since,
+        // `+faction` tells a member that they are covert and nothing of the other
+        // labels, and it never prints when they joined.
+        "visibility": (is_staff || m.visibility == Visibility::Covert)
+            .then(|| m.visibility.label()),
+        "since": is_staff.then_some(m.since),
         "is_officer": state.is_officer(actor, m.faction),
         "can_read_intel": state.can_read_intel(actor, m.faction),
     })
@@ -480,14 +524,14 @@ fn build_control_json(
             let cf = state.factions.get(fid)?;
             state.faction_listed(actor, is_staff, cf).then(|| {
                 json!({
-                    "faction_id": cf.id.0,
+                    "faction_id": is_staff.then_some(cf.id.0),
                     "faction_name": cf.name.as_str(),
                 })
             })
         })
         .collect();
     Some(json!({
-        "faction_id": holder.id.0,
+        "faction_id": is_staff.then_some(holder.id.0),
         "faction_name": holder.name.as_str(),
         "kind": rec.kind.label(),
         // `+territory` prints the holder, the kind, the date and the contests.
@@ -526,9 +570,11 @@ fn build_stance_json(
         return None;
     }
     Some(json!({
-        "from": row.from.key_word(),
+        "from": is_staff.then(|| row.from.key_word()),
+        "from_kind": side_kind_label(row.from),
         "from_name": side_name(w, row.from),
-        "to": row.to.key_word(),
+        "to": is_staff.then(|| row.to.key_word()),
+        "to_kind": side_kind_label(row.to),
         "to_name": side_name(w, row.to),
         "stance": stance_label(row.stance),
         "mutual_allied": state.mutually_allied(row.from, row.to),
@@ -555,23 +601,29 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
 
     let now_ic = w.world_ic_now().at;
     let now_utc = w.now();
-    let is_staff = perm::has_role(w, actor, Role::Royalty);
+    // Each section asks the staff test of the command it mirrors.
+    let sim_staff = mush_sim::commands::is_admin(w, actor);
+    let is_staff = mush_faction::is_admin(w, actor);
     let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
     let venue_port_label = venue
         .as_ref()
         .and_then(|v| port_of_venue(w, v))
         .map(|(def, _)| port_name(def));
 
-    let relays_json = build_relays_section(w, actor, is_staff);
+    let relays_json = build_relays_section(w, actor, sim_staff);
     let include_terminal = params.include_terminal_envelopes.unwrap_or(false);
-    let (envelopes_json, envelopes_omitted) = build_envelopes_json(w, actor, include_terminal);
+    let (envelopes_json, envelopes_omitted) =
+        build_envelopes_json(w, actor, sim_staff, include_terminal);
 
     let (factions_json, my_memberships_json, regions_json, stances_json) =
         if let Some(fstate) = w.module_state::<FactionState>() {
+            let named = params.faction.as_deref();
+            let wanted_id = named.map(|name| fstate.faction_by_name(name).map(|f| f.id));
             let factions: Vec<Value> = fstate
                 .factions
                 .values()
                 .filter(|f| params.faction_id.is_none_or(|wanted| f.id.0 == wanted))
+                .filter(|f| wanted_id.is_none_or(|wanted| wanted == Some(f.id)))
                 .filter(|f| fstate.faction_listed(actor, is_staff, f))
                 .take(MAX_FACTIONS)
                 .map(|f| build_faction_json(w, fstate, actor, is_staff, f))
@@ -579,7 +631,7 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
 
             let memberships: Vec<Value> = fstate
                 .memberships_of(actor)
-                .map(|m| build_membership_json(fstate, actor, m))
+                .map(|m| build_membership_json(fstate, actor, is_staff, m))
                 .collect();
 
             let regions: Vec<Value> = fstate
@@ -623,11 +675,8 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mush_core::{Flags, ObjKind};
-    use mush_faction::{
-        ControlKind, EdgeKind, FactionEdge, FactionId, FactionModule, RegionId, StanceSide,
-        Visibility,
-    };
+    use mush_core::{Flags, ObjKind, Powers};
+    use mush_faction::{ControlKind, EdgeKind, FactionEdge, FactionId, FactionModule, RegionId};
     use mush_propagation::PropagationModule;
     use mush_sim::relay::{RelayHalf, RelayNode};
     use std::collections::BTreeMap;
@@ -698,12 +747,16 @@ mod tests {
                     alice,
                     &json!({
                         "include_terminal_envelopes": true,
-                        "faction_id": 1,
+                        "faction": "Freeport Guild",
                         "region_id": 1
                     })
                 )
                 .is_ok()
         );
+        // Faction numbers are for staff: a player could try them one by one.
+        let by_number = json!({ "faction_id": 1 });
+        check!(handler.query(w, alice, &by_number).is_err());
+        check!(handler.query(w, ObjId(1), &by_number).is_ok());
         Ok(())
     }
 
@@ -1016,7 +1069,9 @@ mod tests {
     }
 
     /// B-482: whatever becomes of an order at the far end, the sender's whole row
-    /// stays as it was, and it stays in the default list.
+    /// stays as it was, and it stays in the default list. That covers where the
+    /// recipient stands: a row that named them only while they share a room would
+    /// tell of a hidden visitor.
     #[test]
     fn a_senders_row_does_not_change_until_an_acknowledgement_or_the_time_limit() -> TestResult {
         let mut tw = enabled_world();
@@ -1025,13 +1080,45 @@ mod tests {
         let sent = tw.engine().world.world_ic_now();
         let mut later = sent.clone();
         later.at += 500;
-        let flying = Envelope::issue(1, alice, bob, "Hold".to_owned(), 1, sent.clone())?
-            .in_state(EnvelopeState::Transmitted, sent.clone());
+        let deck = tw
+            .world_mut()
+            .create(ObjKind::Room, "Deck", ObjId(1), None)?;
+        let hold = tw
+            .world_mut()
+            .create(ObjKind::Room, "Hold", ObjId(1), None)?;
+        for who in [alice, bob] {
+            tw.run(ObjId(1), &format!("@teleport {who}={deck}"));
+        }
+        let order = Envelope::issue(1, alice, bob, "Hold".to_owned(), 1, sent.clone())?;
+
+        // An order that has not left yet reads the same when it ends early.
+        put(&mut tw, order.clone())?;
+        let waiting = rows(&mut tw, alice, false);
+        check_eq!(waiting[0]["state"], json!("queued"));
+        put(
+            &mut tw,
+            order.in_state(EnvelopeState::Expired, later.clone()),
+        )?;
+        check_eq!(rows(&mut tw, alice, false), waiting);
+        check_eq!(rows(&mut tw, alice, true), waiting);
+
+        let flying = order.relayed(ObjId(1), sent.clone())?;
         put(&mut tw, flying.clone())?;
         let before = rows(&mut tw, alice, false);
         check_eq!(before.len(), 1);
         check_eq!(before[0]["state"], json!("transmitted"));
         check!(before[0]["advanced_at"].is_null(), "{before:?}");
+
+        check!(before[0]["recipient_name"].is_null(), "{before:?}");
+        check!(before[0]["recipient_id"].is_null(), "{before:?}");
+        for room in [hold, deck] {
+            tw.run(ObjId(1), &format!("@teleport {bob}={room}"));
+            check_eq!(
+                rows(&mut tw, alice, false),
+                before,
+                "a move to {room} shows"
+            );
+        }
 
         for (what, fate) in [
             ("a relay hop", flying.relayed(ObjId(1), later.clone())?),
@@ -1195,10 +1282,15 @@ mod tests {
         check!(apart[0]["issuer_name"].is_null(), "{apart:?}");
         check!(apart[0]["issuer_id"].is_null(), "{apart:?}");
         check_eq!(apart[0]["recipient_name"], json!("Bob"));
-        // The far end is no better known to the sender.
+        // `+orders` names no recipient. Staff can look it up, so they are told.
         let sender = rows(&mut tw, alice, false);
         check!(sender[0]["recipient_name"].is_null(), "{sender:?}");
-        check!(sender[0]["recipient_id"].is_null(), "{sender:?}");
+        if let Some(obj) = tw.world_mut().get_mut(alice) {
+            obj.powers.insert(Powers::SIM_ADMIN);
+        }
+        let sender = rows(&mut tw, alice, false);
+        check_eq!(sender[0]["recipient_name"], json!("Bob"));
+        check_eq!(sender[0]["recipient_id"], json!(bob.to_string()));
         Ok(())
     }
 
@@ -1246,9 +1338,81 @@ mod tests {
         }
         check!(player["factions"][0]["org_id"].is_null(), "{player}");
 
-        let staff = build_port_network_frame(w, ObjId(1), &PortNetworkParams::default());
-        check_eq!(staff["factions"][0]["org_id"], json!(77));
-        check_eq!(staff["regions"][0]["control"][0]["strength"], json!(4));
+        check!(player["factions"][0]["id"].is_null(), "{player}");
+        check!(hold["faction_id"].is_null(), "{hold}");
+
+        // Staff here are whom `+faction` calls staff: the power is enough.
+        if let Some(obj) = tw.world_mut().get_mut(alice) {
+            obj.powers.insert(Powers::FACTION_ADMIN);
+        }
+        let w = &tw.engine().world;
+        for who in [ObjId(1), alice] {
+            let staff = build_port_network_frame(w, who, &PortNetworkParams::default());
+            check_eq!(staff["factions"][0]["id"], json!(1));
+            check_eq!(staff["factions"][0]["org_id"], json!(77));
+            let hold = &staff["regions"][0]["control"][0];
+            check_eq!(hold["strength"], json!(4));
+            check_eq!(hold["faction_id"], json!(1));
+        }
+        Ok(())
+    }
+
+    /// `+faction` tells a member their level, their title and whether they are
+    /// covert. It does not say which other label staff put on the record, nor when
+    /// it was made, and no command gives a player the number of a faction.
+    #[test]
+    fn a_member_reads_of_their_membership_what_the_faction_command_prints() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        for (visibility, told) in [
+            (Visibility::Public, Value::Null),
+            (Visibility::MembersKnow, Value::Null),
+            (Visibility::OfficersKnow, Value::Null),
+            (Visibility::Covert, json!("covert")),
+        ] {
+            let state = tw
+                .world_mut()
+                .module_state_mut::<FactionState>()
+                .ok_or("factions are composed")?;
+            for (id, name) in [(1, "Freeport Guild"), (2, "Dock Union")] {
+                state
+                    .factions
+                    .insert(FactionId(id), Faction::new(FactionId(id), name));
+            }
+            for who in [alice, ObjId(1)] {
+                state.members.insert(
+                    (who, FactionId(1)),
+                    FactionMembership {
+                        character: who,
+                        faction: FactionId(1),
+                        title: SmolStr::new("Agent"),
+                        level: 2,
+                        visibility,
+                        since: 100,
+                    },
+                );
+            }
+            let named = PortNetworkParams {
+                faction: Some("freeport guild".to_owned()),
+                ..Default::default()
+            };
+            let w = &tw.engine().world;
+            let frame = build_port_network_frame(w, alice, &named);
+            check_eq!(frame["factions"].as_array().map(Vec::len), Some(1));
+            check_eq!(frame["factions"][0]["name"], json!("Freeport Guild"));
+            let mine = &frame["my_memberships"][0];
+            check_eq!(mine["faction_name"], json!("Freeport Guild"));
+            check_eq!(mine["level"], json!(2));
+            check_eq!(mine["visibility"], told, "{visibility:?}");
+            check!(mine["since"].is_null(), "{mine}");
+            check!(mine["faction_id"].is_null(), "{mine}");
+
+            let frame = build_port_network_frame(w, ObjId(1), &named);
+            let staff = &frame["my_memberships"][0];
+            check_eq!(staff["visibility"], json!(visibility.label()));
+            check_eq!(staff["since"], json!(100));
+            check_eq!(staff["faction_id"], json!(1));
+        }
         Ok(())
     }
 
@@ -1334,6 +1498,11 @@ mod tests {
             );
             // `+faction` lists a stance without the date it was declared.
             check!(frame["stances"][0]["at"].is_null(), "{}", frame["stances"]);
+            check!(
+                frame["stances"][0]["from"].is_null(),
+                "{}",
+                frame["stances"]
+            );
         }
         Ok(())
     }

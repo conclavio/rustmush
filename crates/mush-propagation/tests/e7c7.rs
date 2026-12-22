@@ -994,12 +994,16 @@ fn e7c7_b3_an_envelope_whose_recipient_is_destroyed_expires_and_is_attributed() 
         book(&tw).envelope(id).unwrap().state(),
         EnvelopeState::Queued
     );
+    let told = ok(&mut tw, fx.ann, "+orders");
+    assert!(told.contains("Queued"), "{told}");
     tw.world_mut().destroy(fx.bob).unwrap();
     let seen = pass(&mut tw);
     assert_eq!(
         book(&tw).envelope(id).unwrap().state(),
         EnvelopeState::Expired
     );
+    // B-482: the order never left, so its sender learns nothing of the end.
+    assert_eq!(ok(&mut tw, fx.ann, "+orders"), told);
     assert!(
         seen.contains("recipient") && seen.contains(&format!("#{}", fx.bob.0)),
         "the expiry is attributed: {seen}"

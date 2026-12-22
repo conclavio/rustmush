@@ -212,6 +212,19 @@ pub struct SenderView {
     pub since_ic: Option<i64>,
 }
 
+/// Whether anything of this envelope has left its sender. An `Expired` record no
+/// longer says which state it ended in, so this reads what a departure leaves
+/// behind: a hop, a leg under way or flown, or a first unit put on a link. The
+/// operator that admitted that unit stays on the record when the route is redrawn.
+fn has_departed(envelope: &Envelope) -> bool {
+    !envelope.path().is_empty()
+        || envelope.transit().is_some_and(|transit| {
+            transit.physical_legs > 0
+                || transit.serialization.is_some()
+                || !transit.admitted_operators.is_empty()
+        })
+}
+
 /// **The one projection of an envelope for its sender** (B-482): local dispatch
 /// knowledge and a received acknowledgement, never the recipient's arrival
 /// state, a supersession, an early expiry or a remote hop.
@@ -222,9 +235,6 @@ pub struct SenderView {
 pub fn sender_view(store: &PropagationStore, envelope: &Envelope, at: &ClockStamp) -> SenderView {
     let view = |state, since_ic| SenderView { state, since_ic };
     match envelope.state() {
-        EnvelopeState::Queued => {
-            return view(EnvelopeState::Queued, Some(envelope.issued().at));
-        }
         EnvelopeState::Acknowledged => {
             return view(EnvelopeState::Acknowledged, Some(envelope.advanced().at));
         }
@@ -238,7 +248,10 @@ pub fn sender_view(store: &PropagationStore, envelope: &Envelope, at: &ClockStam
                 return view(EnvelopeState::Acknowledged, Some(ack.advanced().at));
             }
         }
-        EnvelopeState::Transmitted | EnvelopeState::Delivered | EnvelopeState::Expired => {}
+        EnvelopeState::Queued
+        | EnvelopeState::Transmitted
+        | EnvelopeState::Delivered
+        | EnvelopeState::Expired => {}
     }
     // The time limit is the sender's own clock, so it is the same for every
     // envelope still unanswered, whatever became of it at the far end.
@@ -248,6 +261,16 @@ pub fn sender_view(store: &PropagationStore, envelope: &Envelope, at: &ClockStam
             EnvelopeState::Expired,
             Some(envelope.issued().at.saturating_add(ttl)),
         );
+    }
+    // An order that ended before it left still reads as waiting to leave. A change
+    // to `Transmitted` here would tell the sender that the recipient is gone.
+    let waiting = match envelope.state() {
+        EnvelopeState::Queued => true,
+        EnvelopeState::Expired => !has_departed(envelope),
+        _ => false,
+    };
+    if waiting {
+        return view(EnvelopeState::Queued, Some(envelope.issued().at));
     }
     view(EnvelopeState::Transmitted, None)
 }
