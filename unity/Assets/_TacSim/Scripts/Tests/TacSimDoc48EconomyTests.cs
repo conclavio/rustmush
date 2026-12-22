@@ -1696,7 +1696,8 @@ namespace TacSim.Tests
                     "  Operator OperateCrew authority: allowed now.",
                     "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
                     "Slot 2: unit #202 — NPC #802.",
-                    "Arrange NPC station: +sortie/seat 4:3=2"
+                    "Arrange NPC station: +sortie/seat 4:3=2",
+                    "Release: +sortie/deactivate 4:3"
                 });
                 Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.HasData);
                 Assert.AreEqual(4, hud.EconomyPanels.LatestSortieBoard.ActiveDraftId);

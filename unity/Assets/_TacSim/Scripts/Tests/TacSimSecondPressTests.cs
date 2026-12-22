@@ -405,12 +405,104 @@ namespace TacSim.Tests
                 sent.Clear();
                 Assert.AreEqual(2, hud.EconomyPanels.LatestSortieBoard.Drafts.Count, "B-035");
                 Assert.AreEqual(1, hud.EconomyPanels.LatestSortieBoard.Drafts.FindAll(d => d.ActivateMiningCommand.Length > 0).Count);
-                Assert.AreEqual(0, Part(root, "SortieDraft_42_1").GetComponentsInChildren<Button>(true).Length);
+                var invitation = Part(root, "SortieDraft_42_1");
+                Assert.AreEqual(1, invitation.GetComponentsInChildren<Button>(true).Length);
+                Click(invitation, "INSPECT");
+                CollectionAssert.AreEqual(new[] { "+sortie/plan 42:1" }, sent);
+                sent.Clear();
                 var own = Part(root, "SortieDraft_7_1");
                 Click(own, "COMBAT");
                 CollectionAssert.IsEmpty(sent);
                 Click(own, "CONFIRM");
                 CollectionAssert.AreEqual(new[] { "+sortie/activate 1:2=combat" }, sent);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void APlansReply_LeadsToTheDuties_OfThePlayersOwnDraft()
+        {
+            var root = new GameObject("PlansReplyRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += sent.Add;
+                hud.OpenTradeAndSailingModal("JOBS", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
+                sent.Clear();
+                // The list holds each draft's own row, and no line that says whose it is.
+                hud.AppendModalResponseLine("> +sortie/plans", resetPreviousResponses: true);
+                hud.AppendModalResponseLine("Draft 1, revision 2, organizer #7 — +sortie/plan 7:1");
+                Click(Part(root, "SortieDraft_7_1"), "INSPECT");
+                CollectionAssert.AreEqual(new[] { "+sortie/plan 7:1" }, sent);
+
+                hud.AppendModalResponseLine("> +sortie/plan 7:1", resetPreviousResponses: true);
+                hud.AppendModalResponseLine("Draft 1, revision 2, organizer #7 — +sortie/plan 7:1");
+                hud.AppendModalResponseLine("Work point: none named. An NPC commander takes the default.");
+                hud.AppendModalResponseLine("Discard: +sortie/discard 1:2");
+                Click(Part(root, "SortieDraft_7_1"), "MINING");
+                Click(Part(root, "SortieDraft_7_1"), "CONFIRM");
+                CollectionAssert.AreEqual(new[] { "+sortie/plan 7:1", "+sortie/activate 1:2=mining" }, sent);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void AnotherOrganizersRoster_WithThePlayersOwnNumbers_OffersNoAct()
+        {
+            var root = new GameObject("OtherRosterRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += sent.Add;
+                hud.OpenTradeAndSailingModal("JOBS", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
+                const string head = "Prepared detachment for draft 1, activation revision 1 (source draft revision 1, duty Mining).";
+                var own = new List<string>
+                {
+                    "Draft 1, revision 1, organizer #7 — +sortie/plan 7:1",
+                    "Discard: +sortie/discard 1:1",
+                    head,
+                    "Slot 1: unit #88 — NPC #501.",
+                    "Arrange NPC station: +sortie/seat 1:1=1",
+                    "Release: +sortie/deactivate 1:1"
+                };
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, own);
+                Assert.AreEqual(2, Part(root, "SortieActiveCard").GetComponentsInChildren<Button>(true).Length);
+                Assert.AreEqual(2, Part(root, "SortieSlot_1").GetComponentsInChildren<Button>(true).Length);
+
+                // What the server prints to a slot holder who is not the organizer.
+                var both = new List<string>(own) { head, "Slot 1: unit #99 — NPC #502.", "Detachment IC chat: +sortie/chat 42:1:1" };
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, both);
+                Assert.AreEqual(0, Part(root, "SortieActiveCard").GetComponentsInChildren<Button>(true).Length);
+                Assert.AreEqual(0, Part(root, "SortieSlot_1").GetComponentsInChildren<Button>(true).Length);
+
+                // An operation names its organizer, and so does each command on it.
+                both.Add("Open operation 42:1:1; accepted draft revision 1.");
+                both.Add("Slot 1: unit #99 — last confirmed field; history: +sortie/history #99:1.");
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, both);
+                sent.Clear();
+                Click(Part(root, "SortieSlot_1"), "RECOVER");
+                CollectionAssert.AreEqual(new[] { "+sortie/recover 42:1:1=1" }, sent);
+                Assert.IsEmpty(hud.EconomyPanels.LatestSortieBoard.EndOperationCommand);
+
+                // The planning desk takes no reference from a roster that is not the player's own.
+                hud.EconomyPanels.SetSortiePlanningOpen(true);
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { head, "Slot 1: unit #99 — NPC #502." });
+                sent.Clear();
+                hud.EconomyPanels.TriggerSortiePlanningActionForTests("end_op");
+                hud.EconomyPanels.TriggerSortiePlanningActionForTests("end_op");
+                CollectionAssert.IsEmpty(sent);
             }
             finally
             {

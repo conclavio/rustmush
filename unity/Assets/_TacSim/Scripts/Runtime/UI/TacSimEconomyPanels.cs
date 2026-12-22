@@ -4247,7 +4247,8 @@ namespace TacSim.UI
         {
             if (_sortieOpRefInput != null && !string.IsNullOrWhiteSpace(_sortieOpRefInput.text))
                 return _sortieOpRefInput.text.Trim();
-            if (LatestSortiePlanning?.ActiveRoster != null)
+            // Only the player's own roster comes with a release line: a bare reference means their own.
+            if (!string.IsNullOrEmpty(LatestSortiePlanning?.ActiveRoster?.DeactivateCommand))
                 return $"{LatestSortiePlanning.ActiveRoster.DraftId}:{LatestSortiePlanning.ActiveRoster.ActivationRev}";
             return string.Empty;
         }
@@ -14405,10 +14406,13 @@ namespace TacSim.UI
                     SetRect(shLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
                     string pfCmd = sortieBoard.PreflightCommand;
                     string laCmd = sortieBoard.LaunchAllCommand;
-                    var pfBtn = CreateButton(shCard.transform, "PREFLIGHT", new Color(0.20f, 0.38f, 0.54f), () => _emitCommand?.Invoke(pfCmd));
-                    SetRect(pfBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 5f), new Vector2(-104f, -5f));
-                    var laBtn = CreateButton(shCard.transform, "LAUNCH ALL", new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(laCmd));
-                    SetRect(laBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 5f), new Vector2(-8f, -5f));
+                    if (!string.IsNullOrEmpty(laCmd))
+                    {
+                        var pfBtn = CreateButton(shCard.transform, "PREFLIGHT", new Color(0.20f, 0.38f, 0.54f), () => _emitCommand?.Invoke(pfCmd));
+                        SetRect(pfBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 5f), new Vector2(-104f, -5f));
+                        var laBtn = CreateButton(shCard.transform, "LAUNCH ALL", new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(laCmd));
+                        SetRect(laBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 5f), new Vector2(-8f, -5f));
+                    }
                 }
 
                 for (int s = 0; s < sortieBoard.Slots.Count; s++)
@@ -14454,7 +14458,14 @@ namespace TacSim.UI
                         $"[DRAFT #{draft.DraftId} r{draft.Revision}] Organizer #{draft.OrganizerId}",
                         11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(dl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
-                    if (string.IsNullOrEmpty(actMining)) continue;
+                    if (string.IsNullOrEmpty(actMining))
+                    {
+                        // The list does not say whose draft this is; the plan itself does.
+                        string inspectCmd = draft.InspectCommand;
+                        var iBtn = CreateButton(dc.transform, "INSPECT", new Color(0.20f, 0.38f, 0.54f), () => _emitCommand?.Invoke(inspectCmd));
+                        SetRect(iBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 5f), new Vector2(-8f, -5f));
+                        continue;
+                    }
                     var mBtn = CreateConfirmButton(dc.transform, "MINING", "CONFIRM", new Color(0.16f, 0.46f, 0.38f), null, () => actMining);
                     SetRect(mBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 5f), new Vector2(-104f, -5f));
                     var cBtn = CreateConfirmButton(dc.transform, "COMBAT", "CONFIRM", new Color(0.48f, 0.24f, 0.18f), null, () => actCombat);

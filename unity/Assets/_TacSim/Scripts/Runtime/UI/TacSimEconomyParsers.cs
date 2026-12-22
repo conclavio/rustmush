@@ -4637,6 +4637,11 @@ namespace TacSim.UI
             ParsedSortieDraft lastDraft = null;
             // The server prints the discard line of a draft to its organizer alone.
             int ownOrganizerId = -1;
+            // Whose detachment is shown. A slot holder may read another organizer's roster, whose first
+            // line names no organizer; the release line goes to the organizer alone. An operation names
+            // its organizer.
+            bool rosterOwn = false;
+            int opOrganizerId = 0;
             var slotMap = new Dictionary<int, ParsedSortieSlot>();
             int currentSlot = 0;
 
@@ -4714,7 +4719,16 @@ namespace TacSim.UI
                         int.TryParse(ah.Groups[3].Value, out board.ActivationRev);
                         int.TryParse(ah.Groups[4].Value, out board.SourceDraftRev);
                         board.DutyLabel = ah.Groups[5].Value.Trim();
+                        rosterOwn = false;
+                        opOrganizerId = 0;
                         currentSlot = 0;
+                        continue;
+                    }
+
+                    var release = TacSimEconomyParsers.RxSortieDeactivateHint.Match(line);
+                    if (release.Success)
+                    {
+                        rosterOwn = release.Groups[1].Value == $"+sortie/deactivate {board.ActiveDraftId}:{board.ActivationRev}";
                         continue;
                     }
 
@@ -4727,6 +4741,9 @@ namespace TacSim.UI
                         int.TryParse(ph.Groups[2].Value, out board.ActivationRev);
                         int.TryParse(ph.Groups[3].Value, out board.SourceDraftRev);
                         board.DutyLabel = ph.Groups[4].Value.Trim();
+                        // The server runs the preflight of the player's own roster only.
+                        rosterOwn = true;
+                        opOrganizerId = 0;
                         currentSlot = 0;
                         continue;
                     }
@@ -4736,6 +4753,7 @@ namespace TacSim.UI
                     {
                         board.HasData = true;
                         board.ActiveState = oh.Groups[1].Value.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "open_op" : "ended_op";
+                        int.TryParse(oh.Groups[2].Value, out opOrganizerId);
                         int.TryParse(oh.Groups[3].Value, out board.ActiveDraftId);
                         int.TryParse(oh.Groups[4].Value, out board.ActivationRev);
                         int.TryParse(oh.Groups[5].Value, out board.SourceDraftRev);
@@ -4886,19 +4904,30 @@ namespace TacSim.UI
 
             if (board.ActiveDraftId > 0 && board.ActivationRev > 0)
             {
-                string fence = $"{board.ActiveDraftId}:{board.ActivationRev}";
-                board.PreflightCommand = $"+sortie/preflight {fence}";
-                board.LaunchAllCommand = $"+sortie/launch {fence}=all";
-                board.OperationCommand = $"+sortie/operation {fence}";
-                board.DeactivateCommand = $"+sortie/deactivate {fence}";
-                board.EndOperationCommand = $"+sortie/end {fence}";
+                // The server reads a reference with no organizer as the player's own.
+                string ownRef = $"{board.ActiveDraftId}:{board.ActivationRev}";
+                bool isOp = opOrganizerId > 0;
+                string fence = isOp ? $"{opOrganizerId}:{ownRef}" : ownRef;
+                bool own = isOp ? ownOrganizerId < 0 || ownOrganizerId == opOrganizerId : rosterOwn;
+                if (own)
+                {
+                    board.PreflightCommand = $"+sortie/preflight {ownRef}";
+                    board.LaunchAllCommand = $"+sortie/launch {fence}=all";
+                    board.DeactivateCommand = $"+sortie/deactivate {ownRef}";
+                    board.EndOperationCommand = $"+sortie/end {fence}";
+                }
+                // A closed roster has no release line; reading its operation changes nothing.
+                if (own || isOp || board.ActiveState == "closed")
+                    board.OperationCommand = $"+sortie/operation {fence}";
                 foreach (var s in slotMap.Values)
                 {
-                    if (s.ControllerKind == "npc" && string.IsNullOrEmpty(s.SeatCommand))
+                    if (!own) s.SeatCommand = string.Empty;
+                    else if (s.ControllerKind == "npc" && string.IsNullOrEmpty(s.SeatCommand))
                         s.SeatCommand = $"+sortie/seat {fence}={s.Slot}";
-                    s.LaunchCommand = $"+sortie/launch {fence}={s.Slot}";
-                    s.RecoverCommand = $"+sortie/recover {fence}={s.Slot}";
-                    s.CancelLaunchCommand = $"+sortie/cancel-launch {fence}={s.Slot}";
+                    s.LaunchCommand = own ? $"+sortie/launch {fence}={s.Slot}" : string.Empty;
+                    s.CancelLaunchCommand = own ? $"+sortie/cancel-launch {fence}={s.Slot}" : string.Empty;
+                    // A slot's operator may recover it too.
+                    s.RecoverCommand = own || isOp ? $"+sortie/recover {fence}={s.Slot}" : string.Empty;
                 }
             }
             foreach (var s in slotMap.Values) board.Slots.Add(s);
@@ -9840,7 +9869,7 @@ namespace TacSim.UI
             @"^Inspect launch:\s+(\+sortie/preflight\s+\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex RxSortieDeactivateHint = new Regex(
+        internal static readonly Regex RxSortieDeactivateHint = new Regex(
             @"^Release:\s+(\+sortie/deactivate\s+\d+:\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
