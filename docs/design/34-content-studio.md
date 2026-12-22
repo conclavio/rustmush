@@ -28,8 +28,8 @@
 > - **There is a third exit.** With the content pull request service switched on
 >   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
 >   checkout and can be pushed as a pull request.
-> - **The cascade re-signs one level (§3.4).** It starts from the shipped files. Signing a second
->   upstream pack can therefore undo the pin that the first one wrote.
+> - **The cascade re-signs every pack that depends on the signed one (§3.4),** at any depth. The studio
+>   merges the new pins into the author's staged files.
 > - **The relay service, the proving conduct and the proving scenarios are in the studio now** (the
 >   last row of the §1 table). They can be edited, checked and published, but publishing them
 >   changes nothing in play. The studio lists 143 documents.
