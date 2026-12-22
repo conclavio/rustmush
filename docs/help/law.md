@@ -38,11 +38,12 @@ wanted at Ceres is clean at Stickney.
 The ship's pilot answers for it, on charter too. For a ship an organization owns,
 the organization answers, but not for strategic ore at the Kirkwood picket: there
 the pilot flying her does. The picket reads that pilot's papers and takes the fine
-from their own account, and a run costs them the standing. The transit duty is still
-the organization's. Passengers and hired crew never answer. A fine your account
-cannot cover is a debt with 28 IC days of grace. Past that, your ship may not leave
-that polity's ports until you pay it with `+debts/pay <id>`. She can always lift
-from a mining site's pad.
+from their own account, and a run costs them the standing. If that account cannot
+cover the fine, the picket takes all of the unlicensed ore instead (`help space`).
+The transit duty is still the organization's. Passengers and hired crew never
+answer. Any other fine your account cannot cover is a debt with 28 IC days of grace.
+Past that, your ship may not leave that polity's ports until you pay it with
+`+debts/pay <id>`. She can always lift from a mining site's pad.
 
 ## What it costs besides money
 
