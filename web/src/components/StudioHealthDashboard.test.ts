@@ -174,17 +174,17 @@ describe("IntegrityAuditPanel Executive Health Dashboard (PR 50)", () => {
     expect(getByRole("status").textContent).toContain("Triage Scorecard");
   });
 
-  it("renders Live Workspace Command Center and applies 1-click domain heal + cross-pack sync fixes (PR 226)", async () => {
-    const brokenRegion = {
-      manifest: { id: "region.test_belt", kind: "atlas_region", version: 1, requires: [] },
-      entries: {},
+  it("renders Live Workspace Command Center and shows its fixes before it applies them (PR 226)", async () => {
+    const brokenTariff = {
+      version: 99,
+      tariff: { cost_per_structural_point_repair: 0, min_multiplier_permille: 2500, max_multiplier_permille: 500 },
     };
     const staged = [
       {
-        id: "region.test_belt",
-        repoPath: "atlas/region.test_belt.json",
+        id: "tacsim.market.workshop_tariff",
+        repoPath: "market/workshop_tariff.json",
         baselineDoc: null,
-        currentDoc: brokenRegion,
+        currentDoc: brokenTariff,
         checked: true,
         digest: "r1",
         refusals: [],
@@ -210,10 +210,12 @@ describe("IntegrityAuditPanel Executive Health Dashboard (PR 50)", () => {
 
     const fixBtn = getByTestId("command-center-fix-btn");
     await fireEvent.click(fixBtn);
+    expect(onApplyWorkspaceFixes).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onApplyWorkspaceFixes).toHaveBeenCalledTimes(1);
     const [updates, summary] = onApplyWorkspaceFixes.mock.calls[0]!;
     expect(updates).toHaveLength(1);
-    expect(updates[0].id).toBe("region.test_belt");
+    expect(updates[0].id).toBe("tacsim.market.workshop_tariff");
     expect(summary).toContain("Command Center fixed 1 file(s)");
   });
 

@@ -25,12 +25,10 @@
     type StorefrontBundleSpec,
   } from "$lib/content/storefront-bundle";
   import {
-    cloneAndHealDocumentWithNewSlug,
-    cloneDocumentWithNewSlug,
+    cloneWithFreshEntryIds,
     cloneVariantFamilyBatch,
     parseVariantFamilySpecs,
     previewCloneTarget,
-    verifyClonedPack,
   } from "$lib/content/pack-cloner";
   import {
     ContentWorkspace,
@@ -106,7 +104,6 @@
   let showCloneBar = $state<boolean>(false);
   let cloneSlug = $state<string>("");
   let cloneLabel = $state<string>("");
-  let cloneAutoHeal = $state<boolean>(true);
   const cloneFamilySpecs = $derived(
     showCloneBar && cloneSlug.includes(",") ? parseVariantFamilySpecs(cloneSlug) : [],
   );
@@ -135,25 +132,15 @@
   const cloneVerification = $derived.by(() => {
     if (cloneFamilyBatch || !showCloneBar || !documentJson || !selectedPackId || !cloneSlug.trim()) return null;
     try {
-      if (cloneAutoHeal) {
-        return cloneAndHealDocumentWithNewSlug(
-          documentJson,
-          selectedPackId,
-          repoPath,
-          cloneSlug,
-          cloneLabel,
-          catalog,
-          stagedFiles,
-        ).afterVerification;
-      }
-      const draft = cloneDocumentWithNewSlug(
+      return cloneWithFreshEntryIds(
         documentJson,
         selectedPackId,
         repoPath,
         cloneSlug,
         cloneLabel,
-      );
-      return verifyClonedPack(documentJson, selectedPackId, repoPath, draft, catalog, stagedFiles);
+        catalog,
+        stagedFiles,
+      ).verification;
     } catch {
       return null;
     }
@@ -296,14 +283,36 @@
     errorMessage = "";
   }
 
+  /** The last change of several files at once, kept so that it can be taken back whole. */
+  let batchUndo = $state.raw<{
+    summary: string;
+    files: Array<{ id: string; before: JsonValue; after: JsonValue }>;
+  } | null>(null);
+
+  function undoBatchWorkspaceEdits(): void {
+    const last = batchUndo;
+    if (!last) return;
+    const same = last.files.filter(
+      (f) => JSON.stringify(workspace.get(f.id)?.currentDoc) === JSON.stringify(f.after),
+    );
+    const edited = last.files.filter((f) => !same.includes(f)).map((f) => f.id);
+    if (!applyBatchWorkspaceEdits(same.map((f) => ({ id: f.id, nextDoc: f.before })), "")) return;
+    batchUndo = null;
+    statusMessage =
+      `Took back the change of ${same.length} file(s).` +
+      (edited.length > 0 ? ` Edited since, so left as they are: ${edited.join(", ")}.` : "");
+  }
+
   function applyBatchWorkspaceEdits(
     updates: Array<{ id: string; nextDoc: JsonValue }>,
     summary: string,
   ): boolean {
     if (refuseOverRawDraft(updates.map((u) => u.id))) return false;
+    const files: Array<{ id: string; before: JsonValue; after: JsonValue }> = [];
     for (const u of updates) {
       const existing = workspace.get(u.id);
       if (!existing) continue;
+      files.push({ id: u.id, before: existing.currentDoc, after: u.nextDoc });
       workspace.stageEdit(
         existing.id,
         existing.repoPath,
@@ -312,11 +321,14 @@
         existing.latchedVersion,
       );
       if (u.id === selectedPackId) {
+        if (documentJson !== null) history.record(documentJson);
+        syncHistoryFlags();
         documentJson = JSON.parse(JSON.stringify(u.nextDoc)) as JsonValue;
         rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
       }
     }
     syncWorkspaceSnapshot();
+    batchUndo = files.length > 0 ? { summary, files } : null;
     statusMessage = `Batch rebalance staged: ${summary}`;
     return true;
   }
@@ -340,23 +352,15 @@
       errorMessage = "Enter a target slug to clone this document.";
       return;
     }
-    const res = cloneAutoHeal
-      ? cloneAndHealDocumentWithNewSlug(
-          documentJson,
-          selectedPackId,
-          repoPath,
-          slug,
-          cloneLabel,
-          catalog,
-          stagedFiles,
-        ).result
-      : cloneDocumentWithNewSlug(
-          documentJson,
-          selectedPackId,
-          repoPath,
-          slug,
-          cloneLabel,
-        );
+    const res = cloneWithFreshEntryIds(
+      documentJson,
+      selectedPackId,
+      repoPath,
+      slug,
+      cloneLabel,
+      catalog,
+      stagedFiles,
+    ).result;
     if (handleWizardGenerate(res)) {
       showCloneBar = false;
       cloneSlug = "";
@@ -1536,10 +1540,6 @@
         placeholder="Optional display label"
         bind:value={cloneLabel}
       />
-      <label class="muted">
-        <input type="checkbox" bind:checked={cloneAutoHeal} />
-        Auto-scrub &amp; heal
-      </label>
       <button
         type="button"
         class="primary"
@@ -1595,6 +1595,14 @@
   {/if}
   {#if statusMessage}
     <div class="banner ok">{statusMessage}</div>
+  {/if}
+  {#if batchUndo}
+    <div class="banner" data-testid="batch-undo-banner">
+      <button type="button" data-testid="batch-undo-btn" onclick={undoBatchWorkspaceEdits}>
+        Undo the change of {batchUndo.files.length} file(s)
+      </button>
+      {batchUndo.summary}
+    </div>
   {/if}
 
   {#if cascadePacks.length > 0}

@@ -5,7 +5,6 @@ import type { CatalogData } from "./store";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import {
   analyzeWorkspaceQualityRollup,
-  healWorkspaceStagedPacks,
   type WorkspaceQualityDomain,
   type WorkspaceQualityFileInput,
   type WorkspaceQualityGrade,
@@ -1018,18 +1017,7 @@ export interface BatchSafetyGuardReport {
   regressedFileIds: string[];
   improvedFileIds: string[];
   safetyVerdict: BatchSafetyVerdict;
-  autoHealAvailable: boolean;
   rows: BatchSafetyFileRow[];
-  summary: string;
-}
-
-export interface BatchApplyWithHealResult {
-  finalUpdates: Array<{ id: string; repoPath: string; nextDoc: JsonValue }>;
-  healedFileIds: string[];
-  healActionsCount: number;
-  resolvedRegressionsCount: number;
-  safetyBeforeHeal: BatchSafetyGuardReport;
-  safetyAfterHeal: BatchSafetyGuardReport;
   summary: string;
 }
 
@@ -1079,7 +1067,6 @@ export function evaluateBatchSafetyGuard(
       regressedFileIds: [],
       improvedFileIds: [],
       safetyVerdict: "safe",
-      autoHealAvailable: false,
       rows: [],
       summary: "No files affected by batch macro.",
     };
@@ -1192,14 +1179,13 @@ export function evaluateBatchSafetyGuard(
       : regressedFileIds.length > 0 || newWarningsCount > 0 || scoreDelta < 0
         ? "caution"
         : "safe";
-  const autoHealAvailable = afterRollup.healableFiles > 0;
 
   const summary =
     safetyVerdict === "blocked"
-      ? `Blocked: batch macro introduces ${newErrorsCount} new error(s) across ${blockedFileIds.length} file(s) (Grade ${beforeRollup.overallGrade} ${beforeRollup.overallScore}% -> Grade ${afterRollup.overallGrade} ${afterRollup.overallScore}%).`
+      ? `Blocked: batch macro introduces ${newErrorsCount} new error(s) across ${blockedFileIds.length} file(s) (advice score ${beforeRollup.overallScore}% -> ${afterRollup.overallScore}%).`
       : safetyVerdict === "caution"
-        ? `Caution: batch macro reduces quality on ${regressedFileIds.length} file(s) (Grade ${beforeRollup.overallGrade} ${beforeRollup.overallScore}% -> Grade ${afterRollup.overallGrade} ${afterRollup.overallScore}%).`
-        : `Safe: ${afterRollup.auditedFiles} affected pack(s) pass quality checks (Grade ${beforeRollup.overallGrade} ${beforeRollup.overallScore}% -> Grade ${afterRollup.overallGrade} ${afterRollup.overallScore}%).`;
+        ? `Caution: batch macro reduces quality on ${regressedFileIds.length} file(s) (advice score ${beforeRollup.overallScore}% -> ${afterRollup.overallScore}%).`
+        : `Safe: ${afterRollup.auditedFiles} affected pack(s) pass quality checks (advice score ${beforeRollup.overallScore}% -> ${afterRollup.overallScore}%).`;
 
   return {
     affectedFileCount: sortedAffected.length,
@@ -1219,73 +1205,7 @@ export function evaluateBatchSafetyGuard(
     regressedFileIds,
     improvedFileIds,
     safetyVerdict,
-    autoHealAvailable,
     rows,
-    summary,
-  };
-}
-
-/**
- * 1-click "Apply & Auto-Heal Regressions": applies a batch rebalance macro or bundle preview
- * and immediately runs the 30-domain healer across affected files to repair any newly
- * introduced economic, structural, or balance-guardrail regressions while preserving clean edits.
- */
-export function applyBatchWithRegressionHeal(
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">>,
-  affectedFiles: ReadonlyArray<Pick<BatchAffectedFile, "id" | "repoPath" | "nextDoc">>,
-  catalog: CatalogData | null = null,
-): BatchApplyWithHealResult {
-  const safetyBeforeHeal = evaluateBatchSafetyGuard(stagedFiles, affectedFiles, catalog);
-  if (affectedFiles.length === 0) {
-    return {
-      finalUpdates: [],
-      healedFileIds: [],
-      healActionsCount: 0,
-      resolvedRegressionsCount: 0,
-      safetyBeforeHeal,
-      safetyAfterHeal: safetyBeforeHeal,
-      summary: "No files affected by batch macro.",
-    };
-  }
-
-  const stagedById = new Map(stagedFiles.map((f) => [f.id, f]));
-  const sortedAffected = [...affectedFiles].sort((a, b) => cmpOrdinalSafety(a.id, b.id));
-  const postMacroSlice: WorkspaceQualityFileInput[] = sortedAffected.map((af) => ({
-    id: af.id,
-    repoPath: stagedById.get(af.id)?.repoPath || af.repoPath,
-    currentDoc: af.nextDoc,
-  }));
-
-  const healRes = healWorkspaceStagedPacks(postMacroSlice, catalog);
-  const healedDocById = new Map<string, JsonValue>(
-    healRes.healedFiles.map((hf) => [hf.id, hf.nextDoc]),
-  );
-  const healedFileIds = healRes.healedFiles.map((hf) => hf.id).sort(cmpOrdinalSafety);
-
-  const finalUpdates = sortedAffected.map((af) => ({
-    id: af.id,
-    repoPath: stagedById.get(af.id)?.repoPath || af.repoPath,
-    nextDoc: healedDocById.get(af.id) ?? af.nextDoc,
-  }));
-
-  const safetyAfterHeal = evaluateBatchSafetyGuard(stagedFiles, finalUpdates, catalog);
-  const resolvedRegressionsCount = Math.max(
-    0,
-    safetyBeforeHeal.regressedFileIds.length - safetyAfterHeal.regressedFileIds.length,
-  );
-
-  const summary =
-    healRes.totalActions > 0
-      ? `Applied batch (${finalUpdates.length} file(s)) & healed ${healRes.totalActions} regression action(s) across ${healedFileIds.length} file(s) — Grade ${safetyBeforeHeal.gradeAfter} (${safetyBeforeHeal.scoreAfter}%) -> Grade ${safetyAfterHeal.gradeAfter} (${safetyAfterHeal.scoreAfter}%).`
-      : `Applied batch across ${finalUpdates.length} file(s) with no auto-heal repairs needed (Grade ${safetyAfterHeal.gradeAfter} ${safetyAfterHeal.scoreAfter}%).`;
-
-  return {
-    finalUpdates,
-    healedFileIds,
-    healActionsCount: healRes.totalActions,
-    resolvedRegressionsCount,
-    safetyBeforeHeal,
-    safetyAfterHeal,
     summary,
   };
 }

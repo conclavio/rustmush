@@ -178,7 +178,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(detectWorkspacePackDomain({ kind: "mind_script", source: "" }, "minds/patrol.rhai")).toBe("unsupported");
   });
 
-  it("aggregates multi-pack blockers and heals all 4 broken packs to 100% Grade A idempotently", () => {
+  it("aggregates multi-pack blockers and heals the 3 packs whose healer keeps the rule, once", () => {
     const files = makeMixedBrokenWorkspace();
     const before = analyzeWorkspaceQualityRollup(files, null);
     expect(before.totalFiles).toBe(5);
@@ -186,20 +186,22 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(before.unsupportedFiles).toBe(1);
     expect(before.blockedFiles).toBe(4);
     expect(before.passingFiles).toBe(0);
-    expect(before.healableFiles).toBe(4);
+    // The station's healer writes prose, so Heal All leaves the station alone.
+    expect(before.healableFiles).toBe(3);
     expect(before.readyForRelease).toBe(false);
     expect(before.markdownSummary).toContain("## Workspace Content Quality Rollup");
 
     const healed = healWorkspaceStagedPacks(files, null);
     expect(healed.healed).toBe(true);
-    expect(healed.healedFilesCount).toBe(4);
+    expect(healed.healedFiles.map((f) => f.id)).toEqual([
+      "tacsim.goods.table",
+      "tacsim.market.workshop_tariff",
+      "tacsim.relays.service",
+    ]);
     expect(healed.totalActions).toBeGreaterThan(10);
-    expect(healed.reportAfter.blockedFiles).toBe(0);
-    expect(healed.reportAfter.passingFiles).toBe(4);
-    expect(healed.reportAfter.totalErrors).toBe(0);
-    expect(healed.reportAfter.readyForRelease).toBe(true);
-    expect(healed.reportAfter.overallGrade).toBe("A");
-    expect(healed.reportAfter.overallScore).toBeGreaterThanOrEqual(90);
+    expect(healed.reportAfter.passingFiles).toBe(3);
+    expect(healed.reportAfter.worstFileId).toBe("neighborhood.broken_hub");
+    expect(`${healed.summary}\n${healed.reportAfter.markdownSummary}`).not.toMatch(/Grade|[Rr]eady|Blocked/);
 
     // Strictly idempotent on second run across all staged packs
     const updatedMap = new Map(healed.healedFiles.map((f) => [f.id, f.nextDoc]));
@@ -271,7 +273,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(rep.unsupportedFiles).toBe(0);
   });
 
-  it("classifies, audits, and heals cast packs and relay networks across all 30 workspace domains", () => {
+  it("classifies and audits cast packs and relay networks across all 30 workspace domains", () => {
     const root = resolve(process.cwd(), "../crates/tacsim/content");
     const castAndRelay: Array<[string, string, string]> = [
       ["tacsim.cast.aitken_highport", "cast/aitken_highport.json", "cast"],
@@ -289,21 +291,10 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(before.auditedFiles).toBe(5);
     expect(before.unsupportedFiles).toBe(0);
 
-    const heal = healWorkspaceStagedPacks(inputs, null);
-    expect(heal.healed).toBe(true);
-    expect(heal.reportAfter.readyForRelease).toBe(true);
-    expect(heal.reportAfter.overallGrade).toBe("A");
-    expect(heal.reportAfter.totalErrors).toBe(0);
-
-    const updatedById = new Map(heal.healedFiles.map((f) => [f.id, f.nextDoc]));
-    const nextInputs = inputs.map((f) => ({
-      ...f,
-      currentDoc: updatedById.get(f.id) ?? f.currentDoc,
-    }));
-    expect(healWorkspaceStagedPacks(nextInputs, null).healed).toBe(false);
+    expect(before.totalErrors).toBe(0);
   });
 
-  it("detects baseline-vs-staged quality regressions and resolves them via 1-click unified release pipeline", () => {
+  it("detects baseline-vs-staged quality regressions, which the release pipeline reports and does not heal", () => {
     const cleanDrill: JsonValue = {
       version: 1,
       id: "tacsim.tool.drill_core_mk1",
@@ -359,12 +350,12 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const pipe = runWorkspaceReleasePipeline(staged, null, []);
     expect(pipe.changed).toBe(true);
     expect(pipe.prunedIds).toEqual(["tacsim.tool.unchanged"]);
-    expect(pipe.healedFileIds).toEqual(["tacsim.tool.drill_core_mk1"]);
+    expect(pipe.files.map((f) => f.currentDoc)).toEqual([regressedDrill]);
+    expect(pipe.updatedDocs).toEqual([]);
     expect(pipe.regressionsBefore).toBe(1);
-    expect(pipe.regressionsAfter).toBe(0);
-    expect(pipe.readyForPr).toBe(true);
-    expect(pipe.composedPrBody).toContain("### Content Studio Quality Gate (30 Domains)");
-    expect(buildPrQualitySectionMarkdown(pipe.rollupAfter, pipe.deltaAfter)).toContain("Quality Delta vs. Baseline:");
+    expect(pipe.regressionsAfter).toBe(1);
+    expect(pipe.composedPrBody).toContain("### Content Studio advice (30 domains)");
+    expect(buildPrQualitySectionMarkdown(pipe.rollupAfter, pipe.deltaAfter)).toContain("Change since the baseline:");
     expect(runWorkspaceReleasePipeline(pipe.files, null, []).changed).toBe(false);
   });
 

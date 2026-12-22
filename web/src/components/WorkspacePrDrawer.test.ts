@@ -485,7 +485,7 @@ describe("WorkspacePrDrawer component", () => {
     expect(syncedUpdates.map((u) => u.id)).toEqual(["tacsim.pack.scout_new"]);
   });
 
-  it("renders Workspace Content Quality Rollup pill/drawer and heals all broken staged packs in one click", async () => {
+  it("renders Workspace Content Quality Rollup pill/drawer and shows each heal before it applies one", async () => {
     const onApplyBatchEdits = vi.fn();
     const stagedFiles: Array<import("$lib/content/workspace-pr").StagedWorkspaceFile> = [
       {
@@ -552,7 +552,7 @@ describe("WorkspacePrDrawer component", () => {
       },
     ];
 
-    const { getByTestId } = render(WorkspacePrDrawer, {
+    const { getByTestId, queryByTestId } = render(WorkspacePrDrawer, {
       props: {
         stagedFiles,
         onCheckAll: vi.fn().mockResolvedValue(undefined),
@@ -564,22 +564,29 @@ describe("WorkspacePrDrawer component", () => {
     });
 
     const pill = getByTestId("workspace-quality-pill");
-    expect(pill.textContent).toContain("0/2 ready");
+    expect(pill.textContent).toContain("0/2 passing");
     await fireEvent.click(pill);
     const drawer = getByTestId("workspace-quality-drawer");
-    expect(drawer.textContent).toContain("Content Quality Rollup:");
-    expect(drawer.textContent).toContain("2 Blocked");
+    expect(drawer.textContent).toContain("Content advice score");
+    expect(drawer.textContent).toContain("2 to look at");
+    expect(drawer.textContent).not.toMatch(/Grade|Ready|Blocked/);
 
     await fireEvent.click(getByTestId("workspace-heal-all-btn"));
+    expect(onApplyBatchEdits).not.toHaveBeenCalled();
+    expect(getByTestId("heal-preview").textContent).toContain("version");
+    await fireEvent.click(getByTestId("heal-cancel-btn"));
+    expect(queryByTestId("heal-preview")).toBeNull();
+    expect(onApplyBatchEdits).not.toHaveBeenCalled();
+
+    await fireEvent.click(getByTestId("workspace-heal-all-btn"));
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
     const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
-    expect(updates.map((u) => u.id)).toEqual([
-      "neighborhood.broken_hub",
-      "tacsim.market.workshop_tariff",
-    ]);
+    // The station healer writes prose, so Heal All leaves the station alone.
+    expect(updates.map((u) => u.id)).toEqual(["tacsim.market.workshop_tariff"]);
   });
 
-  it("displays baseline-vs-staged quality delta and runs unified 1-click Heal & Prepare PR pipeline", async () => {
+  it("displays baseline-vs-staged quality delta, and Prepare PR heals nothing", async () => {
     const onApplyBatchEdits = vi.fn();
     const onRevertFile = vi.fn();
     const onToggleHistorical = vi.fn();
@@ -647,9 +654,7 @@ describe("WorkspacePrDrawer component", () => {
 
     await fireEvent.click(getByTestId("workspace-release-pipeline-btn"));
     expect(onRevertFile).toHaveBeenCalledWith("tacsim.tool.unchanged");
-    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
-    const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
-    expect(updates.map((u) => u.id)).toEqual(["tacsim.tool.drill_core_mk1"]);
+    expect(onApplyBatchEdits).not.toHaveBeenCalled();
   });
 
   it("surfaces staged room-rename cross-pack breakage and rewires NPCs via 1-click Sync Cross-Pack Refs", async () => {
