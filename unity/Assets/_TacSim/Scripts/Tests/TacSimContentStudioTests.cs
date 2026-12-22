@@ -184,7 +184,7 @@ namespace TacSim.Tests
                         Digest = "11112222333344445555666677778888",
                         Pack = d3,
                     }
-                });
+                }, ws.RevisionOf("tacsim.lane.ceres_phobos"));
 
             Assert.AreEqual(2, ws.Count);
             Assert.IsTrue(ws.Get("tacsim.lane.ceres_phobos").IsChecked);
@@ -881,6 +881,66 @@ namespace TacSim.Tests
                 Assert.AreEqual("Third", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
                 Assert.AreEqual("Third", modal.Workspace.Get(CrewPack).CurrentDoc["entries"]["npc.kessler"]["def"].Str("name"));
                 Assert.That(modal.StatusMessage, Does.Contain("later edits are kept"));
+            });
+        }
+
+        [Test]
+        public void B048_ReplyThatComesAfterItsRequestWasPrunedChangesNothing()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("First")));
+                ulong check = modal.RequestCheck(true);
+                ulong publish = modal.RequestPublish();
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Second")));
+                modal.PruneExpiredPending(Time.realtimeSinceStartup + 999f);
+                Assert.AreEqual(0, modal.PendingRequestCount);
+                Reply(ws, check, CheckedReply(CrewPack, CrewJson("First")));
+                Reply(ws, publish, $@"{{""status"":""published"",""id"":""{CrewPack}"",""version"":2,""summary"":""Published."",""refusals"":[],""pack"":{CrewJson("First")}}}");
+                Assert.AreEqual("Second", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.AreEqual("Second", modal.Workspace.Get(CrewPack).CurrentDoc["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.IsFalse(modal.Workspace.Get(CrewPack).IsChecked);
+            });
+        }
+
+        [Test]
+        public void B044_EditOfALivePublishIsComparedWithTheRepositoryText()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                Reply(ws, modal.RequestRead(CrewPack), $@"{{""status"":""document"",""id"":""{CrewPack}"",""repo_path"":""crew/ceres.json"",""latched_version"":2,""retired"":false,""content"":{CrewJson("Live")},""shipped"":{CrewJson("Shipped")}}}");
+                Assert.AreEqual("Live", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.That(modal.StatusMessage, Does.Contain("the repository's differs"));
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Edited")));
+                Assert.That(modal.Workspace.Get(CrewPack).BaselinePrettyJson, Does.Contain("Shipped"));
+            });
+        }
+
+        [Test]
+        public void SlowAssistReplyDoesNotChangeTheEntryOrPackOpenedMeanwhile()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                string npc(string name) => $@"{{""kind"":""npc"",""def"":{{""name"":""{name}"",""room"":""room.c10"",""room_pack"":""neighborhood.ceres_freeport"",""profile"":{{}}}}}}";
+                Assert.IsTrue(modal.ApplyRawJsonText($@"{{""manifest"":{{""id"":""{CrewPack}"",""version"":1}},""entries"":{{""npc.kessler"":{npc("Kessler")},""npc.okafor"":{npc("Okafor")}}}}}"));
+                string nameOf(string id) => modal.Workspace.Get(CrewPack).CurrentDoc["entries"][id]["def"].Str("name");
+                const string draft = @"{""status"":""assisted"",""model"":""m"",""prompt_hash"":""0011223344"",""patch"":{""name"":""Drafted""}}";
+
+                // Another NPC of the same pack: the draft goes to the one it was asked for.
+                ulong first = modal.RequestAssist("npc", "full", "b", JsonNode.NewObject());
+                modal.SelectEntry("npc.okafor");
+                Reply(ws, first, draft);
+                Assert.AreEqual("Drafted", nameOf("npc.kessler"));
+                Assert.AreEqual("Okafor", nameOf("npc.okafor"));
+
+                // Another pack: the draft is dropped, and the author is told.
+                ulong second = modal.RequestAssist("npc", "full", "b", JsonNode.NewObject());
+                modal.Workspace.StageEdit("tacsim.crew.other", "crew/other.json", null, JsonNode.Parse(CrewJson("Other")));
+                modal.RequestRead("tacsim.crew.other");
+                Reply(ws, second, draft);
+                Assert.AreEqual("Okafor", nameOf("npc.okafor"));
+                Assert.AreEqual("Other", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.That(modal.ErrorMessage, Does.Contain("it was dropped"));
             });
         }
 

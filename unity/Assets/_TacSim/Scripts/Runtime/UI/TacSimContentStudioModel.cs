@@ -824,6 +824,31 @@ namespace TacSim.UI
 
         public bool HasChanges =>
             !string.Equals(BaselinePrettyJson, CurrentPrettyJson, StringComparison.Ordinal);
+
+        /// <summary>
+        /// The version in the repository's text of this pack, or 0 when that has none.
+        /// </summary>
+        public int BaselineVersion
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(BaselinePrettyJson)) return 0;
+                try
+                {
+                    return JsonNode.Parse(BaselinePrettyJson)["manifest"].Int("version", 0);
+                }
+                catch (FormatException)
+                {
+                    return 0; // a script's baseline is its source text, which has no manifest
+                }
+            }
+        }
+
+        /// <summary>
+        /// The version that names the kept copy of the repository's text. A live publish that was
+        /// never merged has a higher latched version, and the copy is not of that one.
+        /// </summary>
+        public int HistoricalVersion => BaselineVersion > 0 ? BaselineVersion : LatchedVersion ?? 1;
     }
 
     /// <summary>
@@ -908,12 +933,11 @@ namespace TacSim.UI
             JsonNode signedDoc,
             string digest,
             IReadOnlyList<string> refusals,
-            IReadOnlyList<CascadePackEntry> cascade = null,
-            long? sentRevision = null,
+            IReadOnlyList<CascadePackEntry> cascade,
+            long sentRevision,
             JsonNode baselineDoc = null)
         {
-            if (string.IsNullOrWhiteSpace(id)) return false;
-            if (sentRevision.HasValue && sentRevision.Value != RevisionOf(id)) return false;
+            if (string.IsNullOrWhiteSpace(id) || sentRevision != RevisionOf(id)) return false;
             if (!_files.TryGetValue(id, out StagedContentFile entry))
             {
                 entry = new StagedContentFile
@@ -1045,7 +1069,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// Hold every staged pack's pins to the staged versions of the packs it requires. A pack that
-        /// changes for this gets a version above its baseline's, which its own dependents must then
+        /// changes for this gets a version above the shipped and the live one, which its own dependents must then
         /// pin, so this runs until nothing changes. Each pack is raised at most once, so it ends.
         /// </summary>
         private void SettlePins()
@@ -1084,7 +1108,7 @@ namespace TacSim.UI
                         drifted = true;
                     }
                     if (!drifted) continue;
-                    long shipped = BaselineVersion(f);
+                    long shipped = Math.Max(f.BaselineVersion, f.LatchedVersion ?? 0);
                     if (shipped > 0 && manifest.Long("version") <= shipped)
                         manifest["version"] = JsonNode.FromLong(shipped + 1);
                     manifest["digest"] = JsonNode.FromString(new string('0', 64));
@@ -1093,19 +1117,8 @@ namespace TacSim.UI
             }
         }
 
-        private static long BaselineVersion(StagedContentFile file)
-        {
-            if (string.IsNullOrWhiteSpace(file.BaselinePrettyJson)) return 0L;
-            try
-            {
-                return JsonNode.Parse(file.BaselinePrettyJson)["manifest"].Long("version", 0);
-            }
-            catch (FormatException)
-            {
-                return 0L; // a script's baseline is its source text, which has no manifest
-            }
-        }
-
+        // Raise the draft's pins to the versions of the cascade. A pin that the draft does not have is
+        // not added: the author took that requirement out, and the cascade is built from older text.
         private static JsonNode MergeCascadeRequiresIntoDraft(JsonNode existingDoc, JsonNode cascadeDoc, HashSet<string> raisedIds)
         {
             var merged = existingDoc.Clone();
@@ -1131,40 +1144,16 @@ namespace TacSim.UI
                 }
             }
 
-            if (pinUpdates.Count > 0)
+            bool pinned = false;
+            var draftReqs = mm["requires"].AsArray();
+            for (int i = 0; draftReqs != null && i < draftReqs.Count; i++)
             {
-                var nextReqs = JsonNode.NewArray();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                var existingReqs = mm["requires"].AsArray();
-                if (existingReqs != null)
-                {
-                    for (int i = 0; i < existingReqs.Count; i++)
-                    {
-                        var cloneReq = existingReqs[i].Clone();
-                        if (cloneReq.IsObject)
-                        {
-                            string rid = cloneReq.Str("id", string.Empty);
-                            if (pinUpdates.TryGetValue(rid, out long nextVer))
-                            {
-                                cloneReq["version"] = JsonNode.FromLong(nextVer);
-                                seen.Add(rid);
-                            }
-                        }
-                        nextReqs.Add(cloneReq);
-                    }
-                }
-                foreach (var kv in pinUpdates)
-                {
-                    if (!seen.Contains(kv.Key))
-                    {
-                        var added = JsonNode.NewObject();
-                        added["id"] = JsonNode.FromString(kv.Key);
-                        added["version"] = JsonNode.FromLong(kv.Value);
-                        nextReqs.Add(added);
-                    }
-                }
-                mm["requires"] = nextReqs;
+                if (!draftReqs[i].IsObject ||
+                    !pinUpdates.TryGetValue(draftReqs[i].Str("id", string.Empty), out long nextVer)) continue;
+                draftReqs[i]["version"] = JsonNode.FromLong(nextVer);
+                pinned = true;
             }
+            if (!pinned) return merged;
 
             long cascadeVer = cm.Long("version", 0);
             long curVer = mm.Long("version", 1);
@@ -1179,15 +1168,12 @@ namespace TacSim.UI
         /// Take the server's answer to a publish, under the same rule as MarkChecked: text that the
         /// author has edited since <paramref name="sentRevision"/> stays as it is.
         /// </summary>
-        public bool MarkPublished(string id, JsonNode publishedDoc, int? latchedVersion = null, long? sentRevision = null)
+        public bool MarkPublished(string id, JsonNode publishedDoc, long sentRevision)
         {
-            if (string.IsNullOrWhiteSpace(id)) return false;
-            if (sentRevision.HasValue && sentRevision.Value != RevisionOf(id)) return false;
+            if (string.IsNullOrWhiteSpace(id) || sentRevision != RevisionOf(id)) return false;
             if (_files.TryGetValue(id, out StagedContentFile entry))
             {
                 entry.IsPublished = true;
-                if (latchedVersion.HasValue)
-                    entry.LatchedVersion = latchedVersion;
                 if (publishedDoc != null)
                 {
                     entry.CurrentDoc = publishedDoc.Clone();

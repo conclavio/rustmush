@@ -576,7 +576,7 @@ namespace TacSim.UI
                 if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
                 {
                     string baseContent = FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson);
-                    outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)), baseContent));
+                    outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion)), baseContent));
                 }
             }
             return outList;
@@ -622,6 +622,8 @@ namespace TacSim.UI
         /// Build a paired `/api/content-studio/pr` payload containing both the unit rules pack
         /// (`crates/tacsim/content/units/&lt;slug&gt;.json`) and unit look (`crates/mush-pixel/looks/&lt;slug&gt;.json`),
         /// plus the D-34-5 Rust pack registration snippet (parity with web `buildDesignPrRequest`).
+        /// The baselines are the texts that the base branch holds now. The server refuses a file that
+        /// is on the base branch and has none, so they are null only for a design that is not.
         /// </summary>
         public static JsonNode BuildPairedUnitAndLookPrPayload(
             string unitId,
@@ -632,6 +634,8 @@ namespace TacSim.UI
             string body,
             string baseBranch,
             bool dryRun,
+            JsonNode unitPackBaseline,
+            JsonNode lookBaseline,
             out string registrationSnippet)
         {
             string raw = (unitId ?? string.Empty).Trim();
@@ -671,6 +675,8 @@ namespace TacSim.UI
                 var rulesItem = JsonNode.NewObject();
                 rulesItem["path"] = JsonNode.FromString(fullRulesPath);
                 rulesItem["content"] = JsonNode.FromString(FormatStagedFileContent(fullRulesPath, unitPackDoc));
+                if (unitPackBaseline != null)
+                    rulesItem["baseline_content"] = JsonNode.FromString(FormatStagedFileContent(fullRulesPath, unitPackBaseline));
                 filesArr.Add(rulesItem);
             }
             if (lookDoc != null)
@@ -678,6 +684,8 @@ namespace TacSim.UI
                 var lookItem = JsonNode.NewObject();
                 lookItem["path"] = JsonNode.FromString(fullLookPath);
                 lookItem["content"] = JsonNode.FromString(FormatStagedFileContent(fullLookPath, lookDoc));
+                if (lookBaseline != null)
+                    lookItem["baseline_content"] = JsonNode.FromString(FormatStagedFileContent(fullLookPath, lookBaseline));
                 filesArr.Add(lookItem);
             }
             req["files"] = filesArr;
@@ -790,7 +798,7 @@ namespace TacSim.UI
                     if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
                     {
                         var snap = JsonNode.NewObject();
-                        snap["path"] = JsonNode.FromString(FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)));
+                        snap["path"] = JsonNode.FromString(FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion)));
                         snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
                         filesArr.Add(snap);
                     }

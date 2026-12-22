@@ -203,6 +203,8 @@ namespace TacSim.UI
             public string TargetId;
             public string AssistFamily;
             public string AssistScope;
+            // The NPC or quest that the draft was asked for.
+            public string AssistEntryId;
             public float SentAtRealtime;
             // The workspace's edit count of TargetId when the request left, and the text that pack was
             // loaded as (null when it is not the open document).
@@ -1164,7 +1166,7 @@ namespace TacSim.UI
                 });
                 if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
                 {
-                    string snapPath = TacSimContentPrCoordinator.HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value);
+                    string snapPath = TacSimContentPrCoordinator.HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion);
                     entries.Add(new PrPayloadFileEntry
                     {
                         Path = TacSimContentPrCoordinator.FullRepoPath(snapPath),
@@ -2164,7 +2166,7 @@ namespace TacSim.UI
 
         private void ContinueCheckAll(PendingStudioRequest answered, bool failed)
         {
-            if (answered == null || !answered.CheckAll) return;
+            if (!answered.CheckAll) return;
             if (failed) _checkAllFailed.Add(answered.TargetId);
             foreach (var waiting in _pending.Values)
                 if (waiting.CheckAll) return;
@@ -2447,6 +2449,7 @@ namespace TacSim.UI
                 TargetId = SelectedDocumentId,
                 AssistFamily = family,
                 AssistScope = scope,
+                AssistEntryId = AssistEntryOf(family),
                 SentAtRealtime = Time.realtimeSinceStartup,
             };
             ErrorMessage = string.Empty;
@@ -2481,7 +2484,8 @@ namespace TacSim.UI
             if (!string.Equals(service, "content_studio", StringComparison.Ordinal))
                 return;
 
-            _pending.TryGetValue(requestId, out PendingStudioRequest req);
+            // Without its request, a late reply cannot tell whether the pack was edited meanwhile.
+            if (!_pending.TryGetValue(requestId, out PendingStudioRequest req)) return;
             _pending.Remove(requestId);
 
             if (result == null || !result.IsObject)
@@ -2512,7 +2516,7 @@ namespace TacSim.UI
                 {
                     string docId = result.Str("id", string.Empty);
                     // B-72: drop stale read replies when the user already switched to another document.
-                    if (req != null && !string.IsNullOrEmpty(_latestReadTargetId) &&
+                    if (!string.IsNullOrEmpty(_latestReadTargetId) &&
                         !string.IsNullOrEmpty(docId) &&
                         !string.Equals(docId, _latestReadTargetId, StringComparison.Ordinal))
                     {
@@ -2530,8 +2534,10 @@ namespace TacSim.UI
                         ? (int?)result.Int("latched_version", 1)
                         : null;
                     IsRetired = result.Bool("retired", false);
-                    BaselineDocument = result["content"].IsObject ? result["content"].Clone() : JsonNode.NewObject();
-                    ActiveDocument = BaselineDocument.Clone();
+                    ActiveDocument = result["content"].IsObject ? result["content"].Clone() : JsonNode.NewObject();
+                    // A pull request is compared with the repository, which a live publish is not in.
+                    bool liveOnly = result["shipped"].IsObject;
+                    BaselineDocument = (liveOnly ? result["shipped"] : ActiveDocument).Clone();
                     SelectedEntryId = _pendingEntryFocusId;
                     _pendingEntryFocusId = string.Empty;
                     ComputedDigest = string.Empty;
@@ -2541,7 +2547,8 @@ namespace TacSim.UI
                     RelocateSelectedNpcLive = false;
                     History.Clear();
                     ErrorMessage = string.Empty;
-                    StatusMessage = $"Loaded {SelectedRepoPath} ({SelectedDocumentId}).";
+                    StatusMessage = $"Loaded {SelectedRepoPath} ({SelectedDocumentId})." +
+                        (liveOnly ? " This is the live text; the repository's differs." : string.Empty);
                     OnDocumentLoaded?.Invoke(SelectedDocumentId, ActiveDocument);
                     break;
                 }
@@ -2569,11 +2576,11 @@ namespace TacSim.UI
                             });
                         }
                     }
-                    string checkedId = result.Str("id", req != null && !string.IsNullOrEmpty(req.TargetId) ? req.TargetId : SelectedDocumentId);
+                    string checkedId = result.Str("id", req.TargetId);
                     string checkedRepo = result.Str("repo_path", SelectedRepoPath);
                     string dig = result.ContainsKey("digest") && !result["digest"].IsNull ? result.Str("digest", string.Empty) : string.Empty;
                     JsonNode signedPack = result["pack"].IsObject ? result["pack"].Clone() : null;
-                    if (!Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, checkedRefusals, checkedCascade, req?.Revision, req?.Baseline))
+                    if (!Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, checkedRefusals, checkedCascade, req.Revision, req.Baseline))
                     {
                         ErrorMessage = string.Empty;
                         StatusMessage = $"{checkedId} changed while it was checked, so it is not signed. Check it again.";
@@ -2611,9 +2618,9 @@ namespace TacSim.UI
                 {
                     var pubRefusals = new List<string>();
                     ContentStudioCatalog.ReadStringList(result["refusals"], pubRefusals);
-                    string pubId = result.Str("id", req != null && !string.IsNullOrEmpty(req.TargetId) ? req.TargetId : SelectedDocumentId);
+                    string pubId = result.Str("id", req.TargetId);
                     JsonNode pubPack = result["pack"].IsObject ? result["pack"].Clone() : null;
-                    bool kept = pubPack != null && !Workspace.MarkPublished(pubId, pubPack, null, req?.Revision);
+                    bool kept = pubPack != null && !Workspace.MarkPublished(pubId, pubPack, req.Revision);
 
                     // B-72: only update active editor fields when publish reply matches the selected document.
                     if (string.Equals(pubId, SelectedDocumentId, StringComparison.Ordinal))
@@ -2639,15 +2646,16 @@ namespace TacSim.UI
 
                 case "assisted":
                 {
-                    if (req != null && !string.IsNullOrEmpty(req.TargetId) &&
-                        !string.Equals(req.TargetId, SelectedDocumentId, StringComparison.Ordinal))
+                    if (!string.Equals(req.TargetId, SelectedDocumentId, StringComparison.Ordinal) ||
+                        !ApplyAssistPatch(req.AssistFamily, req.AssistEntryId, result["patch"]))
                     {
+                        StatusMessage = string.Empty;
+                        ErrorMessage = $"The Content Assist draft for {req.AssistEntryId} in {req.TargetId} came after that was closed, so it was dropped. Ask again.";
                         break;
                     }
                     string modelName = result.Str("model", "llm");
                     string hash = result.Str("prompt_hash", string.Empty);
                     string shortHash = hash.Length >= 8 ? hash.Substring(0, 8) : hash;
-                    ApplyAssistPatch(req != null ? req.AssistFamily : "npc", req != null ? req.AssistScope : "full", result["patch"]);
                     ErrorMessage = string.Empty;
                     StatusMessage = $"Content Assist applied ({modelName}, prompt {shortHash}).";
                     break;
@@ -2668,14 +2676,24 @@ namespace TacSim.UI
             ComputedDigest = staged.Digest ?? string.Empty;
         }
 
-        private void ApplyAssistPatch(string family, string scope, JsonNode patch)
+        private string AssistEntryOf(string family)
         {
-            if (ActiveDocument == null || patch == null || !patch.IsObject) return;
+            if (ActiveDocument == null) return string.Empty;
+            return (string.Equals(family, "quest", StringComparison.Ordinal)
+                ? FindSelectedQuest(TacSimContentStudioModel.ExtractQuestModels(ActiveDocument))?.EntryId
+                : FindSelectedNpc(TacSimContentStudioModel.ExtractNpcModels(ActiveDocument))?.EntryId) ?? string.Empty;
+        }
+
+        // Apply a draft to the entry it was asked for, which the author may have left for another.
+        // Returns whether that entry is still there.
+        private bool ApplyAssistPatch(string family, string entryId, JsonNode patch)
+        {
+            if (ActiveDocument == null || patch == null || !patch.IsObject) return false;
             if (string.Equals(family, "npc", StringComparison.Ordinal))
             {
                 var npcs = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
-                var target = FindSelectedNpc(npcs);
-                if (target == null) return;
+                var target = npcs.Find(n => string.Equals(n.EntryId, entryId, StringComparison.Ordinal));
+                if (target == null) return false;
                 if (patch.ContainsKey("name")) target.Name = patch.Str("name", target.Name);
                 if (patch.ContainsKey("persona")) target.Persona = patch.Str("persona", target.Persona);
                 if (patch.ContainsKey("background")) target.Background = patch.Str("background", target.Background);
@@ -2685,13 +2703,14 @@ namespace TacSim.UI
             else if (string.Equals(family, "quest", StringComparison.Ordinal))
             {
                 var quests = TacSimContentStudioModel.ExtractQuestModels(ActiveDocument);
-                var target = FindSelectedQuest(quests);
-                if (target == null) return;
+                var target = quests.Find(q => string.Equals(q.EntryId, entryId, StringComparison.Ordinal));
+                if (target == null) return false;
                 if (patch.ContainsKey("title")) target.Title = patch.Str("title", target.Title);
                 if (patch.ContainsKey("introduction")) target.Introduction = patch.Str("introduction", target.Introduction);
                 if (patch.ContainsKey("completion")) target.Completion = patch.Str("completion", target.Completion);
                 ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, target));
             }
+            return true;
         }
 
         // ---- Document Mutations & Undo/Redo ----
