@@ -17,6 +17,13 @@
 >   and hand edits.
 > - **Two ways to add new work (D-34-5).** The forms still add to an existing pack. The wizards make a
 >   new one, except the storefront wizard, which adds to the packs of a port that exists.
+>   - Ten of the twelve wizards are offered. What each writes is pinned in
+>     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check and
+>     Publish on it.
+>   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
+>     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
+>   - A wizard's preview grade is the client's advice. Only the server's Check says that a pack is good.
+>   - An arena stands on the Proving Ground, the only ground that every world has.
 > - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.
 > - **Publish never raises a version (D-34-2).** It applies the version the document states, so the
 >   author raises it. The `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built.
