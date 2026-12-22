@@ -696,6 +696,19 @@ pub fn compute_arbitrage_opportunities(
         let Some(buy_minor) = buy_q.best_ask_minor else {
             continue;
         };
+        let avail_at = |q: &BulletinQuoteRow| buy_q.ask_qty.min(q.bid_qty).max(1);
+        let est_profit = |q: &BulletinQuoteRow| {
+            let avail = avail_at(q);
+            let afford = if credits_minor > 0 {
+                (credits_minor / buy_minor.max(1)).clamp(1, avail)
+            } else {
+                avail.min(10)
+            };
+            let bid = q.best_bid_minor.unwrap_or(0);
+            bid.saturating_sub(buy_minor).saturating_mul(afford)
+        };
+        // Review 53a B-041: by what the load earns, so that one high bid for a unit or two never
+        // hides the port that takes the rest.
         let best_sell = quotes
             .iter()
             .filter(|q| {
@@ -703,7 +716,7 @@ pub fn compute_arbitrage_opportunities(
                     && q.best_bid_minor.is_some_and(|b| b > buy_minor)
                     && q.bid_qty > 0
             })
-            .max_by_key(|q| q.best_bid_minor.unwrap_or(0));
+            .max_by_key(|q| (est_profit(q), q.best_bid_minor));
         let Some(sell_q) = best_sell else {
             continue;
         };
@@ -712,12 +725,6 @@ pub fn compute_arbitrage_opportunities(
         };
         let spread_minor = sell_minor.saturating_sub(buy_minor);
         let spread_pct = (spread_minor.saturating_mul(100)) / buy_minor.max(1);
-        let avail_qty = buy_q.ask_qty.min(sell_q.bid_qty).max(1);
-        let afford = if credits_minor > 0 {
-            (credits_minor / buy_minor.max(1)).clamp(1, avail_qty)
-        } else {
-            avail_qty.min(10)
-        };
         opps.push(ArbitrageOpportunity {
             good: good.clone(),
             buy_port_id: buy_q.port_id.clone(),
@@ -728,8 +735,8 @@ pub fn compute_arbitrage_opportunities(
             sell_minor,
             spread_minor,
             spread_pct,
-            avail_qty,
-            est_profit_minor: spread_minor.saturating_mul(afford),
+            avail_qty: avail_at(sell_q),
+            est_profit_minor: est_profit(sell_q),
         });
     }
     opps.sort_by(|a, b| {
@@ -1486,6 +1493,27 @@ mod tests {
         assert_eq!(
             estimate_hold_payout_at_port(&hold, &bulletins, "stickney"),
             Some(3 * 52_000)
+        );
+    }
+
+    /// Review 53a B-041: one unit wanted at 770 does not hide the 720 wanted at 760.
+    #[test]
+    fn one_high_bid_for_a_unit_never_hides_the_port_that_takes_the_rest() {
+        let bulletins = MarketBulletinState::decode(&json!({
+            "by_good": {
+                "structural_alloys": [
+                    { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 45_000, "best_ask_qty": 900, "is_current_port": true },
+                    { "venue": "luna", "port_id": "luna", "port_name": "Aitken Highport", "best_bid_minor": 77_000, "best_bid_qty": 1, "is_current_port": false },
+                    { "venue": "titan", "port_id": "titan", "port_name": "Ligeia Terminal", "best_bid_minor": 76_000, "best_bid_qty": 720, "is_current_port": false }
+                ]
+            }
+        }))
+        .expect("bulletins");
+        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 4_500_000, 5);
+        assert_eq!(opps[0].sell_port_id, "titan");
+        assert_eq!(
+            (opps[0].avail_qty, opps[0].est_profit_minor),
+            (720, 100 * 31_000)
         );
     }
 
