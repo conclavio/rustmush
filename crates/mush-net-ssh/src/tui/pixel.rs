@@ -1888,7 +1888,8 @@ impl PixelView {
     ///   contact ([`lock_order`]).
     /// - `l` arms the auto-target rule (`LOCK nearest WHEN nolock`) or
     ///   removes the slot the frame's `rules` shows holding a lock rule; `F`
-    ///   arms auto-fire (`FIRE ALL WHEN odds >= 60`, the gate freed first) or
+    ///   arms auto-fire at a hostile lock (`FIRE ALL WHEN odds >= 60 AND target =
+    ///   best_hostile`, the gate freed first: a rule cannot ask about a neutral) or
     ///   removes the frame's fire-rule slots. Whether either is armed is the
     ///   frame's word, the press's flip assumed until the next frame says.
     /// - `F1` … `F6` prefill `ORDER ALL ` / `ORDER 2 ` … `ORDER 6 `.
@@ -2495,7 +2496,8 @@ impl PixelView {
                         self.orders.push("FIRE FREE".to_string());
                         self.weapons_free = true;
                     }
-                    self.orders.push("FIRE ALL WHEN odds >= 60".to_string());
+                    self.orders
+                        .push("FIRE ALL WHEN odds >= 60 AND target = best_hostile".to_string());
                 }
             }
             Key::Char('y') if !self.ground_wrecked => {
@@ -4363,7 +4365,10 @@ mod tests {
         v.key(Key::Char('F'), t0);
         assert_eq!(
             v.take_orders(),
-            ["LOCK nearest WHEN nolock", "FIRE ALL WHEN odds >= 60"]
+            [
+                "LOCK nearest WHEN nolock",
+                "FIRE ALL WHEN odds >= 60 AND target = best_hostile"
+            ]
         );
         // And again before a frame shows the armings: `l` has no slot to
         // name; `F`'s blanket `OFF` reaches the arming still in flight.
@@ -4384,7 +4389,10 @@ mod tests {
         v.key(Key::Char('F'), t0);
         assert_eq!(
             v.take_orders(),
-            ["MIND RULE 5 OFF", "FIRE ALL WHEN odds >= 60"]
+            [
+                "MIND RULE 5 OFF",
+                "FIRE ALL WHEN odds >= 60 AND target = best_hostile"
+            ]
         );
         // A frame without `rules` leaves the flips standing.
         let mut bare = next.clone();
@@ -4692,7 +4700,10 @@ mod tests {
         );
         v.key(Key::Char('l'), t0);
         v.key(Key::Char('F'), t0);
-        assert_eq!(v.take_orders(), ["FIRE ALL WHEN odds >= 60"]);
+        assert_eq!(
+            v.take_orders(),
+            ["FIRE ALL WHEN odds >= 60 AND target = best_hostile"]
+        );
 
         // `y` and `N` send detachment WILCO and NEGATIVE directly.
         v.key(Key::Char('y'), t0);
