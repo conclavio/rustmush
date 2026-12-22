@@ -641,14 +641,13 @@ fn show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 /// `+market/depth <ruleset>:<code> [market=<venue>]` — **the gate's own render**.
 ///
-/// It takes the actor's name for nothing: the projection function has no viewer
-/// parameter, so for one venue this renders the same bytes for a staffer, a member and
-/// a stranger, and there is no branch anywhere in it that could differ by who asks.
-/// **Which** venue it renders, when no `market=` word names one (or the word does not
-/// parse, which has always counted as none), follows the asker's room first when a
-/// composition's presence gate names that room's venue (doc 18 §4.3, cut IC7): the
-/// bytes then vary by where the asker stands, never by who they are, and the default
-/// carries no viewer-specific data.
+/// The projection function has no viewer parameter, so the live book of a venue is the same
+/// for everyone who reads it. Who may read it live differs: at another port a player gets the
+/// daily bulletin's row (Q-53-10), and staff get the live book.
+///
+/// When no `market=` word names a venue (or the word does not parse, which has always counted
+/// as none), the asker's room decides, if a composition's presence gate names that room's venue
+/// (doc 18 §4.3, cut IC7).
 fn depth(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // The whole argument (see `list`): `market=<venue>` carries its own `=`.
     let arg = ctx.args.raw().trim().to_string();
