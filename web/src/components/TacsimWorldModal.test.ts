@@ -212,6 +212,26 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(onCmd.mock.calls).toEqual([["+debts/pay #44"]]);
   });
 
+  it("B-129: Accept on an operation haul shows the preview first and takes the job on the second press", async () => {
+    const { app, socket } = makeConnectedApp();
+    const onCmd = vi.fn();
+    let seq = 50;
+    render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: /Territory & Operation/i }));
+    for (const text of [
+      "The Isidis operation (operation 4): Stickney water contract",
+      "Work for it:",
+      "  Haul 81 for the Freeport: carry 40 t of propellant from Ceres Freeport to Isidis Concession; pays 600.00cr. Take it at Ceres Freeport: +haul/accept 81",
+    ])
+      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(onCmd.mock.calls).toEqual([["+haul/accept 81"]]);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Accept" }));
+    expect(onCmd.mock.calls).toEqual([["+haul/accept 81"], ["+haul/accept 81 go"]]);
+    expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
+  });
+
   it("B-165/B-182/B-185/B-187/B-206 & T-18: covers Operation bids, B-187 fine clause, +jobs/+intel offer fence, Scene 2-click confirm, and remaining tabs", async () => {
     const { app, socket } = makeConnectedApp();
     const onCmd = vi.fn((cmd: string) => app.submit(cmd));
