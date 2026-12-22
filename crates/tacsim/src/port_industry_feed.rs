@@ -10,7 +10,6 @@
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.industry`.
 
-use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::sync::Arc;
 
@@ -311,7 +310,6 @@ fn build_order_json(
     store: &TacsimStore,
     actor: ObjId,
     local_facilities: &[ObjId],
-    lots_read: &dyn Fn() -> bool,
     c: &WorksContract,
 ) -> Value {
     let facility = works::facility_record(w, c.facility);
@@ -345,6 +343,7 @@ fn build_order_json(
     // `+works/collect` takes the escrow's lots too, and refuses while they do not read.
     let to_collect =
         c.closed.is_none() && matches!(phase, Some("delivered" | "canceled" | "failed"));
+    let lots_read = || ctx.is_some_and(|hook| works::escrow_reads_in(hook, c.escrow()));
     let record_unreadable =
         work_order.is_err() || covered.is_none() || (to_collect && !lots_read());
 
@@ -671,11 +670,8 @@ fn build_port_industry_frame(
     frame.section("orders", || {
         let include_closed = params.include_closed.unwrap_or(false);
         let seen = orders_in_view(w, actor, &contracts, include_closed);
-        // One walk of the lots serves every order, and only an order to collect asks for it.
-        let lots = OnceCell::new();
-        let lots_read = || *lots.get_or_init(|| ctx.is_some_and(works::lots_read_in));
         let list = capped(seen, MAX_ORDERS, |c| {
-            build_order_json(ctx, w, store, actor, &local_facilities, &lots_read, c)
+            build_order_json(ctx, w, store, actor, &local_facilities, c)
         });
         marked(list, open_dark || (include_closed && !dark.is_empty()))
     });

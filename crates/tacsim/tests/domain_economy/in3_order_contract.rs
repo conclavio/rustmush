@@ -1162,4 +1162,34 @@ async fn b552_an_order_that_does_not_read_is_neither_short_nor_closed() {
     assert_eq!(contract(&rig, id).closed, Some(Close::Cancelled));
     assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 24);
     assert_eq!(hold_pool(&mut rig.tw, hold, FITTINGS), 6);
+
+    // (6) Another is canceled with nothing in its escrow. While the count of its lots does not
+    // read, there may be some: it stays open, and the client is offered no collection.
+    let id = booked(&mut rig, captain, "+works/order hauler_plant");
+    let mut no_count = industry.clone();
+    no_count.0.inventory.lot_census = dark_industry.0.inventory.lot_census.clone();
+    let said = run(&mut rig.tw, captain, &format!("+works/cancel {id}"));
+    let refused = pump(&mut rig);
+    assert!(refused.is_empty(), "{refused:?}\n{said}");
+    read_through(&mut rig, &no_count, &inventory);
+    settle(&mut rig, 3);
+    assert_eq!(contract(&rig, id).closed, None);
+    let seen = feed(&mut rig);
+    let order = &seen["orders"]["rows"][0];
+    assert_eq!(order["phase"], "canceled", "{order}");
+    assert_eq!(order["record_unreadable"], true, "{order}");
+    let said = run(&mut rig.tw, captain, &format!("+works/collect {id}"));
+    assert!(said.contains(ORDER_DARK), "{said}");
+
+    // (7) The count says that it holds no lot, so nobody walks the lots of the whole game for it,
+    // and that they do not read is nothing to it.
+    let mut no_lots = industry.clone();
+    no_lots.0.inventory.lots = dark_industry.0.inventory.lots.clone();
+    read_through(&mut rig, &no_lots, &inventory);
+    assert_eq!(
+        feed(&mut rig)["orders"]["rows"][0]["record_unreadable"],
+        false
+    );
+    settle(&mut rig, 2);
+    assert_eq!(contract(&rig, id).closed, Some(Close::Cancelled));
 }

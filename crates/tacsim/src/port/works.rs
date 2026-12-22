@@ -49,7 +49,7 @@ use mush_industry::{
     WorkOrderState,
 };
 use mush_inventory::record::EndpointRef;
-use mush_inventory::{InventoryFamilies, LotId};
+use mush_inventory::{InventoryFamilies, Lot, LotId};
 use mush_market::{CapacityPlan, CapacityProvider, CapacityRefusal, Presence, VenueGate};
 use mush_org::PrincipalId;
 use serde::{Deserialize, Serialize};
@@ -972,38 +972,96 @@ fn walk<'a, V: 'a, T>(
     }
 }
 
-/// The lots at the escrow (a walk of the lot family; the escrow's lots are its outputs and any
-/// part lot delivered into it), at most a move's worth.
+/// The lots standing in some escrows. One that does not read is not in it, and the log says why.
+type EscrowLots = BTreeMap<EndpointRef, LotLines>;
+
+/// **The lots in each of `escrows`** (its outputs and any part lot delivered into it), at most a
+/// move's worth each, in one walk of the lot family for them all. The family holds every lot in the
+/// game, so the inventory's own count of an escrow's lots (`inventory.lot_census`, which each lot
+/// verb writes with the lot) is read first: the walk stops when it has found them, and there is
+/// none when no escrow holds any.
+fn lots_in_each<'a>(
+    escrows: impl IntoIterator<Item = EndpointRef>,
+    mut count: impl FnMut(EndpointRef) -> Result<u32, ModuleActionStateReadError>,
+    page: impl FnMut(Option<&str>) -> Result<StateFamilyPage<'a, Lot>, ModuleActionStateReadError>,
+) -> EscrowLots {
+    let mut found = EscrowLots::new();
+    let mut wanted: BTreeMap<EndpointRef, usize> = BTreeMap::new();
+    for escrow in escrows {
+        match count(escrow) {
+            Ok(0) => {
+                found.insert(escrow, Vec::new());
+            }
+            Ok(held) => {
+                let held = usize::try_from(held).unwrap_or(MAX_MOVE_LOTS);
+                wanted.insert(escrow, held.min(MAX_MOVE_LOTS));
+            }
+            Err(error) => {
+                unread(ORDER_DARK, &error);
+            }
+        }
+    }
+    if wanted.is_empty() {
+        return found;
+    }
+    let mut standing: EscrowLots = wanted.keys().map(|at| (*at, Vec::new())).collect();
+    let read = walk(page, |lot| {
+        if let Some(left) = wanted.get_mut(&lot.endpoint())
+            && let Some(lots) = standing.get_mut(&lot.endpoint())
+        {
+            lots.push((lot.id(), lot.commodity().clone(), lot.quantity()));
+            *left -= 1;
+            if *left == 0 {
+                wanted.remove(&lot.endpoint());
+            }
+        }
+        wanted.is_empty().then_some(())
+    });
+    if read.is_ok() {
+        found.append(&mut standing);
+    }
+    found
+}
+
+/// [`lots_in_each`] of this world.
+fn lots_of(ctx: &Ctx<'_>, escrows: impl IntoIterator<Item = EndpointRef>) -> EscrowLots {
+    let Some((_, inventory)) = handles(ctx.w) else {
+        unread(ORDER_DARK, &"no inventory cell");
+        return EscrowLots::new();
+    };
+    lots_in_each(
+        escrows,
+        |at| {
+            let census = ctx.action_state(&inventory.lot_census, &at)?;
+            Ok(census.map_or(0, |count| count.get()))
+        },
+        |after| ctx.scan_action_state(&inventory.lots, after, LOT_PAGE),
+    )
+}
+
+/// The lots in one escrow, as [`lots_in_each`] reads them.
 ///
 /// # Errors
 ///
-/// As [`walk`]'s.
+/// The count or the lots do not read (B-552).
 pub(crate) fn escrow_lots(ctx: &Ctx<'_>, escrow: EndpointRef) -> Result<LotLines, String> {
-    let Some((_, inventory)) = handles(ctx.w) else {
-        return Err(unread(ORDER_DARK, &"no inventory cell"));
-    };
-    let mut out = Vec::new();
-    walk(
-        |after| ctx.scan_action_state(&inventory.lots, after, LOT_PAGE),
-        |lot| {
-            if lot.endpoint() == escrow {
-                out.push((lot.id(), lot.commodity().clone(), lot.quantity()));
-            }
-            (out.len() >= MAX_MOVE_LOTS).then_some(())
-        },
-    )?;
-    Ok(out)
+    lots_of(ctx, [escrow])
+        .remove(&escrow)
+        .ok_or_else(|| ORDER_DARK.to_owned())
 }
 
-/// Whether [`escrow_lots`] reads now, for a feed that offers what `+works/collect` would do. One
-/// answer serves every order: the walk is over all the lots there are.
-pub(crate) fn lots_read_in(hook: &mush_core::HookReadContext<'_>) -> bool {
+/// Whether [`escrow_lots`] of `escrow` reads now, for a feed that offers what `+works/collect`
+/// would do. It reads one lot and not all of them: what refuses a page of a family refuses the
+/// first one too.
+pub(crate) fn escrow_reads_in(hook: &mush_core::HookReadContext<'_>, escrow: EndpointRef) -> bool {
     handles(hook.world()).is_some_and(|(_, inventory)| {
-        walk(
-            |after| hook.scan_action_state(&inventory.lots, after, LOT_PAGE),
-            |_| None::<()>,
-        )
-        .is_ok()
+        match hook.action_state(&inventory.lot_census, &escrow) {
+            Ok(census) => {
+                census.is_none_or(|count| count.get() == 0)
+                    || hook.scan_action_state(&inventory.lots, None, 1).is_ok()
+            }
+            Err(_) => false,
+        }
     })
 }
 
@@ -2512,6 +2570,11 @@ fn describe(goods: &[Goods], lots: &[(LotId, CanonicalId, u64)]) -> String {
 /// The work order, a pool or the lots do not read (B-552). A caller closes a contract over an
 /// empty escrow, so an unread one is never handed to it as empty: the goods would be stranded.
 fn escrow_contents(ctx: &Ctx<'_>, c: &WorksContract) -> Result<MovedBundle, String> {
+    Ok((escrow_goods(ctx, c)?, escrow_lots(ctx, c.escrow())?))
+}
+
+/// The pooled half of [`escrow_contents`].
+fn escrow_goods(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Vec<Goods>, String> {
     // The bill's goods, and (doc 39 cut IN.5) the order's pooled bulk outputs; a part output
     // stays a lot. Doc 38a/b (Astra #4): so does a part on the bill — it moves only as its lots,
     // and a bulk line for it would make the whole return refuse.
@@ -2535,7 +2598,7 @@ fn escrow_contents(ctx: &Ctx<'_>, c: &WorksContract) -> Result<MovedBundle, Stri
             goods.push(Goods { good, units });
         }
     }
-    Ok((goods, escrow_lots(ctx, c.escrow())?))
+    Ok(goods)
 }
 
 fn cancel(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
@@ -2693,11 +2756,14 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
     }
     open.sort_by_key(|c| (c.booked_ic, c.id));
     let mut free: BTreeMap<ObjId, u64> = BTreeMap::new();
+    // Read once for the whole fire: what a step moves is only submitted, and lands after it.
+    let standing = lots_of(ctx, open.iter().map(WorksContract::escrow));
     for mut c in open {
         if settle(ctx, &mut c) {
             continue;
         }
-        step(ctx, &mut c, &mut free);
+        let lots = standing.get(&c.escrow());
+        step(ctx, &mut c, &mut free, lots);
     }
 }
 
@@ -2789,8 +2855,15 @@ pub(crate) fn landed(ctx: &Ctx<'_>, contract: u64) -> Result<u32, String> {
     }
 }
 
+/// One contract's step. `lots` are those in its escrow, none when they do not read: what needs
+/// them waits.
 #[allow(clippy::too_many_lines)] // one contract's step through its states, in order
-fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64>) {
+fn step(
+    ctx: &mut Ctx<'_>,
+    c: &mut WorksContract,
+    free: &mut BTreeMap<ObjId, u64>,
+    lots: Option<&LotLines>,
+) {
     let Some(facility) = facility_record(ctx.w, c.facility) else {
         return;
     };
@@ -2803,7 +2876,7 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
         c.unbound = c.unbound.saturating_add(1);
         if c.unbound >= MAX_UNBOUND_FIRES {
             let _ = mush_industry::money::settle_booking(ctx, c.id, None);
-            fail_back(ctx, c, &facility);
+            fail_back(ctx, c, &facility, lots);
         } else {
             put(ctx, c);
         }
@@ -2827,7 +2900,7 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
                 // Security hardening CRIT-20: lock any unheld design-part lots that arrived in a
                 // yard escrow (e.g., via `+yard/buy` or `carry_into`) while waiting for the rest
                 // of the bill, without delaying `WoSubmit` once the bill is covered.
-                owe_hold_yard_parts(ctx, c);
+                owe_hold_yard_parts(ctx, c, lots);
                 return;
             }
             // Doc 48 unit PL.9 (Q-48-53): the fee is pinned at booking. `money::place` charges
@@ -2944,10 +3017,10 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
                 );
             }
             // Doc 39 cut IN.5 (§4.3): a pooled output is dissolved in the escrow first.
-            let Ok(lots) = escrow_lots(ctx, c.escrow()) else {
+            let Some(lots) = lots else {
                 return;
             };
-            let bulk = bulk_lots(&lots);
+            let bulk = bulk_lots(lots);
             if c.owed.is_none() && !bulk.is_empty() {
                 let (requester, escrow) = (c.requester, c.escrow());
                 if let Err(error) = owe(
@@ -2964,22 +3037,22 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
             }
             // Doc 39 cut IN.7 (§4.11): a part output is commissioned in the escrow first.
             if c.owed.is_none()
-                && let Some(source) = untraced_part(ctx, &lots)
+                && let Some(source) = untraced_part(ctx, lots)
             {
                 commission_parts(ctx, c, id, source);
                 return;
             }
             if c.house {
-                house_collect(ctx, c, &facility);
+                house_collect(ctx, c, &facility, lots);
                 return;
             }
-            charge_storage(ctx, c, &facility, payee, now);
+            charge_storage(ctx, c, &facility, payee, lots, now);
         }
         WorkOrderState::Cancelled | WorkOrderState::Failed => {
             // A facility's cancel of a stale order (doc 48 §4.3) forfeits nothing.
             let forfeit = *order.state() == WorkOrderState::Cancelled && !c.stale;
             let _ = mush_industry::money::settle_booking(ctx, c.id, payee.filter(|_| forfeit));
-            return_bill(ctx, c, &facility);
+            return_bill(ctx, c, &facility, lots);
         }
         WorkOrderState::Running
         | WorkOrderState::Interrupted { .. }
@@ -2987,28 +3060,29 @@ fn step(ctx: &mut Ctx<'_>, c: &mut WorksContract, free: &mut BTreeMap<ObjId, u64
         | WorkOrderState::AwaitingApproval { .. } => {
             // Security hardening CRIT-20: ensure any unheld yard design parts (such as the final
             // `+yard/buy` lot that completed the bill) are locked under `tacsim.works/{id}`.
-            owe_hold_yard_parts(ctx, c);
+            owe_hold_yard_parts(ctx, c, lots);
         }
     }
 }
 
 /// Lock any unheld design-part lots standing in a `Front::Yard` escrow under
 /// `tacsim.works/{id}` (CRIT-20).
-fn owe_hold_yard_parts(ctx: &mut Ctx<'_>, c: &mut WorksContract) {
+fn owe_hold_yard_parts(ctx: &mut Ctx<'_>, c: &mut WorksContract, lots: Option<&LotLines>) {
     if c.front != Front::Yard || c.owed.is_some() {
         return;
     }
-    let Ok(lots) = escrow_lots(ctx, c.escrow()) else {
+    let Some(lots) = lots else {
         return;
     };
-    let unheld_parts: Vec<(LotId, CanonicalId, u64)> = lots
-        .into_iter()
+    let unheld_parts: LotLines = lots
+        .iter()
         .filter(|(lot, good, _)| {
             crate::port_tick::is_part(good)
                 && handles(ctx.w).is_some_and(|(_, inventory)| {
                     matches!(ctx.action_state(&inventory.lot_holds, lot), Ok(None))
                 })
         })
+        .cloned()
         .collect();
     if unheld_parts.is_empty() {
         return;
@@ -3111,8 +3185,14 @@ fn bind(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Option<u64>, String> {
 
 /// A cancelled or failed order's escrow back to the requester's docked hold (the house's to its
 /// stores); with nothing in it, the contract closes.
-fn return_bill(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityRecord) {
-    let (Ok((goods, lots)), Ok(state)) = (escrow_contents(ctx, c), order_state(ctx, c)) else {
+fn return_bill(
+    ctx: &mut Ctx<'_>,
+    c: &mut WorksContract,
+    facility: &FacilityRecord,
+    lots: Option<&LotLines>,
+) {
+    let (Some(lots), Ok(goods), Ok(state)) = (lots, escrow_goods(ctx, c), order_state(ctx, c))
+    else {
         return;
     };
     let failed = state == Some(WorkOrderState::Failed);
@@ -3139,11 +3219,17 @@ fn return_bill(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityReco
         return;
     };
     let (by, escrow) = (c.requester, c.escrow());
-    let _ = owe(ctx, c, by, (escrow, to), (goods, lots), Then::Returned);
+    let bundle = (goods, lots.clone());
+    let _ = owe(ctx, c, by, (escrow, to), bundle, Then::Returned);
 }
 
-fn fail_back(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityRecord) {
-    let Ok((goods, lots)) = escrow_contents(ctx, c) else {
+fn fail_back(
+    ctx: &mut Ctx<'_>,
+    c: &mut WorksContract,
+    facility: &FacilityRecord,
+    lots: Option<&LotLines>,
+) {
+    let (Some(lots), Ok(goods)) = (lots, escrow_goods(ctx, c)) else {
         return;
     };
     if goods.is_empty() && lots.is_empty() {
@@ -3155,7 +3241,8 @@ fn fail_back(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityRecord
     match to {
         Some(to) => {
             let (by, escrow) = (c.requester, c.escrow());
-            let _ = owe(ctx, c, by, (escrow, to), (goods, lots), Then::Returned);
+            let bundle = (goods, lots.clone());
+            let _ = owe(ctx, c, by, (escrow, to), bundle, Then::Returned);
         }
         None => put(ctx, c),
     }
@@ -3180,11 +3267,16 @@ fn port_of(w: &World, facility: &FacilityRecord) -> Option<CanonicalId> {
 }
 
 /// A house order's output into the house's stores (the arm collects its own, §4.12).
-fn house_collect(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityRecord) {
+fn house_collect(
+    ctx: &mut Ctx<'_>,
+    c: &mut WorksContract,
+    facility: &FacilityRecord,
+    lots: &LotLines,
+) {
     let Ok(stores) = stores(ctx, facility) else {
         return;
     };
-    let Ok((goods, lots)) = escrow_contents(ctx, c) else {
+    let Ok(goods) = escrow_goods(ctx, c) else {
         return;
     };
     if goods.is_empty() && lots.is_empty() {
@@ -3197,7 +3289,7 @@ fn house_collect(ctx: &mut Ctx<'_>, c: &mut WorksContract, facility: &FacilityRe
         c,
         by,
         (escrow, EndpointRef(stores)),
-        (goods, lots),
+        (goods, lots.clone()),
         Then::Collected,
     );
 }
@@ -3209,6 +3301,7 @@ fn charge_storage(
     c: &mut WorksContract,
     facility: &FacilityRecord,
     payee: Option<AccountId>,
+    lots: &LotLines,
     now: i64,
 ) {
     // A slot-day is the booking fee, pinned at booking (doc 48e, production G24); a house order
@@ -3249,7 +3342,7 @@ fn charge_storage(
                 let Ok(stores) = stores(ctx, facility) else {
                     break;
                 };
-                let Ok((goods, lots)) = escrow_contents(ctx, c) else {
+                let Ok(goods) = escrow_goods(ctx, c) else {
                     break;
                 };
                 ctx.out.info(
@@ -3269,7 +3362,7 @@ fn charge_storage(
                         c,
                         by,
                         (escrow, EndpointRef(stores)),
-                        (goods, lots),
+                        (goods, lots.clone()),
                         Then::Seized,
                     );
                 }
@@ -4038,6 +4131,71 @@ mod tests {
         let good = CanonicalId::new("structural_alloys").expect("an id");
         assert_eq!(crate::port::supply::moving(&ctx, 77, &good), Ok(0));
         assert!(crate::port::supply::moving(&ctx, 10, &good).is_err());
+    }
+
+    /// **The arm's cost**: one fire walks the lots once for all its orders, stops where it has found
+    /// theirs, and does not walk at all for escrows that hold none. One whose count does not read is
+    /// left out, and is not taken for an empty one.
+    #[test]
+    fn a_fire_walks_the_lots_once_for_every_order() {
+        let mut tw = crate::port_feed_wire::test_rig::wired_world();
+        let lots = handles(tw.world()).expect("the families").1.lots;
+        let at = |vault: u64| EndpointRef(VaultId(vault));
+        for (id, vault) in [
+            (1, 1),
+            (2, 1),
+            (3, 10),
+            (4, 1),
+            (5, 11),
+            (6, 10),
+            (7, 1),
+            (8, 1),
+        ] {
+            let lot = Lot::new(
+                LotId(id),
+                at(vault),
+                CanonicalId::new("fittings").expect("an id"),
+                1,
+                mush_inventory::Grade::new(1).expect("a grade"),
+                mush_inventory::Lineage::Origin {
+                    source: mush_economy::ExternalRef {
+                        provider: "test".into(),
+                        kind: "lot".into(),
+                        id: id.to_string().into(),
+                        revision: None,
+                    },
+                },
+                0,
+            )
+            .expect("a lot");
+            crate::port_feed_wire::test_rig::commit(&mut tw, &lots, &LotId(id), lot)
+                .expect("the lot");
+        }
+        let state = tw.engine().action_state();
+        let read = |escrows: &[u64]| {
+            let mut pages = 0;
+            let found = lots_in_each(
+                escrows.iter().map(|vault| at(*vault)),
+                |escrow| match escrow.0.0 {
+                    10 => Ok(2),
+                    11 => Ok(1),
+                    12 => Ok(0),
+                    _ => Err(ModuleActionStateReadError::Unavailable),
+                },
+                |after| {
+                    pages += 1;
+                    Ok(state.scan_family(&lots, after, 2)?)
+                },
+            );
+            let found: Vec<(u64, Vec<u64>)> = found
+                .into_iter()
+                .map(|(at, lots)| (at.0.0, lots.iter().map(|(lot, ..)| lot.0).collect()))
+                .collect();
+            (found, pages)
+        };
+        let all = vec![(10, vec![3, 6]), (11, vec![5]), (12, vec![])];
+        assert_eq!(read(&[10, 11, 12, 13]), (all, 3));
+        assert_eq!(read(&[12, 13]), (vec![(12, vec![])], 0));
     }
 
     #[test]
