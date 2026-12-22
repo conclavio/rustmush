@@ -2313,7 +2313,7 @@ namespace TacSim.UI
                 case "look": return "A look for a vehicle, with starter sprites.";
                 case "component": return "A gun.";
                 case "arena": return "A crossroads ground with a spot to hold.";
-                case "mind": return "A picket's script, its controls and its manifest. They go out by pull request only.";
+                case "mind": return "A picket's script, its controls and its manifest. Publish the manifest last.";
                 case "storefront": return "A shop that sells structural alloys at the first port with rooms. It changes that station, its cast and the trade lane.";
                 default: return string.Empty;
             }
