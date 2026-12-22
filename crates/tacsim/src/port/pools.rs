@@ -921,18 +921,18 @@ fn advance(
                 }
                 return Ok(Advance::Same);
             }
-            let c = crate::port::works::open_contract(ctx.w, id).ok_or("the order closed")?;
+            let c = crate::port::works::open_contract(ctx.w, id)?.ok_or("the order closed")?;
             if c.owed.is_some() || c.order.is_none() {
                 return Ok(Advance::Same);
             }
-            let mut lots_held = crate::port::works::lots_in(ctx, c.escrow());
+            let mut lots_held = crate::port::works::escrow_lots(ctx, c.escrow())?;
             for line in &c.bill {
                 let part = crate::port_tick::is_part(&line.good);
                 let held = if part {
                     u64::try_from(lots_held.iter().filter(|(_, g, _)| *g == line.good).count())
                         .unwrap_or(u64::MAX)
                 } else {
-                    crate::port::works::escrow_units(ctx, &c, &line.good)
+                    crate::port::works::escrow_units(ctx, &c, &line.good)?
                 };
                 if held >= line.units {
                     continue;
@@ -970,10 +970,10 @@ fn advance(
             if let Some(again) = rebook(ctx, spec, order, id) {
                 return Ok(again);
             }
-            let Some(c) = crate::port::works::open_contract(ctx.w, id) else {
+            let Some(c) = crate::port::works::open_contract(ctx.w, id)? else {
                 return Err("the order closed before its collection".to_owned());
             };
-            match crate::port::works::order_state(ctx, &c) {
+            match crate::port::works::order_state(ctx, &c)? {
                 Some(WorkOrderState::Completed { .. }) if c.owed.is_none() => {
                     crate::port::works::commission_as(ctx, id, helm)?;
                     order.phase = Phase::Commissioning;
@@ -1004,7 +1004,7 @@ fn advance(
         Phase::Provisioning => {
             let hull = order.hull.ok_or("no hull")?;
             if let Some(owed) = order.owed.clone() {
-                if crate::port::works::landed(ctx, owed.to) >= owed.act {
+                if crate::port::works::landed(ctx, owed.to)? >= owed.act {
                     order.owed = None;
                     return Ok(Advance::Changed);
                 }
@@ -1114,7 +1114,7 @@ fn rebook(ctx: &Ctx<'_>, spec: &Spec<'_>, order: &mut HouseOrder, id: u64) -> Op
     if open
         && order
             .carry
-            .is_none_or(|old| crate::port::works::open_contract(ctx.w, old).is_none())
+            .is_none_or(|old| matches!(crate::port::works::open_contract(ctx.w, old), Ok(None)))
     {
         order.carry = Some(id);
     }
@@ -1213,17 +1213,17 @@ fn supply_part(
         return Ok(Advance::Changed);
     };
     // Closed: collected into the hull's escrow (or failed, and the next fire books again).
-    let Some(c) = crate::port::works::open_contract(ctx.w, id) else {
+    let Some(c) = crate::port::works::open_contract(ctx.w, id)? else {
         order.part = None;
         return Ok(Advance::Changed);
     };
     if c.owed.is_some() || c.order.is_none() {
         return Ok(Advance::Same);
     }
-    match crate::port::works::order_state(ctx, &c) {
+    match crate::port::works::order_state(ctx, &c)? {
         Some(WorkOrderState::Draft) => {
             for line in &c.bill {
-                let held = crate::port::works::escrow_units(ctx, &c, &line.good);
+                let held = crate::port::works::escrow_units(ctx, &c, &line.good)?;
                 if held < line.units {
                     // Doc 48e, production G10: as the hull order's purchases.
                     let (map, def) = yard_port(ctx.w)?;
@@ -1449,7 +1449,7 @@ fn buy(
         }
         Sink::Hold(vault) => {
             let owed = WorksAct {
-                act: crate::port::works::landed(ctx, vault.0)
+                act: crate::port::works::landed(ctx, vault.0)?
                     .checked_add(1)
                     .ok_or("the hold's ledger is full")?,
                 by: helm,
@@ -1853,25 +1853,31 @@ pub(crate) fn buy_into(
 /// **A bill line's shortfall** (doc 48 unit PL.5): the first line of contract `c`'s bill its
 /// escrow does not yet cover (only `only`'s, when named), with how many more it takes (a part's
 /// lots counted one each).
-#[must_use]
+///
+/// # Errors
+///
+/// The escrow does not read, so nothing is bought: what it holds would be bought twice.
 pub(crate) fn short_line(
     ctx: &Ctx<'_>,
     c: &crate::port::works::WorksContract,
     only: Option<&CanonicalId>,
-) -> Option<(CanonicalId, u64)> {
-    let lots = crate::port::works::lots_in(ctx, c.escrow());
-    c.bill
-        .iter()
-        .filter(|line| only.is_none_or(|good| *good == line.good))
-        .find_map(|line| {
-            let held = if crate::port_tick::is_part(&line.good) {
-                u64::try_from(lots.iter().filter(|(_, g, _)| *g == line.good).count())
-                    .unwrap_or(u64::MAX)
-            } else {
-                crate::port::works::escrow_units(ctx, c, &line.good)
-            };
-            (held < line.units).then(|| (line.good.clone(), line.units - held))
-        })
+) -> Result<Option<(CanonicalId, u64)>, String> {
+    let lots = crate::port::works::escrow_lots(ctx, c.escrow())?;
+    for line in &c.bill {
+        if only.is_some_and(|good| *good != line.good) {
+            continue;
+        }
+        let held = if crate::port_tick::is_part(&line.good) {
+            u64::try_from(lots.iter().filter(|(_, g, _)| *g == line.good).count())
+                .unwrap_or(u64::MAX)
+        } else {
+            crate::port::works::escrow_units(ctx, c, &line.good)?
+        };
+        if held < line.units {
+            return Ok(Some((line.good.clone(), line.units - held)));
+        }
+    }
+    Ok(None)
 }
 
 /// **A bill bought on the board** (doc 48 cut EX.3; Q-48-9, doc 48a A-3; doc 48 unit PL.5): V7's
