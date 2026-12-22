@@ -120,7 +120,10 @@ namespace TacSim.Tests
             foreach (string file in files)
             {
                 string name = Path.GetFileName(file);
-                if (name.Contains("Studio") || name.Contains("Audit")) continue;
+                // The Content Studio edits a draft on this computer, with an Undo, and sends no order. Two of its
+                // screens do not say Studio in their names.
+                if (name.Contains("Studio") || name.Contains("Audit") ||
+                    name == "TacSimQuestNpcView.cs" || name == "TacSimStationLayoutView.cs") continue;
                 foreach (string line in File.ReadLines(file))
                 {
                     var m = field.Match(line);
