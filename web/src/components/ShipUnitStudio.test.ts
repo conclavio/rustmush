@@ -4,7 +4,10 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import type { JsonValue } from "$lib/proto";
+import { CATALOG_DUEL_TARGET_PREFIX } from "$lib/content/combat-duel-sim";
+import type { ContentStudioRpc } from "$lib/content/rpc";
 import type { CatalogData } from "$lib/content/store";
+import { analyzeUnitReleaseGate } from "$lib/content/unit-release-gate";
 import ShipUnitStudio from "./ShipUnitStudio.svelte";
 
 function makeCorvetteDoc(): JsonValue {
@@ -538,7 +541,7 @@ describe("ShipUnitStudio component", () => {
 
     await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
     const envBox = getByTestId("ship-mission-envelope");
-    expect(envBox.textContent).toContain("Grade D (55%)");
+    expect(envBox.textContent).toContain("Grade D (46%)");
     expect(envBox.textContent).toContain("1268.4 km/s");
 
     await fireEvent.click(getByTestId("ship-autosize-mission-btn"));
@@ -550,7 +553,7 @@ describe("ShipUnitStudio component", () => {
     expect(queryByTestId("ship-autosize-mission-btn")).toBeNull();
   });
 
-  it("renders unified ship flight readiness scorecard and heals rail, Ceres thrusters, and tankage in one click", async () => {
+  it("renders unified ship flight readiness scorecard and mends only the figures that the loader refuses", async () => {
     const brokenShip: JsonValue = {
       manifest: { id: "tacsim.pack.broken_hauler", version: 1 },
       entries: {
@@ -590,11 +593,15 @@ describe("ShipUnitStudio component", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     const healedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: healedDoc, onChange, onStatus });
-    expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight Readiness Grade A (100%)");
+    const logistics = (
+      healedDoc as { entries: Record<string, { def: { logistics: Record<string, unknown> } }> }
+    ).entries["tacsim.unit.broken_hauler"]!.def.logistics;
+    expect(logistics).toMatchObject({ berths: 1, drive: { law: { flip: { landing_accel_mg: 20 } } } });
+    expect(logistics.dry_mass_t).toBeGreaterThan(0);
     expect(queryByTestId("ship-heal-flight-btn")).toBeNull();
   });
 
-  it("renders unified Unit Release Gate pill/drawer and heals loadout, survivability, and flight in one click", async () => {
+  it("shows the unit gate as advice, mends what it can, and does not call the unit ready", async () => {
     const brokenTank: JsonValue = {
       manifest: { id: "tacsim.pack.broken_tank", version: 1, requires: [] },
       entries: {
@@ -635,11 +642,11 @@ describe("ShipUnitStudio component", () => {
     });
 
     const pill = getByTestId("unit-release-gate-pill");
-    expect(pill.textContent).toContain("Release Gate");
+    expect(pill.textContent).toContain("Unit advice (");
     await fireEvent.click(pill);
     const drawer = getByTestId("unit-release-gate-drawer");
-    expect(drawer.textContent).toContain("Unit Release Gate:");
-    expect(drawer.textContent).toContain("Blocked");
+    expect(drawer.textContent).toContain("errors found");
+    expect(drawer.textContent).not.toMatch(/Ready for PR|Grade [A-F]/);
 
     await fireEvent.click(getByTestId("unit-heal-full-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -647,8 +654,25 @@ describe("ShipUnitStudio component", () => {
 
     const healedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: healedDoc, onChange, onStatus });
-    expect(getByTestId("unit-release-gate-pill").textContent).toContain("Release Gate A (100%");
+    expect(getByTestId("unit-release-gate-pill").textContent).toContain("1 err");
     expect(queryByTestId("unit-heal-full-btn")).toBeNull();
+  });
+
+  it("says that errors were found only when there are errors", async () => {
+    const tank = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/units/line_tank.json"), "utf8"),
+    ) as { entries: Record<string, { def: Record<string, unknown> }> };
+    // One aspect, no kill condition, and no sight, core or plant: legal, with a low score.
+    const def = Object.values(tank.entries)[0]!.def;
+    def.facets = [{ band: "front", sections: [{ section: "hull", weight: 60 }] }];
+    def.silhouettes = (def.silhouettes as Array<{ band: string }>).filter((s) => s.band === "front");
+    for (const sec of def.sections as Array<Record<string, unknown>>) sec.consequences = [];
+    def.components = (def.components as Array<{ role: { weapon?: string } }>).filter((c) => c.role.weapon);
+    const gate = analyzeUnitReleaseGate(tank as unknown as JsonValue);
+    expect([gate.errorCount, gate.readyForRelease]).toEqual([0, false]);
+    const { getByTestId } = render(ShipUnitStudio, { props: { documentJson: tank as unknown as JsonValue, onChange: vi.fn() } });
+    await fireEvent.click(getByTestId("unit-release-gate-pill"));
+    expect(getByTestId("unit-release-gate-drawer").textContent).toContain("no error found here");
   });
 
   it("renders matchup parity gate & 3-range envelope in Compare tab and auto-tunes unit in 1 click", async () => {
@@ -884,5 +908,67 @@ describe("ShipUnitStudio component", () => {
 
     await fireEvent.click(getByTestId("copy-unit-fleet-matrix-md-btn"));
     expect(getByTestId("unit-fleet-matrix-copy-note").textContent).toMatch(/Fleet Matrix \(\.md\)/);
+  });
+
+  it("hides the ground loadouts on a ship and offers them on a tank", async () => {
+    const onChange = vi.fn();
+    const shipped = (name: string) =>
+      JSON.parse(
+        fs.readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/units", name), "utf8"),
+      ) as JsonValue;
+    const { getByRole, getByTestId, queryByTestId, rerender } = render(ShipUnitStudio, {
+      props: { documentJson: shipped("halcyon.json"), onChange },
+    });
+    await fireEvent.click(getByRole("button", { name: /Hardpoints/i }));
+    expect(queryByTestId("unit-loadout-preset-bar")).toBeNull();
+    await rerender({ documentJson: shipped("line_tank.json"), onChange });
+    expect(getByTestId("unit-loadout-preset-bar")).toBeTruthy();
+  });
+
+  it("asks once for an opponent it cannot read, and shows why", async () => {
+    // Offline, the request is answered at once. A repeat would never end, so the sixth is not answered.
+    const request = vi.fn(() =>
+      request.mock.calls.length > 5
+        ? new Promise(() => {})
+        : Promise.resolve({ status: "error", code: "offline", message: "Not connected." }),
+    );
+    const catalog = {
+      units: ["a", "b"].map((id) => ({
+        pack_id: `tacsim.pack.${id}`,
+        repo_path: `units/${id}.json`,
+        unit_id: `tacsim.unit.${id}`,
+        label: id.toUpperCase(),
+        class: "armour",
+        is_ship: false,
+        total_armor: 500,
+        total_internals: 200,
+        section_count: 3,
+        weapon_count: 1,
+        interior_room_count: 0,
+        dry_mass_t: 40,
+      })),
+    } as unknown as CatalogData;
+    const { getByRole, getByLabelText, findByTestId } = render(ShipUnitStudio, {
+      props: {
+        documentJson: makeCorvetteDoc(),
+        catalog,
+        rpc: { request } as unknown as ContentStudioRpc,
+        onChange: vi.fn(),
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: /Combat Duel/i }));
+    const pick = async (id: string) =>
+      fireEvent.change(getByLabelText("Target Archetype"), {
+        target: { value: `${CATALOG_DUEL_TARGET_PREFIX}tacsim.unit.${id}` },
+      });
+    await pick("a");
+    expect((await findByTestId("opponent-load-error")).textContent).toContain("Not connected.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(request).toHaveBeenCalledTimes(1);
+    await pick("b");
+    await pick("a");
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(request).toHaveBeenCalledTimes(3);
   });
 });

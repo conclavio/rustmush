@@ -2,6 +2,7 @@
 // Crew Provisions Endurance & Payload Ceiling Analyzer, and Immutable Hatch/Berth
 // Mutators for ShipUnitStudio (Content Studio PR 35).
 import type { JsonValue } from "../proto";
+import { PROVISIONS_KG_PER_CREW_DAY, PROVISIONS_L_PER_CREW_DAY } from "./ship-logistics-rail-audit";
 
 export interface ShipAsymmetricHatch {
   fromRoomId: string;
@@ -146,11 +147,10 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
     });
   }
 
-  // Shipped `market/goods.json` provisions ration: 4 kg and 10 L per crew-day.
   const massEnduranceDays =
-    berths > 0 && provisionsMassKg > 0 ? provisionsMassKg / (berths * 4) : null;
+    berths > 0 && provisionsMassKg > 0 ? provisionsMassKg / (berths * PROVISIONS_KG_PER_CREW_DAY) : null;
   const volEnduranceDays =
-    berths > 0 && provisionsVolumeL > 0 ? provisionsVolumeL / (berths * 10) : null;
+    berths > 0 && provisionsVolumeL > 0 ? provisionsVolumeL / (berths * PROVISIONS_L_PER_CREW_DAY) : null;
   const crewEnduranceDays =
     massEnduranceDays !== null
       ? Number(
@@ -200,7 +200,7 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
 
   if (!berthsInSync) {
     findings.push({
-      severity: "warning",
+      severity: "error",
       code: "BERTH_SLOT_MISMATCH",
       message: `logistics.berths (${berths}) differs from interior.berths_slot.maximum_items (${berthsSlotMax}).`,
     });
@@ -237,7 +237,7 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
   }
   if (storeRoomId && !roomById.has(storeRoomId)) {
     findings.push({
-      severity: "warning",
+      severity: "error",
       code: "MISSING_STORE_ROOM",
       message: `Stowage room '${storeRoomId}' does not match any interior room.`,
     });
@@ -376,7 +376,7 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
     if (!e.bidirectional && e.from !== e.to && !directedPairs.has(`${e.to}->${e.from}`)) {
       asymmetricHatches.push({ fromRoomId: e.from, toRoomId: e.to });
       findings.push({
-        severity: "warning",
+        severity: "error",
         code: "ONE_WAY_HATCH",
         message: `One-way bulkhead hatch ${e.from} -> ${e.to} lacks a return exit name.`,
       });

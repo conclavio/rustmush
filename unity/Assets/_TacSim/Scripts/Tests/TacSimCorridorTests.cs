@@ -86,9 +86,6 @@ namespace TacSim.Tests
             Assert.AreEqual(40, blocks[0].WorkedPct);
             Assert.AreEqual("commons", blocks[0].Tenure);
 
-            var cycled = TacSimCorridorArbitrageModel.CycleClaimBlockTenure(doc, "commons_port", "A");
-            Assert.AreEqual("held", cycled["entries"]["commons_port"]["def"]["site"]["blocks"]["A"].Str("tenure"));
-
             // Deterministic tie-breaking by intake & MaxInterdiction parity
             var tieDoc = JsonNode.Parse(@"{
                 ""entries"": {
@@ -178,6 +175,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(16, modal.CorridorView.ActiveTileCount);
 
                 modal.CorridorView.CycleClaimBlock("A");
+                Assert.AreEqual(0, modal.Workspace.Count, "a block waits for its holder");
+                modal.CorridorView.PickClaimHolder("org.ex");
                 Assert.AreEqual("held", modal.ActiveDocument["entries"]["commons_port"]["def"]["site"]["blocks"]["A"].Str("tenure"));
                 Assert.AreEqual(1, modal.Workspace.Count);
 
@@ -207,6 +206,92 @@ namespace TacSim.Tests
             }
 
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        private static JsonNode BlockOf(JsonNode doc, string id) =>
+            doc["entries"]["occator"]["def"]["site"]["blocks"][id];
+
+        /// <summary>53a, B-207: the click obeys the loader's rules for a site block.</summary>
+        [Test]
+        public void CorridorView_AClaimBlockIsHeldByAnOrgAndAPaperKeepsItOpen()
+        {
+            var host = new GameObject("ClaimBlockHost");
+            try
+            {
+                JsonNode doc = JsonNode.Parse(@"{ ""entries"": { ""occator"": { ""kind"": ""port"", ""def"": {
+                    ""orgs"": [{ ""id"": ""pallas"" }, { ""id"": ""coop"" }],
+                    ""site"": { ""name"": ""Occator"", ""tenure"": { ""default"": ""open"" }, ""blocks"": {
+                        ""A"": { ""tenure"": ""held"", ""holder"": ""coop"", ""prospectivity"": 1 },
+                        ""B"": { ""paper"": { ""issuer"": ""pallas"", ""contract"": ""outer"" } } } } } } } }");
+                TacSimCorridorView view = null;
+                int commits = 0;
+                view = new TacSimCorridorView(host.transform, null, (next, _) =>
+                {
+                    commits++;
+                    doc = next;
+                    view.Refresh(doc, "occator", ContentStudioCatalog.Empty());
+                }, _ => { }, () => { });
+                view.Refresh(doc, "occator", ContentStudioCatalog.Empty());
+                view.SetMode(CorridorVisualMode.Claims);
+
+                view.CycleClaimBlock("A");
+                Assert.AreEqual("open", BlockOf(doc, "A").Str("tenure"));
+                Assert.IsFalse(BlockOf(doc, "A").ContainsKey("holder"));
+                Assert.AreEqual(1, BlockOf(doc, "A").Int("prospectivity"));
+
+                view.CycleClaimBlock("B");
+                Assert.AreEqual(1, commits, "a filed paper keeps its block open");
+                Assert.IsTrue(BlockOf(doc, "B").ContainsKey("paper"));
+
+                view.CycleClaimBlock("C");
+                Assert.AreEqual("commons", BlockOf(doc, "C").Str("tenure"));
+                view.CycleClaimBlock("C");
+                Assert.AreEqual(2, commits, "the view asks who holds it");
+                Assert.AreEqual(3, view.ActiveTileCount, "two orgs and Cancel");
+                view.PickClaimHolder(string.Empty);
+                Assert.AreEqual(16, view.ActiveTileCount);
+                Assert.AreEqual("commons", BlockOf(doc, "C").Str("tenure"));
+                view.CycleClaimBlock("C");
+                view.PickClaimHolder("pallas");
+                Assert.AreEqual("held", BlockOf(doc, "C").Str("tenure"));
+                Assert.AreEqual("pallas", BlockOf(doc, "C").Str("holder"));
+                TacSimCorridorArbitrageModel.SetClaimBlockTenure(doc, "occator", "D", "held", null, out string refusal);
+                Assert.IsNotNull(refusal, "no holder, no hold");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+            }
+        }
+
+        /// <summary>53a, B-207: YardDef::check refuses a yard block that the yard's org does not hold.</summary>
+        [Test]
+        public void CorridorView_AYardKeepsTheBlocksThatItWorks()
+        {
+            var host = new GameObject("YardBlockHost");
+            try
+            {
+                JsonNode doc = TacSimEncounterStudioTests.Shipped("lane", "ceres_phobos.json");
+                int commits = 0;
+                var view = new TacSimCorridorView(host.transform, null, (_, __) => commits++, _ => { }, () => { });
+                view.Refresh(doc, "occator_port", ContentStudioCatalog.Empty());
+                view.SetMode(CorridorVisualMode.Claims);
+                view.CycleClaimBlock("F");
+                view.CycleClaimBlock("G");
+                Assert.AreEqual(0, commits);
+                view.CycleClaimBlock("J");
+                Assert.AreEqual(1, commits, "occator holds J, but no yard works it");
+
+                Assert.AreSame(doc, TacSimCorridorArbitrageModel.SetClaimBlockTenure(
+                    doc, "occator_port", "F", "held", "pallas_syndicate", out string refusal));
+                Assert.AreEqual("Block F stays held by occator: its yard works it.", refusal);
+                TacSimCorridorArbitrageModel.SetClaimBlockTenure(doc, "occator_port", "F", "held", "occator", out refusal);
+                Assert.IsNull(refusal);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+            }
         }
 
         [Test]

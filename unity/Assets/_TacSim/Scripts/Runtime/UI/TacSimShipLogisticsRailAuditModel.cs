@@ -64,7 +64,9 @@ namespace TacSim.UI
         public const int MaxOccupantAllowanceKg = 1_000;
         public const double AuMeters = 149_597_870_700.0;
         public const double StandardGMps2 = 9.80665;
-        public const double ProvisionsKgPerCrewDay = 2.0;
+        /// <summary>One crew-day of tacsim.provisions, as crates/tacsim/content/market/goods.json measures it.</summary>
+        public const double ProvisionsKgPerCrewDay = 4.0;
+        public const double ProvisionsLPerCrewDay = 10.0;
 
         private static readonly (string id, string label, int mg)[] GravityBodies =
         {
@@ -162,8 +164,8 @@ namespace TacSim.UI
             rep.PayloadCeilingKg = ceilingKg;
             rep.PayloadHeadroomKg = ceilingKg - floorKg;
 
-            if (berths < 1)
-                AddFinding(rep, "error", "INVALID_BERTH_COUNT", $"logistics.berths ({berths}) must be >= 1.");
+            if (berths < 1 || berths > TacSimUnitDesignerModel.MaxBerths)
+                AddFinding(rep, "error", "INVALID_BERTH_COUNT", $"logistics.berths ({berths}) must be in 1..{TacSimUnitDesignerModel.MaxBerths}.");
             if (occKg < 1 || occKg > MaxOccupantAllowanceKg)
                 AddFinding(rep, "error", "INVALID_OCCUPANT_ALLOWANCE", $"logistics.occupant_allowance_kg ({occKg}) must be in 1..{MaxOccupantAllowanceKg}.");
             if (ceilingKg < floorKg)
@@ -263,10 +265,10 @@ namespace TacSim.UI
 
             int changes = 0;
             int berths = log.Int("berths", 0);
-            if (berths < 1)
+            if (berths < 1 || berths > TacSimUnitDesignerModel.MaxBerths)
             {
-                logObj["berths"] = JsonNode.FromLong(1L);
-                berths = 1;
+                TacSimUnitDesignerModel.SetUnitBerths(def, berths);
+                berths = log.Int("berths", 1);
                 changes++;
             }
             int occ = log.Int("occupant_allowance_kg", 100);
@@ -623,7 +625,8 @@ namespace TacSim.UI
                 {
                     propKey = "propellant";
                     var bayNew = JsonNode.NewObject();
-                    bayNew["accepts"] = JsonNode.FromString("stow.propellant");
+                    bayNew["accepts"] = JsonNode.NewArray();
+                    bayNew["accepts"].Add(JsonNode.FromString("stow.propellant"));
                     var limNew = JsonNode.NewObject();
                     limNew["si.mass_kg"] = JsonNode.FromLong(0L);
                     limNew["si.volume_l"] = JsonNode.FromLong(0L);
@@ -657,7 +660,8 @@ namespace TacSim.UI
                 {
                     provKey = "provisions";
                     var bayNew = JsonNode.NewObject();
-                    bayNew["accepts"] = JsonNode.FromString("stow.provisions");
+                    bayNew["accepts"] = JsonNode.NewArray();
+                    bayNew["accepts"].Add(JsonNode.FromString("stow.provisions"));
                     var limNew = JsonNode.NewObject();
                     limNew["si.mass_kg"] = JsonNode.FromLong(0L);
                     limNew["si.volume_l"] = JsonNode.FromLong(0L);
@@ -671,7 +675,7 @@ namespace TacSim.UI
                 long nextMass = curMass + before.ProvisionsDeficitKg;
                 lim["si.mass_kg"] = JsonNode.FromLong(nextMass);
                 long curVol = Math.Max(0L, bay["limits"].Long("si.volume_l", 0L));
-                long minVol = (long)Math.Round(nextMass * 2.5, MidpointRounding.AwayFromZero);
+                long minVol = (long)Math.Round(nextMass * ProvisionsLPerCrewDay / ProvisionsKgPerCrewDay, MidpointRounding.AwayFromZero);
                 if (curVol < minVol) lim["si.volume_l"] = JsonNode.FromLong(minVol);
                 changed = true;
             }
@@ -704,7 +708,7 @@ namespace TacSim.UI
         }
 
         // =========================================================================
-        // Unified Ship Flight & Logistics Readiness Scorecard & 5-Stage Healer (PR 204)
+        // Unified Ship Flight & Logistics Readiness Scorecard & Healer (PR 204)
         // =========================================================================
 
         public sealed class StudioShipFlightReadinessReport
@@ -732,10 +736,7 @@ namespace TacSim.UI
             public bool Changed;
             public string TargetId = "inner_corridor";
             public int RepairedDryMass;
-            public int SynthesizedDriveLaw;
             public int RepairedRailFields;
-            public int BoostedLandingThrusters;
-            public bool MissionResized;
             public int TotalActions;
             public int ScoreBefore;
             public int ScoreAfter;
@@ -765,13 +766,17 @@ namespace TacSim.UI
             bool dryMassInvalid = hasLogistics && rail.DryMassT <= 0.0;
             bool cannotLandOnCeres = rail.HasFlipDrive && rail.EffectiveLandingMg <= 29;
             bool provisionsUnderCrossing = rail.Findings.Exists(f => f.Code == "PROVISIONS_UNDER_CROSSING");
-            bool missingDriveLaw = hasLogistics && !rail.HasFlipDrive;
+            // A hull with stowage and no drive is a ground vehicle (LogisticsDef::drive in
+            // crates/tacsim/src/definitions/logistics.rs). Only a drive without a law is a fault.
+            var unitDef = FindUnitDef(doc);
+            var drive = unitDef != null ? unitDef["logistics"]["drive"] : JsonNode.Null;
+            bool missingDriveLaw = drive.IsObject && !drive["law"]["flip"].IsObject && !drive["law"]["coast"].IsObject;
 
-            int totalErrors = rail.ErrorCount + (dryMassInvalid ? 1 : 0);
+            // Every error but a missing law has a figure that the heal can put back in bounds.
+            int autoFixableCount = rail.ErrorCount + (dryMassInvalid ? 1 : 0);
+            int totalErrors = autoFixableCount + (missingDriveLaw ? 1 : 0);
             int totalWarnings = rail.WarningCount
-                + (missingDriveLaw ? 1 : 0)
                 + (envelope.HasMissionProfile && !envelope.MeetsTargetMission ? 1 : 0);
-            int autoFixableCount = hasLogistics ? (totalErrors + totalWarnings) : 0;
 
             int readinessScore = 0;
             if (hasLogistics)
@@ -792,11 +797,11 @@ namespace TacSim.UI
 
             string nextAction;
             if (!hasLogistics)
-                nextAction = "Add a logistics block to configure ship mass, stowage, and flip drive.";
+                nextAction = "This unit has no logistics block.";
             else if (dryMassInvalid)
                 nextAction = "Set positive dry_mass_t on ship logistics.";
             else if (missingDriveLaw)
-                nextAction = "Install a flip drive law (accel_mg, exhaust_kms, landing_accel_mg).";
+                nextAction = "Give the drive a law: flip or coast.";
             else if (rail.ErrorCount > 0)
                 nextAction = $"Repair {rail.ErrorCount} logistics rail / drive bound error(s).";
             else if (cannotLandOnCeres)
@@ -805,6 +810,10 @@ namespace TacSim.UI
                 nextAction = $"Expand tankage (+{envelope.PropellantDeficitT:0.#}t) and provisions (+{envelope.ProvisionsDeficitKg} kg) for {envelope.TargetLabel}.";
             else if (provisionsUnderCrossing)
                 nextAction = "Top up provisions locker to cover the Ceres-Phobos crossing duration.";
+            else if (!envelope.HasMissionProfile)
+                nextAction = drive.IsObject
+                    ? "The logistics figures are in bounds. No crossing is planned for a coast drive."
+                    : "The logistics figures are in bounds. This hull has no drive, so there is no crossing to plan.";
             else
                 nextAction = $"Ship clears payload rail, Ceres landing gravity, and {envelope.TargetLabel} endurance with reserve.";
 
@@ -828,6 +837,11 @@ namespace TacSim.UI
             };
         }
 
+        /// <summary>
+        /// Put back in bounds the logistics figures that the loader refuses (Q-53-21): dry mass, berths, occupant
+        /// allowance, payload ceiling and flip drive figures. It adds no drive and changes no legal figure. Sizing
+        /// a hull for a mission is AutoSizeForMission, which the author asks for by name.
+        /// </summary>
         public static StudioShipFlightHealResult HealFlightLogistics(
             JsonNode doc,
             string targetId = "inner_corridor")
@@ -851,10 +865,7 @@ namespace TacSim.UI
 
             var workingDoc = doc.Clone();
             int repairedDryMass = 0;
-            int synthesizedDriveLaw = 0;
             int repairedRailFields = 0;
-            int boostedLandingThrusters = 0;
-            bool missionResized = false;
 
             // Stage 1: Repair non-positive dry_mass_t
             {
@@ -867,31 +878,7 @@ namespace TacSim.UI
                 }
             }
 
-            // Stage 2: Synthesize canonical flip drive law if missing
-            {
-                var def = FindUnitDef(workingDoc);
-                var log = def != null && def["logistics"].IsObject ? def["logistics"] : null;
-                if (log != null)
-                {
-                    bool hasFlip = log["drive"].IsObject && log["drive"]["law"].IsObject && log["drive"]["law"]["flip"].IsObject;
-                    if (!hasFlip)
-                    {
-                        if (!log["drive"].IsObject) log["drive"] = JsonNode.NewObject();
-                        var drive = log["drive"];
-                        if (string.IsNullOrWhiteSpace(drive.Str("class", string.Empty)))
-                            drive["class"] = JsonNode.FromString("coast_hauler");
-                        if (!drive["law"].IsObject) drive["law"] = JsonNode.NewObject();
-                        var flip = JsonNode.NewObject();
-                        flip["accel_mg"] = JsonNode.FromLong(1000L);
-                        flip["exhaust_kms"] = JsonNode.FromLong(26833L);
-                        flip["landing_accel_mg"] = JsonNode.FromLong(50L);
-                        drive["law"]["flip"] = flip;
-                        synthesizedDriveLaw = 1;
-                    }
-                }
-            }
-
-            // Stage 3: Run Repair
+            // Stage 2: Run Repair
             {
                 var repaired = Repair(workingDoc, out int fixedCount);
                 if (fixedCount > 0)
@@ -901,94 +888,13 @@ namespace TacSim.UI
                 }
             }
 
-            // Stage 4: Boost landing_accel_mg above Ceres gravity (> 29 mg -> 50 mg)
-            {
-                var railMid = Analyze(workingDoc);
-                if (railMid.HasFlipDrive && railMid.EffectiveLandingMg <= 29)
-                {
-                    var def = FindUnitDef(workingDoc);
-                    var log = def != null && def["logistics"].IsObject ? def["logistics"] : null;
-                    if (log != null && log["drive"].IsObject && log["drive"]["law"].IsObject && log["drive"]["law"]["flip"].IsObject)
-                    {
-                        log["drive"]["law"]["flip"]["landing_accel_mg"] = JsonNode.FromLong(50L);
-                        boostedLandingThrusters = 1;
-                    }
-                }
-            }
-
-            // Stage 5: Auto-size tankage & provisions for target mission + ensure Ceres-Phobos crossing provisions + sync ceiling
-            {
-                var sizedDoc = AutoSizeForMission(workingDoc, out var sized, profile.Id);
-                if (sized.Resized)
-                {
-                    workingDoc = sizedDoc;
-                    missionResized = true;
-                }
-                var postRail = Analyze(workingDoc);
-                StudioCorridorCrossingEstimate ceresPhobos = null;
-                for (int i = 0; i < postRail.Crossings.Count; i++)
-                    if (postRail.Crossings[i].LegId == "ceres_phobos") { ceresPhobos = postRail.Crossings[i]; break; }
-                if (ceresPhobos != null && postRail.Findings.Exists(f => f.Code == "PROVISIONS_UNDER_CROSSING"))
-                {
-                    var def = FindUnitDef(workingDoc);
-                    var log = def != null && def["logistics"].IsObject ? def["logistics"] : null;
-                    if (log != null)
-                    {
-                        if (!log["stowage"].IsObject) log["stowage"] = JsonNode.NewObject();
-                        var stowObj = log["stowage"].AsObject();
-                        string provKey = null;
-                        foreach (var kv in stowObj)
-                        {
-                            if (kv.Key == "provisions" || BayAcceptsAny(kv.Value, "stow.provisions"))
-                            {
-                                provKey = kv.Key;
-                                break;
-                            }
-                        }
-                        if (provKey == null)
-                        {
-                            provKey = "provisions";
-                            var bayNew = JsonNode.NewObject();
-                            bayNew["accepts"] = JsonNode.FromString("stow.provisions");
-                            var limNew = JsonNode.NewObject();
-                            limNew["si.mass_kg"] = JsonNode.FromLong(0L);
-                            limNew["si.volume_l"] = JsonNode.FromLong(0L);
-                            bayNew["limits"] = limNew;
-                            stowObj[provKey] = bayNew;
-                        }
-                        var bay = stowObj[provKey];
-                        if (!bay["limits"].IsObject) bay["limits"] = JsonNode.NewObject();
-                        var lim = bay["limits"].AsObject();
-                        int berths = Math.Max(1, log.Int("berths", 1));
-                        long reqCrossingKg = Math.Max(100L, (long)Math.Ceiling((ceresPhobos.DurationDays * berths * ProvisionsKgPerCrewDay) / 100.0) * 100L);
-                        long curMassKg = Math.Max(0L, bay["limits"].Long("si.mass_kg", 0L));
-                        if (curMassKg < reqCrossingKg)
-                        {
-                            lim["si.mass_kg"] = JsonNode.FromLong(reqCrossingKg);
-                            long minVol = (long)Math.Round(reqCrossingKg * 2.5, MidpointRounding.AwayFromZero);
-                            if (bay["limits"].Long("si.volume_l", 0L) < minVol)
-                                lim["si.volume_l"] = JsonNode.FromLong(minVol);
-                            long stowageTotal = 0L;
-                            foreach (var kv in stowObj)
-                                if (kv.Value.IsObject && kv.Value["limits"].IsObject)
-                                    stowageTotal += Math.Max(0L, kv.Value["limits"].Long("si.mass_kg", 0L));
-                            int occKg = Math.Max(1, log.Int("occupant_allowance_kg", 100));
-                            long floorKg = stowageTotal + (long)berths * occKg;
-                            if (log.Long("payload_ceiling_kg", 0L) < floorKg)
-                                log["payload_ceiling_kg"] = JsonNode.FromLong(((floorKg + 999L) / 1000L) * 1000L);
-                            missionResized = true;
-                        }
-                    }
-                }
-            }
-
-            int totalActions = repairedDryMass + synthesizedDriveLaw + repairedRailFields + boostedLandingThrusters + (missionResized ? 1 : 0);
+            int totalActions = repairedDryMass + repairedRailFields;
             bool changed = totalActions > 0;
             var outDoc = changed ? workingDoc : doc;
             var after = AnalyzeFlightReadiness(outDoc, profile.Id);
             string summary = changed
-                ? $"Healed ship flight logistics for {profile.Id} ({totalActions} action(s): {repairedDryMass} dry-mass, {synthesizedDriveLaw} drive-law, {repairedRailFields} rail field(s), {boostedLandingThrusters} Ceres thruster boost, {(missionResized ? 1 : 0)} mission resize; {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
-                : $"Ship flight logistics already clear for {profile.Id} ({after.ReadinessScore}% Grade {after.Grade}).";
+                ? $"Healed ship flight logistics for {profile.Id} ({totalActions} action(s): {repairedDryMass} dry-mass, {repairedRailFields} rail field(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                : "No logistics figure here is out of bounds.";
 
             return new StudioShipFlightHealResult
             {
@@ -996,10 +902,7 @@ namespace TacSim.UI
                 Changed = changed,
                 TargetId = profile.Id,
                 RepairedDryMass = repairedDryMass,
-                SynthesizedDriveLaw = synthesizedDriveLaw,
                 RepairedRailFields = repairedRailFields,
-                BoostedLandingThrusters = boostedLandingThrusters,
-                MissionResized = missionResized,
                 TotalActions = totalActions,
                 ScoreBefore = before.ReadinessScore,
                 ScoreAfter = after.ReadinessScore,

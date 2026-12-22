@@ -48,7 +48,7 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
     expect(rep.payloadFloorKg).toBe(180680);
     expect(rep.payloadHeadroomKg).toBe(320);
     expect(rep.clearedBodyCount).toBe(3); // Phobos, Vesta, Ceres
-    expect(rep.provisionsCrewDays).toBe(120);
+    expect(rep.provisionsCrewDays).toBe(60);
     expect(rep.crossings.length).toBe(4);
     expect(rep.errorCount).toBe(0);
     expect(rep.warningCount).toBe(0);
@@ -132,8 +132,8 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
     };
 
     const rep = auditShipLogisticsRail(prospector);
-    // 240 kg / (2 berths * 2 kg/day) = 60 days
-    expect(rep.provisionsCrewDays).toBe(60);
+    // 240 kg / (2 berths * 4 kg/day) = 30 days
+    expect(rep.provisionsCrewDays).toBe(30);
     expect(rep.crossings.length).toBe(4);
     expect(rep.crossings[0]!.withinTank).toBe(true);
     expect(rep.errorCount).toBe(0);
@@ -212,7 +212,7 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
     expect(autoSizeShipForMission(sized.doc, "belt_local").resized).toBe(false);
   });
 
-  it("scores all 6 shipped ship hulls at 100% Grade A and synthesizes missing flip drives in one click", () => {
+  it("scores all 6 shipped ship hulls at 100% and leaves a hull with no drive alone", () => {
     const shippedShips = [
       "dray.json",
       "dray_p.json",
@@ -256,17 +256,66 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
       },
     };
     const before = analyzeShipFlightReadiness(noDriveShip, "inner_corridor");
-    expect(before.missingDriveLaw).toBe(true);
-    expect(before.readyForFlight).toBe(false);
-
+    expect(before.missingDriveLaw).toBe(false);
+    expect(before.totalErrors).toBe(0);
     const heal = healShipFlightLogistics(noDriveShip, "inner_corridor");
-    expect(heal.changed).toBe(true);
-    expect(heal.synthesizedDriveLaw).toBe(1);
-    expect(heal.missionResized).toBe(true);
-    expect(heal.scoreAfter).toBe(100);
-    expect(heal.gradeAfter).toBe("A");
-    expect(analyzeShipFlightReadiness(heal.doc, "inner_corridor").readyForFlight).toBe(true);
-    expect(healShipFlightLogistics(heal.doc, "inner_corridor").changed).toBe(false);
+    expect(heal.changed).toBe(false);
+    expect(heal.doc).toBe(noDriveShip);
+  });
+
+  it("asks for a law on a drive that has none, and accepts a coast drive as it is", () => {
+    const withLaw = (law: JsonValue): JsonValue => ({
+      manifest: { id: "tacsim.pack.coaster", version: 1 },
+      entries: {
+        "tacsim.unit.coaster": {
+          kind: "unit",
+          def: {
+            label: "Coaster",
+            class: "hauler",
+            logistics: {
+              dry_mass_t: 200,
+              berths: 2,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 50000,
+              stowage: {},
+              drive: { class: "coast_hauler", law },
+            },
+          },
+        },
+      },
+    });
+    const lawless = withLaw({});
+    expect(analyzeShipFlightReadiness(lawless, "inner_corridor").missingDriveLaw).toBe(true);
+    expect(healShipFlightLogistics(lawless, "inner_corridor").doc).toBe(lawless);
+    const coast = withLaw({ coast: { transit_days: 40 } });
+    const report = analyzeShipFlightReadiness(coast, "inner_corridor");
+    expect(report.missingDriveLaw).toBe(false);
+    expect(report.totalErrors).toBe(0);
+    expect(healShipFlightLogistics(coast, "inner_corridor").doc).toBe(coast);
+  });
+
+  it("clamps berths to 1..16 and keeps the interior's berth slot in step", () => {
+    const ship = (berths: number): JsonValue => ({
+      manifest: { id: "tacsim.pack.liner", version: 1 },
+      entries: {
+        "tacsim.unit.liner": {
+          kind: "unit",
+          def: {
+            label: "Liner",
+            class: "hauler",
+            logistics: { dry_mass_t: 200, berths, occupant_allowance_kg: 100, payload_ceiling_kg: 50000, stowage: {} },
+            interior: { berths_slot: { room: "bunks", maximum_items: 2 }, rooms: [], exits: [] },
+          },
+        },
+      },
+    });
+    expect(auditShipLogisticsRail(ship(40)).findings.map((f) => f.code)).toContain("INVALID_BERTH_COUNT");
+    const { doc } = repairShipLogisticsRail(ship(40));
+    const def = (doc as { entries: Record<string, { def: Record<string, Record<string, unknown>> }> }).entries[
+      "tacsim.unit.liner"
+    ]!.def;
+    expect(def.logistics!.berths).toBe(16);
+    expect(def.interior!.berths_slot).toEqual({ room: "bunks", maximum_items: 16 });
   });
 
   it("plans multi-leg convoy voyages with en-route refueling, gravity checks, and unrefueled return legs across shipped Dray hull", () => {

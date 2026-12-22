@@ -1,13 +1,16 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeProvingConduct,
+  analyzeRelayConductSuiteReadiness,
   analyzeRelayService,
+  applyStandardConvoy,
   auditProvingConduct,
   auditRelayServiceSla,
-  repairProvingConduct,
+  healRelayConductSuite,
   repairRelayServiceSla,
-  toggleConductRoleCase,
   updateRelayServiceField,
 } from "./relay-conduct-studio";
 
@@ -43,27 +46,17 @@ function makeRelayServiceDoc(): JsonValue {
   };
 }
 
-function makeConductDoc(): JsonValue {
-  return {
-    format: 1,
-    name: "safe_conduct.ground.v1",
-    escort: "tacsim.unit.line_tank",
-    carrier: "tacsim.unit.conduct_carrier",
-    core: "tacsim.core.line",
-    ground: "tacsim.arena.proving_ground",
-    cargo: {
-      compartment: "cargo",
-      limits: { "si.mass_kg": 2000, "si.volume_l": 4000 },
-      commodity: "metals",
-      quantity: 1,
-      grade: 50,
-    },
-    seeds: [2350, 2351],
-    maximum_ms: 120000,
-    cases: ["convoy", "escort_threat", "blocked_route"],
-    escort_cases: ["convoy", "escort_threat"],
-    transit_cases: ["convoy", "blocked_route"],
-  };
+function shipped(rel: string): JsonValue {
+  return JSON.parse(readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content", rel), "utf8")) as JsonValue;
+}
+
+/** `doc` with `value` put at a path of keys. */
+function put(doc: JsonValue, at: string[], value: JsonValue): JsonValue {
+  const next = structuredClone(doc);
+  let node = next as Record<string, JsonValue>;
+  for (const key of at.slice(0, -1)) node = node[key] as Record<string, JsonValue>;
+  node[at[at.length - 1]!] = value;
+  return next;
 }
 
 describe("relay-conduct-studio", () => {
@@ -87,22 +80,65 @@ describe("relay-conduct-studio", () => {
     expect(badRep.warnings.length).toBeGreaterThan(0);
   });
 
-  it("analyzes safe-conduct role coverage matrix and toggles role case assignment", () => {
-    const rep = analyzeProvingConduct(makeConductDoc());
-    expect(rep.escortCount).toBe(2);
-    expect(rep.transitCount).toBe(2);
-    expect(rep.warnings).toHaveLength(0);
-
-    const toggled = toggleConductRoleCase(
-      makeConductDoc(),
-      "escort_cases",
-      "blocked_route",
+  // B-199: `Recipe::validate` takes these fields with one value each.
+  it("knows the conduct fields that the server fixes, and heals each to its value", () => {
+    const conduct = shipped("proving/conduct.json");
+    expect(analyzeProvingConduct(conduct)).toMatchObject({ escortCount: 6, transitCount: 6, warnings: [] });
+    const cases: Array<[at: string[], value: JsonValue, code: string]> = [
+      [["format"], 2, "PINNED_CONDUCT_FIELD"],
+      [["name"], "safe_conduct.other", "PINNED_CONDUCT_FIELD"],
+      [["maximum_ms"], 180000, "PINNED_CONDUCT_FIELD"],
+      [["seeds"], [2350, 2351, 2352, 2353, 2354, 2355], "PINNED_CONDUCT_FIELD"],
+      [["roles"], ["Escort"], "PINNED_CONDUCT_FIELD"],
+      [["cases"], ["convoy"], "PINNED_CONDUCT_FIELD"],
+      [["escort_cases"], [], "PINNED_CONDUCT_FIELD"],
+      [["transit_cases"], ["convoy"], "PINNED_CONDUCT_FIELD"],
+      [["cargo", "quantity"], 0, "INVALID_CARGO_QTY"],
+    ];
+    for (const [at, value, code] of cases) {
+      const broken = put(conduct, at, value);
+      expect(auditProvingConduct(broken).findings.map((f) => f.code), at.join(".")).toEqual([code]);
+      const before = analyzeRelayConductSuiteReadiness(broken, "proving_conduct");
+      expect(before.readyForRelease, at.join(".")).toBe(false);
+      expect(before.autoFixableCount, at.join(".")).toBe(1);
+      expect(healRelayConductSuite(broken, "proving_conduct").doc, at.join(".")).toEqual(conduct);
+    }
+    expect(healRelayConductSuite(put(conduct, ["cargo", "quantity"], 1001), "proving_conduct").doc).toEqual(
+      put(conduct, ["cargo", "quantity"], 1000),
     );
-    const rep2 = analyzeProvingConduct(toggled);
-    expect(rep2.escortCount).toBe(3);
   });
 
-  it("flags and writes back non-positive relay tariffs and invalid proving cargo quantity, grade, and negative seeds", () => {
+  it("leaves the author's units, cargo, governments and schedule alone", () => {
+    const conduct = put(put(shipped("proving/conduct.json"), ["escort"], "tacsim.unit.heavy_mk1"), ["cargo", "accepts"], [
+      "stow.liquid",
+    ]);
+    expect(healRelayConductSuite(conduct, "proving_conduct").doc).toBe(conduct);
+    expect(applyStandardConvoy(conduct)).toEqual(shipped("proving/conduct.json"));
+
+    const relay = shipped("relays/service-v1.json");
+    expect(healRelayConductSuite(relay, "relay_service").doc).toBe(relay);
+    // The server takes a government twice, a slow window and an early deferred class.
+    const kept: Array<[at: string[], value: JsonValue]> = [
+      [["billing", "governments"], [
+        { port: "ghost_port", institution: "a", government: "A" },
+        { port: "ghost_port", institution: "a", government: "A" },
+      ]],
+      [["policy", "window_duration_s"], 60],
+      [["policy", "deferred_min_s"], 30],
+      // Refused, but only the author can write these.
+      [["billing", "governments"], []],
+      [["scandal_title"], " "],
+    ];
+    for (const [at, value] of kept) {
+      const doc = put(relay, at, value);
+      const rep = analyzeRelayConductSuiteReadiness(doc, "relay_service");
+      expect(rep.findings.length, at.join(".")).toBeGreaterThan(0);
+      expect(rep.autoFixableCount, at.join(".")).toBe(0);
+      expect(healRelayConductSuite(doc, "relay_service").doc, at.join(".")).toBe(doc);
+    }
+  });
+
+  it("flags and writes back non-positive relay tariffs", () => {
     const badRelay: JsonValue = {
       policy: {
         bytes_per_unit: 128,
@@ -131,36 +167,6 @@ describe("relay-conduct-studio", () => {
     expect(rAfter.warningCount).toBe(0);
     expect(rAfter.slaScore).toBe(100);
 
-    const badConduct: JsonValue = {
-      format: 1,
-      name: "safe_conduct.edge",
-      escort: "tacsim.unit.line_tank",
-      carrier: "tacsim.unit.conduct_carrier",
-      cargo: {
-        compartment: "cargo",
-        accepts: ["stow.bulk"],
-        limits: { "si.mass_kg": 2000, "si.volume_l": 4000 },
-        commodity: "metals",
-        quantity: 0,
-        grade: 150,
-      },
-      seeds: [-5, 2350],
-      maximum_ms: 120000,
-      cases: ["convoy"],
-      escort_cases: ["convoy"],
-      transit_cases: ["convoy"],
-    };
-    const cAudit = auditProvingConduct(badConduct);
-    expect(cAudit.findings.some((f) => f.code === "INVALID_CARGO_QTY")).toBe(true);
-    expect(cAudit.findings.some((f) => f.code === "INVALID_CARGO_GRADE")).toBe(true);
-    expect(cAudit.findings.some((f) => f.code === "EMPTY_OR_DUP_SEEDS")).toBe(true);
-
-    const cRepaired = repairProvingConduct(badConduct);
-    expect(cRepaired.fixedCount).toBeGreaterThanOrEqual(3);
-    const cAfter = auditProvingConduct(cRepaired.doc);
-    expect(cAfter.errorCount).toBe(0);
-    expect(cAfter.warningCount).toBe(0);
-    expect(cAfter.conductScore).toBe(100);
   });
 
   it("clamps transmission window duration cleanly when window_period_s is under 60s and preserves clean docs", () => {

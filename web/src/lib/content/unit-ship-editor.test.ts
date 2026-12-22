@@ -16,6 +16,11 @@ import {
   updateUnitIdentity,
   updateUnitMobility,
   validateUnitShipModel,
+  ARMOR_DISTRIBUTION_PROFILES,
+  MAX_BERTHS,
+  applyArmorDistributionProfile,
+  scaleUnitArmor,
+  unitClassOf,
 } from "./unit-ship-editor";
 
 function sampleDrayDoc(): JsonValue {
@@ -217,5 +222,60 @@ describe("Ship & Combat Unit Designer model", () => {
     const addRes = addShipInteriorRoom(lineTankDoc, { name: "Bogus Deck" });
     expect(addRes.doc).toBe(lineTankDoc);
     expect(addRes.roomId).toBe("");
+  });
+
+  const shipped = (name: string): JsonValue =>
+    JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, "../../../../crates/tacsim/content/units", name), "utf8"),
+    ) as JsonValue;
+  const defOf = (doc: JsonValue) =>
+    Object.values((doc as { entries: Record<string, { def: Record<string, unknown> }> }).entries)[0]!.def;
+
+  it("reads a legged unit with no class as a walker, by its first mobility mode", () => {
+    expect(unitClassOf({ mobility: { legged: {} } })).toBe("walker");
+    expect(unitClassOf({ mobility: { legged: {}, tracked: {} } })).toBe("armour");
+    expect(unitClassOf({ class: "drone", mobility: { legged: {} } })).toBe("drone");
+    expect(unitClassOf({})).toBe("armour");
+    expect(extractUnitShipModel(shipped("biped_mk1.json"))!.unitClass).toBe("walker");
+  });
+
+  it("keeps the interior's berth slot in step with the berths, within the loader's limit", () => {
+    for (const [asked, got] of [[4, 4], [0, 1], [40, MAX_BERTHS]] as const) {
+      const doc = updateShipLogistics(shipped("dray.json"), { berths: asked });
+      const def = defOf(doc) as { logistics: { berths: number }; interior: { berths_slot: { maximum_items: number } } };
+      expect(def.logistics.berths).toBe(got);
+      expect(def.interior.berths_slot.maximum_items).toBe(got);
+    }
+  });
+
+  it("never takes a facet below the one point that the loader needs", () => {
+    const front = (doc: JsonValue) => extractUnitShipModel(doc)!.sections[0]!.facets[0]!.armor;
+    expect(front(updateSectionArmor(sampleDrayDoc(), "hull", "front", 0))).toBe(1);
+    const shrunk = extractUnitShipModel(scaleUnitArmor(sampleDrayDoc(), 0.001))!;
+    expect(shrunk.sections.flatMap((s) => s.facets.map((f) => f.armor)).every((a) => a >= 1)).toBe(true);
+    for (const profile of ARMOR_DISTRIBUTION_PROFILES) {
+      const thin = JSON.parse(JSON.stringify(sampleDrayDoc())) as JsonValue;
+      const sections = defOf(thin).sections as Array<{ facets: Array<{ armor: number }> }>;
+      for (const f of sections[0]!.facets) f.armor = 1;
+      const facets = extractUnitShipModel(applyArmorDistributionProfile(thin, profile.id))!.sections[0]!.facets;
+      expect(facets.map((f) => f.armor), profile.id).toEqual([1, 1, 1, 1, 1]);
+    }
+    const bare = JSON.parse(JSON.stringify(sampleDrayDoc())) as JsonValue;
+    (defOf(bare).sections as Array<{ facets: Array<{ armor: number }> }>)[0]!.facets[0]!.armor = 0;
+    expect(validateUnitShipModel(extractUnitShipModel(bare)!).map((i) => i.code)).toContain("invalid_facet_armor");
+  });
+
+  it("mounts a thermal sight with the thermal channel the shipped units carry", () => {
+    const sensorOf = (doc: JsonValue) =>
+      (defOf(doc).components as Array<{ role: Record<string, unknown> }>).find(
+        (c) => c.role.sensor === "tacsim.sensor.thermal_mk1",
+      )!.role;
+    const mounted = addUnitComponent(shipped("line_tank.json"), {
+      id: "ir",
+      section: "turret",
+      roleKind: "sensor",
+      refId: "tacsim.sensor.thermal_mk1",
+    });
+    expect(sensorOf(mounted).thermal).toEqual(sensorOf(shipped("line_tank_thermal.json")).thermal);
   });
 });
