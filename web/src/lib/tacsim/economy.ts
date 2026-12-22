@@ -4749,6 +4749,11 @@ export function foldBayLines(current: readonly string[], rawLine: string): strin
   return null;
 }
 
+/** The server calls a sound section or component `intact`. */
+export function isSoundCondition(condition: string): boolean {
+  return condition === "intact" || condition === "nominal";
+}
+
 /**
  * Wave J + Wave NW: Parses verbatim `+bay` output from `crates/tacsim/src/port/bay_work/command.rs`.
  */
@@ -5036,8 +5041,8 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
 
   // The refit's own test reads sections, parts and repairs. The condition word says what the hull can do.
   rep.hasDamage =
-    rep.sections.some((s) => s.current < s.max || (s.condition !== "nominal" && s.condition !== "intact")) ||
-    rep.components.some((c) => c.condition !== "nominal" && c.condition !== "intact") ||
+    rep.sections.some((s) => s.current < s.max || !isSoundCondition(s.condition)) ||
+    rep.components.some((c) => !isSoundCondition(c.condition)) ||
     rep.quotedJobs.some((j) => j.kind !== "rearm" && j.kind !== "recharge");
   rep.hasShortAmmo =
     rep.components.some((c) => c.ammoCurrent !== null && c.ammoMax !== null && c.ammoCurrent < c.ammoMax) ||

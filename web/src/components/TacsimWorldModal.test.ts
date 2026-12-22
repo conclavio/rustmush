@@ -222,6 +222,29 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(screen.getByLabelText("terminal output").textContent).toContain("Only the party's leader may do that.");
   });
 
+  it("B-131: the answers to the desk's own queries stay out of the strip, and it shows its last line", async () => {
+    const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(640);
+    const { app, socket } = makeConnectedApp();
+    app.tacsim.openModal("world");
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const say = async (text: string, seq: number) => {
+      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, seq);
+      await tick();
+    };
+    await say("Factions:", 90);
+    await say("  Martian Republic  (3 known members)", 91);
+    await say("  Concordat  (1 known member) — you are a member", 92);
+    await say("Martian Republic: Neutral (+0).", 93);
+    expect(app.tacsim.modalLog).toEqual([]);
+    await say("Only the party's leader may do that.", 94);
+    const strip = screen.getByLabelText("terminal output");
+    expect(strip.textContent).toBe("Only the party's leader may do that.");
+    strip.scrollTop = 0;
+    await say("Operation 7 is closed.", 95);
+    expect(strip.scrollTop).toBe(640);
+    height.mockRestore();
+  });
+
   it("B-129: Accept on an operation haul shows the preview first and takes the job on the second press", async () => {
     const { app, socket } = makeConnectedApp();
     const onCmd = vi.fn();

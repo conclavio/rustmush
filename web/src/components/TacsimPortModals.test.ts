@@ -1437,6 +1437,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("distinguishes [RECOVER RIG FIRST] vs [ORE HOLD READY] and ready turn-in inside Step 6 Rig Bay", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -1592,6 +1593,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("guards Step 6 post-mine Sailing Plan with [RECOVER RIG FIRST] until ore is stowed, then shows [ORE HOLD READY]", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -1755,6 +1757,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("suppresses premature [QUEST READY] and shows crimson [RECOVER RIG FIRST] across Exchange, Jobs, Works, and Co-op modals until mined ore is stowed", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -1953,6 +1956,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("guards NPC Talk modal against premature Step 6 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_markers: [
@@ -7964,6 +7968,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       "  hull           damaged   42/100",
       "      laser_mount  broken",
       "      torpedo_bay  nominal   2/6 rounds",
+      "      drive        intact",
       "  armor hull                           120.00cr  2h30",
       "  replace laser_mount                  600.00cr  4h00",
       "    the part                           320.00cr  from the workshop's stores",
@@ -7985,6 +7990,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(bayPanel.textContent).toContain("Berth floor: 210.00cr");
     expect(bayPanel.textContent).toContain("Bale after: 450 kg alloys · 600 kg fittings");
     expect(bayPanel.textContent).toContain("Part in stores: 320.00cr");
+    // B-034: the server calls a sound component intact.
+    expect([...bayPanel.querySelectorAll(".bay-comp-chip")].map((c) => c.classList.contains("warn"))).toEqual([true, true, false]);
 
     // 1. Selective work order via quoted job checkboxes
     const jobsBox = screen.getByLabelText("bay quoted jobs");

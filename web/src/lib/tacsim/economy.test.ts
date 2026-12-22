@@ -1176,11 +1176,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     }
     await tick();
 
-    // Header + all 24 IC weeks survive inside both marketHistoryLines (clients:G5) and modalLog!
+    // Header + all 24 IC weeks survive inside marketHistoryLines (clients:G5). The desk asked for them,
+    // so the strip of answers leaves them out.
     const parsedHistory = parseMarketHistoryLines(app.tacsim.marketHistoryLines);
     expect(parsedHistory.goodLabel).toBe("Volatiles");
     expect(parsedHistory.rowsNewestFirst).toHaveLength(24);
-    expect(parseMarketHistoryLines(app.tacsim.modalLog).rowsNewestFirst).toHaveLength(24);
+    expect(app.tacsim.modalLog).toEqual([]);
     expect(screen.getByText(/101\.00 – 124\.00/)).toBeTruthy();
 
     // 2. C-21, H-42 & G6: Switch to Jobs & Crew tab & verify Crew Terms, disabled empty haul, Survey preview+confirm, and Escort `#99`

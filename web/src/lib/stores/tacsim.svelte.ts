@@ -792,7 +792,6 @@ export class TacsimPortStore {
   /** The look last saved here or on the server. `selfAvatar` may show an edit on top of it. */
   #savedAvatar: AvatarProfile = loadLocalAvatar();
   #avatarEdited = false;
-  #avatarSent = false;
 
   constructor(hooks: TacsimTransportHooks) {
     this.#hooks = hooks;
@@ -1024,7 +1023,6 @@ export class TacsimPortStore {
     this.#savedAvatar = loadLocalAvatar(charId);
     this.selfAvatar = this.#savedAvatar;
     this.#avatarEdited = false;
-    this.#avatarSent = false;
   }
 
   /**
@@ -1931,7 +1929,7 @@ export class TacsimPortStore {
         this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind, isKill };
       }
     }
-    if (this.activeModal !== null && trimmed.length > 0) {
+    if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
       this.#pushModalLine(trimmed);
     }
     return { consumedBySilentQuery };
@@ -2951,7 +2949,6 @@ export class TacsimPortStore {
     const wire = encodeAvatarSpec(clean);
     this.#savedAvatar = clean;
     this.discardAvatarEdits();
-    this.#avatarSent = true;
     this.avatarSyncedWire = wire;
     saveLocalAvatar(clean, this.#hooks.selfCharacterId());
     this.#hooks.sendCommand(`+avatar/set ${wire}`);
@@ -2963,15 +2960,6 @@ export class TacsimPortStore {
     this.avatarSyncedWire = null;
     clearLocalAvatar(this.#hooks.selfCharacterId());
     this.#hooks.sendCommand("+avatar/reset");
-  }
-
-  /** The server holds no look for this character: the one saved here stays, and goes to the server once. */
-  #sendSavedAvatar(): void {
-    const wire = encodeAvatarSpec(this.#savedAvatar);
-    if (this.#avatarSent || this.fieldAndRigs.friendlyFireVoidPending) return;
-    if (wire === encodeAvatarSpec(createDefaultAvatar("trooper_f"))) return;
-    this.#avatarSent = true;
-    this.#hooks.sendCommand(`+avatar/set ${wire}`);
   }
 
   observeAvatarPanel(raw: unknown): void {
@@ -2994,9 +2982,9 @@ export class TacsimPortStore {
       const parsed = parseAvatarSpec(obj["self_avatar"]);
       if (parsed) adoptOwn(parsed);
     } else if ("self_avatar" in obj && obj["self_avatar"] === null) {
-      // `null` says only that no look is stored; a reset arrives in `updates` (`avatar.rs`).
-      this.avatarSyncedWire = null;
-      this.#sendSavedAvatar();
+      // Every look saved here also went to the server, so none there means a reset, perhaps on
+      // another device.
+      adoptOwn(null);
     }
 
     const avatarsObj = asObj(obj["avatars"]);

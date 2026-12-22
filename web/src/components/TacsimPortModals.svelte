@@ -375,6 +375,7 @@
     rankProcurementReadyRecipes,
     parseActiveContractsLines,
     parseActiveRosterLines,
+    isSoundCondition,
     parseBayLines,
     parseCoopStatementLines,
     parseCoreLines,
@@ -2910,6 +2911,15 @@
       ? trade.simulator.slots
       : app.tacsim.ambient.simSlots,
   );
+
+  /** Keeps the newest line of the answers in view. */
+  function keepEnd(strip: HTMLElement, _lines: readonly string[]): { update: () => void } {
+    const update = (): void => {
+      strip.scrollTop = strip.scrollHeight;
+    };
+    update();
+    return { update };
+  }
 </script>
 
 <svelte:window onkeydown={onWindowKeyDown} />
@@ -2917,7 +2927,7 @@
 <!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
 {#snippet serverLines()}
   {#if app.tacsim.modalLog.length > 0}
-    <div class="modal-log" aria-label="terminal output">
+    <div class="modal-log" aria-label="terminal output" use:keepEnd={app.tacsim.modalLog}>
       {#each app.tacsim.modalLog as ln, idx (idx)}
         <div>{ln}</div>
       {/each}
@@ -13697,7 +13707,7 @@
                   <div class="bay-comp-list">
                     {#each parsedBayReport.components as comp (`${comp.section ?? "hull"}-${comp.name}`)}
                       {@const compStripCmd = buildBayStripCommand(bayTarget, comp.name)}
-                      <div class="bay-comp-chip" class:warn={comp.condition !== "nominal" || (comp.ammoPct !== null && comp.ammoPct < 100)}>
+                      <div class="bay-comp-chip" class:warn={!isSoundCondition(comp.condition) || (comp.ammoPct !== null && comp.ammoPct < 100)}>
                         <strong>{comp.name}</strong>
                         <span class="muted">{comp.condition}</span>
                         {#if comp.ammoCurrent !== null && comp.ammoMax !== null}
