@@ -315,7 +315,7 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("3762s");
   });
 
-  it("renders campaign escalation curve diagnostics and auto-tunes inverted director gates to Grade A", async () => {
+  it("renders campaign escalation curve diagnostics and auto-tunes the director curve after the author accepts", async () => {
     let raiderDoc: JsonValue = {
       schema: 5,
       raiders: [
@@ -385,6 +385,7 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(curveBefore.textContent).toContain("DUPLICATE_DIRECTOR_GATE");
 
     await fireEvent.click(screen.getByRole("button", { name: "Auto-Tune Director Curve" }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     await rerender({
       documentJson: raiderDoc,
       catalog: emptyCatalog(),
@@ -399,14 +400,14 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(curveAfter.textContent).not.toContain("INVERTED_THREAT_GATE");
   });
 
-  it("renders unified Encounter Suite Readiness bar and heals proving scenarios to 100% Grade A in one click", async () => {
+  it("renders the Encounter Suite Readiness bar and offers no suite heal", async () => {
     let scDoc: JsonValue = {
       format: 2,
       ground: "",
       scenarios: [{ name: "duel", mode: "skirmish", red: [[100, 97]], blue: [[100, 97]] }],
     };
 
-    const { rerender } = render(CatalogStudio, {
+    render(CatalogStudio, {
       props: {
         documentJson: scDoc,
         catalog: emptyCatalog(),
@@ -420,18 +421,6 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(barBefore.textContent).toContain("Grade F (8%)");
     expect(barBefore.textContent).toContain("Modes 1/2");
 
-    await fireEvent.click(screen.getByTestId("encounter-suite-heal-btn"));
-    await rerender({
-      documentJson: scDoc,
-      catalog: emptyCatalog(),
-      onChange: (next: JsonValue) => {
-        scDoc = next;
-      },
-    });
-
-    const barAfter = screen.getByTestId("encounter-suite-readiness-bar");
-    expect(barAfter.textContent).toContain("Grade A (100%)");
-    expect(barAfter.textContent).toContain("Modes 2/2");
     expect(screen.queryByTestId("encounter-suite-heal-btn")).toBeNull();
   });
 

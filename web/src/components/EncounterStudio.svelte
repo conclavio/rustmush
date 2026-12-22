@@ -31,7 +31,6 @@
     duplicateProvingScenario,
     duplicateRaiderParty,
     evaluateRaiderPartyBudget,
-    healEncounterSuite,
     type EncounterSuiteKind,
     mutateRaiderUnits,
     mutateScenarioSpawn,
@@ -45,6 +44,7 @@
     updateRaiderParty,
     updateScenarioSpawnCell,
   } from "$lib/content/encounter-studio";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -149,32 +149,6 @@
     }
     portfolioCopyNote = "Generated Encounter Matrix (.md)";
   }
-
-  function handleHealEncounterSuite(): void {
-    if (suiteKind === "unknown") return;
-    const healed = healEncounterSuite(documentJson, suiteKind, catalog);
-    if (healed.changed) onChange(healed.doc);
-  }
-
-  function handleRepairRaiders(): void {
-    const res = repairRaidersEncounter(documentJson);
-    if (res.fixedCount > 0) onChange(res.doc);
-  }
-
-  function handleAutoTuneRaiderCurve(): void {
-    const res = autoTuneRaiderEscalation(documentJson, catalog);
-    if (res.tunedPartyCount > 0) onChange(res.doc);
-  }
-
-  function handleRepairScenarios(): void {
-    const res = repairProvingScenarios(documentJson);
-    if (res.fixedCount > 0) onChange(res.doc);
-  }
-
-  function handleAlignPicket(): void {
-    const res = alignPicketInterceptVector(documentJson);
-    if (res.fixedCount > 0) onChange(res.doc);
-  }
 </script>
 
 <div class="enc-studio">
@@ -197,16 +171,6 @@
             · {suiteReadiness.picketEngagementVerdict}
           {/if}
         </span>
-        {#if suiteReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="fix-btn"
-            data-testid="encounter-suite-heal-btn"
-            onclick={handleHealEncounterSuite}
-          >
-            Heal Encounter Suite ({suiteReadiness.autoFixableCount})
-          </button>
-        {/if}
       </div>
     </div>
   {/if}
@@ -323,9 +287,13 @@
             {raiderCampaignCurve.waveCount} waves ({raiderCampaignCurve.minBudgetScore}–{raiderCampaignCurve.maxBudgetScore}) ·
             Max Step {raiderCampaignCurve.maxStepRatio}x
           </span>
-          <button type="button" class="fix-btn" onclick={handleAutoTuneRaiderCurve}>
+          <HealButton
+            doc={documentJson}
+            heal={() => autoTuneRaiderEscalation(documentJson, catalog).doc}
+            onAccept={onChange}
+          >
             Auto-Tune Director Curve
-          </button>
+          </HealButton>
         </div>
         <div class="pill-row">
           {#each raiderCampaignCurve.orderedWaves as w, wIdx (w.id)}
@@ -352,9 +320,13 @@
             ({raidersAudit.errorCount} errors, {raidersAudit.warningCount} warnings)
           </span>
           {#if raidersAudit.findings.length > 0}
-            <button type="button" class="fix-btn" onclick={handleRepairRaiders}>
+            <HealButton
+              doc={documentJson}
+              heal={() => repairRaidersEncounter(documentJson).doc}
+              onAccept={onChange}
+            >
               Normalize Raider Party Bounds
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#if raidersAudit.findings.length > 0}
@@ -707,9 +679,13 @@
             ({scenariosAudit.errorCount} errors, {scenariosAudit.warningCount} warnings)
           </span>
           {#if scenariosAudit.findings.length > 0}
-            <button type="button" class="fix-btn" onclick={handleRepairScenarios}>
+            <HealButton
+              doc={documentJson}
+              heal={() => repairProvingScenarios(documentJson).doc}
+              onAccept={onChange}
+            >
               Mirror &amp; Clamp Scenario Spawns
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#if scenariosAudit.findings.length > 0}
@@ -984,9 +960,13 @@
             ({picketAudit.errorCount} errors, {picketAudit.warningCount} warnings)
           </span>
           {#if picketAudit.findings.some((f) => f.code === "DIVERGING_INTERCEPT_VECTOR" || f.code === "WIDE_MISS_CPA" || f.code === "INVALID_DOCTRINE_SHA256")}
-            <button type="button" class="fix-btn" onclick={handleAlignPicket}>
+            <HealButton
+              doc={documentJson}
+              heal={() => alignPicketInterceptVector(documentJson).doc}
+              onAccept={onChange}
+            >
               Align Raider Intercept Vector
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#if picketAudit.findings.length > 0}

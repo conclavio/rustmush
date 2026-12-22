@@ -2020,7 +2020,8 @@ export function analyzeRaiderCampaignCurve(
       if (w.threatBudgetScore < prev.threatBudgetScore) {
         invertedGateCount += 1;
         findings.push({
-          severity: "error",
+          // The server takes any order of threat. This is a matter of pacing.
+          severity: "warning",
           code: "INVERTED_THREAT_GATE",
           partyId: w.id,
           message: `Wave "${w.id}" (budget ${w.threatBudgetScore}) unlocks after stronger wave "${prev.id}" (budget ${prev.threatBudgetScore}).`,
@@ -2040,9 +2041,8 @@ export function analyzeRaiderCampaignCurve(
     }
   }
 
-  const errorCount = invertedGateCount;
-  const warningCount = spikeCount + cooldownWarningCount + duplicateGateCount;
-  const campaignCurveScore = Math.max(0, 100 - errorCount * 22 - warningCount * 10);
+  const lesserCount = spikeCount + cooldownWarningCount + duplicateGateCount;
+  const campaignCurveScore = Math.max(0, 100 - invertedGateCount * 22 - lesserCount * 10);
   const curveGrade: "A" | "B" | "C" | "D" =
     campaignCurveScore >= 90
       ? "A"
@@ -2136,7 +2136,7 @@ export function autoTuneRaiderEscalation(
 }
 
 // =========================================================================
-// Unified Encounter Suite Readiness Scorecard & 1-Click 3-Mode Healer
+// Unified Encounter Suite Readiness Scorecard
 // (`field/raiders.json`, `proving/scenarios.json`, `space/picket_cast.json`)
 // (PR 209 / Engine #91)
 // =========================================================================
@@ -2178,18 +2178,6 @@ export interface EncounterSuiteReadinessReport {
   grade: EncounterSuiteReadinessGrade;
   readyForRelease: boolean;
   findings: EncounterSuiteReadinessFinding[];
-}
-
-export interface EncounterSuiteHealResult {
-  doc: JsonValue;
-  changed: boolean;
-  repairedSchemaFields: number;
-  tunedCampaignParties: number;
-  synthesizedItems: number;
-  alignedVectorsAndDigests: number;
-  totalActions: number;
-  beforeReadiness: EncounterSuiteReadinessReport;
-  afterReadiness: EncounterSuiteReadinessReport;
 }
 
 const CANONICAL_PROVING_MODES = ["skirmish", "hold"] as const;
@@ -2390,254 +2378,6 @@ export function analyzeEncounterSuiteReadiness(
     grade,
     readyForRelease,
     findings,
-  };
-}
-
-/**
- * 1-Click 3-Mode Encounter Suite Healer across `raiders_table`, `proving_scenarios`,
- * and `picket_cast`: repairs schema/cross-pack issues, synthesizes missing waves/modes/actors,
- * auto-tunes raider campaign escalation gates, and aligns picket intercept vectors & digests.
- */
-export function healEncounterSuite(
-  doc: JsonValue,
-  suiteKind: EncounterSuiteKind,
-  catalog: CatalogData | null = null,
-  doctrineSources?: Readonly<Record<string, string>>,
-): EncounterSuiteHealResult {
-  const beforeReadiness = analyzeEncounterSuiteReadiness(doc, suiteKind, catalog, doctrineSources);
-  if (beforeReadiness.autoFixableCount === 0 || suiteKind === "unknown") {
-    return {
-      doc: JSON.parse(JSON.stringify(doc)) as JsonValue,
-      changed: false,
-      repairedSchemaFields: 0,
-      tunedCampaignParties: 0,
-      synthesizedItems: 0,
-      alignedVectorsAndDigests: 0,
-      totalActions: 0,
-      beforeReadiness,
-      afterReadiness: beforeReadiness,
-    };
-  }
-
-  let workingDoc: JsonValue = isRecord(doc)
-    ? (JSON.parse(JSON.stringify(doc)) as JsonValue)
-    : ({} as JsonValue);
-  let repairedSchemaFields = 0;
-  let tunedCampaignParties = 0;
-  let synthesizedItems = 0;
-  let alignedVectorsAndDigests = 0;
-
-  const knownPortIds = new Set((catalog?.ports ?? []).map((p) => p.id));
-  const knownUnits = catalog?.units ?? [];
-  const knownUnitIds = new Set(knownUnits.map((u) => u.unit_id));
-  const defaultPortId = catalog?.ports?.[0]?.id || "ahuna_port";
-  const defaultGroundUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.line_tank")
-      ? "tacsim.unit.line_tank"
-      : (knownUnits.find((u) => !u.is_ship)?.unit_id ?? knownUnits[0]!.unit_id);
-  const defaultHeavyUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.heavy_mk1")
-      ? "tacsim.unit.heavy_mk1"
-      : defaultGroundUnit;
-  const defaultCarrierUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.dray")
-      ? "tacsim.unit.dray"
-      : (knownUnits.find((u) => u.is_ship)?.unit_id ?? knownUnits[0]!.unit_id);
-  const defaultCorvetteUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.corvette")
-      ? "tacsim.unit.corvette"
-      : defaultCarrierUnit;
-  const defaultRaiderShipUnit =
-    knownUnitIds.size === 0 || knownUnitIds.has("tacsim.unit.raider_heavy")
-      ? "tacsim.unit.raider_heavy"
-      : defaultCorvetteUnit;
-
-  if (suiteKind === "raiders_table") {
-    const root = workingDoc as Record<string, unknown>;
-    if (!Array.isArray(root.raiders)) root.raiders = [];
-    if ((root.raiders as unknown[]).length === 0) {
-      const added = addRaiderWaveFromPreset(workingDoc, "scout_probe", catalog);
-      workingDoc = added.doc;
-      synthesizedItems++;
-    }
-
-    const rRoot = workingDoc as Record<string, unknown>;
-    const raiders = rRoot.raiders as Array<Record<string, unknown>>;
-    for (let i = 0; i < raiders.length; i++) {
-      const party = raiders[i];
-      if (!isRecord(party)) continue;
-      const site = typeof party.site === "string" ? party.site.trim() : "";
-      if (!site || (knownPortIds.size > 0 && !knownPortIds.has(site))) {
-        party.site = defaultPortId;
-        repairedSchemaFields++;
-      }
-      const carrier = isRecord(party.carrier) ? party.carrier : {};
-      party.carrier = carrier;
-      const cUnit = typeof carrier.unit === "string" ? carrier.unit.trim() : "";
-      if (!cUnit || (knownUnitIds.size > 0 && !knownUnitIds.has(cUnit))) {
-        carrier.unit = defaultCarrierUnit;
-        repairedSchemaFields++;
-      }
-      if (!Array.isArray(party.units)) party.units = [];
-      const units = party.units as Array<Record<string, unknown>>;
-      if (units.length === 0) {
-        units.push({ unit: defaultGroundUnit, name: "Raider One", heading_mdeg: 90000 });
-        repairedSchemaFields++;
-      } else if (units.length > 22) {
-        party.units = units.slice(0, 22);
-        repairedSchemaFields++;
-      }
-      for (const u of party.units as Array<Record<string, unknown>>) {
-        if (!isRecord(u)) continue;
-        const uid = typeof u.unit === "string" ? u.unit.trim() : "";
-        if (!uid || (knownUnitIds.size > 0 && !knownUnitIds.has(uid))) {
-          u.unit = defaultGroundUnit;
-          repairedSchemaFields++;
-        }
-      }
-    }
-
-    const repRes = repairRaidersEncounter(workingDoc);
-    if (repRes.fixedCount > 0) {
-      workingDoc = repRes.doc;
-      repairedSchemaFields += repRes.fixedCount;
-    }
-
-    const curve = analyzeRaiderCampaignCurve(workingDoc, catalog);
-    if (curve.invertedGateCount > 0 || curve.cooldownWarningCount > 0 || curve.duplicateGateCount > 0) {
-      const tuned = autoTuneRaiderEscalation(workingDoc, catalog);
-      if (tuned.tunedPartyCount > 0) {
-        workingDoc = tuned.doc;
-        tunedCampaignParties += tuned.tunedPartyCount;
-      }
-    }
-  } else if (suiteKind === "proving_scenarios") {
-    const root = workingDoc as Record<string, unknown>;
-    if (!Array.isArray(root.scenarios)) root.scenarios = [];
-    if (!isRecord(root.chassis)) {
-      root.chassis = {
-        I: defaultGroundUnit,
-        II: defaultGroundUnit,
-        III: defaultHeavyUnit,
-      };
-      repairedSchemaFields++;
-    } else if (knownUnitIds.size > 0) {
-      const ch = root.chassis as Record<string, unknown>;
-      for (const tier of ["I", "II", "III"] as const) {
-        const uid = typeof ch[tier] === "string" ? ch[tier].trim() : "";
-        if (uid && !knownUnitIds.has(uid)) {
-          ch[tier] = tier === "III" ? defaultHeavyUnit : defaultGroundUnit;
-          repairedSchemaFields++;
-        }
-      }
-    }
-
-    const repRes = repairProvingScenarios(workingDoc);
-    if (repRes.fixedCount > 0) {
-      workingDoc = repRes.doc;
-      repairedSchemaFields += repRes.fixedCount;
-    }
-
-    const midRep = analyzeProvingScenarios(workingDoc);
-    if (midRep.scenarios.length === 0) {
-      workingDoc = addProvingScenarioFromPreset(workingDoc, "line_abreast").doc;
-      workingDoc = addProvingScenarioFromPreset(workingDoc, "ridge_hold").doc;
-      synthesizedItems += 2;
-    } else {
-      const hasSkirmish = midRep.scenarios.some((s) => s.mode === "skirmish");
-      const hasHold = midRep.scenarios.some((s) => s.mode === "hold");
-      if (!hasSkirmish) {
-        workingDoc = addProvingScenarioFromPreset(workingDoc, "line_abreast").doc;
-        synthesizedItems++;
-      }
-      if (!hasHold) {
-        workingDoc = addProvingScenarioFromPreset(workingDoc, "ridge_hold").doc;
-        synthesizedItems++;
-      }
-    }
-  } else if (suiteKind === "picket_cast") {
-    const root = workingDoc as Record<string, unknown>;
-    if (!isRecord(root.corvette)) {
-      root.corvette = {
-        commander: "Customs Picket Commander",
-        organization: "Republic Customs",
-        hull_name: "Republic Customs Corvette",
-        unit: defaultCorvetteUnit,
-        overlay: defaultCorvetteUnit,
-        doctrine: "kirkwood_picket",
-        doctrine_sha256: "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e",
-        pos_m: [-6000, 400, 0],
-        vel_mmps: [13800, 0, 0],
-      };
-      synthesizedItems++;
-    }
-    if (!isRecord(root.raider)) {
-      root.raider = {
-        commander: "Kaelen Vane",
-        organization: "Kirkwood Corsairs",
-        hull_name: "Belt Raider",
-        unit: defaultRaiderShipUnit,
-        overlay: defaultRaiderShipUnit,
-        doctrine: "belt_raider",
-        doctrine_sha256: "47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4",
-        pos_m: [120000, 0, 0],
-        vel_mmps: [-20000, 0, 0],
-      };
-      synthesizedItems++;
-    }
-    if (!isRecord(root.drone)) {
-      root.drone = {
-        doctrine: "drone_mining",
-        doctrine_sha256: "f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04",
-      };
-      synthesizedItems++;
-    }
-
-    if (knownUnitIds.size > 0) {
-      for (const key of ["corvette", "raider", "interdictor"] as const) {
-        const actor = root[key];
-        if (!isRecord(actor)) continue;
-        const uid = typeof actor.unit === "string" ? actor.unit.trim() : "";
-        if (!uid || !knownUnitIds.has(uid)) {
-          actor.unit = key === "raider" ? defaultRaiderShipUnit : defaultCorvetteUnit;
-          repairedSchemaFields++;
-        }
-      }
-    }
-
-    // Only align vectors/digests if an intercept or digest issue actually exists
-    const midAudit = auditPicketCast(workingDoc, catalog, doctrineSources);
-    const needsAlign = midAudit.findings.some(
-      (f) =>
-        f.code === "DIVERGING_INTERCEPT_VECTOR" ||
-        f.code === "WIDE_MISS_CPA" ||
-        f.code === "STALE_DOCTRINE_SHA256" ||
-        (f.code === "INVALID_DOCTRINE_SHA256" &&
-          isPicketDigestAutoFixable(workingDoc, f.subject, doctrineSources)),
-    );
-    if (needsAlign) {
-      const aligned = alignPicketInterceptVector(workingDoc, doctrineSources);
-      if (aligned.fixedCount > 0) {
-        workingDoc = aligned.doc;
-        alignedVectorsAndDigests += aligned.fixedCount;
-      }
-    }
-  }
-
-  const afterReadiness = analyzeEncounterSuiteReadiness(workingDoc, suiteKind, catalog, doctrineSources);
-  const totalActions =
-    repairedSchemaFields + tunedCampaignParties + synthesizedItems + alignedVectorsAndDigests;
-
-  return {
-    doc: workingDoc,
-    changed: totalActions > 0,
-    repairedSchemaFields,
-    tunedCampaignParties,
-    synthesizedItems,
-    alignedVectorsAndDigests,
-    totalActions,
-    beforeReadiness,
-    afterReadiness,
   };
 }
 

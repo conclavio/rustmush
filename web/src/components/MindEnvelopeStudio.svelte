@@ -16,13 +16,13 @@
     duplicateEnvelopePreset,
     formatEnvelopeValue,
     generateEnvelopePosturePreset,
-    healMindSuite,
     removeEnvelopePreset,
     repairDoctrineManifest,
     updateEnvelopePresetValue,
     updateEnvelopeWidgetField,
     type MindDoctrineBundleInput,
   } from "../lib/content/mind-envelope-studio";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -126,19 +126,6 @@
       <span class="pill">
         {suiteReadiness.itemCount} control(s) · {suiteReadiness.presetCount} preset(s) · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
       </span>
-      {#if suiteReadiness.autoFixableCount > 0}
-        <button
-          type="button"
-          class="fix-btn"
-          data-testid="mind-suite-heal-btn"
-          onclick={() => {
-            const res = healMindSuite(documentJson, "mind_envelope");
-            if (res.changed) onChange(res.doc);
-          }}
-        >
-          Heal Mind Suite ({suiteReadiness.autoFixableCount})
-        </button>
-      {/if}
     </div>
     <div class="env-summary" data-testid="mind-fleet-matrix-bar">
       <span class="pill">{fleetMatrix.summary}</span>
@@ -166,16 +153,13 @@
         Envelope Integrity: <strong>{envelope.score}%</strong>
       </span>
       {#if envelope.findings.length > 0}
-        <button
-          type="button"
-          class="fix-btn"
-          onclick={() => {
-            const { updated, fixedCount } = clampAndSyncEnvelopePresets(documentJson);
-            if (fixedCount > 0) onChange(updated);
-          }}
+        <HealButton
+          doc={documentJson}
+          heal={() => clampAndSyncEnvelopePresets(documentJson).updated}
+          onAccept={onChange}
         >
           Clamp &amp; Sync Presets
-        </button>
+        </HealButton>
       {/if}
       <button
         type="button"
@@ -482,19 +466,6 @@
       <span class="pill">
         {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
       </span>
-      {#if suiteReadiness.autoFixableCount > 0}
-        <button
-          type="button"
-          class="fix-btn"
-          data-testid="mind-suite-heal-btn"
-          onclick={() => {
-            const res = healMindSuite(documentJson, "mind_manifest");
-            if (res.changed) onChange(res.doc);
-          }}
-        >
-          Heal Mind Suite ({suiteReadiness.autoFixableCount})
-        </button>
-      {/if}
     </div>
     <div class="env-summary">
       <span class="pill accent">Class {manifest.declaredClass}</span>
@@ -509,16 +480,13 @@
         <span class="pill">Source: <strong>{manifest.sourceBytes} B</strong></span>
       {/if}
       {#if manifest.warnings.length > 0}
-        <button
-          type="button"
-          class="fix-btn"
-          onclick={() => {
-            const { updated, fixedCount } = repairDoctrineManifest(documentJson);
-            if (fixedCount > 0) onChange(updated);
-          }}
+        <HealButton
+          doc={documentJson}
+          heal={() => repairDoctrineManifest(documentJson).updated}
+          onAccept={onChange}
         >
           Normalize Doctrine
-        </button>
+        </HealButton>
       {/if}
     </div>
     <div class="env-summary" data-testid="mind-fleet-matrix-bar">
@@ -738,7 +706,6 @@
     background: #3d2c12;
     color: #f0b72f;
   }
-  .fix-btn,
   .toggle-btn,
   .mini-btn {
     border-radius: 4px;
@@ -748,11 +715,6 @@
     border: 1px solid #30363d;
     background: #21262d;
     color: #c9d1d9;
-  }
-  .fix-btn {
-    background: #238636;
-    border-color: #2ea043;
-    color: #ffffff;
   }
   .findings-box {
     display: flex;

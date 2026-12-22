@@ -63,10 +63,10 @@
   import {
     analyzeRelayCoverageReadiness,
     auditRelayCoverage,
-    healRelayNetworkCoverage,
     syncRelayStationCoverage,
   } from "$lib/content/relay-coverage-audit";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import HealButton from "./HealButton.svelte";
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
   import OuterBodiesStudio from "./OuterBodiesStudio.svelte";
   import StorefrontEconomicsPanel from "./StorefrontEconomicsPanel.svelte";
@@ -1911,36 +1911,16 @@
                   Station Relay Coverage Parity: {coverageAudit.coverageScore}% · {coverageAudit.totalCoverageRefs} room refs ({coverageAudit.auditedStationCount} audited station{coverageAudit.auditedStationCount === 1 ? "" : "s"}, {coverageAudit.uncoveredRoomCount} dead-zone{coverageAudit.uncoveredRoomCount === 1 ? "" : "s"}, {coverageAudit.orphanRefCount} orphan)
                 </strong>
                 <div class="btn-row">
-                  {#if coverageReadiness.needsHealing}
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      data-testid="relay-heal-coverage-btn"
-                      onclick={() => {
-                        const res = healRelayNetworkCoverage(
-                          activeEntry.def,
-                          catalog?.stations ?? [],
-                        );
-                        if (res.healed) commitDef(res.def as Record<string, unknown>);
-                      }}
-                    >
-                      Heal Relay Coverage
-                    </button>
-                  {/if}
                   {#if coverageAudit.findings.length > 0}
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      onclick={() => {
-                        const { def: synced, fixedCount } = syncRelayStationCoverage(
-                          activeEntry.def,
-                          catalog?.stations ?? [],
-                        );
-                        if (fixedCount > 0) commitDef(synced as Record<string, unknown>);
-                      }}
+                    <HealButton
+                      doc={activeEntry.def as JsonValue}
+                      heal={() =>
+                        syncRelayStationCoverage(activeEntry.def, catalog?.stations ?? [])
+                          .def as JsonValue}
+                      onAccept={(def) => commitDef(def as Record<string, unknown>)}
                     >
                       Sync Station Relay Coverage
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
               </div>

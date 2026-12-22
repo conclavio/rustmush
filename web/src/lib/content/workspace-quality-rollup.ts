@@ -42,39 +42,32 @@ import {
 } from "./quest-integrity-audit";
 import {
   analyzeLookVisualReadiness,
-  healLookVisualQuality,
 } from "./look-silhouette-audit";
 import {
   analyzeSpaceFitPackReadiness,
   auditCatalogSpaceOrdnanceSuite,
-  healSpaceFitPack,
   isSpaceFitPackDoc,
   isSpaceMountPackDoc,
 } from "./space-fit-audit";
 import {
   analyzeGovernedHardwarePackReadiness,
   auditCatalogRelayHardwareEcosystem,
-  healGovernedHardwarePack,
   isRelayHardwareEcosystemPackDoc,
 } from "./hardware-relay-studio";
 import {
   analyzeMiningToolReadiness,
   analyzeResourceTableReadiness,
   auditCatalogFieldOpsSuite,
-  healMiningTool,
-  healResourceTable,
   isFieldOpsSuitePackDoc,
 } from "./resource-tool-audit";
 import {
   analyzeEncounterSuiteReadiness,
   auditEncounterCatalogMatrix,
   detectEncounterSuiteKind,
-  healEncounterSuite,
 } from "./encounter-studio";
 import {
   analyzeMindSuiteReadiness,
   auditMindDoctrineFleetMatrix,
-  healMindSuite,
   type MindDoctrineBundleInput,
 } from "./mind-envelope-studio";
 import {
@@ -82,7 +75,6 @@ import {
 } from "./corridor-network-audit";
 import {
   analyzeGoodsCatalogReadiness,
-  healGoodsCatalogFull,
 } from "./goods-catalog-audit";
 import {
   analyzeIndustryPackReadiness,
@@ -98,21 +90,17 @@ import {
 } from "./charter-contract-audit";
 import {
   analyzeRelayConductSuiteReadiness,
-  healRelayConductSuite,
 } from "./relay-conduct-studio";
 import {
   analyzeArenaReadiness,
   benchmarkArenaSuite,
-  healArenaFull,
 } from "./arena-route-audit";
 import {
   analyzeOuterBodiesReadiness,
-  healOuterBodiesPack,
 } from "./outer-bodies-studio";
 import {
   analyzeGroundWeaponPackReadiness,
   auditCatalogWeaponArsenal,
-  healGroundWeaponPack,
   isGroundWeaponPackDoc,
 } from "./ground-weapon-audit";
 import {
@@ -139,8 +127,6 @@ import {
 import {
   analyzeCabTemplatesReadiness,
   analyzeWorkshopTariffReadiness,
-  healCabTemplatesFull,
-  healWorkshopTariffCompliance,
 } from "./workshop-cab-audit";
 import {
   analyzeCastPackReleaseGate,
@@ -153,7 +139,6 @@ import {
 import {
   analyzeRelayCoverageReadiness,
   extractRelayNetworkEntry,
-  healRelayNetworkPack,
 } from "./relay-coverage-audit";
 
 export type WorkspaceQualityGrade = "A" | "B" | "C" | "D" | "F";
@@ -475,11 +460,14 @@ function stagedCatalog(
   };
 }
 
-/** The domains whose own healer changes only what the loader refuses, or a pin that is out of date. */
-const LOADER_HEAL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQualityDomain>([
+/**
+ * The domains that Heal All mends: those whose own healer changes only what the loader refuses, or a
+ * pin that is out of date. The healers of `ground_weapon` and `space_fit` stay out while they swap a
+ * round or a mount that only a staged pack defines.
+ */
+const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQualityDomain>([
+  "unit",
   "quest",
-  "space_fit",
-  "ground_weapon",
   "space_mount",
   "sensor_ew",
   "ballistics_power",
@@ -491,10 +479,9 @@ function evaluateSingleWorkspaceFile(
   catalog: CatalogData | null,
 ): WorkspaceFileQualityRow {
   const row = auditSingleWorkspaceFile(file, catalog);
-  // The other healers also mend matters of taste, so Heal All runs them only on a pack with an error.
-  if (row.errorCount === 0 && !LOADER_HEAL_DOMAINS.has(row.domain)) row.autoFixableCount = 0;
-  // A station's healer writes prose, and Heal All writes none.
-  if (row.domain === "station") row.autoFixableCount = 0;
+  if (!HEAL_ALL_DOMAINS.has(row.domain)) row.autoFixableCount = 0;
+  // The unit healer also mends matters of taste, so Heal All runs it only on a pack with an error.
+  if (row.domain === "unit" && row.errorCount === 0) row.autoFixableCount = 0;
   return row;
 }
 
@@ -557,7 +544,8 @@ function auditSingleWorkspaceFile(
         autoFixableCount: autoFix,
         nextAction: r.needsHealing
           ? "Heal the quest fields that the server refuses"
-          : "Nothing to change",
+          : (r.audit.findings.find((f) => f.severity === "error") ?? r.audit.findings[0])?.message ??
+            "Nothing to change",
       };
     }
     case "look": {
@@ -704,7 +692,9 @@ function auditSingleWorkspaceFile(
         errorCount: r.networkErrorCount,
         warningCount: warnCount,
         autoFixableCount: 0,
-        nextAction: warnCount > 0 ? "Look at the one-way legs, supplies and hub capital" : "Nothing to change",
+        nextAction:
+          r.firstNetworkError ||
+          (warnCount > 0 ? "Look at the one-way legs, supplies and hub capital" : "Nothing to change"),
       };
     }
     case "goods": {
@@ -1022,7 +1012,7 @@ function auditSingleWorkspaceFile(
         warningCount: r.audit.warningCount,
         autoFixableCount: autoFix,
         nextAction: r.needsHealing
-          ? "Repair relay host anchors, orphan refs, duplicates, and station coverage"
+          ? "Look at the relay host anchors, orphan refs, duplicates, and station coverage"
           : "Relay network station coverage passed",
       };
     }
@@ -1060,63 +1050,8 @@ function healSingleWorkspaceFile(
       const r = healQuestPackIntegrity(file.currentDoc, catalog, file.id);
       return { doc: r.doc, healed: r.healed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
-    case "look": {
-      const r = healLookVisualQuality(file.currentDoc, catalog?.models ?? []);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "space_fit": {
-      const r = healSpaceFitPack(file.currentDoc, units);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "governed_hardware": {
-      const r = healGovernedHardwarePack(file.currentDoc, goods);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "resource_table": {
-      const r = healResourceTable(file.currentDoc, goods);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "mining_tool": {
-      const r = healMiningTool(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "raiders_table":
-    case "proving_scenarios":
-    case "picket_cast": {
-      const r = healEncounterSuite(file.currentDoc, domain, catalog);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "mind_envelope":
-    case "mind_manifest": {
-      const r = healMindSuite(file.currentDoc, domain);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "goods": {
-      const r = healGoodsCatalogFull(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
     case "hull_layup": {
       const r = healHullLayupFleetPack(file.currentDoc, units, goods);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "relay_service": {
-      const r = healRelayConductSuite(file.currentDoc, "relay_service", catalog);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "proving_conduct": {
-      const r = healRelayConductSuite(file.currentDoc, "proving_conduct", catalog);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "arena": {
-      const r = healArenaFull(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "outer_bodies": {
-      const r = healOuterBodiesPack(file.currentDoc);
-      return { doc: r.doc, healed: r.totalChanges > 0, actionsCount: r.totalChanges };
-    }
-    case "ground_weapon": {
-      const r = healGroundWeaponPack(file.currentDoc);
       return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
     }
     case "space_mount": {
@@ -1130,22 +1065,6 @@ function healSingleWorkspaceFile(
     case "ballistics_power": {
       const r = healBallisticsPowerPack(file.currentDoc);
       return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
-    }
-    case "workshop_tariff": {
-      const r = healWorkshopTariffCompliance(file.currentDoc);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "cab_templates": {
-      const r = healCabTemplatesFull(file.currentDoc, units);
-      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
-    }
-    case "relay_network": {
-      const r = healRelayNetworkPack(file.currentDoc, catalog?.stations ?? []);
-      return {
-        doc: r.doc,
-        healed: r.result.healed && r.result.totalFixes > 0,
-        actionsCount: r.result.totalFixes,
-      };
     }
     default:
       return { doc: file.currentDoc, healed: false, actionsCount: 0 };
@@ -1301,8 +1220,8 @@ export function healWorkspaceStagedPacks(
     if (
       !beforeRow ||
       !beforeRow.supported ||
-      (beforeRow.autoFixableCount === 0 &&
-        (beforeRow.readyForRelease || !LOADER_HEAL_DOMAINS.has(beforeRow.domain)))
+      !HEAL_ALL_DOMAINS.has(beforeRow.domain) ||
+      (beforeRow.autoFixableCount === 0 && (beforeRow.readyForRelease || beforeRow.domain === "unit"))
     ) {
       nextInputs.push(f);
       continue;

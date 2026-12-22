@@ -9,8 +9,6 @@ import {
   analyzeCastTokenAndLoreBudget,
   auditCastPack,
   auditCatalogCastCoverage,
-  healCastPackFull,
-  healCastPackHygieneAndBudget,
   syncAllPackCommands,
 } from "./cast-pack-audit";
 
@@ -274,8 +272,6 @@ describe("cast-pack-audit", () => {
       expect(report.errorCount, file).toBe(0);
       const npcs = extractNpcModels(doc);
       expect(syncAllPackCommands(doc, npcs).updated, file).toBe(doc);
-      expect(healCastPackFull(doc, null, 0).doc, file).toBe(doc);
-      expect(healCastPackHygieneAndBudget(doc, npcs, [], null, 0).doc, file).toBe(doc);
     }
   });
 

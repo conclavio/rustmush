@@ -9206,7 +9206,7 @@
           "message": "Cast entry 'npc.trope_broker' is missing interface command ref(s): +coop."
         }
       ],
-      "summary": "Cast Dialogue QA Grade F 34% (1/3 clean · avg grounding 56% · 3e/2w)"
+      "summary": "Cast dialogue advice score 34% (1/3 clean · avg grounding 56% · 3e/2w)"
     },
     "expectedHeal1": {
       "changed": true,
@@ -9272,7 +9272,7 @@
           }
         ],
         "findings": [],
-        "summary": "Cast Dialogue QA Grade A 100% (3/3 clean · avg grounding 100% · 0e/0w)"
+        "summary": "Cast dialogue advice score 100% (3/3 clean · avg grounding 100% · 0e/0w)"
       },
       "summary": "Auto-grounded cast dialogue (8 action(s): Grade F 34% -> Grade A 100%)."
     },

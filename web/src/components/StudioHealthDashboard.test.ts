@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/svelte";
+import type { JsonValue } from "$lib/proto";
 import IntegrityAuditPanel from "./IntegrityAuditPanel.svelte";
 import { emptyCatalog, type CatalogData } from "$lib/content/store";
 
@@ -175,16 +176,23 @@ describe("IntegrityAuditPanel Executive Health Dashboard (PR 50)", () => {
   });
 
   it("renders Live Workspace Command Center and shows its fixes before it applies them (PR 226)", async () => {
-    const brokenTariff = {
-      version: 99,
-      tariff: { cost_per_structural_point_repair: 0, min_multiplier_permille: 2500, max_multiplier_permille: 500 },
+    const quest = (prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.a", title: "A", introduction: "B", completion: "C", destination: "ceres", prerequisite, checkpoints: [] },
+    });
+    const brokenQuests = {
+      manifest: { id: "tacsim.quests.pair", version: 1, kind: "campaign_seed", requires: [] },
+      entries: {
+        "quest.one": quest("open"),
+        "quest.two": quest({ completed: { quest: "quest.one" } }),
+      },
     };
     const staged = [
       {
-        id: "tacsim.market.workshop_tariff",
-        repoPath: "market/workshop_tariff.json",
+        id: "tacsim.quests.pair",
+        repoPath: "quests/pair.json",
         baselineDoc: null,
-        currentDoc: brokenTariff,
+        currentDoc: brokenQuests,
         checked: true,
         digest: "r1",
         refusals: [],
@@ -215,7 +223,7 @@ describe("IntegrityAuditPanel Executive Health Dashboard (PR 50)", () => {
     expect(onApplyWorkspaceFixes).toHaveBeenCalledTimes(1);
     const [updates, summary] = onApplyWorkspaceFixes.mock.calls[0]!;
     expect(updates).toHaveLength(1);
-    expect(updates[0].id).toBe("tacsim.market.workshop_tariff");
+    expect(updates[0].id).toBe("tacsim.quests.pair");
     expect(summary).toContain("Command Center fixed 1 file(s)");
   });
 

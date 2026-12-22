@@ -867,8 +867,7 @@ export function autoBalanceArenaFairness(
 }
 
 // =========================================================================
-// Unified Arena Geometry, Route & Match Fairness Readiness Scorecard
-// & 1-Click 4-Stage Full Arena Healer (PR 211 / Engine #93)
+// Unified Arena Geometry, Route & Match Fairness Readiness Scorecard (PR 211 / Engine #93)
 // =========================================================================
 
 export type ArenaReadinessGrade = "A" | "B" | "C" | "D" | "F";
@@ -902,32 +901,12 @@ export interface ArenaReadinessReport {
   findings: ArenaReadinessFinding[];
 }
 
-export interface ArenaFullHealResult {
-  doc: JsonValue;
-  changed: boolean;
-  synthesizedAnchors: number;
-  connectedOffRoadSpots: number;
-  healedGraphAndSpawns: number;
-  balancedFairnessFixes: number;
-  totalActions: number;
-  beforeReadiness: ArenaReadinessReport;
-  afterReadiness: ArenaReadinessReport;
-}
-
 function arenaReadinessGrade(score: number): ArenaReadinessGrade {
   if (score >= 90) return "A";
   if (score >= 75) return "B";
   if (score >= 60) return "C";
   if (score >= 40) return "D";
   return "F";
-}
-
-function slugifySpurId(name: string): string {
-  const cleaned = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return cleaned ? `spur_${cleaned}` : "spur_spot";
 }
 
 /**
@@ -1060,235 +1039,6 @@ export function analyzeArenaReadiness(doc: JsonValue | null): ArenaReadinessRepo
     grade,
     readyForRelease,
     findings,
-  };
-}
-
-/**
- * 1-Click 4-Stage Full Arena Healer:
- * 1) Synthesizes missing structural anchors (entry zones, key spots, waypoint spine, spawns, dangling mode spots)
- * 2) Connects off-road key spots (> 250m from nearest waypoint) via new spur nodes & road edges
- * 3) Repairs waypoint graph edges/components, spawn zones/collisions/headings, and Hold bounds
- * 4) Auto-balances entry zone footprints, mirrored Red->Blue spawns, and contestable Hold windows
- */
-export function healArenaFull(doc: JsonValue): ArenaFullHealResult {
-  const beforeReadiness = analyzeArenaReadiness(doc);
-  if (!beforeReadiness.isArenaPack || beforeReadiness.autoFixableCount === 0) {
-    return {
-      doc: JSON.parse(JSON.stringify(doc)) as JsonValue,
-      changed: false,
-      synthesizedAnchors: 0,
-      connectedOffRoadSpots: 0,
-      healedGraphAndSpawns: 0,
-      balancedFairnessFixes: 0,
-      totalActions: 0,
-      beforeReadiness,
-      afterReadiness: beforeReadiness,
-    };
-  }
-
-  let workingDoc: JsonValue = JSON.parse(JSON.stringify(doc)) as JsonValue;
-  let synthesizedAnchors = 0;
-  let connectedOffRoadSpots = 0;
-  let healedGraphAndSpawns = 0;
-  let balancedFairnessFixes = 0;
-
-  const getArenaDef = (d: JsonValue): { arena: ArenaModel; def: Record<string, unknown> } | null => {
-    const a = parseArenaPack(d);
-    if (!a) return null;
-    const entries = (d as Record<string, unknown>).entries as
-      | Record<string, Record<string, unknown>>
-      | undefined;
-    const def = entries?.[a.entryId]?.def as Record<string, unknown> | undefined;
-    if (!def) return null;
-    return { arena: a, def };
-  };
-
-  // Stage 1: Structural anchors
-  {
-    const ctx = getArenaDef(workingDoc);
-    if (ctx) {
-      const { arena, def } = ctx;
-      const depth = Math.min(15, Math.max(4, Math.floor(arena.cols / 16)));
-      if (!Array.isArray(def.entry_zones)) def.entry_zones = [];
-      const zones = def.entry_zones as Array<Record<string, unknown>>;
-      if (!zones.some((z) => String(z.team ?? "") === "red")) {
-        zones.push({ team: "red", x0: 0, y0: 0, x1: depth, y1: arena.rows - 1 });
-        synthesizedAnchors++;
-      }
-      if (!zones.some((z) => String(z.team ?? "") === "blue")) {
-        zones.push({
-          team: "blue",
-          x0: Math.max(0, arena.cols - 1 - depth),
-          y0: 0,
-          x1: arena.cols - 1,
-          y1: arena.rows - 1,
-        });
-        synthesizedAnchors++;
-      }
-
-      if (!Array.isArray(def.key_spots)) def.key_spots = [];
-      const spots = def.key_spots as Array<Record<string, unknown>>;
-      if (spots.length === 0) {
-        spots.push({
-          name: "The Crossroads",
-          x: Math.floor(arena.cols / 2),
-          y: Math.floor(arena.rows / 2),
-        });
-        synthesizedAnchors++;
-      }
-
-      if (!def.waypoints || typeof def.waypoints !== "object" || Array.isArray(def.waypoints)) {
-        def.waypoints = { nodes: [], edges: [] };
-      }
-      const wp = def.waypoints as Record<string, unknown>;
-      if (!Array.isArray(wp.nodes)) wp.nodes = [];
-      if (!Array.isArray(wp.edges)) wp.edges = [];
-      const wpNodes = wp.nodes as Array<Record<string, unknown>>;
-      const wpEdges = wp.edges as Array<[string, string]>;
-      if (wpNodes.length === 0) {
-        const midX = Math.floor(arena.cols / 2);
-        const midY = Math.floor(arena.rows / 2);
-        const redX = Math.min(arena.cols - 1, Math.max(1, Math.floor(depth / 2)));
-        const blueX = Math.max(0, arena.cols - 1 - redX);
-        wpNodes.push(
-          { id: "muster_red", x: redX, y: midY },
-          { id: "xroads", x: midX, y: midY },
-          { id: "muster_blue", x: blueX, y: midY },
-        );
-        wpEdges.push(["muster_red", "xroads"], ["xroads", "muster_blue"]);
-        synthesizedAnchors++;
-      }
-
-      const validSpotNames = new Set(spots.map((s) => String(s.name ?? "")));
-      const firstSpotName = String(spots[0]?.name ?? "The Crossroads");
-      if (Array.isArray(def.modes)) {
-        for (const mRaw of def.modes) {
-          if (!mRaw || typeof mRaw !== "object" || Array.isArray(mRaw)) continue;
-          const m = mRaw as Record<string, unknown>;
-          if (!validSpotNames.has(String(m.spot ?? ""))) {
-            m.spot = firstSpotName;
-            synthesizedAnchors++;
-          }
-        }
-      }
-
-      if (!Array.isArray(def.tanks)) def.tanks = [];
-      const tanks = def.tanks as Array<Record<string, unknown>>;
-      if (tanks.length > MAX_ARENA_UNITS) {
-        const half = Math.floor(MAX_ARENA_UNITS / 2);
-        const reds = tanks.filter((t) => String(t.team ?? "") === "red").slice(0, half);
-        const blues = tanks.filter((t) => String(t.team ?? "") === "blue").slice(0, MAX_ARENA_UNITS - reds.length);
-        def.tanks = [...reds, ...blues];
-        synthesizedAnchors++;
-      } else if (tanks.length === 0) {
-        const redZ = zones.find((z) => String(z.team ?? "") === "red");
-        const rx = redZ
-          ? Math.floor((Number(redZ.x0 ?? 0) + Number(redZ.x1 ?? depth)) / 2)
-          : Math.floor(depth / 2);
-        const midY = Math.floor(arena.rows / 2);
-        const bx = Math.max(0, arena.cols - 1 - rx);
-        tanks.push(
-          { id: "red_1", name: "Red Tank 1", team: "red", x: rx, y: midY, heading_mdeg: 90_000, unit: "tacsim.unit.line_tank" },
-          { id: "red_2", name: "Red Tank 2", team: "red", x: rx, y: Math.max(0, midY - 2), heading_mdeg: 90_000, unit: "tacsim.unit.line_tank" },
-          { id: "blue_1", name: "Blue Tank 1", team: "blue", x: bx, y: midY, heading_mdeg: 270_000, unit: "tacsim.unit.line_tank" },
-          { id: "blue_2", name: "Blue Tank 2", team: "blue", x: bx, y: Math.max(0, midY - 2), heading_mdeg: 270_000, unit: "tacsim.unit.line_tank" },
-        );
-        synthesizedAnchors++;
-      } else {
-        const reds = tanks.filter((t) => String(t.team ?? "") === "red");
-        const blues = tanks.filter((t) => String(t.team ?? "") === "blue");
-        if (reds.length === 0 && blues.length > 0) {
-          for (let i = 0; i < blues.length; i++) {
-            const b = blues[i]!;
-            const bx = Number(b.x ?? 0);
-            const by = Number(b.y ?? 0);
-            const bHdg = Number(b.heading_mdeg ?? 270_000);
-            tanks.push({
-              id: `red_${i + 1}`,
-              name: `Red Tank ${i + 1}`,
-              team: "red",
-              x: Math.max(0, Math.min(arena.cols - 1, arena.cols - 1 - bx)),
-              y: by,
-              heading_mdeg: (360_000 - (bHdg % 360_000)) % 360_000,
-              unit: String(b.unit ?? "tacsim.unit.line_tank"),
-            });
-          }
-          synthesizedAnchors++;
-        }
-      }
-    }
-  }
-
-  // Stage 2: Connect off-road key spots (> 250m from nearest road waypoint) via spur waypoints
-  {
-    const ctx = getArenaDef(workingDoc);
-    if (ctx) {
-      const { arena, def } = ctx;
-      const wp = (def.waypoints ?? { nodes: [], edges: [] }) as Record<string, unknown>;
-      const rawNodes = Array.isArray(wp.nodes) ? (wp.nodes as Array<Record<string, unknown>>) : [];
-      const rawEdges = Array.isArray(wp.edges) ? (wp.edges as Array<[string, string]>) : [];
-      const liveNodes: ArenaWaypointNode[] = arena.waypointNodes.map((n) => ({ ...n }));
-      const usedIds = new Set(liveNodes.map((n) => n.id));
-
-      for (const spot of arena.keySpots) {
-        const hit = nearestNode(liveNodes, spot, arena.cellCm);
-        if (hit && hit.distanceM > MAX_KEY_SPOT_ROAD_GAP_M) {
-          const baseId = slugifySpurId(spot.name);
-          let spurId = baseId;
-          let suffix = 2;
-          while (usedIds.has(spurId)) {
-            spurId = `${baseId}_${suffix}`;
-            suffix++;
-          }
-          usedIds.add(spurId);
-          const newNode: ArenaWaypointNode = { id: spurId, x: spot.x, y: spot.y };
-          liveNodes.push(newNode);
-          rawNodes.push({ id: spurId, x: spot.x, y: spot.y });
-          rawEdges.push([hit.node.id, spurId]);
-          connectedOffRoadSpots++;
-        }
-      }
-      if (connectedOffRoadSpots > 0) {
-        wp.nodes = rawNodes;
-        wp.edges = rawEdges;
-        def.waypoints = wp;
-      }
-    }
-  }
-
-  // Stage 3: Heal waypoint graph, spawns, headings & Hold mode bounds
-  const graphHeal = healArenaGraphAndSpawns(workingDoc);
-  if (graphHeal.fixedCount > 0) {
-    workingDoc = graphHeal.doc;
-    healedGraphAndSpawns += graphHeal.fixedCount;
-  }
-
-  // Stage 4: Auto-balance match fairness & re-snap any newly mirrored/seeded items
-  const fairHeal = autoBalanceArenaFairness(workingDoc);
-  if (fairHeal.fixesCount > 0) {
-    workingDoc = fairHeal.doc;
-    balancedFairnessFixes += fairHeal.fixesCount;
-    const postGraphHeal = healArenaGraphAndSpawns(workingDoc);
-    if (postGraphHeal.fixedCount > 0) {
-      workingDoc = postGraphHeal.doc;
-      healedGraphAndSpawns += postGraphHeal.fixedCount;
-    }
-  }
-
-  const afterReadiness = analyzeArenaReadiness(workingDoc);
-  const totalActions =
-    synthesizedAnchors + connectedOffRoadSpots + healedGraphAndSpawns + balancedFairnessFixes;
-
-  return {
-    doc: workingDoc,
-    changed: totalActions > 0,
-    synthesizedAnchors,
-    connectedOffRoadSpots,
-    healedGraphAndSpawns,
-    balancedFairnessFixes,
-    totalActions,
-    beforeReadiness,
-    afterReadiness,
   };
 }
 

@@ -7,9 +7,7 @@ import {
   analyzeCharterPackReadiness,
   auditCatalogCharterPortfolio,
   auditCharterContracts,
-  healCharterPackFull,
   isCharterPortfolioPackDoc,
-  seedMissingCharterCoverage,
   type CharterPortfolioPackInput,
 } from "./charter-contract-audit";
 import type { PortCatalogEntry } from "./store";
@@ -196,8 +194,6 @@ describe("crew_offer parsing & auditCharterContracts", () => {
       const file = path.resolve(__dirname, "../../../../crates/tacsim/content", rel);
       const doc = JSON.parse(fs.readFileSync(file, "utf8")) as JsonValue;
       expect(analyzeCharterPackReadiness(doc).totalErrors).toBe(0);
-      expect(healCharterPackFull(doc, []).doc).toBe(doc);
-      expect(seedMissingCharterCoverage(doc, { defaultPort: "ceres" }).doc).toBe(doc);
     }
   });
 

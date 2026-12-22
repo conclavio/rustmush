@@ -87,7 +87,7 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
     expect(conductReady.autoFixableCount).toBe(0);
   });
 
-  it("renders unified readiness bar and runs 1-click suite healer in both relay_service and proving_conduct modes", async () => {
+  it("renders the readiness bar in both modes and offers no suite heal", async () => {
     const cat = makeCatalog();
     const brokenRelay: JsonValue = {
       policy: { bytes_per_unit: 128, short_message_bytes: 1024, burst_units: 8, standard_delay_s: 300, deferred_min_s: 7200, window_period_s: 86400, window_start_s: 0, window_duration_s: 600 },
@@ -96,21 +96,16 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
       retail: { standard_minor: 100, priority_minor: 500 },
       billing: { tariff: { standard_minor: 2500, priority_minor: 10000, sovereign_minor: 50000 }, governments: [{ port: "ghost_port", institution: "x", government: "Y" }] },
     };
-    let nextDoc: JsonValue | null = null;
-    const { getByTestId, rerender } = render(RelayServiceAndConductStudio, {
+    const { getByTestId, queryByTestId, rerender } = render(RelayServiceAndConductStudio, {
       props: {
         documentJson: brokenRelay,
         shape: "relay_service",
         catalog: cat,
-        onChange: (d) => {
-          nextDoc = d;
-        },
+        onChange: () => {},
       },
     });
     expect(getByTestId("relay-conduct-readiness-bar").textContent).toContain("Relay Service Readiness:");
-    await fireEvent.click(getByTestId("relay-conduct-heal-btn"));
-    expect(nextDoc).not.toBeNull();
-    expect(analyzeRelayConductSuiteReadiness(nextDoc!, "relay_service", cat).readinessScore).toBe(100);
+    expect(queryByTestId("relay-conduct-heal-btn")).toBeNull();
 
     const brokenConduct: JsonValue = {
       format: 1,
@@ -126,19 +121,14 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
       escort_cases: [],
       transit_cases: [],
     };
-    nextDoc = null;
     await rerender({
       documentJson: brokenConduct,
       shape: "proving_conduct",
       catalog: cat,
-      onChange: (d) => {
-        nextDoc = d;
-      },
+      onChange: () => {},
     });
     expect(getByTestId("relay-conduct-readiness-bar").textContent).toContain("Proving Conduct Readiness:");
-    await fireEvent.click(getByTestId("relay-conduct-heal-btn"));
-    expect(nextDoc).not.toBeNull();
-    expect(analyzeRelayConductSuiteReadiness(nextDoc!, "proving_conduct", cat).readinessScore).toBe(100);
+    expect(queryByTestId("relay-conduct-heal-btn")).toBeNull();
   });
 
   it("detects relay SLA window overflow & inverted tariffs and repairs them in one click", async () => {
@@ -176,6 +166,7 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
     });
     expect(getByTestId("relay-service-audit").textContent).toContain("WINDOW_OVERFLOW");
     await fireEvent.click(getByRole("button", { name: /Normalize Relay SLA & Tariffs/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(updated).not.toBeNull();
     const healed = auditRelayServiceSla(updated!, cat);
     expect(healed.errorCount).toBe(0);
@@ -221,6 +212,7 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
     expect(text).toContain("ORPHAN_ROLE_CASE");
 
     await fireEvent.click(getByRole("button", { name: /Repair Conduct Matrix & Cargo Bounds/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(updated).not.toBeNull();
     const healed = auditProvingConduct(updated!, cat);
     expect(healed.errorCount).toBe(0);

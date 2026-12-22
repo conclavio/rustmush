@@ -7,7 +7,6 @@ import {
   analyzeGoodsValueChain,
   auditGoodsCatalog,
   benchmarkGoodsEconomyDensity,
-  healGoodsCatalogFull,
   normalizeGoodsPriceTiers,
   repairInvalidGoodMeasures,
 } from "./goods-catalog-audit";
@@ -116,22 +115,13 @@ describe("goods-catalog-audit", () => {
     expect(ready.readinessScore).toBe(100);
     expect(ready.grade).toBe("A");
     expect(ready.readyForRelease).toBe(true);
-    expect(healGoodsCatalogFull(shipped).changed).toBe(false);
   });
 
-  it("bootstraps an empty goods table with measures, starter cargo, and voyage consumables to 100% Grade A", () => {
+  it("scores an empty goods table as faulty", () => {
     const emptyGoods: JsonValue = { version: 10, measures: [], goods: [] };
     const before = analyzeGoodsCatalogReadiness(emptyGoods);
     expect(before.totalErrors).toBe(5);
     expect(before.readyForRelease).toBe(false);
-
-    const healed = healGoodsCatalogFull(emptyGoods);
-    expect(healed.changed).toBe(true);
-    expect(healed.synthesizedMeasuresAndConsumables).toBe(7); // 2 measures + 3 starter goods + propellant + provisions
-    expect(healed.afterReadiness.readinessScore).toBe(100);
-    expect(healed.afterReadiness.grade).toBe("A");
-    expect(healed.afterReadiness.readyForRelease).toBe(true);
-    expect(healGoodsCatalogFull(healed.doc).changed).toBe(false);
   });
 
   it("benchmarks shipped market/goods.json economy price tiers, value density, and stowage balance (PR 256)", () => {

@@ -82,7 +82,6 @@
     analyzeGoodsValueChain,
     auditGoodsCatalog,
     benchmarkGoodsEconomyDensity,
-    healGoodsCatalogFull,
     normalizeGoodsPriceTiers,
     planMixedHoldCargo,
     repairInvalidGoodMeasures,
@@ -97,8 +96,6 @@
     autoAssignUncoveredCabUnits,
     clampTariffToBayCeiling,
     estimateFleetRefitBill,
-    healCabTemplatesFull,
-    healWorkshopTariffCompliance,
     repairCabTemplateConflicts,
   } from "$lib/content/workshop-cab-audit";
   import {
@@ -110,8 +107,6 @@
     applyMiningToolPreset,
     applyOptimalMiningPreset,
     auditCatalogFieldOpsSuite,
-    healMiningTool,
-    healResourceTable,
     isFieldOpsSuitePackDoc,
     normalizeResourceCodes,
     normalizeToolSortieParams,
@@ -164,7 +159,6 @@
   } from "$lib/content/mind-script-editor";
   import {
     analyzeMindSuiteReadiness,
-    healMindSuite,
   } from "$lib/content/mind-envelope-studio";
   import {
     GOVERNED_HARDWARE_PRESETS,
@@ -176,7 +170,6 @@
     applyGovernedHardwarePreset,
     applyHardwareRecipePreset,
     auditCatalogRelayHardwareEcosystem,
-    healGovernedHardwarePack,
     isRelayHardwareEcosystemPackDoc,
     mutateDieChainLine,
     repairGovernedHardware,
@@ -188,6 +181,7 @@
   import ArenaStudio from "./ArenaStudio.svelte";
   import RelayServiceAndConductStudio from "./RelayServiceAndConductStudio.svelte";
   import MindEnvelopeStudio from "./MindEnvelopeStudio.svelte";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -3076,20 +3070,6 @@
                   · {hwReadiness.coveredProcesses.length}/3 governance processes · {hwReadiness.totalMonthlyDies} dies/mo
                   · {hwReadiness.totalErrors} err / {hwReadiness.totalWarnings} warn
                 </span>
-                {#if documentJson && hwReadiness.autoFixableCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    data-testid="governed-hardware-heal-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const healed = healGovernedHardwarePack(documentJson, goodsCatalog);
-                      if (healed.changed) onChange(healed.doc);
-                    }}
-                  >
-                    Heal Hardware Pack ({hwReadiness.autoFixableCount})
-                  </button>
-                {/if}
               </div>
             {/if}
             {#if catalogRelayHardwareEcosystem && catalogRelayHardwareEcosystem.totalEcosystemPacks > 0}
@@ -3206,21 +3186,13 @@
                   {#each hw.warnings as w, idx (idx)}
                     <span class="hw-warn">Warning: {w}</span>
                   {/each}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const { doc: repaired, fixedCount } = repairGovernedHardware(
-                        documentJson,
-                        activeRuleEntry.id,
-                        goodsCatalog,
-                      );
-                      if (fixedCount > 0) onChange(repaired);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => repairGovernedHardware(documentJson, activeRuleEntry.id, goodsCatalog).doc}
+                    onAccept={onChange}
                   >
                     Normalize Hardware
-                  </button>
+                  </HealButton>
                 </div>
               {/if}
               <div class="calc-box" data-testid="governed-fab-sim">
@@ -3396,20 +3368,6 @@
                   <strong>Grade {hwReadiness.grade} ({hwReadiness.readinessScore}%)</strong>
                   · {hwReadiness.coveredProcesses.length}/3 governance processes · {hwReadiness.totalErrors} err / {hwReadiness.totalWarnings} warn
                 </span>
-                {#if documentJson && hwReadiness.autoFixableCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    data-testid="governed-hardware-heal-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const healed = healGovernedHardwarePack(documentJson, goodsCatalog);
-                      if (healed.changed) onChange(healed.doc);
-                    }}
-                  >
-                    Heal Hardware Pack ({hwReadiness.autoFixableCount})
-                  </button>
-                {/if}
               </div>
             {/if}
             {#if catalogRelayHardwareEcosystem && catalogRelayHardwareEcosystem.totalEcosystemPacks > 0}
@@ -3510,21 +3468,13 @@
                   {#each hr.warnings as w, idx (idx)}
                     <span class="hw-warn">Warning: {w}</span>
                   {/each}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const { doc: repaired, fixedCount } = repairGovernedHardware(
-                        documentJson,
-                        activeRuleEntry.id,
-                        goodsCatalog,
-                      );
-                      if (fixedCount > 0) onChange(repaired);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => repairGovernedHardware(documentJson, activeRuleEntry.id, goodsCatalog).doc}
+                    onAccept={onChange}
                   >
                     Normalize Hardware
-                  </button>
+                  </HealButton>
                 </div>
               {/if}
             </div>
@@ -3756,20 +3706,6 @@
                 <strong>
                   Goods Catalog Readiness: Grade {goodsReadiness.grade} ({goodsReadiness.readinessScore}%) · {goodsReadiness.totalGoods} goods · {goodsReadiness.totalErrors} err / {goodsReadiness.totalWarnings} warn
                 </strong>
-                {#if goodsReadiness.autoFixableCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    data-testid="goods-heal-full-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const res = healGoodsCatalogFull(documentJson);
-                      if (res.changed) onChange(res.doc);
-                    }}
-                  >
-                    Heal Goods Catalog ({goodsReadiness.autoFixableCount})
-                  </button>
-                {/if}
               </div>
               {#if economyDensity.totalBenchmarkedGoods > 0}
                 <div class="card-sub" data-testid="goods-economy-density-bar">
@@ -3862,18 +3798,13 @@
                   Value-Chain Price Tiers: Grade {valueChain.valueChainGrade} ({valueChain.valueChainScore}%) · Ore avg {valueChain.oreAvgCrPerTonne} cr/t -&gt; Refined avg {valueChain.refinedAvgCrPerTonne} cr/t ({valueChain.overallRefinedToOreRatio}x)
                 </strong>
                 {#if valueChain.needsNormalization}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    data-testid="goods-normalize-tiers-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const res = normalizeGoodsPriceTiers(documentJson);
-                      if (res.adjustedCount > 0) onChange(res.doc);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => normalizeGoodsPriceTiers(documentJson).doc}
+                    onAccept={onChange}
                   >
                     Normalize Price Tiers
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               <div class="band-list">
@@ -3898,17 +3829,13 @@
                   Catalog Economy Score: {goodsAudit.economyScore}% · {goodsAudit.totalGoods} goods · {goodsAudit.stowageBuckets.length} stowage class(es)
                 </strong>
                 {#if goodsAudit.errorCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const { updated, fixedCount } = repairInvalidGoodMeasures(documentJson);
-                      if (fixedCount > 0) onChange(updated);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => repairInvalidGoodMeasures(documentJson).updated}
+                    onAccept={onChange}
                   >
                     Repair Invalid Measures
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               <div class="mind-chip-row">
@@ -4130,37 +4057,19 @@
               · Headroom {tariffReadiness.bayCeilingHeadroomCr} cr ({tariffReadiness.bayCeilingUtilizationPct}% of ceiling)
               · {tariffReadiness.readyForRelease ? "Release Ready" : tariffReadiness.nextPriorityAction}
             </span>
-            {#if tariffReadiness.autoFixableCount > 0}
-              <button
-                type="button"
-                class="mini-btn"
-                data-testid="workshop-heal-tariff-btn"
-                onclick={() => {
-                  if (!documentJson) return;
-                  const res = healWorkshopTariffCompliance(documentJson);
-                  if (res.changed) onChange(res.doc);
-                }}
-              >
-                Heal Tariff Compliance ({tariffReadiness.autoFixableCount})
-              </button>
-            {/if}
           </div>
           <div class="calc-head">
             <strong>
               Fleet Battle-Damage Turnaround Simulator ({tariffAudit.errorCount} errors · Bay ceiling {tariffAudit.bayCeilingCr} cr)
             </strong>
             {#if tariffAudit.errorCount > 0}
-              <button
-                type="button"
-                class="mini-btn"
-                onclick={() => {
-                  if (!documentJson) return;
-                  const { doc: clamped, fixedCount } = clampTariffToBayCeiling(documentJson);
-                  if (fixedCount > 0) onChange(clamped);
-                }}
+              <HealButton
+                doc={documentJson}
+                heal={() => clampTariffToBayCeiling(documentJson).doc}
+                onAccept={onChange}
               >
                 Clamp to Bay Ceiling
-              </button>
+              </HealButton>
             {/if}
           </div>
           <div class="mind-chip-row" aria-label="Workshop tariff schedule presets">
@@ -4256,20 +4165,6 @@
           {/if}
           · {cabReadiness.readyForRelease ? "Release Ready" : cabReadiness.nextPriorityAction}
         </span>
-        {#if cabReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="mini-btn"
-            data-testid="cab-heal-full-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healCabTemplatesFull(documentJson, unitsCatalog);
-              if (res.changed) onChange(res.doc);
-            }}
-          >
-            Heal Cab Fleet ({cabReadiness.autoFixableCount})
-          </button>
-        {/if}
       </div>
       <div class="calc-head">
         <strong>
@@ -4292,17 +4187,13 @@
           </button>
         {/if}
         {#if cabAudit.errorCount > 0}
-          <button
-            type="button"
-            class="mini-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: fixed, fixedCount } = repairCabTemplateConflicts(documentJson);
-              if (fixedCount > 0) onChange(fixed);
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => repairCabTemplateConflicts(documentJson).doc}
+            onAccept={onChange}
           >
             Repair Conflicts &amp; Payload
-          </button>
+          </HealButton>
         {/if}
       </div>
       <div class="band-list">
@@ -4482,37 +4373,19 @@
             · Missing families: {resReadiness.missingGoodsFamilies.join(", ")}
           {/if}
         </span>
-        {#if documentJson && resReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="mini-btn"
-            data-testid="resource-table-heal-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healResourceTable(documentJson, goodsCatalog);
-              if (res.changed) onChange(res.doc);
-            }}
-          >
-            Heal Resource Table ({resReadiness.autoFixableCount})
-          </button>
-        {/if}
       </div>
       <div class="calc-head">
         <strong>
           Mineral Resource Cross-Reference ({resAudit.resourceCount} resources · {resAudit.coveredFamilyCount} linked to goods · {resAudit.errorCount} errors, {resAudit.warnCount} warnings)
         </strong>
         {#if documentJson && resAudit.findings.some((f) => f.code === "DUPLICATE_RESOURCE_CODE" || f.code === "INVALID_RESOURCE_CODE")}
-          <button
-            type="button"
-            class="mini-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: fixed, fixedCount } = normalizeResourceCodes(documentJson);
-              if (fixedCount > 0) onChange(fixed);
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => normalizeResourceCodes(documentJson).doc}
+            onAccept={onChange}
           >
             Normalize Resource Codes
-          </button>
+          </HealButton>
         {/if}
       </div>
       {#if documentJson}
@@ -4616,37 +4489,19 @@
             </strong>
             · {toolReadiness.nextPriorityAction}
           </span>
-          {#if toolReadiness.autoFixableCount > 0}
-            <button
-              type="button"
-              class="mini-btn"
-              data-testid="mining-tool-heal-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = healMiningTool(documentJson, shiftHours);
-                if (res.changed) onChange(res.doc);
-              }}
-            >
-              Heal Mining Tool ({toolReadiness.autoFixableCount})
-            </button>
-          {/if}
         </div>
         <div class="calc-head">
           <strong>
             Doc 20 Sortie Endurance &amp; Coverage ({sortie.errorCount} errors, {sortie.warnCount} warnings)
           </strong>
           {#if sortie.findings.length > 0}
-            <button
-              type="button"
-              class="mini-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const { doc: fixed, fixedCount } = normalizeToolSortieParams(documentJson);
-                if (fixedCount > 0) onChange(fixed);
-              }}
+            <HealButton
+              doc={documentJson}
+              heal={() => normalizeToolSortieParams(documentJson).doc}
+              onAccept={onChange}
             >
               Normalize Tool Bounds
-            </button>
+            </HealButton>
           {/if}
         </div>
         <div class="band-list">
@@ -4922,19 +4777,6 @@
           <strong>
             Mind Suite Readiness: Grade {mindSuiteReady.grade} ({mindSuiteReady.readinessScore}%) · {mindSuiteReady.itemCount} fn(s) · {mindSuiteReady.totalErrors} err / {mindSuiteReady.totalWarnings} warn
           </strong>
-          {#if mindSuiteReady.autoFixableCount > 0}
-            <button
-              type="button"
-              class="mini-btn"
-              data-testid="mind-suite-heal-btn"
-              onclick={() => {
-                const res = healMindSuite(documentJson, "mind_script");
-                if (res.changed) onChange(res.doc);
-              }}
-            >
-              Heal Mind Suite ({mindSuiteReady.autoFixableCount})
-            </button>
-          {/if}
         </div>
       </div>
 

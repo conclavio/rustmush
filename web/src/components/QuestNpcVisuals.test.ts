@@ -562,7 +562,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     });
 
     const yieldBar = screen.getByTestId("charter-coverage-yield");
-    expect(yieldBar.textContent).toContain("70% (Grade C)");
+    expect(yieldBar.textContent).toContain("Coverage advice score: 70%");
     expect(yieldBar.textContent).toContain("Duty Coverage 2/4 (50%)");
     expect(yieldBar.textContent).toContain("Return Symmetry 0%");
   });
@@ -635,7 +635,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     });
 
     const bar = screen.getByTestId("catalog-cast-coverage-bar");
-    expect(bar.textContent).toContain("Catalog Cast Coverage:");
+    expect(bar.textContent).toContain("Catalog cast coverage advice score:");
     expect(bar.textContent).toContain("1/2 stations staffed");
     expect(bar.textContent).toContain("1 unstaffed port(s)");
   });

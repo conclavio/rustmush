@@ -203,6 +203,9 @@ function serializeObjective(
 export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
   const root = asRecord(doc);
   const entries = asRecord(root.entries);
+  // The server looks for a giver without `npc_pack` in the quest's own pack.
+  const manifestId = asRecord(root.manifest).id;
+  const selfPackId = typeof manifestId === "string" ? manifestId : "";
   const out: QuestEditorModel[] = [];
 
   for (const [entryId, rawEntry] of Object.entries(entries)) {
@@ -249,7 +252,7 @@ export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
       npcPack:
         typeof def.npc_pack === "string"
           ? def.npc_pack
-          : "neighborhood.ceres_freeport",
+          : selfPackId,
       turnInNpc: typeof def.turn_in_npc === "string" ? def.turn_in_npc : "",
       turnInNpcPack:
         typeof def.turn_in_npc_pack === "string" ? def.turn_in_npc_pack : "",

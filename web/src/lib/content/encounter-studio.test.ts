@@ -13,7 +13,6 @@ import {
   auditProvingScenarios,
   auditRaidersEncounter,
   detectEncounterSuiteKind,
-  healEncounterSuite,
   mutateRaiderUnits,
   mutateScenarioSpawn,
   repairProvingScenarios,
@@ -310,32 +309,7 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
       expect(rep.readinessScore, `${c.rel} score`).toBe(100);
       expect(rep.grade, `${c.rel} grade`).toBe("A");
       expect(rep.readyForRelease, `${c.rel} ready`).toBe(true);
-      expect(healEncounterSuite(doc, c.kind, null).changed, `${c.rel} no-op heal`).toBe(false);
     }
-  });
-
-  it("synthesizes missing waves/scenarios/actors from empty stubs and stays idempotent on second run", () => {
-    const emptyRaiders: JsonValue = { schema: 5, raiders: [] };
-    const rHeal = healEncounterSuite(emptyRaiders, "raiders_table");
-    expect(rHeal.changed).toBe(true);
-    expect(rHeal.synthesizedItems).toBe(1);
-    expect(rHeal.afterReadiness.readinessScore).toBe(100);
-    expect(healEncounterSuite(rHeal.doc, "raiders_table").changed).toBe(false);
-
-    const emptyProving: JsonValue = { format: 1, ground: "tacsim.arena.proving_ground", scenarios: [] };
-    const pHeal = healEncounterSuite(emptyProving, "proving_scenarios");
-    expect(pHeal.changed).toBe(true);
-    expect(pHeal.synthesizedItems).toBe(2);
-    expect(pHeal.afterReadiness.coveredModes).toEqual(["skirmish", "hold"]);
-    expect(pHeal.afterReadiness.readinessScore).toBe(100);
-    expect(healEncounterSuite(pHeal.doc, "proving_scenarios").changed).toBe(false);
-
-    const emptyPicket: JsonValue = {};
-    const kHeal = healEncounterSuite(emptyPicket, "picket_cast");
-    expect(kHeal.changed).toBe(true);
-    expect(kHeal.synthesizedItems).toBe(3);
-    expect(kHeal.afterReadiness.readinessScore).toBe(100);
-    expect(healEncounterSuite(kHeal.doc, "picket_cast").changed).toBe(false);
   });
 
   it("audits all 3 real shipped TacSim encounter packs as a unified Encounter Portfolio Matrix", () => {

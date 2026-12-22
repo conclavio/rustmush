@@ -325,36 +325,6 @@ export function syncAllPackCommands(
   };
 }
 
-// The cast heals are withdrawn: they wrote voices, personas, fallback lines and lore links
-// (ruling Q-53-21). The NPC Studio still has their buttons, so these change nothing until
-// those go.
-
-export function healCastPackHygieneAndBudget(
-  doc: JsonValue,
-  _npcs: NpcEditorModel[],
-  _lorePools: LorePoolEditorModel[],
-  _catalog: CatalogData | null,
-  _dailyTokenCap: number,
-) {
-  return {
-    doc,
-    healed: false,
-    commandsFixed: 0,
-    fallbacksAdded: 0,
-    orphanPoolsBound: 0,
-    danglingTagsPruned: 0,
-    tokenBudgetsScaled: 0,
-  };
-}
-
-export function healCastPackFull(
-  doc: JsonValue,
-  _catalog: CatalogData | null,
-  _dailyTokenCap: number,
-) {
-  return { doc, changed: false, summary: "" };
-}
-
 export const DEFAULT_CAST_DAILY_TOKEN_CAP = 12_000;
 
 export type CastOpsReadinessGrade = "A" | "B" | "C" | "D" | "F";
@@ -403,10 +373,6 @@ function compareOrdinalCast(a: string, b: string): number {
 
 function defaultTokensForTier(tier: "major" | "minor" | "extra"): number {
   return tier === "major" ? 1600 : tier === "extra" ? 400 : 800;
-}
-
-function tierRankCast(tier: "major" | "minor" | "extra"): number {
-  return tier === "major" ? 0 : tier === "minor" ? 1 : 2;
 }
 
 /**

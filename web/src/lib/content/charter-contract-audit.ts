@@ -693,30 +693,6 @@ export function analyzeCharterPackReadiness(
   };
 }
 
-// The charter heals are withdrawn: they invented routes, people, duties and fares (ruling
-// Q-53-21). The NPC Studio still has their buttons, so these change nothing until those go.
-
-export function repairCharterContracts(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
-  return { doc, fixedCount: 0 };
-}
-
-export function seedMissingCharterCoverage(doc: JsonValue, _options: { defaultPort: string }) {
-  const none: string[] = [];
-  return { doc, seededCrewDuties: none, seededReturnRoutes: none, totalSeeded: 0 };
-}
-
-export function healCharterPackFull(doc: JsonValue, _ports: readonly PortCatalogEntry[]) {
-  return {
-    doc,
-    changed: false,
-    totalActions: 0,
-    beforeGrade: "",
-    beforeScore: 0,
-    afterGrade: "",
-    afterScore: 0,
-  };
-}
-
 // =========================================================================
 // Multi-Pack Passenger, Crew & Corridor Traffic Charter Portfolio Matrix
 // (PR 276 / Engine #158)

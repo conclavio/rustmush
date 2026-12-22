@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
+import type { JsonValue } from "$lib/proto";
 import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
 
 describe("WorkspacePrDrawer component", () => {
@@ -486,6 +487,10 @@ describe("WorkspacePrDrawer component", () => {
   });
 
   it("renders Workspace Content Quality Rollup pill/drawer and shows each heal before it applies one", async () => {
+    const quest = (prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.a", title: "A", introduction: "B", completion: "C", destination: "ceres", prerequisite, checkpoints: [] },
+    });
     const onApplyBatchEdits = vi.fn();
     const stagedFiles: Array<import("$lib/content/workspace-pr").StagedWorkspaceFile> = [
       {
@@ -523,25 +528,12 @@ describe("WorkspacePrDrawer component", () => {
         preserveHistorical: false,
       },
       {
-        id: "tacsim.market.workshop_tariff",
-        repoPath: "market/workshop_tariff.json",
+        id: "tacsim.quests.pair",
+        repoPath: "quests/pair.json",
         baselineDoc: null,
         currentDoc: {
-          version: 99,
-          tariff: {
-            cost_per_structural_point_repair: 0,
-            duration_ic_per_structural_point_repair: 36,
-            base_cost_reconstruct_section: 80000,
-            base_duration_ic_reconstruct_section: 28800,
-            cost_repair_component: 20000,
-            duration_ic_repair_component: 7200,
-            labor_cost_replace_component: 40000,
-            duration_ic_replace_component: 14400,
-            cost_per_ammo_round: 25,
-            duration_ic_rearm_component: 1800,
-            min_multiplier_permille: 2500,
-            max_multiplier_permille: 500,
-          },
+          manifest: { id: "tacsim.quests.pair", version: 1, kind: "campaign_seed", requires: [] },
+          entries: { "quest.one": quest("open"), "quest.two": quest({ completed: { quest: "quest.one" } }) },
         },
         checked: false,
         digest: null,
@@ -573,7 +565,7 @@ describe("WorkspacePrDrawer component", () => {
 
     await fireEvent.click(getByTestId("workspace-heal-all-btn"));
     expect(onApplyBatchEdits).not.toHaveBeenCalled();
-    expect(getByTestId("heal-preview").textContent).toContain("version");
+    expect(getByTestId("heal-preview").textContent).toContain("tacsim.quests.pair/quest.one");
     await fireEvent.click(getByTestId("heal-cancel-btn"));
     expect(queryByTestId("heal-preview")).toBeNull();
     expect(onApplyBatchEdits).not.toHaveBeenCalled();
@@ -583,7 +575,7 @@ describe("WorkspacePrDrawer component", () => {
     expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
     const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
     // The station healer writes prose, so Heal All leaves the station alone.
-    expect(updates.map((u) => u.id)).toEqual(["tacsim.market.workshop_tariff"]);
+    expect(updates.map((u) => u.id)).toEqual(["tacsim.quests.pair"]);
   });
 
   it("displays baseline-vs-staged quality delta, and Prepare PR heals nothing", async () => {

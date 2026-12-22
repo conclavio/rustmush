@@ -304,7 +304,7 @@ describe("quest-integrity-audit", () => {
     }
   });
 
-  it("avoids false cross-pack cycles, accepts pack-prefixed room refs, and preserves trimmed sound survey mode", () => {
+  it("avoids false cross-pack cycles and accepts pack-prefixed room refs", () => {
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
@@ -333,7 +333,7 @@ describe("quest-integrity-audit", () => {
             quantity: 1,
             npcPack: "neighborhood.ceres_freeport",
             npc: "npc.oduya",
-            mode: " sound " as "scan" | "sound",
+            mode: "sound",
           },
         },
       ],
@@ -353,7 +353,6 @@ describe("quest-integrity-audit", () => {
     const healed = repairQuestIntegrity(crossA, "tacsim.quests.this_pack", new Set(["quest.intro"]));
     expect(healed.updated.prerequisiteKind).toBe("completed");
     expect(healed.updated.checkpoints[0]?.roomEntry).toBe("neighborhood.ceres_freeport.room.c05_registry");
-    expect(healed.updated.checkpoints[0]?.objective.mode).toBe("sound");
   });
 
   it("finds a room detail that is written with a space, as the game does (B-193)", () => {

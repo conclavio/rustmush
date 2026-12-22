@@ -3,7 +3,6 @@
 import type { JsonValue } from "../proto";
 import type { CatalogData } from "./store";
 import {
-  applyQuestModelToDoc,
   extractQuestModels,
   QUEST_BOUNDS,
   type QuestEditorModel,
@@ -482,7 +481,7 @@ export function foldDetailKeyword(keyword: string): string {
 /**
  * Mend the faults in one quest that the server refuses and that have one right answer:
  * a blank or repeated checkpoint id, a prerequisite in this pack without its pack id,
- * a turn-in destination with no turn-in person, and spaces around a survey mode.
+ * and a turn-in destination with no turn-in person.
  * Every other finding needs the author.
  */
 export function repairQuestIntegrity(
@@ -512,7 +511,7 @@ export function repairQuestIntegrity(
   const usedIds = new Set(quest.checkpoints.map((cp) => cp.id.trim()));
   const seenIds = new Set<string>();
   updated.checkpoints = quest.checkpoints.map((cp, idx) => {
-    const next = { ...cp, objective: { ...cp.objective } };
+    const next = { ...cp };
     const id = cp.id.trim();
     if (!id || seenIds.has(id)) {
       const base = id || `step_${idx + 1}`;
@@ -523,16 +522,6 @@ export function repairQuestIntegrity(
       fixedCount += 1;
     }
     seenIds.add(next.id.trim());
-
-    const mode = next.objective.mode?.trim();
-    if (
-      next.objective.kind === "survey" &&
-      mode !== next.objective.mode &&
-      (mode === "scan" || mode === "sound")
-    ) {
-      next.objective.mode = mode;
-      fixedCount += 1;
-    }
     return next;
   });
 
@@ -707,6 +696,13 @@ export function analyzeQuestPackCampaignReadiness(
   };
 }
 
+/** The fields of a stored quest that a heal may write. */
+interface RawQuestDef {
+  prerequisite?: JsonValue;
+  turn_in_destination?: string;
+  checkpoints?: Array<{ id: string }>;
+}
+
 /**
  * Mend every quest of a pack with `repairQuestIntegrity`. The pack comes back
  * unchanged when it has none of those faults.
@@ -724,26 +720,34 @@ export function healQuestPackIntegrity(
     .campaignReadinessScore;
 
   const localQuestIds = new Set(quests.map((q) => q.entryId));
-  let nextDoc = doc;
+  const nextDoc = JSON.parse(JSON.stringify(doc)) as {
+    entries: Record<string, { def: RawQuestDef }>;
+  };
   let questsTouched = 0;
   let totalFixes = 0;
   for (const quest of quests) {
     const { updated, fixedCount } = repairQuestIntegrity(quest, resolvedPackId, localQuestIds);
     if (fixedCount === 0) continue;
-    nextDoc = applyQuestModelToDoc(nextDoc, updated);
+    // Only the mended fields are written. The editor's own write fills in and drops others.
+    const def = nextDoc.entries[quest.entryId]!.def;
+    if (updated.prerequisiteQuest !== quest.prerequisiteQuest) {
+      def.prerequisite = { completed: { quest: updated.prerequisiteQuest } };
+    }
+    if (updated.turnInDestination !== quest.turnInDestination) delete def.turn_in_destination;
+    updated.checkpoints.forEach((cp, idx) => {
+      if (cp.id !== quest.checkpoints[idx]!.id) def.checkpoints![idx]!.id = cp.id;
+    });
     questsTouched += 1;
     totalFixes += fixedCount;
   }
-  // The editor's write also rebuilds the pins of the pack. No mend here changes what the pack names.
-  if (totalFixes > 0) nextDoc = { ...(nextDoc as Record<string, JsonValue>), manifest: (doc as Record<string, JsonValue>).manifest! };
-
+  const healedDoc = totalFixes > 0 ? (nextDoc as unknown as JsonValue) : doc;
   const scoreAfter =
     totalFixes > 0
-      ? analyzeQuestPackCampaignReadiness(extractQuestModels(nextDoc), catalog, resolvedPackId)
+      ? analyzeQuestPackCampaignReadiness(extractQuestModels(healedDoc), catalog, resolvedPackId)
           .campaignReadinessScore
       : scoreBefore;
   return {
-    doc: nextDoc,
+    doc: healedDoc,
     healed: totalFixes > 0,
     questsTouched,
     totalFixes,

@@ -5,7 +5,7 @@
       "totalFixes": 1,
       "rootQuestCount": 1,
       "chainedQuestCount": 3,
-      "errorCount": 10,
+      "errorCount": 11,
       "campaignReadinessScore": 20,
       "campaignReadinessGrade": "F"
     }
@@ -20,31 +20,24 @@
   },
   "workspaceMultiPackQualityRollupAndHealer": {
     "before": {
-      "healableFiles": 3,
-      "totalAutoFixable": 15
+      "healableFiles": 0,
+      "totalAutoFixable": 0
     },
     "after": {
-      "healedFilesCount": 3,
-      "totalActions": 18,
-      "scoreAfter": 89,
-      "gradeAfter": "B",
-      "healedIds": [
-        "tacsim.goods.table",
-        "tacsim.market.workshop_tariff",
-        "tacsim.relays.service"
-      ],
-      "perFileActions": [
-        5,
-        3,
-        10
-      ],
-      "passingFilesAfter": 3,
-      "blockedFilesAfter": 1,
-      "totalErrorsAfter": 4,
-      "totalWarningsAfter": 2,
-      "overallScoreAfter": 89,
-      "overallGradeAfter": "B",
-      "readyForReleaseAfter": false
+      "healedFilesCount": 0,
+      "totalActions": 0,
+      "scoreAfter": 34,
+      "gradeAfter": "F",
+      "healedIds": [],
+      "perFileActions": [],
+      "passingFilesAfter": 0,
+      "blockedFilesAfter": 4,
+      "totalErrorsAfter": 15,
+      "totalWarningsAfter": 6,
+      "overallScoreAfter": 34,
+      "overallGradeAfter": "F",
+      "readyForReleaseAfter": false,
+      "healed": false
     }
   },
   "castReleaseGateAnd30DomainRollup": {
@@ -52,20 +45,21 @@
       "autoFixableCount": 0
     },
     "rollupBefore": {
-      "totalAutoFixable": 5
+      "totalAutoFixable": 0
     },
     "rollupAfter": {
-      "healedFilesCount": 1,
-      "totalActions": 5,
-      "scoreAfter": 65,
-      "gradeAfter": "C",
-      "blockedFilesAfter": 1,
-      "passingFilesAfter": 1,
-      "totalErrorsAfter": 5,
-      "totalWarningsAfter": 10,
-      "overallScoreAfter": 65,
-      "overallGradeAfter": "C",
-      "readyForReleaseAfter": false
+      "healedFilesCount": 0,
+      "totalActions": 0,
+      "scoreAfter": 51,
+      "gradeAfter": "D",
+      "blockedFilesAfter": 2,
+      "passingFilesAfter": 0,
+      "totalErrorsAfter": 7,
+      "totalWarningsAfter": 13,
+      "overallScoreAfter": 51,
+      "overallGradeAfter": "D",
+      "readyForReleaseAfter": false,
+      "healed": false
     }
   },
   "workspaceReleasePipelineAndQualityDelta": {
@@ -1049,8 +1043,8 @@
           "domainLabel": "Surface Mining & Field-Ops Suite",
           "targetId": "industry/bad_cabs.json",
           "code": "CAB_TEMPLATES_NOT_READY",
-          "autoHealable": true,
-          "recommendedStep": "Heal All has changes to show for 'industry/bad_cabs.json' (Surface Mining & Field-Ops Suite, CAB_TEMPLATES_NOT_READY)."
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding CAB_TEMPLATES_NOT_READY on 'industry/bad_cabs.json': Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w)."
         },
         {
           "priority": "critical",
@@ -1067,8 +1061,8 @@
           "domainLabel": "Surface Mining & Field-Ops Suite",
           "targetId": "tools/tiny_battery.json",
           "code": "MINING_TOOL_NOT_READY",
-          "autoHealable": true,
-          "recommendedStep": "Heal All has changes to show for 'tools/tiny_battery.json' (Surface Mining & Field-Ops Suite, MINING_TOOL_NOT_READY)."
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding MINING_TOOL_NOT_READY on 'tools/tiny_battery.json': Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w)."
         },
         {
           "priority": "critical",
@@ -1076,8 +1070,8 @@
           "domainLabel": "Surface Mining & Field-Ops Suite",
           "targetId": "resources_broken.json",
           "code": "RESOURCE_TABLE_NOT_READY",
-          "autoHealable": true,
-          "recommendedStep": "Heal All has changes to show for 'resources_broken.json' (Surface Mining & Field-Ops Suite, RESOURCE_TABLE_NOT_READY)."
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources_broken.json': Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w)."
         },
         {
           "priority": "critical",
@@ -1094,8 +1088,8 @@
           "domainLabel": "Surface Mining & Field-Ops Suite",
           "targetId": "market/bad_tariff.json",
           "code": "WORKSHOP_TARIFF_NOT_READY",
-          "autoHealable": true,
-          "recommendedStep": "Heal All has changes to show for 'market/bad_tariff.json' (Surface Mining & Field-Ops Suite, WORKSHOP_TARIFF_NOT_READY)."
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding WORKSHOP_TARIFF_NOT_READY on 'market/bad_tariff.json': Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w)."
         },
         {
           "priority": "critical",
@@ -1112,8 +1106,8 @@
           "domainLabel": "Ground Weapons Arsenal",
           "targetId": "weapons/beam_hot_a.json",
           "code": "WEAPON_PACK_NOT_READY",
-          "autoHealable": true,
-          "recommendedStep": "Heal All has changes to show for 'weapons/beam_hot_a.json' (Ground Weapons Arsenal, WEAPON_PACK_NOT_READY)."
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Ground Weapons Arsenal finding WEAPON_PACK_NOT_READY on 'weapons/beam_hot_a.json': Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w)."
         },
         {
           "priority": "critical",
@@ -1180,7 +1174,9 @@
         }
       ],
       "summary": "Executive Catalog Matrix: advice score 8% (Needs work) — 3/15 domains (0 clear, 0 warn, 3 need work · 13e/11w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Needs work (advice score 8%). The server's check decides.\n- **Domains Evaluated:** 3/15 (0 clear, 0 warn, 3 need work) across 10 staged pack(s)\n- **Cross-Pack Findings:** 13 error(s), 11 warning(s)\n- **Score Profile:** average 11%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | Needs work | 6e/1w | Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Mind Doctrines & ABI Fleet | 2 | 0% | Needs work | 5e/5w | Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w |\n| Ground Weapons Arsenal | 2 | 34% | Needs work | 2e/5w | Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[error] `mind_doctrines` / `ABI_VERSION_DRIFT` (`legacy_alpha`):** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[error] `mind_doctrines` / `CLASS_MISMATCH_IN_BUNDLE` (`legacy_alpha`):** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`broken_beta`):** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`legacy_alpha`):** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n\n### Prioritized Remediation Plan (15 action(s): 5 for Heal All, 10 manual)\n\n- **[critical · Heal All] `field_ops` (`industry/bad_cabs.json`):** Heal All has changes to show for 'industry/bad_cabs.json' (Surface Mining & Field-Ops Suite, CAB_TEMPLATES_NOT_READY).\n- **[critical · manual] `field_ops` (`tacsim.tool.dup_cell`):** Deduplicate conflicting ID 'tacsim.tool.dup_cell' across staged Surface Mining & Field-Ops Suite packs (DUPLICATE_MINING_TOOL_ID).\n- **[critical · Heal All] `field_ops` (`tools/tiny_battery.json`):** Heal All has changes to show for 'tools/tiny_battery.json' (Surface Mining & Field-Ops Suite, MINING_TOOL_NOT_READY).\n- **[critical · Heal All] `field_ops` (`resources_broken.json`):** Heal All has changes to show for 'resources_broken.json' (Surface Mining & Field-Ops Suite, RESOURCE_TABLE_NOT_READY).\n- **[critical · manual] `field_ops` (`tools/heavy_drill.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding TOOL_BATTERY_ENERGY_INCOMPATIBLE on 'tools/heavy_drill.json': Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[critical · Heal All] `field_ops` (`market/bad_tariff.json`):** Heal All has changes to show for 'market/bad_tariff.json' (Surface Mining & Field-Ops Suite, WORKSHOP_TARIFF_NOT_READY).\n- **[critical · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_ID).\n- **[critical · Heal All] `ground_weapons` (`weapons/beam_hot_a.json`):** Heal All has changes to show for 'weapons/beam_hot_a.json' (Ground Weapons Arsenal, WEAPON_PACK_NOT_READY).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding ABI_VERSION_DRIFT on 'legacy_alpha': Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding CLASS_MISMATCH_IN_BUNDLE on 'legacy_alpha': Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'broken_beta': Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'legacy_alpha': Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Deduplicate conflicting ID 'broken_beta' across staged Mind Doctrines & ABI Fleet packs (DUPLICATE_CONTENT_ID).\n- **[high · manual] `field_ops` (`scanner`):** Author or stage missing Surface Mining & Field-Ops Suite coverage for 'scanner' (MISSING_MINING_TOOL_ROLE).\n- **[high · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_LABEL)."
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Needs work (advice score 8%). The server's check decides.\n- **Domains Evaluated:** 3/15 (0 clear, 0 warn, 3 need work) across 10 staged pack(s)\n- **Cross-Pack Findings:** 13 error(s), 11 warning(s)\n- **Score Profile:** average 11%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | Needs work | 6e/1w | Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Mind Doctrines & ABI Fleet | 2 | 0% | Needs work | 5e/5w | Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w |\n| Ground Weapons Arsenal | 2 | 34% | Needs work | 2e/5w | Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[error] `mind_doctrines` / `ABI_VERSION_DRIFT` (`legacy_alpha`):** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[error] `mind_doctrines` / `CLASS_MISMATCH_IN_BUNDLE` (`legacy_alpha`):** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`broken_beta`):** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`legacy_alpha`):** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n\n### Prioritized Remediation Plan (15 action(s): 0 for Heal All, 15 manual)\n\n- **[critical · manual] `field_ops` (`industry/bad_cabs.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding CAB_TEMPLATES_NOT_READY on 'industry/bad_cabs.json': Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[critical · manual] `field_ops` (`tacsim.tool.dup_cell`):** Deduplicate conflicting ID 'tacsim.tool.dup_cell' across staged Surface Mining & Field-Ops Suite packs (DUPLICATE_MINING_TOOL_ID).\n- **[critical · manual] `field_ops` (`tools/tiny_battery.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding MINING_TOOL_NOT_READY on 'tools/tiny_battery.json': Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[critical · manual] `field_ops` (`resources_broken.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources_broken.json': Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[critical · manual] `field_ops` (`tools/heavy_drill.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding TOOL_BATTERY_ENERGY_INCOMPATIBLE on 'tools/heavy_drill.json': Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[critical · manual] `field_ops` (`market/bad_tariff.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding WORKSHOP_TARIFF_NOT_READY on 'market/bad_tariff.json': Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[critical · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_ID).\n- **[critical · manual] `ground_weapons` (`weapons/beam_hot_a.json`):** Resolve cross-pack Ground Weapons Arsenal finding WEAPON_PACK_NOT_READY on 'weapons/beam_hot_a.json': Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding ABI_VERSION_DRIFT on 'legacy_alpha': Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding CLASS_MISMATCH_IN_BUNDLE on 'legacy_alpha': Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'broken_beta': Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'legacy_alpha': Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Deduplicate conflicting ID 'broken_beta' across staged Mind Doctrines & ABI Fleet packs (DUPLICATE_CONTENT_ID).\n- **[high · manual] `field_ops` (`scanner`):** Author or stage missing Surface Mining & Field-Ops Suite coverage for 'scanner' (MISSING_MINING_TOOL_ROLE).\n- **[high · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_LABEL).",
+      "autoHealableActionCount": 0,
+      "manualActionCount": 15
     },
     "expectedNoMatrix": {
       "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** No Matrix Domains (advice score 0%). The server's check decides.\n- **Domains Evaluated:** 0/15 (0 clear, 0 warn, 0 need work) across 1 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 0%, lowest 0%"
@@ -1205,6 +1201,37 @@
     },
     "expectedNoComparison": {
       "markdownDeltaReport": "## Cross-Domain Executive Matrix Regression Gate\n\n- **Gate Verdict:** No Comparison\n- **Advice score:** 0% -> 0% (0) across 0/15 domain(s)\n- **Domain Trends:** 0 regressed, 0 improved, 0 unchanged, 0 new, 0 removed\n- **Net Cross-Pack Delta:** 0 error(s), 0 warning(s) · 0 newly introduced code(s), 0 resolved"
+    }
+  },
+  "encounterSuiteReadinessAndHealer": {
+    "raidersBefore": {
+      "totalErrors": 6,
+      "totalWarnings": 2
+    }
+  },
+  "workspaceFull28DomainBatchHealer": {
+    "before": {
+      "healableFiles": 1,
+      "totalAutoFixable": 3
+    },
+    "after": {
+      "healedFilesCount": 1,
+      "totalActions": 14,
+      "scoreAfter": 35,
+      "gradeAfter": "F",
+      "healedIds": [
+        "tacsim.unit.broken_tank"
+      ],
+      "perFileActions": [
+        14
+      ],
+      "blockedFilesAfter": 4,
+      "passingFilesAfter": 1,
+      "totalErrorsAfter": 10,
+      "totalWarningsAfter": 4,
+      "overallScoreAfter": 35,
+      "overallGradeAfter": "F",
+      "readyForReleaseAfter": false
     }
   }
 }

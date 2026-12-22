@@ -3,7 +3,6 @@ import type { StationCatalogEntry } from "./store";
 import {
   analyzeRelayCoverageReadiness,
   auditRelayCoverage,
-  healRelayNetworkCoverage,
   syncRelayStationCoverage,
 } from "./relay-coverage-audit";
 
@@ -98,7 +97,7 @@ describe("auditRelayCoverage & syncRelayStationCoverage", () => {
     ]);
   });
 
-  it("protects host places from cross-node theft, anchors empty places, and heals idempotently", () => {
+  it("reports a missing host place and a split station", () => {
     const stations: StationCatalogEntry[] = [
       ...sampleStations,
       {
@@ -136,25 +135,5 @@ describe("auditRelayCoverage & syncRelayStationCoverage", () => {
     expect(before.orphanPlaceNodeIds).toEqual(["alpha"]);
     expect(before.multiNodeStationPackIds).toEqual(["neighborhood.malapert_exchange"]);
     expect(before.needsHealing).toBe(true);
-
-    const res = healRelayNetworkCoverage(broken, stations);
-    expect(res.healed).toBe(true);
-    expect(res.orphanPlacesRepaired).toBe(1);
-    // Beta retains its own host room; Alpha cannot steal it!
-    const nodes = (res.def as { nodes: Record<string, { place: { pack: string; entry: string }; coverage: Array<{ pack: string; entry: string }> }> }).nodes;
-    expect(nodes.alpha!.place).toEqual({
-      pack: "neighborhood.ceres_freeport",
-      entry: "room.c01_berth_gallery",
-    });
-    expect(nodes.beta!.coverage.map((c) => c.entry)).toEqual(["room.counter", "room.relay"]);
-
-    const after = analyzeRelayCoverageReadiness(res.def as Record<string, unknown>, stations);
-    expect(after.needsHealing).toBe(false);
-    expect(after.readinessScore).toBe(100);
-    expect(after.readinessGrade).toBe("A");
-
-    const second = healRelayNetworkCoverage(res.def as Record<string, unknown>, stations);
-    expect(second.healed).toBe(false);
-    expect(second.def).toBe(res.def);
   });
 });

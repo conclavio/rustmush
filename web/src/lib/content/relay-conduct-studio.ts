@@ -1275,8 +1275,8 @@ export function applyProvingConductPreset(
 }
 
 // =========================================================================
-// Unified Relay Service & Proving Conduct Readiness Scorecard &
-// 1-Click 2-Format Suite Healer (PR 215, Engine #97)
+// Unified Relay Service & Proving Conduct Readiness Scorecard
+// (PR 215, Engine #97)
 // =========================================================================
 
 export type RelayConductSuiteKind = "relay_service" | "proving_conduct";
@@ -1317,22 +1317,6 @@ export interface RelayConductSuiteReadinessReport {
   readyForRelease: boolean;
   findings: RelayConductReadinessFinding[];
   nextPriorityAction: string;
-}
-
-export interface RelayConductSuiteHealResult {
-  suiteKind: RelayConductSuiteKind;
-  doc: JsonValue;
-  changed: boolean;
-  repairedPolicyAndSchemaCount: number;
-  reboundCatalogRefsCount: number;
-  capacityAndRoleFixesCount: number;
-  metadataAndConcessionFixesCount: number;
-  totalActions: number;
-  beforeScore: number;
-  afterScore: number;
-  beforeGrade: RelayConductReadinessGrade;
-  afterGrade: RelayConductReadinessGrade;
-  afterReadiness: RelayConductSuiteReadinessReport;
 }
 
 const DEFAULT_RELAY_BASELINE_MSGS = 50;
@@ -1419,7 +1403,7 @@ export function analyzeRelayConductSuiteReadiness(
     const nextPriorityAction =
       totalErrors === 0 && totalWarnings === 0
         ? "Relay service SLA, tariffs, concessions, and daily capacity are release-ready."
-        : `Run Heal Relay Service to auto-repair ${autoFixableCount} SLA, tariff, concession, and capacity issue(s).`;
+        : `Look at ${findings.length} SLA, tariff, concession, and capacity finding(s).`;
 
     return {
       suiteKind,
@@ -1505,9 +1489,7 @@ export function analyzeRelayConductSuiteReadiness(
   const nextPriorityAction =
     totalErrors === 0 && totalWarnings === 0
       ? "Safe-conduct convoy matrix, cargo stowage, seeds, and units are release-ready."
-      : autoFixableCount > 0
-        ? `Run Heal Proving Conduct to auto-repair ${autoFixableCount} unit, cargo, seed, metadata, and role-matrix issue(s).`
-        : `Review remaining ${findings.length} proving conduct audit finding(s) before release.`;
+      : `Look at ${findings.length} proving conduct finding(s).`;
 
   return {
     suiteKind,
@@ -1530,259 +1512,3 @@ export function analyzeRelayConductSuiteReadiness(
   };
 }
 
-/**
- * 1-click 2-format suite healer for `relay_service` and `proving_conduct`.
- */
-export function healRelayConductSuite(
-  doc: JsonValue,
-  suiteKind: RelayConductSuiteKind,
-  catalog: CatalogData | null = null,
-): RelayConductSuiteHealResult {
-  const before = analyzeRelayConductSuiteReadiness(doc, suiteKind, catalog);
-  if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
-    return {
-      suiteKind,
-      doc,
-      changed: false,
-      repairedPolicyAndSchemaCount: 0,
-      reboundCatalogRefsCount: 0,
-      capacityAndRoleFixesCount: 0,
-      metadataAndConcessionFixesCount: 0,
-      totalActions: 0,
-      beforeScore: before.readinessScore,
-      afterScore: before.readinessScore,
-      beforeGrade: before.grade,
-      afterGrade: before.grade,
-      afterReadiness: before,
-    };
-  }
-
-  let repairedPolicyAndSchemaCount = 0;
-  let reboundCatalogRefsCount = 0;
-  let capacityAndRoleFixesCount = 0;
-  let metadataAndConcessionFixesCount = 0;
-  let workDoc: JsonValue = cloneJson(doc);
-
-  if (suiteKind === "relay_service") {
-    // Stage 1: Canonical SLA, window, tariff & duplicate-port repair
-    const s1 = repairRelayServiceSla(workDoc);
-    workDoc = cloneJson(s1.doc);
-    repairedPolicyAndSchemaCount = s1.fixedCount;
-
-    const root = asObject(workDoc)!;
-    const billing = asObject(root.billing) ?? {};
-    root.billing = billing;
-
-    // Stage 2: Prune unknown government concession ports against catalog
-    const ports = catalog?.ports ?? [];
-    if (ports.length > 0 && Array.isArray(billing.governments)) {
-      const knownPorts = new Set(ports.map((p) => p.id));
-      const kept: JsonValue[] = [];
-      for (const rawGov of billing.governments) {
-        const gObj = asObject(rawGov);
-        const portId = gObj ? asString(gObj.port).trim() : "";
-        if (portId && !knownPorts.has(portId)) {
-          reboundCatalogRefsCount += 1;
-          continue;
-        }
-        kept.push(rawGov);
-      }
-      if (reboundCatalogRefsCount > 0) {
-        billing.governments = kept;
-      }
-    }
-
-    // Stage 3: Backfill missing scandal copy and empty concessions
-    if (!asString(root.scandal_title).trim()) {
-      root.scandal_title = "The Exchange congestion board";
-      metadataAndConcessionFixesCount += 1;
-    }
-    if (!asString(root.scandal_summary).trim()) {
-      root.scandal_summary =
-        "Published service receipts show that the Malapert Exchange delayed Standard traffic while capacity was available.";
-      metadataAndConcessionFixesCount += 1;
-    }
-    const curGovs = asArray(billing.governments).filter((g) => asObject(g) !== null);
-    if (curGovs.length === 0) {
-      const fallbackPort = ports[0]?.id ?? "ceres_port";
-      billing.governments = [
-        {
-          port: fallbackPort,
-          institution: "freeport_registry",
-          government: "Port Authority",
-        },
-      ];
-      metadataAndConcessionFixesCount += 1;
-    }
-
-    // Stage 4: Relieve baseline corridor congestion (50 msgs/day @ 1024 B)
-    const tp = estimateRelayDailyThroughput(
-      workDoc,
-      DEFAULT_RELAY_BASELINE_MSGS,
-      DEFAULT_RELAY_BASELINE_BYTES,
-      DEFAULT_RELAY_BASELINE_PRI_PCT,
-    );
-    if (tp.congested) {
-      const policy = asObject(root.policy) ?? {};
-      root.policy = policy;
-      const periodS = Math.max(1, Math.round(asNumber(policy.window_period_s, 86400)));
-      const startS = Math.max(0, Math.round(asNumber(policy.window_start_s, 0)));
-      let durS = Math.max(1, Math.round(asNumber(policy.window_duration_s, 3600)));
-      let stdDelayS = Math.max(1, Math.round(asNumber(policy.standard_delay_s, 60)));
-      const burstUnits = Math.max(8, Math.round(asNumber(policy.burst_units, 8)));
-
-      const maxAvailDur = Math.max(1, periodS - startS);
-      const targetDur = Math.min(maxAvailDur, Math.max(durS, 3600));
-      if (targetDur > durS) {
-        durS = targetDur;
-        policy.window_duration_s = durS;
-        capacityAndRoleFixesCount += 1;
-      }
-      if (stdDelayS > durS) {
-        stdDelayS = Math.max(1, Math.min(60, durS));
-        policy.standard_delay_s = stdDelayS;
-        const curDef = Math.round(asNumber(policy.deferred_min_s, 7200));
-        if (curDef <= stdDelayS) policy.deferred_min_s = stdDelayS + 3600;
-        capacityAndRoleFixesCount += 1;
-      }
-      const burstWindows = Math.max(1, Math.floor(durS / stdDelayS));
-      const neededBurst = Math.max(
-        8,
-        Math.min(1_000_000, Math.ceil(tp.totalDailyUnits / burstWindows)),
-      );
-      if (burstUnits < neededBurst) {
-        policy.burst_units = neededBurst;
-        capacityAndRoleFixesCount += 1;
-      }
-    }
-  } else {
-    // Proving Conduct mode
-    const root = asObject(workDoc)!;
-
-    // Stage 1: Metadata defaults
-    if (!asString(root.name).trim()) {
-      root.name = "safe_conduct.ground.v1";
-      metadataAndConcessionFixesCount += 1;
-    }
-    if (!asString(root.core).trim()) {
-      root.core = "tacsim.core.line";
-      metadataAndConcessionFixesCount += 1;
-    }
-    if (!asString(root.ground).trim()) {
-      root.ground = "tacsim.arena.proving_ground";
-      metadataAndConcessionFixesCount += 1;
-    }
-
-    // Stage 2: Rebind unknown escort/carrier units and cargo commodity against catalog
-    const units = catalog?.units ?? [];
-    if (units.length > 0) {
-      const knownUnits = new Set(units.map((u) => u.unit_id));
-      let escort = asString(root.escort).trim();
-      let carrier = asString(root.carrier).trim();
-      if (!knownUnits.has(escort)) {
-        const picked =
-          (knownUnits.has("tacsim.unit.line_tank") ? "tacsim.unit.line_tank" : "") ||
-          units.find((u) => !u.is_ship)?.unit_id ||
-          units[0]!.unit_id;
-        root.escort = picked;
-        escort = picked;
-        reboundCatalogRefsCount += 1;
-      }
-      if (!knownUnits.has(carrier)) {
-        const picked =
-          (knownUnits.has("tacsim.unit.conduct_carrier") ? "tacsim.unit.conduct_carrier" : "") ||
-          units.find((u) => u.unit_id !== escort)?.unit_id ||
-          units[0]!.unit_id;
-        root.carrier = picked;
-        reboundCatalogRefsCount += 1;
-      }
-    }
-
-    const goods = catalog?.goods ?? [];
-    const cargo = asObject(root.cargo);
-    if (cargo && goods.length > 0) {
-      const comm = asString(cargo.commodity).trim();
-      if (comm && !goods.some((g) => g.id === comm)) {
-        const picked = goods.find((g) => g.id === "metals")?.id ?? goods[0]!.id;
-        cargo.commodity = picked;
-        reboundCatalogRefsCount += 1;
-      }
-    }
-
-    // Stage 3: Seed canonical 8 cases if cases array is empty
-    const existingCases = asArray(root.cases)
-      .map((v) => asString(v).trim())
-      .filter((v) => v.length > 0);
-    if (existingCases.length === 0) {
-      root.cases = [...CANONICAL_CONDUCT_CASES];
-      root.escort_cases = [
-        "convoy",
-        "escort_threat",
-        "missing_charge",
-        "foreign_charge",
-        "hold_fire",
-        "withdraw",
-      ];
-      root.transit_cases = [
-        "convoy",
-        "missing_charge",
-        "hold_fire",
-        "threat_stop_resume",
-        "blocked_route",
-        "withdraw",
-      ];
-      capacityAndRoleFixesCount += 1;
-    }
-
-    // Stage 4: Canonical timeout, seeds, cargo stowage/limits & role matrix repair + empty-role guard
-    const s4 = repairProvingConduct(workDoc, catalog);
-    workDoc = cloneJson(s4.doc);
-    repairedPolicyAndSchemaCount = s4.fixedCount;
-
-    const postRoot = asObject(workDoc)!;
-    const postCases = asArray(postRoot.cases)
-      .map((v) => asString(v).trim())
-      .filter((v) => v.length > 0);
-    if (postCases.length > 0) {
-      const postEscort = asArray(postRoot.escort_cases)
-        .map((v) => asString(v).trim())
-        .filter((v) => v.length > 0);
-      const postTransit = asArray(postRoot.transit_cases)
-        .map((v) => asString(v).trim())
-        .filter((v) => v.length > 0);
-      if (postEscort.length === 0) {
-        postRoot.escort_cases = [postCases[0]!];
-        capacityAndRoleFixesCount += 1;
-      }
-      if (postTransit.length === 0) {
-        postRoot.transit_cases = [postCases[0]!];
-        capacityAndRoleFixesCount += 1;
-      }
-    }
-  }
-
-  const totalActions =
-    repairedPolicyAndSchemaCount +
-    reboundCatalogRefsCount +
-    capacityAndRoleFixesCount +
-    metadataAndConcessionFixesCount;
-  const changed = totalActions > 0;
-  const finalDoc = changed ? workDoc : doc;
-  const afterReadiness = analyzeRelayConductSuiteReadiness(finalDoc, suiteKind, catalog);
-
-  return {
-    suiteKind,
-    doc: finalDoc,
-    changed,
-    repairedPolicyAndSchemaCount,
-    reboundCatalogRefsCount,
-    capacityAndRoleFixesCount,
-    metadataAndConcessionFixesCount,
-    totalActions,
-    beforeScore: before.readinessScore,
-    afterScore: afterReadiness.readinessScore,
-    beforeGrade: before.grade,
-    afterGrade: afterReadiness.grade,
-    afterReadiness,
-  };
-}

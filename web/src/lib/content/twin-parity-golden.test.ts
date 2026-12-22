@@ -13,7 +13,6 @@ import {
   auditArenaRoutes,
   autoBalanceArenaFairness,
   benchmarkArenaSuite,
-  healArenaFull,
 } from "./arena-route-audit";
 import {
   analyzeAmmunition,
@@ -46,7 +45,6 @@ import {
   analyzeCharterCoverageAndYield,
   analyzeCharterPackReadiness,
   auditCatalogCharterPortfolio,
-  auditCharterContracts,
 } from "./charter-contract-audit";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
 import {
@@ -87,7 +85,6 @@ import {
   auditRaidersEncounter,
   autoTuneRaiderEscalation,
   evaluateRaiderPartyBudget,
-  healEncounterSuite,
   simulatePicketEngagement,
   type ProvingFormationPresetId,
   type RaiderWavePresetId,
@@ -103,7 +100,6 @@ import {
   analyzeGoodsValueChain,
   auditGoodsCatalog,
   benchmarkGoodsEconomyDensity,
-  healGoodsCatalogFull,
   normalizeGoodsPriceTiers,
   planMixedHoldCargo,
   stampGoodPreset,
@@ -126,7 +122,6 @@ import {
   applyHardwareRecipePreset,
   auditCatalogRelayHardwareEcosystem,
   hardenRelayRedundancy,
-  healGovernedHardwarePack,
   simulateGovernedFabMonth,
   simulateRelayFailover,
 } from "./hardware-relay-studio";
@@ -154,7 +149,6 @@ import {
 import {
   analyzeLookVisualReadiness,
   auditLookSilhouette,
-  healLookVisualQuality,
 } from "./look-silhouette-audit";
 import {
   analyzeDoctrineManifest,
@@ -164,7 +158,6 @@ import {
   auditDoctrineTriad,
   auditMindDoctrineFleetMatrix,
   generateEnvelopePosturePreset,
-  healMindSuite,
   type EnvelopePostureKind,
 } from "./mind-envelope-studio";
 import {
@@ -177,7 +170,6 @@ import {
 import {
   analyzeQuestPacing,
   assembleNpcPromptPreview,
-  autoGroundCastPackDialogue,
   createNpcFromRolePreset,
   qualifyBareQuestPrerequisites,
   runCastPackDialogueQa,
@@ -264,7 +256,6 @@ import {
   auditProvingConduct,
   auditRelayServiceSla,
   estimateRelayDailyThroughput,
-  healRelayConductSuite,
 } from "./relay-conduct-studio";
 import {
   buildWorkspaceReleaseDossier,
@@ -297,7 +288,6 @@ import {
 import { resolveInworldEditContext } from "./inworld-shortcuts";
 import {
   analyzeRelayCoverageReadiness,
-  healRelayNetworkCoverage,
 } from "./relay-coverage-audit";
 import {
   analyzeMiningToolReadiness,
@@ -308,8 +298,6 @@ import {
   auditResourceTable,
   benchmarkMiningToolMatrix,
   auditCatalogFieldOpsSuite,
-  healMiningTool,
-  healResourceTable,
   simulateMiningShift,
   stampResourcePreset,
   type MiningRichness,
@@ -453,8 +441,6 @@ import {
   auditWorkshopTariff,
   autoAssignUncoveredCabUnits,
   estimateFleetRefitBill,
-  healCabTemplatesFull,
-  healWorkshopTariffCompliance,
   type WorkshopTariffPresetId,
 } from "./workshop-cab-audit";
 import {
@@ -5446,51 +5432,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcBefore.readinessScore).toBe(rcSec.beforeHeal.readinessScore);
       expect(rcBefore.readinessGrade).toBe(rcSec.beforeHeal.readinessGrade);
 
-      const rcHeal = healRelayNetworkCoverage(dirtyRelayDef, rcStations);
-      expect(rcHeal.healed).toBe(true);
-      expect(rcHeal.orphanPlacesRepaired).toBe(rcSec.afterHeal.orphanPlacesRepaired);
-      expect(rcHeal.hostPlacesAdded).toBe(rcSec.afterHeal.hostPlacesAdded);
-      expect(rcHeal.orphansRemoved).toBe(rcSec.afterHeal.orphansRemoved);
-      expect(rcHeal.duplicatesRemoved).toBe(rcSec.afterHeal.duplicatesRemoved);
-      expect(rcHeal.splitConflictsResolved).toBe(rcSec.afterHeal.splitConflictsResolved);
-      expect(rcHeal.deadZonesFilled).toBe(rcSec.afterHeal.deadZonesFilled);
-      expect(rcHeal.emptyOrMalformedRemoved).toBe(rcSec.afterHeal.emptyOrMalformedRemoved);
-      expect(rcHeal.totalFixes).toBe(rcSec.afterHeal.totalFixes);
-
-      const healedDef = rcHeal.def as {
-        nodes: {
-          ceres: { place: { entry: string }; coverage: unknown[] };
-          malapert: { coverage: unknown[] };
-        };
-      };
-      expect(healedDef.nodes.ceres.place.entry).toBe(rcSec.afterHeal.ceresPlaceEntryAfter);
-      expect(healedDef.nodes.ceres.coverage).toHaveLength(
-        rcSec.afterHeal.ceresCoverageCountAfter,
-      );
-      expect(healedDef.nodes.malapert.coverage).toHaveLength(
-        rcSec.afterHeal.malapertCoverageCountAfter,
-      );
-
-      const rcAfter = analyzeRelayCoverageReadiness(
-        rcHeal.def as Record<string, unknown>,
-        rcStations,
-      );
-      expect(rcAfter.coveredStationCount).toBe(rcSec.afterHeal.coveredStationCountAfter);
-      expect(rcAfter.darkStationPackIds).toEqual(rcSec.afterHeal.darkStationPackIdsAfter);
-      expect(rcAfter.roomCoveragePct).toBe(rcSec.afterHeal.roomCoveragePctAfter);
-      expect(rcAfter.orphanPlaceNodeIds).toHaveLength(
-        rcSec.afterHeal.orphanPlaceNodeCountAfter,
-      );
-      expect(rcAfter.multiNodeStationPackIds).toHaveLength(
-        rcSec.afterHeal.multiNodeStationCountAfter,
-      );
-      expect(rcAfter.audit.errorCount).toBe(rcSec.afterHeal.errorCountAfter);
-      expect(rcAfter.audit.warningCount).toBe(rcSec.afterHeal.warningCountAfter);
-      expect(rcAfter.readinessScore).toBe(rcSec.afterHeal.readinessScoreAfter);
-      expect(rcAfter.readinessGrade).toBe(rcSec.afterHeal.readinessGradeAfter);
-      expect(
-        healRelayNetworkCoverage(rcHeal.def as Record<string, unknown>, rcStations).healed,
-      ).toBe(rcSec.afterHeal.secondRunHealed);
     }
 
     // Station Detail Richness Readiness Auditor & 1-Click Polish Healer (engine #75)
@@ -6087,46 +6028,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(lvSpriteBefore.autoFixableCount).toBe(lvSec.spriteBefore.autoFixableCount);
       expect(lvSpriteBefore.manualActionCount).toBe(lvSec.spriteBefore.manualActionCount);
 
-      const lvSpriteHeal = healLookVisualQuality(lvSpriteDoc, lvModels);
-      expect(lvSpriteHeal.changed).toBe(lvSec.spriteAfter.changed);
-      expect(lvSpriteHeal.totalFixes).toBe(lvSec.spriteAfter.totalFixes);
-      expect(lvSpriteHeal.modelRepaired).toBe(lvSec.spriteAfter.modelRepaired);
-      expect(lvSpriteHeal.modelSizeSnapped).toBe(lvSec.spriteAfter.modelSizeSnapped);
-      expect(lvSpriteHeal.dollCentered).toBe(lvSec.spriteAfter.dollCentered);
-      expect(lvSpriteHeal.dollMirrored).toBe(lvSec.spriteAfter.dollMirrored);
-      expect(lvSpriteHeal.unknownGlyphsRegistered).toBe(
-        lvSec.spriteAfter.unknownGlyphsRegistered,
-      );
-      expect(lvSpriteHeal.emptyFacingsRepaired).toBe(lvSec.spriteAfter.emptyFacingsRepaired);
-      expect(lvSpriteHeal.missingFacingsSeeded).toBe(lvSec.spriteAfter.missingFacingsSeeded);
-      expect(lvSpriteHeal.spriteFramesCentered).toBe(lvSec.spriteAfter.spriteFramesCentered);
-      expect(lvSpriteHeal.teamLiveryBoosted).toBe(lvSec.spriteAfter.teamLiveryBoosted);
-      expect(lvSpriteHeal.contrastEnhanced).toBe(lvSec.spriteAfter.contrastEnhanced);
-      const lvHealedObj = lvSpriteHeal.doc as {
-        doll: { rows: string[] };
-        sprites: {
-          anchor: [number, number];
-          facings: { front: { muzzles: { cannon: [number, number] } } };
-        };
-      };
-      expect(lvHealedObj.sprites.facings.front.muzzles.cannon).toEqual([
-        lvSec.spriteAfter.frontMuzzleX,
-        lvSec.spriteAfter.frontMuzzleY,
-      ]);
-      expect(lvHealedObj.sprites.anchor).toEqual([
-        lvSec.spriteAfter.anchorX,
-        lvSec.spriteAfter.anchorY,
-      ]);
-      expect(lvHealedObj.doll.rows[0]).toBe(lvSec.spriteAfter.dollRow0);
-      const lvSpriteAfter = analyzeLookVisualReadiness(lvSpriteHeal.doc, lvModels);
-      expect(lvSpriteAfter.readinessScore).toBe(lvSec.spriteAfter.readinessScoreAfter);
-      expect(lvSpriteAfter.grade).toBe(lvSec.spriteAfter.gradeAfter);
-      expect(lvSpriteAfter.readyForRelease).toBe(lvSec.spriteAfter.readyForReleaseAfter);
-      expect(lvSpriteAfter.autoFixableCount).toBe(lvSec.spriteAfter.autoFixableCountAfter);
-      expect(healLookVisualQuality(lvSpriteHeal.doc, lvModels).changed).toBe(
-        lvSec.spriteAfter.secondRunChanged,
-      );
-
       // Case B: stale model on model-only look snaps to closest catalog model & dimensions
       const lvModelOnlyDoc: JsonValue = {
         id: "walker_rebind",
@@ -6146,24 +6047,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(lvModelBefore.grade).toBe(lvSec.modelOnlyBefore.grade);
       expect(lvModelBefore.readyForRelease).toBe(lvSec.modelOnlyBefore.readyForRelease);
       expect(lvModelBefore.autoFixableCount).toBe(lvSec.modelOnlyBefore.autoFixableCount);
-      const lvModelHeal = healLookVisualQuality(lvModelOnlyDoc, lvModels);
-      expect(lvModelHeal.changed).toBe(lvSec.modelOnlyAfter.changed);
-      expect(lvModelHeal.totalFixes).toBe(lvSec.modelOnlyAfter.totalFixes);
-      expect(lvModelHeal.modelRepaired).toBe(lvSec.modelOnlyAfter.modelRepaired);
-      expect(lvModelHeal.modelSizeSnapped).toBe(lvSec.modelOnlyAfter.modelSizeSnapped);
-      const lvModelObj = lvModelHeal.doc as { model: string; size_cm: [number, number] };
-      expect(lvModelObj.model).toBe(lvSec.modelOnlyAfter.modelAfter);
-      expect(lvModelObj.size_cm).toEqual([
-        lvSec.modelOnlyAfter.sizeWidthAfter,
-        lvSec.modelOnlyAfter.sizeHeightAfter,
-      ]);
-      const lvModelAfter = analyzeLookVisualReadiness(lvModelHeal.doc, lvModels);
-      expect(lvModelAfter.readinessScore).toBe(lvSec.modelOnlyAfter.readinessScoreAfter);
-      expect(lvModelAfter.grade).toBe(lvSec.modelOnlyAfter.gradeAfter);
-      expect(lvModelAfter.readyForRelease).toBe(lvSec.modelOnlyAfter.readyForReleaseAfter);
-      expect(healLookVisualQuality(lvModelHeal.doc, lvModels).changed).toBe(
-        lvSec.modelOnlyAfter.secondRunChanged,
-      );
 
       // Case C: low-contrast sprite with sufficient team livery triggers Stage 7 contrast healer
       const lvLowContrastDoc: JsonValue = {
@@ -6192,18 +6075,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(lvLcBefore.audit.luminanceSpan).toBe(lvSec.lowContrastBefore.luminanceSpan);
       expect(lvLcBefore.readinessScore).toBe(lvSec.lowContrastBefore.readinessScore);
       expect(lvLcBefore.autoFixableCount).toBe(lvSec.lowContrastBefore.autoFixableCount);
-      const lvLcHeal = healLookVisualQuality(lvLowContrastDoc, lvModels);
-      expect(lvLcHeal.changed).toBe(lvSec.lowContrastAfter.changed);
-      expect(lvLcHeal.totalFixes).toBe(lvSec.lowContrastAfter.totalFixes);
-      expect(lvLcHeal.contrastEnhanced).toBe(lvSec.lowContrastAfter.contrastEnhanced);
-      expect(lvLcHeal.teamLiveryBoosted).toBe(lvSec.lowContrastAfter.teamLiveryBoosted);
-      const lvLcAfter = analyzeLookVisualReadiness(lvLcHeal.doc, lvModels);
-      expect(lvLcAfter.audit.luminanceSpan).toBe(lvSec.lowContrastAfter.luminanceSpanAfter);
-      expect(lvLcAfter.readinessScore).toBe(lvSec.lowContrastAfter.readinessScoreAfter);
-      expect(lvLcAfter.autoFixableCount).toBe(lvSec.lowContrastAfter.autoFixableCountAfter);
-      expect(healLookVisualQuality(lvLcHeal.doc, lvModels).changed).toBe(
-        lvSec.lowContrastAfter.secondRunChanged,
-      );
     }
 
     // Workshop Tariff & Cab Fleet Coverage Readiness + 1-Click Full Compliance Healers (engine #80)
@@ -6237,30 +6108,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wcTariffBefore.readinessScore).toBe(wcSec.tariffBefore.readinessScore);
       expect(wcTariffBefore.grade).toBe(wcSec.tariffBefore.grade);
       expect(wcTariffBefore.readyForRelease).toBe(wcSec.tariffBefore.readyForRelease);
-
-      const wcTariffHeal = healWorkshopTariffCompliance(wcBrokenTariff);
-      expect(wcTariffHeal.changed).toBe(wcSec.tariffAfter.changed);
-      expect(wcTariffHeal.totalFixes).toBe(wcSec.tariffAfter.totalFixes);
-      expect(wcTariffHeal.versionFixed).toBe(wcSec.tariffAfter.versionFixed);
-      expect(wcTariffHeal.missingFieldsAdded).toBe(wcSec.tariffAfter.missingFieldsAdded);
-      expect(wcTariffHeal.ratesRepaired).toBe(wcSec.tariffAfter.ratesRepaired);
-      expect(wcTariffHeal.multiplierBandFixed).toBe(wcSec.tariffAfter.multiplierBandFixed);
-      expect(wcTariffHeal.bayCeilingClamped).toBe(wcSec.tariffAfter.bayCeilingClamped);
-      const wcTariffAfter = analyzeWorkshopTariffReadiness(wcTariffHeal.doc);
-      expect(wcTariffAfter.audit.maxMultPermille).toBe(wcSec.tariffAfter.maxMultAfter);
-      expect(wcTariffAfter.bayCeilingHeadroomCr).toBe(
-        wcSec.tariffAfter.bayCeilingHeadroomCrAfter,
-      );
-      expect(wcTariffAfter.bayCeilingUtilizationPct).toBe(
-        wcSec.tariffAfter.bayCeilingUtilizationPctAfter,
-      );
-      expect(wcTariffAfter.readinessScore).toBe(wcSec.tariffAfter.readinessScoreAfter);
-      expect(wcTariffAfter.grade).toBe(wcSec.tariffAfter.gradeAfter);
-      expect(wcTariffAfter.readyForRelease).toBe(wcSec.tariffAfter.readyForReleaseAfter);
-      expect(wcTariffAfter.autoFixableCount).toBe(wcSec.tariffAfter.autoFixableCountAfter);
-      expect(healWorkshopTariffCompliance(wcTariffHeal.doc).changed).toBe(
-        wcSec.tariffAfter.secondRunChanged,
-      );
 
       const wcUnits: UnitCatalogEntry[] = [
         { pack_id: "tacsim.unit.line_tank", repo_path: "units/line_tank.json", unit_id: "tacsim.unit.line_tank", label: "Line Tank", class: "vehicle", is_ship: false, total_armor: 400, total_internals: 200, section_count: 4, weapon_count: 2, interior_room_count: 2, dry_mass_t: 45 },
@@ -6302,40 +6149,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wcCabBefore.grade).toBe(wcSec.cabBefore.grade);
       expect(wcCabBefore.readyForRelease).toBe(wcSec.cabBefore.readyForRelease);
 
-      const wcCabHeal = healCabTemplatesFull(wcBrokenCab, wcUnits);
-      expect(wcCabHeal.changed).toBe(wcSec.cabAfter.changed);
-      expect(wcCabHeal.totalFixes).toBe(wcSec.cabAfter.totalFixes);
-      expect(wcCabHeal.versionFixed).toBe(wcSec.cabAfter.versionFixed);
-      expect(wcCabHeal.unknownClassesRemoved).toBe(wcSec.cabAfter.unknownClassesRemoved);
-      expect(wcCabHeal.migratedFromUnknown).toBe(wcSec.cabAfter.migratedFromUnknown);
-      expect(wcCabHeal.templatesSynthesized).toBe(wcSec.cabAfter.templatesSynthesized);
-      expect(wcCabHeal.duplicatesRemoved).toBe(wcSec.cabAfter.duplicatesRemoved);
-      expect(wcCabHeal.misclassifiedReassigned).toBe(wcSec.cabAfter.misclassifiedReassigned);
-      expect(wcCabHeal.uncoveredAssigned).toBe(wcSec.cabAfter.uncoveredAssigned);
-      expect(wcCabHeal.payloadCeilingsRaised).toBe(wcSec.cabAfter.payloadCeilingsRaised);
-      expect(wcCabHeal.interiorsSeeded).toBe(wcSec.cabAfter.interiorsSeeded);
-      expect(wcCabHeal.anchorsRepaired).toBe(wcSec.cabAfter.anchorsRepaired);
-      const wcHealedCabObj = wcCabHeal.doc as {
-        templates: {
-          armour_cab: { applies: string[]; logistics: { payload_ceiling_kg: number } };
-          walker_cab: { applies: string[] };
-        };
-      };
-      expect(wcHealedCabObj.templates.armour_cab.applies).toEqual(wcSec.cabAfter.armourAppliesAfter);
-      expect(wcHealedCabObj.templates.walker_cab.applies).toEqual(wcSec.cabAfter.walkerAppliesAfter);
-      expect(wcHealedCabObj.templates.armour_cab.logistics.payload_ceiling_kg).toBe(
-        wcSec.cabAfter.armourPayloadAfter,
-      );
-      const wcCabAfter = analyzeCabTemplatesReadiness(wcCabHeal.doc, wcUnits);
-      expect(wcCabAfter.fleetCoveragePct).toBe(wcSec.cabAfter.fleetCoveragePctAfter);
-      expect(wcCabAfter.minCargoMarginKg).toBe(wcSec.cabAfter.minCargoMarginKgAfter);
-      expect(wcCabAfter.readinessScore).toBe(wcSec.cabAfter.readinessScoreAfter);
-      expect(wcCabAfter.grade).toBe(wcSec.cabAfter.gradeAfter);
-      expect(wcCabAfter.readyForRelease).toBe(wcSec.cabAfter.readyForReleaseAfter);
-      expect(wcCabAfter.autoFixableCount).toBe(wcSec.cabAfter.autoFixableCountAfter);
-      expect(healCabTemplatesFull(wcCabHeal.doc, wcUnits).changed).toBe(
-        wcSec.cabAfter.secondRunChanged,
-      );
     }
 
     // Shipyard Hull Layup Fleet Coverage & Slipway Readiness + 1-Click Full Fleet Healer (engine #81)
@@ -7053,28 +6866,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rtmResBefore.grade).toBe(rtmSec.resourceBefore.grade);
       expect(rtmResBefore.readyForRelease).toBe(rtmSec.resourceBefore.readyForRelease);
 
-      const rtmResHeal = healResourceTable(rtmResDoc, rtmGoods);
-      expect(rtmResHeal.changed).toBe(rtmSec.resourceAfter.changed);
-      expect(rtmResHeal.repairedMetadataRows).toBe(rtmSec.resourceAfter.repairedMetadataRows);
-      expect(rtmResHeal.normalizedScaleRows).toBe(rtmSec.resourceAfter.normalizedScaleRows);
-      expect(rtmResHeal.normalizedCodeRows).toBe(rtmSec.resourceAfter.normalizedCodeRows);
-      expect(rtmResHeal.synthesizedFamilyRows).toBe(rtmSec.resourceAfter.synthesizedFamilyRows);
-      expect(rtmResHeal.synthesizedFamilies).toEqual(rtmSec.resourceAfter.synthesizedFamilies);
-      expect(rtmResHeal.totalActions).toBe(rtmSec.resourceAfter.totalActions);
-
-      const rtmResAfter = analyzeResourceTableReadiness(rtmResHeal.doc, rtmGoods);
-      expect(rtmResAfter.resourceCount).toBe(rtmSec.resourceAfter.resourceCountAfter);
-      expect(rtmResAfter.goodsFamilyCoveragePct).toBe(rtmSec.resourceAfter.goodsFamilyCoveragePctAfter);
-      expect(rtmResAfter.totalErrors).toBe(rtmSec.resourceAfter.totalErrorsAfter);
-      expect(rtmResAfter.totalWarnings).toBe(rtmSec.resourceAfter.totalWarningsAfter);
-      expect(rtmResAfter.readinessScore).toBe(rtmSec.resourceAfter.readinessScoreAfter);
-      expect(rtmResAfter.grade).toBe(rtmSec.resourceAfter.gradeAfter);
-      expect(rtmResAfter.readyForRelease).toBe(rtmSec.resourceAfter.readyForReleaseAfter);
-      expect(rtmResAfter.autoFixableCount).toBe(rtmSec.resourceAfter.autoFixableCountAfter);
-      expect(healResourceTable(rtmResHeal.doc, rtmGoods).changed).toBe(
-        rtmSec.resourceAfter.secondRunChanged,
-      );
-
       const rtmToolDoc: JsonValue = {
         version: 1,
         id: "",
@@ -7101,39 +6892,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rtmToolBefore.grade).toBe(rtmSec.toolBefore.grade);
       expect(rtmToolBefore.readyForRelease).toBe(rtmSec.toolBefore.readyForRelease);
 
-      const rtmToolHeal = healMiningTool(rtmToolDoc, 8);
-      expect(rtmToolHeal.changed).toBe(rtmSec.toolAfter.changed);
-      expect(rtmToolHeal.repairedMetadata).toBe(rtmSec.toolAfter.repairedMetadata);
-      expect(rtmToolHeal.synthesizedRole).toBe(rtmSec.toolAfter.synthesizedRole);
-      expect(rtmToolHeal.repairedRoleParams).toBe(rtmSec.toolAfter.repairedRoleParams);
-      expect(rtmToolHeal.normalizedSortieFields).toBe(rtmSec.toolAfter.normalizedSortieFields);
-      expect(rtmToolHeal.totalActions).toBe(rtmSec.toolAfter.totalActions);
-
-      const healedBat = rtmToolHeal.doc as {
-        id: string;
-        role: {
-          battery: {
-            capacity_cu: number;
-            bay_recharge_cu_per_ic_hour: number;
-            drive_cu_per_nominal_cell: number;
-            reserve_permille: number;
-          };
-        };
-      };
-      expect(healedBat.id).toBe(rtmSec.toolAfter.toolIdAfter);
-      expect(healedBat.role.battery.capacity_cu).toBe(rtmSec.toolAfter.capacityAfter);
-      expect(healedBat.role.battery.bay_recharge_cu_per_ic_hour).toBe(rtmSec.toolAfter.rechargeAfter);
-      expect(healedBat.role.battery.drive_cu_per_nominal_cell).toBe(rtmSec.toolAfter.driveDrawAfter);
-      expect(healedBat.role.battery.reserve_permille).toBe(rtmSec.toolAfter.reserveAfter);
-
-      const rtmToolAfter = analyzeMiningToolReadiness(rtmToolHeal.doc, 8);
-      expect(rtmToolAfter.totalErrors).toBe(rtmSec.toolAfter.totalErrorsAfter);
-      expect(rtmToolAfter.totalWarnings).toBe(rtmSec.toolAfter.totalWarningsAfter);
-      expect(rtmToolAfter.readinessScore).toBe(rtmSec.toolAfter.readinessScoreAfter);
-      expect(rtmToolAfter.grade).toBe(rtmSec.toolAfter.gradeAfter);
-      expect(rtmToolAfter.readyForRelease).toBe(rtmSec.toolAfter.readyForReleaseAfter);
-      expect(rtmToolAfter.autoFixableCount).toBe(rtmSec.toolAfter.autoFixableCountAfter);
-      expect(healMiningTool(rtmToolHeal.doc, 8).changed).toBe(rtmSec.toolAfter.secondRunChanged);
     }
 
     // Outer Bodies & Asteroid Cluster Pack Readiness Scorecard & 6-Stage Healer (engine #88)
@@ -7313,45 +7071,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(ghpBefore.grade).toBe(ghpSec.beforeHeal.grade);
       expect(ghpBefore.readyForRelease).toBe(ghpSec.beforeHeal.readyForRelease);
 
-      const ghpHeal = healGovernedHardwarePack(ghpDoc, ghpGoods);
-      expect(ghpHeal.changed).toBe(ghpSec.afterHeal.changed);
-      expect(ghpHeal.synthesizedCatalogue).toBe(ghpSec.afterHeal.synthesizedCatalogue);
-      expect(ghpHeal.repairedCatalogues).toBe(ghpSec.afterHeal.repairedCatalogues);
-      expect(ghpHeal.seededDieChainTiers).toBe(ghpSec.afterHeal.seededDieChainTiers);
-      expect(ghpHeal.repairedRecipes).toBe(ghpSec.afterHeal.repairedRecipes);
-      expect(ghpHeal.synthesizedRecipes).toBe(ghpSec.afterHeal.synthesizedRecipes);
-      expect(ghpHeal.totalActions).toBe(ghpSec.afterHeal.totalActions);
-
-      const ghpAfter = ghpHeal.afterReadiness;
-      expect(ghpAfter.catalogueCount).toBe(ghpSec.afterHeal.catalogueCountAfter);
-      expect(ghpAfter.recipeCount).toBe(ghpSec.afterHeal.recipeCountAfter);
-      expect(ghpAfter.coveredProcesses).toEqual(ghpSec.afterHeal.coveredProcessesAfter);
-      expect(ghpAfter.missingProcesses).toEqual(ghpSec.afterHeal.missingProcessesAfter);
-      expect(ghpAfter.duplicateProcesses).toEqual(ghpSec.afterHeal.duplicateProcessesAfter);
-      expect(ghpAfter.emptyDieChainTierCount).toBe(ghpSec.afterHeal.emptyDieChainTierCountAfter);
-      expect(ghpAfter.unknownDieChainGoodCount).toBe(ghpSec.afterHeal.unknownDieChainGoodCountAfter);
-      expect(ghpAfter.totalMonthlyDies).toBe(ghpSec.afterHeal.totalMonthlyDiesAfter);
-      expect(ghpAfter.totalErrors).toBe(ghpSec.afterHeal.totalErrorsAfter);
-      expect(ghpAfter.totalWarnings).toBe(ghpSec.afterHeal.totalWarningsAfter);
-      expect(ghpAfter.autoFixableCount).toBe(ghpSec.afterHeal.autoFixableCountAfter);
-      expect(ghpAfter.readinessScore).toBe(ghpSec.afterHeal.readinessScoreAfter);
-      expect(ghpAfter.grade).toBe(ghpSec.afterHeal.gradeAfter);
-      expect(ghpAfter.readyForRelease).toBe(ghpSec.afterHeal.readyForReleaseAfter);
-
-      const ghpCatDef = (
-        ghpHeal.doc as {
-          entries: {
-            "tacsim.hardware.catalogue": {
-              def: { core_minor: number[]; monthly_dies: number[] };
-            };
-          };
-        }
-      ).entries["tacsim.hardware.catalogue"].def;
-      expect(ghpCatDef.core_minor).toEqual(ghpSec.afterHeal.coreMinorAfter);
-      expect(ghpCatDef.monthly_dies).toEqual(ghpSec.afterHeal.monthlyDiesAfter);
-      expect(healGovernedHardwarePack(ghpHeal.doc, ghpGoods).changed).toBe(
-        ghpSec.afterHeal.secondRunChanged,
-      );
     }
 
     // Ballistics Resolution, Ammunition, Compute Core & Power Plant Pack Readiness & 4-Domain Healer (engine #90)
@@ -7532,23 +7251,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrRB.grade).toBe(esrSec.raidersBefore.grade);
       expect(esrRB.readyForRelease).toBe(esrSec.raidersBefore.readyForRelease);
 
-      const esrRH = healEncounterSuite(esrRaidersDoc, "raiders_table", esrCat);
-      expect(esrRH.changed).toBe(esrSec.raidersAfter.changed);
-      expect(esrRH.repairedSchemaFields).toBe(esrSec.raidersAfter.repairedSchemaFields);
-      expect(esrRH.tunedCampaignParties).toBe(esrSec.raidersAfter.tunedCampaignParties);
-      expect(esrRH.synthesizedItems).toBe(esrSec.raidersAfter.synthesizedItems);
-      expect(esrRH.alignedVectorsAndDigests).toBe(esrSec.raidersAfter.alignedVectorsAndDigests);
-      expect(esrRH.totalActions).toBe(esrSec.raidersAfter.totalActions);
-      expect(esrRH.afterReadiness.itemCount).toBe(esrSec.raidersAfter.itemCountAfter);
-      expect(esrRH.afterReadiness.campaignCurveScore).toBe(esrSec.raidersAfter.campaignCurveScoreAfter);
-      expect(esrRH.afterReadiness.totalErrors).toBe(esrSec.raidersAfter.totalErrorsAfter);
-      expect(esrRH.afterReadiness.totalWarnings).toBe(esrSec.raidersAfter.totalWarningsAfter);
-      expect(esrRH.afterReadiness.autoFixableCount).toBe(esrSec.raidersAfter.autoFixableCountAfter);
-      expect(esrRH.afterReadiness.readinessScore).toBe(esrSec.raidersAfter.readinessScoreAfter);
-      expect(esrRH.afterReadiness.grade).toBe(esrSec.raidersAfter.gradeAfter);
-      expect(esrRH.afterReadiness.readyForRelease).toBe(esrSec.raidersAfter.readyForReleaseAfter);
-      expect(healEncounterSuite(esrRH.doc, "raiders_table", esrCat).changed).toBe(esrSec.raidersAfter.secondRunChanged);
-
       // 2) Proving scenarios
       const esrProvingDoc: JsonValue = {
         format: 2,
@@ -7568,24 +7270,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrPB.readinessScore).toBe(esrSec.provingBefore.readinessScore);
       expect(esrPB.grade).toBe(esrSec.provingBefore.grade);
       expect(esrPB.readyForRelease).toBe(esrSec.provingBefore.readyForRelease);
-
-      const esrPH = healEncounterSuite(esrProvingDoc, "proving_scenarios", esrCat);
-      expect(esrPH.changed).toBe(esrSec.provingAfter.changed);
-      expect(esrPH.repairedSchemaFields).toBe(esrSec.provingAfter.repairedSchemaFields);
-      expect(esrPH.tunedCampaignParties).toBe(esrSec.provingAfter.tunedCampaignParties);
-      expect(esrPH.synthesizedItems).toBe(esrSec.provingAfter.synthesizedItems);
-      expect(esrPH.alignedVectorsAndDigests).toBe(esrSec.provingAfter.alignedVectorsAndDigests);
-      expect(esrPH.totalActions).toBe(esrSec.provingAfter.totalActions);
-      expect(esrPH.afterReadiness.itemCount).toBe(esrSec.provingAfter.itemCountAfter);
-      expect(esrPH.afterReadiness.coveredModes).toEqual(esrSec.provingAfter.coveredModesAfter);
-      expect(esrPH.afterReadiness.missingModes).toEqual(esrSec.provingAfter.missingModesAfter);
-      expect(esrPH.afterReadiness.totalErrors).toBe(esrSec.provingAfter.totalErrorsAfter);
-      expect(esrPH.afterReadiness.totalWarnings).toBe(esrSec.provingAfter.totalWarningsAfter);
-      expect(esrPH.afterReadiness.autoFixableCount).toBe(esrSec.provingAfter.autoFixableCountAfter);
-      expect(esrPH.afterReadiness.readinessScore).toBe(esrSec.provingAfter.readinessScoreAfter);
-      expect(esrPH.afterReadiness.grade).toBe(esrSec.provingAfter.gradeAfter);
-      expect(esrPH.afterReadiness.readyForRelease).toBe(esrSec.provingAfter.readyForReleaseAfter);
-      expect(healEncounterSuite(esrPH.doc, "proving_scenarios", esrCat).changed).toBe(esrSec.provingAfter.secondRunChanged);
 
       // 3) Picket cast
       const esrDoctrineSources = { kirkwood_picket: "fn think(v, c) { hold(); }\n" };
@@ -7626,24 +7310,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrKB.grade).toBe(esrSec.picketBefore.grade);
       expect(esrKB.readyForRelease).toBe(esrSec.picketBefore.readyForRelease);
 
-      const esrKH = healEncounterSuite(esrPicketDoc, "picket_cast", esrCat, esrDoctrineSources);
-      expect(esrKH.changed).toBe(esrSec.picketAfter.changed);
-      expect(esrKH.repairedSchemaFields).toBe(esrSec.picketAfter.repairedSchemaFields);
-      expect(esrKH.tunedCampaignParties).toBe(esrSec.picketAfter.tunedCampaignParties);
-      expect(esrKH.synthesizedItems).toBe(esrSec.picketAfter.synthesizedItems);
-      expect(esrKH.alignedVectorsAndDigests).toBe(esrSec.picketAfter.alignedVectorsAndDigests);
-      expect(esrKH.totalActions).toBe(esrSec.picketAfter.totalActions);
-      expect(esrKH.afterReadiness.itemCount).toBe(esrSec.picketAfter.itemCountAfter);
-      expect(esrKH.afterReadiness.picketEngagementVerdict).toBe(esrSec.picketAfter.picketEngagementVerdictAfter);
-      expect(esrKH.afterReadiness.totalErrors).toBe(esrSec.picketAfter.totalErrorsAfter);
-      expect(esrKH.afterReadiness.totalWarnings).toBe(esrSec.picketAfter.totalWarningsAfter);
-      expect(esrKH.afterReadiness.autoFixableCount).toBe(esrSec.picketAfter.autoFixableCountAfter);
-      expect(esrKH.afterReadiness.readinessScore).toBe(esrSec.picketAfter.readinessScoreAfter);
-      expect(esrKH.afterReadiness.grade).toBe(esrSec.picketAfter.gradeAfter);
-      expect(esrKH.afterReadiness.readyForRelease).toBe(esrSec.picketAfter.readyForReleaseAfter);
-      expect(healEncounterSuite(esrKH.doc, "picket_cast", esrCat, esrDoctrineSources).changed).toBe(
-        esrSec.picketAfter.secondRunChanged,
-      );
     }
 
     // Unified Mind Suite Readiness Scorecard & 1-Click 3-Format Hygiene Healer (engine #92)
@@ -7670,23 +7336,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(msrSB.readinessScore).toBe(msrSec.scriptBefore.readinessScore);
       expect(msrSB.grade).toBe(msrSec.scriptBefore.grade);
       expect(msrSB.readyForRelease).toBe(msrSec.scriptBefore.readyForRelease);
-
-      const msrSH = healMindSuite(msrScriptDoc, "mind_script");
-      expect(msrSH.changed).toBe(msrSec.scriptAfter.changed);
-      expect(msrSH.repairedSchemaFields).toBe(msrSec.scriptAfter.repairedSchemaFields);
-      expect(msrSH.repairedPresetValues).toBe(msrSec.scriptAfter.repairedPresetValues);
-      expect(msrSH.prunedOrTrimmedItems).toBe(msrSec.scriptAfter.prunedOrTrimmedItems);
-      expect(msrSH.synthesizedItems).toBe(msrSec.scriptAfter.synthesizedItems);
-      expect(msrSH.syncedTriadFields).toBe(msrSec.scriptAfter.syncedTriadFields);
-      expect(msrSH.totalActions).toBe(msrSec.scriptAfter.totalActions);
-      expect(msrSH.afterReadiness.itemCount).toBe(msrSec.scriptAfter.itemCountAfter);
-      expect(msrSH.afterReadiness.totalErrors).toBe(msrSec.scriptAfter.totalErrorsAfter);
-      expect(msrSH.afterReadiness.totalWarnings).toBe(msrSec.scriptAfter.totalWarningsAfter);
-      expect(msrSH.afterReadiness.autoFixableCount).toBe(msrSec.scriptAfter.autoFixableCountAfter);
-      expect(msrSH.afterReadiness.readinessScore).toBe(msrSec.scriptAfter.readinessScoreAfter);
-      expect(msrSH.afterReadiness.grade).toBe(msrSec.scriptAfter.gradeAfter);
-      expect(msrSH.afterReadiness.readyForRelease).toBe(msrSec.scriptAfter.readyForReleaseAfter);
-      expect(healMindSuite(msrSH.doc, "mind_script").changed).toBe(msrSec.scriptAfter.secondRunChanged);
 
       // 2) Mind Envelope
       const msrEnvDoc: JsonValue = {
@@ -7743,25 +7392,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(msrEB.grade).toBe(msrSec.envelopeBefore.grade);
       expect(msrEB.readyForRelease).toBe(msrSec.envelopeBefore.readyForRelease);
 
-      const msrEH = healMindSuite(msrEnvDoc, "mind_envelope");
-      expect(msrEH.changed).toBe(msrSec.envelopeAfter.changed);
-      expect(msrEH.repairedSchemaFields).toBe(msrSec.envelopeAfter.repairedSchemaFields);
-      expect(msrEH.repairedPresetValues).toBe(msrSec.envelopeAfter.repairedPresetValues);
-      expect(msrEH.prunedOrTrimmedItems).toBe(msrSec.envelopeAfter.prunedOrTrimmedItems);
-      expect(msrEH.synthesizedItems).toBe(msrSec.envelopeAfter.synthesizedItems);
-      expect(msrEH.syncedTriadFields).toBe(msrSec.envelopeAfter.syncedTriadFields);
-      expect(msrEH.totalActions).toBe(msrSec.envelopeAfter.totalActions);
-      expect(msrEH.afterReadiness.declaredClass).toBe(msrSec.envelopeAfter.declaredClassAfter);
-      expect(msrEH.afterReadiness.itemCount).toBe(msrSec.envelopeAfter.itemCountAfter);
-      expect(msrEH.afterReadiness.presetCount).toBe(msrSec.envelopeAfter.presetCountAfter);
-      expect(msrEH.afterReadiness.totalErrors).toBe(msrSec.envelopeAfter.totalErrorsAfter);
-      expect(msrEH.afterReadiness.totalWarnings).toBe(msrSec.envelopeAfter.totalWarningsAfter);
-      expect(msrEH.afterReadiness.autoFixableCount).toBe(msrSec.envelopeAfter.autoFixableCountAfter);
-      expect(msrEH.afterReadiness.readinessScore).toBe(msrSec.envelopeAfter.readinessScoreAfter);
-      expect(msrEH.afterReadiness.grade).toBe(msrSec.envelopeAfter.gradeAfter);
-      expect(msrEH.afterReadiness.readyForRelease).toBe(msrSec.envelopeAfter.readyForReleaseAfter);
-      expect(healMindSuite(msrEH.doc, "mind_envelope").changed).toBe(msrSec.envelopeAfter.secondRunChanged);
-
       // 3) Mind Manifest (with companion triad)
       const msrTriad = {
         scriptSource: "fn think(v, c) { this.phase = 1; hold(); }\n",
@@ -7796,22 +7426,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(msrMB.grade).toBe(msrSec.manifestBefore.grade);
       expect(msrMB.readyForRelease).toBe(msrSec.manifestBefore.readyForRelease);
 
-      const msrMH = healMindSuite(msrManDoc, "mind_manifest", msrTriad);
-      expect(msrMH.changed).toBe(msrSec.manifestAfter.changed);
-      expect(msrMH.repairedSchemaFields).toBe(msrSec.manifestAfter.repairedSchemaFields);
-      expect(msrMH.repairedPresetValues).toBe(msrSec.manifestAfter.repairedPresetValues);
-      expect(msrMH.prunedOrTrimmedItems).toBe(msrSec.manifestAfter.prunedOrTrimmedItems);
-      expect(msrMH.synthesizedItems).toBe(msrSec.manifestAfter.synthesizedItems);
-      expect(msrMH.syncedTriadFields).toBe(msrSec.manifestAfter.syncedTriadFields);
-      expect(msrMH.totalActions).toBe(msrSec.manifestAfter.totalActions);
-      expect(msrMH.afterReadiness.declaredClass).toBe(msrSec.manifestAfter.declaredClassAfter);
-      expect(msrMH.afterReadiness.totalErrors).toBe(msrSec.manifestAfter.totalErrorsAfter);
-      expect(msrMH.afterReadiness.totalWarnings).toBe(msrSec.manifestAfter.totalWarningsAfter);
-      expect(msrMH.afterReadiness.autoFixableCount).toBe(msrSec.manifestAfter.autoFixableCountAfter);
-      expect(msrMH.afterReadiness.readinessScore).toBe(msrSec.manifestAfter.readinessScoreAfter);
-      expect(msrMH.afterReadiness.grade).toBe(msrSec.manifestAfter.gradeAfter);
-      expect(msrMH.afterReadiness.readyForRelease).toBe(msrSec.manifestAfter.readyForReleaseAfter);
-      expect(healMindSuite(msrMH.doc, "mind_manifest", msrTriad).changed).toBe(msrSec.manifestAfter.secondRunChanged);
     }
 
     // Unified Arena Geometry, Route & Match Fairness Readiness Scorecard & 1-Click Full Arena Healer (engine #93)
@@ -7876,29 +7490,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(arBefore.grade).toBe(arSec.beforeHeal.grade);
       expect(arBefore.readyForRelease).toBe(arSec.beforeHeal.readyForRelease);
 
-      const arHeal = healArenaFull(arDoc);
-      expect(arHeal.changed).toBe(arSec.afterHeal.changed);
-      expect(arHeal.synthesizedAnchors).toBe(arSec.afterHeal.synthesizedAnchors);
-      expect(arHeal.connectedOffRoadSpots).toBe(arSec.afterHeal.connectedOffRoadSpots);
-      expect(arHeal.healedGraphAndSpawns).toBe(arSec.afterHeal.healedGraphAndSpawns);
-      expect(arHeal.balancedFairnessFixes).toBe(arSec.afterHeal.balancedFairnessFixes);
-      expect(arHeal.totalActions).toBe(arSec.afterHeal.totalActions);
-
-      const arAfter = arHeal.afterReadiness;
-      expect(arAfter.redSpawnCount).toBe(arSec.afterHeal.redSpawnCountAfter);
-      expect(arAfter.blueSpawnCount).toBe(arSec.afterHeal.blueSpawnCountAfter);
-      expect(arAfter.waypointNodeCount).toBe(arSec.afterHeal.waypointNodeCountAfter);
-      expect(arAfter.waypointEdgeCount).toBe(arSec.afterHeal.waypointEdgeCountAfter);
-      expect(arAfter.componentCount).toBe(arSec.afterHeal.componentCountAfter);
-      expect(arAfter.routeHealthScore).toBe(arSec.afterHeal.routeHealthScoreAfter);
-      expect(arAfter.matchFairnessScore).toBe(arSec.afterHeal.matchFairnessScoreAfter);
-      expect(arAfter.totalErrors).toBe(arSec.afterHeal.totalErrorsAfter);
-      expect(arAfter.totalWarnings).toBe(arSec.afterHeal.totalWarningsAfter);
-      expect(arAfter.autoFixableCount).toBe(arSec.afterHeal.autoFixableCountAfter);
-      expect(arAfter.readinessScore).toBe(arSec.afterHeal.readinessScoreAfter);
-      expect(arAfter.grade).toBe(arSec.afterHeal.gradeAfter);
-      expect(arAfter.readyForRelease).toBe(arSec.afterHeal.readyForReleaseAfter);
-      expect(healArenaFull(arHeal.doc).changed).toBe(arSec.afterHeal.secondRunChanged);
     }
 
     // Unified Goods Catalog Economy, Measures & Value-Chain Readiness Scorecard & Full Healer (engine #94)
@@ -7969,39 +7560,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gcrBefore.grade).toBe(gcrSec.beforeHeal.grade);
       expect(gcrBefore.readyForRelease).toBe(gcrSec.beforeHeal.readyForRelease);
 
-      const gcrHeal = healGoodsCatalogFull(gcrDoc);
-      expect(gcrHeal.changed).toBe(gcrSec.afterHeal.changed);
-      expect(gcrHeal.synthesizedMeasuresAndConsumables).toBe(gcrSec.afterHeal.synthesizedMeasuresAndConsumables);
-      expect(gcrHeal.repairedMeasuresAndIds).toBe(gcrSec.afterHeal.repairedMeasuresAndIds);
-      expect(gcrHeal.clampedExtremeDensities).toBe(gcrSec.afterHeal.clampedExtremeDensities);
-      expect(gcrHeal.normalizedPriceTiers).toBe(gcrSec.afterHeal.normalizedPriceTiers);
-      expect(gcrHeal.totalActions).toBe(gcrSec.afterHeal.totalActions);
-
-      const gcrAfter = gcrHeal.afterReadiness;
-      expect(gcrAfter.totalGoods).toBe(gcrSec.afterHeal.totalGoodsAfter);
-      expect(gcrAfter.hasRequiredMeasures).toBe(gcrSec.afterHeal.hasRequiredMeasuresAfter);
-      expect(gcrAfter.hasPropellant).toBe(gcrSec.afterHeal.hasPropellantAfter);
-      expect(gcrAfter.hasProvisions).toBe(gcrSec.afterHeal.hasProvisionsAfter);
-      expect(gcrAfter.economyScore).toBe(gcrSec.afterHeal.economyScoreAfter);
-      expect(gcrAfter.valueChainScore).toBe(gcrSec.afterHeal.valueChainScoreAfter);
-      expect(gcrAfter.totalErrors).toBe(gcrSec.afterHeal.totalErrorsAfter);
-      expect(gcrAfter.totalWarnings).toBe(gcrSec.afterHeal.totalWarningsAfter);
-      expect(gcrAfter.autoFixableCount).toBe(gcrSec.afterHeal.autoFixableCountAfter);
-      expect(gcrAfter.readinessScore).toBe(gcrSec.afterHeal.readinessScoreAfter);
-      expect(gcrAfter.grade).toBe(gcrSec.afterHeal.gradeAfter);
-      expect(gcrAfter.readyForRelease).toBe(gcrSec.afterHeal.readyForReleaseAfter);
-
-      const gcrGoodsAfter = (
-        gcrHeal.doc as {
-          goods: Array<{ id: string; reference_major: number; measures: Record<string, number> }>;
-        }
-      ).goods;
-      const gcrOsmium = gcrGoodsAfter.find((g) => g.id === "osmium_brick")!;
-      const gcrMetals = gcrGoodsAfter.find((g) => g.id === "metals")!;
-      expect(gcrOsmium.measures["si.volume_l"]).toBe(gcrSec.afterHeal.osmiumVolAfter);
-      expect(gcrOsmium.reference_major).toBe(gcrSec.afterHeal.osmiumPriceAfter);
-      expect(gcrMetals.reference_major).toBe(gcrSec.afterHeal.metalsPriceAfter);
-      expect(healGoodsCatalogFull(gcrHeal.doc).changed).toBe(gcrSec.afterHeal.secondRunChanged);
     }
 
     // Unified Industry Facility & Supply-Chain Readiness Scorecard & 4-Stage Healer (engine #95)
@@ -8278,25 +7836,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrRB.grade).toBe(rcrSec.relayBefore.grade);
       expect(rcrRB.readyForRelease).toBe(rcrSec.relayBefore.readyForRelease);
 
-      const rcrRH = healRelayConductSuite(rcrRelayDoc, "relay_service", rcrCatalog);
-      expect(rcrRH.changed).toBe(rcrSec.relayAfter.changed);
-      expect(rcrRH.repairedPolicyAndSchemaCount).toBe(rcrSec.relayAfter.repairedPolicyAndSchemaCount);
-      expect(rcrRH.reboundCatalogRefsCount).toBe(rcrSec.relayAfter.reboundCatalogRefsCount);
-      expect(rcrRH.capacityAndRoleFixesCount).toBe(rcrSec.relayAfter.capacityAndRoleFixesCount);
-      expect(rcrRH.metadataAndConcessionFixesCount).toBe(rcrSec.relayAfter.metadataAndConcessionFixesCount);
-      expect(rcrRH.totalActions).toBe(rcrSec.relayAfter.totalActions);
-      expect(rcrRH.afterReadiness.itemCount).toBe(rcrSec.relayAfter.itemCountAfter);
-      expect((rcrRH.doc as { policy: { burst_units: number } }).policy.burst_units).toBe(rcrSec.relayAfter.burstUnitsAfter);
-      expect(rcrRH.afterReadiness.baselineUtilizationPct).toBe(rcrSec.relayAfter.baselineUtilizationPctAfter);
-      expect(rcrRH.afterReadiness.baselineCongested).toBe(rcrSec.relayAfter.baselineCongestedAfter);
-      expect(rcrRH.afterReadiness.totalErrors).toBe(rcrSec.relayAfter.totalErrorsAfter);
-      expect(rcrRH.afterReadiness.totalWarnings).toBe(rcrSec.relayAfter.totalWarningsAfter);
-      expect(rcrRH.afterReadiness.autoFixableCount).toBe(rcrSec.relayAfter.autoFixableCountAfter);
-      expect(rcrRH.afterReadiness.readinessScore).toBe(rcrSec.relayAfter.readinessScoreAfter);
-      expect(rcrRH.afterReadiness.grade).toBe(rcrSec.relayAfter.gradeAfter);
-      expect(rcrRH.afterReadiness.readyForRelease).toBe(rcrSec.relayAfter.readyForReleaseAfter);
-      expect(healRelayConductSuite(rcrRH.doc, "relay_service", rcrCatalog).changed).toBe(rcrSec.relayAfter.secondRunChanged);
-
       const rcrConductDoc: JsonValue = {
         format: 1,
         name: "",
@@ -8331,23 +7870,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrCB.grade).toBe(rcrSec.conductBefore.grade);
       expect(rcrCB.readyForRelease).toBe(rcrSec.conductBefore.readyForRelease);
 
-      const rcrCH = healRelayConductSuite(rcrConductDoc, "proving_conduct", rcrCatalog);
-      expect(rcrCH.changed).toBe(rcrSec.conductAfter.changed);
-      expect(rcrCH.repairedPolicyAndSchemaCount).toBe(rcrSec.conductAfter.repairedPolicyAndSchemaCount);
-      expect(rcrCH.reboundCatalogRefsCount).toBe(rcrSec.conductAfter.reboundCatalogRefsCount);
-      expect(rcrCH.capacityAndRoleFixesCount).toBe(rcrSec.conductAfter.capacityAndRoleFixesCount);
-      expect(rcrCH.metadataAndConcessionFixesCount).toBe(rcrSec.conductAfter.metadataAndConcessionFixesCount);
-      expect(rcrCH.totalActions).toBe(rcrSec.conductAfter.totalActions);
-      expect(rcrCH.afterReadiness.itemCount).toBe(rcrSec.conductAfter.itemCountAfter);
-      expect(rcrCH.afterReadiness.escortCaseCount).toBe(rcrSec.conductAfter.escortCaseCountAfter);
-      expect(rcrCH.afterReadiness.transitCaseCount).toBe(rcrSec.conductAfter.transitCaseCountAfter);
-      expect(rcrCH.afterReadiness.totalErrors).toBe(rcrSec.conductAfter.totalErrorsAfter);
-      expect(rcrCH.afterReadiness.totalWarnings).toBe(rcrSec.conductAfter.totalWarningsAfter);
-      expect(rcrCH.afterReadiness.autoFixableCount).toBe(rcrSec.conductAfter.autoFixableCountAfter);
-      expect(rcrCH.afterReadiness.readinessScore).toBe(rcrSec.conductAfter.readinessScoreAfter);
-      expect(rcrCH.afterReadiness.grade).toBe(rcrSec.conductAfter.gradeAfter);
-      expect(rcrCH.afterReadiness.readyForRelease).toBe(rcrSec.conductAfter.readyForReleaseAfter);
-      expect(healRelayConductSuite(rcrCH.doc, "proving_conduct", rcrCatalog).changed).toBe(rcrSec.conductAfter.secondRunChanged);
     }
 
     // Unified Storefront Economics & Solvency Readiness Scorecard & 5-Stage Healer (engine #98)
@@ -10017,17 +9539,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const cdqBefore = runCastPackDialogueQa(cdqSec.brokenCastDoc);
       expect(cdqBefore).toEqual(cdqSec.expectedBefore);
 
-      const cdqHeal1 = autoGroundCastPackDialogue(cdqSec.brokenCastDoc);
-      const cdqHeal2 = autoGroundCastPackDialogue(cdqHeal1.doc);
-      expect(cdqHeal1.changed).toBe(cdqSec.expectedHeal1.changed);
-      expect(cdqHeal1.scrubbedBannedTermsCount).toBe(cdqSec.expectedHeal1.scrubbedBannedTermsCount);
-      expect(cdqHeal1.resolvedGuardrailConflictsCount).toBe(cdqSec.expectedHeal1.resolvedGuardrailConflictsCount);
-      expect(cdqHeal1.seededGroundingFieldsCount).toBe(cdqSec.expectedHeal1.seededGroundingFieldsCount);
-      expect(cdqHeal1.syncedCommandsCount).toBe(cdqSec.expectedHeal1.syncedCommandsCount);
-      expect(cdqHeal1.totalActions).toBe(cdqSec.expectedHeal1.totalActions);
-      expect(cdqHeal1.afterReport).toEqual(cdqSec.expectedHeal1.afterReport);
-      expect(cdqHeal1.summary).toBe(cdqSec.expectedHeal1.summary);
-      expect(cdqHeal2.changed).toBe(cdqSec.expectedHeal2Changed);
     }
 
     // Corridor Arbitrage Exploit & Stability Gate + 1-Click Auto-Stabilizer (engine #114)

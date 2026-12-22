@@ -64,6 +64,7 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect(getByText(/PRESET_OUT_OF_RANGE/i)).toBeTruthy();
 
     await fireEvent.click(getByRole("button", { name: /Clamp & Sync Presets/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const patched = onChange.mock.calls[0]?.[0] as Record<
       string,
@@ -92,6 +93,7 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
 
     expect(getByText(/missing entrypoint 'think'/i)).toBeTruthy();
     await fireEvent.click(getByRole("button", { name: /Normalize Doctrine/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const patched = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(patched.ops_ceiling).toBe(1500);
@@ -312,7 +314,7 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect((mindDoc as { source: string }).source).not.toContain("dead_legacy");
   });
 
-  it("renders unified Mind Suite Readiness bar and heals broken mind envelope to Grade A (100%) in one click", async () => {
+  it("renders the Mind Suite Readiness bar and offers no suite heal", async () => {
     let envDoc: JsonValue = {
       declared_class: "IV",
       schema: {
@@ -329,7 +331,7 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
       },
       presets: {},
     };
-    const { getByTestId, queryByTestId, rerender } = render(CatalogStudio, {
+    const { getByTestId, queryByTestId } = render(CatalogStudio, {
       props: {
         documentJson: envDoc,
         catalog: null,
@@ -343,18 +345,6 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect(barBefore.textContent).toContain("Mind Suite Readiness:");
     expect(barBefore.textContent).not.toContain("Grade A (100%)");
 
-    await fireEvent.click(getByTestId("mind-suite-heal-btn"));
-    await rerender({
-      documentJson: envDoc,
-      catalog: null,
-      onChange: (next: JsonValue) => {
-        envDoc = next;
-      },
-    });
-
-    const barAfter = getByTestId("mind-suite-readiness-bar");
-    expect(barAfter.textContent).toContain("Grade A (100%)");
-    expect(barAfter.textContent).toContain("1 preset(s)");
     expect(queryByTestId("mind-suite-heal-btn")).toBeNull();
   });
 

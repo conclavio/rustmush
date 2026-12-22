@@ -10,7 +10,6 @@ import {
   auditDoctrineTriad,
   auditMindDoctrineFleetMatrix,
   clampAndSyncEnvelopePresets,
-  healMindSuite,
   repairDoctrineManifest,
   sha256HexUtf8,
   syncManifestToTriad,
@@ -467,7 +466,6 @@ describe("mind-envelope-studio", () => {
         expect(rep.totalWarnings, `${rel} warnings`).toBe(0);
         expect(rep.readinessScore, `${rel} score`).toBe(100);
         expect(rep.readyForRelease, `${rel} ready`).toBe(true);
-        expect(healMindSuite(doc, "mind_envelope").changed, `${rel} no-op`).toBe(false);
       } else if (full.endsWith(".json")) {
         manCount++;
         const doc = JSON.parse(readFileSync(full, "utf8")) as JsonValue;
@@ -476,7 +474,6 @@ describe("mind-envelope-studio", () => {
         expect(rep.totalWarnings, `${rel} warnings`).toBe(0);
         expect(rep.readinessScore, `${rel} score`).toBe(100);
         expect(rep.readyForRelease, `${rel} ready`).toBe(true);
-        expect(healMindSuite(doc, "mind_manifest").changed, `${rel} no-op`).toBe(false);
       } else if (full.endsWith(".rhai")) {
         rhaiCount++;
         const source = readFileSync(full, "utf8");
@@ -485,55 +482,12 @@ describe("mind-envelope-studio", () => {
         expect(rep.totalErrors, `${rel} errors`).toBe(0);
         expect(rep.autoFixableCount, `${rel} autoFixable`).toBe(0);
         expect(rep.readyForRelease, `${rel} ready`).toBe(true);
-        expect(healMindSuite(doc, "mind_script").changed, `${rel} no-op`).toBe(false);
       }
     }
 
     expect(envCount).toBeGreaterThanOrEqual(4);
     expect(manCount).toBeGreaterThanOrEqual(10);
     expect(rhaiCount).toBeGreaterThanOrEqual(10);
-  });
-
-  it("synthesizes Standard preset on presetless envelope and trims D-UM-25/30 manifest overflows", () => {
-    const emptyPresetsEnv: JsonValue = {
-      declared_class: "II",
-      schema: {
-        sections: [
-          {
-            id: "helm",
-            label: "Helm",
-            station: "helm",
-            fields: [
-              { id: "band_m", label: "Band", widget: { kind: "slider", min: 100, max: 500, step: 50, default: 300 } },
-            ],
-          },
-        ],
-      },
-      presets: {},
-    };
-    const eHeal = healMindSuite(emptyPresetsEnv, "mind_envelope");
-    expect(eHeal.changed).toBe(true);
-    expect(eHeal.synthesizedItems).toBe(1);
-    expect(eHeal.afterReadiness.presetCount).toBe(1);
-    expect(eHeal.afterReadiness.readinessScore).toBe(100);
-    expect(healMindSuite(eHeal.doc, "mind_envelope").changed).toBe(false);
-
-    const overflowManifest: JsonValue = {
-      name: "Overflow Doctrine",
-      content_id: "house.overflow",
-      declared_class: "0",
-      ops_ceiling: 1500,
-      functions: [...Array.from({ length: 34 }, (_, i) => `fn_${i}`), "think"],
-      memory_keys: Array.from({ length: 20 }, (_, i) => `k_${i}`),
-    };
-    const mHeal = healMindSuite(overflowManifest, "mind_manifest");
-    expect(mHeal.changed).toBe(true);
-    expect(mHeal.prunedOrTrimmedItems).toBe(7); // 3 excess fns + 4 excess mem keys (Class 0 cap = 16)
-    expect(mHeal.afterReadiness.readinessScore).toBe(100);
-    const afterFns = (mHeal.doc as { functions: string[] }).functions;
-    expect(afterFns).toHaveLength(32);
-    expect(afterFns).toContain("think");
-    expect(healMindSuite(mHeal.doc, "mind_manifest").changed).toBe(false);
   });
 
   it("audits all 4 live shipped Mind doctrine triads in crates/tacsim/content/minds/ with canonical ABI alignment", () => {

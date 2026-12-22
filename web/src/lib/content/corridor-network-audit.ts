@@ -520,6 +520,8 @@ export interface CorridorServiceReadinessReport {
   thinCapitalHubs: string[];
   asymmetricPairCount: number;
   networkErrorCount: number;
+  /** The message of the first network error, or an empty string. */
+  firstNetworkError: string;
   fuelCoveragePct: number;
   provisionsCoveragePct: number;
   routeSymmetryPct: number;
@@ -668,6 +670,7 @@ export function analyzeCorridorServiceReadiness(
     thinCapitalHubs,
     asymmetricPairCount,
     networkErrorCount,
+    firstNetworkError: audit.findings.find((f) => f.severity === "error")?.message ?? "",
     fuelCoveragePct,
     provisionsCoveragePct,
     routeSymmetryPct,

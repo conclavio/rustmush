@@ -9,7 +9,6 @@ import {
   auditCatalogRelayHardwareEcosystem,
   classifyRelayHardwarePackRole,
   hardenRelayRedundancy,
-  healGovernedHardwarePack,
   isRelayHardwareEcosystemPackDoc,
   mutateDieChainLine,
   repairGovernedHardware,
@@ -325,7 +324,7 @@ describe("hardware-relay-studio", () => {
     expect(relayOver.warnings.some((w) => w.includes("1000000"))).toBe(true);
   });
 
-  it("scores shipped governed_hardware.json 100% Grade A and heals empty/duplicate packs in 1 click", () => {
+  it("scores shipped governed_hardware.json 100% Grade A", () => {
     const hwPath = path.resolve(
       process.cwd(),
       "..",
@@ -354,20 +353,6 @@ describe("hardware-relay-studio", () => {
     expect(shippedReady.readyForRelease).toBe(true);
     expect(shippedReady.autoFixableCount).toBe(0);
     expect(shippedReady.coveredProcesses).toEqual(["integrate", "refit", "ungovern"]);
-    expect(healGovernedHardwarePack(shippedHw, shippedGoodsRaw.goods).changed).toBe(false);
-
-    // Empty pack synthesizes Concord Standard catalogue + all 3 governance recipes
-    const emptyDoc = {
-      manifest: { id: "tacsim.pack.governed_hardware", version: 1, kind: "rules_definition" },
-      entries: {},
-    };
-    const healedEmpty = healGovernedHardwarePack(emptyDoc, SAMPLE_GOODS);
-    expect(healedEmpty.synthesizedCatalogue).toBe(1);
-    expect(healedEmpty.synthesizedRecipes).toBe(3);
-    expect(healedEmpty.afterReadiness.readinessScore).toBe(100);
-    expect(healedEmpty.afterReadiness.grade).toBe("A");
-    expect(healedEmpty.afterReadiness.readyForRelease).toBe(true);
-    expect(healGovernedHardwarePack(healedEmpty.doc, SAMPLE_GOODS).changed).toBe(false);
   });
 
   it("cross-audits all shipped relay, service, manufacture, hardware, and 8 station packs (and hits 100% after redundancy hardening)", () => {

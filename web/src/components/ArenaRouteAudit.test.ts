@@ -53,6 +53,7 @@ describe("ArenaStudio Dijkstra Road Timing & Graph Healer", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: /Heal Waypoint Graph & Spawns/i }),
     );
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]?.[0] as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
     const def = updated.entries?.["tacsim.arena.mars_canyon"]?.def;

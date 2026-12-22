@@ -12,8 +12,6 @@ import {
   auditResourceTable,
   benchmarkMiningToolMatrix,
   classifyFieldOpsPackRole,
-  healMiningTool,
-  healResourceTable,
   isFieldOpsSuitePackDoc,
   normalizeResourceCodes,
   normalizeToolSortieParams,
@@ -214,7 +212,6 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(resRep.autoFixableCount).toBe(0);
     expect(resRep.grade).toBe("A");
     expect(resRep.readyForRelease).toBe(true);
-    expect(healResourceTable(resDoc, goodsDoc.goods).changed).toBe(false);
 
     for (const toolFile of ["drill_core_mk1.json", "battery_mk1.json", "scanner_mk1.json"]) {
       const p = path.resolve(__dirname, "../../../../crates/tacsim/content/tools", toolFile);
@@ -225,17 +222,7 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
       expect(tRep.readinessScore).toBe(100);
       expect(tRep.grade).toBe("A");
       expect(tRep.readyForRelease).toBe(true);
-      expect(healMiningTool(tDoc, 8).changed).toBe(false);
     }
-
-    // Unknown role tool synthesizes canonical role + metadata
-    const unknownTool: JsonValue = { version: 0, id: "custom_scanner", label: "", role: {} };
-    const healed = healMiningTool(unknownTool, 8);
-    expect(healed.changed).toBe(true);
-    expect(healed.synthesizedRole).toBe(1);
-    expect(healed.repairedMetadata).toBe(1);
-    expect(analyzeMiningToolReadiness(healed.doc, 8).readyForRelease).toBe(true);
-    expect(healMiningTool(healed.doc, 8).changed).toBe(false);
   });
 
   it("cross-audits all 6 real shipped field-ops packs at Grade A 100% with paired Mk1 rig endurance and guards empty suites", () => {

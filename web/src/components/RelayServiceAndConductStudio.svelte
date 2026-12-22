@@ -17,7 +17,6 @@
     auditProvingConduct,
     auditRelayServiceSla,
     estimateRelayDailyThroughput,
-    healRelayConductSuite,
     removeProvingConductCase,
     removeRelayGovernment,
     repairProvingConduct,
@@ -25,6 +24,7 @@
     toggleConductRoleCase,
     updateRelayServiceField,
   } from "../lib/content/relay-conduct-studio";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -67,20 +67,6 @@
     analyzeRelayConductSuiteReadiness(documentJson, shape, catalog),
   );
 
-  function handleHealSuite(): void {
-    const res = healRelayConductSuite(documentJson, shape, catalog);
-    if (res.changed) onChange(res.doc);
-  }
-
-  function handleRepairRelaySla(): void {
-    const res = repairRelayServiceSla(documentJson);
-    if (res.fixedCount > 0) onChange(res.doc);
-  }
-
-  function handleRepairConduct(): void {
-    const res = repairProvingConduct(documentJson, catalog);
-    if (res.fixedCount > 0) onChange(res.doc);
-  }
 </script>
 
 {#if shape === "relay_service" && relayReport}
@@ -120,16 +106,6 @@
           Relay Service Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
           · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Baseline Load: {suiteReadiness.baselineUtilizationPct}%
         </span>
-        {#if suiteReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="fix-btn"
-            data-testid="relay-conduct-heal-btn"
-            onclick={handleHealSuite}
-          >
-            Heal Relay Service ({suiteReadiness.autoFixableCount})
-          </button>
-        {/if}
       </div>
     </div>
 
@@ -141,9 +117,13 @@
             ({relayAudit.errorCount} errors, {relayAudit.warningCount} warnings · Burst cap: {relayAudit.burstBytesCap} B)
           </span>
           {#if relayAudit.findings.length > 0}
-            <button type="button" class="fix-btn" onclick={handleRepairRelaySla}>
+            <HealButton
+              doc={documentJson}
+              heal={() => repairRelayServiceSla(documentJson).doc}
+              onAccept={onChange}
+            >
               Normalize Relay SLA &amp; Tariffs
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#if relayAudit.findings.length > 0}
@@ -447,16 +427,6 @@
           Proving Conduct Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
           · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Escort {suiteReadiness.escortCaseCount} / Transit {suiteReadiness.transitCaseCount}
         </span>
-        {#if suiteReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="fix-btn"
-            data-testid="relay-conduct-heal-btn"
-            onclick={handleHealSuite}
-          >
-            Heal Proving Conduct ({suiteReadiness.autoFixableCount})
-          </button>
-        {/if}
       </div>
     </div>
 
@@ -468,9 +438,13 @@
             ({conductAudit.errorCount} errors, {conductAudit.warningCount} warnings{#if conductAudit.cargoLotMassKg > 0} · Lot: {conductAudit.cargoLotMassKg}/{conductAudit.cargoLimitMassKg} kg, {conductAudit.cargoLotVolL}/{conductAudit.cargoLimitVolL} L{/if})
           </span>
           {#if conductAudit.findings.length > 0}
-            <button type="button" class="fix-btn" onclick={handleRepairConduct}>
+            <HealButton
+              doc={documentJson}
+              heal={() => repairProvingConduct(documentJson, catalog).doc}
+              onAccept={onChange}
+            >
               Repair Conduct Matrix &amp; Cargo Bounds
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#if conductAudit.findings.length > 0}

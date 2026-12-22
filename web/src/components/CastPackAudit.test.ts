@@ -64,10 +64,8 @@ describe("NpcStudio Cast Pack Audit & Command Sync", () => {
     expect(getByText(/MISSING_COMMAND_REF/i)).toBeTruthy();
 
     await fireEvent.click(getByRole("button", { name: /Sync All Pack Commands/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledWith(
-      "Synced 1 command ref(s) across 1 cast member(s).",
-    );
   });
 
   it("shows the cast token budget and offers no heal", async () => {

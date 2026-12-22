@@ -91,6 +91,7 @@ describe("Encounter Studio Cross-Pack Auditors & 1-Click Repairs (PR 65)", () =>
     });
     expect(getByTestId("raiders-audit").textContent).toContain("RAMP_OUT_OF_REACH");
     await fireEvent.click(getByRole("button", { name: /Normalize Raider Party Bounds/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(updated).not.toBeNull();
     expect(auditRaidersEncounter(updated!, cat).encounterScore).toBe(100);
   });
@@ -118,6 +119,7 @@ describe("Encounter Studio Cross-Pack Auditors & 1-Click Repairs (PR 65)", () =>
     });
     expect(getByTestId("scenarios-audit").textContent).toContain("OUT_OF_BOUNDS_SPAWN");
     await fireEvent.click(getByRole("button", { name: /Mirror & Clamp Scenario Spawns/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(updated).not.toBeNull();
     expect(auditProvingScenarios(updated!, cat).encounterScore).toBe(100);
   });
@@ -159,6 +161,7 @@ describe("Encounter Studio Cross-Pack Auditors & 1-Click Repairs (PR 65)", () =>
     });
     expect(getByTestId("picket-audit").textContent).toContain("DIVERGING_INTERCEPT_VECTOR");
     await fireEvent.click(getByRole("button", { name: /Align Raider Intercept Vector/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(updated).not.toBeNull();
     expect(auditPicketCast(updated!, cat).encounterScore).toBe(100);
   });

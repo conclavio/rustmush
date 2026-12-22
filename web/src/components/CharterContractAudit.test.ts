@@ -36,7 +36,7 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
     };
 
     const onChange = vi.fn();
-    const { getByRole, getByTestId } = render(NpcStudio, {
+    const { queryByRole, getByTestId } = render(NpcStudio, {
       props: {
         documentJson: doc,
         catalog: emptyCatalog(),
@@ -52,10 +52,9 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
     expect(box.textContent).toContain("INVERTED_FARE_BAND");
     expect(box.textContent).toContain("UNFUNDED_MAX_FARE");
 
-    await fireEvent.click(
-      getByRole("button", { name: /Repair Charter Contracts/i }),
-    );
-    expect(onChange).not.toHaveBeenCalled();
+    for (const name of [/Repair Charter/i, /Seed Missing/i, /Heal/i]) {
+      expect(queryByRole("button", { name })).toBeNull();
+    }
   });
 
   it("shows the charter bar and offers no full heal", async () => {
@@ -113,7 +112,7 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
     });
 
     const bar = getByTestId("charter-readiness-bar");
-    expect(bar.textContent).toContain("Charter Readiness:");
+    expect(bar.textContent).toContain("Charter advice score:");
     expect(bar.textContent).toContain("Review 7 charter audit finding(s).");
     expect(queryByTestId("charter-heal-full-btn")).toBeNull();
   });
@@ -168,7 +167,7 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
     });
 
     const bar = getByTestId("catalog-charter-portfolio-bar");
-    expect(bar.textContent).toContain("Charter Portfolio Matrix");
+    expect(bar.textContent).toContain("Charter portfolio advice score");
     expect(bar.textContent).toContain("2/2 packs");
     expect(bar.textContent).toContain("100% return");
     await fireEvent.click(getByTestId("copy-charter-portfolio-md-btn"));

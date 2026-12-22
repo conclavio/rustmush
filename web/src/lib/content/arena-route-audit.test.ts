@@ -6,7 +6,6 @@ import {
   analyzeArenaReadiness,
   auditArenaRoutes,
   benchmarkArenaSuite,
-  healArenaFull,
   healArenaGraphAndSpawns,
 } from "./arena-route-audit";
 
@@ -263,11 +262,10 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
       expect(rep.autoFixableCount, `${file} autoFixable`).toBe(0);
       expect(rep.grade, `${file} grade`).toBe("A");
       expect(rep.readyForRelease, `${file} ready`).toBe(true);
-      expect(healArenaFull(doc).changed, `${file} no-op heal`).toBe(false);
     }
   });
 
-  it("bootstraps an empty arena shell from zero anchors to 100% Grade A idempotently", () => {
+  it("scores an empty arena shell as faulty", () => {
     const emptyShell: JsonValue = {
       manifest: { id: "tacsim.pack.empty_arena", version: 1, kind: "campaign_seed" },
       entries: {
@@ -290,15 +288,6 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     const before = analyzeArenaReadiness(emptyShell);
     expect(before.totalErrors).toBe(5);
     expect(before.readyForRelease).toBe(false);
-
-    const healed = healArenaFull(emptyShell);
-    expect(healed.changed).toBe(true);
-    expect(healed.synthesizedAnchors).toBe(5);
-    expect(healed.balancedFairnessFixes).toBe(1); // seeded default 60s hold mode
-    expect(healed.afterReadiness.readinessScore).toBe(100);
-    expect(healed.afterReadiness.grade).toBe("A");
-    expect(healed.afterReadiness.readyForRelease).toBe(true);
-    expect(healArenaFull(healed.doc).changed).toBe(false);
   });
 
   it("benchmarks the 3 real shipped TacSim arena packs and highlights scale, pacing, and hull-roster variety gaps", () => {

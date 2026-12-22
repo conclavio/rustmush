@@ -178,29 +178,41 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(detectWorkspacePackDomain({ kind: "mind_script", source: "" }, "minds/patrol.rhai")).toBe("unsupported");
   });
 
-  it("aggregates multi-pack blockers and heals the 3 packs whose healer keeps the rule, once", () => {
-    const files = makeMixedBrokenWorkspace();
+  it("aggregates multi-pack blockers, heals the one pack whose healer keeps the rule, and names the first error of the others", () => {
+    const quest = (prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.a", title: "A", introduction: "B", completion: "C", destination: "ceres", prerequisite, checkpoints: [] },
+    });
+    const files = [
+      ...makeMixedBrokenWorkspace(),
+      {
+        id: "tacsim.quests.pair",
+        repoPath: "quests/pair.json",
+        currentDoc: {
+          manifest: { id: "tacsim.quests.pair", version: 1, kind: "campaign_seed", requires: [] },
+          entries: { "quest.one": quest("open"), "quest.two": quest({ completed: { quest: "quest.one" } }) },
+        } as JsonValue,
+      },
+    ];
     const before = analyzeWorkspaceQualityRollup(files, null);
-    expect(before.totalFiles).toBe(5);
-    expect(before.auditedFiles).toBe(4);
+    expect(before.totalFiles).toBe(6);
+    expect(before.auditedFiles).toBe(5);
     expect(before.unsupportedFiles).toBe(1);
-    expect(before.blockedFiles).toBe(4);
+    expect(before.blockedFiles).toBe(5);
     expect(before.passingFiles).toBe(0);
-    // The station's healer writes prose, so Heal All leaves the station alone.
-    expect(before.healableFiles).toBe(3);
+    // The healers of the other packs wrote prose, stock figures and stock names, so Heal All leaves them alone.
+    expect(before.healableFiles).toBe(1);
     expect(before.readyForRelease).toBe(false);
     expect(before.markdownSummary).toContain("## Workspace Content Quality Rollup");
 
     const healed = healWorkspaceStagedPacks(files, null);
     expect(healed.healed).toBe(true);
-    expect(healed.healedFiles.map((f) => f.id)).toEqual([
-      "tacsim.goods.table",
-      "tacsim.market.workshop_tariff",
-      "tacsim.relays.service",
-    ]);
-    expect(healed.totalActions).toBeGreaterThan(10);
-    expect(healed.reportAfter.passingFiles).toBe(3);
-    expect(healed.reportAfter.worstFileId).toBe("neighborhood.broken_hub");
+    expect(healed.healedFiles.map((f) => f.id)).toEqual(["tacsim.quests.pair"]);
+    expect(healed.totalActions).toBe(1);
+    const questRow = healed.reportAfter.rows.find((r) => r.id === "tacsim.quests.pair")!;
+    expect(questRow.errorCount).toBeGreaterThan(0);
+    expect(questRow.nextAction).toBe("Quest 'A' has 0 checkpoints.");
+    expect(healed.reportAfter.worstFileId).toBe("tacsim.goods.table");
     expect(`${healed.summary}\n${healed.reportAfter.markdownSummary}`).not.toMatch(/Grade|[Rr]eady|Blocked/);
 
     // Strictly idempotent on second run across all staged packs
@@ -212,6 +224,19 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const second = healWorkspaceStagedPacks(nextFiles, null);
     expect(second.healed).toBe(false);
     expect(second.totalActions).toBe(0);
+  });
+
+  it("names the first error of a corridor pack", () => {
+    const lane = JSON.parse(
+      readFileSync(resolve(process.cwd(), "../crates/tacsim/content/lane/ceres_phobos.json"), "utf8"),
+    );
+    const row = (doc: JsonValue) =>
+      analyzeWorkspaceQualityRollup([{ id: "tacsim.lane", repoPath: "lane/ceres_phobos.json", currentDoc: doc }], null)
+        .rows[0]!;
+    expect(row(lane)).toMatchObject({ domain: "corridor", errorCount: 0 });
+    lane.entries.ceres_aitken.def.to = "nowhere";
+    expect(row(lane).errorCount).toBeGreaterThan(0);
+    expect(row(lane).nextAction).toBe('Route "ceres_aitken" destination "nowhere" does not match any location or port.');
   });
 
   it("audits a multi-domain slice of real shipped repository packs cleanly", () => {
